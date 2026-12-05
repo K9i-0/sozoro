@@ -4247,12 +4247,14 @@ class BridgeService implements BridgeServiceBase {
     required String clientId,
     String? clientName,
     int? sinceRevision,
+    bool includeDeleted = true,
   }) {
     send(
       ClientMessage.syncPromptHistory(
         clientId: clientId,
         clientName: clientName,
         sinceRevision: sinceRevision,
+        includeDeleted: includeDeleted,
       ),
     );
   }

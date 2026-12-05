@@ -5252,6 +5252,30 @@ abstract class AppLocalizations {
   /// **'↑↓ で選択 · Enter で挿入 · Esc で閉じる'**
   String get promptHistoryKeyboardHint;
 
+  /// No description provided for @promptHistoryUndo.
+  ///
+  /// In ja, this message translates to:
+  /// **'元に戻す'**
+  String get promptHistoryUndo;
+
+  /// No description provided for @promptHistoryDeleted.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロンプトを削除しました'**
+  String get promptHistoryDeleted;
+
+  /// No description provided for @promptHistoryClearFilters.
+  ///
+  /// In ja, this message translates to:
+  /// **'フィルターを解除'**
+  String get promptHistoryClearFilters;
+
+  /// No description provided for @promptHistoryClearSearch.
+  ///
+  /// In ja, this message translates to:
+  /// **'検索をクリア'**
+  String get promptHistoryClearSearch;
+
   /// No description provided for @optionPaletteKeyboardHint.
   ///
   /// In ja, this message translates to:

@@ -2819,6 +2819,18 @@ class AppLocalizationsKo extends AppLocalizations {
   String get promptHistoryKeyboardHint => '↑↓ 선택 · Enter 삽입 · Esc 닫기';
 
   @override
+  String get promptHistoryUndo => '실행 취소';
+
+  @override
+  String get promptHistoryDeleted => '프롬프트가 삭제되었습니다';
+
+  @override
+  String get promptHistoryClearFilters => '필터 지우기';
+
+  @override
+  String get promptHistoryClearSearch => '검색 지우기';
+
+  @override
   String get optionPaletteKeyboardHint =>
       '숫자 키로 바로 선택 · ↑↓ 선택 · Enter 확정 · Esc 닫기';
 

@@ -178,6 +178,8 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
   StoreScreenshotState.draftService = draftService;
   final dbService = DatabaseService();
   final promptHistoryService = PromptHistoryService(dbService);
+  unawaited(promptHistoryService.warmUp());
+  final detachPromptHistoryBridge = promptHistoryService.attachToBridge(bridge);
   final promptHistorySyncSub = bridge.connectionStatus.listen((state) {
     if (state == BridgeConnectionState.connected) {
       unawaited(
@@ -227,6 +229,8 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
           lazy: false,
           dispose: (service) {
             unawaited(promptHistorySyncSub.cancel());
+            detachPromptHistoryBridge();
+            promptHistoryService.dispose();
             service.dispose();
           },
         ),

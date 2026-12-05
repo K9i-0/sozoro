@@ -2771,6 +2771,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get promptHistoryKeyboardHint => '↑↓ 选择 · Enter 插入 · Esc 关闭';
 
   @override
+  String get promptHistoryUndo => '撤销';
+
+  @override
+  String get promptHistoryDeleted => '已删除提示词';
+
+  @override
+  String get promptHistoryClearFilters => '清除筛选';
+
+  @override
+  String get promptHistoryClearSearch => '清除搜索';
+
+  @override
   String get optionPaletteKeyboardHint => '数字键直接选择 · ↑↓ 选择 · Enter 确认 · Esc 关闭';
 
   @override

@@ -2902,6 +2902,18 @@ class AppLocalizationsEn extends AppLocalizations {
       '↑↓ to select · Enter to insert · Esc to close';
 
   @override
+  String get promptHistoryUndo => 'Undo';
+
+  @override
+  String get promptHistoryDeleted => 'Prompt deleted';
+
+  @override
+  String get promptHistoryClearFilters => 'Clear filters';
+
+  @override
+  String get promptHistoryClearSearch => 'Clear search';
+
+  @override
   String get optionPaletteKeyboardHint =>
       'Number key to pick · ↑↓ to select · Enter to confirm · Esc to close';
 

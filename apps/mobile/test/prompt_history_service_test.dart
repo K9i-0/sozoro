@@ -328,6 +328,87 @@ void main() {
       isFalse,
     );
   });
+
+  test('PromptHistoryFilters compares by value and counts active flags', () {
+    const empty = PromptHistoryFilters();
+    const twoA = PromptHistoryFilters(
+      currentProjectOnly: true,
+      favoritesOnly: true,
+    );
+    const twoB = PromptHistoryFilters(
+      currentProjectOnly: true,
+      favoritesOnly: true,
+    );
+
+    expect(empty.activeCount, 0);
+    expect(twoA.activeCount, 2);
+    expect(twoA, equals(twoB));
+    expect(twoA.hashCode, equals(twoB.hashCode));
+    expect(twoA, isNot(equals(empty)));
+  });
+
+  test(
+    'sync handshake sends sinceRevision and accepts no-change response',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      int? receivedSinceRevision;
+      server.transform(WebSocketTransformer()).listen((socket) {
+        socket.listen((raw) {
+          final message = jsonDecode(raw as String) as Map<String, dynamic>;
+          if (message['type'] == 'client_capabilities') {
+            socket.add(
+              jsonEncode({
+                'type': 'session_list',
+                'sessions': <Object>[],
+                'protocolVersion': 1,
+                'minimumProtocolVersion': 1,
+              }),
+            );
+          } else if (message['type'] == 'sync_prompt_history') {
+            receivedSinceRevision = message['sinceRevision'] as int?;
+            socket.add(
+              jsonEncode({
+                'type': 'prompt_history_sync_result',
+                'success': true,
+                'bridgeInstanceId': 'bridge-1',
+                'revision': 7,
+                'syncedAt': '2026-06-01T00:00:00.000Z',
+                'fullSnapshot': false,
+                'entries': <Object>[],
+              }),
+            );
+          }
+        });
+      });
+
+      final service = PromptHistoryService(DatabaseService());
+      final channel = WebSocketChannel.connect(
+        Uri.parse('ws://127.0.0.1:${server.port}'),
+      );
+      final result = await service
+          .performPromptHistorySyncHandshake(
+            channel: channel,
+            syncRequest: ClientMessage.syncPromptHistory(
+              clientId: 'test-client',
+              clientName: 'Test',
+              sinceRevision: 7,
+              includeDeleted: true,
+            ),
+          )
+          .timeout(const Duration(seconds: 2));
+
+      expect(receivedSinceRevision, 7);
+      expect(result, isA<PromptHistorySyncResultMessage>());
+      final syncResult = result as PromptHistorySyncResultMessage;
+      expect(syncResult.success, isTrue);
+      expect(syncResult.fullSnapshot, isFalse);
+      expect(syncResult.entries, isEmpty);
+      expect(syncResult.revision, 7);
+
+      await channel.sink.close();
+      await server.close(force: true);
+    },
+  );
 }
 
 PromptHistoryEntry _entry({
