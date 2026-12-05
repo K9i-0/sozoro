@@ -2,18 +2,112 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/theme/markdown_style.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('AppTheme.resolveTypographyLocale', () {
+    test('uses explicit CJK app locale over platform locales', () {
+      expect(
+        AppTheme.resolveTypographyLocale(
+          appLocale: const Locale('ja'),
+          platformLocales: const [Locale('zh', 'CN')],
+        ),
+        const Locale('ja'),
+      );
+      expect(
+        AppTheme.resolveTypographyLocale(
+          appLocale: const Locale('ko'),
+          platformLocales: const [Locale('ja', 'JP')],
+        ),
+        const Locale('ko'),
+      );
+      expect(
+        AppTheme.resolveTypographyLocale(
+          appLocale: const Locale('zh'),
+          platformLocales: const [Locale('ja', 'JP')],
+        ),
+        const Locale('zh'),
+      );
+    });
+
+    test(
+      'picks first CJK platform locale when app locale is English or system',
+      () {
+        expect(
+          AppTheme.resolveTypographyLocale(
+            appLocale: const Locale('en'),
+            platformLocales: const [Locale('ja', 'JP')],
+          ),
+          const Locale('ja', 'JP'),
+        );
+        expect(
+          AppTheme.resolveTypographyLocale(
+            appLocale: const Locale('en'),
+            platformLocales: const [Locale('en', 'US'), Locale('ja', 'JP')],
+          ),
+          const Locale('ja', 'JP'),
+        );
+        expect(
+          AppTheme.resolveTypographyLocale(
+            appLocale: const Locale('en'),
+            platformLocales: const [Locale('en', 'US'), Locale('ko', 'KR')],
+          ),
+          const Locale('ko', 'KR'),
+        );
+        expect(
+          AppTheme.resolveTypographyLocale(
+            appLocale: const Locale('en'),
+            platformLocales: const [Locale('en', 'US'), Locale('zh', 'TW')],
+          ),
+          const Locale('zh', 'TW'),
+        );
+        expect(
+          AppTheme.resolveTypographyLocale(
+            appLocale: null,
+            platformLocales: const [Locale('en', 'US'), Locale('ja', 'JP')],
+          ),
+          const Locale('ja', 'JP'),
+        );
+      },
+    );
+
+    test('falls back to app or primary platform locale when no CJK locale', () {
+      expect(
+        AppTheme.resolveTypographyLocale(
+          appLocale: const Locale('en'),
+          platformLocales: const [Locale('en', 'US'), Locale('fr', 'FR')],
+        ),
+        const Locale('en'),
+      );
+      expect(
+        AppTheme.resolveTypographyLocale(
+          appLocale: null,
+          platformLocales: const [Locale('en', 'US')],
+        ),
+        const Locale('en', 'US'),
+      );
+      expect(
+        AppTheme.resolveTypographyLocale(
+          appLocale: null,
+          platformLocales: const [],
+        ),
+        isNull,
+      );
+    });
+  });
+
   group('AppTheme font fallback', () {
     test('applies Chinese system font fallback only for zh locale', () {
-      final zhFallback = AppTheme.lightThemeForLocale(const Locale('zh'))
-          .textTheme
-          .bodyMedium
-          ?.fontFamilyFallback;
+      final zhTheme = AppTheme.lightThemeForLocale(const Locale('zh'));
+      final zhBody = zhTheme.textTheme.bodyMedium;
 
-      _expectChineseFallback(zhFallback);
+      _expectChineseFallback(zhBody?.fontFamilyFallback);
+      expect(
+        zhBody?.locale,
+        const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
+      );
 
       for (final locale in [
         null,
@@ -28,6 +122,123 @@ void main() {
         _expectNoChineseFallback(fallback, reason: 'locale=$locale');
       }
     });
+
+    test('applies Japanese locale and fallback for ja locales', () {
+      final jaTheme = AppTheme.lightThemeForLocale(const Locale('ja', 'JP'));
+      final body = jaTheme.textTheme.bodyMedium;
+      final title = jaTheme.textTheme.titleMedium;
+      final appBarTitle = jaTheme.appBarTheme.titleTextStyle;
+
+      expect(body?.locale, const Locale('ja', 'JP'));
+      expect(title?.locale, const Locale('ja', 'JP'));
+      expect(appBarTitle?.locale, const Locale('ja', 'JP'));
+      expect(
+        body?.fontFamilyFallback,
+        containsAll(['Yu Gothic UI', 'Hiragino Sans', 'Noto Sans CJK JP']),
+      );
+      _expectNoChineseFallback(body?.fontFamilyFallback, reason: 'ja-JP');
+    });
+
+    test('applies Korean locale and fallback for ko locales', () {
+      final koTheme = AppTheme.darkThemeForLocale(const Locale('ko', 'KR'));
+      final body = koTheme.textTheme.bodyMedium;
+
+      expect(body?.locale, const Locale('ko', 'KR'));
+      expect(
+        body?.fontFamilyFallback,
+        containsAll([
+          'Malgun Gothic',
+          'Apple SD Gothic Neo',
+          'Noto Sans CJK KR',
+        ]),
+      );
+      _expectNoChineseFallback(body?.fontFamilyFallback, reason: 'ko-KR');
+    });
+
+    test('distinguishes Traditional and Simplified Chinese locales', () {
+      for (final tcLocale in [
+        const Locale('zh', 'TW'),
+        const Locale('zh', 'HK'),
+        const Locale('zh', 'MO'),
+        const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+      ]) {
+        final body = AppTheme.lightThemeForLocale(tcLocale)
+            .textTheme
+            .bodyMedium;
+        expect(body?.locale?.scriptCode, 'Hant', reason: 'locale=$tcLocale');
+        expect(
+          body?.fontFamilyFallback,
+          containsAll([
+            'Microsoft JhengHei',
+            'PingFang TC',
+            'Noto Sans CJK TC',
+          ]),
+          reason: 'locale=$tcLocale',
+        );
+        _expectNoChineseFallback(
+          body?.fontFamilyFallback,
+          reason: 'locale=$tcLocale',
+        );
+      }
+
+      final explicitHansTw = const Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: 'Hans',
+        countryCode: 'TW',
+      );
+      final hansBody = AppTheme.lightThemeForLocale(explicitHansTw)
+          .textTheme
+          .bodyMedium;
+      expect(hansBody?.locale?.scriptCode, 'Hans');
+      _expectChineseFallback(hansBody?.fontFamilyFallback);
+    });
+
+    test('leaves locale and fallback null for non-CJK locales', () {
+      for (final locale in [
+        null,
+        const Locale('en'),
+        const Locale('en', 'US'),
+      ]) {
+        final body = AppTheme.lightThemeForLocale(locale).textTheme.bodyMedium;
+        expect(body?.locale, isNull, reason: 'locale=$locale');
+        expect(body?.fontFamilyFallback, isNull, reason: 'locale=$locale');
+      }
+    });
+
+    testWidgets(
+      'propagates CJK text locale into DefaultTextStyle and Markdown under English UI',
+      (tester) async {
+        TextStyle? defaultStyle;
+        TextStyle? markdownBodyStyle;
+        TextStyle? markdownCodeStyle;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            theme: AppTheme.lightThemeForLocale(const Locale('ja', 'JP')),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  defaultStyle = DefaultTextStyle.of(context).style;
+                  final mdTheme = buildMarkdownTheme(context);
+                  markdownBodyStyle = mdTheme.bodyStyle;
+                  markdownCodeStyle = mdTheme.codeBlockStyle.textStyle;
+                  return const Text('Pubパッケージのアーカイブ化に関する記事');
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(defaultStyle?.locale, const Locale('ja', 'JP'));
+        expect(markdownBodyStyle?.locale, const Locale('ja', 'JP'));
+        expect(markdownCodeStyle?.locale, const Locale('ja', 'JP'));
+        expect(
+          markdownCodeStyle?.fontFamilyFallback,
+          containsAll(['monospace', 'Noto Sans CJK JP']),
+        );
+      },
+    );
   });
 
   group('AppTheme surfaces and contrast', () {

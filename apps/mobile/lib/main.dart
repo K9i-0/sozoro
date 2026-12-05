@@ -356,7 +356,7 @@ class CcpocketApp extends StatefulWidget {
   State<CcpocketApp> createState() => _CcpocketAppState();
 }
 
-class _CcpocketAppState extends State<CcpocketApp> {
+class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
   AppLinks? _appLinks;
   final _deepLinkNotifier = ValueNotifier<ConnectionParams?>(null);
   StreamSubscription<Uri>? _linkSub;
@@ -372,6 +372,7 @@ class _CcpocketAppState extends State<CcpocketApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _deepLinkDispatcher = DeepLinkDispatcher(_handleUri);
 
     // Clear stale notifications on launch and whenever the app is resumed.
@@ -553,7 +554,13 @@ class _CcpocketAppState extends State<CcpocketApp> {
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    setState(() {});
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_routerInitialized) {
       StoreScreenshotState.navigatorKeys.remove(_appRouter.navigatorKey);
     }
@@ -578,8 +585,10 @@ class _CcpocketAppState extends State<CcpocketApp> {
         final appLocale = settings.appLocaleId.isEmpty
             ? null
             : Locale(settings.appLocaleId);
-        final themeLocale =
-            appLocale ?? WidgetsBinding.instance.platformDispatcher.locale;
+        final themeLocale = AppTheme.resolveTypographyLocale(
+          appLocale: appLocale,
+          platformLocales: WidgetsBinding.instance.platformDispatcher.locales,
+        );
         updateReleaseErrorWidgetLocale(appLocale);
         return ConnectDeepLinkScope(
           notifier: _deepLinkNotifier,

@@ -214,10 +214,14 @@ MarkdownThemeData buildMarkdownTheme(BuildContext context) {
   final codeBaseStyle = codeSettings.style(
     color: baseStyle.color,
     fontWeight: FontWeight.w500,
+    locale: baseStyle.locale,
+    fontFamilyFallback: baseStyle.fontFamilyFallback,
   );
   final codeBlockTextStyle = codeSettings.style(
     height: 1.45,
     color: cs.onSurface,
+    locale: baseStyle.locale,
+    fontFamilyFallback: baseStyle.fontFamilyFallback,
   );
   final selectionColor =
       theme.textSelectionTheme.selectionColor ??

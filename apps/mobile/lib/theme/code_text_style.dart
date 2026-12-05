@@ -26,15 +26,21 @@ class CodeTextSettings {
     double height = codeLineHeight,
     FontWeight? fontWeight,
     Color? backgroundColor,
+    Locale? locale,
+    List<String>? fontFamilyFallback,
   }) {
+    final fallbacks = fontFamilyFallback == null || fontFamilyFallback.isEmpty
+        ? _fontFallbacks
+        : [..._fontFallbacks, ...fontFamilyFallback];
     return TextStyle(
       fontFamily: family.fontFamily,
-      fontFamilyFallback: _fontFallbacks,
+      fontFamilyFallback: fallbacks,
       fontSize: fontSize ?? this.fontSize,
       height: height,
       fontWeight: fontWeight,
       color: color,
       backgroundColor: backgroundColor,
+      locale: locale,
     );
   }
 }

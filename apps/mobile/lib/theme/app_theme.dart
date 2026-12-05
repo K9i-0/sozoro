@@ -9,11 +9,129 @@ import 'package:material_ui/material_ui.dart';
 // ---------------------------------------------------------------------------
 
 class AppTheme {
-  static const List<String> _zhFontFallback = [
+  static const List<String> _jaFontFallback = [
+    'Yu Gothic UI', // Windows
+    'Hiragino Sans', // macOS / iOS
+    'Noto Sans CJK JP', // Linux / Android
+  ];
+
+  static const List<String> _koFontFallback = [
+    'Malgun Gothic', // Windows
+    'Apple SD Gothic Neo', // macOS / iOS
+    'Noto Sans CJK KR', // Linux / Android
+  ];
+
+  static const List<String> _zhHansFontFallback = [
     'Microsoft YaHei', // Windows
     'PingFang SC', // macOS / iOS
     'Noto Sans CJK SC', // Linux / Android
   ];
+
+  static const List<String> _zhHantFontFallback = [
+    'Microsoft JhengHei', // Windows
+    'PingFang TC', // macOS / iOS
+    'Noto Sans CJK TC', // Linux / Android
+  ];
+
+  /// Resolves the locale that should govern CJK glyph selection.
+  ///
+  /// When the user explicitly selects a CJK app language (`ja`, `ko`, `zh`),
+  /// that language wins. Otherwise (e.g. English UI on a Japanese, Korean, or
+  /// Traditional Chinese device), pick the first CJK locale from
+  /// [platformLocales] so Android's font fallback does not default to
+  /// Simplified Chinese (`zh-Hans`).
+  static Locale? resolveTypographyLocale({
+    Locale? appLocale,
+    Iterable<Locale> platformLocales = const [],
+  }) {
+    if (appLocale != null && _isCjkLanguage(appLocale.languageCode)) {
+      return appLocale;
+    }
+    for (final locale in platformLocales) {
+      if (_isCjkLanguage(locale.languageCode)) {
+        return locale;
+      }
+    }
+    if (appLocale != null) {
+      return appLocale;
+    }
+    final iterator = platformLocales.iterator;
+    return iterator.moveNext() ? iterator.current : null;
+  }
+
+  static bool _isCjkLanguage(String languageCode) {
+    return switch (languageCode.toLowerCase()) {
+      'ja' || 'ko' || 'zh' => true,
+      _ => false,
+    };
+  }
+
+  static bool _isTraditionalChinese(Locale locale) {
+    final script = locale.scriptCode?.toLowerCase();
+    if (script == 'hant') return true;
+    if (script == 'hans') return false;
+    final country = locale.countryCode?.toUpperCase();
+    return country == 'TW' || country == 'HK' || country == 'MO';
+  }
+
+  static Locale? _cjkTextLocale(Locale? locale) {
+    if (locale == null) return null;
+    final lang = locale.languageCode.toLowerCase();
+    final country = locale.countryCode;
+    final normalizedCountry = (country != null && country.isNotEmpty)
+        ? country.toUpperCase()
+        : null;
+    return switch (lang) {
+      'ja' => Locale('ja', normalizedCountry),
+      'ko' => Locale('ko', normalizedCountry),
+      'zh' => Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: _isTraditionalChinese(locale) ? 'Hant' : 'Hans',
+        countryCode: normalizedCountry,
+      ),
+      _ => null,
+    };
+  }
+
+  static List<String>? _cjkFontFallback(Locale? locale) {
+    if (locale == null) return null;
+    return switch (locale.languageCode.toLowerCase()) {
+      'ja' => _jaFontFallback,
+      'ko' => _koFontFallback,
+      'zh' =>
+        _isTraditionalChinese(locale)
+            ? _zhHantFontFallback
+            : _zhHansFontFallback,
+      _ => null,
+    };
+  }
+
+  static TextTheme _applyCjkTypography(
+    TextTheme textTheme, {
+    Locale? locale,
+    List<String>? fontFamilyFallback,
+  }) {
+    TextStyle? apply(TextStyle? style) =>
+        style?.copyWith(locale: locale, fontFamilyFallback: fontFamilyFallback);
+
+    return textTheme.copyWith(
+      displayLarge: apply(textTheme.displayLarge),
+      displayMedium: apply(textTheme.displayMedium),
+      displaySmall: apply(textTheme.displaySmall),
+      headlineLarge: apply(textTheme.headlineLarge),
+      headlineMedium: apply(textTheme.headlineMedium),
+      headlineSmall: apply(textTheme.headlineSmall),
+      titleLarge: apply(textTheme.titleLarge),
+      titleMedium: apply(textTheme.titleMedium),
+      titleSmall: apply(textTheme.titleSmall),
+      bodyLarge: apply(textTheme.bodyLarge),
+      bodyMedium: apply(textTheme.bodyMedium),
+      bodySmall: apply(textTheme.bodySmall),
+      labelLarge: apply(textTheme.labelLarge),
+      labelMedium: apply(textTheme.labelMedium),
+      labelSmall: apply(textTheme.labelSmall),
+    );
+  }
 
   static ThemeData get lightTheme {
     return lightThemeForLocale(null);
@@ -407,8 +525,14 @@ class AppTheme {
       ),
     );
 
-    if (locale?.languageCode.toLowerCase() == 'zh') {
-      return textTheme.apply(fontFamilyFallback: _zhFontFallback);
+    final cjkLocale = _cjkTextLocale(locale);
+    final fontFallback = _cjkFontFallback(locale);
+    if (cjkLocale != null || fontFallback != null) {
+      return _applyCjkTypography(
+        textTheme,
+        locale: cjkLocale,
+        fontFamilyFallback: fontFallback,
+      );
     }
     return textTheme;
   }
