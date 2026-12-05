@@ -172,19 +172,29 @@ export async function handleSyncPromptHistory(
     return;
   }
   try {
+    const mergedClientEntries = Boolean(msg.entries?.length);
     if (msg.entries?.length) {
       await server.promptHistoryStore.mergeClientEntries(msg.entries);
     }
+    const revision = server.promptHistoryStore.revision;
+    const isUpToDate =
+      !mergedClientEntries &&
+      typeof msg.sinceRevision === "number" &&
+      msg.sinceRevision === revision;
     server.send(ws, {
       type: "prompt_history_sync_result",
       success: true,
       bridgeInstanceId: server.promptHistoryStore.bridgeInstanceId,
-      revision: server.promptHistoryStore.revision,
+      revision,
       syncedAt: new Date().toISOString(),
-      fullSnapshot: true,
-      entries: server.promptHistoryStore.list(msg.includeDeleted ?? true),
+      fullSnapshot: !isUpToDate,
+      entries: isUpToDate
+        ? []
+        : server.promptHistoryStore.list(msg.includeDeleted ?? true),
     });
-    broadcastPromptHistoryStatus(server);
+    if (mergedClientEntries) {
+      broadcastPromptHistoryStatus(server);
+    }
   } catch (err) {
     server.send(ws, {
       type: "prompt_history_sync_result",
