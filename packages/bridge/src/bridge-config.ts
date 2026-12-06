@@ -37,6 +37,20 @@ export interface BridgeSettingDefinition {
   values?: readonly string[];
   /** Env value that means `true` for a `boolean` setting (default `"1"`). */
   trueValue?: string;
+  /**
+   * A `boolean` setting that is on unless turned off. Off is written to the
+   * environment as `"0"`; see [envFlagDefaultOn].
+   */
+  defaultTrue?: boolean;
+}
+
+/**
+ * Value of an environment flag that is on by default: only `0` or `false`
+ * turns it off, so an unset or empty variable leaves it on.
+ */
+export function envFlagDefaultOn(raw: string | undefined): boolean {
+  const value = raw?.trim().toLowerCase();
+  return value !== "0" && value !== "false";
 }
 
 export const BRIDGE_SETTINGS: readonly BridgeSettingDefinition[] = [
@@ -77,6 +91,7 @@ export const BRIDGE_SETTINGS: readonly BridgeSettingDefinition[] = [
     key: "sessionMessaging",
     env: "BRIDGE_SESSION_MESSAGING",
     type: "boolean",
+    defaultTrue: true,
   },
   {
     key: "sessionMessagingExcludeAntigravity",
@@ -261,7 +276,9 @@ function toEnvValue(
   value: BridgeSettingValue,
 ): string | undefined {
   if (def.type === "boolean") {
-    // `false` is the default of every boolean setting: leave the variable unset.
+    if (def.defaultTrue) return value === false ? "0" : "1";
+    // `false` is the default of the other boolean settings: leave the
+    // variable unset.
     return value === true ? def.trueValue ?? "1" : undefined;
   }
   if (Array.isArray(value)) return value.join(",");
@@ -278,6 +295,7 @@ function fromEnvValue(
       return Number.isSafeInteger(port) ? port : raw;
     }
     case "boolean":
+      if (def.defaultTrue) return envFlagDefaultOn(raw);
       return raw === (def.trueValue ?? "1");
     case "dirs":
       return raw.split(",").map((dir) => dir.trim()).filter(Boolean);
@@ -300,7 +318,7 @@ function defaultValue(
     case "codexAppServerMode":
       return "private";
     default:
-      return def.type === "boolean" ? false : null;
+      return def.type === "boolean" ? def.defaultTrue === true : null;
   }
 }
 
