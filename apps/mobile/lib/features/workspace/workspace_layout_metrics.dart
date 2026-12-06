@@ -11,6 +11,15 @@ const double kWorkspaceMinCenterPaneWidth = 360;
 /// Narrowest tool pane the workspace lays out by default.
 const double kWorkspaceMinToolPaneWidth = 240;
 
+/// Shortest bottom terminal pane the workspace lays out by default.
+const double kWorkspaceMinBottomPaneHeight = 160.0;
+
+/// Default bottom terminal pane height when no user height is persisted.
+const double kWorkspaceDefaultBottomPaneHeight = 260.0;
+
+/// Minimum center pane height preserved above an open bottom terminal pane.
+const double kWorkspaceMinCenterHeightWithBottom = 220.0;
+
 /// Width of the hairline between adjacent panes.
 const double kWorkspacePaneDividerWidth = 1;
 

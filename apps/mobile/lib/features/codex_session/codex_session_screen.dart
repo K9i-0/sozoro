@@ -34,6 +34,7 @@ import '../../widgets/new_session_sheet.dart'
     show permissionModeFromRaw, sandboxModeFromRaw;
 import '../session_list/workspace_shell_screen.dart';
 import '../session_link/widgets/session_unavailable_view.dart';
+import '../terminal/terminal_screen.dart';
 import '../../widgets/approval_bar.dart';
 import '../../widgets/bubbles/ask_user_question_widget.dart';
 import '../../widgets/screenshot_sheet.dart';
@@ -1151,6 +1152,42 @@ class _CodexChatBody extends HookWidget {
                           );
                         },
                       ),
+                    IconButton(
+                      key: const ValueKey('appbar_terminal_button'),
+                      icon: Icon(
+                        Icons.terminal,
+                        size: 18,
+                        color: (currentShell?.isTerminalPaneOpen ?? false)
+                            ? Theme.of(context).colorScheme.primary
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      tooltip: l.terminalToggleTooltip,
+                      onPressed: () {
+                        final shell = WorkspaceShellScreen.maybeOf(context);
+                        final terminalPath =
+                            effectiveWorktreePath ?? effectiveProjectPath;
+                        if (shell != null) {
+                          shell.toggleTerminalPane(
+                            projectPath: terminalPath,
+                            sessionId: sessionId,
+                          );
+                          return;
+                        }
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => TerminalScreen(
+                              projectPath: terminalPath,
+                              sessionId: sessionId,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     if (showMessageHistoryAction)
                       IconButton(
                         key: const ValueKey('appbar_message_history_button'),

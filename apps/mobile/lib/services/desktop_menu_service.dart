@@ -31,6 +31,7 @@ enum DesktopMenuAction {
   toggleGitPane('toggleGitPane'),
   toggleExplorePane('toggleExplorePane'),
   toggleGalleryPane('toggleGalleryPane'),
+  toggleTerminalPane('toggleTerminalPane'),
   actualSize('actualSize'),
   zoomIn('zoomIn'),
   zoomOut('zoomOut'),

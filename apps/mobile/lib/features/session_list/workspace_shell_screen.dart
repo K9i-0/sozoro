@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -29,6 +30,7 @@ import '../../features/settings/state/settings_state.dart';
 import '../../features/settings/widgets/check_for_updates_dialog.dart';
 import '../../features/settings/widgets/keyboard_shortcuts_dialog.dart';
 import '../../features/setup_guide/setup_guide_screen.dart';
+import '../../features/terminal/terminal_screen.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/machine.dart';
 import '../../models/messages.dart';
@@ -64,11 +66,15 @@ const _paneResizePointerHandleWidth = 12.0;
 const _paneResizeTouchHandleWidth = 44.0;
 const _minCenterPaneWidth = kWorkspaceMinCenterPaneWidth;
 const _minRightPaneWidth = kWorkspaceMinToolPaneWidth;
+const _minBottomPaneHeight = kWorkspaceMinBottomPaneHeight;
+const _defaultBottomPaneHeight = kWorkspaceDefaultBottomPaneHeight;
+const _minCenterHeightWithBottom = kWorkspaceMinCenterHeightWithBottom;
 const _minUserLeftPaneWidth = 220.0;
 const _maxUserLeftPaneWidth = 480.0;
 
 const _prefKeyLeftPaneWidth = 'workspace_left_pane_width';
 const _prefKeyRightPaneWidth = 'workspace_right_pane_width';
+const _prefKeyBottomPaneHeight = 'workspace_bottom_pane_height';
 const _prefKeySidebarCollapsed = 'workspace_sidebar_collapsed';
 
 enum _WorkspaceLayoutMode { single, multiPane }
@@ -130,6 +136,17 @@ double _minAllowedRightPaneWidth(double maxWidth) {
   return maxWidth < _minRightPaneWidth ? maxWidth : _minRightPaneWidth;
 }
 
+double _maxBottomPaneHeight({required double totalHeight}) {
+  final availableHeight =
+      totalHeight - _paneResizeHandleWidth - _minCenterHeightWithBottom;
+  return availableHeight.clamp(0.0, double.infinity);
+}
+
+double _minAllowedBottomPaneHeight(double maxHeight) {
+  if (maxHeight <= 0) return 0;
+  return maxHeight < _minBottomPaneHeight ? maxHeight : _minBottomPaneHeight;
+}
+
 double _resizeHandleHitWidth(TargetPlatform platform) {
   if (platform == TargetPlatform.macOS ||
       platform == TargetPlatform.windows ||
@@ -159,6 +176,8 @@ class _DesktopMenuSyncSnapshot {
     required this.isSinglePane,
     required this.isSidebarCollapsed,
     required this.toolKind,
+    required this.isTerminalOpen,
+    required this.terminalHasFocus,
     required this.checkingForUpdates,
   });
 
@@ -171,6 +190,8 @@ class _DesktopMenuSyncSnapshot {
   final bool isSinglePane;
   final bool isSidebarCollapsed;
   final _ToolPaneKind toolKind;
+  final bool isTerminalOpen;
+  final bool terminalHasFocus;
   final bool checkingForUpdates;
 
   @override
@@ -185,6 +206,8 @@ class _DesktopMenuSyncSnapshot {
       other.isSinglePane == isSinglePane &&
       other.isSidebarCollapsed == isSidebarCollapsed &&
       other.toolKind == toolKind &&
+      other.isTerminalOpen == isTerminalOpen &&
+      other.terminalHasFocus == terminalHasFocus &&
       other.checkingForUpdates == checkingForUpdates;
 
   @override
@@ -198,6 +221,8 @@ class _DesktopMenuSyncSnapshot {
     isSinglePane,
     isSidebarCollapsed,
     toolKind,
+    isTerminalOpen,
+    terminalHasFocus,
     checkingForUpdates,
   );
 }
@@ -308,6 +333,8 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   bool _rootVisible = true;
   final _centerNavigatorKey = GlobalKey<NavigatorState>();
   final _toolNavigatorKey = GlobalKey<NavigatorState>();
+  final _terminalNavigatorKey = GlobalKey<NavigatorState>();
+  final _workspaceFocusNode = FocusNode(debugLabel: 'workspace_shell');
   // Back-swipe progress of the pane navigators. A compact back swipe reveals
   // the list underneath, so it must be live (not obscured) during the drag.
   final Map<GlobalKey<NavigatorState>, ValueListenable<bool>>
@@ -357,6 +384,8 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   StreamSubscription<DesktopMenuAction>? _desktopMenuActionSub;
   double? _leftPaneUserWidth;
   double? _rightPaneUserWidth;
+  double? _bottomPaneUserHeight;
+  bool _terminalHasFocus = false;
   bool _checkingForUpdates = false;
   bool _shortcutsDialogOpen = false;
   Set<String> _unseenSessionIds = const {};
@@ -371,9 +400,13 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
 
   WorkspaceNavigationState get _state => _navigation.state;
   WorkspaceToolPaneData? get _toolPane => _state.tool;
+  WorkspaceTerminalPaneData? get _terminalPane => _state.terminal;
   WorkspaceSessionSelection? get _selectedSession => _state.selection;
   WorkspaceCenterOverlay get _centerOverlay => _state.overlay;
   bool get canOpenToolPane => true;
+  bool get isTerminalPaneOpen => _terminalPane != null;
+  WorkspaceTerminalPaneData? get terminalPane => _terminalPane;
+  bool get isTerminalFocused => _terminalHasFocus;
 
   /// Opens the new-session sheet of the session list, while it can start one
   /// (connected). Lets a chat offer New when the list is not in reach, as on
@@ -390,7 +423,8 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   bool get isLeftPaneVisible => isSinglePane
       ? (_selectedSession == null &&
             _centerOverlay == WorkspaceCenterOverlay.none &&
-            _toolPane == null)
+            _toolPane == null &&
+            _terminalPane == null)
       : (!_toolCoversList && !_state.isSidebarCollapsed);
   WorkspaceSessionSelection? get selectedSession => _selectedSession;
   String? get liveSessionId => _state.liveSessionId;
@@ -421,6 +455,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     if (!mounted) return;
     final savedLeft = prefs.getDouble(_prefKeyLeftPaneWidth);
     final savedRight = prefs.getDouble(_prefKeyRightPaneWidth);
+    final savedBottom = prefs.getDouble(_prefKeyBottomPaneHeight);
     final savedCollapsed = prefs.getBool(_prefKeySidebarCollapsed);
     final nextLeft =
         savedLeft != null &&
@@ -435,10 +470,19 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
             savedRight >= _minRightPaneWidth
         ? savedRight
         : null;
-    if (nextLeft != _leftPaneUserWidth || nextRight != _rightPaneUserWidth) {
+    final nextBottom =
+        savedBottom != null &&
+            savedBottom.isFinite &&
+            savedBottom >= _minBottomPaneHeight
+        ? savedBottom
+        : null;
+    if (nextLeft != _leftPaneUserWidth ||
+        nextRight != _rightPaneUserWidth ||
+        nextBottom != _bottomPaneUserHeight) {
       setState(() {
         _leftPaneUserWidth = nextLeft;
         _rightPaneUserWidth = nextRight;
+        _bottomPaneUserHeight = nextBottom;
       });
     }
     if (savedCollapsed != null && savedCollapsed != _state.isSidebarCollapsed) {
@@ -454,6 +498,11 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   Future<void> _persistRightPaneWidth(double width) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_prefKeyRightPaneWidth, width);
+  }
+
+  Future<void> _persistBottomPaneHeight(double height) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_prefKeyBottomPaneHeight, height);
   }
 
   Future<void> _persistSidebarCollapsed(bool collapsed) async {
@@ -484,7 +533,9 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
         _browserBuilder == null &&
         _selectedSession != null &&
         _centerOverlay == WorkspaceCenterOverlay.none &&
-        (!isSinglePane || _toolPane == null || _state.centerInFront);
+        (!isSinglePane ||
+            ((_toolPane == null || _state.centerInFront) &&
+                (_terminalPane == null || !_state.terminalInFront)));
     if (visible) {
       NotificationService.instance.setActiveSession(
         owner: this,
@@ -516,6 +567,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     _desktopMenuActionSub = _desktopMenuService.actions.listen(
       handleDesktopMenuAction,
     );
+    HardwareKeyboard.instance.addHandler(_handleTerminalToggleHardwareKey);
     unawaited(_loadPersistedPaneLayout());
   }
 
@@ -641,6 +693,59 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
 
   void openSessionGalleryPane({required String sessionId}) {
     _openToolPane(GalleryToolPaneData(sessionId: sessionId));
+  }
+
+  void openTerminalPane({String? projectPath, String? sessionId}) {
+    final bridge = context.read<BridgeService>();
+    final sessions = bridge.sessions;
+    final resolvedSessionId =
+        sessionId ?? _state.liveSessionId ?? _selectedSession?.sessionId;
+    final resolvedProjectPath =
+        projectPath ??
+        _activeWorktreePath(sessions) ??
+        _activeProjectPath(sessions);
+    _navigation.openTerminalPane(
+      projectPath: resolvedProjectPath,
+      sessionId: resolvedSessionId,
+    );
+  }
+
+  void closeTerminalPane({int? entry}) {
+    if (entry != null && entry != _state.terminalEntry) return;
+    final wasFocused = _terminalHasFocus;
+    if (_terminalHasFocus) {
+      setState(() => _terminalHasFocus = false);
+    }
+    _navigation.closeTerminalPane(entry: entry);
+    if (wasFocused) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_rootVisible) return;
+        if (!_workspaceFocusNode.hasFocus) {
+          _workspaceFocusNode.requestFocus();
+        }
+      });
+    }
+  }
+
+  void toggleTerminalPane({String? projectPath, String? sessionId}) {
+    if (_terminalPane != null) {
+      closeTerminalPane();
+    } else {
+      openTerminalPane(projectPath: projectPath, sessionId: sessionId);
+    }
+  }
+
+  void _handleTerminalFocusChanged(bool hasFocus) {
+    if (_terminalHasFocus == hasFocus || !mounted) return;
+    _terminalHasFocus = hasFocus;
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
   }
 
   void openSettingsCenter({
@@ -819,6 +924,23 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     }
   }
 
+  void resizeBottomPane(
+    double nextHeight,
+    double totalHeight, {
+    bool persist = false,
+  }) {
+    if (isSinglePane || _terminalPane == null) return;
+    final maxHeight = _maxBottomPaneHeight(totalHeight: totalHeight);
+    final minHeight = _minAllowedBottomPaneHeight(maxHeight);
+    final clamped = nextHeight.clamp(minHeight, maxHeight).toDouble();
+    setState(() {
+      _bottomPaneUserHeight = clamped;
+    });
+    if (persist) {
+      unawaited(_persistBottomPaneHeight(clamped));
+    }
+  }
+
   void closeToolPane({int? entry}) {
     if (entry != null && entry != _state.toolEntry) return;
     _forgetToolPaneForSession(_state.liveSessionId ?? _toolPane?.sessionId);
@@ -840,6 +962,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
 
   void resetWorkspace() {
     closeFileBrowser();
+    _terminalHasFocus = false;
     _toolPaneSnapshots.clear();
     _toolPaneBindings.clear();
     _navigation.reset();
@@ -893,6 +1016,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   void clearSelectedSession({int? entry}) {
     if (entry != null && entry != _state.sessionEntry) return;
     closeFileBrowser();
+    _terminalHasFocus = false;
     _toolPaneSnapshots.clear();
     _toolPaneBindings.clear();
     _navigation.closeSession();
@@ -1011,8 +1135,17 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
       popCenterOverlay();
       return;
     }
+    if (_terminalPane != null &&
+        (_terminalHasFocus || _state.terminalInFront || _toolPane == null)) {
+      closeTerminalPane();
+      return;
+    }
     if (_toolPane != null) {
       closeToolPane();
+      return;
+    }
+    if (_terminalPane != null) {
+      closeTerminalPane();
       return;
     }
     if (_selectedSession != null) {
@@ -1152,6 +1285,12 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
         } else {
           openSessionGalleryPane(sessionId: sessionId);
         }
+      case DesktopMenuAction.toggleTerminalPane:
+        if (!showConnectedUI) return;
+        toggleTerminalPane(
+          projectPath: worktreePath ?? projectPath,
+          sessionId: sessionId,
+        );
       case DesktopMenuAction.reload:
         refreshHandler?.call();
       case DesktopMenuAction.disconnect:
@@ -1195,6 +1334,24 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     }
   }
 
+  bool _handleTerminalToggleHardwareKey(KeyEvent event) {
+    if (!mounted || !_rootVisible || event is! KeyDownEvent) return false;
+    if (event.logicalKey != LogicalKeyboardKey.keyJ) return false;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isAltPressed || keyboard.isShiftPressed) return false;
+    if (isDesktopPlatform && !isMacOSPlatform) {
+      if (!keyboard.isControlPressed || keyboard.isMetaPressed) return false;
+      handleDesktopMenuAction(DesktopMenuAction.toggleTerminalPane);
+      return true;
+    }
+    if (isIOSPlatform) {
+      if (!keyboard.isMetaPressed || keyboard.isControlPressed) return false;
+      handleDesktopMenuAction(DesktopMenuAction.toggleTerminalPane);
+      return true;
+    }
+    return false;
+  }
+
   Map<ShortcutActivator, VoidCallback> _desktopShortcutBindings() {
     if (isMacOSPlatform) {
       // macOS native NSMenu (AppMenuBridge.swift) handles all menu key
@@ -1211,6 +1368,12 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
       };
     }
     if (isDesktopPlatform) {
+      if (_terminalHasFocus) {
+        // Bypass conflicting Ctrl+* desktop shortcuts while the terminal owns
+        // focus so shell keystrokes (Ctrl+W, Ctrl+K, Ctrl+R, Ctrl+N, etc.)
+        // reach the PTY. Ctrl+J is handled via _handleTerminalToggleHardwareKey.
+        return const <ShortcutActivator, VoidCallback>{};
+      }
       return <ShortcutActivator, VoidCallback>{
         const SingleActivator(
           LogicalKeyboardKey.comma,
@@ -1524,6 +1687,8 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
       isSinglePane: compact,
       isSidebarCollapsed: _state.isSidebarCollapsed,
       toolKind: toolKind,
+      isTerminalOpen: _terminalPane != null,
+      terminalHasFocus: _terminalHasFocus,
       checkingForUpdates: _checkingForUpdates,
     );
     final windowTitle = _resolveWindowTitle(
@@ -1558,6 +1723,10 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
 
     final closeTitle = switch (_centerOverlay) {
       WorkspaceCenterOverlay.settings => l.menuCloseSettings,
+      WorkspaceCenterOverlay.none
+          when _terminalPane != null &&
+              (_terminalHasFocus || _state.terminalInFront) =>
+        l.terminalCloseTab,
       WorkspaceCenterOverlay.none when hasActiveSession => l.menuCloseSession,
       _ => l.menuCloseWindow,
     };
@@ -1623,6 +1792,11 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                 title: l.menuGallery,
                 enabled: showConnectedUI && hasActiveSession,
                 checked: toolKind == _ToolPaneKind.gallery,
+              ),
+              DesktopMenuAction.toggleTerminalPane: DesktopMenuItemState(
+                title: l.terminalTitle,
+                enabled: showConnectedUI,
+                checked: _terminalPane != null,
               ),
               DesktopMenuAction.actualSize: DesktopMenuItemState(
                 title: l.menuActualSize,
@@ -1699,11 +1873,13 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     _stoppedSessionSub?.cancel();
     _navigationSub?.cancel();
     _desktopMenuActionSub?.cancel();
+    HardwareKeyboard.instance.removeHandler(_handleTerminalToggleHardwareKey);
     _navigation.close();
     if (_homeRouteIdentity case final identity?) {
       SessionRouteRegistry.instance.unregisterWorkspace(identity, this);
     }
     _presentationVersion.dispose();
+    _workspaceFocusNode.dispose();
     for (final notifier in _paneGestureNotifiers.values) {
       notifier.removeListener(_handlePaneGestureChanged);
     }
@@ -1717,7 +1893,11 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   /// exist after the first build, so this runs after each frame and is a no-op
   /// once attached.
   void _attachPaneGestureListeners() {
-    for (final key in [_centerNavigatorKey, _toolNavigatorKey]) {
+    for (final key in [
+      _centerNavigatorKey,
+      _toolNavigatorKey,
+      _terminalNavigatorKey,
+    ]) {
       final notifier = key.currentState?.userGestureInProgressNotifier;
       final attached = _paneGestureNotifiers[key];
       if (identical(notifier, attached)) continue;
@@ -1784,6 +1964,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
           );
           final layoutMode = _layoutModeForWidth(usableWidth, breakpoint);
           final showRightPane = _toolPane != null;
+          final showBottomPane = _terminalPane != null;
           // Below the three-pane width (only reachable with a lowered split
           // threshold), an open tool pane takes the list's place.
           final toolCoversList =
@@ -1807,14 +1988,16 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
           );
           final sessionEntry = _state.sessionEntry;
           final toolEntry = _state.toolEntry;
+          final terminalEntry = _state.terminalEntry;
           final overlayEntry = _state.overlayEntry;
           final hasCenter =
               _selectedSession != null ||
               _centerOverlay != WorkspaceCenterOverlay.none;
           // On compact layouts the list stays mounted underneath a covering
-          // chat/tool pane so its state survives; it must not rebuild there.
+          // chat/tool/terminal pane so its state survives; it must not rebuild there.
           final listCovered =
-              (compact && (hasCenter || showRightPane)) || sidebarHidden;
+              (compact && (hasCenter || showRightPane || showBottomPane)) ||
+              sidebarHidden;
           // During an interactive back swipe the list is being revealed, so
           // it is kept live (fresh data, running tickers) for the drag.
           final listObscured = listCovered && !_paneBackGestureInProgress;
@@ -1824,12 +2007,26 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
             );
           }
           _listWasCovered = listCovered;
-          final centerActive =
-              !compact ||
-              (hasCenter && (!showRightPane || _state.centerInFront));
-          final toolActive =
+          final terminalIsFront =
+              showBottomPane &&
+              (_state.terminalInFront || (!hasCenter && !showRightPane));
+          final toolIsFront =
+              !terminalIsFront &&
               showRightPane &&
-              (!compact || !hasCenter || !_state.centerInFront);
+              (!hasCenter || !_state.centerInFront);
+          final centerIsFront = !terminalIsFront && !toolIsFront;
+          final centerActive = !compact || (hasCenter && centerIsFront);
+          final toolActive = showRightPane && (!compact || toolIsFront);
+          final terminalActive =
+              showBottomPane && (!compact || terminalIsFront);
+          final toolVisible =
+              !compact ||
+              toolActive ||
+              (terminalActive &&
+                  showRightPane &&
+                  (!hasCenter || !_state.centerInFront)) ||
+              !showRightPane;
+          final terminalVisible = !compact || terminalActive || !showBottomPane;
           final defaultLeftWidth = _leftPaneWidth(usableWidth);
           final maxLeftContentWidth = _maxLeftPaneWidth(
             totalWidth: usableWidth,
@@ -1865,17 +2062,42 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
           final rightWidth = compact
               ? constraints.maxWidth
               : padding.right + rightContentWidth;
+          final usableHeight = (constraints.maxHeight - padding.vertical).clamp(
+            0.0,
+            double.infinity,
+          );
+          final maxBottomContentHeight = _maxBottomPaneHeight(
+            totalHeight: usableHeight,
+          );
+          final bottomContentHeight = compact
+              ? constraints.maxHeight
+              : maxBottomContentHeight > 0
+              ? (_bottomPaneUserHeight ?? _defaultBottomPaneHeight)
+                    .clamp(
+                      _minAllowedBottomPaneHeight(maxBottomContentHeight),
+                      maxBottomContentHeight,
+                    )
+                    .toDouble()
+              : (usableHeight / 2)
+                    .clamp(1.0, _defaultBottomPaneHeight)
+                    .toDouble();
+          final bottomHeight = compact
+              ? constraints.maxHeight
+              : padding.bottom + bottomContentHeight;
           final centerLeft = compact || sidebarHidden
               ? 0.0
               : leftWidth + _twoPaneDividerWidth;
           final centerRight = !compact && showRightPane
               ? rightWidth + _twoPaneDividerWidth
               : 0.0;
+          final centerBottom = !compact && showBottomPane
+              ? bottomHeight + _twoPaneDividerWidth
+              : 0.0;
           final sidebarToggleTooltip = l.menuToggleSidebar;
           final center = Positioned(
             key: const ValueKey('workspace_center_slot'),
             top: 0,
-            bottom: 0,
+            bottom: centerBottom,
             left: centerLeft,
             right: centerRight,
             child: WorkspaceSidebarChromeScope(
@@ -1886,12 +2108,13 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                 context: context,
                 removeLeft: !compact && !sidebarHidden,
                 removeRight: !compact && showRightPane,
+                removeBottom: !compact && showBottomPane,
                 child: WorkspacePaneNavigator(
                   navigatorKey: _centerNavigatorKey,
                   onInteraction: compact ? null : _navigation.activateCenter,
                   compact: compact,
                   active: centerActive && _browserBuilder == null,
-                  handlesBack: !showRightPane || _state.centerInFront,
+                  handlesBack: centerIsFront,
                   background: compact
                       ? const SizedBox.expand()
                       : _WorkspaceContentHost(
@@ -1975,8 +2198,8 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                 onInteraction: compact ? null : _navigation.activateTool,
                 compact: compact,
                 active: toolActive && _browserBuilder == null,
-                handlesBack: !hasCenter || !_state.centerInFront,
-                visible: !compact || !centerActive || _toolPane == null,
+                handlesBack: toolIsFront,
+                visible: toolVisible,
                 pages: [
                   if (_toolPane case final pane?)
                     WorkspacePanePage(
@@ -1998,6 +2221,50 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                   if (_toolPane != null &&
                       page.key == ValueKey(('tool', _state.toolEntry))) {
                     closeToolPane();
+                  }
+                },
+              ),
+            ),
+          );
+          final terminal = Positioned(
+            key: const ValueKey('workspace_bottom_slot'),
+            top: compact ? 0 : null,
+            bottom: 0,
+            left: compact ? 0 : centerLeft,
+            right: compact ? 0 : centerRight,
+            height: compact ? null : bottomHeight,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: !compact,
+              removeLeft: !compact && !sidebarHidden,
+              removeRight: !compact && showRightPane,
+              child: WorkspacePaneNavigator(
+                navigatorKey: _terminalNavigatorKey,
+                onInteraction: compact
+                    ? null
+                    : _navigation.bringTerminalToFront,
+                compact: compact,
+                active: terminalActive && _browserBuilder == null,
+                handlesBack: terminalIsFront,
+                visible: terminalVisible,
+                pages: [
+                  if (_terminalPane case final pane?)
+                    WorkspacePanePage(
+                      key: ValueKey(('terminal', _state.terminalEntry)),
+                      compact: compact,
+                      child: _WorkspaceTerminalPaneHost(
+                        pane: pane,
+                        embedded: !compact,
+                        onClose: () => closeTerminalPane(entry: terminalEntry),
+                        onFocusChanged: _handleTerminalFocusChanged,
+                      ),
+                    ),
+                ],
+                onDidRemovePage: (page) {
+                  if (_terminalPane != null &&
+                      page.key ==
+                          ValueKey(('terminal', _state.terminalEntry))) {
+                    closeTerminalPane();
                   }
                 },
               ),
@@ -2048,9 +2315,11 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                   ),
                 ),
               ),
+              if (!terminalIsFront) terminal,
               if (_state.centerInFront) tool,
               center,
               if (!_state.centerInFront) tool,
+              if (terminalIsFront) terminal,
               if (!compact && !sidebarHidden)
                 Positioned(
                   top: 0,
@@ -2119,6 +2388,36 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                     ),
                   ),
                 ),
+              if (!compact && showBottomPane)
+                Positioned(
+                  left: centerLeft,
+                  right: centerRight,
+                  bottom:
+                      bottomHeight -
+                      ((resizeHandleHitWidth - _twoPaneDividerWidth) / 2),
+                  height: resizeHandleHitWidth,
+                  child: _WorkspaceBottomResizeHandle(
+                    key: const ValueKey('workspace_bottom_resize_handle'),
+                    semanticsLabel: l.terminalTitle,
+                    color: Theme.of(context).dividerColor
+                        .withValues(alpha: 0.18),
+                    onDragUpdate: (delta) => resizeBottomPane(
+                      bottomContentHeight - delta,
+                      usableHeight,
+                    ),
+                    onDragEnd: () {
+                      final height = _bottomPaneUserHeight;
+                      if (height != null) {
+                        unawaited(_persistBottomPaneHeight(height));
+                      }
+                    },
+                    onSemanticStep: (delta) => resizeBottomPane(
+                      bottomContentHeight - delta,
+                      usableHeight,
+                      persist: true,
+                    ),
+                  ),
+                ),
               if (_browserBuilder != null)
                 Positioned(
                   key: const ValueKey('workspace_browser_slot'),
@@ -2150,12 +2449,13 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
             child: stack,
           );
 
-          if (shortcutBindings.isEmpty) {
+          if (!isDesktopPlatform && !isIOSPlatform) {
             return body;
           }
           return CallbackShortcuts(
             bindings: shortcutBindings,
             child: Focus(
+              focusNode: _workspaceFocusNode,
               autofocus: true,
               debugLabel: 'workspace_shell',
               child: body,
@@ -2261,6 +2561,105 @@ class _WorkspaceResizeHandleState extends State<_WorkspaceResizeHandle> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceBottomResizeHandle extends StatefulWidget {
+  final Color color;
+  final ValueChanged<double> onDragUpdate;
+  final VoidCallback? onDragEnd;
+  final ValueChanged<double>? onSemanticStep;
+  final String semanticsLabel;
+
+  const _WorkspaceBottomResizeHandle({
+    super.key,
+    required this.color,
+    required this.onDragUpdate,
+    this.onDragEnd,
+    this.onSemanticStep,
+    required this.semanticsLabel,
+  });
+
+  @override
+  State<_WorkspaceBottomResizeHandle> createState() =>
+      _WorkspaceBottomResizeHandleState();
+}
+
+class _WorkspaceBottomResizeHandleState
+    extends State<_WorkspaceBottomResizeHandle> {
+  bool _dragging = false;
+
+  void _setDragging(bool dragging) {
+    if (_dragging == dragging) return;
+    setState(() => _dragging = dragging);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeColor = Theme.of(context).colorScheme.primary
+        .withValues(alpha: 0.55);
+    const increaseDelta = -48.0;
+    const decreaseDelta = 48.0;
+    final applySemanticStep = widget.onSemanticStep ?? widget.onDragUpdate;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeRow,
+      child: Semantics(
+        label: widget.semanticsLabel,
+        hint: 'Drag vertically to resize',
+        enabled: true,
+        onIncrease: () => applySemanticStep(increaseDelta),
+        onDecrease: () => applySemanticStep(decreaseDelta),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onVerticalDragStart: (_) => _setDragging(true),
+          onVerticalDragUpdate: (details) =>
+              widget.onDragUpdate(details.delta.dy),
+          onVerticalDragEnd: (_) {
+            _setDragging(false);
+            widget.onDragEnd?.call();
+          },
+          onVerticalDragCancel: () {
+            _setDragging(false);
+            widget.onDragEnd?.call();
+          },
+          child: Center(
+            child: Container(
+              height: _twoPaneDividerWidth,
+              color: _dragging ? activeColor : widget.color,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceTerminalPaneHost extends StatelessWidget {
+  final WorkspaceTerminalPaneData pane;
+  final bool embedded;
+  final VoidCallback onClose;
+  final ValueChanged<bool> onFocusChanged;
+
+  const _WorkspaceTerminalPaneHost({
+    required this.pane,
+    required this.embedded,
+    required this.onClose,
+    required this.onFocusChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: TerminalScreen(
+        projectPath: pane.projectPath,
+        sessionId: pane.sessionId,
+        embedded: embedded,
+        onClose: onClose,
+        onFocusChanged: onFocusChanged,
       ),
     );
   }

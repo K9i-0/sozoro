@@ -26,6 +26,7 @@ final class AppMenuBridge: NSObject, NSMenuItemValidation {
     static let toggleGitPane = "toggleGitPane"
     static let toggleExplorePane = "toggleExplorePane"
     static let toggleGalleryPane = "toggleGalleryPane"
+    static let toggleTerminalPane = "toggleTerminalPane"
     static let actualSize = "actualSize"
     static let zoomIn = "zoomIn"
     static let zoomOut = "zoomOut"
@@ -57,6 +58,7 @@ final class AppMenuBridge: NSObject, NSMenuItemValidation {
     ActionId.toggleGitPane: false,
     ActionId.toggleExplorePane: false,
     ActionId.toggleGalleryPane: false,
+    ActionId.toggleTerminalPane: false,
     ActionId.actualSize: true,
     ActionId.zoomIn: true,
     ActionId.zoomOut: true,
@@ -261,6 +263,10 @@ final class AppMenuBridge: NSObject, NSMenuItemValidation {
         title: "Gallery",
         keyEquivalent: "i",
         modifiers: [.command, .shift]),
+      makeItem(
+        actionId: ActionId.toggleTerminalPane,
+        title: "Terminal",
+        keyEquivalent: "j"),
       .separator(),
       makeItem(
         actionId: ActionId.actualSize,

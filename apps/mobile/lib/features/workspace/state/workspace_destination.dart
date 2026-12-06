@@ -84,6 +84,24 @@ class GalleryToolPaneData extends WorkspaceToolPaneData {
   String get title => 'Gallery';
 }
 
+class WorkspaceTerminalPaneData {
+  final String? projectPath;
+  final String? sessionId;
+
+  const WorkspaceTerminalPaneData({this.projectPath, this.sessionId});
+
+  String get id => 'terminal:${projectPath ?? ''}:${sessionId ?? ''}';
+
+  @override
+  bool operator ==(Object other) =>
+      other is WorkspaceTerminalPaneData &&
+      other.projectPath == projectPath &&
+      other.sessionId == sessionId;
+
+  @override
+  int get hashCode => Object.hash(projectPath, sessionId);
+}
+
 class WorkspaceSessionSelection {
   final String sessionId;
   final String? projectPath;
