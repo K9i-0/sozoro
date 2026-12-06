@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../services/bridge_service.dart';
 import '../../services/draft_service.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../session_list/workspace_shell_screen.dart';
 import 'state/github_list_cubit.dart';
@@ -18,13 +19,14 @@ import 'widgets/github_error_view.dart';
 import 'widgets/github_filter_bar.dart';
 import 'widgets/github_item_detail_sheet.dart';
 import 'widgets/github_item_tile.dart';
+import 'widgets/github_runs_list.dart';
 
-/// Open issues and pull requests of a project, picked for one session.
+/// Open issues, pull requests, and Actions workflow runs of a project.
 ///
-/// The screen only reads from GitHub and sends nothing. What is picked here
-/// is the session's selection in [GitHubSelectionCubit]: it shows up at once
-/// as cards above that session's composer, and its URLs are appended to the
-/// next message the user sends.
+/// The screen only reads from GitHub and sends nothing. What is picked from
+/// Issues / PRs is the session's selection in [GitHubSelectionCubit]: it shows
+/// up at once as cards above that session's composer, and its URLs are appended
+/// to the next message the user sends.
 class GitHubScreen extends StatefulWidget {
   final String projectPath;
 
@@ -45,8 +47,21 @@ class GitHubScreen extends StatefulWidget {
   State<GitHubScreen> createState() => _GitHubScreenState();
 }
 
+enum _GitHubTab {
+  issues,
+  prs,
+  actions;
+
+  GitHubItemKind? get itemKind => switch (this) {
+    _GitHubTab.issues => GitHubItemKind.issue,
+    _GitHubTab.prs => GitHubItemKind.pr,
+    _GitHubTab.actions => null,
+  };
+}
+
 /// Tab order shown in the screen.
-const _tabKinds = [GitHubItemKind.issue, GitHubItemKind.pr];
+const _tabs = [_GitHubTab.issues, _GitHubTab.prs, _GitHubTab.actions];
+const _itemTabKinds = [GitHubItemKind.issue, GitHubItemKind.pr];
 
 class _GitHubScreenState extends State<GitHubScreen>
     with SingleTickerProviderStateMixin {
@@ -55,12 +70,13 @@ class _GitHubScreenState extends State<GitHubScreen>
   late final GitHubSelectionCubit _selection;
   bool _ownsCubit = false;
 
-  GitHubItemKind get _kind => _tabKinds[_tabController.index];
+  _GitHubTab get _currentTab => _tabs[_tabController.index];
+  GitHubItemKind? get _currentItemKind => _currentTab.itemKind;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _tabKinds.length, vsync: this)
+    _tabController = TabController(length: _tabs.length, vsync: this)
       ..addListener(_onTabChanged);
     _selection = context.read<DraftService>().githubSelection;
     final bridge = context.read<BridgeService>();
@@ -68,12 +84,12 @@ class _GitHubScreenState extends State<GitHubScreen>
     if (cache == null || !cache.serves(bridge)) {
       _cubit = GitHubListCubit(bridge: bridge, projectPath: widget.projectPath);
       _ownsCubit = true;
-      _loadAllTabs();
+      _loadInitialTabs();
     } else {
       final lookup = cache.getOrCreate(widget.projectPath);
       _cubit = lookup.cubit;
       if (lookup.created) {
-        _loadAllTabs();
+        _loadInitialTabs();
       } else {
         // Show the cached list at once and bring it up to date behind it.
         _refreshLoadedTabs();
@@ -81,22 +97,31 @@ class _GitHubScreenState extends State<GitHubScreen>
     }
   }
 
-  /// Loads every tab up front so each tab label shows its count.
-  void _loadAllTabs() {
-    for (final kind in _tabKinds) {
+  /// Loads Issues and PRs up front so each tab label shows its count.
+  /// Actions is loaded on demand when the tab is opened.
+  void _loadInitialTabs() {
+    for (final kind in _itemTabKinds) {
       _cubit.ensureLoaded(kind);
     }
   }
 
   void _refreshLoadedTabs() {
-    for (final kind in _tabKinds) {
+    for (final kind in _itemTabKinds) {
       if (!_cubit.state.tab(kind).loading) unawaited(_cubit.refresh(kind));
+    }
+    if (_cubit.state.runs.loaded && !_cubit.state.runs.loading) {
+      unawaited(_cubit.refreshRuns());
     }
   }
 
   void _onTabChanged() {
     if (_tabController.indexIsChanging) return;
-    _cubit.ensureLoaded(_kind);
+    final kind = _currentItemKind;
+    if (kind != null) {
+      _cubit.ensureLoaded(kind);
+    } else {
+      _cubit.ensureRunsLoaded();
+    }
     setState(() {});
   }
 
@@ -112,16 +137,27 @@ class _GitHubScreenState extends State<GitHubScreen>
   /// Adds every visible item of the current tab except drafts, which are
   /// not ready for work unless picked on purpose.
   void _selectAllVisible() {
+    final kind = _currentItemKind;
+    if (kind == null) return;
     final state = _cubit.state;
     _selection.addAll(widget.sessionId, [
-      for (final item in state.visibleItems(_kind))
+      for (final item in state.visibleItems(kind))
         if (!item.isDraft)
           ?GitHubSelectedItem.fromSummary(
             item,
-            _kind,
+            kind,
             repository: state.repository,
           ),
     ]);
+  }
+
+  void _refreshCurrentTab() {
+    final kind = _currentItemKind;
+    if (kind != null) {
+      unawaited(_cubit.refresh(kind));
+    } else {
+      unawaited(_cubit.refreshRuns());
+    }
   }
 
   @override
@@ -133,6 +169,8 @@ class _GitHubScreenState extends State<GitHubScreen>
       isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
       slot: WorkspacePaneSlot.right,
     );
+    final currentKind = _currentItemKind;
+    final isActionsTab = _currentTab == _GitHubTab.actions;
     return MultiBlocProvider(
       providers: [
         BlocProvider<GitHubListCubit>.value(value: _cubit),
@@ -147,40 +185,57 @@ class _GitHubScreenState extends State<GitHubScreen>
                 _GitHubAppBar(
                   state: state,
                   selectedCount: selectedCount,
+                  isActionsTab: isActionsTab,
                   chrome: chrome,
                   tabController: _tabController,
                   embedded: widget.embedded,
                   onClose: widget.onClose,
                   onSelectAll: _selectAllVisible,
                   onClearSelection: () => _selection.clear(widget.sessionId),
-                  onRefresh: () => unawaited(_cubit.refresh(_kind)),
+                  onRefresh: _refreshCurrentTab,
                 ),
               ),
               body: Column(
                 children: [
-                  GitHubFilterBar(
-                    kind: _kind,
-                    filters: state.filters,
-                    labels: state.availableLabels(_kind),
-                    onHideDraftsChanged: _cubit.setHideDrafts,
-                    onDependabotOnlyChanged: _cubit.setDependabotOnly,
-                    onLabelChanged: _cubit.setLabel,
-                  ),
-                  if (selectedCount > 0 &&
-                      state.visibleItems(_kind).any((item) => item.isDraft))
-                    const _GitHubDraftNotice(),
+                  if (currentKind != null) ...[
+                    GitHubFilterBar(
+                      kind: currentKind,
+                      filters: state.filters,
+                      labels: state.availableLabels(currentKind),
+                      onHideDraftsChanged: _cubit.setHideDrafts,
+                      onDependabotOnlyChanged: _cubit.setDependabotOnly,
+                      onLabelChanged: _cubit.setLabel,
+                    ),
+                    if (selectedCount > 0 &&
+                        state
+                            .visibleItems(currentKind)
+                            .any((item) => item.isDraft))
+                      const _GitHubDraftNotice(),
+                  ] else
+                    GitHubRunsFilterBar(
+                      selectedWorkflow: state.workflowFilter,
+                      workflows: state.availableWorkflows,
+                      autoRefreshing:
+                          state.hasActiveRuns && state.runs.failure == null,
+                      onWorkflowChanged: _cubit.setWorkflowFilter,
+                    ),
                   const Divider(height: 1),
                   Expanded(
                     child: TabBarView(
                       controller: _tabController,
                       children: [
-                        for (final kind in _tabKinds)
+                        for (final kind in _itemTabKinds)
                           GitHubItemList(
                             key: ValueKey('github_list_${kind.value}'),
                             kind: kind,
                             projectPath: widget.projectPath,
                             sessionId: widget.sessionId,
                           ),
+                        GitHubRunsList(
+                          key: const ValueKey('github_list_actions'),
+                          projectPath: widget.projectPath,
+                          active: isActionsTab,
+                        ),
                       ],
                     ),
                   ),
@@ -217,6 +272,7 @@ class _GitHubDraftNotice extends StatelessWidget {
 class _GitHubAppBar extends StatelessWidget implements PreferredSizeWidget {
   final GitHubListState state;
   final int selectedCount;
+  final bool isActionsTab;
   final WorkspacePaneChrome chrome;
   final TabController tabController;
   final bool embedded;
@@ -228,6 +284,7 @@ class _GitHubAppBar extends StatelessWidget implements PreferredSizeWidget {
   const _GitHubAppBar({
     required this.state,
     required this.selectedCount,
+    required this.isActionsTab,
     required this.chrome,
     required this.tabController,
     required this.embedded,
@@ -245,6 +302,7 @@ class _GitHubAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final appColors = theme.extension<AppColors>()!;
     final repository = state.repository;
     final Widget? leading = embedded
         ? IconButton(
@@ -254,6 +312,7 @@ class _GitHubAppBar extends StatelessWidget implements PreferredSizeWidget {
             icon: const Icon(Icons.close),
           )
         : null;
+    final showSelectionTitle = !isActionsTab && selectedCount > 0;
     return AppBar(
       toolbarHeight: chrome.toolbarHeight,
       automaticallyImplyLeading: !embedded,
@@ -266,14 +325,14 @@ class _GitHubAppBar extends StatelessWidget implements PreferredSizeWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (selectedCount > 0)
+          if (showSelectionTitle)
             Text(
               l.githubSelectedCount(selectedCount),
               key: const ValueKey('github_selected_count'),
               overflow: TextOverflow.ellipsis,
             )
           else
-            Text(l.githubIssuesAndPrs, overflow: TextOverflow.ellipsis),
+            Text(l.githubScreenTitle, overflow: TextOverflow.ellipsis),
           if (repository != null && repository.isNotEmpty)
             Text(
               repository,
@@ -286,19 +345,20 @@ class _GitHubAppBar extends StatelessWidget implements PreferredSizeWidget {
         ],
       ),
       actions: chrome.padActions([
-        if (selectedCount > 0)
+        if (!isActionsTab && selectedCount > 0)
           IconButton(
             key: const ValueKey('github_clear_selection_button'),
             onPressed: onClearSelection,
             tooltip: l.githubClearSelection,
             icon: const Icon(Icons.deselect),
           ),
-        IconButton(
-          key: const ValueKey('github_select_all_button'),
-          onPressed: onSelectAll,
-          tooltip: l.githubSelectAll,
-          icon: const Icon(Icons.select_all),
-        ),
+        if (!isActionsTab)
+          IconButton(
+            key: const ValueKey('github_select_all_button'),
+            onPressed: onSelectAll,
+            tooltip: l.githubSelectAll,
+            icon: const Icon(Icons.select_all),
+          ),
         IconButton(
           key: const ValueKey('github_refresh_button'),
           // Stays enabled while loading: a request stuck on a bad
@@ -311,20 +371,48 @@ class _GitHubAppBar extends StatelessWidget implements PreferredSizeWidget {
       bottom: TabBar(
         controller: tabController,
         tabs: [
-          for (final tabKind in _tabKinds)
+          for (final tab in _tabs)
             Tab(
-              key: ValueKey(switch (tabKind) {
-                GitHubItemKind.issue => 'github_tab_issues',
-                GitHubItemKind.pr => 'github_tab_prs',
+              key: ValueKey(switch (tab) {
+                _GitHubTab.issues => 'github_tab_issues',
+                _GitHubTab.prs => 'github_tab_prs',
+                _GitHubTab.actions => 'github_tab_actions',
               }),
-              text: _tabLabel(l, tabKind, state),
+              child: switch (tab) {
+                _GitHubTab.issues => Text(
+                  _itemTabLabel(l, GitHubItemKind.issue, state),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                _GitHubTab.prs => Text(
+                  _itemTabLabel(l, GitHubItemKind.pr, state),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                _GitHubTab.actions => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(l.githubTabActions, overflow: TextOverflow.ellipsis),
+                    if (state.hasActiveRuns) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        key: const ValueKey('github_tab_actions_active_dot'),
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: appColors.statusApproval,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              },
             ),
         ],
       ),
     );
   }
 
-  String _tabLabel(
+  String _itemTabLabel(
     AppLocalizations l,
     GitHubItemKind tabKind,
     GitHubListState state,

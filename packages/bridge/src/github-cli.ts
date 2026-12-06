@@ -30,6 +30,10 @@ export interface GitHubItemSummary {
   url: string;
   author: GitHubAuthor;
   labels: string[];
+  /** Optional map of label name to 6-digit hex color without leading `#`. */
+  labelColors?: Record<string, string>;
+  /** Number of issue/PR comments. */
+  commentCount?: number;
   createdAt: string;
   updatedAt: string;
   /** PR only. */
@@ -48,6 +52,57 @@ export interface GitHubItemDetail extends GitHubItemSummary {
   body: string;
   /** Latest comments, oldest first. */
   comments: GitHubComment[];
+  /** PR only. */
+  baseRefName?: string;
+  /** PR only. */
+  headRefName?: string;
+  /** PR only. */
+  additions?: number;
+  /** PR only. */
+  deletions?: number;
+  /** PR only. */
+  changedFiles?: number;
+}
+
+export interface GitHubWorkflowRunSummary {
+  id: number;
+  number: number;
+  workflowName: string;
+  displayTitle: string;
+  status: string;
+  conclusion?: string;
+  event: string;
+  headBranch: string;
+  headSha: string;
+  url: string;
+  createdAt: string;
+  startedAt?: string;
+  updatedAt: string;
+  attempt?: number;
+}
+
+export interface GitHubWorkflowStep {
+  number: number;
+  name: string;
+  status: string;
+  conclusion?: string;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface GitHubWorkflowJob {
+  id: number;
+  name: string;
+  status: string;
+  conclusion?: string;
+  startedAt?: string;
+  completedAt?: string;
+  url: string;
+  steps: GitHubWorkflowStep[];
+}
+
+export interface GitHubWorkflowRunDetail extends GitHubWorkflowRunSummary {
+  jobs: GitHubWorkflowJob[];
 }
 
 export class GitHubCliError extends Error {
@@ -61,6 +116,7 @@ export class GitHubCliError extends Error {
 }
 
 export const GITHUB_LIST_LIMIT = 100;
+export const GITHUB_RUNS_LIMIT = 30;
 export const GITHUB_DETAIL_COMMENT_LIMIT = 20;
 /** Longest body or comment sent to the client, in UTF-16 code units. */
 export const GITHUB_BODY_MAX_LENGTH = 20_000;
@@ -74,8 +130,13 @@ const MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 const MAX_ERROR_MESSAGE_LENGTH = 200;
 
 const PR_SUMMARY_FIELDS =
-  "number,title,author,isDraft,labels,createdAt,updatedAt,statusCheckRollup,url";
-const ISSUE_SUMMARY_FIELDS = "number,title,author,labels,createdAt,updatedAt,url";
+  "number,title,author,isDraft,labels,createdAt,updatedAt,statusCheckRollup,comments,url";
+const ISSUE_SUMMARY_FIELDS =
+  "number,title,author,labels,createdAt,updatedAt,comments,url";
+const PR_DETAIL_EXTRA_FIELDS =
+  "baseRefName,headRefName,additions,deletions,changedFiles";
+const RUN_SUMMARY_FIELDS =
+  "attempt,conclusion,createdAt,databaseId,displayTitle,event,headBranch,headSha,name,number,startedAt,status,updatedAt,url,workflowName";
 
 /** Failure of a spawned command, as reported by `execFile`. */
 export interface CommandFailure {
@@ -234,22 +295,52 @@ export function summarizeStatusCheckRollup(rollup: unknown): GitHubChecksState {
   return pending ? "pending" : "success";
 }
 
+const HEX_COLOR_PATTERN = /^[0-9a-fA-F]{6}$/;
+
+function asNonNegativeInt(value: unknown): number | undefined {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+    ? value
+    : undefined;
+}
+
+function asOptionalTimestamp(value: unknown): string | undefined {
+  const text = asString(value).trim();
+  if (!text || text.startsWith("0001-01-01")) return undefined;
+  return text;
+}
+
 export function mapGitHubItemSummary(
   kind: GitHubItemKind,
   raw: unknown,
 ): GitHubItemSummary {
   const item = asRecord(raw);
-  const labels = Array.isArray(item.labels)
-    ? item.labels
-        .map((label) => asString(asRecord(label).name))
-        .filter((name) => name.length > 0)
-    : [];
+  const labels: string[] = [];
+  const labelColors: Record<string, string> = {};
+  if (Array.isArray(item.labels)) {
+    for (const rawLabel of item.labels) {
+      const label = asRecord(rawLabel);
+      const name = asString(label.name);
+      if (name.length === 0) continue;
+      labels.push(name);
+      const color = asString(label.color).trim();
+      if (HEX_COLOR_PATTERN.test(color)) {
+        labelColors[name] = color.toLowerCase();
+      }
+    }
+  }
+  const commentCount = Array.isArray(item.comments)
+    ? item.comments.length
+    : asNonNegativeInt(item.commentCount);
   return {
     number: typeof item.number === "number" ? item.number : 0,
     title: asString(item.title),
     url: asString(item.url),
     author: mapGitHubAuthor(item.author),
     labels,
+    ...(Object.keys(labelColors).length > 0 ? { labelColors } : {}),
+    ...(commentCount !== undefined ? { commentCount } : {}),
     createdAt: asString(item.createdAt),
     updatedAt: asString(item.updatedAt),
     ...(kind === "pr"
@@ -301,10 +392,123 @@ export function mapGitHubItemDetail(
   raw: unknown,
 ): GitHubItemDetail {
   const item = asRecord(raw);
+  const baseRefName = asString(item.baseRefName);
+  const headRefName = asString(item.headRefName);
+  const additions = asNonNegativeInt(item.additions);
+  const deletions = asNonNegativeInt(item.deletions);
+  const changedFiles = asNonNegativeInt(item.changedFiles);
   return {
     ...mapGitHubItemSummary(kind, item),
     body: truncateGitHubBody(asString(item.body)),
     comments: mapGitHubComments(item.comments),
+    ...(kind === "pr"
+      ? {
+          ...(baseRefName ? { baseRefName } : {}),
+          ...(headRefName ? { headRefName } : {}),
+          ...(additions !== undefined ? { additions } : {}),
+          ...(deletions !== undefined ? { deletions } : {}),
+          ...(changedFiles !== undefined ? { changedFiles } : {}),
+        }
+      : {}),
+  };
+}
+
+export function mapGitHubWorkflowRunSummary(
+  raw: unknown,
+): GitHubWorkflowRunSummary {
+  const run = asRecord(raw);
+  const id =
+    asNonNegativeInt(run.databaseId) ?? asNonNegativeInt(run.id) ?? 0;
+  const workflowName = asString(run.workflowName) || asString(run.name);
+  const displayTitle = asString(run.displayTitle) || workflowName;
+  const status = asString(run.status).toLowerCase();
+  const conclusion = asString(run.conclusion).toLowerCase();
+  const startedAt = asOptionalTimestamp(run.startedAt);
+  const attempt = asNonNegativeInt(run.attempt);
+  return {
+    id,
+    number: asNonNegativeInt(run.number) ?? 0,
+    workflowName,
+    displayTitle,
+    status,
+    ...(conclusion ? { conclusion } : {}),
+    event: asString(run.event),
+    headBranch: asString(run.headBranch),
+    headSha: asString(run.headSha),
+    url: asString(run.url),
+    createdAt: asString(run.createdAt),
+    ...(startedAt ? { startedAt } : {}),
+    updatedAt: asString(run.updatedAt),
+    ...(attempt !== undefined && attempt > 0 ? { attempt } : {}),
+  };
+}
+
+/** Map a `gh run list` payload, newest first. */
+export function mapGitHubWorkflowRunList(
+  raw: unknown,
+): GitHubWorkflowRunSummary[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => mapGitHubWorkflowRunSummary(entry))
+    .filter((run) => run.id > 0)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, GITHUB_RUNS_LIMIT);
+}
+
+export function mapGitHubWorkflowStep(raw: unknown): GitHubWorkflowStep {
+  const step = asRecord(raw);
+  const status = asString(step.status).toLowerCase();
+  const conclusion = asString(step.conclusion).toLowerCase();
+  const startedAt = asOptionalTimestamp(step.startedAt);
+  const completedAt = asOptionalTimestamp(step.completedAt);
+  return {
+    number: asNonNegativeInt(step.number) ?? 0,
+    name: asString(step.name),
+    status,
+    ...(conclusion ? { conclusion } : {}),
+    ...(startedAt ? { startedAt } : {}),
+    ...(completedAt ? { completedAt } : {}),
+  };
+}
+
+export function mapGitHubWorkflowJob(raw: unknown): GitHubWorkflowJob {
+  const job = asRecord(raw);
+  const id =
+    asNonNegativeInt(job.databaseId) ?? asNonNegativeInt(job.id) ?? 0;
+  const status = asString(job.status).toLowerCase();
+  const conclusion = asString(job.conclusion).toLowerCase();
+  const startedAt = asOptionalTimestamp(job.startedAt);
+  const completedAt = asOptionalTimestamp(job.completedAt);
+  const steps = Array.isArray(job.steps)
+    ? job.steps
+        .map((step) => mapGitHubWorkflowStep(step))
+        .filter((step) => step.name.length > 0)
+        .sort((a, b) => a.number - b.number)
+    : [];
+  return {
+    id,
+    name: asString(job.name),
+    status,
+    ...(conclusion ? { conclusion } : {}),
+    ...(startedAt ? { startedAt } : {}),
+    ...(completedAt ? { completedAt } : {}),
+    url: asString(job.url),
+    steps,
+  };
+}
+
+export function mapGitHubWorkflowRunDetail(
+  raw: unknown,
+): GitHubWorkflowRunDetail {
+  const run = asRecord(raw);
+  const jobs = Array.isArray(run.jobs)
+    ? run.jobs
+        .map((job) => mapGitHubWorkflowJob(job))
+        .filter((job) => job.name.length > 0)
+    : [];
+  return {
+    ...mapGitHubWorkflowRunSummary(run),
+    jobs,
   };
 }
 
@@ -484,7 +688,49 @@ export async function getGitHubItem(
     "--repo",
     `${GITHUB_HOST}/${repository}`,
     "--json",
-    `${kind === "pr" ? PR_SUMMARY_FIELDS : ISSUE_SUMMARY_FIELDS},body,comments`,
+    kind === "pr"
+      ? `${PR_SUMMARY_FIELDS},body,${PR_DETAIL_EXTRA_FIELDS}`
+      : `${ISSUE_SUMMARY_FIELDS},body`,
   ]);
   return { repository, item: mapGitHubItemDetail(kind, raw) };
+}
+
+/** List recent GitHub Actions workflow runs of the project's repository. */
+export async function listGitHubWorkflowRuns(
+  projectPath: string,
+  deps: GitHubCliDeps = {},
+): Promise<{ repository: string; runs: GitHubWorkflowRunSummary[] }> {
+  const run = deps.run ?? defaultRunCommand;
+  const repository = await resolveGitHubRepository(projectPath, deps);
+  const raw = await runGhJson(run, [
+    "run",
+    "list",
+    "--repo",
+    `${GITHUB_HOST}/${repository}`,
+    "--limit",
+    String(GITHUB_RUNS_LIMIT),
+    "--json",
+    RUN_SUMMARY_FIELDS,
+  ]);
+  return { repository, runs: mapGitHubWorkflowRunList(raw) };
+}
+
+/** Fetch one GitHub Actions workflow run with its jobs and steps. */
+export async function getGitHubWorkflowRun(
+  projectPath: string,
+  runId: number,
+  deps: GitHubCliDeps = {},
+): Promise<{ repository: string; run: GitHubWorkflowRunDetail }> {
+  const run = deps.run ?? defaultRunCommand;
+  const repository = await resolveGitHubRepository(projectPath, deps);
+  const raw = await runGhJson(run, [
+    "run",
+    "view",
+    String(runId),
+    "--repo",
+    `${GITHUB_HOST}/${repository}`,
+    "--json",
+    `${RUN_SUMMARY_FIELDS},jobs`,
+  ]);
+  return { repository, run: mapGitHubWorkflowRunDetail(raw) };
 }

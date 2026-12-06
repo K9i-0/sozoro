@@ -1548,6 +1548,41 @@
   "githubChecksSuccess": "CI 성공",
   "githubChecksFailure": "CI 실패",
   "githubChecksPending": "CI 실행 중",
+  "githubScreenTitle": "GitHub",
+  "githubTabActions": "Actions",
+  "githubOpen": "Open",
+  "githubAuthorBadge": "Author",
+  "githubCommentsCount": "댓글 {count}개",
+  "@githubCommentsCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubLatestCommentsShown": "전체 {total}개 중 최근 {shown}개 표시",
+  "@githubLatestCommentsShown": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "githubFilesChanged": "{count}개 파일",
+  "@githubFilesChanged": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubFilterWorkflow": "워크플로",
+  "githubFilterAllWorkflows": "모든 워크플로",
+  "githubEmptyRuns": "워크플로 실행 기록이 없습니다",
+  "githubAutoRefreshing": "자동 새로고침 중",
+  "githubRunJobs": "작업",
+  "githubNoJobs": "기록된 작업이 없습니다",
+  "githubRunStatusQueued": "대기 중",
+  "githubRunStatusInProgress": "실행 중",
+  "githubRunStatusSuccess": "성공",
+  "githubRunStatusFailure": "실패",
+  "githubRunStatusCancelled": "취소됨",
+  "githubRunStatusSkipped": "건너뜀",
   "settingsEnabledModels": "표시할 모델",
   "settingsEnabledModelsDescription": "모델 선택에 표시할 모델을 제한합니다. 모두 선택하면 제한 없이 표시됩니다.",
   "settingsEnabledModelsAll": "모든 모델",

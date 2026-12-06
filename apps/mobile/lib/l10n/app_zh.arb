@@ -1689,6 +1689,41 @@
   "githubChecksSuccess": "CI 通过",
   "githubChecksFailure": "CI 失败",
   "githubChecksPending": "CI 运行中",
+  "githubScreenTitle": "GitHub",
+  "githubTabActions": "Actions",
+  "githubOpen": "Open",
+  "githubAuthorBadge": "Author",
+  "githubCommentsCount": "{count} 条评论",
+  "@githubCommentsCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubLatestCommentsShown": "显示最近 {shown} 条（共 {total} 条）",
+  "@githubLatestCommentsShown": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "githubFilesChanged": "{count} 个文件",
+  "@githubFilesChanged": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubFilterWorkflow": "工作流",
+  "githubFilterAllWorkflows": "所有工作流",
+  "githubEmptyRuns": "暂无工作流运行记录",
+  "githubAutoRefreshing": "自动刷新中",
+  "githubRunJobs": "作业",
+  "githubNoJobs": "暂无作业记录",
+  "githubRunStatusQueued": "排队中",
+  "githubRunStatusInProgress": "运行中",
+  "githubRunStatusSuccess": "成功",
+  "githubRunStatusFailure": "失败",
+  "githubRunStatusCancelled": "已取消",
+  "githubRunStatusSkipped": "已跳过",
   "settingsEnabledModels": "显示的模型",
   "settingsEnabledModelsDescription": "筛选模型选择器中显示的模型。全选时将显示所有可用模型。",
   "settingsEnabledModelsAll": "全部模型",

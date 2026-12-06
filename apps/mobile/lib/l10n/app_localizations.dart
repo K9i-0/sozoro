@@ -7634,6 +7634,120 @@ abstract class AppLocalizations {
   /// **'CI実行中'**
   String get githubChecksPending;
 
+  /// No description provided for @githubScreenTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'GitHub'**
+  String get githubScreenTitle;
+
+  /// No description provided for @githubTabActions.
+  ///
+  /// In ja, this message translates to:
+  /// **'Actions'**
+  String get githubTabActions;
+
+  /// No description provided for @githubOpen.
+  ///
+  /// In ja, this message translates to:
+  /// **'Open'**
+  String get githubOpen;
+
+  /// No description provided for @githubAuthorBadge.
+  ///
+  /// In ja, this message translates to:
+  /// **'Author'**
+  String get githubAuthorBadge;
+
+  /// No description provided for @githubCommentsCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count}件のコメント'**
+  String githubCommentsCount(int count);
+
+  /// No description provided for @githubLatestCommentsShown.
+  ///
+  /// In ja, this message translates to:
+  /// **'全{total}件中、最新の{shown}件を表示'**
+  String githubLatestCommentsShown(int shown, int total);
+
+  /// No description provided for @githubFilesChanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count}ファイル'**
+  String githubFilesChanged(int count);
+
+  /// No description provided for @githubFilterWorkflow.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワークフロー'**
+  String get githubFilterWorkflow;
+
+  /// No description provided for @githubFilterAllWorkflows.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべてのワークフロー'**
+  String get githubFilterAllWorkflows;
+
+  /// No description provided for @githubEmptyRuns.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワークフローの実行履歴はありません'**
+  String get githubEmptyRuns;
+
+  /// No description provided for @githubAutoRefreshing.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動更新中'**
+  String get githubAutoRefreshing;
+
+  /// No description provided for @githubRunJobs.
+  ///
+  /// In ja, this message translates to:
+  /// **'ジョブ'**
+  String get githubRunJobs;
+
+  /// No description provided for @githubNoJobs.
+  ///
+  /// In ja, this message translates to:
+  /// **'ジョブはまだありません'**
+  String get githubNoJobs;
+
+  /// No description provided for @githubRunStatusQueued.
+  ///
+  /// In ja, this message translates to:
+  /// **'待機中'**
+  String get githubRunStatusQueued;
+
+  /// No description provided for @githubRunStatusInProgress.
+  ///
+  /// In ja, this message translates to:
+  /// **'実行中'**
+  String get githubRunStatusInProgress;
+
+  /// No description provided for @githubRunStatusSuccess.
+  ///
+  /// In ja, this message translates to:
+  /// **'成功'**
+  String get githubRunStatusSuccess;
+
+  /// No description provided for @githubRunStatusFailure.
+  ///
+  /// In ja, this message translates to:
+  /// **'失敗'**
+  String get githubRunStatusFailure;
+
+  /// No description provided for @githubRunStatusCancelled.
+  ///
+  /// In ja, this message translates to:
+  /// **'キャンセル'**
+  String get githubRunStatusCancelled;
+
+  /// No description provided for @githubRunStatusSkipped.
+  ///
+  /// In ja, this message translates to:
+  /// **'スキップ'**
+  String get githubRunStatusSkipped;
+
   /// No description provided for @settingsEnabledModels.
   ///
   /// In ja, this message translates to:

@@ -1635,6 +1635,41 @@
   "githubChecksSuccess": "CI passed",
   "githubChecksFailure": "CI failed",
   "githubChecksPending": "CI running",
+  "githubScreenTitle": "GitHub",
+  "githubTabActions": "Actions",
+  "githubOpen": "Open",
+  "githubAuthorBadge": "Author",
+  "githubCommentsCount": "{count} comments",
+  "@githubCommentsCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubLatestCommentsShown": "Showing latest {shown} of {total} comments",
+  "@githubLatestCommentsShown": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "githubFilesChanged": "{count} files",
+  "@githubFilesChanged": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubFilterWorkflow": "Workflow",
+  "githubFilterAllWorkflows": "All workflows",
+  "githubEmptyRuns": "No workflow runs yet",
+  "githubAutoRefreshing": "Auto-refreshing",
+  "githubRunJobs": "Jobs",
+  "githubNoJobs": "No jobs recorded yet",
+  "githubRunStatusQueued": "Queued",
+  "githubRunStatusInProgress": "In progress",
+  "githubRunStatusSuccess": "Success",
+  "githubRunStatusFailure": "Failed",
+  "githubRunStatusCancelled": "Cancelled",
+  "githubRunStatusSkipped": "Skipped",
   "settingsEnabledModels": "Visible models",
   "settingsEnabledModelsDescription": "Choose which models appear in model pickers. Selecting all shows every available model.",
   "settingsEnabledModelsAll": "All models",

@@ -200,6 +200,23 @@ class MockBridgeService extends BridgeService {
             number: (json['number'] as num?)?.toInt() ?? 0,
           ),
         );
+      case 'github_runs':
+        _scheduleMessage(
+          const Duration(milliseconds: 250),
+          mockGitHubRunsResult(
+            requestId: json['requestId'] as String?,
+            projectPath: json['projectPath'] as String? ?? '',
+          ),
+        );
+      case 'github_run':
+        _scheduleMessage(
+          const Duration(milliseconds: 250),
+          mockGitHubRunResult(
+            requestId: json['requestId'] as String?,
+            projectPath: json['projectPath'] as String? ?? '',
+            runId: (json['runId'] as num?)?.toInt() ?? 0,
+          ),
+        );
       case 'get_session_transcript':
         _scheduleMessage(
           const Duration(milliseconds: 300),

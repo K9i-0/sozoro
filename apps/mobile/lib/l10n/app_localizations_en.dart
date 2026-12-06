@@ -4238,6 +4238,69 @@ class AppLocalizationsEn extends AppLocalizations {
   String get githubChecksPending => 'CI running';
 
   @override
+  String get githubScreenTitle => 'GitHub';
+
+  @override
+  String get githubTabActions => 'Actions';
+
+  @override
+  String get githubOpen => 'Open';
+
+  @override
+  String get githubAuthorBadge => 'Author';
+
+  @override
+  String githubCommentsCount(int count) {
+    return '$count comments';
+  }
+
+  @override
+  String githubLatestCommentsShown(int shown, int total) {
+    return 'Showing latest $shown of $total comments';
+  }
+
+  @override
+  String githubFilesChanged(int count) {
+    return '$count files';
+  }
+
+  @override
+  String get githubFilterWorkflow => 'Workflow';
+
+  @override
+  String get githubFilterAllWorkflows => 'All workflows';
+
+  @override
+  String get githubEmptyRuns => 'No workflow runs yet';
+
+  @override
+  String get githubAutoRefreshing => 'Auto-refreshing';
+
+  @override
+  String get githubRunJobs => 'Jobs';
+
+  @override
+  String get githubNoJobs => 'No jobs recorded yet';
+
+  @override
+  String get githubRunStatusQueued => 'Queued';
+
+  @override
+  String get githubRunStatusInProgress => 'In progress';
+
+  @override
+  String get githubRunStatusSuccess => 'Success';
+
+  @override
+  String get githubRunStatusFailure => 'Failed';
+
+  @override
+  String get githubRunStatusCancelled => 'Cancelled';
+
+  @override
+  String get githubRunStatusSkipped => 'Skipped';
+
+  @override
   String get settingsEnabledModels => 'Visible models';
 
   @override

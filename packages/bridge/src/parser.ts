@@ -10,6 +10,8 @@ import type {
   GitHubItemDetail,
   GitHubItemKind,
   GitHubItemSummary,
+  GitHubWorkflowRunDetail,
+  GitHubWorkflowRunSummary,
 } from "./github-cli.js";
 import type { GalleryImageInfo } from "./gallery-store.js";
 import type { ImageRef } from "./image-store.js";
@@ -863,6 +865,17 @@ export type ClientMessage =
       projectPath: string;
       kind: GitHubItemKind;
       number: number;
+      requestId: string;
+    }
+  | {
+      type: "github_runs";
+      projectPath: string;
+      requestId: string;
+    }
+  | {
+      type: "github_run";
+      projectPath: string;
+      runId: number;
       requestId: string;
     };
 
@@ -1749,6 +1762,23 @@ export type ServerMessage =
       kind: GitHubItemKind;
       number: number;
       item?: GitHubItemDetail;
+      error?: GitHubError;
+    }
+  | {
+      type: "github_runs_result";
+      requestId: string;
+      projectPath: string;
+      /** "owner/name" */
+      repository?: string;
+      runs?: GitHubWorkflowRunSummary[];
+      error?: GitHubError;
+    }
+  | {
+      type: "github_run_result";
+      requestId: string;
+      projectPath: string;
+      runId: number;
+      run?: GitHubWorkflowRunDetail;
       error?: GitHubError;
     };
 
@@ -3135,6 +3165,21 @@ export function parseClientMessage(data: string): ClientMessage | null {
           (typeof msg.number !== "number" ||
             !Number.isSafeInteger(msg.number) ||
             msg.number <= 0)
+        )
+          return null;
+        break;
+      case "github_runs":
+      case "github_run":
+        if (
+          !isNonEmptyString(msg.requestId) ||
+          !isNonEmptyString(msg.projectPath)
+        )
+          return null;
+        if (
+          msg.type === "github_run" &&
+          (typeof msg.runId !== "number" ||
+            !Number.isSafeInteger(msg.runId) ||
+            msg.runId <= 0)
         )
           return null;
         break;

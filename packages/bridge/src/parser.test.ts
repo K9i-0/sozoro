@@ -1814,6 +1814,62 @@ describe("parseClientMessage", () => {
     },
   );
 
+  // github_runs / github_run
+  it("parses github_runs", () => {
+    const msg = parseClientMessage(
+      '{"type":"github_runs","projectPath":"/p","requestId":"gh-runs-1"}',
+    );
+    expect(msg).toEqual({
+      type: "github_runs",
+      projectPath: "/p",
+      requestId: "gh-runs-1",
+    });
+  });
+
+  it("parses github_run", () => {
+    const msg = parseClientMessage(
+      '{"type":"github_run","projectPath":"/p","runId":47591291554,"requestId":"gh-run-1"}',
+    );
+    expect(msg).toEqual({
+      type: "github_run",
+      projectPath: "/p",
+      runId: 47591291554,
+      requestId: "gh-run-1",
+    });
+  });
+
+  it.each([
+    ["missing requestId", { projectPath: "/p" }],
+    ["empty requestId", { projectPath: "/p", requestId: " " }],
+    ["missing projectPath", { requestId: "gh-runs-1" }],
+    ["non-string projectPath", { projectPath: 1, requestId: "gh-runs-1" }],
+  ])("rejects github_runs and github_run with %s", (_name, fields) => {
+    expect(
+      parseClientMessage(JSON.stringify({ type: "github_runs", ...fields })),
+    ).toBeNull();
+    expect(
+      parseClientMessage(
+        JSON.stringify({ type: "github_run", runId: 1, ...fields }),
+      ),
+    ).toBeNull();
+  });
+
+  it.each([undefined, 0, -3, 1.5, "42", null])(
+    "rejects github_run with runId %s",
+    (runId) => {
+      expect(
+        parseClientMessage(
+          JSON.stringify({
+            type: "github_run",
+            projectPath: "/p",
+            runId,
+            requestId: "gh-run-1",
+          }),
+        ),
+      ).toBeNull();
+    },
+  );
+
   // git_create_branch
   it("parses git_create_branch", () => {
     const msg = parseClientMessage(

@@ -38,6 +38,8 @@ const {
   gitCommitMock,
   listGitHubItemsMock,
   getGitHubItemMock,
+  listGitHubWorkflowRunsMock,
+  getGitHubWorkflowRunMock,
   consumeFinderProofMock,
   verifyFinderSocketProofMock,
   revealInFinderMock,
@@ -56,6 +58,8 @@ const {
   gitCommitMock: vi.fn(),
   listGitHubItemsMock: vi.fn(),
   getGitHubItemMock: vi.fn(),
+  listGitHubWorkflowRunsMock: vi.fn(),
+  getGitHubWorkflowRunMock: vi.fn(),
   consumeFinderProofMock: vi.fn(),
   verifyFinderSocketProofMock: vi.fn(),
   revealInFinderMock: vi.fn(),
@@ -129,6 +133,8 @@ vi.mock("./github-cli.js", async () => {
     ...actual,
     listGitHubItems: listGitHubItemsMock,
     getGitHubItem: getGitHubItemMock,
+    listGitHubWorkflowRuns: listGitHubWorkflowRunsMock,
+    getGitHubWorkflowRun: getGitHubWorkflowRunMock,
   };
 });
 
@@ -3828,6 +3834,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     beforeEach(() => {
       listGitHubItemsMock.mockReset();
       getGitHubItemMock.mockReset();
+      listGitHubWorkflowRunsMock.mockReset();
+      getGitHubWorkflowRunMock.mockReset();
     });
 
     it("answers github_list with the correlated repository and items", async () => {
@@ -3972,6 +3980,70 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           kind: "pr",
           number: 175,
           error: { code: "failed", message: "boom" },
+        },
+      ]);
+      bridge.close();
+    });
+
+    it("answers github_runs and github_run with correlated payloads", async () => {
+      const runs = [
+        {
+          id: 42,
+          number: 7,
+          workflowName: "Release App",
+          displayTitle: "v1.210.0",
+          status: "in_progress",
+          event: "push",
+          headBranch: "main",
+          headSha: "1234567",
+          url: "https://github.com/K9i-0/sozoro/actions/runs/42",
+          createdAt: "2026-12-06T01:00:00Z",
+          updatedAt: "2026-12-06T01:02:00Z",
+        },
+      ];
+      listGitHubWorkflowRunsMock.mockResolvedValue({
+        repository: "K9i-0/sozoro",
+        runs,
+      });
+      getGitHubWorkflowRunMock.mockResolvedValue({
+        repository: "K9i-0/sozoro",
+        run: { ...runs[0], jobs: [] },
+      });
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+
+      await (bridge as any).handleClientMessage(
+        { type: "github_runs", projectPath: "/p", requestId: "gh-runs-1" },
+        ws,
+      );
+      await waitForSend(ws);
+      await (bridge as any).handleClientMessage(
+        {
+          type: "github_run",
+          projectPath: "/p",
+          runId: 42,
+          requestId: "gh-run-1",
+        },
+        ws,
+      );
+      await waitForSend(ws, 2);
+
+      expect(listGitHubWorkflowRunsMock).toHaveBeenCalledWith("/p");
+      expect(getGitHubWorkflowRunMock).toHaveBeenCalledWith("/p", 42);
+      expect(sentMessages(ws)).toEqual([
+        {
+          type: "github_runs_result",
+          requestId: "gh-runs-1",
+          projectPath: "/p",
+          repository: "K9i-0/sozoro",
+          runs,
+        },
+        {
+          type: "github_run_result",
+          requestId: "gh-run-1",
+          projectPath: "/p",
+          runId: 42,
+          run: { ...runs[0], jobs: [] },
         },
       ]);
       bridge.close();

@@ -21,6 +21,7 @@ class GitHubListCubit extends Cubit<GitHubListState> {
   final String projectPath;
   final Duration _timeout;
   final _pending = <GitHubItemKind, _PendingList>{};
+  _PendingList? _pendingRuns;
   late final StreamSubscription<ServerMessage> _sub;
   late final StreamSubscription<BridgeConnectionState> _connectionSub;
 
@@ -50,6 +51,10 @@ class GitHubListCubit extends Cubit<GitHubListState> {
     for (final entry in _pending.entries.toList()) {
       _fail(entry.key, entry.value.requestId, _disconnected);
     }
+    final pendingRuns = _pendingRuns;
+    if (pendingRuns != null) {
+      _failRuns(pendingRuns.requestId, _disconnected);
+    }
   }
 
   /// Loads [kind] unless it is already loaded or loading.
@@ -77,12 +82,37 @@ class GitHubListCubit extends Cubit<GitHubListState> {
     return pending.done.future;
   }
 
+  /// Loads Actions workflow runs unless already loaded or loading.
+  void ensureRunsLoaded() {
+    if (state.runs.loaded || state.runs.loading) return;
+    unawaited(refreshRuns());
+  }
+
+  /// Reloads Actions workflow runs.
+  Future<void> refreshRuns() {
+    _pendingRuns?.dispose();
+    _pendingRuns = null;
+    final requestId = _bridge.requestGitHubRuns(projectPath: projectPath);
+    final pending = _PendingList(
+      requestId,
+      Timer(_timeout, () => _failRuns(requestId, _timeoutFailure)),
+    );
+    _pendingRuns = pending;
+    emit(
+      state.copyWith(runs: state.runs.copyWith(loading: true, failure: null)),
+    );
+    if (!_bridge.isConnected) _failRuns(requestId, _disconnected);
+    return pending.done.future;
+  }
+
   static const _timeoutFailure = GitHubFailure(kind: GitHubFailureKind.timeout);
 
   void _onMessage(ServerMessage message) {
     switch (message) {
       case GitHubListResultMessage():
         _onResult(message);
+      case GitHubRunsResultMessage():
+        _onRunsResult(message);
       case ErrorMessage(
         errorCode: 'unsupported_message',
         message: 'github_list',
@@ -96,11 +126,28 @@ class GitHubListCubit extends Cubit<GitHubListState> {
             const GitHubFailure(kind: GitHubFailureKind.unsupported),
           );
         }
+      case ErrorMessage(
+        errorCode: 'unsupported_message',
+        message: 'github_runs',
+      ):
+        final pendingRuns = _pendingRuns;
+        if (pendingRuns != null) {
+          _failRuns(
+            pendingRuns.requestId,
+            const GitHubFailure(kind: GitHubFailureKind.unsupported),
+          );
+        }
       case ErrorMessage(:final requestId?, message: final text):
         for (final entry in _pending.entries.toList()) {
           if (entry.value.requestId != requestId) continue;
           _fail(
             entry.key,
+            requestId,
+            GitHubFailure(kind: GitHubFailureKind.failed, message: text),
+          );
+        }
+        if (_pendingRuns?.requestId == requestId) {
+          _failRuns(
             requestId,
             GitHubFailure(kind: GitHubFailureKind.failed, message: text),
           );
@@ -145,6 +192,45 @@ class GitHubListCubit extends Cubit<GitHubListState> {
             next.tab(kind).items.any((item) => item.labels.contains(label)),
       );
 
+  void _onRunsResult(GitHubRunsResultMessage message) {
+    final pending = _pendingRuns;
+    if (pending == null ||
+        message.requestId != pending.requestId ||
+        message.projectPath != projectPath) {
+      return;
+    }
+    final error = message.error;
+    if (error != null) {
+      _failRuns(pending.requestId, GitHubFailure.fromError(error));
+      return;
+    }
+    _pendingRuns = null;
+    pending.dispose();
+    final filter = state.workflowFilter;
+    final hasWorkflow =
+        filter == null || message.runs.any((run) => run.workflowName == filter);
+    emit(
+      state.copyWith(
+        repository: message.repository ?? state.repository,
+        runs: GitHubRunsTabState(loaded: true, runs: message.runs),
+        workflowFilter: hasWorkflow ? filter : null,
+      ),
+    );
+  }
+
+  void _failRuns(String requestId, GitHubFailure failure) {
+    final pending = _pendingRuns;
+    if (pending == null || pending.requestId != requestId) return;
+    _pendingRuns = null;
+    pending.dispose();
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        runs: state.runs.copyWith(loading: false, failure: failure),
+      ),
+    );
+  }
+
   void _fail(GitHubItemKind kind, String requestId, GitHubFailure failure) {
     final pending = _pending[kind];
     if (pending == null || pending.requestId != requestId) return;
@@ -175,6 +261,9 @@ class GitHubListCubit extends Cubit<GitHubListState> {
   void setLabel(String? label) =>
       emit(state.copyWith(filters: state.filters.copyWith(label: label)));
 
+  void setWorkflowFilter(String? workflow) =>
+      emit(state.copyWith(workflowFilter: workflow));
+
   @override
   Future<void> close() async {
     await _sub.cancel();
@@ -183,6 +272,8 @@ class GitHubListCubit extends Cubit<GitHubListState> {
       pending.dispose();
     }
     _pending.clear();
+    _pendingRuns?.dispose();
+    _pendingRuns = null;
     return super.close();
   }
 }

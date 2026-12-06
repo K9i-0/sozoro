@@ -176,6 +176,7 @@ import {
   handleGitLog,
   handleGitCommitDiff,
   handleGithubList,
+  handleGithubRuns,
 } from "./websocket/handlers/git.js";
 import {
   handlePrepareFileDownload,
@@ -1755,6 +1756,11 @@ export class BridgeWebSocketServer {
       case "github_list":
       case "github_item":
         await handleGithubList(this, msg, ws);
+        break;
+
+      case "github_runs":
+      case "github_run":
+        await handleGithubRuns(this, msg, ws);
         break;
 
       case "rewind_dry_run":

@@ -299,6 +299,18 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "github_run";
+      from: "ClientMessage.githubRun";
+      always: "projectPath" | "requestId" | "runId" | "type";
+      sometimes: never;
+    }
+  | {
+      type: "github_runs";
+      from: "ClientMessage.githubRuns";
+      always: "projectPath" | "requestId" | "type";
+      sometimes: never;
+    }
+  | {
       type: "handoff_session";
       from: "ClientMessage.handoffSession";
       always: "sessionId" | "targetProvider" | "type";
@@ -883,6 +895,16 @@ export type AppRead =
       type: "github_list_result";
       required: never;
       optional: "error" | "items" | "kind" | "projectPath" | "repository" | "requestId";
+    }
+  | {
+      type: "github_run_result";
+      required: never;
+      optional: "error" | "projectPath" | "requestId" | "run" | "runId";
+    }
+  | {
+      type: "github_runs_result";
+      required: never;
+      optional: "error" | "projectPath" | "repository" | "requestId" | "runs";
     }
   | {
       type: "goal_state";

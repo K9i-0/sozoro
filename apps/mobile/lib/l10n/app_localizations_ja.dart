@@ -4082,6 +4082,69 @@ class AppLocalizationsJa extends AppLocalizations {
   String get githubChecksPending => 'CI実行中';
 
   @override
+  String get githubScreenTitle => 'GitHub';
+
+  @override
+  String get githubTabActions => 'Actions';
+
+  @override
+  String get githubOpen => 'Open';
+
+  @override
+  String get githubAuthorBadge => 'Author';
+
+  @override
+  String githubCommentsCount(int count) {
+    return '$count件のコメント';
+  }
+
+  @override
+  String githubLatestCommentsShown(int shown, int total) {
+    return '全$total件中、最新の$shown件を表示';
+  }
+
+  @override
+  String githubFilesChanged(int count) {
+    return '$countファイル';
+  }
+
+  @override
+  String get githubFilterWorkflow => 'ワークフロー';
+
+  @override
+  String get githubFilterAllWorkflows => 'すべてのワークフロー';
+
+  @override
+  String get githubEmptyRuns => 'ワークフローの実行履歴はありません';
+
+  @override
+  String get githubAutoRefreshing => '自動更新中';
+
+  @override
+  String get githubRunJobs => 'ジョブ';
+
+  @override
+  String get githubNoJobs => 'ジョブはまだありません';
+
+  @override
+  String get githubRunStatusQueued => '待機中';
+
+  @override
+  String get githubRunStatusInProgress => '実行中';
+
+  @override
+  String get githubRunStatusSuccess => '成功';
+
+  @override
+  String get githubRunStatusFailure => '失敗';
+
+  @override
+  String get githubRunStatusCancelled => 'キャンセル';
+
+  @override
+  String get githubRunStatusSkipped => 'スキップ';
+
+  @override
   String get settingsEnabledModels => '利用するモデル';
 
   @override

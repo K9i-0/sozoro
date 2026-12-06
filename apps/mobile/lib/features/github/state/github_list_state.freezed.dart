@@ -585,6 +585,311 @@ $GitHubFailureCopyWith<$Res>? get failure {
 }
 
 /// @nodoc
+mixin _$GitHubRunsTabState {
+
+ bool get loading;/// A successful result has been applied at least once.
+ bool get loaded; List<GitHubWorkflowRunSummary> get runs; GitHubFailure? get failure;
+/// Create a copy of GitHubRunsTabState
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GitHubRunsTabStateCopyWith<GitHubRunsTabState> get copyWith => _$GitHubRunsTabStateCopyWithImpl<GitHubRunsTabState>(this as GitHubRunsTabState, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as GitHubRunsTabState;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is GitHubRunsTabState&&(identical(other.loading, _this.loading) || other.loading == _this.loading)&&(identical(other.loaded, _this.loaded) || other.loaded == _this.loaded)&&const DeepCollectionEquality().equals(other.runs, _this.runs)&&(identical(other.failure, _this.failure) || other.failure == _this.failure));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as GitHubRunsTabState;
+  return Object.hash(runtimeType,_this.loading,_this.loaded,const DeepCollectionEquality().hash(_this.runs),_this.failure);
+}
+
+@override
+String toString() {
+  final _this = this as GitHubRunsTabState;
+  return 'GitHubRunsTabState(loading: ${_this.loading}, loaded: ${_this.loaded}, runs: ${_this.runs}, failure: ${_this.failure})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GitHubRunsTabStateCopyWith<$Res>  {
+  factory $GitHubRunsTabStateCopyWith(GitHubRunsTabState value, $Res Function(GitHubRunsTabState) _then) = _$GitHubRunsTabStateCopyWithImpl;
+@useResult
+$Res call({
+ bool loading, bool loaded, List<GitHubWorkflowRunSummary> runs, GitHubFailure? failure
+});
+
+
+$GitHubFailureCopyWith<$Res>? get failure;
+
+}
+/// @nodoc
+class _$GitHubRunsTabStateCopyWithImpl<$Res>
+    implements $GitHubRunsTabStateCopyWith<$Res> {
+  _$GitHubRunsTabStateCopyWithImpl(this._self, this._then);
+
+  final GitHubRunsTabState _self;
+  final $Res Function(GitHubRunsTabState) _then;
+
+/// Create a copy of GitHubRunsTabState
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? loading = null,Object? loaded = null,Object? runs = null,Object? failure = freezed,}) {
+  return _then(GitHubRunsTabState(
+loading: null == loading ? _self.loading : loading // ignore: cast_nullable_to_non_nullable
+as bool,loaded: null == loaded ? _self.loaded : loaded // ignore: cast_nullable_to_non_nullable
+as bool,runs: null == runs ? _self.runs : runs // ignore: cast_nullable_to_non_nullable
+as List<GitHubWorkflowRunSummary>,failure: freezed == failure ? _self.failure : failure // ignore: cast_nullable_to_non_nullable
+as GitHubFailure?,
+  ));
+}
+/// Create a copy of GitHubRunsTabState
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$GitHubFailureCopyWith<$Res>? get failure {
+    if (_self.failure == null) {
+    return null;
+  }
+
+  return $GitHubFailureCopyWith<$Res>(_self.failure!, (value) {
+    return _then(_self.copyWith(failure: value));
+  });
+}
+}
+
+
+/// Adds pattern-matching-related methods to [GitHubRunsTabState].
+extension GitHubRunsTabStatePatterns on GitHubRunsTabState {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _GitHubRunsTabState value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _GitHubRunsTabState() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _GitHubRunsTabState value)  $default,){
+final _that = this;
+switch (_that) {
+case _GitHubRunsTabState():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _GitHubRunsTabState value)?  $default,){
+final _that = this;
+switch (_that) {
+case _GitHubRunsTabState() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool loading,  bool loaded,  List<GitHubWorkflowRunSummary> runs,  GitHubFailure? failure)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _GitHubRunsTabState() when $default != null:
+return $default(_that.loading,_that.loaded,_that.runs,_that.failure);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool loading,  bool loaded,  List<GitHubWorkflowRunSummary> runs,  GitHubFailure? failure)  $default,) {final _that = this;
+switch (_that) {
+case _GitHubRunsTabState():
+return $default(_that.loading,_that.loaded,_that.runs,_that.failure);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool loading,  bool loaded,  List<GitHubWorkflowRunSummary> runs,  GitHubFailure? failure)?  $default,) {final _that = this;
+switch (_that) {
+case _GitHubRunsTabState() when $default != null:
+return $default(_that.loading,_that.loaded,_that.runs,_that.failure);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _GitHubRunsTabState implements GitHubRunsTabState {
+  const _GitHubRunsTabState({this.loading = false, this.loaded = false,  List<GitHubWorkflowRunSummary> runs = const [], this.failure}): _runs = runs;
+  
+
+@override@JsonKey() final  bool loading;
+/// A successful result has been applied at least once.
+@override@JsonKey() final  bool loaded;
+ final  List<GitHubWorkflowRunSummary> _runs;
+@override@JsonKey() List<GitHubWorkflowRunSummary> get runs {
+  if (_runs is EqualUnmodifiableListView) return _runs;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_runs);
+}
+
+@override final  GitHubFailure? failure;
+
+/// Create a copy of GitHubRunsTabState
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$GitHubRunsTabStateCopyWith<_GitHubRunsTabState> get copyWith => __$GitHubRunsTabStateCopyWithImpl<_GitHubRunsTabState>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _GitHubRunsTabState&&(identical(other.loading, loading) || other.loading == loading)&&(identical(other.loaded, loaded) || other.loaded == loaded)&&const DeepCollectionEquality().equals(other.runs, _runs)&&(identical(other.failure, failure) || other.failure == failure));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,loading,loaded,const DeepCollectionEquality().hash(_runs),failure);
+}
+
+@override
+String toString() {
+    return 'GitHubRunsTabState(loading: $loading, loaded: $loaded, runs: $runs, failure: $failure)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$GitHubRunsTabStateCopyWith<$Res> implements $GitHubRunsTabStateCopyWith<$Res> {
+  factory _$GitHubRunsTabStateCopyWith(_GitHubRunsTabState value, $Res Function(_GitHubRunsTabState) _then) = __$GitHubRunsTabStateCopyWithImpl;
+@override @useResult
+$Res call({
+ bool loading, bool loaded, List<GitHubWorkflowRunSummary> runs, GitHubFailure? failure
+});
+
+
+@override $GitHubFailureCopyWith<$Res>? get failure;
+
+}
+/// @nodoc
+class __$GitHubRunsTabStateCopyWithImpl<$Res>
+    implements _$GitHubRunsTabStateCopyWith<$Res> {
+  __$GitHubRunsTabStateCopyWithImpl(this._self, this._then);
+
+  final _GitHubRunsTabState _self;
+  final $Res Function(_GitHubRunsTabState) _then;
+
+/// Create a copy of GitHubRunsTabState
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? loading = null,Object? loaded = null,Object? runs = null,Object? failure = freezed,}) {
+  return _then(_GitHubRunsTabState(
+loading: null == loading ? _self.loading : loading // ignore: cast_nullable_to_non_nullable
+as bool,loaded: null == loaded ? _self.loaded : loaded // ignore: cast_nullable_to_non_nullable
+as bool,runs: null == runs ? _self._runs : runs // ignore: cast_nullable_to_non_nullable
+as List<GitHubWorkflowRunSummary>,failure: freezed == failure ? _self.failure : failure // ignore: cast_nullable_to_non_nullable
+as GitHubFailure?,
+  ));
+}
+
+/// Create a copy of GitHubRunsTabState
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$GitHubFailureCopyWith<$Res>? get failure {
+    if (_self.failure == null) {
+    return null;
+  }
+
+  return $GitHubFailureCopyWith<$Res>(_self.failure!, (value) {
+    return _then(_self.copyWith(failure: value));
+  });
+}
+}
+
+/// @nodoc
 mixin _$GitHubFilters {
 
 /// Pull requests only.
@@ -861,8 +1166,8 @@ as String?,
 /// @nodoc
 mixin _$GitHubListState {
 
- GitHubTabState get prs; GitHubTabState get issues;/// `owner/name`.
- String? get repository; GitHubFilters get filters;
+ GitHubTabState get prs; GitHubTabState get issues; GitHubRunsTabState get runs;/// `owner/name`.
+ String? get repository; GitHubFilters get filters; String? get workflowFilter;
 /// Create a copy of GitHubListState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -874,20 +1179,20 @@ $GitHubListStateCopyWith<GitHubListState> get copyWith => _$GitHubListStateCopyW
 @override
 bool operator ==(Object other) {
   final _this = this as GitHubListState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GitHubListState&&(identical(other.prs, _this.prs) || other.prs == _this.prs)&&(identical(other.issues, _this.issues) || other.issues == _this.issues)&&(identical(other.repository, _this.repository) || other.repository == _this.repository)&&(identical(other.filters, _this.filters) || other.filters == _this.filters));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is GitHubListState&&(identical(other.prs, _this.prs) || other.prs == _this.prs)&&(identical(other.issues, _this.issues) || other.issues == _this.issues)&&(identical(other.runs, _this.runs) || other.runs == _this.runs)&&(identical(other.repository, _this.repository) || other.repository == _this.repository)&&(identical(other.filters, _this.filters) || other.filters == _this.filters)&&(identical(other.workflowFilter, _this.workflowFilter) || other.workflowFilter == _this.workflowFilter));
 }
 
 
 @override
 int get hashCode {
   final _this = this as GitHubListState;
-  return Object.hash(runtimeType,_this.prs,_this.issues,_this.repository,_this.filters);
+  return Object.hash(runtimeType,_this.prs,_this.issues,_this.runs,_this.repository,_this.filters,_this.workflowFilter);
 }
 
 @override
 String toString() {
   final _this = this as GitHubListState;
-  return 'GitHubListState(prs: ${_this.prs}, issues: ${_this.issues}, repository: ${_this.repository}, filters: ${_this.filters})';
+  return 'GitHubListState(prs: ${_this.prs}, issues: ${_this.issues}, runs: ${_this.runs}, repository: ${_this.repository}, filters: ${_this.filters}, workflowFilter: ${_this.workflowFilter})';
 }
 
 
@@ -898,11 +1203,11 @@ abstract mixin class $GitHubListStateCopyWith<$Res>  {
   factory $GitHubListStateCopyWith(GitHubListState value, $Res Function(GitHubListState) _then) = _$GitHubListStateCopyWithImpl;
 @useResult
 $Res call({
- GitHubTabState prs, GitHubTabState issues, String? repository, GitHubFilters filters
+ GitHubTabState prs, GitHubTabState issues, GitHubRunsTabState runs, String? repository, GitHubFilters filters, String? workflowFilter
 });
 
 
-$GitHubTabStateCopyWith<$Res> get prs;$GitHubTabStateCopyWith<$Res> get issues;$GitHubFiltersCopyWith<$Res> get filters;
+$GitHubTabStateCopyWith<$Res> get prs;$GitHubTabStateCopyWith<$Res> get issues;$GitHubRunsTabStateCopyWith<$Res> get runs;$GitHubFiltersCopyWith<$Res> get filters;
 
 }
 /// @nodoc
@@ -915,13 +1220,15 @@ class _$GitHubListStateCopyWithImpl<$Res>
 
 /// Create a copy of GitHubListState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? prs = null,Object? issues = null,Object? repository = freezed,Object? filters = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? prs = null,Object? issues = null,Object? runs = null,Object? repository = freezed,Object? filters = null,Object? workflowFilter = freezed,}) {
   return _then(GitHubListState(
 prs: null == prs ? _self.prs : prs // ignore: cast_nullable_to_non_nullable
 as GitHubTabState,issues: null == issues ? _self.issues : issues // ignore: cast_nullable_to_non_nullable
-as GitHubTabState,repository: freezed == repository ? _self.repository : repository // ignore: cast_nullable_to_non_nullable
+as GitHubTabState,runs: null == runs ? _self.runs : runs // ignore: cast_nullable_to_non_nullable
+as GitHubRunsTabState,repository: freezed == repository ? _self.repository : repository // ignore: cast_nullable_to_non_nullable
 as String?,filters: null == filters ? _self.filters : filters // ignore: cast_nullable_to_non_nullable
-as GitHubFilters,
+as GitHubFilters,workflowFilter: freezed == workflowFilter ? _self.workflowFilter : workflowFilter // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 /// Create a copy of GitHubListState
@@ -941,6 +1248,15 @@ $GitHubTabStateCopyWith<$Res> get issues {
   
   return $GitHubTabStateCopyWith<$Res>(_self.issues, (value) {
     return _then(_self.copyWith(issues: value));
+  });
+}/// Create a copy of GitHubListState
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$GitHubRunsTabStateCopyWith<$Res> get runs {
+  
+  return $GitHubRunsTabStateCopyWith<$Res>(_self.runs, (value) {
+    return _then(_self.copyWith(runs: value));
   });
 }/// Create a copy of GitHubListState
 /// with the given fields replaced by the non-null parameter values.
@@ -1033,10 +1349,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( GitHubTabState prs,  GitHubTabState issues,  String? repository,  GitHubFilters filters)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( GitHubTabState prs,  GitHubTabState issues,  GitHubRunsTabState runs,  String? repository,  GitHubFilters filters,  String? workflowFilter)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _GitHubListState() when $default != null:
-return $default(_that.prs,_that.issues,_that.repository,_that.filters);case _:
+return $default(_that.prs,_that.issues,_that.runs,_that.repository,_that.filters,_that.workflowFilter);case _:
   return orElse();
 
 }
@@ -1054,10 +1370,10 @@ return $default(_that.prs,_that.issues,_that.repository,_that.filters);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( GitHubTabState prs,  GitHubTabState issues,  String? repository,  GitHubFilters filters)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( GitHubTabState prs,  GitHubTabState issues,  GitHubRunsTabState runs,  String? repository,  GitHubFilters filters,  String? workflowFilter)  $default,) {final _that = this;
 switch (_that) {
 case _GitHubListState():
-return $default(_that.prs,_that.issues,_that.repository,_that.filters);case _:
+return $default(_that.prs,_that.issues,_that.runs,_that.repository,_that.filters,_that.workflowFilter);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -1074,10 +1390,10 @@ return $default(_that.prs,_that.issues,_that.repository,_that.filters);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( GitHubTabState prs,  GitHubTabState issues,  String? repository,  GitHubFilters filters)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( GitHubTabState prs,  GitHubTabState issues,  GitHubRunsTabState runs,  String? repository,  GitHubFilters filters,  String? workflowFilter)?  $default,) {final _that = this;
 switch (_that) {
 case _GitHubListState() when $default != null:
-return $default(_that.prs,_that.issues,_that.repository,_that.filters);case _:
+return $default(_that.prs,_that.issues,_that.runs,_that.repository,_that.filters,_that.workflowFilter);case _:
   return null;
 
 }
@@ -1089,14 +1405,16 @@ return $default(_that.prs,_that.issues,_that.repository,_that.filters);case _:
 
 
 class _GitHubListState extends GitHubListState {
-  const _GitHubListState({this.prs = const GitHubTabState(), this.issues = const GitHubTabState(), this.repository, this.filters = const GitHubFilters()}): super._();
+  const _GitHubListState({this.prs = const GitHubTabState(), this.issues = const GitHubTabState(), this.runs = const GitHubRunsTabState(), this.repository, this.filters = const GitHubFilters(), this.workflowFilter}): super._();
   
 
 @override@JsonKey() final  GitHubTabState prs;
 @override@JsonKey() final  GitHubTabState issues;
+@override@JsonKey() final  GitHubRunsTabState runs;
 /// `owner/name`.
 @override final  String? repository;
 @override@JsonKey() final  GitHubFilters filters;
+@override final  String? workflowFilter;
 
 /// Create a copy of GitHubListState
 /// with the given fields replaced by the non-null parameter values.
@@ -1108,18 +1426,18 @@ _$GitHubListStateCopyWith<_GitHubListState> get copyWith => __$GitHubListStateCo
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _GitHubListState&&(identical(other.prs, prs) || other.prs == prs)&&(identical(other.issues, issues) || other.issues == issues)&&(identical(other.repository, repository) || other.repository == repository)&&(identical(other.filters, filters) || other.filters == filters));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _GitHubListState&&(identical(other.prs, prs) || other.prs == prs)&&(identical(other.issues, issues) || other.issues == issues)&&(identical(other.runs, runs) || other.runs == runs)&&(identical(other.repository, repository) || other.repository == repository)&&(identical(other.filters, filters) || other.filters == filters)&&(identical(other.workflowFilter, workflowFilter) || other.workflowFilter == workflowFilter));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,prs,issues,repository,filters);
+    return Object.hash(runtimeType,prs,issues,runs,repository,filters,workflowFilter);
 }
 
 @override
 String toString() {
-    return 'GitHubListState(prs: $prs, issues: $issues, repository: $repository, filters: $filters)';
+    return 'GitHubListState(prs: $prs, issues: $issues, runs: $runs, repository: $repository, filters: $filters, workflowFilter: $workflowFilter)';
 }
 
 
@@ -1130,11 +1448,11 @@ abstract mixin class _$GitHubListStateCopyWith<$Res> implements $GitHubListState
   factory _$GitHubListStateCopyWith(_GitHubListState value, $Res Function(_GitHubListState) _then) = __$GitHubListStateCopyWithImpl;
 @override @useResult
 $Res call({
- GitHubTabState prs, GitHubTabState issues, String? repository, GitHubFilters filters
+ GitHubTabState prs, GitHubTabState issues, GitHubRunsTabState runs, String? repository, GitHubFilters filters, String? workflowFilter
 });
 
 
-@override $GitHubTabStateCopyWith<$Res> get prs;@override $GitHubTabStateCopyWith<$Res> get issues;@override $GitHubFiltersCopyWith<$Res> get filters;
+@override $GitHubTabStateCopyWith<$Res> get prs;@override $GitHubTabStateCopyWith<$Res> get issues;@override $GitHubRunsTabStateCopyWith<$Res> get runs;@override $GitHubFiltersCopyWith<$Res> get filters;
 
 }
 /// @nodoc
@@ -1147,13 +1465,15 @@ class __$GitHubListStateCopyWithImpl<$Res>
 
 /// Create a copy of GitHubListState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? prs = null,Object? issues = null,Object? repository = freezed,Object? filters = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? prs = null,Object? issues = null,Object? runs = null,Object? repository = freezed,Object? filters = null,Object? workflowFilter = freezed,}) {
   return _then(_GitHubListState(
 prs: null == prs ? _self.prs : prs // ignore: cast_nullable_to_non_nullable
 as GitHubTabState,issues: null == issues ? _self.issues : issues // ignore: cast_nullable_to_non_nullable
-as GitHubTabState,repository: freezed == repository ? _self.repository : repository // ignore: cast_nullable_to_non_nullable
+as GitHubTabState,runs: null == runs ? _self.runs : runs // ignore: cast_nullable_to_non_nullable
+as GitHubRunsTabState,repository: freezed == repository ? _self.repository : repository // ignore: cast_nullable_to_non_nullable
 as String?,filters: null == filters ? _self.filters : filters // ignore: cast_nullable_to_non_nullable
-as GitHubFilters,
+as GitHubFilters,workflowFilter: freezed == workflowFilter ? _self.workflowFilter : workflowFilter // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 
@@ -1174,6 +1494,15 @@ $GitHubTabStateCopyWith<$Res> get issues {
   
   return $GitHubTabStateCopyWith<$Res>(_self.issues, (value) {
     return _then(_self.copyWith(issues: value));
+  });
+}/// Create a copy of GitHubListState
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$GitHubRunsTabStateCopyWith<$Res> get runs {
+  
+  return $GitHubRunsTabStateCopyWith<$Res>(_self.runs, (value) {
+    return _then(_self.copyWith(runs: value));
   });
 }/// Create a copy of GitHubListState
 /// with the given fields replaced by the non-null parameter values.

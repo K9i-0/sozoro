@@ -4114,6 +4114,69 @@ class AppLocalizationsKo extends AppLocalizations {
   String get githubChecksPending => 'CI 실행 중';
 
   @override
+  String get githubScreenTitle => 'GitHub';
+
+  @override
+  String get githubTabActions => 'Actions';
+
+  @override
+  String get githubOpen => 'Open';
+
+  @override
+  String get githubAuthorBadge => 'Author';
+
+  @override
+  String githubCommentsCount(int count) {
+    return '댓글 $count개';
+  }
+
+  @override
+  String githubLatestCommentsShown(int shown, int total) {
+    return '전체 $total개 중 최근 $shown개 표시';
+  }
+
+  @override
+  String githubFilesChanged(int count) {
+    return '$count개 파일';
+  }
+
+  @override
+  String get githubFilterWorkflow => '워크플로';
+
+  @override
+  String get githubFilterAllWorkflows => '모든 워크플로';
+
+  @override
+  String get githubEmptyRuns => '워크플로 실행 기록이 없습니다';
+
+  @override
+  String get githubAutoRefreshing => '자동 새로고침 중';
+
+  @override
+  String get githubRunJobs => '작업';
+
+  @override
+  String get githubNoJobs => '기록된 작업이 없습니다';
+
+  @override
+  String get githubRunStatusQueued => '대기 중';
+
+  @override
+  String get githubRunStatusInProgress => '실행 중';
+
+  @override
+  String get githubRunStatusSuccess => '성공';
+
+  @override
+  String get githubRunStatusFailure => '실패';
+
+  @override
+  String get githubRunStatusCancelled => '취소됨';
+
+  @override
+  String get githubRunStatusSkipped => '건너뜀';
+
+  @override
   String get settingsEnabledModels => '표시할 모델';
 
   @override

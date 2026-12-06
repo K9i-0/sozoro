@@ -30,7 +30,9 @@ import {
 import { generateCommitMessage } from "../../git-assist.js";
 import {
   getGitHubItem,
+  getGitHubWorkflowRun,
   listGitHubItems,
+  listGitHubWorkflowRuns,
   toGitHubError,
 } from "../../github-cli.js";
 import { projectRequestMetadata } from "../shared.js";
@@ -826,6 +828,60 @@ export async function handleGithubList(
           request.number,
         );
         server.send(ws, { ...correlation, item: result.item });
+      }
+    } catch (err) {
+      server.send(ws, { ...correlation, error: toGitHubError(err) });
+    }
+  })();
+}
+
+export async function handleGithubRuns(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "github_runs" | "github_run" }>,
+  ws: WebSocket,
+): Promise<void> {
+  const request = msg;
+  const correlation =
+    request.type === "github_runs"
+      ? {
+          type: "github_runs_result" as const,
+          requestId: request.requestId,
+          projectPath: request.projectPath,
+        }
+      : {
+          type: "github_run_result" as const,
+          requestId: request.requestId,
+          projectPath: request.projectPath,
+          runId: request.runId,
+        };
+  if (!isPathAllowed(server, request.projectPath)) {
+    server.send(ws, {
+      ...correlation,
+      error: {
+        code: "failed",
+        message: buildPathNotAllowedError(
+          request.projectPath,
+          request.requestId,
+        ).message,
+      },
+    });
+    return;
+  }
+  void (async () => {
+    try {
+      if (request.type === "github_runs") {
+        const result = await listGitHubWorkflowRuns(request.projectPath);
+        server.send(ws, {
+          ...correlation,
+          repository: result.repository,
+          runs: result.runs,
+        });
+      } else {
+        const result = await getGitHubWorkflowRun(
+          request.projectPath,
+          request.runId,
+        );
+        server.send(ws, { ...correlation, run: result.run });
       }
     } catch (err) {
       server.send(ws, { ...correlation, error: toGitHubError(err) });

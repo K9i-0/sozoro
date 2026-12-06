@@ -29,9 +29,9 @@ Sozoro covers that loop only. It is not a general GitHub client.
   → normalized with `repository-root.ts`. A non-GitHub remote returns a
   `not_github` state.
 - Read-only `gh` calls with `--json`:
-  - PRs: `number,title,author,isDraft,labels,createdAt,updatedAt,statusCheckRollup,url`
-  - Issues: `number,title,author,labels,createdAt,updatedAt,url`
-  - Detail: body plus the latest comments
+  - PRs: `number,title,author,isDraft,labels,createdAt,updatedAt,statusCheckRollup,comments,url` (detail adds `body,baseRefName,headRefName,additions,deletions,changedFiles`)
+  - Issues: `number,title,author,labels,createdAt,updatedAt,comments,url` (detail adds `body`)
+  - Actions runs: `gh run list --limit 30 --json ...` (detail adds `jobs` via `gh run view <runId>`)
 - `doctor`: checks that `gh` exists and `gh auth status` succeeds.
 - Errors are typed (`gh_missing`, `gh_unauthenticated`, `not_github`, `failed`)
   so the app can show actionable guidance.
@@ -46,6 +46,8 @@ Only open items are listed (up to 100, newest first).
 // client → Bridge
 { type: "github_list"; projectPath: string; kind: "pr" | "issue"; requestId: string }
 { type: "github_item"; projectPath: string; kind: "pr" | "issue"; number: number; requestId: string }
+{ type: "github_runs"; projectPath: string; requestId: string }
+{ type: "github_run"; projectPath: string; runId: number; requestId: string }
 
 // Bridge → client
 { type: "github_list_result"; requestId: string; projectPath: string; kind: "pr" | "issue";
@@ -56,6 +58,14 @@ Only open items are listed (up to 100, newest first).
   number: number;
   item?: GitHubItemDetail;
   error?: GitHubError }
+{ type: "github_runs_result"; requestId: string; projectPath: string;
+  repository?: string;            // "owner/name"
+  runs?: GitHubWorkflowRunSummary[];
+  error?: GitHubError }
+{ type: "github_run_result"; requestId: string; projectPath: string;
+  runId: number;
+  run?: GitHubWorkflowRunDetail;
+  error?: GitHubError }
 
 interface GitHubAuthor { login: string; isBot: boolean } // "app/" prefix stripped
 interface GitHubItemSummary {
@@ -64,6 +74,8 @@ interface GitHubItemSummary {
   url: string;
   author: GitHubAuthor;
   labels: string[];
+  labelColors?: Record<string, string>; // 6-digit hex without "#"
+  commentCount?: number;
   createdAt: string;              // ISO 8601
   updatedAt: string;
   isDraft?: boolean;              // PR only
@@ -72,6 +84,46 @@ interface GitHubItemSummary {
 interface GitHubItemDetail extends GitHubItemSummary {
   body: string;
   comments: { author: GitHubAuthor; body: string; createdAt: string }[]; // latest 20, oldest first
+  baseRefName?: string;           // PR only
+  headRefName?: string;           // PR only
+  additions?: number;             // PR only
+  deletions?: number;             // PR only
+  changedFiles?: number;          // PR only
+}
+interface GitHubWorkflowRunSummary {
+  id: number;
+  number: number;
+  workflowName: string;
+  displayTitle: string;
+  status: string;                 // lowercase: queued, in_progress, completed, ...
+  conclusion?: string;            // lowercase: success, failure, cancelled, skipped, ...
+  event: string;
+  headBranch: string;
+  headSha: string;
+  url: string;
+  createdAt: string;
+  startedAt?: string;
+  updatedAt: string;
+  attempt?: number;
+}
+interface GitHubWorkflowRunDetail extends GitHubWorkflowRunSummary {
+  jobs: {
+    id: number;
+    name: string;
+    status: string;
+    conclusion?: string;
+    startedAt?: string;
+    completedAt?: string;
+    url: string;
+    steps: {
+      number: number;
+      name: string;
+      status: string;
+      conclusion?: string;
+      startedAt?: string;
+      completedAt?: string;
+    }[];
+  }[];
 }
 interface GitHubError {
   code: "gh_missing" | "gh_unauthenticated" | "not_github" | "failed";
@@ -105,10 +157,26 @@ The model follows media feedback (`MediaFeedbackCubit`): what the user picks is
 a per-session draft that is shown above the composer and added to the next
 message.
 
-- Tabs: Issues / PRs. Results are cached per project like
-  `git_view_cache_service`, with pull-to-refresh.
-- PR row: number, title, author, Draft badge, dependabot marker, CI state.
-- Issue row: number, title, labels, created time.
+- Tabs: Issues / PRs / Actions. Results are cached per project like
+  `git_view_cache_service`, with pull-to-refresh. Issues and PRs load on open;
+  Actions loads on demand when the tab is selected.
+- Issue / PR rows: title, comment count badge (when > 0), GitHub-colored label
+  pills, `#number · author · relative time`, plus Draft badge, dependabot
+  marker, and CI checks on PRs.
+- Issue / PR detail sheet: GitHub-style Open/Draft state pill, title, author &
+  comment count summary, PR branch flow (`head → base`) and diff stats,
+  GitHub-colored labels, and a vertical conversation timeline of bordered
+  author/comment boxes.
+- Actions tab: workflow run list (status icon, title, `workflow #number · event · shortSha`,
+  branch pill, relative time, duration), workflow filter chip, and live
+  auto-refresh while any run is active (`status != "completed"`). Tapping a run
+  opens a detail sheet showing jobs and steps (active/failed jobs expanded by
+  default) with auto-refresh while the run is active.
+- Compatibility: older Bridges answer `unsupported_message` for `github_runs` /
+  `github_run`, which the Actions tab and run detail sheet surface as the
+  in-screen Bridge update guidance. New summary/detail fields (`commentCount`,
+  `labelColors`, PR branch/diff stats) are optional and degrade gracefully on
+  older Bridges.
 - Filters: hide drafts, dependabot only, label.
 - There is no selection mode. Each row has a leading selection circle that
   toggles the item (a long press does the same); tapping the rest of the row

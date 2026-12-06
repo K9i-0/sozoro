@@ -1856,6 +1856,28 @@ sealed class ServerMessage {
             : null,
         error: GitHubError.fromJson(json['error']),
       ),
+      'github_runs_result' => GitHubRunsResultMessage(
+        requestId: json['requestId'] as String?,
+        projectPath: json['projectPath'] as String?,
+        repository: json['repository'] as String?,
+        runs: [
+          for (final run in json['runs'] as List? ?? const [])
+            if (run is Map)
+              GitHubWorkflowRunSummary.fromJson(Map<String, dynamic>.from(run)),
+        ],
+        error: GitHubError.fromJson(json['error']),
+      ),
+      'github_run_result' => GitHubRunResultMessage(
+        requestId: json['requestId'] as String?,
+        projectPath: json['projectPath'] as String?,
+        runId: (json['runId'] as num?)?.toInt() ?? 0,
+        run: json['run'] is Map
+            ? GitHubWorkflowRunDetail.fromJson(
+                Map<String, dynamic>.from(json['run'] as Map),
+              )
+            : null,
+        error: GitHubError.fromJson(json['error']),
+      ),
       'worktree_removed' => WorktreeRemovedMessage(
         projectPath: json['projectPath'] as String?,
         requestId: json['requestId'] as String?,
@@ -4495,6 +4517,48 @@ class GitHubItemResultMessage
     required this.kind,
     required this.number,
     this.item,
+    this.error,
+  });
+}
+
+/// Recent GitHub Actions workflow runs of the project's repository.
+class GitHubRunsResultMessage
+    implements ServerMessage, ProjectCorrelatedMessage {
+  @override
+  final String? requestId;
+  @override
+  final String? projectPath;
+
+  /// `owner/name`.
+  final String? repository;
+  final List<GitHubWorkflowRunSummary> runs;
+  final GitHubError? error;
+
+  const GitHubRunsResultMessage({
+    this.requestId,
+    this.projectPath,
+    this.repository,
+    this.runs = const [],
+    this.error,
+  });
+}
+
+/// Jobs and steps of one GitHub Actions workflow run.
+class GitHubRunResultMessage
+    implements ServerMessage, ProjectCorrelatedMessage {
+  @override
+  final String? requestId;
+  @override
+  final String? projectPath;
+  final int runId;
+  final GitHubWorkflowRunDetail? run;
+  final GitHubError? error;
+
+  const GitHubRunResultMessage({
+    this.requestId,
+    this.projectPath,
+    required this.runId,
+    this.run,
     this.error,
   });
 }
@@ -7172,6 +7236,26 @@ class ClientMessage {
     'projectPath': projectPath,
     'kind': kind.value,
     'number': number,
+    'requestId': requestId,
+  });
+
+  factory ClientMessage.githubRuns({
+    required String projectPath,
+    required String requestId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'github_runs',
+    'projectPath': projectPath,
+    'requestId': requestId,
+  });
+
+  factory ClientMessage.githubRun({
+    required String projectPath,
+    required int runId,
+    required String requestId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'github_run',
+    'projectPath': projectPath,
+    'runId': runId,
     'requestId': requestId,
   });
 

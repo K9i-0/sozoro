@@ -61,6 +61,19 @@ abstract class GitHubTabState with _$GitHubTabState {
   }) = _GitHubTabState;
 }
 
+/// The Actions workflow runs tab.
+@freezed
+abstract class GitHubRunsTabState with _$GitHubRunsTabState {
+  const factory GitHubRunsTabState({
+    @Default(false) bool loading,
+
+    /// A successful result has been applied at least once.
+    @Default(false) bool loaded,
+    @Default([]) List<GitHubWorkflowRunSummary> runs,
+    GitHubFailure? failure,
+  }) = _GitHubRunsTabState;
+}
+
 @freezed
 abstract class GitHubFilters with _$GitHubFilters {
   const factory GitHubFilters({
@@ -80,10 +93,12 @@ abstract class GitHubListState with _$GitHubListState {
   const factory GitHubListState({
     @Default(GitHubTabState()) GitHubTabState prs,
     @Default(GitHubTabState()) GitHubTabState issues,
+    @Default(GitHubRunsTabState()) GitHubRunsTabState runs,
 
     /// `owner/name`.
     String? repository,
     @Default(GitHubFilters()) GitHubFilters filters,
+    String? workflowFilter,
   }) = _GitHubListState;
 
   GitHubTabState tab(GitHubItemKind kind) => switch (kind) {
@@ -112,4 +127,28 @@ abstract class GitHubListState with _$GitHubListState {
     }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return labels;
   }
+
+  /// Workflow runs after applying [workflowFilter].
+  List<GitHubWorkflowRunSummary> get visibleRuns {
+    final filter = workflowFilter;
+    if (filter == null) return runs.runs;
+    return [
+      for (final run in runs.runs)
+        if (run.workflowName == filter) run,
+    ];
+  }
+
+  /// Distinct workflow names present in [runs], sorted alphabetically.
+  List<String> get availableWorkflows {
+    final names = <String>{
+      for (final run in runs.runs)
+        if (run.workflowName.isNotEmpty) run.workflowName,
+      ?workflowFilter,
+    }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return names;
+  }
+
+  bool get hasActiveRuns => runs.runs.any((run) => run.isActive);
+
+  int get activeRunsCount => runs.runs.where((run) => run.isActive).length;
 }

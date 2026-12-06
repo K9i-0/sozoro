@@ -5,12 +5,16 @@ import {
   GitHubCliError,
   classifyGhFailure,
   getGitHubItem,
+  getGitHubWorkflowRun,
   gitHubRepositoryFromRemoteUrl,
   listGitHubItems,
+  listGitHubWorkflowRuns,
   mapGitHubAuthor,
   mapGitHubComments,
   mapGitHubItemDetail,
   mapGitHubItemList,
+  mapGitHubWorkflowRunDetail,
+  mapGitHubWorkflowRunList,
   resolveGitHubRepository,
   summarizeStatusCheckRollup,
   toGitHubError,
@@ -245,6 +249,7 @@ describe("mapGitHubItemList", () => {
         url: "https://github.com/K9i-0/ccpocket/pull/175",
         author: { login: "alex", isBot: false },
         labels: ["size:M", "risk:high"],
+        labelColors: { "size:M": "fbca04", "risk:high": "b60205" },
         createdAt: "2026-07-19T21:42:23Z",
         updatedAt: "2026-08-29T04:15:50Z",
         isDraft: true,
@@ -267,6 +272,21 @@ describe("mapGitHubItemList", () => {
     });
     expect(items[0]).not.toHaveProperty("isDraft");
     expect(items[0]).not.toHaveProperty("checks");
+  });
+
+  it("extracts commentCount and labelColors when present", () => {
+    const [item] = mapGitHubItemList("issue", [
+      {
+        ...ISSUE_LIST_FIXTURE[0],
+        labels: [
+          { name: "dependencies", color: "0366D6" },
+          { name: "invalid", color: "not-hex" },
+        ],
+        comments: [comment(1), comment(2), comment(3)],
+      },
+    ]);
+    expect(item.commentCount).toBe(3);
+    expect(item.labelColors).toEqual({ dependencies: "0366d6" });
   });
 
   it("reports none for a PR without checks", () => {
@@ -330,13 +350,24 @@ describe("mapGitHubItemDetail", () => {
       ...PR_LIST_FIXTURE[0],
       body: "## Summary\nbody",
       comments: [comment(2), comment(1)],
+      baseRefName: "main",
+      headRefName: "feat/windows-tray",
+      additions: 120,
+      deletions: 45,
+      changedFiles: 6,
     });
 
     expect(detail).toMatchObject({
       number: 175,
       isDraft: true,
       checks: "failure",
+      commentCount: 2,
       body: "## Summary\nbody",
+      baseRefName: "main",
+      headRefName: "feat/windows-tray",
+      additions: 120,
+      deletions: 45,
+      changedFiles: 6,
     });
     expect(detail.comments.map((c) => c.body)).toEqual([
       "comment 1",
@@ -568,7 +599,7 @@ describe("listGitHubItems", () => {
         "--limit",
         "100",
         "--json",
-        "number,title,author,isDraft,labels,createdAt,updatedAt,statusCheckRollup,url",
+        "number,title,author,isDraft,labels,createdAt,updatedAt,statusCheckRollup,comments,url",
       ],
       expect.anything(),
     );
@@ -586,7 +617,7 @@ describe("listGitHubItems", () => {
     const ghArgs = run.mock.calls[1][1];
     expect(ghArgs.slice(0, 2)).toEqual(["issue", "list"]);
     expect(ghArgs[ghArgs.length - 1]).toBe(
-      "number,title,author,labels,createdAt,updatedAt,url",
+      "number,title,author,labels,createdAt,updatedAt,comments,url",
     );
   });
 
@@ -660,7 +691,7 @@ describe("getGitHubItem", () => {
         "--repo",
         "github.com/K9i-0/ccpocket",
         "--json",
-        "number,title,author,labels,createdAt,updatedAt,url,body,comments",
+        "number,title,author,labels,createdAt,updatedAt,comments,url,body",
       ],
       expect.anything(),
     );
@@ -679,5 +710,205 @@ describe("getGitHubItem", () => {
     const ghArgs = run.mock.calls[1][1];
     expect(ghArgs[ghArgs.length - 1]).toContain("isDraft");
     expect(ghArgs[ghArgs.length - 1]).toContain("statusCheckRollup");
+    expect(ghArgs[ghArgs.length - 1]).toContain("baseRefName");
+    expect(ghArgs[ghArgs.length - 1]).toContain("headRefName");
+  });
+});
+
+const RUN_LIST_FIXTURE = [
+  {
+    attempt: 1,
+    conclusion: "success",
+    createdAt: "2026-12-06T00:34:11Z",
+    databaseId: 47588448475,
+    displayTitle: "Flutter Stable Check",
+    event: "schedule",
+    headBranch: "main",
+    headSha: "a4c758fea47ec94bb742733976dcfbeb458591c2",
+    name: "Flutter Stable Check",
+    number: 35,
+    startedAt: "2026-12-06T00:34:11Z",
+    status: "completed",
+    updatedAt: "2026-12-06T00:34:26Z",
+    url: "https://github.com/K9i-0/sozoro/actions/runs/47588448475",
+    workflowName: "Flutter Stable Check",
+  },
+  {
+    attempt: 2,
+    conclusion: "",
+    createdAt: "2026-12-06T01:05:58Z",
+    databaseId: 47591291554,
+    displayTitle: "Release v1.210.0",
+    event: "push",
+    headBranch: "ios/v1.210.0+380",
+    headSha: "c176fdb32d4d909df19a65a7912efe33ce6ca02e",
+    name: "Release App",
+    number: 2029,
+    startedAt: "2026-12-06T01:06:00Z",
+    status: "IN_PROGRESS",
+    updatedAt: "2026-12-06T01:11:32Z",
+    url: "https://github.com/K9i-0/sozoro/actions/runs/47591291554",
+    workflowName: "Release App",
+  },
+];
+
+describe("mapGitHubWorkflowRunList", () => {
+  it("maps workflow runs newest first and normalizes status/conclusion", () => {
+    const runs = mapGitHubWorkflowRunList(RUN_LIST_FIXTURE);
+    expect(runs).toEqual([
+      {
+        id: 47591291554,
+        number: 2029,
+        workflowName: "Release App",
+        displayTitle: "Release v1.210.0",
+        status: "in_progress",
+        event: "push",
+        headBranch: "ios/v1.210.0+380",
+        headSha: "c176fdb32d4d909df19a65a7912efe33ce6ca02e",
+        url: "https://github.com/K9i-0/sozoro/actions/runs/47591291554",
+        createdAt: "2026-12-06T01:05:58Z",
+        startedAt: "2026-12-06T01:06:00Z",
+        updatedAt: "2026-12-06T01:11:32Z",
+        attempt: 2,
+      },
+      {
+        id: 47588448475,
+        number: 35,
+        workflowName: "Flutter Stable Check",
+        displayTitle: "Flutter Stable Check",
+        status: "completed",
+        conclusion: "success",
+        event: "schedule",
+        headBranch: "main",
+        headSha: "a4c758fea47ec94bb742733976dcfbeb458591c2",
+        url: "https://github.com/K9i-0/sozoro/actions/runs/47588448475",
+        createdAt: "2026-12-06T00:34:11Z",
+        startedAt: "2026-12-06T00:34:11Z",
+        updatedAt: "2026-12-06T00:34:26Z",
+        attempt: 1,
+      },
+    ]);
+  });
+
+  it("drops zero-time timestamps and non-array payloads", () => {
+    expect(mapGitHubWorkflowRunList(null)).toEqual([]);
+    const [run] = mapGitHubWorkflowRunList([
+      { ...RUN_LIST_FIXTURE[0], startedAt: "0001-01-01T00:00:00Z" },
+    ]);
+    expect(run).not.toHaveProperty("startedAt");
+  });
+});
+
+describe("mapGitHubWorkflowRunDetail", () => {
+  it("maps jobs and sorts steps by number", () => {
+    const detail = mapGitHubWorkflowRunDetail({
+      ...RUN_LIST_FIXTURE[1],
+      jobs: [
+        {
+          databaseId: 101,
+          name: "Build iOS",
+          status: "in_progress",
+          conclusion: "",
+          startedAt: "2026-12-06T01:06:01Z",
+          completedAt: "0001-01-01T00:00:00Z",
+          url: "https://github.com/K9i-0/sozoro/actions/runs/47591291554/job/101",
+          steps: [
+            {
+              number: 2,
+              name: "Build IPA",
+              status: "in_progress",
+              conclusion: "",
+              startedAt: "2026-12-06T01:06:10Z",
+            },
+            {
+              number: 1,
+              name: "Checkout",
+              status: "completed",
+              conclusion: "success",
+              startedAt: "2026-12-06T01:06:01Z",
+              completedAt: "2026-12-06T01:06:10Z",
+            },
+          ],
+        },
+      ],
+    });
+    expect(detail.jobs).toEqual([
+      {
+        id: 101,
+        name: "Build iOS",
+        status: "in_progress",
+        startedAt: "2026-12-06T01:06:01Z",
+        url: "https://github.com/K9i-0/sozoro/actions/runs/47591291554/job/101",
+        steps: [
+          {
+            number: 1,
+            name: "Checkout",
+            status: "completed",
+            conclusion: "success",
+            startedAt: "2026-12-06T01:06:01Z",
+            completedAt: "2026-12-06T01:06:10Z",
+          },
+          {
+            number: 2,
+            name: "Build IPA",
+            status: "in_progress",
+            startedAt: "2026-12-06T01:06:10Z",
+          },
+        ],
+      },
+    ]);
+  });
+});
+
+describe("listGitHubWorkflowRuns and getGitHubWorkflowRun", () => {
+  it("lists workflow runs via gh run list", async () => {
+    const run = fakeRun({
+      git: () => "https://github.com/K9i-0/sozoro.git\n",
+      gh: () => JSON.stringify(RUN_LIST_FIXTURE),
+    });
+
+    const result = await listGitHubWorkflowRuns("/p", { run });
+
+    expect(result.repository).toBe("K9i-0/sozoro");
+    expect(result.runs.map((r) => r.id)).toEqual([47591291554, 47588448475]);
+    expect(run).toHaveBeenLastCalledWith(
+      "gh",
+      [
+        "run",
+        "list",
+        "--repo",
+        "github.com/K9i-0/sozoro",
+        "--limit",
+        "30",
+        "--json",
+        "attempt,conclusion,createdAt,databaseId,displayTitle,event,headBranch,headSha,name,number,startedAt,status,updatedAt,url,workflowName",
+      ],
+      expect.anything(),
+    );
+  });
+
+  it("views a workflow run with jobs via gh run view", async () => {
+    const run = fakeRun({
+      git: () => "https://github.com/K9i-0/sozoro.git\n",
+      gh: () => JSON.stringify({ ...RUN_LIST_FIXTURE[0], jobs: [] }),
+    });
+
+    const result = await getGitHubWorkflowRun("/p", 47588448475, { run });
+
+    expect(result.run.id).toBe(47588448475);
+    expect(result.run.jobs).toEqual([]);
+    expect(run).toHaveBeenLastCalledWith(
+      "gh",
+      [
+        "run",
+        "view",
+        "47588448475",
+        "--repo",
+        "github.com/K9i-0/sozoro",
+        "--json",
+        "attempt,conclusion,createdAt,databaseId,displayTitle,event,headBranch,headSha,name,number,startedAt,status,updatedAt,url,workflowName,jobs",
+      ],
+      expect.anything(),
+    );
   });
 });

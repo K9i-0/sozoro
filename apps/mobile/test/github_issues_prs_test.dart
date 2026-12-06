@@ -10,6 +10,7 @@ import 'package:ccpocket/features/github/github_screen.dart';
 import 'package:ccpocket/features/github/state/github_item_cubit.dart';
 import 'package:ccpocket/features/github/state/github_list_cubit.dart';
 import 'package:ccpocket/features/github/state/github_list_state.dart';
+import 'package:ccpocket/features/github/state/github_run_cubit.dart';
 import 'package:ccpocket/features/github/state/github_view_cache_service.dart';
 import 'package:ccpocket/features/github/state/github_selection_cubit.dart';
 import 'package:ccpocket/features/github/state/github_selection_state.dart';
@@ -18,6 +19,7 @@ import 'package:ccpocket/features/github/widgets/empty_chat_github_button.dart';
 import 'package:ccpocket/features/github/widgets/github_mark_icon.dart';
 import 'package:ccpocket/features/github/widgets/github_menu_item.dart';
 import 'package:ccpocket/features/github/widgets/github_selection_cards.dart';
+import 'package:ccpocket/features/github/widgets/github_style.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/services/database_service.dart';
@@ -1787,5 +1789,409 @@ void main() {
         expect(find.byKey(const ValueKey('github_retry_button')), findsOne);
       });
     }
+
+    testWidgets(
+      'shows comment counts on rows and GitHub-style timeline in detail sheet',
+      (tester) async {
+        final service = MockBridgeService();
+        addTearDown(service.dispose);
+        await pumpScreen(
+          tester,
+          service: service,
+          projectPath: MockGitHubProjects.repository,
+        );
+
+        // Issue #341 has 5 comments; #327 has 0 comments.
+        expect(
+          find.byKey(const ValueKey('github_item_comments_341')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('github_item_comments_341')),
+            matching: find.text('5'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_item_comments_327')),
+          findsNothing,
+        );
+
+        // Open PR tab and verify PR detail shows GitHub-style header, branch, and timeline.
+        await tester.tap(find.byKey(const ValueKey('github_tab_prs')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('github_item_comments_342')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('github_item_342')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('github_detail_state_pill')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_detail_description_card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_detail_comment_count')),
+          findsOneWidget,
+        );
+        expect(find.text('feat/pr-342'), findsOneWidget);
+        expect(find.text('main'), findsOneWidget);
+        expect(find.text('+184'), findsOneWidget);
+        expect(find.text('-42'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Actions tab loads workflow runs, filters workflows, and opens job detail',
+      (tester) async {
+        final service = MockBridgeService();
+        addTearDown(service.dispose);
+        await pumpScreen(
+          tester,
+          service: service,
+          projectPath: MockGitHubProjects.repository,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('github_tab_actions')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+
+        // Selection actions are hidden on Actions tab.
+        expect(
+          find.byKey(const ValueKey('github_select_all_button')),
+          findsNothing,
+        );
+        // Active Release App run triggers auto-refresh indicator and tab dot.
+        expect(
+          find.byKey(const ValueKey('github_runs_auto_refresh_badge')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_tab_actions_active_dot')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_run_47592000001')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_run_47591291554')),
+          findsOneWidget,
+        );
+
+        // Filter by workflow name.
+        await tester.tap(
+          find.byKey(const ValueKey('github_filter_workflow_chip')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('github_filter_workflow_Release App')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('github_run_47592000001')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_run_47591291554')),
+          findsNothing,
+        );
+
+        // Open run detail sheet and verify active job steps are expanded by default.
+        await tester.tap(find.byKey(const ValueKey('github_run_47592000001')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('github_run_detail_title')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('github_run_auto_refresh_badge')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('github_job_9001')), findsOneWidget);
+        expect(find.text('Build IPA & Upload to TestFlight'), findsOneWidget);
+      },
+    );
+
+    testWidgets('Actions tab shows Bridge update guidance on an older Bridge', (
+      tester,
+    ) async {
+      final service = MockBridgeService();
+      addTearDown(service.dispose);
+      await pumpScreen(
+        tester,
+        service: service,
+        projectPath: MockGitHubProjects.oldBridge,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('github_tab_actions')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('github_error_unsupported')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('GitHub Actions messages and cubits', () {
+    test('parses commentCount, labelColors, PR detail fields, and runs', () {
+      final listMsg = ServerMessage.fromJson({
+        'type': 'github_list_result',
+        'requestId': 'gh-1',
+        'projectPath': _project,
+        'kind': 'issue',
+        'repository': 'owner/app',
+        'items': [
+          {
+            'number': 10,
+            'title': 'With comments',
+            'url': 'https://github.com/owner/app/issues/10',
+            'author': {'login': 'K9i-0', 'isBot': false},
+            'labels': ['bug'],
+            'labelColors': {'bug': 'd73a4a'},
+            'commentCount': 3,
+            'createdAt': '2026-12-01T00:00:00Z',
+            'updatedAt': '2026-12-01T00:00:00Z',
+          },
+        ],
+      }) as GitHubListResultMessage;
+      expect(listMsg.items.single.commentCount, 3);
+      expect(listMsg.items.single.labelColors, {'bug': 'd73a4a'});
+
+      final itemMsg = ServerMessage.fromJson({
+        'type': 'github_item_result',
+        'requestId': 'gh-2',
+        'projectPath': _project,
+        'kind': 'pr',
+        'number': 11,
+        'item': {
+          'number': 11,
+          'title': 'PR',
+          'url': 'https://github.com/owner/app/pull/11',
+          'author': {'login': 'K9i-0', 'isBot': false},
+          'labels': <String>[],
+          'commentCount': 25,
+          'body': 'desc',
+          'comments': <Map<String, dynamic>>[],
+          'baseRefName': 'main',
+          'headRefName': 'feat/x',
+          'additions': 50,
+          'deletions': 10,
+          'changedFiles': 3,
+        },
+      }) as GitHubItemResultMessage;
+      expect(itemMsg.item?.baseRefName, 'main');
+      expect(itemMsg.item?.headRefName, 'feat/x');
+      expect(itemMsg.item?.additions, 50);
+      expect(itemMsg.item?.deletions, 10);
+      expect(itemMsg.item?.changedFiles, 3);
+      expect(itemMsg.item?.totalCommentCount, 25);
+
+      final runsMsg = ServerMessage.fromJson({
+        'type': 'github_runs_result',
+        'requestId': 'gh-runs-1',
+        'projectPath': _project,
+        'repository': 'owner/app',
+        'runs': [
+          {
+            'id': 42,
+            'number': 7,
+            'workflowName': 'Release App',
+            'displayTitle': 'v1.0.0',
+            'status': 'in_progress',
+            'event': 'push',
+            'headBranch': 'main',
+            'headSha': '1234567890abcdef',
+            'url': 'https://github.com/owner/app/actions/runs/42',
+            'createdAt': '2026-12-06T00:00:00Z',
+            'startedAt': '2026-12-06T00:00:05Z',
+            'updatedAt': '2026-12-06T00:01:05Z',
+          },
+        ],
+      }) as GitHubRunsResultMessage;
+      expect(runsMsg.runs.single.id, 42);
+      expect(runsMsg.runs.single.isActive, isTrue);
+      expect(runsMsg.runs.single.shortSha, '1234567');
+      expect(runsMsg.runs.single.visualState, GitHubRunVisualState.inProgress);
+
+      final runDetailMsg = ServerMessage.fromJson({
+        'type': 'github_run_result',
+        'requestId': 'gh-run-1',
+        'projectPath': _project,
+        'runId': 42,
+        'run': {
+          'id': 42,
+          'number': 7,
+          'workflowName': 'Release App',
+          'displayTitle': 'v1.0.0',
+          'status': 'completed',
+          'conclusion': 'success',
+          'jobs': [
+            {
+              'id': 100,
+              'name': 'build',
+              'status': 'completed',
+              'conclusion': 'success',
+              'steps': [
+                {
+                  'number': 1,
+                  'name': 'Checkout',
+                  'status': 'completed',
+                  'conclusion': 'success',
+                },
+              ],
+            },
+          ],
+        },
+      }) as GitHubRunResultMessage;
+      expect(runDetailMsg.run?.jobs.single.name, 'build');
+      expect(runDetailMsg.run?.jobs.single.steps.single.name, 'Checkout');
+    });
+
+    test('GitHubListCubit loads runs and handles unsupported_message', () {
+      cubit.ensureRunsLoaded();
+      expect(bridge.sent.single['type'], 'github_runs');
+      final reqId = bridge.lastRequestId;
+
+      bridge.responses.add(
+        GitHubRunsResultMessage(
+          requestId: reqId,
+          projectPath: _project,
+          repository: 'owner/app',
+          runs: const [
+            GitHubWorkflowRunSummary(
+              id: 1,
+              workflowName: 'Release App',
+              displayTitle: 'Release',
+              status: 'in_progress',
+            ),
+            GitHubWorkflowRunSummary(
+              id: 2,
+              workflowName: 'Test',
+              displayTitle: 'Test',
+              status: 'completed',
+              conclusion: 'success',
+            ),
+          ],
+        ),
+      );
+      expect(cubit.state.runs.loaded, isTrue);
+      expect(cubit.state.hasActiveRuns, isTrue);
+      expect(cubit.state.availableWorkflows, ['Release App', 'Test']);
+
+      cubit.setWorkflowFilter('Release App');
+      expect(cubit.state.visibleRuns.map((r) => r.id), [1]);
+
+      unawaited(cubit.refreshRuns());
+      bridge.responses.add(
+        const ErrorMessage(
+          message: 'github_runs',
+          errorCode: 'unsupported_message',
+        ),
+      );
+      expect(cubit.state.runs.failure?.kind, GitHubFailureKind.unsupported);
+    });
+
+    test(
+      'GitHubRunCubit loads job details and handles unsupported_message',
+      () async {
+        final runCubit = GitHubRunCubit(
+          bridge: bridge,
+          projectPath: _project,
+          summary: const GitHubWorkflowRunSummary(
+            id: 99,
+            workflowName: 'Release App',
+            displayTitle: 'Release',
+            status: 'in_progress',
+          ),
+        );
+        addTearDown(runCubit.close);
+
+        expect(bridge.sent.single['type'], 'github_run');
+        expect(bridge.sent.single['runId'], 99);
+        bridge.responses.add(
+          const GitHubRunResultMessage(
+            requestId: 'wrong-id',
+            projectPath: _project,
+            runId: 99,
+            run: GitHubWorkflowRunDetail(
+              summary: GitHubWorkflowRunSummary(
+                id: 99,
+                workflowName: 'Release App',
+                displayTitle: 'Ignored',
+                status: 'completed',
+              ),
+            ),
+          ),
+        );
+        expect(runCubit.state.detail, isNull);
+
+        bridge.responses.add(
+          GitHubRunResultMessage(
+            requestId: bridge.lastRequestId,
+            projectPath: _project,
+            runId: 99,
+            run: const GitHubWorkflowRunDetail(
+              summary: GitHubWorkflowRunSummary(
+                id: 99,
+                workflowName: 'Release App',
+                displayTitle: 'Release',
+                status: 'completed',
+                conclusion: 'success',
+              ),
+              jobs: [
+                GitHubWorkflowJob(
+                  id: 500,
+                  name: 'Build iOS',
+                  status: 'completed',
+                  conclusion: 'success',
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(runCubit.state.loading, isFalse);
+        expect(runCubit.state.detail?.jobs.single.name, 'Build iOS');
+
+        runCubit.load();
+        bridge.responses.add(
+          const ErrorMessage(
+            message: 'github_run',
+            errorCode: 'unsupported_message',
+          ),
+        );
+        expect(runCubit.state.failure?.kind, GitHubFailureKind.unsupported);
+      },
+    );
+
+    test('formatGitHubDuration formats seconds, minutes, and hours', () {
+      expect(formatGitHubDuration(null), '');
+      expect(formatGitHubDuration(Duration.zero), '< 1s');
+      expect(formatGitHubDuration(const Duration(seconds: 15)), '15s');
+      expect(
+        formatGitHubDuration(const Duration(minutes: 5, seconds: 34)),
+        '5m 34s',
+      );
+      expect(
+        formatGitHubDuration(const Duration(hours: 1, minutes: 12)),
+        '1h 12m',
+      );
+    });
   });
 }

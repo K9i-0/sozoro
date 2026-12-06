@@ -1734,6 +1734,41 @@
   "githubChecksSuccess": "CI成功",
   "githubChecksFailure": "CI失敗",
   "githubChecksPending": "CI実行中",
+  "githubScreenTitle": "GitHub",
+  "githubTabActions": "Actions",
+  "githubOpen": "Open",
+  "githubAuthorBadge": "Author",
+  "githubCommentsCount": "{count}件のコメント",
+  "@githubCommentsCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubLatestCommentsShown": "全{total}件中、最新の{shown}件を表示",
+  "@githubLatestCommentsShown": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "githubFilesChanged": "{count}ファイル",
+  "@githubFilesChanged": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "githubFilterWorkflow": "ワークフロー",
+  "githubFilterAllWorkflows": "すべてのワークフロー",
+  "githubEmptyRuns": "ワークフローの実行履歴はありません",
+  "githubAutoRefreshing": "自動更新中",
+  "githubRunJobs": "ジョブ",
+  "githubNoJobs": "ジョブはまだありません",
+  "githubRunStatusQueued": "待機中",
+  "githubRunStatusInProgress": "実行中",
+  "githubRunStatusSuccess": "成功",
+  "githubRunStatusFailure": "失敗",
+  "githubRunStatusCancelled": "キャンセル",
+  "githubRunStatusSkipped": "スキップ",
   "settingsEnabledModels": "利用するモデル",
   "settingsEnabledModelsDescription": "モデル選択に表示するモデルを絞り込みます。すべて選択すると制限なしで表示されます。",
   "settingsEnabledModelsAll": "すべて表示",

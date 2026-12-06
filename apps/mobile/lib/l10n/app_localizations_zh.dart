@@ -4036,6 +4036,69 @@ class AppLocalizationsZh extends AppLocalizations {
   String get githubChecksPending => 'CI 运行中';
 
   @override
+  String get githubScreenTitle => 'GitHub';
+
+  @override
+  String get githubTabActions => 'Actions';
+
+  @override
+  String get githubOpen => 'Open';
+
+  @override
+  String get githubAuthorBadge => 'Author';
+
+  @override
+  String githubCommentsCount(int count) {
+    return '$count 条评论';
+  }
+
+  @override
+  String githubLatestCommentsShown(int shown, int total) {
+    return '显示最近 $shown 条（共 $total 条）';
+  }
+
+  @override
+  String githubFilesChanged(int count) {
+    return '$count 个文件';
+  }
+
+  @override
+  String get githubFilterWorkflow => '工作流';
+
+  @override
+  String get githubFilterAllWorkflows => '所有工作流';
+
+  @override
+  String get githubEmptyRuns => '暂无工作流运行记录';
+
+  @override
+  String get githubAutoRefreshing => '自动刷新中';
+
+  @override
+  String get githubRunJobs => '作业';
+
+  @override
+  String get githubNoJobs => '暂无作业记录';
+
+  @override
+  String get githubRunStatusQueued => '排队中';
+
+  @override
+  String get githubRunStatusInProgress => '运行中';
+
+  @override
+  String get githubRunStatusSuccess => '成功';
+
+  @override
+  String get githubRunStatusFailure => '失败';
+
+  @override
+  String get githubRunStatusCancelled => '已取消';
+
+  @override
+  String get githubRunStatusSkipped => '已跳过';
+
+  @override
   String get settingsEnabledModels => '显示的模型';
 
   @override

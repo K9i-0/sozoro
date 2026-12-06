@@ -4412,6 +4412,28 @@ class BridgeService implements BridgeServiceBase {
     return requestId;
   }
 
+  /// Requests recent GitHub Actions workflow runs of [projectPath].
+  String requestGitHubRuns({required String projectPath}) {
+    final requestId = createProjectRequestId('github-runs');
+    send(
+      ClientMessage.githubRuns(projectPath: projectPath, requestId: requestId),
+    );
+    return requestId;
+  }
+
+  /// Requests jobs and steps of one GitHub Actions workflow run.
+  String requestGitHubRun({required String projectPath, required int runId}) {
+    final requestId = createProjectRequestId('github-run');
+    send(
+      ClientMessage.githubRun(
+        projectPath: projectPath,
+        runId: runId,
+        requestId: requestId,
+      ),
+    );
+    return requestId;
+  }
+
   void requestWorktreeList(String projectPath) {
     final requestId = createProjectRequestId('worktree-list');
     if (!supportsProjectRequestCorrelation &&

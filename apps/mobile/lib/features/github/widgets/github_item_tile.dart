@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../theme/app_theme.dart';
+import 'github_style.dart';
 
 /// Relative time for list rows; falls back to a short date after a month.
 String githubRelativeTime(BuildContext context, DateTime? time) {
@@ -42,6 +43,7 @@ class GitHubItemTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final commentCount = item.commentCount ?? 0;
     return Material(
       color: selected
           ? colorScheme.primaryContainer.withValues(alpha: 0.45)
@@ -70,28 +72,46 @@ class GitHubItemTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '#${item.number} ',
-                              style: TextStyle(
-                                color: colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
-                            TextSpan(text: item.title),
+                          ),
+                          if (commentCount > 0) ...[
+                            const SizedBox(width: 8),
+                            _GitHubCommentCount(
+                              key: ValueKey(
+                                'github_item_comments_${item.number}',
+                              ),
+                              count: commentCount,
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (item.labels.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final label in item.labels)
+                              GitHubLabelBadge(
+                                label: label,
+                                colorHex: item.labelColors[label],
+                              ),
                           ],
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyLarge,
-                      ),
+                      ],
                       const SizedBox(height: 6),
-                      switch (kind) {
-                        GitHubItemKind.pr => _PullRequestMeta(item: item),
-                        GitHubItemKind.issue => _IssueMeta(item: item),
-                      },
+                      _GitHubItemMetaRow(item: item, kind: kind),
                     ],
                   ),
                 ),
@@ -154,44 +174,76 @@ class _GitHubKindIcon extends StatelessWidget {
   }
 }
 
-class _PullRequestMeta extends StatelessWidget {
-  final GitHubItemSummary item;
+class _GitHubCommentCount extends StatelessWidget {
+  final int count;
 
-  const _PullRequestMeta({required this.item});
+  const _GitHubCommentCount({super.key, required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.chat_bubble_outline, size: 14, color: color),
+          const SizedBox(width: 3),
+          Text(
+            '$count',
+            style: theme.textTheme.labelSmall?.copyWith(color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GitHubItemMetaRow extends StatelessWidget {
+  final GitHubItemSummary item;
+  final GitHubItemKind kind;
+
+  const _GitHubItemMetaRow({required this.item, required this.kind});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final checks = item.checks ?? GitHubChecksState.none;
+    final created = githubRelativeTime(context, item.createdAt);
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+    );
+    final isPr = kind == GitHubItemKind.pr;
+    final subtitleParts = <String>[
+      '#${item.number}',
+      if (!(isPr && item.isDependabot) && item.author.login.isNotEmpty)
+        item.author.login,
+      if (created.isNotEmpty) created,
+    ];
     return Wrap(
       spacing: 6,
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (item.isDependabot)
+        Text(subtitleParts.join(' · '), style: metaStyle),
+        if (isPr && item.isDependabot)
           GitHubBadge(
             key: ValueKey('github_dependabot_badge_${item.number}'),
             icon: Icons.smart_toy_outlined,
             label: 'dependabot',
             foreground: colorScheme.onTertiaryContainer,
             background: colorScheme.tertiaryContainer,
-          )
-        else if (item.author.login.isNotEmpty)
-          Text(
-            item.author.login,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
           ),
-        if (item.isDraft)
+        if (isPr && item.isDraft)
           GitHubBadge(
             key: ValueKey('github_draft_badge_${item.number}'),
             label: AppLocalizations.of(context).githubDraft,
             foreground: colorScheme.onSurfaceVariant,
             background: colorScheme.surfaceContainerHighest,
           ),
-        if (checks != GitHubChecksState.none)
+        if (isPr && checks != GitHubChecksState.none)
           GitHubChecksIcon(
             key: ValueKey('github_checks_${item.number}'),
             state: checks,
@@ -201,35 +253,21 @@ class _PullRequestMeta extends StatelessWidget {
   }
 }
 
-class _IssueMeta extends StatelessWidget {
-  final GitHubItemSummary item;
+/// GitHub-colored label pill.
+class GitHubLabelBadge extends StatelessWidget {
+  final String label;
+  final String? colorHex;
 
-  const _IssueMeta({required this.item});
+  const GitHubLabelBadge({super.key, required this.label, this.colorHex});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final created = githubRelativeTime(context, item.createdAt);
-    return Wrap(
-      spacing: 6,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final label in item.labels)
-          GitHubBadge(
-            label: label,
-            foreground: colorScheme.onSecondaryContainer,
-            background: colorScheme.secondaryContainer,
-          ),
-        if (created.isNotEmpty)
-          Text(
-            created,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-      ],
+    final colors = resolveGitHubLabelColors(Theme.of(context), colorHex);
+    return GitHubBadge(
+      label: label,
+      foreground: colors.foreground,
+      background: colors.background,
+      borderColor: colors.border,
     );
   }
 }
@@ -240,6 +278,7 @@ class GitHubBadge extends StatelessWidget {
   final IconData? icon;
   final Color foreground;
   final Color background;
+  final Color? borderColor;
 
   const GitHubBadge({
     super.key,
@@ -247,6 +286,7 @@ class GitHubBadge extends StatelessWidget {
     this.icon,
     required this.foreground,
     required this.background,
+    this.borderColor,
   });
 
   @override
@@ -255,7 +295,10 @@ class GitHubBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
+        border: borderColor == null
+            ? null
+            : Border.all(color: borderColor!, width: 0.75),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
