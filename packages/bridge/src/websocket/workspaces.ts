@@ -11,15 +11,11 @@ export function runtimeSessionsWithWorkspaces(server: BridgeWebSocketServer): Ar
   SessionSummary & { workspace?: ResolvedWorkspace }
 > {
   const terminalCounts = server.terminalManager.liveCountsByCwd();
-  return server.sessionManager.list().map((summary) => {
-    const session = runtimeSessionWithWorkspace(server, summary);
-    const terminalCount = terminalCountForSession(
-      server,
-      summary,
-      terminalCounts,
+  return server.sessionManager
+    .list()
+    .map((summary) =>
+      runtimeSessionWithWorkspace(server, summary, terminalCounts),
     );
-    return terminalCount > 0 ? { ...session, terminalCount } : session;
-  });
 }
 
 /**
@@ -38,8 +34,9 @@ function terminalCountForSession(
   );
   let canonical = resolved;
   try {
-    // Terminals record the canonical path of their directory.
-    canonical = realpathSync(resolved);
+    // Terminals record the canonical path of their directory, resolved with
+    // fs/promises realpath; `.native` is the same implementation.
+    canonical = realpathSync.native(resolved);
   } catch {
     // The directory is gone; fall back to the path as given.
   }
@@ -49,12 +46,23 @@ function terminalCountForSession(
 export function runtimeSessionWithWorkspace(
   server: BridgeWebSocketServer,
   summary: SessionSummary,
+  terminalCounts: ReadonlyMap<string, number> = server.terminalManager
+    .liveCountsByCwd(),
 ): SessionSummary & { workspace?: ResolvedWorkspace } {
   const session = server.sessionManager.get(summary.id);
   const workspace = session
     ? workspaceForRuntimeSession(server, session)
     : undefined;
-  return workspace ? { ...summary, workspace } : summary;
+  const terminalCount = terminalCountForSession(
+    server,
+    summary,
+    terminalCounts,
+  );
+  return {
+    ...summary,
+    ...(workspace ? { workspace } : {}),
+    ...(terminalCount > 0 ? { terminalCount } : {}),
+  };
 }
 
 export function normalizeWorkspaceRoots(
