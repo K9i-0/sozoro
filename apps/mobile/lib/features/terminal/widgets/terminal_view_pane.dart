@@ -277,9 +277,11 @@ class _TerminalViewPaneState extends State<TerminalViewPane> {
             ),
           ),
           // Touch has no right click or ⌘C; offer Copy while text is selected.
+          // Bottom right: the rows there are the last to fill up, and the
+          // right end of the prompt row is usually empty.
           if (isMobile)
             Positioned(
-              top: 8,
+              bottom: 8,
               right: 8,
               child: ListenableBuilder(
                 listenable: _controller,
