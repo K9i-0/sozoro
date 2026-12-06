@@ -1,9 +1,8 @@
-• Logo: the Sozoro logo (three double rings) replaces the "Sozoro" text in the session list header. Choose its style in Settings > Appearance: Standard, Theme colors or Single color.
-• Session list: the header shows the name of the connected Mac or PC with the connection status below it, such as "Connected over Tailscale". While reconnecting, the status takes the place of the reconnect banner.
-• Session list: in the history sorted by date, a card under a date header shows the time of its last update instead of repeating the date.
-• Connections: choose a laptop, desktop or server icon for each saved Mac or PC.
-• The app now says "Mac or PC" instead of "Bridge" or "machine" for the connection target. The connect screen shows the logo on a laptop, and "Try without connecting" moved to the bottom of it.
-• App icon: Supporters choose from four new icons of the rings. A previously selected Supporter icon moves to its closest new one.
-• Claude sessions are named by the title Claude gives them, a few seconds after the first prompt. A name you give a session still wins. This needs Bridge 1.130.0 or later.
-• Removed the "Auto Rename (Claude)" setting. On a Bridge older than 1.130.0, Claude sessions are no longer named automatically; update the Bridge to get the titles.
-• Fixed a crash when the app shuts down.
+• GitHub: a new Actions tab lists workflow runs. Filter them by workflow and open a run to see the progress of its jobs and steps. Active runs refresh automatically. This needs Bridge 1.131.0 or later.
+• GitHub: the Issue and PR lists show the number of comments and the colors of the labels.
+• GitHub: the Issue and PR detail has a new design with the Open or Draft state, the branch and diff stats of a PR, and the conversation as a timeline.
+• Prompt history: opens instantly. You can undo a delete, and clear the search or the filters with one tap.
+• Session list: the usage summary no longer shows the "Remaining" / "Used" label, which leaves more room for the windows. A window with 30% or less remaining shows its percentage in orange, and in red at 10% or less.
+• Settings: the usage card uses the same green, orange and red colors as the session list.
+• Session list: fixed the history briefly looking empty while recent sessions load.
+• Fixed Japanese, Korean and Traditional Chinese text sometimes using Simplified Chinese glyphs when the app language is not one of them, such as English.
