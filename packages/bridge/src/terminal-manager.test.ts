@@ -183,8 +183,11 @@ describe("TerminalManager", () => {
         subscriber: "client-b",
       });
       expect(attached.replayData).toBe("hello world\r\n");
-      expect(attached.terminal.cols).toBe(120);
-      expect(spawned[0].resizes).toEqual([{ cols: 120, rows: 40 }]);
+      // Joining does not resize the terminal under the client using it.
+      expect(attached.terminal.cols).toBe(80);
+      expect(spawned[0].resizes).toEqual([]);
+      expect(mgr.resize(summary.terminalId, 100, 30, "client-a")).toBe(true);
+      expect(spawned[0].resizes).toEqual([{ cols: 100, rows: 30 }]);
 
       expect(mgr.write(summary.terminalId, "ls\r")).toBe(true);
       expect(spawned[0].writes).toEqual(["ls\r"]);
@@ -443,21 +446,72 @@ describe("TerminalManager", () => {
       rows: 40,
       subscriber: "desktop",
     });
-    mgr.attach({
-      terminalId: summary.terminalId,
-      cols: 40,
-      rows: 20,
-      subscriber: "phone",
-    });
-    expect(spawned[0].resizes).toEqual([{ cols: 40, rows: 20 }]);
+    const id = summary.terminalId;
+    mgr.attach({ terminalId: id, cols: 40, rows: 20, subscriber: "phone" });
+    mgr.resize(id, 42, 20, "phone");
+    // The phone is only looking so far.
+    expect(spawned[0].resizes).toEqual([]);
 
-    mgr.write(summary.terminalId, "l", "desktop");
+    mgr.write(id, "x", "phone");
+    expect(spawned[0].resizes).toEqual([{ cols: 42, rows: 20 }]);
+    mgr.write(id, "y", "phone");
+    expect(spawned[0].resizes).toHaveLength(1);
+
+    mgr.write(id, "l", "desktop");
     expect(spawned[0].resizes.at(-1)).toEqual({ cols: 120, rows: 40 });
-    mgr.write(summary.terminalId, "s", "desktop");
-    expect(spawned[0].resizes).toHaveLength(2);
+    // Resizes of the client in control apply at once; the other's wait.
+    mgr.resize(id, 100, 30, "desktop");
+    mgr.resize(id, 50, 25, "phone");
+    expect(spawned[0].resizes.at(-1)).toEqual({ cols: 100, rows: 30 });
 
-    mgr.write(summary.terminalId, "x", "phone");
-    expect(spawned[0].resizes.at(-1)).toEqual({ cols: 40, rows: 20 });
-    expect(spawned[0].writes).toEqual(["l", "s", "x"]);
+    // When the client in control leaves, the one still there takes over.
+    mgr.detach(id, "desktop");
+    expect(spawned[0].resizes.at(-1)).toEqual({ cols: 50, rows: 25 });
+    expect(spawned[0].writes).toEqual(["x", "y", "l"]);
+  });
+
+  it("takes terminal query answers only from the client in control", async () => {
+    const spawned: FakePty[] = [];
+    const mgr = new TerminalManager<string>({
+      backendLoader: async () => fakeBackend(spawned),
+    });
+    const summary = await mgr.open({
+      cwd: "/tmp",
+      cols: 120,
+      rows: 40,
+      subscriber: "desktop",
+    });
+    const id = summary.terminalId;
+    mgr.attach({ terminalId: id, cols: 40, rows: 20, subscriber: "phone" });
+
+    // Both emulators answer a cursor position query; one answer arrives,
+    // and the idle phone's does not take the terminal over.
+    expect(mgr.write(id, "\x1b[1;1R", "phone", true)).toBe(false);
+    expect(mgr.write(id, "\x1b[1;1R", "desktop", true)).toBe(true);
+    expect(spawned[0].writes).toEqual(["\x1b[1;1R"]);
+    expect(spawned[0].resizes).toEqual([]);
+  });
+
+  it("reports subscribers that keep the PTY paused for too long", async () => {
+    vi.useFakeTimers();
+    try {
+      const spawned: FakePty[] = [];
+      const stalled: string[][] = [];
+      const mgr = new TerminalManager<string>({
+        backendLoader: async () => fakeBackend(spawned),
+        getBackpressureBytes: () => 2 * 1024 * 1024,
+        backpressureStallMs: 1000,
+        onBackpressureStall: (subs) => stalled.push([...subs]),
+      });
+      await mgr.open({ cwd: "/tmp", cols: 80, rows: 24, subscriber: "phone" });
+      spawned[0].emitData("output");
+      expect(spawned[0].paused).toBe(true);
+      vi.advanceTimersByTime(900);
+      expect(stalled).toEqual([]);
+      vi.advanceTimersByTime(200);
+      expect(stalled).toEqual([["phone"]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

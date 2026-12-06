@@ -62,6 +62,14 @@ export interface TerminalManagerOptions<TSubscriber = unknown> {
    * watermark the PTY is paused until the queue drains.
    */
   getBackpressureBytes?: (subscribers: ReadonlySet<TSubscriber>) => number;
+  /**
+   * A subscriber has kept the PTY paused for [backpressureStallMs] (a phone
+   * in the background that stopped reading, say). The owner should drop the
+   * backed-up subscribers so the others get their output again; a dropped
+   * client reconnects and catches up from the replay.
+   */
+  onBackpressureStall?: (subscribers: ReadonlySet<TSubscriber>) => void;
+  backpressureStallMs?: number;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   backendLoader?: PtyBackendLoader;
@@ -121,6 +129,7 @@ const DEFAULT_OUTPUT_RATE_LIMIT_BYTES_PER_SECOND = 4 * 1024 * 1024;
 const FLOW_WINDOW_MS = 50;
 const BACKPRESSURE_HIGH_BYTES = 1024 * 1024;
 const BACKPRESSURE_LOW_BYTES = 256 * 1024;
+const DEFAULT_BACKPRESSURE_STALL_MS = 10_000;
 const MIN_COLS = 2;
 const MAX_COLS = 500;
 const MIN_ROWS = 1;
@@ -330,10 +339,18 @@ interface ManagedTerminal<TSubscriber> {
   pty: PtyProcessLike;
   subscribers: Set<TSubscriber>;
   /**
-   * The size each attached client last asked for. One PTY has one size, so
-   * it follows the client that is typing (see [write]).
+   * The size each attached client last asked for. One PTY has one size, and
+   * it is the [activeSubscriber]'s.
    */
   subscriberSizes: Map<TSubscriber, { cols: number; rows: number }>;
+  /**
+   * The client in control of a shared terminal: the one that typed last
+   * (the opener until then). Its size is the PTY's size and only its
+   * emulator answers the program's terminal queries.
+   */
+  activeSubscriber?: TSubscriber;
+  /** When the current backpressure pause began (ms), or null. */
+  backpressureSince: number | null;
   ringBuffer: string;
   ringBufferBytes: number;
   pendingOutput: string;
@@ -357,6 +374,8 @@ export class TerminalManager<TSubscriber = unknown> {
   private readonly outputBatchMaxBytes: number;
   private readonly windowByteBudget: number;
   private readonly getBackpressureBytes?: TerminalManagerOptions<TSubscriber>["getBackpressureBytes"];
+  private readonly onBackpressureStall?: TerminalManagerOptions<TSubscriber>["onBackpressureStall"];
+  private readonly backpressureStallMs: number;
   private readonly platform: NodeJS.Platform;
   private readonly env: NodeJS.ProcessEnv;
   private readonly backendLoader: PtyBackendLoader;
@@ -386,6 +405,9 @@ export class TerminalManager<TSubscriber = unknown> {
       ),
     );
     this.getBackpressureBytes = options.getBackpressureBytes;
+    this.onBackpressureStall = options.onBackpressureStall;
+    this.backpressureStallMs =
+      options.backpressureStallMs ?? DEFAULT_BACKPRESSURE_STALL_MS;
     this.platform = options.platform ?? process.platform;
     this.env = options.env ?? process.env;
     this.backendLoader = options.backendLoader ?? defaultLoadPtyBackend;
@@ -522,6 +544,7 @@ export class TerminalManager<TSubscriber = unknown> {
       pty: ptyProcess,
       subscribers: new Set<TSubscriber>(),
       subscriberSizes: new Map(),
+      backpressureSince: null,
       ringBuffer: "",
       ringBufferBytes: 0,
       pendingOutput: "",
@@ -537,6 +560,7 @@ export class TerminalManager<TSubscriber = unknown> {
     if (request.subscriber !== undefined) {
       entry.subscribers.add(request.subscriber);
       entry.subscriberSizes.set(request.subscriber, { cols, rows });
+      entry.activeSubscriber = request.subscriber;
     } else {
       this.scheduleIdleEviction(entry);
     }
@@ -590,12 +614,19 @@ export class TerminalManager<TSubscriber = unknown> {
     this.flushOutput(entry);
     this.cancelIdleEviction(entry);
     entry.subscribers.add(request.subscriber);
+    if (request.cols !== undefined && request.rows !== undefined) {
+      entry.subscriberSizes.set(
+        request.subscriber,
+        clampTerminalSize(request.cols, request.rows),
+      );
+    }
+    // Joining a terminal someone else is using does not resize it under
+    // them; this client takes over once it types.
     if (
-      !entry.exited &&
-      request.cols !== undefined &&
-      request.rows !== undefined
+      entry.activeSubscriber === undefined ||
+      entry.activeSubscriber === request.subscriber
     ) {
-      this.applyResize(entry, request.cols, request.rows, request.subscriber);
+      this.activate(entry, request.subscriber);
     }
     this.trimReplay(entry);
     return {
@@ -607,33 +638,67 @@ export class TerminalManager<TSubscriber = unknown> {
   detach(terminalId: string, subscriber: TSubscriber): void {
     const entry = this.terminals.get(terminalId);
     if (!entry) return;
-    entry.subscribers.delete(subscriber);
+    this.removeSubscriber(entry, subscriber);
+  }
+
+  detachSubscriber(subscriber: TSubscriber): void {
+    for (const entry of this.terminals.values()) {
+      this.removeSubscriber(entry, subscriber);
+    }
+  }
+
+  private removeSubscriber(
+    entry: ManagedTerminal<TSubscriber>,
+    subscriber: TSubscriber,
+  ): void {
     entry.subscriberSizes.delete(subscriber);
+    if (!entry.subscribers.delete(subscriber)) return;
+    if (entry.activeSubscriber === subscriber) {
+      entry.activeSubscriber = undefined;
+      // Hand the terminal to whoever is still looking at it.
+      const next = entry.subscribers.values().next();
+      if (!next.done) this.activate(entry, next.value);
+    }
     if (entry.subscribers.size === 0) {
       this.scheduleIdleEviction(entry);
     }
   }
 
-  detachSubscriber(subscriber: TSubscriber): void {
-    for (const entry of this.terminals.values()) {
-      entry.subscriberSizes.delete(subscriber);
-      if (entry.subscribers.delete(subscriber) && entry.subscribers.size === 0) {
-        this.scheduleIdleEviction(entry);
-      }
-    }
+  /** Puts [subscriber] in control and gives the PTY its size. */
+  private activate(
+    entry: ManagedTerminal<TSubscriber>,
+    subscriber: TSubscriber,
+  ): void {
+    entry.activeSubscriber = subscriber;
+    const size = entry.subscriberSizes.get(subscriber);
+    if (size && !entry.exited) this.applySize(entry, size.cols, size.rows);
   }
 
   /**
-   * [subscriber] is the client that typed. When the terminal is shared, its
-   * size wins: a phone that attached and shrank the PTY must not leave the
+   * [subscriber] is the client the input comes from. Typing puts it in
+   * control of a shared terminal: a phone that joined must not leave the
    * desktop wrapping at 40 columns once the desktop is used again.
+   *
+   * [reply] marks an answer the client's emulator produced by itself (to a
+   * device attributes or cursor position query). It is not typing, so it
+   * changes nothing, and only the client in control answers: with two
+   * emulators attached the program would otherwise get every answer twice.
    */
-  write(terminalId: string, data: string, subscriber?: TSubscriber): boolean {
+  write(
+    terminalId: string,
+    data: string,
+    subscriber?: TSubscriber,
+    reply = false,
+  ): boolean {
     const entry = this.terminals.get(terminalId);
     if (!entry || entry.exited) return false;
-    const size =
-      subscriber !== undefined ? entry.subscriberSizes.get(subscriber) : undefined;
-    if (size) this.applyResize(entry, size.cols, size.rows);
+    if (subscriber !== undefined && entry.subscribers.has(subscriber)) {
+      if (reply) {
+        if (entry.activeSubscriber !== subscriber) return false;
+      } else if (entry.activeSubscriber !== subscriber) {
+        this.activate(entry, subscriber);
+      }
+    }
     entry.pty.write(data);
     return true;
   }
@@ -646,7 +711,17 @@ export class TerminalManager<TSubscriber = unknown> {
   ): boolean {
     const entry = this.terminals.get(terminalId);
     if (!entry || entry.exited) return false;
-    this.applyResize(entry, cols, rows, subscriber);
+    if (subscriber === undefined || !entry.subscribers.has(subscriber)) {
+      this.applySize(entry, cols, rows);
+      return true;
+    }
+    entry.subscriberSizes.set(subscriber, clampTerminalSize(cols, rows));
+    if (
+      entry.activeSubscriber === undefined ||
+      entry.activeSubscriber === subscriber
+    ) {
+      this.activate(entry, subscriber);
+    }
     return true;
   }
 
@@ -664,16 +739,12 @@ export class TerminalManager<TSubscriber = unknown> {
     }
   }
 
-  private applyResize(
+  private applySize(
     entry: ManagedTerminal<TSubscriber>,
     cols: number,
     rows: number,
-    subscriber?: TSubscriber,
   ): void {
     const clamped = clampTerminalSize(cols, rows);
-    if (subscriber !== undefined && entry.subscribers.has(subscriber)) {
-      entry.subscriberSizes.set(subscriber, clamped);
-    }
     if (clamped.cols === entry.cols && clamped.rows === entry.rows) return;
     entry.cols = clamped.cols;
     entry.rows = clamped.rows;
@@ -722,9 +793,16 @@ export class TerminalManager<TSubscriber = unknown> {
       entry.windowBytes = 0;
       if (!entry.paused) return;
       if (this.isBackpressured(entry, BACKPRESSURE_LOW_BYTES)) {
+        const now = Date.now();
+        entry.backpressureSince ??= now;
+        if (now - entry.backpressureSince >= this.backpressureStallMs) {
+          entry.backpressureSince = null;
+          this.onBackpressureStall?.(new Set(entry.subscribers));
+        }
         this.scheduleFlowTick(entry);
         return;
       }
+      entry.backpressureSince = null;
       entry.paused = false;
       try {
         entry.pty.resume?.();
@@ -742,6 +820,7 @@ export class TerminalManager<TSubscriber = unknown> {
     }
     entry.windowBytes = 0;
     entry.paused = false;
+    entry.backpressureSince = null;
   }
 
   /**
@@ -822,6 +901,7 @@ export class TerminalManager<TSubscriber = unknown> {
     }
     entry.subscribers.clear();
     entry.subscriberSizes.clear();
+    entry.activeSubscriber = undefined;
     for (const d of entry.disposables) {
       try {
         d.dispose();

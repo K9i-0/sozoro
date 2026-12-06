@@ -907,6 +907,11 @@ export type ClientMessage =
       type: "terminal_input";
       terminalId: string;
       data: string;
+      /**
+       * The client's emulator produced this by itself, answering a query in
+       * the output. It is not the user typing.
+       */
+      reply?: boolean;
     }
   | {
       type: "terminal_resize";
@@ -3407,6 +3412,8 @@ export function parseClientMessage(data: string): ClientMessage | null {
         )
           return null;
         if (typeof msg.data !== "string" || msg.data.length > 65536)
+          return null;
+        if (msg.reply !== undefined && typeof msg.reply !== "boolean")
           return null;
         break;
       case "terminal_resize":

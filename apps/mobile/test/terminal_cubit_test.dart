@@ -367,6 +367,12 @@ void main() {
       );
       await pump();
       expect(gateway.sent.last.type, 'terminal_input');
+      // Marked as the emulator's own answer, so the Bridge does not take it
+      // for typing; what the user types carries no mark.
+      expect(_decode(gateway.sent.last)['reply'], isTrue);
+      cubit.activeTerminal!.textInput('a');
+      expect(_decode(gateway.sent.last)['data'], 'a');
+      expect(_decode(gateway.sent.last).containsKey('reply'), isFalse);
     });
 
     test('switches between attached tabs without re-attaching', () async {

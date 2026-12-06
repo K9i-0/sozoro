@@ -425,6 +425,9 @@ export interface BridgeServerOptions {
   terminalOutputBatchMs?: number;
 }
 
+/** A socket still holding this much after the stall window is not reading. */
+const TERMINAL_STALLED_CLIENT_BYTES = 256 * 1024;
+
 type DeltaServerMessage = Extract<
   ServerMessage,
   { type: "stream_delta" | "thinking_delta" }
@@ -653,6 +656,16 @@ export class BridgeWebSocketServer {
             if (client.bufferedAmount > max) max = client.bufferedAmount;
           }
           return max;
+        },
+        onBackpressureStall: (subscribers) => {
+          // Nothing else here drops a client that stopped reading (a phone
+          // in the background); cut it loose so the others get output again.
+          for (const client of subscribers) {
+            if (client.bufferedAmount > TERMINAL_STALLED_CLIENT_BYTES) {
+              console.log("[ws] Dropping a terminal client that stopped reading");
+              client.terminate();
+            }
+          }
         },
         onOutput: (terminalId, data, subscribers) => {
           const outMsg = {

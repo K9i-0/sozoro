@@ -680,7 +680,7 @@ export type AppSent =
       type: "terminal_input";
       from: "ClientMessage.terminalInput";
       always: "data" | "terminalId" | "type";
-      sometimes: never;
+      sometimes: "reply";
     }
   | {
       type: "terminal_list";

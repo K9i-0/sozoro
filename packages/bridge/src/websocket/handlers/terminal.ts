@@ -175,7 +175,12 @@ export async function handleTerminalInput(
   ws: WebSocket,
 ): Promise<void> {
   if (server.terminalManager.isDisabled) return;
-  server.terminalManager.write(msg.terminalId, msg.data, ws);
+  server.terminalManager.write(
+    msg.terminalId,
+    msg.data,
+    ws,
+    msg.reply === true,
+  );
 }
 
 export async function handleTerminalResize(

@@ -7504,13 +7504,17 @@ class ClientMessage {
         'terminalId': terminalId,
       });
 
+  /// [reply] marks an answer the emulator produced by itself (to a terminal
+  /// query in the output), as opposed to the user typing.
   factory ClientMessage.terminalInput({
     required String terminalId,
     required String data,
+    bool reply = false,
   }) => ClientMessage._(<String, dynamic>{
     'type': 'terminal_input',
     'terminalId': terminalId,
     'data': data,
+    if (reply) 'reply': true,
   });
 
   factory ClientMessage.terminalResize({

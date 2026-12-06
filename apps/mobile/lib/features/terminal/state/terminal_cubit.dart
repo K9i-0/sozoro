@@ -154,6 +154,11 @@ class TerminalCubit extends Cubit<TerminalState> {
   String? _pendingOpenRequestId;
   String? _pendingAttachRequestId;
   String? _pendingCloseRequestId;
+  bool _viewportKnown = false;
+
+  /// Set while output from the Bridge is written to an emulator: anything it
+  /// sends back meanwhile is its own answer to a query, not the user typing.
+  bool _writingRemoteOutput = false;
   int _viewportCols = 80;
   int _viewportRows = 24;
   bool _autoOpenIfEmpty = false;
@@ -188,6 +193,7 @@ class TerminalCubit extends Cubit<TerminalState> {
   }
 
   void updateViewportSize(int cols, int rows) {
+    _viewportKnown = true;
     final safeCols = cols.clamp(2, 500);
     final safeRows = rows.clamp(1, 200);
     _viewportCols = safeCols;
@@ -361,8 +367,9 @@ class TerminalCubit extends Cubit<TerminalState> {
       ClientMessage.terminalAttach(
         requestId: requestId,
         terminalId: terminalId,
-        cols: _viewportCols,
-        rows: _viewportRows,
+        // Before the first layout the size is a guess; leave the PTY alone.
+        cols: _viewportKnown ? _viewportCols : null,
+        rows: _viewportKnown ? _viewportRows : null,
       ),
     );
   }
@@ -458,6 +465,16 @@ class TerminalCubit extends Cubit<TerminalState> {
     final term = Terminal(maxLines: 10000);
     term.onOutput = (data) {
       if (_muteTerminalOutput || !_gateway.isConnected) return;
+      if (_writingRemoteOutput) {
+        _gateway.send(
+          ClientMessage.terminalInput(
+            terminalId: terminalId,
+            data: data,
+            reply: true,
+          ),
+        );
+        return;
+      }
       final ctrl = state.ctrlMode != TerminalModifierMode.off;
       final alt = state.altMode != TerminalModifierMode.off;
       final payload = _suppressOutputModifierTransform
@@ -575,7 +592,12 @@ class TerminalCubit extends Cubit<TerminalState> {
         _handleAttachResult(message);
       case TerminalOutputMessage():
         if (_attachedIds.contains(message.terminalId)) {
-          _terminals[message.terminalId]?.write(message.data);
+          _writingRemoteOutput = true;
+          try {
+            _terminals[message.terminalId]?.write(message.data);
+          } finally {
+            _writingRemoteOutput = false;
+          }
         }
       case TerminalExitMessage():
         _handleExit(message);
