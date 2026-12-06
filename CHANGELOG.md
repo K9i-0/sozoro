@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.210.0] - 2026-12-06
+
+### Added
+
+- GitHub: added an Actions tab to monitor workflow runs, filter by workflow, and inspect job and step progress with automatic refresh while runs are active (requires Bridge 1.131.0 or later).
+- GitHub: added comment count badges and GitHub label colors to Issue and PR lists.
+
+### Changed
+
+- GitHub: redesigned the Issue and PR detail sheet with a GitHub-style Open/Draft header, PR branch and diff stats, and a vertical conversation timeline.
+- Prompt history: opens instantly using an in-memory cache with improved search and sheet UX.
+
+### Fixed
+
+- Session list: prevented transient empty history states during recent session loading and matched loading skeletons to the compact recent card layout.
+- Typography: resolved CJK glyph locale from platform locales when using a non-CJK UI language.
+
 ## [1.209.0] - 2026-12-05
 
 ### Changed
