@@ -58,6 +58,15 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
     （エスケープシーケンスの途中から描画しないため）。
   - 同時起動数が上限のとき、終了済みで誰も attach していない端末があればその枠を新しい端末に
     回す。
+- **流量制御**: 1 つのターミナルの出力は 4MB/秒（50ms の窓ごとの予算）までとし、超えたら
+  PTY の読み取りを止めて次の窓で再開する。購読クライアントの送信キュー
+  （`ws.bufferedAmount`）が 1MB を超えたときも止め、256KB を下回るまで待つ。制御なしでは
+  `yes` のような暴走出力が Bridge のイベントループを占有し（実測で CPU 100%）、同じ
+  プロセスで動くエージェントセッションを巻き込む。
+- **共有時のサイズ**: PTY のサイズは 1 つなので、クライアントごとに最後に要求したサイズを
+  覚えておき、**入力したクライアントのサイズ**に合わせる。モバイルが attach して 40 桁に
+  なっても、デスクトップで打ち始めれば元の桁数に戻る。入力していない側の表示は相手の
+  桁数で折り返されたままになる（tmux と同じ割り切り）。
 - **クリーンアップ**:
   - クライアント切断（`ws.on("close")`）時は購読解除のみ行い、PTY は即終了しない（スマホの
     バックグラウンド復帰やデスクトップ↔モバイル共有のため）。購読者ゼロの状態でアイドル TTL
@@ -90,12 +99,16 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
 
 | `type` | フィールド |
 | --- | --- |
-| `terminal_list_result` | `requestId`, `terminals?`, `error?`, `errorCode?` |
+| `terminal_list_result` | `requestId`, `terminals?`, `projectCwd?`, `error?`, `errorCode?` |
 | `terminal_open_result` | `requestId`, `terminal?`, `error?`, `errorCode?` |
 | `terminal_attach_result` | `requestId`, `terminalId`, `terminal?`, `replayData?`, `error?`, `errorCode?` |
 | `terminal_output` (opt-in) | `terminalId`, `data` |
 | `terminal_exit` (opt-in) | `terminalId`, `exitCode?`, `signal?`, `closed?` |
 | `terminal_close_result` | `requestId`, `terminalId`, `error?`, `errorCode?` |
+
+`terminal_list` は Bridge 上の全ターミナルを返す（`projectPath` で絞り込まない）。
+`projectCwd` は要求の `projectPath` を正規化したパスで、`TerminalSummary.cwd` と比較できる。
+クライアントはこれで「このプロジェクトのシェルが既にあるか」を判定する。
 
 `terminal_exit` は 2 通りある。シェルが終了しただけのときは `closed` なしで届き、端末は
 Bridge に残る（出力を読み返せる。`terminal_close` で消す）。`closed: true` は端末が Bridge
@@ -122,6 +135,43 @@ Bridge に残る（出力を読み返せる。`terminal_close` で消す）。`c
   返った場合は、原因に応じたメッセージと `sozoro-bridge doctor` 等の案内を表示する。
 
 ## App 設計（Flutter）
+
+### ターミナルとセッションの関係
+
+- ターミナルペインはワークスペースに 1 つで、セッションを切り替えても開いたまま、タブも
+  そのまま残る。タブには Bridge 上の全ターミナルが並ぶ（他のプロジェクト・他の端末で
+  開いたものを含む）。
+- ペインを開いたとき、選択中セッションのプロジェクト（worktree があればそのパス）に
+  生きているシェルがあればそれを選び、なければそこで新しく開く。「+」も選択中セッションの
+  プロジェクトで開く。
+- セッションを閉じる（Back / `⌘W` / Close Session）とペインも閉じる。PTY は Bridge に
+  残るので、開き直せば続きから使える。
+- シングルペインでは、ターミナルがチャットの裏に回っている間のトグルは「閉じる」ではなく
+  「前面に出す」になる。
+
+### 接続と復帰
+
+- 再 list / 再 attach は WebSocket が開いた時点ではなく、Bridge が capability を通知した
+  後（`session_list` 受信後）に行う。それより前の `terminal_*` は `BridgeService` が破棄し、
+  capability も未確定で「古い Bridge」と誤判定するため。
+- list / open / attach は 15 秒で応答がなければ失敗として再試行ボタンを出す。
+- 切断中はターミナルを読み取り専用で表示したままバナーで知らせる。再接続後は一覧を
+  取り直し、消えた端末のタブを外し、アクティブな端末へ attach し直す（Bridge が再起動して
+  いた場合は新しいシェルを開く）。
+- attach 時のリプレイは PTY のサイズに合わせてから書き込み、その間エミュレータの応答
+  （DA / カーソル位置報告など）は送らない。過去の問い合わせへの応答が今のシェルへ入力
+  されるのを防ぐ。
+- この端末が attach 済みのタブへの切り替えは再 attach しない（バッファは出力を受け続けて
+  いる）。
+
+### 既知の制約
+
+- 同じターミナルを 2 台で同時に表示していると、プログラムからの端末問い合わせに両方が
+  応答する。
+- Windows / Linux / iPad では、ターミナルにフォーカスがあっても `Ctrl+J`（iPad は `⌘J`）は
+  ペインの開閉になり、シェルには届かない（VS Code と同じ）。macOS の `Ctrl+J` はシェルに届く。
+- 修飾キー（補助キーバーの `Ctrl` / `Alt`）は 1 文字の入力にだけ掛かる。貼り付けと IME の
+  確定文字列には掛けない。
 
 - **パッケージ**: `xterm2` (`^5.6.0`, MIT)。
 - **状態管理**: `apps/mobile/lib/features/terminal/` 配下に Freezed `TerminalState` と

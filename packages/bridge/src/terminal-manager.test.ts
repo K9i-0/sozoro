@@ -431,4 +431,33 @@ describe("TerminalManager", () => {
       vi.useRealTimers();
     }
   });
+
+  it("sizes a shared PTY for the client that is typing", async () => {
+    const spawned: FakePty[] = [];
+    const mgr = new TerminalManager<string>({
+      backendLoader: async () => fakeBackend(spawned),
+    });
+    const summary = await mgr.open({
+      cwd: "/tmp",
+      cols: 120,
+      rows: 40,
+      subscriber: "desktop",
+    });
+    mgr.attach({
+      terminalId: summary.terminalId,
+      cols: 40,
+      rows: 20,
+      subscriber: "phone",
+    });
+    expect(spawned[0].resizes).toEqual([{ cols: 40, rows: 20 }]);
+
+    mgr.write(summary.terminalId, "l", "desktop");
+    expect(spawned[0].resizes.at(-1)).toEqual({ cols: 120, rows: 40 });
+    mgr.write(summary.terminalId, "s", "desktop");
+    expect(spawned[0].resizes).toHaveLength(2);
+
+    mgr.write(summary.terminalId, "x", "phone");
+    expect(spawned[0].resizes.at(-1)).toEqual({ cols: 40, rows: 20 });
+    expect(spawned[0].writes).toEqual(["l", "s", "x"]);
+  });
 });

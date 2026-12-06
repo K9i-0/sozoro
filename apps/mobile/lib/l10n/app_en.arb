@@ -1980,6 +1980,7 @@
   "shortcutToggleGitPane": "Toggle Git Diff Pane",
   "shortcutToggleExplorerPane": "Toggle File Explorer Pane",
   "shortcutToggleGalleryPane": "Toggle Gallery Pane",
+  "shortcutToggleTerminalPane": "Toggle Terminal Pane",
   "shortcutZoomIn": "Zoom In",
   "shortcutZoomOut": "Zoom Out",
   "shortcutZoomReset": "Actual Size",

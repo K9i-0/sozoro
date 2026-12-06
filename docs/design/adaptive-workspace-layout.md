@@ -21,6 +21,7 @@ resizing. There is no device-model or orientation-specific navigation tree.
 | Composer and hooks | Text, selection/composition, attachments/sketches, focus and completion overlays | Session screen |
 | `ChatMessageList` / scroll controller | Visible-message anchor, latest/history reading mode, scroll state | Session screen |
 | Tool screen / tool Cubit | Explorer location, Git mode/selection/scroll, gallery position | Tool entry |
+| Terminal screen / `TerminalCubit` | Tabs, emulator buffers, attachment to Bridge PTYs | Terminal entry (the bottom slot; see [terminal.md](terminal.md)) |
 | Session list | Search input, scroll, filters and expansion | Workspace |
 | `DraftService` and existing caches | Durable drafts and session-specific navigation snapshots | Their existing service lifetimes |
 

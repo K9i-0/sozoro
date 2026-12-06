@@ -329,6 +329,11 @@ interface ManagedTerminal<TSubscriber> {
   signal?: number;
   pty: PtyProcessLike;
   subscribers: Set<TSubscriber>;
+  /**
+   * The size each attached client last asked for. One PTY has one size, so
+   * it follows the client that is typing (see [write]).
+   */
+  subscriberSizes: Map<TSubscriber, { cols: number; rows: number }>;
   ringBuffer: string;
   ringBufferBytes: number;
   pendingOutput: string;
@@ -516,6 +521,7 @@ export class TerminalManager<TSubscriber = unknown> {
       exited: false,
       pty: ptyProcess,
       subscribers: new Set<TSubscriber>(),
+      subscriberSizes: new Map(),
       ringBuffer: "",
       ringBufferBytes: 0,
       pendingOutput: "",
@@ -530,6 +536,7 @@ export class TerminalManager<TSubscriber = unknown> {
 
     if (request.subscriber !== undefined) {
       entry.subscribers.add(request.subscriber);
+      entry.subscriberSizes.set(request.subscriber, { cols, rows });
     } else {
       this.scheduleIdleEviction(entry);
     }
@@ -588,7 +595,7 @@ export class TerminalManager<TSubscriber = unknown> {
       request.cols !== undefined &&
       request.rows !== undefined
     ) {
-      this.applyResize(entry, request.cols, request.rows);
+      this.applyResize(entry, request.cols, request.rows, request.subscriber);
     }
     this.trimReplay(entry);
     return {
@@ -601,6 +608,7 @@ export class TerminalManager<TSubscriber = unknown> {
     const entry = this.terminals.get(terminalId);
     if (!entry) return;
     entry.subscribers.delete(subscriber);
+    entry.subscriberSizes.delete(subscriber);
     if (entry.subscribers.size === 0) {
       this.scheduleIdleEviction(entry);
     }
@@ -608,23 +616,37 @@ export class TerminalManager<TSubscriber = unknown> {
 
   detachSubscriber(subscriber: TSubscriber): void {
     for (const entry of this.terminals.values()) {
+      entry.subscriberSizes.delete(subscriber);
       if (entry.subscribers.delete(subscriber) && entry.subscribers.size === 0) {
         this.scheduleIdleEviction(entry);
       }
     }
   }
 
-  write(terminalId: string, data: string): boolean {
+  /**
+   * [subscriber] is the client that typed. When the terminal is shared, its
+   * size wins: a phone that attached and shrank the PTY must not leave the
+   * desktop wrapping at 40 columns once the desktop is used again.
+   */
+  write(terminalId: string, data: string, subscriber?: TSubscriber): boolean {
     const entry = this.terminals.get(terminalId);
     if (!entry || entry.exited) return false;
+    const size =
+      subscriber !== undefined ? entry.subscriberSizes.get(subscriber) : undefined;
+    if (size) this.applyResize(entry, size.cols, size.rows);
     entry.pty.write(data);
     return true;
   }
 
-  resize(terminalId: string, cols: number, rows: number): boolean {
+  resize(
+    terminalId: string,
+    cols: number,
+    rows: number,
+    subscriber?: TSubscriber,
+  ): boolean {
     const entry = this.terminals.get(terminalId);
     if (!entry || entry.exited) return false;
-    this.applyResize(entry, cols, rows);
+    this.applyResize(entry, cols, rows, subscriber);
     return true;
   }
 
@@ -646,8 +668,12 @@ export class TerminalManager<TSubscriber = unknown> {
     entry: ManagedTerminal<TSubscriber>,
     cols: number,
     rows: number,
+    subscriber?: TSubscriber,
   ): void {
     const clamped = clampTerminalSize(cols, rows);
+    if (subscriber !== undefined && entry.subscribers.has(subscriber)) {
+      entry.subscriberSizes.set(subscriber, clamped);
+    }
     if (clamped.cols === entry.cols && clamped.rows === entry.rows) return;
     entry.cols = clamped.cols;
     entry.rows = clamped.rows;
@@ -795,6 +821,7 @@ export class TerminalManager<TSubscriber = unknown> {
       this.onClosed?.(entry.id, new Set(entry.subscribers));
     }
     entry.subscribers.clear();
+    entry.subscriberSizes.clear();
     for (const d of entry.disposables) {
       try {
         d.dispose();

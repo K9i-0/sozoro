@@ -5188,6 +5188,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get shortcutToggleGalleryPane => 'ギャラリーペインの開閉';
 
   @override
+  String get shortcutToggleTerminalPane => 'ターミナルペインの開閉';
+
+  @override
   String get shortcutZoomIn => '文字サイズを拡大';
 
   @override

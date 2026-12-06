@@ -2207,6 +2207,7 @@
   "shortcutToggleGitPane": "Git差分ペインの開閉",
   "shortcutToggleExplorerPane": "ファイルエクスプローラーの開閉",
   "shortcutToggleGalleryPane": "ギャラリーペインの開閉",
+  "shortcutToggleTerminalPane": "ターミナルペインの開閉",
   "shortcutZoomIn": "文字サイズを拡大",
   "shortcutZoomOut": "文字サイズを縮小",
   "shortcutZoomReset": "文字サイズをリセット",

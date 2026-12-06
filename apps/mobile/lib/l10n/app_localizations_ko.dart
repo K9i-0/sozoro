@@ -5226,6 +5226,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get shortcutToggleGalleryPane => '갤러리 패널 열기/닫기';
 
   @override
+  String get shortcutToggleTerminalPane => '터미널 패널 열기/닫기';
+
+  @override
   String get shortcutZoomIn => '텍스트 확대';
 
   @override

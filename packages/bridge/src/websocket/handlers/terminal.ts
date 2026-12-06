@@ -172,19 +172,19 @@ export async function handleTerminalDetach(
 export async function handleTerminalInput(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "terminal_input" }>,
-  _ws: WebSocket,
+  ws: WebSocket,
 ): Promise<void> {
   if (server.terminalManager.isDisabled) return;
-  server.terminalManager.write(msg.terminalId, msg.data);
+  server.terminalManager.write(msg.terminalId, msg.data, ws);
 }
 
 export async function handleTerminalResize(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "terminal_resize" }>,
-  _ws: WebSocket,
+  ws: WebSocket,
 ): Promise<void> {
   if (server.terminalManager.isDisabled) return;
-  server.terminalManager.resize(msg.terminalId, msg.cols, msg.rows);
+  server.terminalManager.resize(msg.terminalId, msg.cols, msg.rows, ws);
 }
 
 export async function handleTerminalClose(

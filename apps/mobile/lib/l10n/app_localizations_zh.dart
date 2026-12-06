@@ -5128,6 +5128,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shortcutToggleGalleryPane => '切换图库面板';
 
   @override
+  String get shortcutToggleTerminalPane => '切换终端面板';
+
+  @override
   String get shortcutZoomIn => '放大文字';
 
   @override

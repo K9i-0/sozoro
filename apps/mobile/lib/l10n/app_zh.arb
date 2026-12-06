@@ -2034,6 +2034,7 @@
   "shortcutToggleGitPane": "切换 Git 差异面板",
   "shortcutToggleExplorerPane": "切换文件浏览器面板",
   "shortcutToggleGalleryPane": "切换图库面板",
+  "shortcutToggleTerminalPane": "切换终端面板",
   "shortcutZoomIn": "放大文字",
   "shortcutZoomOut": "缩小文字",
   "shortcutZoomReset": "实际大小",

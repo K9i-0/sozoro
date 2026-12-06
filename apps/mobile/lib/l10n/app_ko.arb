@@ -1893,6 +1893,7 @@
   "shortcutToggleGitPane": "Git 차이 패널 열기/닫기",
   "shortcutToggleExplorerPane": "파일 탐색기 패널 열기/닫기",
   "shortcutToggleGalleryPane": "갤러리 패널 열기/닫기",
+  "shortcutToggleTerminalPane": "터미널 패널 열기/닫기",
   "shortcutZoomIn": "텍스트 확대",
   "shortcutZoomOut": "텍스트 축소",
   "shortcutZoomReset": "실제 크기",

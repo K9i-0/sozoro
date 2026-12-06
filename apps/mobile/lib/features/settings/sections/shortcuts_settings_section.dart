@@ -156,6 +156,13 @@ abstract final class DesktopShortcutCatalog {
       otherKeys: const ['Ctrl', 'Shift', 'I'],
     ),
     DesktopShortcutItem(
+      id: 'toggle_terminal',
+      group: DesktopShortcutGroup.viewPanes,
+      label: (l) => l.shortcutToggleTerminalPane,
+      macKeys: const ['⌘', 'J'],
+      otherKeys: const ['Ctrl', 'J'],
+    ),
+    DesktopShortcutItem(
       id: 'zoom_in',
       group: DesktopShortcutGroup.viewPanes,
       label: (l) => l.shortcutZoomIn,

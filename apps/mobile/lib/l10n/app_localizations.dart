@@ -9611,6 +9611,12 @@ abstract class AppLocalizations {
   /// **'ギャラリーペインの開閉'**
   String get shortcutToggleGalleryPane;
 
+  /// No description provided for @shortcutToggleTerminalPane.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナルペインの開閉'**
+  String get shortcutToggleTerminalPane;
+
   /// No description provided for @shortcutZoomIn.
   ///
   /// In ja, this message translates to:

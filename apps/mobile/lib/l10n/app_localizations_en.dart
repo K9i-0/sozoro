@@ -5390,6 +5390,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutToggleGalleryPane => 'Toggle Gallery Pane';
 
   @override
+  String get shortcutToggleTerminalPane => 'Toggle Terminal Pane';
+
+  @override
   String get shortcutZoomIn => 'Zoom In';
 
   @override
