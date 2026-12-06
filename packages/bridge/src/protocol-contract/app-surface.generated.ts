@@ -1181,12 +1181,12 @@ export type AppRead =
   | {
       type: "terminal_exit";
       required: "terminalId";
-      optional: "exitCode" | "signal";
+      optional: "closed" | "exitCode" | "signal";
     }
   | {
       type: "terminal_list_result";
       required: "requestId";
-      optional: "error" | "errorCode" | "terminals";
+      optional: "error" | "errorCode" | "projectCwd" | "terminals";
     }
   | {
       type: "terminal_open_result";

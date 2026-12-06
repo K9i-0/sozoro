@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:ccpocket/features/terminal/state/terminal_cubit.dart';
 import 'package:ccpocket/features/terminal/state/terminal_state.dart';
 import 'package:ccpocket/models/messages.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm2/xterm.dart' hide TerminalState;
 
@@ -20,7 +21,7 @@ class _FakeTerminalGateway implements TerminalBridgeGateway {
   bool supportsTerminal = true;
 
   @override
-  String? bridgeVersion = '1.132.0';
+  bool isProtocolReady = true;
 
   @override
   Stream<ServerMessage> get messages => messageController.stream;
@@ -31,7 +32,23 @@ class _FakeTerminalGateway implements TerminalBridgeGateway {
 
   @override
   void send(ClientMessage message) {
+    // Like BridgeService: terminal traffic sent before the Bridge has
+    // announced its protocol is dropped, not queued.
+    if (!isConnected || !isProtocolReady) return;
     sent.add(message);
+  }
+
+  void negotiate({bool terminal = true}) {
+    isProtocolReady = true;
+    supportsTerminal = terminal;
+    messageController.add(const SessionListMessage(sessions: []));
+  }
+
+  void reconnect() {
+    isConnected = true;
+    isProtocolReady = false;
+    supportsTerminal = false;
+    connectionController.add(BridgeConnectionState.connected);
   }
 
   Future<void> dispose() async {
@@ -44,10 +61,15 @@ Map<String, dynamic> _decode(ClientMessage message) {
   return jsonDecode(message.toJson()) as Map<String, dynamic>;
 }
 
-TerminalSummary _summary(String id, {bool exited = false, int? exitCode}) {
+TerminalSummary _summary(
+  String id, {
+  bool exited = false,
+  int? exitCode,
+  String cwd = '/tmp/project',
+}) {
   return TerminalSummary(
     terminalId: id,
-    cwd: '/tmp/project',
+    cwd: cwd,
     shell: '/bin/zsh',
     title: 'zsh · project',
     cols: 80,
@@ -64,6 +86,13 @@ void main() {
       expect(applyTerminalModifiers('c', ctrl: true, alt: false), '\x03');
       expect(applyTerminalModifiers('d', ctrl: true, alt: false), '\x04');
       expect(applyTerminalModifiers('z', ctrl: true, alt: false), '\x1a');
+    });
+
+    test('leaves pasted and committed IME text alone', () {
+      expect(applyTerminalModifiers('rm', ctrl: true, alt: false), 'rm');
+      expect(applyTerminalModifiers('あい', ctrl: false, alt: true), 'あい');
+      expect(applyTerminalModifiers('😀', ctrl: false, alt: true), '\x1b😀');
+      expect(applyTerminalModifiers('/', ctrl: true, alt: false), '\x1f');
     });
 
     test('prefixes Alt characters with ESC', () {
@@ -88,7 +117,6 @@ void main() {
 
     test('shows unsupportedBridge when connected to an older Bridge', () {
       gateway.supportsTerminal = false;
-      gateway.bridgeVersion = '1.131.0';
 
       cubit.loadOrOpen();
 
@@ -97,7 +125,6 @@ void main() {
     });
 
     test('detects unsupported_message for terminal_* wire types', () async {
-      gateway.bridgeVersion = null;
       cubit.loadOrOpen();
       expect(gateway.sent.single.type, 'terminal_list');
 
@@ -219,27 +246,276 @@ void main() {
       expect(_decode(gateway.sent.last)['terminalId'], 'term_9');
     });
 
-    test('re-attaches after disconnect and reconnect', () async {
+    Future<void> pump() => Future<void>.delayed(Duration.zero);
+
+    String lastRequestId() => _decode(gateway.sent.last)['requestId'] as String;
+
+    Future<void> openTerminal(String id, {int cols = 80, int rows = 24}) async {
       cubit.openNewTerminal();
-      final reqId = _decode(gateway.sent.last)['requestId'] as String;
       gateway.messageController.add(
         TerminalOpenResultMessage(
-          requestId: reqId,
-          terminal: _summary('term_2'),
+          requestId: lastRequestId(),
+          terminal: _summary(id).copyWith(cols: cols, rows: rows),
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pump();
+    }
 
-      gateway.isConnected = false;
-      gateway.connectionController.add(BridgeConnectionState.disconnected);
-      await Future<void>.delayed(Duration.zero);
-      expect(cubit.state.failureKind, TerminalFailureKind.disconnected);
+    test(
+      're-attaches once the Bridge has negotiated after a reconnect',
+      () async {
+        cubit.loadOrOpen();
+        gateway.messageController.add(
+          TerminalListResultMessage(
+            requestId: lastRequestId(),
+            terminals: [_summary('term_2')],
+            projectCwd: '/tmp/project',
+          ),
+        );
+        await pump();
+        gateway.messageController.add(
+          TerminalAttachResultMessage(
+            requestId: lastRequestId(),
+            terminalId: 'term_2',
+            terminal: _summary('term_2'),
+          ),
+        );
+        await pump();
 
-      gateway.isConnected = true;
-      gateway.connectionController.add(BridgeConnectionState.connected);
-      await Future<void>.delayed(Duration.zero);
-      expect(gateway.sent.last.type, 'terminal_attach');
-      expect(_decode(gateway.sent.last)['terminalId'], 'term_2');
+        gateway.isConnected = false;
+        gateway.connectionController.add(BridgeConnectionState.disconnected);
+        await pump();
+        expect(cubit.state.failureKind, TerminalFailureKind.disconnected);
+
+        // The socket is open but capabilities are not known yet: nothing may
+        // be sent, and the Bridge must not be reported as too old.
+        gateway.sent.clear();
+        gateway.reconnect();
+        await pump();
+        expect(gateway.sent, isEmpty);
+        expect(cubit.state.failureKind, isNull);
+        expect(cubit.state.isLoading, isTrue);
+
+        gateway.negotiate();
+        await pump();
+        expect(gateway.sent.single.type, 'terminal_list');
+        gateway.messageController.add(
+          TerminalListResultMessage(
+            requestId: lastRequestId(),
+            terminals: [_summary('term_2')],
+          ),
+        );
+        await pump();
+        expect(gateway.sent.last.type, 'terminal_attach');
+        expect(_decode(gateway.sent.last)['terminalId'], 'term_2');
+      },
+    );
+
+    test('reports an old Bridge only after negotiation says so', () async {
+      gateway.isProtocolReady = false;
+      gateway.supportsTerminal = false;
+      cubit.loadOrOpen();
+      expect(cubit.state.failureKind, isNull);
+
+      gateway.negotiate(terminal: false);
+      await pump();
+      expect(cubit.state.failureKind, TerminalFailureKind.unsupportedBridge);
+
+      // After the Bridge is updated, the next connection recovers.
+      gateway.reconnect();
+      await pump();
+      gateway.negotiate();
+      await pump();
+      expect(cubit.state.failureKind, isNull);
+      expect(gateway.sent.last.type, 'terminal_list');
+    });
+
+    test('fails with a retry when the Bridge does not answer', () {
+      fakeAsync((async) {
+        cubit.loadOrOpen();
+        expect(cubit.state.isLoading, isTrue);
+        async.elapse(const Duration(seconds: 16));
+        expect(cubit.state.isLoading, isFalse);
+        expect(cubit.state.failureKind, TerminalFailureKind.failed);
+      });
+    });
+
+    test('replay does not answer terminal queries to the live shell', () async {
+      cubit.selectTerminal('term_3');
+      final requestId = lastRequestId();
+      gateway.sent.clear();
+      gateway.messageController.add(
+        TerminalAttachResultMessage(
+          requestId: requestId,
+          terminalId: 'term_3',
+          terminal: _summary('term_3').copyWith(cols: 120, rows: 40),
+          // Device attributes and cursor position queries from the past.
+          replayData: 'prompt \x1b[c\x1b[6n',
+        ),
+      );
+      await pump();
+
+      expect(cubit.activeTerminal!.viewWidth, 120);
+      expect(cubit.activeTerminal!.viewHeight, 40);
+      expect(gateway.sent.where((m) => m.type == 'terminal_input'), isEmpty);
+
+      // Live output is still answered.
+      gateway.messageController.add(
+        const TerminalOutputMessage(terminalId: 'term_3', data: '\x1b[6n'),
+      );
+      await pump();
+      expect(gateway.sent.last.type, 'terminal_input');
+    });
+
+    test('switches between attached tabs without re-attaching', () async {
+      await openTerminal('term_a');
+      await openTerminal('term_b');
+      final first = cubit.activeTerminal;
+      gateway.sent.clear();
+
+      cubit.selectTerminal('term_a');
+      expect(cubit.state.activeTerminalId, 'term_a');
+      expect(gateway.sent.where((m) => m.type == 'terminal_attach'), isEmpty);
+
+      // Output for the tab in the background keeps landing in its buffer.
+      gateway.messageController.add(
+        const TerminalOutputMessage(terminalId: 'term_b', data: 'bg\r\n'),
+      );
+      await pump();
+      cubit.selectTerminal('term_b');
+      expect(identical(cubit.activeTerminal, first), isTrue);
+      expect(cubit.activeTerminal!.buffer.lines[0].getText(), contains('bg'));
+    });
+
+    test(
+      'drops a tab another client closed and moves to its neighbour',
+      () async {
+        await openTerminal('term_a');
+        await openTerminal('term_b');
+
+        gateway.messageController.add(
+          const TerminalExitMessage(terminalId: 'term_b', closed: true),
+        );
+        await pump();
+        expect(cubit.state.terminals.map((t) => t.terminalId), ['term_a']);
+        expect(cubit.state.activeTerminalId, 'term_a');
+
+        // A shell that merely exited keeps its tab so the output can be read.
+        gateway.messageController.add(
+          const TerminalExitMessage(terminalId: 'term_a', exitCode: 0),
+        );
+        await pump();
+        expect(cubit.state.terminals.single.exited, isTrue);
+      },
+    );
+
+    test(
+      'keeps the terminal in view when another one cannot be opened',
+      () async {
+        await openTerminal('term_a');
+        final failures = <TerminalOpenFailure>[];
+        final sub = cubit.openFailures.listen(failures.add);
+
+        cubit.openNewTerminal();
+        gateway.messageController.add(
+          TerminalOpenResultMessage(
+            requestId: lastRequestId(),
+            error: 'limit',
+            errorCode: 'terminal_limit_reached',
+          ),
+        );
+        await pump();
+        await sub.cancel();
+
+        expect(cubit.state.failureKind, isNull);
+        expect(cubit.state.isOpening, isFalse);
+        expect(cubit.state.activeTerminalId, 'term_a');
+        expect(failures.single.kind, TerminalFailureKind.limitReached);
+      },
+    );
+
+    test(
+      'opens a shell in this project when only other projects have one',
+      () async {
+        cubit.loadOrOpen();
+        gateway.messageController.add(
+          TerminalListResultMessage(
+            requestId: lastRequestId(),
+            terminals: [_summary('term_other', cwd: '/tmp/other')],
+            projectCwd: '/tmp/project',
+          ),
+        );
+        await pump();
+        expect(gateway.sent.last.type, 'terminal_open');
+        // The other project's terminal is still offered as a tab.
+        expect(cubit.state.terminals.single.terminalId, 'term_other');
+      },
+    );
+
+    test('restart keeps the new shell active', () async {
+      cubit.loadOrOpen();
+      gateway.messageController.add(
+        TerminalListResultMessage(
+          requestId: lastRequestId(),
+          terminals: [
+            _summary('term_dead', exited: true, exitCode: 1),
+            _summary('term_other'),
+          ],
+        ),
+      );
+      await pump();
+      cubit.selectTerminal('term_dead');
+      gateway.messageController.add(
+        TerminalAttachResultMessage(
+          requestId: lastRequestId(),
+          terminalId: 'term_dead',
+          terminal: _summary('term_dead', exited: true, exitCode: 1),
+        ),
+      );
+      await pump();
+
+      cubit.restartActiveTerminal();
+      final open = gateway.sent.lastWhere((m) => m.type == 'terminal_open');
+      final close = gateway.sent.lastWhere((m) => m.type == 'terminal_close');
+      gateway.sent.clear();
+      gateway.messageController.add(
+        TerminalCloseResultMessage(
+          requestId: _decode(close)['requestId'] as String,
+          terminalId: 'term_dead',
+        ),
+      );
+      await pump();
+      expect(gateway.sent.where((m) => m.type == 'terminal_attach'), isEmpty);
+      gateway.messageController.add(
+        TerminalOpenResultMessage(
+          requestId: _decode(open)['requestId'] as String,
+          terminal: _summary('term_new'),
+        ),
+      );
+      await pump();
+      expect(cubit.state.activeTerminalId, 'term_new');
+    });
+
+    test('modifiers apply to a typed character, not to pasted text', () async {
+      await openTerminal('term_a');
+      cubit.toggleCtrl();
+      cubit.toggleCtrl();
+      expect(cubit.state.ctrlMode, TerminalModifierMode.locked);
+
+      cubit.activeTerminal!.paste('make deploy');
+      expect(_decode(gateway.sent.last)['data'], 'make deploy');
+
+      cubit.activeTerminal!.textInput('c');
+      expect(_decode(gateway.sent.last)['data'], '\x03');
+    });
+
+    test('claims the shared PTY size back when this client is used', () async {
+      await openTerminal('term_a', cols: 120, rows: 40);
+      gateway.sent.clear();
+      cubit.reassertActiveSize();
+      expect(gateway.sent.single.type, 'terminal_resize');
+      expect(_decode(gateway.sent.single)['cols'], 120);
+      expect(_decode(gateway.sent.single)['rows'], 40);
     });
   });
 }

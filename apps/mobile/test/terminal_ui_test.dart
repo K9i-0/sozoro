@@ -30,7 +30,7 @@ class _FakeTerminalGateway implements TerminalBridgeGateway {
   bool supportsTerminal = true;
 
   @override
-  String? bridgeVersion = '1.132.0';
+  bool isProtocolReady = true;
 
   @override
   Stream<ServerMessage> get messages => messageController.stream;
@@ -407,6 +407,8 @@ void main() {
         expect(cubit.state.ctrlMode, TerminalModifierMode.off);
         expect(gateway.sent.last.type, 'terminal_input');
         expect(_decode(gateway.sent.last)['data'], '\x03');
+        // Let the resize debounce fire before the tree is torn down.
+        await tester.pump(const Duration(milliseconds: 100));
       },
     );
 
@@ -450,6 +452,8 @@ void main() {
           find.byKey(const ValueKey('terminal_close_pane_button')),
         );
         expect(closed, isTrue);
+        // Let the resize debounce fire before the tree is torn down.
+        await tester.pump(const Duration(milliseconds: 100));
       },
     );
 
@@ -457,7 +461,6 @@ void main() {
       tester,
     ) async {
       gateway.supportsTerminal = false;
-      gateway.bridgeVersion = '1.131.0';
       cubit.loadOrOpen();
 
       await tester.pumpWidget(
@@ -501,6 +504,8 @@ void main() {
       await tester.pumpWidget(_wrapApp(const SizedBox.shrink()));
       await tester.pump();
       expect(focusEvents.last, isFalse);
+      // Let the resize debounce fire before the tree is torn down.
+      await tester.pump(const Duration(milliseconds: 100));
     });
   });
 }

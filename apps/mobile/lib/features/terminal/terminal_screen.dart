@@ -7,6 +7,7 @@ import 'package:xterm2/xterm.dart' hide TerminalState;
 
 import '../../l10n/app_localizations.dart';
 import '../../services/bridge_service.dart';
+import '../../widgets/app_toast.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import 'state/terminal_cubit.dart';
 import 'state/terminal_state.dart';
@@ -46,6 +47,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   late final TerminalCubit _cubit;
   late final FocusNode _focusNode;
   late final TerminalController _terminalController;
+  StreamSubscription<TerminalOpenFailure>? _openFailureSub;
   bool _ownsCubit = false;
 
   @override
@@ -66,12 +68,27 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _ownsCubit = true;
       _cubit.loadOrOpen();
     }
+    _openFailureSub = _cubit.openFailures.listen(_showOpenFailure);
+  }
+
+  void _showOpenFailure(TerminalOpenFailure failure) {
+    if (!mounted) return;
+    AppToast.maybeOf(context)
+      ?..hide()
+      ..show(terminalFailureTitle(AppLocalizations.of(context), failure.kind));
+  }
+
+  void _handleFocusChanged(bool hasFocus) {
+    // Using this client again: take the shared PTY back to this size.
+    if (hasFocus) _cubit.reassertActiveSize();
+    widget.onFocusChanged?.call(hasFocus);
   }
 
   static TerminalCubit? _maybeProvidedCubit(BuildContext context) {
     try {
       return BlocProvider.of<TerminalCubit>(context);
     } catch (_) {
+      // flutter_bloc reports a missing provider as a FlutterError.
       return null;
     }
   }
@@ -90,6 +107,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   @override
   void dispose() {
+    unawaited(_openFailureSub?.cancel());
     _focusNode.dispose();
     _terminalController.dispose();
     if (_ownsCubit) {
@@ -144,7 +162,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
             focusNode: _focusNode,
             terminalController: _terminalController,
             onClose: widget.onClose,
-            onFocusChanged: widget.onFocusChanged,
+            onFocusChanged: _handleFocusChanged,
             onSelectTab: _cubit.selectTerminal,
             onCloseTab: _cubit.closeTerminal,
             onNewTab: _cubit.openNewTerminal,

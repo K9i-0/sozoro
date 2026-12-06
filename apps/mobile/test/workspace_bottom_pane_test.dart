@@ -14,6 +14,7 @@ import 'package:ccpocket/features/workspace/workspace_layout_metrics.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
+import 'package:ccpocket/models/protocol_version.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/providers/machine_manager_cubit.dart';
 import 'package:ccpocket/services/app_icon_service.dart';
@@ -97,6 +98,13 @@ class _TestTerminalBridgeService extends BridgeService {
 
   @override
   bool get supportsTerminal => true;
+
+  @override
+  ProtocolCompatibility? get protocolCompatibility =>
+      ProtocolCompatibility.forBridge(
+        minimumProtocolVersion: 1,
+        protocolVersion: 1,
+      );
 
   @override
   List<SessionInfo> get sessions => _sessions;

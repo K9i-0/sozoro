@@ -128,6 +128,10 @@ class _TerminalViewPaneState extends State<TerminalViewPane> {
       _focusNode.addListener(_handleFocusChange);
       _handleFocusChange();
     }
+    if (!identical(oldWidget.terminal, widget.terminal)) {
+      // A selection is a range in the previous terminal's buffer.
+      _controller.clearSelection();
+    }
     if (oldWidget.controller != widget.controller) {
       if (oldWidget.controller == null) {
         _controller.dispose();
@@ -166,6 +170,13 @@ class _TerminalViewPaneState extends State<TerminalViewPane> {
     toast
       ?..hide()
       ..show(copied);
+  }
+
+  Future<void> _copySelection() async {
+    final selection = _controller.selectionFor(widget.terminal.buffer);
+    if (selection == null) return;
+    await _handleCopy(widget.terminal.buffer.getText(selection, true));
+    _controller.clearSelection();
   }
 
   Future<void> _handlePaste() async {
@@ -208,16 +219,15 @@ class _TerminalViewPaneState extends State<TerminalViewPane> {
     if (!mounted || action == null) return;
     switch (action) {
       case _TerminalContextAction.copy:
-        if (selection != null) {
-          final selectedText = widget.terminal.buffer.getText(selection, true);
-          await _handleCopy(selectedText);
-          _controller.clearSelection();
-        }
+        await _copySelection();
       case _TerminalContextAction.paste:
         await _handlePaste();
       case _TerminalContextAction.clear:
         widget.terminal.buffer.clear();
         widget.terminal.buffer.setCursor(0, 0);
+        // Ctrl+L: the program redraws at the top, so the local screen and
+        // the remote one agree on where the cursor is.
+        widget.terminal.onOutput?.call('\x0c');
     }
   }
 
@@ -246,20 +256,47 @@ class _TerminalViewPaneState extends State<TerminalViewPane> {
     return ColoredBox(
       key: const ValueKey('terminal_view_pane'),
       color: terminalTheme.background,
-      child: TerminalView(
-        widget.terminal,
-        controller: _controller,
-        focusNode: _focusNode,
-        autofocus: widget.autofocus,
-        readOnly: widget.readOnly,
-        theme: terminalTheme,
-        textStyle: terminalStyle,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        keyboardAppearance: theme.brightness,
-        deleteDetection: isMobile,
-        onCopy: _handleCopy,
-        onPaste: _handlePaste,
-        onSecondaryTapUp: (details, _) => unawaited(_showContextMenu(details)),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: TerminalView(
+              widget.terminal,
+              controller: _controller,
+              focusNode: _focusNode,
+              autofocus: widget.autofocus,
+              readOnly: widget.readOnly,
+              theme: terminalTheme,
+              textStyle: terminalStyle,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              keyboardAppearance: theme.brightness,
+              deleteDetection: isMobile,
+              onCopy: _handleCopy,
+              onPaste: _handlePaste,
+              onSecondaryTapUp: (details, _) =>
+                  unawaited(_showContextMenu(details)),
+            ),
+          ),
+          // Touch has no right click or ⌘C; offer Copy while text is selected.
+          if (isMobile)
+            Positioned(
+              top: 8,
+              right: 8,
+              child: ListenableBuilder(
+                listenable: _controller,
+                builder: (context, _) {
+                  if (_controller.selection == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return FilledButton.tonalIcon(
+                    key: const ValueKey('terminal_copy_selection_button'),
+                    onPressed: () => unawaited(_copySelection()),
+                    icon: const Icon(Icons.copy, size: 16),
+                    label: Text(AppLocalizations.of(context).copy),
+                  );
+                },
+              ),
+            ),
+        ],
       ),
     );
   }

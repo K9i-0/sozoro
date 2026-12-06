@@ -8,6 +8,19 @@ import '../state/terminal_state.dart';
 const kTerminalBridgeUpdateCommand = 'npm install -g sozoro-bridge@latest';
 const kTerminalBridgeDoctorCommand = 'sozoro-bridge doctor';
 
+/// One-line description of [kind], for a toast.
+String terminalFailureTitle(AppLocalizations l, TerminalFailureKind kind) {
+  return switch (kind) {
+    TerminalFailureKind.unsupportedBridge => l.terminalErrorUnsupportedTitle,
+    TerminalFailureKind.disabled => l.terminalErrorDisabledTitle,
+    TerminalFailureKind.unavailable => l.terminalErrorUnavailableTitle,
+    TerminalFailureKind.notAllowed => l.terminalErrorNotAllowedTitle,
+    TerminalFailureKind.limitReached => l.terminalErrorLimitTitle,
+    TerminalFailureKind.disconnected => l.terminalErrorDisconnectedTitle,
+    TerminalFailureKind.failed => l.terminalErrorFailedTitle,
+  };
+}
+
 /// Explains why Remote Terminal is unavailable and offers recovery actions.
 ///
 /// Mirrors [GitHubErrorView] so older Bridges (`unsupportedBridge`) present an

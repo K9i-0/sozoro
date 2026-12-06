@@ -77,15 +77,23 @@ export async function handleTerminalList(
   ws: WebSocket,
 ): Promise<void> {
   try {
-    let filterCwd: string | undefined;
+    // Every terminal is listed: the pane is shared by all sessions, and a
+    // terminal hidden by a project filter would still use up a slot. The
+    // client picks the tab for its project by comparing cwd with projectCwd.
+    const terminals = server.terminalManager.list();
+    let projectCwd: string | undefined;
     if (msg.projectPath && msg.projectPath.trim().length > 0) {
-      filterCwd = await resolveTerminalCwd(server, msg.projectPath);
+      try {
+        projectCwd = await resolveTerminalCwd(server, msg.projectPath);
+      } catch {
+        // Not a directory a terminal can start in; terminal_open reports why.
+      }
     }
-    const terminals = server.terminalManager.list(filterCwd);
     server.send(ws, {
       type: "terminal_list_result",
       requestId: msg.requestId,
       terminals,
+      ...(projectCwd ? { projectCwd } : {}),
     });
   } catch (err) {
     server.send(ws, {

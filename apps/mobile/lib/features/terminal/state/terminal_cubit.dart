@@ -23,8 +23,12 @@ abstract class TerminalBridgeGateway {
   Stream<ServerMessage> get messages;
   Stream<BridgeConnectionState> get connectionStatus;
   bool get isConnected;
+
+  /// The Bridge has announced its protocol and capabilities for the current
+  /// connection. Until then requests are dropped and [supportsTerminal] says
+  /// nothing about the Bridge.
+  bool get isProtocolReady;
   bool get supportsTerminal;
-  String? get bridgeVersion;
   void send(ClientMessage message);
 }
 
@@ -44,47 +48,57 @@ class BridgeServiceTerminalGateway implements TerminalBridgeGateway {
   bool get isConnected => _bridge.isConnected;
 
   @override
-  bool get supportsTerminal => _bridge.supportsTerminal;
+  bool get isProtocolReady =>
+      _bridge.protocolCompatibility?.isCompatible ?? false;
 
   @override
-  String? get bridgeVersion => _bridge.bridgeVersion;
+  bool get supportsTerminal => _bridge.supportsTerminal;
 
   @override
   void send(ClientMessage message) => _bridge.send(message);
 }
 
-/// Applies mobile virtual modifier state (`Ctrl` / `Alt`) to text input.
+/// Applies mobile virtual modifier state (`Ctrl` / `Alt`) to one typed
+/// character.
+///
+/// Anything longer is a paste or committed IME text and is returned as is:
+/// turning every letter of a pasted line into a control code would run parts
+/// of it as commands.
 String applyTerminalModifiers(
   String text, {
   required bool ctrl,
   required bool alt,
 }) {
   if (!ctrl && !alt) return text;
-  if (text.isEmpty) return text;
+  if (text.runes.length != 1) return text;
 
-  final buffer = StringBuffer();
-  for (final codeUnit in text.codeUnits) {
-    var mapped = codeUnit;
-    if (ctrl) {
-      if (codeUnit >= 0x61 && codeUnit <= 0x7A) {
-        // 'a'..'z' -> 0x01..0x1A
-        mapped = codeUnit - 0x60;
-      } else if (codeUnit >= 0x40 && codeUnit <= 0x5F) {
-        // '@'..'_' -> 0x00..0x1F
-        mapped = codeUnit - 0x40;
-      } else if (codeUnit == 0x20) {
-        mapped = 0x00;
-      } else if (codeUnit == 0x3F) {
-        mapped = 0x7F;
-      }
+  var mapped = text;
+  if (ctrl && text.length == 1) {
+    final codeUnit = text.codeUnitAt(0);
+    int? control;
+    if (codeUnit >= 0x61 && codeUnit <= 0x7A) {
+      // 'a'..'z' -> 0x01..0x1A
+      control = codeUnit - 0x60;
+    } else if (codeUnit >= 0x40 && codeUnit <= 0x5F) {
+      // '@'..'_' -> 0x00..0x1F
+      control = codeUnit - 0x40;
+    } else if (codeUnit == 0x20) {
+      control = 0x00;
+    } else if (codeUnit == 0x2F) {
+      // Ctrl+/ is undo in readline and many editors.
+      control = 0x1F;
+    } else if (codeUnit == 0x3F) {
+      control = 0x7F;
     }
-    if (alt) {
-      buffer.writeCharCode(0x1B);
-    }
-    buffer.writeCharCode(mapped);
+    if (control != null) mapped = String.fromCharCode(control);
   }
-  return buffer.toString();
+  return alt ? '\x1b$mapped' : mapped;
 }
+
+typedef TerminalOpenFailure = ({TerminalFailureKind kind, String? message});
+
+const _responseTimeout = Duration(seconds: 15);
+const _resizeDebounce = Duration(milliseconds: 80);
 
 TerminalFailureKind terminalFailureFromCode(String? code) {
   return switch (code) {
@@ -125,6 +139,13 @@ class TerminalCubit extends Cubit<TerminalState> {
 
   StreamSubscription<ServerMessage>? _messageSub;
   StreamSubscription<BridgeConnectionState>? _connectionSub;
+  final _openFailures = StreamController<TerminalOpenFailure>.broadcast();
+  Timer? _responseTimer;
+  Timer? _resizeTimer;
+
+  /// What to run once the Bridge has announced its capabilities.
+  void Function()? _afterNegotiation;
+  bool _started = false;
   int _requestSeq = 0;
   String? _pendingListRequestId;
   String? _pendingOpenRequestId;
@@ -134,6 +155,14 @@ class TerminalCubit extends Cubit<TerminalState> {
   int _viewportRows = 24;
   bool _autoOpenIfEmpty = false;
   bool _suppressOutputModifierTransform = false;
+
+  /// Set while replayed output is written: the emulator answers terminal
+  /// queries found in it, and those answers must not reach the live shell.
+  bool _muteTerminalOutput = false;
+
+  /// A new terminal could not be opened while others are still usable. The
+  /// screen reports it without replacing the terminal in view.
+  Stream<TerminalOpenFailure> get openFailures => _openFailures.stream;
 
   Terminal? get activeTerminal {
     final id = state.activeTerminalId;
@@ -169,7 +198,9 @@ class TerminalCubit extends Cubit<TerminalState> {
     emit(state.copyWith(projectPath: projectPath, sessionId: sessionId));
   }
 
-  bool _guardBridgeReady() {
+  /// Returns whether a request can be sent now. While the connection is still
+  /// negotiating, [retry] runs once the Bridge has announced its capabilities.
+  bool _guardBridgeReady(void Function() retry) {
     if (!_gateway.isConnected) {
       emit(
         state.copyWith(
@@ -181,7 +212,15 @@ class TerminalCubit extends Cubit<TerminalState> {
       );
       return false;
     }
-    if (_gateway.bridgeVersion != null && !_gateway.supportsTerminal) {
+    if (!_gateway.isProtocolReady) {
+      _afterNegotiation = retry;
+      emit(
+        state.copyWith(isLoading: true, failureKind: null, errorMessage: null),
+      );
+      _startResponseTimer();
+      return false;
+    }
+    if (!_gateway.supportsTerminal) {
       emit(
         state.copyWith(
           isLoading: false,
@@ -195,16 +234,60 @@ class TerminalCubit extends Cubit<TerminalState> {
     return true;
   }
 
+  void _startResponseTimer() {
+    _responseTimer?.cancel();
+    _responseTimer = Timer(_responseTimeout, _onResponseTimeout);
+  }
+
+  void _settleResponseTimer() {
+    if (_pendingListRequestId == null &&
+        _pendingOpenRequestId == null &&
+        _pendingAttachRequestId == null &&
+        _afterNegotiation == null) {
+      _responseTimer?.cancel();
+      _responseTimer = null;
+    }
+  }
+
+  void _onResponseTimeout() {
+    _responseTimer = null;
+    if (isClosed) return;
+    final wasOpening = _pendingOpenRequestId != null;
+    _pendingListRequestId = null;
+    _pendingOpenRequestId = null;
+    _pendingAttachRequestId = null;
+    // Keep waiting for a slow negotiation: the request runs when it ends.
+    if (wasOpening && activeTerminal != null) {
+      emit(state.copyWith(isLoading: false, isOpening: false));
+      _openFailures.add((kind: TerminalFailureKind.failed, message: null));
+      return;
+    }
+    emit(
+      state.copyWith(
+        isLoading: false,
+        isOpening: false,
+        failureKind: TerminalFailureKind.failed,
+        errorMessage: null,
+      ),
+    );
+  }
+
   /// Loads existing terminals for the current project (or all when no project
   /// is selected) and automatically attaches or opens one when empty.
   void loadOrOpen({bool autoOpenIfEmpty = true}) {
-    if (!_guardBridgeReady()) return;
+    _started = true;
+    if (!_guardBridgeReady(
+      () => loadOrOpen(autoOpenIfEmpty: autoOpenIfEmpty),
+    )) {
+      return;
+    }
     _autoOpenIfEmpty = autoOpenIfEmpty;
     final requestId = _nextRequestId('list');
     _pendingListRequestId = requestId;
     emit(
       state.copyWith(isLoading: true, failureKind: null, errorMessage: null),
     );
+    _startResponseTimer();
     _gateway.send(
       ClientMessage.terminalList(
         requestId: requestId,
@@ -214,12 +297,15 @@ class TerminalCubit extends Cubit<TerminalState> {
   }
 
   void openNewTerminal({String? projectPath}) {
-    if (!_guardBridgeReady()) return;
+    if (!_guardBridgeReady(() => openNewTerminal(projectPath: projectPath))) {
+      return;
+    }
     final requestId = _nextRequestId('open');
     _pendingOpenRequestId = requestId;
     emit(
       state.copyWith(isOpening: true, failureKind: null, errorMessage: null),
     );
+    _startResponseTimer();
     _gateway.send(
       ClientMessage.terminalOpen(
         requestId: requestId,
@@ -232,11 +318,29 @@ class TerminalCubit extends Cubit<TerminalState> {
   }
 
   void selectTerminal(String terminalId) {
-    if (!_guardBridgeReady()) return;
-    final alreadyActive =
-        state.activeTerminalId == terminalId &&
-        _attachedIds.contains(terminalId);
-    if (alreadyActive && _terminals.containsKey(terminalId)) {
+    if (!_guardBridgeReady(() => selectTerminal(terminalId))) return;
+    // A terminal this client is still attached to keeps receiving output in
+    // the background, so its buffer is current: switch without a round trip
+    // (re-attaching would rebuild it from the Bridge's shorter replay).
+    if (_attachedIds.contains(terminalId) &&
+        _terminals.containsKey(terminalId)) {
+      _pendingAttachRequestId = null;
+      _settleResponseTimer();
+      final switched = state.activeTerminalId != terminalId;
+      if (state.activeTerminalId != terminalId ||
+          state.isLoading ||
+          state.failureKind != null) {
+        emit(
+          state.copyWith(
+            activeTerminalId: terminalId,
+            isLoading: false,
+            failureKind: null,
+            errorMessage: null,
+          ),
+        );
+      }
+      // Another client may have resized the shared PTY meanwhile.
+      if (switched) _sendSize(terminalId, force: true);
       return;
     }
     final requestId = _nextRequestId('attach');
@@ -249,6 +353,7 @@ class TerminalCubit extends Cubit<TerminalState> {
         errorMessage: null,
       ),
     );
+    _startResponseTimer();
     _gateway.send(
       ClientMessage.terminalAttach(
         requestId: requestId,
@@ -271,10 +376,12 @@ class TerminalCubit extends Cubit<TerminalState> {
   void restartActiveTerminal() {
     final current = activeSummary;
     final cwd = current?.cwd ?? state.projectPath;
+    // Open first: while the open is pending, closing the old tab does not
+    // move the selection to a neighbour.
+    openNewTerminal(projectPath: cwd);
     if (current != null && current.exited) {
       closeTerminal(current.terminalId);
     }
-    openNewTerminal(projectPath: cwd);
   }
 
   void toggleCtrl() {
@@ -296,6 +403,7 @@ class TerminalCubit extends Cubit<TerminalState> {
   }
 
   void _consumeArmedModifiers() {
+    if (isClosed) return;
     final nextCtrl = state.ctrlMode == TerminalModifierMode.armed
         ? TerminalModifierMode.off
         : state.ctrlMode;
@@ -346,46 +454,67 @@ class TerminalCubit extends Cubit<TerminalState> {
   Terminal _createTerminalInstance(String terminalId) {
     final term = Terminal(maxLines: 10000);
     term.onOutput = (data) {
-      if (!_gateway.isConnected) return;
+      if (_muteTerminalOutput || !_gateway.isConnected) return;
       final ctrl = state.ctrlMode != TerminalModifierMode.off;
       final alt = state.altMode != TerminalModifierMode.off;
-      final shouldTransform =
-          !_suppressOutputModifierTransform &&
-          (ctrl || alt) &&
-          !data.startsWith('\x1b');
-      final payload = shouldTransform
-          ? applyTerminalModifiers(data, ctrl: ctrl, alt: alt)
-          : data;
+      final payload = _suppressOutputModifierTransform
+          ? data
+          : applyTerminalModifiers(data, ctrl: ctrl, alt: alt);
       _gateway.send(
         ClientMessage.terminalInput(terminalId: terminalId, data: payload),
       );
-      if (shouldTransform) {
+      if (!identical(payload, data)) {
         _consumeArmedModifiers();
       }
     };
     term.onResize = (w, h, pw, ph) {
       updateViewportSize(w, h);
-      if (!_gateway.isConnected) return;
-      final previous = _lastSentSizes[terminalId];
-      if (previous != null && previous.cols == w && previous.rows == h) return;
-      _lastSentSizes[terminalId] = (cols: w, rows: h);
-      _gateway.send(
-        ClientMessage.terminalResize(terminalId: terminalId, cols: w, rows: h),
-      );
+      // Dragging the pane edge or the keyboard animation changes the size on
+      // every frame; each resize makes the shell redraw its prompt.
+      _resizeTimer?.cancel();
+      _resizeTimer = Timer(_resizeDebounce, () => _sendSize(terminalId));
     };
     return term;
+  }
+
+  void _sendSize(String terminalId, {bool force = false}) {
+    final term = _terminals[terminalId];
+    if (term == null || isClosed || !_gateway.isConnected) return;
+    if (!_attachedIds.contains(terminalId)) return;
+    final size = (cols: term.viewWidth, rows: term.viewHeight);
+    if (!force && _lastSentSizes[terminalId] == size) return;
+    _lastSentSizes[terminalId] = size;
+    _gateway.send(
+      ClientMessage.terminalResize(
+        terminalId: terminalId,
+        cols: size.cols.clamp(2, 500),
+        rows: size.rows.clamp(1, 200),
+      ),
+    );
+  }
+
+  /// Sends this client's size for the active terminal again. A PTY shared
+  /// with another device keeps the size of whoever resized it last, so the
+  /// client that is being used claims it back.
+  void reassertActiveSize() {
+    final id = state.activeTerminalId;
+    if (id != null) _sendSize(id, force: true);
+  }
+
+  void _replaceTerminal(String terminalId, Terminal next) {
+    _terminals.remove(terminalId)?.dispose();
+    _terminals[terminalId] = next;
   }
 
   void _onConnectionChanged(BridgeConnectionState connection) {
     if (isClosed) return;
     if (connection == BridgeConnectionState.connected) {
-      if (state.activeTerminalId != null) {
-        // Re-attach the active terminal after reconnect to replay missed output.
-        _attachedIds.clear();
-        selectTerminal(state.activeTerminalId!);
-      } else if (state.failureKind == TerminalFailureKind.disconnected) {
-        loadOrOpen(autoOpenIfEmpty: true);
-      }
+      if (!_started) return;
+      // Capabilities arrive after the socket opens; list again then. That
+      // re-attaches the active terminal (replaying what was missed), drops
+      // terminals that are gone and picks up ones opened elsewhere.
+      _attachedIds.clear();
+      loadOrOpen();
       return;
     }
     if (connection == BridgeConnectionState.disconnected) {
@@ -393,6 +522,9 @@ class TerminalCubit extends Cubit<TerminalState> {
       _pendingOpenRequestId = null;
       _pendingAttachRequestId = null;
       _pendingCloseRequestId = null;
+      _afterNegotiation = null;
+      _responseTimer?.cancel();
+      _responseTimer = null;
       _attachedIds.clear();
       emit(
         state.copyWith(
@@ -407,6 +539,15 @@ class TerminalCubit extends Cubit<TerminalState> {
   void _onServerMessage(ServerMessage message) {
     if (isClosed) return;
     switch (message) {
+      case SessionListMessage():
+        // Sent by the Bridge once per connection after negotiation, and
+        // again on session changes (when nothing is waiting).
+        final resume = _afterNegotiation;
+        if (resume != null && _gateway.isProtocolReady) {
+          _afterNegotiation = null;
+          _settleResponseTimer();
+          resume();
+        }
       case ErrorMessage(:final errorCode, :final message)
           when errorCode == 'unsupported_message' &&
               _terminalWireMessageTypes.contains(message):
@@ -414,6 +555,7 @@ class TerminalCubit extends Cubit<TerminalState> {
         _pendingOpenRequestId = null;
         _pendingAttachRequestId = null;
         _pendingCloseRequestId = null;
+        _settleResponseTimer();
         emit(
           state.copyWith(
             isLoading: false,
@@ -429,7 +571,9 @@ class TerminalCubit extends Cubit<TerminalState> {
       case TerminalAttachResultMessage():
         _handleAttachResult(message);
       case TerminalOutputMessage():
-        _terminals[message.terminalId]?.write(message.data);
+        if (_attachedIds.contains(message.terminalId)) {
+          _terminals[message.terminalId]?.write(message.data);
+        }
       case TerminalExitMessage():
         _handleExit(message);
       case TerminalCloseResultMessage():
@@ -442,6 +586,7 @@ class TerminalCubit extends Cubit<TerminalState> {
   void _handleListResult(TerminalListResultMessage msg) {
     if (msg.requestId != _pendingListRequestId) return;
     _pendingListRequestId = null;
+    _settleResponseTimer();
     if (msg.error != null || msg.errorCode != null) {
       emit(
         state.copyWith(
@@ -454,31 +599,62 @@ class TerminalCubit extends Cubit<TerminalState> {
     }
 
     final list = msg.terminals;
-    emit(state.copyWith(terminals: list, isLoading: false));
+    final listedIds = {for (final t in list) t.terminalId};
+    for (final id in _terminals.keys.toList()) {
+      if (listedIds.contains(id)) continue;
+      _terminals.remove(id)?.dispose();
+      _attachedIds.remove(id);
+      _lastSentSizes.remove(id);
+    }
+    final activeId = state.activeTerminalId;
+    final activeExists = activeId != null && listedIds.contains(activeId);
+    emit(
+      state.copyWith(
+        terminals: list,
+        isLoading: false,
+        activeTerminalId: activeExists ? activeId : null,
+      ),
+    );
 
-    if (list.isEmpty) {
-      if (_autoOpenIfEmpty) {
-        openNewTerminal();
-      }
+    if (activeExists) {
+      selectTerminal(activeId);
       return;
     }
-
-    final activeExists =
-        state.activeTerminalId != null &&
-        list.any((t) => t.terminalId == state.activeTerminalId);
-    final target = activeExists
-        ? state.activeTerminalId!
-        : (list
-              .firstWhere((t) => !t.exited, orElse: () => list.first)
-              .terminalId);
-    selectTerminal(target);
+    // The pane lists every terminal on the Bridge. Prefer a live shell in
+    // this session's project; without one, start it there.
+    final projectCwd = msg.projectCwd ?? state.projectPath;
+    final live = list.where((t) => !t.exited);
+    final inProject = projectCwd == null
+        ? live
+        : live.where((t) => t.cwd == projectCwd);
+    if (inProject.isNotEmpty) {
+      selectTerminal(inProject.first.terminalId);
+    } else if (_autoOpenIfEmpty) {
+      openNewTerminal();
+    } else if (list.isNotEmpty) {
+      selectTerminal(
+        live.isNotEmpty ? live.first.terminalId : list.first.terminalId,
+      );
+    }
   }
 
   void _handleOpenResult(TerminalOpenResultMessage msg) {
     if (msg.requestId != _pendingOpenRequestId) return;
     _pendingOpenRequestId = null;
+    _settleResponseTimer();
     final terminal = msg.terminal;
     if (msg.error != null || msg.errorCode != null || terminal == null) {
+      final kind = terminalFailureFromCode(msg.errorCode);
+      final keepsCurrentTerminal =
+          activeTerminal != null &&
+          (kind == TerminalFailureKind.limitReached ||
+              kind == TerminalFailureKind.notAllowed ||
+              kind == TerminalFailureKind.failed);
+      if (keepsCurrentTerminal) {
+        emit(state.copyWith(isOpening: false, isLoading: false));
+        _openFailures.add((kind: kind, message: msg.error));
+        return;
+      }
       emit(
         state.copyWith(
           isOpening: false,
@@ -490,9 +666,9 @@ class TerminalCubit extends Cubit<TerminalState> {
       return;
     }
 
-    _terminals[terminal.terminalId] = _createTerminalInstance(
-      terminal.terminalId,
-    );
+    final term = _createTerminalInstance(terminal.terminalId);
+    term.resize(terminal.cols, terminal.rows);
+    _replaceTerminal(terminal.terminalId, term);
     _attachedIds.add(terminal.terminalId);
     _lastSentSizes[terminal.terminalId] = (
       cols: terminal.cols,
@@ -515,30 +691,25 @@ class TerminalCubit extends Cubit<TerminalState> {
   }
 
   void _handleAttachResult(TerminalAttachResultMessage msg) {
-    if (msg.requestId != _pendingAttachRequestId) return;
+    if (msg.requestId != _pendingAttachRequestId) {
+      // The answer to an attach that was replaced by a newer one. The Bridge
+      // subscribed this client all the same; undo that, or output for a
+      // terminal nobody shows keeps arriving.
+      if (msg.terminal != null && !_attachedIds.contains(msg.terminalId)) {
+        _gateway.send(ClientMessage.terminalDetach(terminalId: msg.terminalId));
+      }
+      return;
+    }
     _pendingAttachRequestId = null;
+    _settleResponseTimer();
     final summary = msg.terminal;
     if (msg.error != null || msg.errorCode != null || summary == null) {
       if (msg.errorCode == 'terminal_not_found') {
-        final remaining = state.terminals
-            .where((t) => t.terminalId != msg.terminalId)
-            .toList();
-        _terminals.remove(msg.terminalId);
-        _attachedIds.remove(msg.terminalId);
-        emit(
-          state.copyWith(
-            terminals: remaining,
-            activeTerminalId: remaining.isEmpty
-                ? null
-                : remaining.first.terminalId,
-            isLoading: false,
-          ),
-        );
-        if (remaining.isEmpty) {
-          openNewTerminal();
-        } else {
-          selectTerminal(remaining.first.terminalId);
-        }
+        // Gone on the Bridge (closed elsewhere, evicted, or the Bridge
+        // restarted). Drop the tab; start a fresh shell if it was the last.
+        emit(state.copyWith(isLoading: false));
+        _removeTerminal(msg.terminalId);
+        if (state.terminals.isEmpty) openNewTerminal();
         return;
       }
       emit(
@@ -552,11 +723,19 @@ class TerminalCubit extends Cubit<TerminalState> {
     }
 
     final term = _createTerminalInstance(summary.terminalId);
+    // Full-screen programs position the cursor absolutely: replay at the size
+    // the output was produced for, not the emulator's 80x24 default.
+    term.resize(summary.cols, summary.rows);
     final replay = msg.replayData;
     if (replay != null && replay.isNotEmpty) {
-      term.write(replay);
+      _muteTerminalOutput = true;
+      try {
+        term.write(replay);
+      } finally {
+        _muteTerminalOutput = false;
+      }
     }
-    _terminals[summary.terminalId] = term;
+    _replaceTerminal(summary.terminalId, term);
     _attachedIds.add(summary.terminalId);
     _lastSentSizes[summary.terminalId] = (
       cols: summary.cols,
@@ -581,6 +760,10 @@ class TerminalCubit extends Cubit<TerminalState> {
   }
 
   void _handleExit(TerminalExitMessage msg) {
+    if (msg.closed) {
+      _removeTerminal(msg.terminalId);
+      return;
+    }
     final term = _terminals[msg.terminalId];
     if (term != null) {
       final codeSuffix = msg.exitCode != null ? ' (code ${msg.exitCode})' : '';
@@ -600,16 +783,31 @@ class TerminalCubit extends Cubit<TerminalState> {
     if (_pendingCloseRequestId == msg.requestId) {
       _pendingCloseRequestId = null;
     }
-    _terminals.remove(msg.terminalId);
-    _attachedIds.remove(msg.terminalId);
-    _lastSentSizes.remove(msg.terminalId);
+    // "Not found" means it is already gone; any other error means it is not.
+    if (msg.errorCode != null && msg.errorCode != 'terminal_not_found') return;
+    _removeTerminal(msg.terminalId);
+  }
+
+  /// Drops a terminal that no longer exists on the Bridge and moves to the
+  /// neighbouring tab when it was the active one.
+  void _removeTerminal(String terminalId) {
+    _terminals.remove(terminalId)?.dispose();
+    _attachedIds.remove(terminalId);
+    _lastSentSizes.remove(terminalId);
+    final index = state.terminals.indexWhere((t) => t.terminalId == terminalId);
+    if (index < 0 && state.activeTerminalId != terminalId) return;
     final remaining = state.terminals
-        .where((t) => t.terminalId != msg.terminalId)
+        .where((t) => t.terminalId != terminalId)
         .toList();
-    final nextActive = state.activeTerminalId == msg.terminalId
-        ? (remaining.isEmpty ? null : remaining.first.terminalId)
-        : state.activeTerminalId;
+    String? nextActive = state.activeTerminalId;
+    if (nextActive == terminalId) {
+      nextActive = remaining.isEmpty
+          ? null
+          : remaining[index.clamp(0, remaining.length - 1)].terminalId;
+    }
     emit(state.copyWith(terminals: remaining, activeTerminalId: nextActive));
+    // A terminal being opened becomes the active one when it arrives.
+    if (_pendingOpenRequestId != null) return;
     if (nextActive != null && !_attachedIds.contains(nextActive)) {
       selectTerminal(nextActive);
     }
@@ -629,8 +827,15 @@ class TerminalCubit extends Cubit<TerminalState> {
   @override
   Future<void> close() async {
     detachAll();
+    _responseTimer?.cancel();
+    _resizeTimer?.cancel();
+    _afterNegotiation = null;
     await _messageSub?.cancel();
     await _connectionSub?.cancel();
+    await _openFailures.close();
+    for (final term in _terminals.values) {
+      term.dispose();
+    }
     _terminals.clear();
     _lastSentSizes.clear();
     return super.close();

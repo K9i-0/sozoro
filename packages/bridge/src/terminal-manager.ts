@@ -432,11 +432,10 @@ export class TerminalManager<TSubscriber = unknown> {
     };
   }
 
-  list(projectPath?: string): TerminalSummary[] {
+  list(): TerminalSummary[] {
     this.assertEnabled();
     const list: TerminalSummary[] = [];
     for (const entry of this.terminals.values()) {
-      if (projectPath && entry.cwd !== projectPath) continue;
       list.push(this.toSummary(entry));
     }
     list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

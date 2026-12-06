@@ -1848,6 +1848,12 @@ export type ServerMessage =
       type: "terminal_list_result";
       requestId: string;
       terminals?: TerminalSummary[];
+      /**
+       * Canonical form of the requested `projectPath`, comparable with
+       * `TerminalSummary.cwd`. Absent when no path was sent or it cannot
+       * host a terminal.
+       */
+      projectCwd?: string;
       error?: string;
       errorCode?: TerminalErrorCode;
     }

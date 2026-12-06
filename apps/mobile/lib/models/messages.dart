@@ -1885,6 +1885,7 @@ sealed class ServerMessage {
             if (item is Map)
               TerminalSummary.fromJson(Map<String, dynamic>.from(item)),
         ],
+        projectCwd: json['projectCwd'] as String?,
         error: json['error'] as String?,
         errorCode: json['errorCode'] as String?,
       ),
@@ -1918,6 +1919,7 @@ sealed class ServerMessage {
         terminalId: json['terminalId'] as String,
         exitCode: (json['exitCode'] as num?)?.toInt(),
         signal: (json['signal'] as num?)?.toInt(),
+        closed: json['closed'] as bool? ?? false,
       ),
       'terminal_close_result' => TerminalCloseResultMessage(
         requestId: json['requestId'] as String,
@@ -4675,12 +4677,17 @@ class TerminalSummary {
 class TerminalListResultMessage implements ServerMessage {
   final String requestId;
   final List<TerminalSummary> terminals;
+
+  /// Canonical form of the requested project path, comparable with
+  /// [TerminalSummary.cwd].
+  final String? projectCwd;
   final String? error;
   final String? errorCode;
 
   const TerminalListResultMessage({
     required this.requestId,
     this.terminals = const [],
+    this.projectCwd,
     this.error,
     this.errorCode,
   });
@@ -4730,10 +4737,15 @@ class TerminalExitMessage implements ServerMessage {
   final int? exitCode;
   final int? signal;
 
+  /// The terminal was removed from the Bridge (closed by a client or evicted
+  /// while idle) and can no longer be attached.
+  final bool closed;
+
   const TerminalExitMessage({
     required this.terminalId,
     this.exitCode,
     this.signal,
+    this.closed = false,
   });
 }
 
