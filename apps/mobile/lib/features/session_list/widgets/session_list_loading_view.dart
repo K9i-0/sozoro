@@ -101,39 +101,34 @@ class _SessionListSkeletonState extends State<SessionListSkeleton>
 
   static const _cardSpecs = [
     _SkeletonCardSpec(
-      badgeWidth: 88,
-      firstLineFactor: 0.92,
-      secondLineFactor: 0.64,
-      branchWidth: 76,
-      dateWidth: 64,
+      titleFactor: 0.58,
+      bodyFactor: 0.90,
+      badgeWidth: 82,
+      dateWidth: 36,
     ),
     _SkeletonCardSpec(
-      badgeWidth: 104,
-      firstLineFactor: 0.84,
-      secondLineFactor: 0.56,
-      branchWidth: 62,
-      dateWidth: 72,
+      titleFactor: 0.74,
+      bodyFactor: 0.78,
+      badgeWidth: 98,
+      dateWidth: 40,
     ),
     _SkeletonCardSpec(
-      badgeWidth: 76,
-      firstLineFactor: 0.95,
-      secondLineFactor: 0.70,
-      branchWidth: 54,
-      dateWidth: 60,
+      titleFactor: 0.46,
+      bodyFactor: 0.94,
+      badgeWidth: 72,
+      dateWidth: 34,
     ),
     _SkeletonCardSpec(
-      badgeWidth: 96,
-      firstLineFactor: 0.88,
-      secondLineFactor: 0.60,
-      branchWidth: 84,
-      dateWidth: 68,
+      titleFactor: 0.66,
+      bodyFactor: 0.82,
+      badgeWidth: 90,
+      dateWidth: 42,
     ),
     _SkeletonCardSpec(
-      badgeWidth: 80,
-      firstLineFactor: 0.90,
-      secondLineFactor: 0.52,
-      branchWidth: 68,
-      dateWidth: 64,
+      titleFactor: 0.52,
+      bodyFactor: 0.72,
+      badgeWidth: 78,
+      dateWidth: 36,
     ),
   ];
 
@@ -203,17 +198,15 @@ class _SessionListSkeletonState extends State<SessionListSkeleton>
 
 class _SkeletonCardSpec {
   const _SkeletonCardSpec({
+    required this.titleFactor,
+    required this.bodyFactor,
     required this.badgeWidth,
-    required this.firstLineFactor,
-    required this.secondLineFactor,
-    required this.branchWidth,
     required this.dateWidth,
   });
 
+  final double titleFactor;
+  final double bodyFactor;
   final double badgeWidth;
-  final double firstLineFactor;
-  final double secondLineFactor;
-  final double branchWidth;
   final double dateWidth;
 }
 
@@ -237,16 +230,16 @@ class _SkeletonSessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
+      margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 0),
       elevation: 0,
       color: cardColor,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: borderColor, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: ShaderMask(
           blendMode: BlendMode.srcATop,
           shaderCallback: (bounds) =>
@@ -254,37 +247,57 @@ class _SkeletonSessionCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _SkeletonBone(
-                width: spec.badgeWidth,
-                height: 20,
-                borderRadius: 6,
-                color: boneColor,
-              ),
-              const SizedBox(height: 10),
-              FractionallySizedBox(
-                widthFactor: spec.firstLineFactor,
-                child: _SkeletonBone(
-                  height: 14,
-                  borderRadius: 4,
-                  color: boneColor,
-                ),
-              ),
-              const SizedBox(height: 6),
-              FractionallySizedBox(
-                widthFactor: spec.secondLineFactor,
-                child: _SkeletonBone(
-                  height: 14,
-                  borderRadius: 4,
-                  color: boneColor,
-                ),
-              ),
-              const SizedBox(height: 10),
+              // Title row: session name + pin button slot
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FractionallySizedBox(
+                        widthFactor: spec.titleFactor,
+                        child: _SkeletonBone(
+                          height: 14,
+                          borderRadius: 4,
+                          color: boneColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 28,
+                    height: 18,
+                    child: Center(
+                      child: _SkeletonBone(
+                        width: 15,
+                        height: 15,
+                        borderRadius: 4,
+                        color: boneColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              // Single-line secondary body preview
+              FractionallySizedBox(
+                widthFactor: spec.bodyFactor,
+                child: _SkeletonBone(
+                  height: 12.5,
+                  borderRadius: 4,
+                  color: boneColor,
+                ),
+              ),
+              const SizedBox(height: 7),
+              // Compact footer: project badge + timestamp
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   _SkeletonBone(
-                    width: spec.branchWidth,
-                    height: 12,
-                    borderRadius: 4,
+                    width: spec.badgeWidth,
+                    height: 18,
+                    borderRadius: 5,
                     color: boneColor,
                   ),
                   const Spacer(),
