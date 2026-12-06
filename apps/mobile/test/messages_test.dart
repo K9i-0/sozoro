@@ -701,6 +701,8 @@ void main() {
         'shared_state',
         'shared_state_changed',
         'shared_state_seeded',
+        'terminal_output',
+        'terminal_exit',
       ]);
     });
 
