@@ -1,4 +1,4 @@
-• GitHub: a new Actions tab lists workflow runs with their jobs and steps. This needs Bridge 1.131.0 or later.
+• GitHub: a new Actions tab shows workflow runs, jobs and steps. This needs Bridge 1.131.0 or later.
 • GitHub: the lists show comment counts and label colors, and the detail has a new timeline design.
 • Prompt history: opens instantly, and you can undo a delete.
 • Usage: a window running low shows its percentage in orange or red.
