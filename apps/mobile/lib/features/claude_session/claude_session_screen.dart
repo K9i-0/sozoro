@@ -28,7 +28,7 @@ import '../../utils/composer_tokens.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/diff_parser.dart';
-import '../chat_session/widgets/session_terminal_button.dart';
+import '../chat_session/widgets/session_terminal_menu_item.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../session_link/widgets/session_unavailable_view.dart';
 import '../settings/state/settings_cubit.dart';
@@ -1092,11 +1092,6 @@ class _ChatScreenBody extends HookWidget {
                           );
                         },
                       ),
-                    SessionTerminalButton(
-                      projectPath:
-                          effectiveWorktreePath ?? effectiveProjectPath,
-                      sessionId: sessionId,
-                    ),
                     if (showMessageHistoryAction)
                       IconButton(
                         key: const ValueKey('appbar_message_history_button'),
@@ -1182,6 +1177,13 @@ class _ChatScreenBody extends HookWidget {
                             );
                           case 'rename':
                             renameSessionFromScreen(context, sessionId);
+                          case sessionTerminalMenuValue:
+                            toggleSessionTerminal(
+                              context,
+                              projectPath:
+                                  effectiveWorktreePath ?? effectiveProjectPath,
+                              sessionId: sessionId,
+                            );
                           case 'terminal':
                             openSessionInTerminal(
                               context,
@@ -1266,6 +1268,7 @@ class _ChatScreenBody extends HookWidget {
                               contentPadding: EdgeInsets.zero,
                             ),
                           ),
+                          sessionTerminalMenuItem(context),
                           if (FeatureFlags.current.isEnabled(
                                 AppFeature.terminalAppIntegration,
                               ) &&

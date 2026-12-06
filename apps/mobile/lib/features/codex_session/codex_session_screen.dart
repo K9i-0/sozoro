@@ -32,7 +32,7 @@ import '../../utils/diff_parser.dart';
 import '../settings/state/settings_cubit.dart';
 import '../../widgets/new_session_sheet.dart'
     show permissionModeFromRaw, sandboxModeFromRaw;
-import '../chat_session/widgets/session_terminal_button.dart';
+import '../chat_session/widgets/session_terminal_menu_item.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../session_link/widgets/session_unavailable_view.dart';
 import '../../widgets/approval_bar.dart';
@@ -1152,11 +1152,6 @@ class _CodexChatBody extends HookWidget {
                           );
                         },
                       ),
-                    SessionTerminalButton(
-                      projectPath:
-                          effectiveWorktreePath ?? effectiveProjectPath,
-                      sessionId: sessionId,
-                    ),
                     if (showMessageHistoryAction)
                       IconButton(
                         key: const ValueKey('appbar_message_history_button'),
@@ -1262,6 +1257,13 @@ class _CodexChatBody extends HookWidget {
                             );
                           case 'rename':
                             renameSessionFromScreen(context, sessionId);
+                          case sessionTerminalMenuValue:
+                            toggleSessionTerminal(
+                              context,
+                              projectPath:
+                                  effectiveWorktreePath ?? effectiveProjectPath,
+                              sessionId: sessionId,
+                            );
                           case 'terminal':
                             openSessionInTerminal(
                               context,
@@ -1356,6 +1358,7 @@ class _CodexChatBody extends HookWidget {
                               contentPadding: EdgeInsets.zero,
                             ),
                           ),
+                          sessionTerminalMenuItem(context),
                           if (FeatureFlags.current.isEnabled(
                                 AppFeature.terminalAppIntegration,
                               ) &&

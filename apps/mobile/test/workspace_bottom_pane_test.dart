@@ -782,7 +782,14 @@ void main() {
           ),
         );
 
-        await tester.tap(find.byKey(const ValueKey('appbar_terminal_button')));
+        expect(
+          find.byKey(const ValueKey('appbar_terminal_button')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const ValueKey('session_overflow_menu')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const ValueKey('menu_remote_terminal')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
 
@@ -846,7 +853,7 @@ void main() {
 
   group('Entry points, desktop shortcuts & conflict guard', () {
     testWidgets(
-      'Claude and Codex session screens expose appbar_terminal_button',
+      'Claude and Codex session screens expose remote terminal in overflow menu instead of AppBar',
       (tester) async {
         final claudeSession = _makeSession(id: 'claude-1', provider: 'claude');
         final codexSession = _makeSession(id: 'codex-1', provider: 'codex');
@@ -861,26 +868,37 @@ void main() {
           ),
         );
 
-        final buttonFinder = find.byKey(
-          const ValueKey('appbar_terminal_button'),
-        );
-        expect(buttonFinder, findsOneWidget);
+        Future<void> tapTerminalMenuItem({required bool expectChecked}) async {
+          expect(
+            find.byKey(const ValueKey('appbar_terminal_button')),
+            findsNothing,
+          );
+          await tester.tap(find.byKey(const ValueKey('session_overflow_menu')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          final menuItem = find.byKey(const ValueKey('menu_remote_terminal'));
+          expect(menuItem, findsOneWidget);
+          expect(
+            find.descendant(of: menuItem, matching: find.byIcon(Icons.check)),
+            expectChecked ? findsOneWidget : findsNothing,
+          );
+          await tester.tap(menuItem);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+        }
 
-        await tester.tap(buttonFinder);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
+        await tapTerminalMenuItem(expectChecked: false);
         expect(harness.shellKey.currentState!.isTerminalPaneOpen, isTrue);
         expect(
           harness.shellKey.currentState!.terminalPane?.sessionId,
           'claude-1',
         );
 
-        // Tap again toggles closed.
-        await tester.tap(buttonFinder);
-        await tester.pump();
+        // Selecting again from the overflow menu toggles closed.
+        await tapTerminalMenuItem(expectChecked: true);
         expect(harness.shellKey.currentState!.isTerminalPaneOpen, isFalse);
 
-        // Switch to Codex session and verify button works there too.
+        // Switch to Codex session and verify the overflow menu item works there too.
         harness.shellKey.currentState!.selectSession(
           WorkspaceSessionSelection(
             sessionId: codexSession.id,
@@ -891,10 +909,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(buttonFinder, findsOneWidget);
-        await tester.tap(buttonFinder);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
+        await tapTerminalMenuItem(expectChecked: false);
         expect(harness.shellKey.currentState!.isTerminalPaneOpen, isTrue);
         expect(
           harness.shellKey.currentState!.terminalPane?.sessionId,
