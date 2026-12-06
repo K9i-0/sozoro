@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.131.0] - 2026-12-06
+
+### Added
+
+- GitHub: added `github_runs` and `github_run` read-only endpoints backed by `gh run list` / `gh run view` to list recent GitHub Actions workflow runs and inspect job/step progress.
+- GitHub: `github_list_result` and `github_item_result` now include `commentCount`, `labelColors`, and PR detail metadata (`baseRefName`, `headRefName`, `additions`, `deletions`, `changedFiles`).
+
+### Changed
+
+- Prompt history: skip sending full snapshots when the client's `sinceRevision` already matches the latest revision.
+
 ## [1.130.0] - 2026-12-05
 
 ### Changed
