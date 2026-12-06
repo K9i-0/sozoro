@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.132.0] - 2026-12-06
+
+### Added
+
+- Terminal: a remote terminal. The Bridge runs a shell in a PTY and clients open, attach to, type into, resize and close it over the WebSocket (`terminal_*` messages, capability `terminal_v1`). A terminal starts in a directory inside `BRIDGE_ALLOWED_DIRS`, keeps running while no client is attached, and replays its recent output on attach. Several clients can share one terminal: it takes the size of the client that is typing, and the others are told when it is closed. A shell that outruns its readers is paused instead of filling memory. On by default; `BRIDGE_DISABLE_TERMINAL=1` (or `"disableTerminal": true` in `bridge-config.json`) turns it off. `BRIDGE_TERMINAL_MAX_SESSIONS` and `BRIDGE_TERMINAL_IDLE_TTL_MINUTES` set the limits.
+- Terminal: `session_list` carries `terminalCount` for each session, the number of running terminals in the session's directory, and is sent again when a terminal starts, exits or is closed.
+
+### Changed
+
+- Session messaging is on by default. The agents of sessions in one project get the `list_sessions`, `send_message`, `read_session` and `reply_later` tools, so one session can start a turn in another without the user. Set `BRIDGE_SESSION_MESSAGING=0` (or `"sessionMessaging": false` in `bridge-config.json`) to turn it off; a config file that already says `false` keeps it off. `BRIDGE_SESSION_MESSAGING_EXCLUDE_ANTIGRAVITY=1` still keeps Antigravity sessions out.
+
 ## [1.131.0] - 2026-12-06
 
 ### Added
