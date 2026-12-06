@@ -7,6 +7,7 @@ import {
   applyLiveBridgeSettings,
   bridgeConfigPath,
   describeBridgeConfig,
+  envFlagDefaultOn,
   mergeBridgeSettings,
   readBridgeConfigFile,
   validateBridgeSettings,
@@ -333,6 +334,71 @@ describe("applyLiveBridgeSettings", () => {
     expect(describeBridgeConfig(applied, saved, "/c.json").restartRequired).toBe(true);
     // Still pending on the next save, not silently dropped.
     expect(applied.fileSettings).toEqual({ sessionMessaging: true });
+  });
+
+  it("has session messaging on unless the environment or the file turns it off", () => {
+    const resolve = (file: Record<string, boolean>, env: NodeJS.ProcessEnv) => {
+      const applied = applyBridgeConfig(file, env, "/home/u");
+      return {
+        ...applied.settings.sessionMessaging,
+        // What the server reads when it starts.
+        on: envFlagDefaultOn(env.BRIDGE_SESSION_MESSAGING),
+      };
+    };
+
+    expect(resolve({}, {})).toEqual({ value: true, source: "default", on: true });
+    expect(resolve({}, { BRIDGE_SESSION_MESSAGING: "" }).on).toBe(true);
+    expect(resolve({}, { BRIDGE_SESSION_MESSAGING: "1" })).toEqual({
+      value: true,
+      source: "env",
+      on: true,
+    });
+    expect(resolve({}, { BRIDGE_SESSION_MESSAGING: "0" })).toEqual({
+      value: false,
+      source: "env",
+      on: false,
+    });
+    expect(resolve({}, { BRIDGE_SESSION_MESSAGING: "false" }).on).toBe(false);
+    // The switch in the Mac app writes the file.
+    expect(resolve({ sessionMessaging: false }, {})).toEqual({
+      value: false,
+      source: "file",
+      on: false,
+    });
+    expect(resolve({ sessionMessaging: true }, {}).on).toBe(true);
+    // The environment wins over the file, in both directions.
+    expect(
+      resolve({ sessionMessaging: false }, { BRIDGE_SESSION_MESSAGING: "1" }).on,
+    ).toBe(true);
+    expect(
+      resolve({ sessionMessaging: true }, { BRIDGE_SESSION_MESSAGING: "0" }).on,
+    ).toBe(false);
+
+    // The other boolean settings stay off unless set.
+    const others = applyBridgeConfig({}, {}, "/home/u").settings;
+    expect(others.sessionMessagingExcludeAntigravity.value).toBe(false);
+    expect(others.disableTerminal.value).toBe(false);
+  });
+
+  it("saving session messaging off waits for a restart and then holds", () => {
+    const env: NodeJS.ProcessEnv = {};
+    const applied = applyBridgeConfig({}, env, "/home/u");
+    const seen: unknown[] = [];
+    applyLiveBridgeSettings(
+      applied,
+      { sessionMessaging: false },
+      (change) => {
+        seen.push([change.key, change.value, change.effective("sessionMessaging")]);
+        return false;
+      },
+      env,
+      "/home/u",
+    );
+    expect(seen).toEqual([["sessionMessaging", false, false]]);
+    expect(
+      describeBridgeConfig(applied, { sessionMessaging: false }, "/c.json")
+        .restartRequired,
+    ).toBe(true);
   });
 
   it("keeps secrets out of the environment and exposes the other settings", () => {

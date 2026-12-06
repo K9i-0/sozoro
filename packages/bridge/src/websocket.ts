@@ -1,3 +1,4 @@
+import { envFlagDefaultOn } from "./bridge-config.js";
 import { hasGitHead } from "./git-project-state.js";
 import {
   isPerformanceFilterActive,
@@ -831,7 +832,8 @@ export class BridgeWebSocketServer {
       },
     );
     this.sessionManager.setAssistantImageResolver(this.assistantImageResolver);
-    if (process.env.BRIDGE_SESSION_MESSAGING === "1") {
+    // On unless turned off (BRIDGE_SESSION_MESSAGING=0, or the config file).
+    if (envFlagDefaultOn(process.env.BRIDGE_SESSION_MESSAGING)) {
       this.enableSessionMessaging({
         antigravity:
           process.env.BRIDGE_SESSION_MESSAGING_EXCLUDE_ANTIGRAVITY !== "1",
