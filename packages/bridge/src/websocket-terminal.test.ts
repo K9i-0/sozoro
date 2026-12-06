@@ -6,7 +6,6 @@ import { describe, it, expect } from "vitest";
 import WebSocket from "ws";
 import { BridgeWebSocketServer } from "./websocket.js";
 import {
-  TerminalManager,
   type PtyProcessLike,
   type PtySpawnOptions,
 } from "./terminal-manager.js";
@@ -107,46 +106,49 @@ describe("parseClientMessage (terminal)", () => {
   });
 });
 
+async function connectTerminalClient(ws: WebSocket): Promise<void> {
+  if (ws.readyState !== WebSocket.OPEN) {
+    await new Promise<void>((resolve, reject) => {
+      ws.once("open", () => resolve());
+      ws.once("error", reject);
+    });
+  }
+  ws.send(
+    JSON.stringify({
+      type: "client_capabilities",
+      protocolVersion: 1,
+      minimumProtocolVersion: 1,
+      supportedServerMessages: ["terminal_output", "terminal_exit"],
+    }),
+  );
+}
+
 describe("BridgeWebSocketServer remote terminal", () => {
   it("advertises terminal_v1, enforces allowedDirs/readOnlyDirs, streams opt-in output, and cleans up", async () => {
     const allowedDir = await mkdtemp(join(tmpdir(), "sozoro-term-allowed-"));
     const readOnlyDir = await mkdtemp(join(tmpdir(), "sozoro-term-ro-"));
     const httpServer = createServer();
     const spawned: MockPty[] = [];
-    let bridgeRef: BridgeWebSocketServer | null = null;
-
-    const terminalManager = new TerminalManager<WebSocket>({
-      outputBatchMs: 5,
-      backendLoader: async () => ({
+    const bridge = new BridgeWebSocketServer({
+      server: httpServer,
+      allowedDirs: [allowedDir],
+      readOnlyDirs: [readOnlyDir],
+      terminalOutputBatchMs: 5,
+      terminalBackendLoader: async () => ({
         spawn: (_file, _args, options) => {
           const pty = new MockPty(options);
           spawned.push(pty);
           return pty;
         },
       }),
-      onOutput: (terminalId, data, subscribers) => {
-        const msg = { type: "terminal_output" as const, terminalId, data };
-        for (const c of subscribers) {
-          if (c.readyState === WebSocket.OPEN && bridgeRef?.shouldSendToClient(c, msg)) {
-            bridgeRef.send(c, msg);
-          }
-        }
-      },
     });
-
-    const bridge = new BridgeWebSocketServer({
-      server: httpServer,
-      allowedDirs: [allowedDir],
-      readOnlyDirs: [readOnlyDir],
-      terminalManager,
-    });
-    bridgeRef = bridge;
 
     await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
     const addr = httpServer.address();
     const port = typeof addr === "object" && addr ? addr.port : 0;
 
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const phone = new WebSocket(`ws://127.0.0.1:${port}`);
     try {
       const sessionListPromise = waitForMessage(
         ws,
@@ -220,11 +222,58 @@ describe("BridgeWebSocketServer remote terminal", () => {
       const outMsg = await outputPromise;
       expect(outMsg.data).toBe("echo:hi\r");
 
-      // Bridge shutdown kills active PTY
-      bridge.close();
+      // A second client (say the phone) attaches to the same terminal and
+      // gets the output so far.
+      await connectTerminalClient(phone);
+      const attachPromise = waitForMessage(
+        phone,
+        (m) => m.type === "terminal_attach_result" && m.requestId === "req-att",
+      );
+      phone.send(
+        JSON.stringify({
+          type: "terminal_attach",
+          requestId: "req-att",
+          terminalId: terminal.terminalId,
+        }),
+      );
+      const attachRes = await attachPromise;
+      expect(attachRes.replayData).toBe("echo:hi\r");
+
+      // Closing it from the phone tells the first client the terminal is gone.
+      const closedPromise = waitForMessage(
+        ws,
+        (m) => m.type === "terminal_exit" && m.terminalId === terminal.terminalId,
+      );
+      phone.send(
+        JSON.stringify({
+          type: "terminal_close",
+          requestId: "req-close",
+          terminalId: terminal.terminalId,
+        }),
+      );
+      expect((await closedPromise).closed).toBe(true);
       expect(spawned[0].killed).toBe(true);
+
+      // Bridge shutdown kills active PTYs
+      const reopenPromise = waitForMessage(
+        ws,
+        (m) => m.type === "terminal_open_result" && m.requestId === "req-2",
+      );
+      ws.send(
+        JSON.stringify({
+          type: "terminal_open",
+          requestId: "req-2",
+          projectPath: allowedDir,
+          cols: 80,
+          rows: 24,
+        }),
+      );
+      await reopenPromise;
+      bridge.close();
+      expect(spawned[1].killed).toBe(true);
     } finally {
       ws.close();
+      phone.close();
       bridge.close();
       httpServer.close();
       await rm(allowedDir, { recursive: true, force: true });

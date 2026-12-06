@@ -58,6 +58,9 @@ sozoro-bridge --version
 | `BRIDGE_ALLOWED_DIRS` | `$HOME` | Comma-separated list of project directories the Bridge may access; set exactly to `*` to allow any directory |
 | `BRIDGE_READONLY_DIRS` | unset | Comma-separated list of extra directories whose files may be previewed, downloaded, and revealed in Finder from the app (for example `/tmp,/private/tmp` for agent screenshots). They cannot be used as projects, upload destinations, or Git targets. `*` is not supported. |
 | `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS` | unset (readable dirs only) | Set exactly to `1` to allow sharing/downloading any regular file readable by the Bridge process, including paths outside `BRIDGE_ALLOWED_DIRS` and `BRIDGE_READONLY_DIRS`. Paths inside `BRIDGE_ALLOWED_DIRS` or `BRIDGE_READONLY_DIRS` work by default (matching file preview). |
+| `BRIDGE_DISABLE_TERMINAL` | (none) | Set to `1` to turn off the remote terminal (shells opened from the app on this machine). On by default; a terminal starts in any directory inside `BRIDGE_ALLOWED_DIRS` |
+| `BRIDGE_TERMINAL_MAX_SESSIONS` | `8` | Maximum number of terminals open at once |
+| `BRIDGE_TERMINAL_IDLE_TTL_MINUTES` | `60` | A terminal no client is attached to is closed after this many minutes |
 | `BRIDGE_PUBLIC_WS_URL` | (none) | Public `ws://` / `wss://` URL used for startup deep link and QR code |
 | `BRIDGE_CODEX_APP_SERVER_MODE` | `private` | Experimental Codex app-server mode: `private`, `managed`, or `external` |
 | `BRIDGE_CODEX_SHARED_APP_SERVER_URL` | `ws://127.0.0.1:8767` in `managed` mode | Experimental shared Codex app-server URL for Codex CLI co-presence |
@@ -121,6 +124,7 @@ setups keep working unchanged. The file is read once at startup.
     "sessionMessaging": false,
     "sessionMessagingExcludeAntigravity": false,
     "notifyGoalTurnCompleted": false,
+    "disableTerminal": false,
     "antigravityApiKey": "..."
   }
 }

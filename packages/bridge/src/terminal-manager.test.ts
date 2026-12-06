@@ -6,6 +6,7 @@ import {
   buildTerminalEnv,
   clampTerminalSize,
   detectDefaultShell,
+  trimReplayBuffer,
   type PtyBackend,
   type PtyProcessLike,
   type PtySpawnOptions,
@@ -37,6 +38,18 @@ class FakePty implements PtyProcessLike {
 
   kill(): void {
     this.killed = true;
+  }
+
+  paused = false;
+  pauseCount = 0;
+
+  pause(): void {
+    this.paused = true;
+    this.pauseCount += 1;
+  }
+
+  resume(): void {
+    this.paused = false;
   }
 
   onData(listener: (data: string) => void) {
@@ -108,6 +121,15 @@ describe("terminal-manager helpers", () => {
     const text = appendToRingBuffer("あいう", "えお", 6);
     expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(6);
     expect(text).toBe("えお");
+  });
+
+  it("starts a trimmed replay on a line boundary", () => {
+    expect(trimReplayBuffer("short", 100)).toBe("short");
+    // The cut lands inside the first line's escape sequence; skip to line 2.
+    const text = "\x1b[31mred line\r\nsecond line\r\n";
+    expect(trimReplayBuffer(text, text.length - 3)).toBe("second line\r\n");
+    // Without a newline nearby the tail is kept as is.
+    expect(trimReplayBuffer("abcdef", 4)).toBe("cdef");
   });
 });
 
@@ -232,5 +254,181 @@ describe("TerminalManager", () => {
     await expect(
       mgr.open({ cwd: "/tmp", cols: 80, rows: 24 }),
     ).rejects.toMatchObject({ code: "terminal_unavailable" });
+  });
+
+  function fakeBackend(spawned: FakePty[]): PtyBackend {
+    return {
+      spawn: (file, args, options) => {
+        const pty = new FakePty(file, args, options);
+        spawned.push(pty);
+        return pty;
+      },
+    };
+  }
+
+  it("tells the other attached clients when a terminal is closed", async () => {
+    const spawned: FakePty[] = [];
+    const closed: Array<{ id: string; subs: string[] }> = [];
+    const mgr = new TerminalManager<string>({
+      backendLoader: async () => fakeBackend(spawned),
+      onClosed: (id, subs) => closed.push({ id, subs: [...subs].sort() }),
+    });
+    const summary = await mgr.open({
+      cwd: "/tmp",
+      cols: 80,
+      rows: 24,
+      subscriber: "desktop",
+    });
+    mgr.attach({ terminalId: summary.terminalId, subscriber: "phone" });
+
+    expect(mgr.close(summary.terminalId)).toBe(true);
+    expect(closed).toEqual([
+      { id: summary.terminalId, subs: ["desktop", "phone"] },
+    ]);
+    expect(spawned[0].killed).toBe(true);
+  });
+
+  it("does not notify on Bridge shutdown", async () => {
+    const closed: string[] = [];
+    const mgr = new TerminalManager<string>({
+      backendLoader: async () => fakeBackend([]),
+      onClosed: (id) => closed.push(id),
+    });
+    await mgr.open({ cwd: "/tmp", cols: 80, rows: 24, subscriber: "a" });
+    mgr.destroyAll();
+    expect(mgr.count).toBe(0);
+    expect(closed).toEqual([]);
+  });
+
+  it("holds the session limit across concurrent opens", async () => {
+    const spawned: FakePty[] = [];
+    const mgr = new TerminalManager<string>({
+      maxSessions: 2,
+      backendLoader: async () => fakeBackend(spawned),
+    });
+    const results = await Promise.allSettled(
+      [1, 2, 3, 4].map(() =>
+        mgr.open({ cwd: "/tmp", cols: 80, rows: 24, subscriber: "a" }),
+      ),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect(spawned).toHaveLength(2);
+    expect(mgr.count).toBe(2);
+    for (const r of results) {
+      if (r.status === "rejected") {
+        expect(r.reason).toMatchObject({ code: "terminal_limit_reached" });
+      }
+    }
+  });
+
+  it("reuses the slot of an exited terminal nobody is attached to", async () => {
+    const spawned: FakePty[] = [];
+    const mgr = new TerminalManager<string>({
+      maxSessions: 1,
+      backendLoader: async () => fakeBackend(spawned),
+    });
+    const first = await mgr.open({
+      cwd: "/tmp",
+      cols: 80,
+      rows: 24,
+      subscriber: "a",
+    });
+    spawned[0].emitExit(0);
+    // Still attached: the user may be reading the output, so keep it.
+    await expect(
+      mgr.open({ cwd: "/tmp", cols: 80, rows: 24, subscriber: "a" }),
+    ).rejects.toMatchObject({ code: "terminal_limit_reached" });
+
+    mgr.detach(first.terminalId, "a");
+    const second = await mgr.open({
+      cwd: "/tmp",
+      cols: 80,
+      rows: 24,
+      subscriber: "a",
+    });
+    expect(mgr.list().map((t) => t.terminalId)).toEqual([second.terminalId]);
+  });
+
+  it("keeps the replay within the limit under heavy output", async () => {
+    const spawned: FakePty[] = [];
+    const mgr = new TerminalManager<string>({
+      ringBufferMaxBytes: 1024,
+      backendLoader: async () => fakeBackend(spawned),
+    });
+    const summary = await mgr.open({
+      cwd: "/tmp",
+      cols: 80,
+      rows: 24,
+      subscriber: "a",
+    });
+    for (let i = 0; i < 500; i += 1) {
+      spawned[0].emitData(`line ${i} あいうえお\r\n`);
+    }
+    const { replayData } = mgr.attach({
+      terminalId: summary.terminalId,
+      subscriber: "b",
+    });
+    expect(Buffer.byteLength(replayData, "utf8")).toBeLessThanOrEqual(1024);
+    expect(replayData.endsWith("line 499 あいうえお\r\n")).toBe(true);
+    expect(replayData.startsWith("line ")).toBe(true);
+  });
+
+  it("pauses a PTY that outruns the rate limit and resumes it next window", async () => {
+    vi.useFakeTimers();
+    try {
+      const spawned: FakePty[] = [];
+      const mgr = new TerminalManager<string>({
+        // 50ms window -> 1000 byte budget.
+        outputRateLimitBytesPerSecond: 20_000,
+        backendLoader: async () => fakeBackend(spawned),
+      });
+      await mgr.open({ cwd: "/tmp", cols: 80, rows: 24, subscriber: "a" });
+      spawned[0].emitData("x".repeat(600));
+      expect(spawned[0].paused).toBe(false);
+      spawned[0].emitData("x".repeat(600));
+      expect(spawned[0].paused).toBe(true);
+      vi.advanceTimersByTime(50);
+      expect(spawned[0].paused).toBe(false);
+      expect(spawned[0].pauseCount).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a PTY paused while a subscriber is backed up", async () => {
+    vi.useFakeTimers();
+    try {
+      const spawned: FakePty[] = [];
+      let queued = 0;
+      const mgr = new TerminalManager<string>({
+        backendLoader: async () => fakeBackend(spawned),
+        getBackpressureBytes: () => queued,
+      });
+      const summary = await mgr.open({
+        cwd: "/tmp",
+        cols: 80,
+        rows: 24,
+        subscriber: "phone",
+      });
+      queued = 2 * 1024 * 1024;
+      spawned[0].emitData("output");
+      expect(spawned[0].paused).toBe(true);
+      vi.advanceTimersByTime(200);
+      expect(spawned[0].paused).toBe(true);
+
+      queued = 0;
+      vi.advanceTimersByTime(50);
+      expect(spawned[0].paused).toBe(false);
+
+      // A stalled client that goes away must not leave the shell frozen.
+      queued = 2 * 1024 * 1024;
+      spawned[0].emitData("more");
+      expect(spawned[0].paused).toBe(true);
+      mgr.detach(summary.terminalId, "phone");
+      vi.advanceTimersByTime(50);
+      expect(spawned[0].paused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

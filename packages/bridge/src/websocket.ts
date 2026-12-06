@@ -302,7 +302,10 @@ import {
   handleTerminalResize,
   handleTerminalClose,
 } from "./websocket/handlers/terminal.js";
-import { TerminalManager } from "./terminal-manager.js";
+import {
+  TerminalManager,
+  type PtyBackendLoader,
+} from "./terminal-manager.js";
 import {
   extractSessionIdFromClientMessage,
   extractSessionIdFromServerMessage,
@@ -416,7 +419,10 @@ export interface BridgeServerOptions {
   terminalDisabled?: boolean;
   terminalMaxSessions?: number;
   terminalIdleTtlMinutes?: number;
-  terminalManager?: TerminalManager<WebSocket>;
+  /** Replaces the PTY backend (tests). */
+  terminalBackendLoader?: PtyBackendLoader;
+  /** Output batching window of the terminal, in ms (tests). */
+  terminalOutputBatchMs?: number;
 }
 
 type DeltaServerMessage = Extract<
@@ -630,16 +636,24 @@ export class BridgeWebSocketServer {
     this.debugTraceStore = debugTraceStore ?? new DebugTraceStore();
     this.recordingStore = recordingStore ?? null;
     this.worktreeStore = new WorktreeStore();
-    this.terminalManager =
-      options.terminalManager ??
-      new TerminalManager<WebSocket>({
+    this.terminalManager = new TerminalManager<WebSocket>({
         disabled: options.terminalDisabled ?? false,
+        backendLoader: options.terminalBackendLoader,
+        outputBatchMs: options.terminalOutputBatchMs,
         maxSessions: options.terminalMaxSessions,
         idleTtlMs:
           options.terminalIdleTtlMinutes !== undefined
             ? options.terminalIdleTtlMinutes * 60_000
             : undefined,
         platform: options.platform ?? process.platform,
+        getBackpressureBytes: (subscribers) => {
+          let max = 0;
+          for (const client of subscribers) {
+            if (client.readyState !== WebSocket.OPEN) continue;
+            if (client.bufferedAmount > max) max = client.bufferedAmount;
+          }
+          return max;
+        },
         onOutput: (terminalId, data, subscribers) => {
           const outMsg = {
             type: "terminal_output" as const,
@@ -663,6 +677,18 @@ export class BridgeWebSocketServer {
             if (client.readyState !== WebSocket.OPEN) continue;
             if (!this.shouldSendToClient(client, exitMsg)) continue;
             this.send(client, exitMsg);
+          }
+        },
+        onClosed: (terminalId, subscribers) => {
+          const closedMsg = {
+            type: "terminal_exit" as const,
+            terminalId,
+            closed: true,
+          };
+          for (const client of subscribers) {
+            if (client.readyState !== WebSocket.OPEN) continue;
+            if (!this.shouldSendToClient(client, closedMsg)) continue;
+            this.send(client, closedMsg);
           }
         },
       });

@@ -21,6 +21,9 @@ export interface PtyProcessLike {
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
+  /** Stop reading from the PTY; the child blocks once the kernel buffer fills. */
+  pause?(): void;
+  resume?(): void;
   onData(listener: (data: string) => void): { dispose(): void } | void;
   onExit(
     listener: (event: { exitCode: number; signal?: number }) => void,
@@ -48,6 +51,17 @@ export interface TerminalManagerOptions<TSubscriber = unknown> {
   ringBufferMaxBytes?: number;
   outputBatchMs?: number;
   outputBatchMaxBytes?: number;
+  /**
+   * Upper bound on how fast one terminal may produce output. A runaway
+   * command (`yes`, `cat` of a huge file) would otherwise keep the Bridge's
+   * event loop busy and starve the agent sessions that share it.
+   */
+  outputRateLimitBytesPerSecond?: number;
+  /**
+   * Bytes still queued towards the slowest of [subscribers]. Above the high
+   * watermark the PTY is paused until the queue drains.
+   */
+  getBackpressureBytes?: (subscribers: ReadonlySet<TSubscriber>) => number;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   backendLoader?: PtyBackendLoader;
@@ -60,6 +74,14 @@ export interface TerminalManagerOptions<TSubscriber = unknown> {
     terminalId: string,
     exitCode: number | undefined,
     signal: number | undefined,
+    subscribers: ReadonlySet<TSubscriber>,
+  ) => void;
+  /**
+   * The terminal no longer exists on the Bridge: a client closed it or it was
+   * evicted while idle. Lets the other attached clients drop their tab.
+   */
+  onClosed?: (
+    terminalId: string,
     subscribers: ReadonlySet<TSubscriber>,
   ) => void;
 }
@@ -95,6 +117,10 @@ const DEFAULT_IDLE_TTL_MS = 60 * 60_000;
 const DEFAULT_RING_BUFFER_MAX_BYTES = 256 * 1024;
 const DEFAULT_OUTPUT_BATCH_MS = 16;
 const DEFAULT_OUTPUT_BATCH_MAX_BYTES = 16 * 1024;
+const DEFAULT_OUTPUT_RATE_LIMIT_BYTES_PER_SECOND = 4 * 1024 * 1024;
+const FLOW_WINDOW_MS = 50;
+const BACKPRESSURE_HIGH_BYTES = 1024 * 1024;
+const BACKPRESSURE_LOW_BYTES = 256 * 1024;
 const MIN_COLS = 2;
 const MAX_COLS = 500;
 const MIN_ROWS = 1;
@@ -165,6 +191,23 @@ export function appendToRingBuffer(
     offset += 1;
   }
   return sliced.subarray(offset).toString("utf8");
+}
+
+/** How far past the cut a trimmed replay looks for a line start. */
+const REPLAY_LINE_SCAN_CHARS = 4096;
+
+/**
+ * Trim replay data to [maxBytes], preferring to start on a line boundary so a
+ * client does not begin rendering in the middle of an escape sequence.
+ */
+export function trimReplayBuffer(current: string, maxBytes: number): string {
+  const trimmed = appendToRingBuffer(current, "", maxBytes);
+  if (trimmed.length === current.length) return trimmed;
+  const newline = trimmed.indexOf("\n");
+  if (newline >= 0 && newline < REPLAY_LINE_SCAN_CHARS) {
+    return trimmed.slice(newline + 1);
+  }
+  return trimmed;
 }
 
 function resolveDarwinSpawnHelperPath(): string | null {
@@ -287,8 +330,14 @@ interface ManagedTerminal<TSubscriber> {
   pty: PtyProcessLike;
   subscribers: Set<TSubscriber>;
   ringBuffer: string;
+  ringBufferBytes: number;
   pendingOutput: string;
+  pendingOutputBytes: number;
   outputTimer: ReturnType<typeof setTimeout> | null;
+  /** Output bytes read in the current flow-control window. */
+  windowBytes: number;
+  flowTimer: ReturnType<typeof setTimeout> | null;
+  paused: boolean;
   idleTimer: ReturnType<typeof setTimeout> | null;
   disposables: Array<{ dispose(): void }>;
 }
@@ -301,11 +350,16 @@ export class TerminalManager<TSubscriber = unknown> {
   private readonly ringBufferMaxBytes: number;
   private readonly outputBatchMs: number;
   private readonly outputBatchMaxBytes: number;
+  private readonly windowByteBudget: number;
+  private readonly getBackpressureBytes?: TerminalManagerOptions<TSubscriber>["getBackpressureBytes"];
   private readonly platform: NodeJS.Platform;
   private readonly env: NodeJS.ProcessEnv;
   private readonly backendLoader: PtyBackendLoader;
   private readonly onOutput?: TerminalManagerOptions<TSubscriber>["onOutput"];
   private readonly onExit?: TerminalManagerOptions<TSubscriber>["onExit"];
+  private readonly onClosed?: TerminalManagerOptions<TSubscriber>["onClosed"];
+  /** Opens that passed the limit check but have not registered a PTY yet. */
+  private pendingOpens = 0;
   private backendPromise: Promise<PtyBackend> | null = null;
 
   constructor(options: TerminalManagerOptions<TSubscriber> = {}) {
@@ -317,11 +371,22 @@ export class TerminalManager<TSubscriber = unknown> {
     this.outputBatchMs = options.outputBatchMs ?? DEFAULT_OUTPUT_BATCH_MS;
     this.outputBatchMaxBytes =
       options.outputBatchMaxBytes ?? DEFAULT_OUTPUT_BATCH_MAX_BYTES;
+    this.windowByteBudget = Math.max(
+      1,
+      Math.floor(
+        ((options.outputRateLimitBytesPerSecond ??
+          DEFAULT_OUTPUT_RATE_LIMIT_BYTES_PER_SECOND) *
+          FLOW_WINDOW_MS) /
+          1000,
+      ),
+    );
+    this.getBackpressureBytes = options.getBackpressureBytes;
     this.platform = options.platform ?? process.platform;
     this.env = options.env ?? process.env;
     this.backendLoader = options.backendLoader ?? defaultLoadPtyBackend;
     this.onOutput = options.onOutput;
     this.onExit = options.onExit;
+    this.onClosed = options.onClosed;
   }
 
   get isDisabled(): boolean {
@@ -380,13 +445,40 @@ export class TerminalManager<TSubscriber = unknown> {
 
   async open(request: OpenTerminalRequest<TSubscriber>): Promise<TerminalSummary> {
     this.assertEnabled();
-    if (this.terminals.size >= this.maxSessions) {
+    if (this.terminals.size + this.pendingOpens >= this.maxSessions) {
+      // A shell that already exited and that nobody is looking at only holds
+      // scrollback; give its slot to the new terminal.
+      this.evictUnwatchedExitedTerminal();
+    }
+    if (this.terminals.size + this.pendingOpens >= this.maxSessions) {
       throw new TerminalError(
         "terminal_limit_reached",
         `Maximum number of terminals (${this.maxSessions}) reached. Close an existing terminal first.`,
       );
     }
 
+    // Loading the backend is async, so hold the slot until the PTY is
+    // registered; otherwise concurrent opens could all pass the check above.
+    this.pendingOpens += 1;
+    try {
+      return await this.spawnTerminal(request);
+    } finally {
+      this.pendingOpens -= 1;
+    }
+  }
+
+  private evictUnwatchedExitedTerminal(): void {
+    for (const entry of this.terminals.values()) {
+      if (entry.exited && entry.subscribers.size === 0) {
+        this.destroyEntry(entry);
+        return;
+      }
+    }
+  }
+
+  private async spawnTerminal(
+    request: OpenTerminalRequest<TSubscriber>,
+  ): Promise<TerminalSummary> {
     const backend = await this.getBackend();
     const { cols, rows } = clampTerminalSize(request.cols, request.rows);
     const { shell, args } = detectDefaultShell(this.platform, this.env);
@@ -426,8 +518,13 @@ export class TerminalManager<TSubscriber = unknown> {
       pty: ptyProcess,
       subscribers: new Set<TSubscriber>(),
       ringBuffer: "",
+      ringBufferBytes: 0,
       pendingOutput: "",
+      pendingOutputBytes: 0,
       outputTimer: null,
+      windowBytes: 0,
+      flowTimer: null,
+      paused: false,
       idleTimer: null,
       disposables: [],
     };
@@ -440,16 +537,11 @@ export class TerminalManager<TSubscriber = unknown> {
 
     const dataDisposable = ptyProcess.onData((chunk) => {
       if (!this.terminals.has(entry.id)) return;
-      entry.ringBuffer = appendToRingBuffer(
-        entry.ringBuffer,
-        chunk,
-        this.ringBufferMaxBytes,
-      );
+      const chunkBytes = Buffer.byteLength(chunk, "utf8");
+      this.appendToReplay(entry, chunk, chunkBytes);
       entry.pendingOutput += chunk;
-      if (
-        Buffer.byteLength(entry.pendingOutput, "utf8") >=
-        this.outputBatchMaxBytes
-      ) {
+      entry.pendingOutputBytes += chunkBytes;
+      if (entry.pendingOutputBytes >= this.outputBatchMaxBytes) {
         this.flushOutput(entry);
       } else if (!entry.outputTimer) {
         entry.outputTimer = setTimeout(() => {
@@ -458,12 +550,14 @@ export class TerminalManager<TSubscriber = unknown> {
         }, this.outputBatchMs);
         entry.outputTimer.unref?.();
       }
+      this.applyFlowControl(entry, chunkBytes);
     });
     if (dataDisposable) entry.disposables.push(dataDisposable);
 
     const exitDisposable = ptyProcess.onExit(({ exitCode, signal }) => {
       if (!this.terminals.has(entry.id)) return;
       this.flushOutput(entry);
+      this.stopFlowControl(entry);
       entry.exited = true;
       entry.exitCode = exitCode;
       entry.signal = signal;
@@ -497,6 +591,7 @@ export class TerminalManager<TSubscriber = unknown> {
     ) {
       this.applyResize(entry, request.cols, request.rows);
     }
+    this.trimReplay(entry);
     return {
       terminal: this.toSummary(entry),
       replayData: entry.ringBuffer,
@@ -542,8 +637,9 @@ export class TerminalManager<TSubscriber = unknown> {
   }
 
   destroyAll(): void {
+    // The Bridge is going down and its sockets with it; nobody to notify.
     for (const entry of Array.from(this.terminals.values())) {
-      this.destroyEntry(entry);
+      this.destroyEntry(entry, false);
     }
   }
 
@@ -563,6 +659,93 @@ export class TerminalManager<TSubscriber = unknown> {
     }
   }
 
+  private isBackpressured(
+    entry: ManagedTerminal<TSubscriber>,
+    watermark: number,
+  ): boolean {
+    if (!this.getBackpressureBytes || entry.subscribers.size === 0) return false;
+    return this.getBackpressureBytes(entry.subscribers) > watermark;
+  }
+
+  /**
+   * Pause the PTY when it outruns the per-window byte budget or when a
+   * subscriber cannot keep up, and resume it from the window timer.
+   */
+  private applyFlowControl(
+    entry: ManagedTerminal<TSubscriber>,
+    chunkBytes: number,
+  ): void {
+    entry.windowBytes += chunkBytes;
+    if (
+      !entry.paused &&
+      (entry.windowBytes >= this.windowByteBudget ||
+        this.isBackpressured(entry, BACKPRESSURE_HIGH_BYTES))
+    ) {
+      entry.paused = true;
+      try {
+        entry.pty.pause?.();
+      } catch {
+        // Ignore: the PTY may have just exited.
+      }
+    }
+    if (!entry.flowTimer) this.scheduleFlowTick(entry);
+  }
+
+  private scheduleFlowTick(entry: ManagedTerminal<TSubscriber>): void {
+    entry.flowTimer = setTimeout(() => {
+      entry.flowTimer = null;
+      entry.windowBytes = 0;
+      if (!entry.paused) return;
+      if (this.isBackpressured(entry, BACKPRESSURE_LOW_BYTES)) {
+        this.scheduleFlowTick(entry);
+        return;
+      }
+      entry.paused = false;
+      try {
+        entry.pty.resume?.();
+      } catch {
+        // Ignore: the PTY may have just exited.
+      }
+    }, FLOW_WINDOW_MS);
+    entry.flowTimer.unref?.();
+  }
+
+  private stopFlowControl(entry: ManagedTerminal<TSubscriber>): void {
+    if (entry.flowTimer) {
+      clearTimeout(entry.flowTimer);
+      entry.flowTimer = null;
+    }
+    entry.windowBytes = 0;
+    entry.paused = false;
+  }
+
+  /**
+   * Appending is O(chunk): the buffer may grow to twice the limit before it
+   * is cut back, so a busy terminal does not re-encode the whole scrollback
+   * on every chunk. [attach] trims to the exact limit before replaying.
+   */
+  private appendToReplay(
+    entry: ManagedTerminal<TSubscriber>,
+    chunk: string,
+    chunkBytes: number,
+  ): void {
+    if (this.ringBufferMaxBytes <= 0) return;
+    entry.ringBuffer += chunk;
+    entry.ringBufferBytes += chunkBytes;
+    if (entry.ringBufferBytes > this.ringBufferMaxBytes * 2) {
+      this.trimReplay(entry);
+    }
+  }
+
+  private trimReplay(entry: ManagedTerminal<TSubscriber>): void {
+    if (entry.ringBufferBytes <= this.ringBufferMaxBytes) return;
+    entry.ringBuffer = trimReplayBuffer(
+      entry.ringBuffer,
+      this.ringBufferMaxBytes,
+    );
+    entry.ringBufferBytes = Buffer.byteLength(entry.ringBuffer, "utf8");
+  }
+
   private flushOutput(entry: ManagedTerminal<TSubscriber>): void {
     if (entry.outputTimer) {
       clearTimeout(entry.outputTimer);
@@ -571,6 +754,7 @@ export class TerminalManager<TSubscriber = unknown> {
     if (entry.pendingOutput.length === 0) return;
     const data = entry.pendingOutput;
     entry.pendingOutput = "";
+    entry.pendingOutputBytes = 0;
     if (entry.subscribers.size > 0) {
       this.onOutput?.(entry.id, data, entry.subscribers);
     }
@@ -595,7 +779,10 @@ export class TerminalManager<TSubscriber = unknown> {
     }
   }
 
-  private destroyEntry(entry: ManagedTerminal<TSubscriber>): void {
+  private destroyEntry(
+    entry: ManagedTerminal<TSubscriber>,
+    notify = true,
+  ): void {
     this.terminals.delete(entry.id);
     this.cancelIdleEviction(entry);
     if (entry.outputTimer) {
@@ -603,6 +790,11 @@ export class TerminalManager<TSubscriber = unknown> {
       entry.outputTimer = null;
     }
     entry.pendingOutput = "";
+    entry.pendingOutputBytes = 0;
+    this.stopFlowControl(entry);
+    if (notify && entry.subscribers.size > 0) {
+      this.onClosed?.(entry.id, new Set(entry.subscribers));
+    }
     entry.subscribers.clear();
     for (const d of entry.disposables) {
       try {

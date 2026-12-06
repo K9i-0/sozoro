@@ -4,7 +4,7 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
 別のターミナルアプリ（Ghostty など）へ切り替えずに済ませ、さらにモバイルからも同じ
 ターミナルへ接続して作業できるようにするのが目的。
 
-状態: 設計・実装中（2026-12-06）。
+状態: 実装済み・未リリース（2026-12-06）。
 
 ## 決定済み（2026-12-06、所有者）
 
@@ -54,7 +54,10 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
   - 出力は短い間隔（16ms）またはサイズ上限（16KB）で結合し、attach 中のクライアントのみへ
     `terminal_output` を配信する。
   - 再接続・マルチクライアント共有のため PTY ごとに直近 256KB の出力リングバッファを保持し、
-    `terminal_attach_result.replayData` で返す。
+    `terminal_attach_result.replayData` で返す。切り詰めたリプレイは行頭から始める
+    （エスケープシーケンスの途中から描画しないため）。
+  - 同時起動数が上限のとき、終了済みで誰も attach していない端末があればその枠を新しい端末に
+    回す。
 - **クリーンアップ**:
   - クライアント切断（`ws.on("close")`）時は購読解除のみ行い、PTY は即終了しない（スマホの
     バックグラウンド復帰やデスクトップ↔モバイル共有のため）。購読者ゼロの状態でアイドル TTL
@@ -91,8 +94,13 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
 | `terminal_open_result` | `requestId`, `terminal?`, `error?`, `errorCode?` |
 | `terminal_attach_result` | `requestId`, `terminalId`, `terminal?`, `replayData?`, `error?`, `errorCode?` |
 | `terminal_output` (opt-in) | `terminalId`, `data` |
-| `terminal_exit` (opt-in) | `terminalId`, `exitCode?`, `signal?` |
+| `terminal_exit` (opt-in) | `terminalId`, `exitCode?`, `signal?`, `closed?` |
 | `terminal_close_result` | `requestId`, `terminalId`, `error?`, `errorCode?` |
+
+`terminal_exit` は 2 通りある。シェルが終了しただけのときは `closed` なしで届き、端末は
+Bridge に残る（出力を読み返せる。`terminal_close` で消す）。`closed: true` は端末が Bridge
+から消えたことを表し（どれかのクライアントが閉じた、または購読者なしでアイドル TTL を
+超えた）、attach 中の全クライアントへ届く。受け取ったクライアントはタブを取り除く。
 
 `TerminalSummary`: `{ terminalId, cwd, sessionId?, shell, title, cols, rows, createdAt, exited, exitCode? }`
 
@@ -115,7 +123,7 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
 
 ## App 設計（Flutter）
 
-- **パッケージ**: `xterm2` (`^5.5.0`, MIT)。
+- **パッケージ**: `xterm2` (`^5.6.0`, MIT)。
 - **状態管理**: `apps/mobile/lib/features/terminal/` 配下に Freezed `TerminalState` と
   `TerminalCubit` を配置。複数ターミナルのタブ切替・新規作成・既存 PTY への attach・
   再接続リプレイを管理する。

@@ -1877,6 +1877,11 @@ export type ServerMessage =
       terminalId: string;
       exitCode?: number;
       signal?: number;
+      /**
+       * The terminal was removed from the Bridge (closed by a client or
+       * evicted while idle) and can no longer be attached.
+       */
+      closed?: boolean;
     }
   | {
       type: "terminal_close_result";
