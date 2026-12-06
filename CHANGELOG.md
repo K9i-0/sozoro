@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.211.0] - 2026-12-06
+
+### Added
+
+- Terminal: a terminal that runs on the Bridge machine, opened from the terminal button of a session (requires Bridge 1.132.0 or later). On desktop it is a resizable pane under the chat that can stay open next to the right pane (`⌘J` / `Ctrl+J`); on mobile it opens full screen. It starts in the session's project, keeps its tabs while you switch sessions, and comes back after a reconnect. On mobile a key bar adds Esc, Tab, Ctrl and Alt (tap for one key, double tap to lock), `^C`, `^D`, arrows, `| - / ~`, paste and hide keyboard, and a Copy button appears while text is selected.
+- Session list: a session card shows a terminal icon while a terminal is running in the session's directory (requires Bridge 1.132.0 or later).
+
 ## [1.210.0] - 2026-12-06
 
 ### Added
