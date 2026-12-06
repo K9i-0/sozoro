@@ -1,0 +1,137 @@
+# Remote Terminal
+
+Sozoro の中から Bridge ホストのシェルを直接操作する。ちょっとしたコマンド実行のために
+別のターミナルアプリ（Ghostty など）へ切り替えずに済ませ、さらにモバイルからも同じ
+ターミナルへ接続して作業できるようにするのが目的。
+
+状態: 設計・実装中（2026-12-06）。
+
+## 決定済み（2026-12-06、所有者）
+
+1. **デスクトップ配置は中央チャット下のボトムペインにする。** Git / Explore などの
+   右ペインと同時に開けるようにする。モバイル（シングルペイン）では既存ツールと同じ
+   全画面遷移（スワイプバック対応）として扱い、画面幅変更で接続やバッファを失わない。
+2. **`panes` パッケージへの全面置換は今回は見送る。** 既存の
+   [adaptive-workspace-layout.md](adaptive-workspace-layout.md) の `Stack` 契約と
+   Flutter 3.50 の `material_ui` 移行方針との衝突を避けるため、既存の常設スロット構造に
+   ボトムペインを追加する。
+3. **Bridge 側のターミナル機能はデフォルト有効＋無効化フラグにする。** 認証済み
+   クライアントは元々エージェント経由で任意コマンドを実行できるため、無効化したい環境
+   向けに `BRIDGE_DISABLE_TERMINAL=1`（および `bridge-config.json` の `disableTerminal`）
+   を用意する。
+4. **起動ディレクトリ（`cwd`）は `BRIDGE_ALLOWED_DIRS` 内なら任意のディレクトリを許可する。**
+   登録済みプロジェクトに限定しない（ホーム直下なども可）。`BRIDGE_READONLY_DIRS` だけの
+   場所は許可しない。
+5. **条件未達・古い Bridge のときは画面内で更新案内または原因案内を出す。** モバイルでは
+   キーボード上に補助キーバー（`Ctrl`, `Alt`, `Esc`, `Tab`, 矢印, `^C` 等）を設ける。
+
+## Bridge 設計
+
+### PTY バックエンド
+
+- `@lydell/node-pty` を `packages/bridge` の `optionalDependencies` として追加する。
+  Node-API ベースの prebuilt バイナリをプラットフォーム別 `optionalDependencies` で配布する
+  ため `node-gyp` ビルドが不要で、Node 22+ を横断して動作する。
+- `terminal-manager.ts` で遅延動的 `import("@lydell/node-pty")` を行う。未対応 OS/CPU や
+  `--omit=optional` 環境でロードできなくても Bridge 起動自体は失敗させず、ターミナル操作時
+  のみ `terminal_unavailable` を返す。
+- macOS でパッケージ展開時に `prebuilds/darwin-*/spawn-helper` の実行権限（`+x`）が落ちる
+  既知問題に備え、spawn 前に権限を確認し不足時は `chmod 0o755` を試行（失敗したら
+  `terminal_unavailable` と修復コマンドを返す）。
+- `doctor.ts` に `category: "optional"` の `Terminal (PTY)` チェックを追加する。
+
+### 権限・環境変数・ライフサイクル
+
+- **認証**: 既存の WebSocket API キー認証に従う。
+- **`cwd` 検証**: 指定パス（省略時は既定の許可ディレクトリ／ホーム）に対し、
+  `isPathAllowed` + `realpath` 後の `isCanonicalPathAllowed` + ディレクトリ実在チェックを行う。
+  `BRIDGE_READONLY_DIRS` のみの場所は `terminal_not_allowed` で拒否する。
+- **環境変数**:
+  - `BRIDGE_DISABLE_TERMINAL=1`: ターミナル機能を無効化（`bridge-config.json` の `disableTerminal` でも設定可）。
+  - `BRIDGE_TERMINAL_MAX_SESSIONS`: 同時 PTY 上限（既定 `8`）。
+  - `BRIDGE_TERMINAL_IDLE_TTL_MINUTES`: クライアント未接続時のアイドル終了時間（既定 `60`）。
+- **出力バッチングとリングバッファ**:
+  - 出力は短い間隔（16ms）またはサイズ上限（16KB）で結合し、attach 中のクライアントのみへ
+    `terminal_output` を配信する。
+  - 再接続・マルチクライアント共有のため PTY ごとに直近 256KB の出力リングバッファを保持し、
+    `terminal_attach_result.replayData` で返す。
+- **クリーンアップ**:
+  - クライアント切断（`ws.on("close")`）時は購読解除のみ行い、PTY は即終了しない（スマホの
+    バックグラウンド復帰やデスクトップ↔モバイル共有のため）。購読者ゼロの状態でアイドル TTL
+    を超えた PTY を自動回収する（タイマーは `.unref()`）。
+  - Bridge 終了時（`wsServer.close()`）は `terminalManager.destroyAll()` で全 PTY を確実に
+    終了させる。
+
+## プロトコル（v1 後方互換）
+
+`protocolVersion` は `1` のまま追加する。
+
+- `BRIDGE_PROTOCOL_CAPABILITIES` に **`terminal_v1`** を追加する（「Bridge がターミナル
+  プロトコル v1 を理解する」ことを表す。無効化や PTY 非対応とは別で、古い Bridge との
+  判別に使う）。
+- `OPT_IN_SERVER_MESSAGE_TYPES` に **`terminal_output`** と **`terminal_exit`** を追加する。
+
+### Client → Bridge
+
+| `type` | フィールド |
+| --- | --- |
+| `terminal_list` | `requestId`, `projectPath?` |
+| `terminal_open` | `requestId`, `projectPath?`, `sessionId?`, `cols`, `rows` |
+| `terminal_attach` | `requestId`, `terminalId`, `cols`, `rows` |
+| `terminal_detach` | `terminalId` |
+| `terminal_input` | `terminalId`, `data` |
+| `terminal_resize` | `terminalId`, `cols`, `rows` |
+| `terminal_close` | `requestId`, `terminalId` |
+
+### Bridge → Client
+
+| `type` | フィールド |
+| --- | --- |
+| `terminal_list_result` | `requestId`, `terminals?`, `error?`, `errorCode?` |
+| `terminal_open_result` | `requestId`, `terminal?`, `error?`, `errorCode?` |
+| `terminal_attach_result` | `requestId`, `terminalId`, `terminal?`, `replayData?`, `error?`, `errorCode?` |
+| `terminal_output` (opt-in) | `terminalId`, `data` |
+| `terminal_exit` (opt-in) | `terminalId`, `exitCode?`, `signal?` |
+| `terminal_close_result` | `requestId`, `terminalId`, `error?`, `errorCode?` |
+
+`TerminalSummary`: `{ terminalId, cwd, sessionId?, shell, title, cols, rows, createdAt, exited, exitCode? }`
+
+`errorCode`:
+- `terminal_disabled`: `BRIDGE_DISABLE_TERMINAL=1` で無効化されている
+- `terminal_unavailable`: PTY バックエンドがこの環境で利用できない
+- `terminal_not_allowed`: `cwd` が `BRIDGE_ALLOWED_DIRS` 外またはディレクトリではない
+- `terminal_not_found`: 指定 `terminalId` が存在しない
+- `terminal_limit_reached`: 同時起動数上限に達した
+- `terminal_spawn_failed`: シェル起動に失敗した
+
+### 互換性・エラー UI
+
+- 古い Bridge（`protocolCapabilities` に `terminal_v1` がない、または `unsupported_message`
+  が返る）では、ターミナル UI 内で既存画面（`GitHubErrorView` / `GitHistoryErrorView` /
+  `FileEditorScreen`）と同じ「Bridge の更新が必要です」画面＋アップデートコマンドコピー導線を
+  表示する。`_unsupportedActions` には登録しない。
+- 新しい Bridge で `terminal_disabled` / `terminal_unavailable` / `terminal_not_allowed` 等が
+  返った場合は、原因に応じたメッセージと `sozoro-bridge doctor` 等の案内を表示する。
+
+## App 設計（Flutter）
+
+- **パッケージ**: `xterm2` (`^5.5.0`, MIT)。
+- **状態管理**: `apps/mobile/lib/features/terminal/` 配下に Freezed `TerminalState` と
+  `TerminalCubit` を配置。複数ターミナルのタブ切替・新規作成・既存 PTY への attach・
+  再接続リプレイを管理する。
+- **Workspace 統合**:
+  - `WorkspaceNavigationState` にボトムターミナルペイン状態（`terminal`, `terminalEntry`,
+    `terminalInFront`）を追加し、`WorkspaceShellScreen` に常設の `workspace_bottom_slot`
+    （`WorkspacePaneNavigator` + 水平リサイズハンドル + `SharedPreferences` 高さ永続化）を
+    追加する。
+  - マルチペイン時は中央チャットの下に配置し、右ペイン（Git / Explore / GitHub / Gallery）と
+    同時に開ける。シングルペイン（モバイル）時は全幅前面スライド遷移として表示する。
+  - デスクトップショートカット（`⌘J` / `Ctrl+J`）と macOS メニューから開閉でき、ターミナルに
+    フォーカスがある間は `Ctrl+W` / `Ctrl+K` / `Ctrl+R` 等のアプリショートカットがシェル入力を
+    奪わないようにガードする。
+- **モバイル補助キーバー（`TerminalAccessoryBar`）**:
+  - キーボード直上に 1 行の横スクロールバーを配置：`Esc`, `Tab`, `Ctrl`（トグル/ロック）,
+    `Alt`（トグル/ロック）, `^C`, `^D`, `↑`, `↓`, `←`, `→`, `|`, `-`, `/`, `~`, 貼り付け,
+    キーボード収納。
+  - `Ctrl` / `Alt` がトグルされている状態でソフトウェアキーボードから文字入力した場合も、
+    対応する制御文字 / ESC プレフィックスへ変換して送信する。

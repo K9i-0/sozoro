@@ -10318,6 +10318,150 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'確認中…'**
   String get quickConnectChecking;
+
+  /// No description provided for @terminalTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナル'**
+  String get terminalTitle;
+
+  /// No description provided for @terminalNewTab.
+  ///
+  /// In ja, this message translates to:
+  /// **'新しいターミナル'**
+  String get terminalNewTab;
+
+  /// No description provided for @terminalCloseTab.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナルを閉じる'**
+  String get terminalCloseTab;
+
+  /// No description provided for @terminalRestart.
+  ///
+  /// In ja, this message translates to:
+  /// **'再起動'**
+  String get terminalRestart;
+
+  /// No description provided for @terminalClear.
+  ///
+  /// In ja, this message translates to:
+  /// **'クリア'**
+  String get terminalClear;
+
+  /// No description provided for @terminalPaste.
+  ///
+  /// In ja, this message translates to:
+  /// **'貼り付け'**
+  String get terminalPaste;
+
+  /// No description provided for @terminalHideKeyboard.
+  ///
+  /// In ja, this message translates to:
+  /// **'キーボードを閉じる'**
+  String get terminalHideKeyboard;
+
+  /// No description provided for @terminalCopyCommand.
+  ///
+  /// In ja, this message translates to:
+  /// **'コマンドをコピー'**
+  String get terminalCopyCommand;
+
+  /// No description provided for @terminalCommandCopied.
+  ///
+  /// In ja, this message translates to:
+  /// **'コマンドをコピーしました'**
+  String get terminalCommandCopied;
+
+  /// No description provided for @terminalErrorUnsupportedTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridgeの更新が必要です'**
+  String get terminalErrorUnsupportedTitle;
+
+  /// No description provided for @terminalErrorUnsupportedBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'このBridgeはリモートターミナルに対応していません。Bridgeを最新版に更新してから再接続してください。'**
+  String get terminalErrorUnsupportedBody;
+
+  /// No description provided for @terminalErrorDisabledTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナルは無効になっています'**
+  String get terminalErrorDisabledTitle;
+
+  /// No description provided for @terminalErrorDisabledBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'このBridgeではリモートターミナルが無効化されています（BRIDGE_DISABLE_TERMINAL=1）。設定を外してBridgeを再起動してください。'**
+  String get terminalErrorDisabledBody;
+
+  /// No description provided for @terminalErrorUnavailableTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'このBridgeではターミナルを利用できません'**
+  String get terminalErrorUnavailableTitle;
+
+  /// No description provided for @terminalErrorUnavailableBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'BridgeホストでPTYバックエンドを読み込めませんでした。ホスト側で doctor を実行して環境を確認してください。'**
+  String get terminalErrorUnavailableBody;
+
+  /// No description provided for @terminalErrorNotAllowedTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可されていないディレクトリです'**
+  String get terminalErrorNotAllowedTitle;
+
+  /// No description provided for @terminalErrorNotAllowedBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'対象ディレクトリが BRIDGE_ALLOWED_DIRS の範囲外か、存在しません。'**
+  String get terminalErrorNotAllowedBody;
+
+  /// No description provided for @terminalErrorLimitTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナルの上限に達しました'**
+  String get terminalErrorLimitTitle;
+
+  /// No description provided for @terminalErrorLimitBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'新しいターミナルを開く前に、既存のターミナルを閉じてください。'**
+  String get terminalErrorLimitBody;
+
+  /// No description provided for @terminalErrorDisconnectedTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridgeとの接続が切れています'**
+  String get terminalErrorDisconnectedTitle;
+
+  /// No description provided for @terminalErrorDisconnectedBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナルを再開するにはBridgeへ再接続してください。'**
+  String get terminalErrorDisconnectedBody;
+
+  /// No description provided for @terminalErrorFailedTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナルを開始できませんでした'**
+  String get terminalErrorFailedTitle;
+
+  /// No description provided for @terminalToggleTooltip.
+  ///
+  /// In ja, this message translates to:
+  /// **'ターミナルの表示切替'**
+  String get terminalToggleTooltip;
+
+  /// No description provided for @terminalEmptyHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridgeホストでシェルを開きます'**
+  String get terminalEmptyHint;
 }
 
 class _AppLocalizationsDelegate

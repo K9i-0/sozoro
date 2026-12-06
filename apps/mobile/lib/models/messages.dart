@@ -1878,6 +1878,53 @@ sealed class ServerMessage {
             : null,
         error: GitHubError.fromJson(json['error']),
       ),
+      'terminal_list_result' => TerminalListResultMessage(
+        requestId: json['requestId'] as String,
+        terminals: [
+          for (final item in json['terminals'] as List? ?? const [])
+            if (item is Map)
+              TerminalSummary.fromJson(Map<String, dynamic>.from(item)),
+        ],
+        error: json['error'] as String?,
+        errorCode: json['errorCode'] as String?,
+      ),
+      'terminal_open_result' => TerminalOpenResultMessage(
+        requestId: json['requestId'] as String,
+        terminal: json['terminal'] is Map
+            ? TerminalSummary.fromJson(
+                Map<String, dynamic>.from(json['terminal'] as Map),
+              )
+            : null,
+        error: json['error'] as String?,
+        errorCode: json['errorCode'] as String?,
+      ),
+      'terminal_attach_result' => TerminalAttachResultMessage(
+        requestId: json['requestId'] as String,
+        terminalId: json['terminalId'] as String,
+        terminal: json['terminal'] is Map
+            ? TerminalSummary.fromJson(
+                Map<String, dynamic>.from(json['terminal'] as Map),
+              )
+            : null,
+        replayData: json['replayData'] as String?,
+        error: json['error'] as String?,
+        errorCode: json['errorCode'] as String?,
+      ),
+      'terminal_output' => TerminalOutputMessage(
+        terminalId: json['terminalId'] as String,
+        data: json['data'] as String,
+      ),
+      'terminal_exit' => TerminalExitMessage(
+        terminalId: json['terminalId'] as String,
+        exitCode: (json['exitCode'] as num?)?.toInt(),
+        signal: (json['signal'] as num?)?.toInt(),
+      ),
+      'terminal_close_result' => TerminalCloseResultMessage(
+        requestId: json['requestId'] as String,
+        terminalId: json['terminalId'] as String,
+        error: json['error'] as String?,
+        errorCode: json['errorCode'] as String?,
+      ),
       'worktree_removed' => WorktreeRemovedMessage(
         projectPath: json['projectPath'] as String?,
         requestId: json['requestId'] as String?,
@@ -4563,6 +4610,147 @@ class GitHubRunResultMessage
   });
 }
 
+/// Summary of an interactive PTY session running on the Bridge host.
+class TerminalSummary {
+  final String terminalId;
+  final String cwd;
+  final String? sessionId;
+  final String shell;
+  final String title;
+  final int cols;
+  final int rows;
+  final String createdAt;
+  final bool exited;
+  final int? exitCode;
+
+  const TerminalSummary({
+    required this.terminalId,
+    required this.cwd,
+    this.sessionId,
+    required this.shell,
+    required this.title,
+    required this.cols,
+    required this.rows,
+    required this.createdAt,
+    required this.exited,
+    this.exitCode,
+  });
+
+  factory TerminalSummary.fromJson(Map<String, dynamic> json) {
+    return TerminalSummary(
+      terminalId: json['terminalId'] as String? ?? '',
+      cwd: json['cwd'] as String? ?? '',
+      sessionId: json['sessionId'] as String?,
+      shell: json['shell'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      cols: (json['cols'] as num?)?.toInt() ?? 80,
+      rows: (json['rows'] as num?)?.toInt() ?? 24,
+      createdAt: json['createdAt'] as String? ?? '',
+      exited: json['exited'] as bool? ?? false,
+      exitCode: (json['exitCode'] as num?)?.toInt(),
+    );
+  }
+
+  TerminalSummary copyWith({
+    int? cols,
+    int? rows,
+    bool? exited,
+    int? exitCode,
+  }) {
+    return TerminalSummary(
+      terminalId: terminalId,
+      cwd: cwd,
+      sessionId: sessionId,
+      shell: shell,
+      title: title,
+      cols: cols ?? this.cols,
+      rows: rows ?? this.rows,
+      createdAt: createdAt,
+      exited: exited ?? this.exited,
+      exitCode: exitCode ?? this.exitCode,
+    );
+  }
+}
+
+class TerminalListResultMessage implements ServerMessage {
+  final String requestId;
+  final List<TerminalSummary> terminals;
+  final String? error;
+  final String? errorCode;
+
+  const TerminalListResultMessage({
+    required this.requestId,
+    this.terminals = const [],
+    this.error,
+    this.errorCode,
+  });
+}
+
+class TerminalOpenResultMessage implements ServerMessage {
+  final String requestId;
+  final TerminalSummary? terminal;
+  final String? error;
+  final String? errorCode;
+
+  const TerminalOpenResultMessage({
+    required this.requestId,
+    this.terminal,
+    this.error,
+    this.errorCode,
+  });
+}
+
+class TerminalAttachResultMessage implements ServerMessage {
+  final String requestId;
+  final String terminalId;
+  final TerminalSummary? terminal;
+  final String? replayData;
+  final String? error;
+  final String? errorCode;
+
+  const TerminalAttachResultMessage({
+    required this.requestId,
+    required this.terminalId,
+    this.terminal,
+    this.replayData,
+    this.error,
+    this.errorCode,
+  });
+}
+
+class TerminalOutputMessage implements ServerMessage {
+  final String terminalId;
+  final String data;
+
+  const TerminalOutputMessage({required this.terminalId, required this.data});
+}
+
+class TerminalExitMessage implements ServerMessage {
+  final String terminalId;
+  final int? exitCode;
+  final int? signal;
+
+  const TerminalExitMessage({
+    required this.terminalId,
+    this.exitCode,
+    this.signal,
+  });
+}
+
+class TerminalCloseResultMessage implements ServerMessage {
+  final String requestId;
+  final String terminalId;
+  final String? error;
+  final String? errorCode;
+
+  const TerminalCloseResultMessage({
+    required this.requestId,
+    required this.terminalId,
+    this.error,
+    this.errorCode,
+  });
+}
+
 class WorktreeListMessage implements ServerMessage, ProjectCorrelatedMessage {
   @override
   final String? projectPath;
@@ -6291,6 +6479,8 @@ class ClientMessage {
       'shared_state',
       'shared_state_changed',
       'shared_state_seeded',
+      'terminal_output',
+      'terminal_exit',
     ],
   }) {
     return ClientMessage._(<String, dynamic>{
@@ -7257,6 +7447,78 @@ class ClientMessage {
     'projectPath': projectPath,
     'runId': runId,
     'requestId': requestId,
+  });
+
+  factory ClientMessage.terminalList({
+    required String requestId,
+    String? projectPath,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'terminal_list',
+    'requestId': requestId,
+    'projectPath': ?projectPath,
+  });
+
+  factory ClientMessage.terminalOpen({
+    required String requestId,
+    String? projectPath,
+    String? sessionId,
+    required int cols,
+    required int rows,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'terminal_open',
+    'requestId': requestId,
+    'projectPath': ?projectPath,
+    'sessionId': ?sessionId,
+    'cols': cols,
+    'rows': rows,
+  });
+
+  factory ClientMessage.terminalAttach({
+    required String requestId,
+    required String terminalId,
+    int? cols,
+    int? rows,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'terminal_attach',
+    'requestId': requestId,
+    'terminalId': terminalId,
+    'cols': ?cols,
+    'rows': ?rows,
+  });
+
+  factory ClientMessage.terminalDetach({required String terminalId}) =>
+      ClientMessage._(<String, dynamic>{
+        'type': 'terminal_detach',
+        'terminalId': terminalId,
+      });
+
+  factory ClientMessage.terminalInput({
+    required String terminalId,
+    required String data,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'terminal_input',
+    'terminalId': terminalId,
+    'data': data,
+  });
+
+  factory ClientMessage.terminalResize({
+    required String terminalId,
+    required int cols,
+    required int rows,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'terminal_resize',
+    'terminalId': terminalId,
+    'cols': cols,
+    'rows': rows,
+  });
+
+  factory ClientMessage.terminalClose({
+    required String requestId,
+    required String terminalId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'terminal_close',
+    'requestId': requestId,
+    'terminalId': terminalId,
   });
 
   factory ClientMessage.listWorktrees(

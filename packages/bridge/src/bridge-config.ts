@@ -90,6 +90,11 @@ export const BRIDGE_SETTINGS: readonly BridgeSettingDefinition[] = [
     trueValue: "true",
   },
   {
+    key: "disableTerminal",
+    env: "BRIDGE_DISABLE_TERMINAL",
+    type: "boolean",
+  },
+  {
     key: "antigravityApiKey",
     env: "SOZORO_ANTIGRAVITY_API_KEY",
     legacyEnv: "CCPOCKET_ANTIGRAVITY_API_KEY",

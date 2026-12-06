@@ -5782,4 +5782,83 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quickConnectChecking => 'Checking…';
+
+  @override
+  String get terminalTitle => 'Terminal';
+
+  @override
+  String get terminalNewTab => 'New terminal';
+
+  @override
+  String get terminalCloseTab => 'Close terminal';
+
+  @override
+  String get terminalRestart => 'Restart';
+
+  @override
+  String get terminalClear => 'Clear';
+
+  @override
+  String get terminalPaste => 'Paste';
+
+  @override
+  String get terminalHideKeyboard => 'Hide keyboard';
+
+  @override
+  String get terminalCopyCommand => 'Copy command';
+
+  @override
+  String get terminalCommandCopied => 'Command copied';
+
+  @override
+  String get terminalErrorUnsupportedTitle => 'Bridge update required';
+
+  @override
+  String get terminalErrorUnsupportedBody =>
+      'This Bridge does not support Remote Terminal yet. Update Bridge to the latest version, then reconnect.';
+
+  @override
+  String get terminalErrorDisabledTitle => 'Terminal is disabled';
+
+  @override
+  String get terminalErrorDisabledBody =>
+      'Remote terminal is disabled on this Bridge (BRIDGE_DISABLE_TERMINAL=1). Remove the flag and restart Bridge to use it.';
+
+  @override
+  String get terminalErrorUnavailableTitle =>
+      'Terminal unavailable on this Bridge';
+
+  @override
+  String get terminalErrorUnavailableBody =>
+      'The PTY backend could not be loaded on the Bridge host. Run doctor on the host machine to check installation.';
+
+  @override
+  String get terminalErrorNotAllowedTitle => 'Directory not allowed';
+
+  @override
+  String get terminalErrorNotAllowedBody =>
+      'The target directory is outside BRIDGE_ALLOWED_DIRS or does not exist.';
+
+  @override
+  String get terminalErrorLimitTitle => 'Terminal limit reached';
+
+  @override
+  String get terminalErrorLimitBody =>
+      'Close an existing terminal before opening a new one.';
+
+  @override
+  String get terminalErrorDisconnectedTitle => 'Disconnected from Bridge';
+
+  @override
+  String get terminalErrorDisconnectedBody =>
+      'Reconnect to Bridge to resume the terminal.';
+
+  @override
+  String get terminalErrorFailedTitle => 'Could not start terminal';
+
+  @override
+  String get terminalToggleTooltip => 'Toggle terminal';
+
+  @override
+  String get terminalEmptyHint => 'Open a shell on the Bridge host';
 }

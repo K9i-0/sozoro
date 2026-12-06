@@ -5564,4 +5564,80 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get quickConnectChecking => '確認中…';
+
+  @override
+  String get terminalTitle => 'ターミナル';
+
+  @override
+  String get terminalNewTab => '新しいターミナル';
+
+  @override
+  String get terminalCloseTab => 'ターミナルを閉じる';
+
+  @override
+  String get terminalRestart => '再起動';
+
+  @override
+  String get terminalClear => 'クリア';
+
+  @override
+  String get terminalPaste => '貼り付け';
+
+  @override
+  String get terminalHideKeyboard => 'キーボードを閉じる';
+
+  @override
+  String get terminalCopyCommand => 'コマンドをコピー';
+
+  @override
+  String get terminalCommandCopied => 'コマンドをコピーしました';
+
+  @override
+  String get terminalErrorUnsupportedTitle => 'Bridgeの更新が必要です';
+
+  @override
+  String get terminalErrorUnsupportedBody =>
+      'このBridgeはリモートターミナルに対応していません。Bridgeを最新版に更新してから再接続してください。';
+
+  @override
+  String get terminalErrorDisabledTitle => 'ターミナルは無効になっています';
+
+  @override
+  String get terminalErrorDisabledBody =>
+      'このBridgeではリモートターミナルが無効化されています（BRIDGE_DISABLE_TERMINAL=1）。設定を外してBridgeを再起動してください。';
+
+  @override
+  String get terminalErrorUnavailableTitle => 'このBridgeではターミナルを利用できません';
+
+  @override
+  String get terminalErrorUnavailableBody =>
+      'BridgeホストでPTYバックエンドを読み込めませんでした。ホスト側で doctor を実行して環境を確認してください。';
+
+  @override
+  String get terminalErrorNotAllowedTitle => '許可されていないディレクトリです';
+
+  @override
+  String get terminalErrorNotAllowedBody =>
+      '対象ディレクトリが BRIDGE_ALLOWED_DIRS の範囲外か、存在しません。';
+
+  @override
+  String get terminalErrorLimitTitle => 'ターミナルの上限に達しました';
+
+  @override
+  String get terminalErrorLimitBody => '新しいターミナルを開く前に、既存のターミナルを閉じてください。';
+
+  @override
+  String get terminalErrorDisconnectedTitle => 'Bridgeとの接続が切れています';
+
+  @override
+  String get terminalErrorDisconnectedBody => 'ターミナルを再開するにはBridgeへ再接続してください。';
+
+  @override
+  String get terminalErrorFailedTitle => 'ターミナルを開始できませんでした';
+
+  @override
+  String get terminalToggleTooltip => 'ターミナルの表示切替';
+
+  @override
+  String get terminalEmptyHint => 'Bridgeホストでシェルを開きます';
 }

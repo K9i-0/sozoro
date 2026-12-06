@@ -466,6 +466,13 @@ class ServerMessageWidget extends StatelessWidget {
       GitPullResultMessage() => const SizedBox.shrink(),
       GitStatusResultMessage() => const SizedBox.shrink(),
       GitRemoteStatusResultMessage() => const SizedBox.shrink(),
+      // Remote Terminal — routed via BridgeService messages stream to TerminalCubit
+      TerminalListResultMessage() => const SizedBox.shrink(),
+      TerminalOpenResultMessage() => const SizedBox.shrink(),
+      TerminalAttachResultMessage() => const SizedBox.shrink(),
+      TerminalOutputMessage() => const SizedBox.shrink(),
+      TerminalExitMessage() => const SizedBox.shrink(),
+      TerminalCloseResultMessage() => const SizedBox.shrink(),
     };
   }
 }

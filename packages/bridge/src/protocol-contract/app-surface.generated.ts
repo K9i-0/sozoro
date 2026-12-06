@@ -659,6 +659,48 @@ export type AppSent =
       sometimes: "requestId" | "sessionId" | "windowId";
     }
   | {
+      type: "terminal_attach";
+      from: "ClientMessage.terminalAttach";
+      always: "requestId" | "terminalId" | "type";
+      sometimes: "cols" | "rows";
+    }
+  | {
+      type: "terminal_close";
+      from: "ClientMessage.terminalClose";
+      always: "requestId" | "terminalId" | "type";
+      sometimes: never;
+    }
+  | {
+      type: "terminal_detach";
+      from: "ClientMessage.terminalDetach";
+      always: "terminalId" | "type";
+      sometimes: never;
+    }
+  | {
+      type: "terminal_input";
+      from: "ClientMessage.terminalInput";
+      always: "data" | "terminalId" | "type";
+      sometimes: never;
+    }
+  | {
+      type: "terminal_list";
+      from: "ClientMessage.terminalList";
+      always: "requestId" | "type";
+      sometimes: "projectPath";
+    }
+  | {
+      type: "terminal_open";
+      from: "ClientMessage.terminalOpen";
+      always: "cols" | "requestId" | "rows" | "type";
+      sometimes: "projectPath" | "sessionId";
+    }
+  | {
+      type: "terminal_resize";
+      from: "ClientMessage.terminalResize";
+      always: "cols" | "rows" | "terminalId" | "type";
+      sometimes: never;
+    }
+  | {
       type: "trust_project";
       from: "ClientMessage.trustProject";
       always: "projectPath" | "requestId" | "type";
@@ -1127,6 +1169,36 @@ export type AppRead =
       optional: "antigravity" | "appMetadata" | "approvalPolicy" | "approvalsReviewer" | "apps" | "claudeSessionId" | "clearContext" | "codexCliJoin" | "codexPermissionsMode" | "effort" | "executionMode" | "fastMode" | "forked" | "handoff" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "planMode" | "pluginMetadata" | "plugins" | "projectPath" | "provider" | "requestId" | "resumeRequestId" | "sandboxMode" | "serviceTier" | "sessionId" | "skillMetadata" | "skills" | "slashCommandDescriptions" | "slashCommands" | "sourceSessionId" | "subtype" | "tipCode" | "ultracode" | "webSearchMode" | "workspace" | "worktreeBranch" | "worktreePath";
     }
   | {
+      type: "terminal_attach_result";
+      required: "requestId" | "terminalId";
+      optional: "error" | "errorCode" | "replayData" | "terminal";
+    }
+  | {
+      type: "terminal_close_result";
+      required: "requestId" | "terminalId";
+      optional: "error" | "errorCode";
+    }
+  | {
+      type: "terminal_exit";
+      required: "terminalId";
+      optional: "exitCode" | "signal";
+    }
+  | {
+      type: "terminal_list_result";
+      required: "requestId";
+      optional: "error" | "errorCode" | "terminals";
+    }
+  | {
+      type: "terminal_open_result";
+      required: "requestId";
+      optional: "error" | "errorCode" | "terminal";
+    }
+  | {
+      type: "terminal_output";
+      required: "data" | "terminalId";
+      optional: never;
+    }
+  | {
       type: "thinking_delta";
       required: "text";
       optional: never;
@@ -1194,4 +1266,6 @@ export type AppSupportedServerMessage =
   | "session_recap"
   | "shared_state"
   | "shared_state_changed"
-  | "shared_state_seeded";
+  | "shared_state_seeded"
+  | "terminal_exit"
+  | "terminal_output";

@@ -294,6 +294,16 @@ import {
 import { handleStart } from "./websocket/handlers/session-start.js";
 import { handleResumeSession } from "./websocket/handlers/session-resume.js";
 import {
+  handleTerminalList,
+  handleTerminalOpen,
+  handleTerminalAttach,
+  handleTerminalDetach,
+  handleTerminalInput,
+  handleTerminalResize,
+  handleTerminalClose,
+} from "./websocket/handlers/terminal.js";
+import { TerminalManager } from "./terminal-manager.js";
+import {
   extractSessionIdFromClientMessage,
   extractSessionIdFromServerMessage,
   recordDebugEvent,
@@ -403,6 +413,10 @@ export interface BridgeServerOptions {
   fileUploadMaxBytes?: number;
   deltaBatchMs?: number;
   deltaBatchMaxChars?: number;
+  terminalDisabled?: boolean;
+  terminalMaxSessions?: number;
+  terminalIdleTtlMinutes?: number;
+  terminalManager?: TerminalManager<WebSocket>;
 }
 
 type DeltaServerMessage = Extract<
@@ -467,6 +481,7 @@ export class BridgeWebSocketServer {
   readonly pinStore: PinStore;
   readonly sharedStateStore: SharedStateStore;
   readonly antigravityStore: AntigravityStore;
+  readonly terminalManager: TerminalManager<WebSocket>;
   antigravityUsageCache: { at: number; usage: UsageInfo[] } | undefined;
   private antigravityUsageRead: Promise<UsageInfo[]> | undefined;
   private readonly loadAntigravityUsage: (bin: string) => Promise<UsageInfo[]>;
@@ -615,6 +630,42 @@ export class BridgeWebSocketServer {
     this.debugTraceStore = debugTraceStore ?? new DebugTraceStore();
     this.recordingStore = recordingStore ?? null;
     this.worktreeStore = new WorktreeStore();
+    this.terminalManager =
+      options.terminalManager ??
+      new TerminalManager<WebSocket>({
+        disabled: options.terminalDisabled ?? false,
+        maxSessions: options.terminalMaxSessions,
+        idleTtlMs:
+          options.terminalIdleTtlMinutes !== undefined
+            ? options.terminalIdleTtlMinutes * 60_000
+            : undefined,
+        platform: options.platform ?? process.platform,
+        onOutput: (terminalId, data, subscribers) => {
+          const outMsg = {
+            type: "terminal_output" as const,
+            terminalId,
+            data,
+          };
+          for (const client of subscribers) {
+            if (client.readyState !== WebSocket.OPEN) continue;
+            if (!this.shouldSendToClient(client, outMsg)) continue;
+            this.send(client, outMsg);
+          }
+        },
+        onExit: (terminalId, exitCode, signal, subscribers) => {
+          const exitMsg = {
+            type: "terminal_exit" as const,
+            terminalId,
+            ...(exitCode !== undefined ? { exitCode } : {}),
+            ...(signal !== undefined ? { signal } : {}),
+          };
+          for (const client of subscribers) {
+            if (client.readyState !== WebSocket.OPEN) continue;
+            if (!this.shouldSendToClient(client, exitMsg)) continue;
+            this.send(client, exitMsg);
+          }
+        },
+      });
     this.pushRelay = new PushRelayClient({ firebaseAuth });
     this.completionGate = new BackgroundCompletionGate<ResultServerMessage>({
       settleMs: BACKGROUND_COMPLETION_SETTLE_MS,
@@ -1197,6 +1248,7 @@ export class BridgeWebSocketServer {
     void this.sharedStateStore.flush();
     this.flushAllDeltaBatches();
     this.sessionManager.destroyAll();
+    this.terminalManager.destroyAll();
     this.flushAllDeltaBatches();
     this.completionGate.dispose();
     stopManagedCodexAppServers();
@@ -1276,6 +1328,7 @@ export class BridgeWebSocketServer {
       this.recentSessionsRequestIds.delete(ws);
       this.discardClientDeltaBatches(ws);
       this.clearPendingClaudeResumeInputs(ws);
+      this.terminalManager.detachSubscriber(ws);
     });
 
     ws.on("error", (err) => {
@@ -1817,6 +1870,34 @@ export class BridgeWebSocketServer {
 
       case "rename_session":
         await handleRenameSession(this, msg, ws);
+        break;
+
+      case "terminal_list":
+        await handleTerminalList(this, msg, ws);
+        break;
+
+      case "terminal_open":
+        await handleTerminalOpen(this, msg, ws);
+        break;
+
+      case "terminal_attach":
+        await handleTerminalAttach(this, msg, ws);
+        break;
+
+      case "terminal_detach":
+        await handleTerminalDetach(this, msg, ws);
+        break;
+
+      case "terminal_input":
+        await handleTerminalInput(this, msg, ws);
+        break;
+
+      case "terminal_resize":
+        await handleTerminalResize(this, msg, ws);
+        break;
+
+      case "terminal_close":
+        await handleTerminalClose(this, msg, ws);
         break;
     }
   }

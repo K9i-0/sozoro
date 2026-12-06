@@ -462,6 +462,12 @@ export async function startServer() {
     firebaseAuth,
     promptHistoryBackup,
     promptHistoryStore,
+    terminalDisabled: process.env.BRIDGE_DISABLE_TERMINAL === "1",
+    terminalMaxSessions: positiveEnvInt("BRIDGE_TERMINAL_MAX_SESSIONS", 8),
+    terminalIdleTtlMinutes: positiveEnvInt(
+      "BRIDGE_TERMINAL_IDLE_TTL_MINUTES",
+      60,
+    ),
   });
 
   let shuttingDown = false;

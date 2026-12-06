@@ -877,7 +877,69 @@ export type ClientMessage =
       projectPath: string;
       runId: number;
       requestId: string;
+    }
+  // ---- Remote Terminal (docs/design/terminal.md) ----
+  | {
+      type: "terminal_list";
+      requestId: string;
+      projectPath?: string;
+    }
+  | {
+      type: "terminal_open";
+      requestId: string;
+      projectPath?: string;
+      sessionId?: string;
+      cols: number;
+      rows: number;
+    }
+  | {
+      type: "terminal_attach";
+      requestId: string;
+      terminalId: string;
+      cols?: number;
+      rows?: number;
+    }
+  | {
+      type: "terminal_detach";
+      terminalId: string;
+    }
+  | {
+      type: "terminal_input";
+      terminalId: string;
+      data: string;
+    }
+  | {
+      type: "terminal_resize";
+      terminalId: string;
+      cols: number;
+      rows: number;
+    }
+  | {
+      type: "terminal_close";
+      requestId: string;
+      terminalId: string;
     };
+
+export type TerminalErrorCode =
+  | "terminal_disabled"
+  | "terminal_unavailable"
+  | "terminal_not_allowed"
+  | "terminal_not_found"
+  | "terminal_limit_reached"
+  | "terminal_spawn_failed";
+
+export interface TerminalSummary {
+  terminalId: string;
+  cwd: string;
+  sessionId?: string;
+  shell: string;
+  title: string;
+  cols: number;
+  rows: number;
+  createdAt: string;
+  exited: boolean;
+  exitCode?: number;
+}
 
 /** Image change detected in a git diff (binary image file). */
 export interface ImageChange {
@@ -1780,6 +1842,48 @@ export type ServerMessage =
       runId: number;
       run?: GitHubWorkflowRunDetail;
       error?: GitHubError;
+    }
+  // ---- Remote Terminal (docs/design/terminal.md) ----
+  | {
+      type: "terminal_list_result";
+      requestId: string;
+      terminals?: TerminalSummary[];
+      error?: string;
+      errorCode?: TerminalErrorCode;
+    }
+  | {
+      type: "terminal_open_result";
+      requestId: string;
+      terminal?: TerminalSummary;
+      error?: string;
+      errorCode?: TerminalErrorCode;
+    }
+  | {
+      type: "terminal_attach_result";
+      requestId: string;
+      terminalId: string;
+      terminal?: TerminalSummary;
+      replayData?: string;
+      error?: string;
+      errorCode?: TerminalErrorCode;
+    }
+  | {
+      type: "terminal_output";
+      terminalId: string;
+      data: string;
+    }
+  | {
+      type: "terminal_exit";
+      terminalId: string;
+      exitCode?: number;
+      signal?: number;
+    }
+  | {
+      type: "terminal_close_result";
+      requestId: string;
+      terminalId: string;
+      error?: string;
+      errorCode?: TerminalErrorCode;
     };
 
 export interface UsageWindowPayload {
@@ -3222,6 +3326,106 @@ export function parseClientMessage(data: string): ClientMessage | null {
       case "set_project_pin":
         if (!isValidPinProjectPath(msg.projectPath, false)) return null;
         if (typeof msg.pinned !== "boolean") return null;
+        break;
+      case "terminal_list":
+        if (!isNonEmptyString(msg.requestId)) return null;
+        if (
+          msg.projectPath !== undefined &&
+          typeof msg.projectPath !== "string"
+        )
+          return null;
+        break;
+      case "terminal_open":
+        if (!isNonEmptyString(msg.requestId)) return null;
+        if (
+          msg.projectPath !== undefined &&
+          typeof msg.projectPath !== "string"
+        )
+          return null;
+        if (!isOptionalNonEmptyString(msg.sessionId)) return null;
+        if (
+          typeof msg.cols !== "number" ||
+          !Number.isInteger(msg.cols) ||
+          msg.cols < 2 ||
+          msg.cols > 500
+        )
+          return null;
+        if (
+          typeof msg.rows !== "number" ||
+          !Number.isInteger(msg.rows) ||
+          msg.rows < 1 ||
+          msg.rows > 200
+        )
+          return null;
+        break;
+      case "terminal_attach":
+        if (!isNonEmptyString(msg.requestId)) return null;
+        if (
+          !isNonEmptyString(msg.terminalId) ||
+          msg.terminalId.length > 128
+        )
+          return null;
+        if (
+          msg.cols !== undefined &&
+          (typeof msg.cols !== "number" ||
+            !Number.isInteger(msg.cols) ||
+            msg.cols < 2 ||
+            msg.cols > 500)
+        )
+          return null;
+        if (
+          msg.rows !== undefined &&
+          (typeof msg.rows !== "number" ||
+            !Number.isInteger(msg.rows) ||
+            msg.rows < 1 ||
+            msg.rows > 200)
+        )
+          return null;
+        break;
+      case "terminal_detach":
+        if (
+          !isNonEmptyString(msg.terminalId) ||
+          msg.terminalId.length > 128
+        )
+          return null;
+        break;
+      case "terminal_input":
+        if (
+          !isNonEmptyString(msg.terminalId) ||
+          msg.terminalId.length > 128
+        )
+          return null;
+        if (typeof msg.data !== "string" || msg.data.length > 65536)
+          return null;
+        break;
+      case "terminal_resize":
+        if (
+          !isNonEmptyString(msg.terminalId) ||
+          msg.terminalId.length > 128
+        )
+          return null;
+        if (
+          typeof msg.cols !== "number" ||
+          !Number.isInteger(msg.cols) ||
+          msg.cols < 2 ||
+          msg.cols > 500
+        )
+          return null;
+        if (
+          typeof msg.rows !== "number" ||
+          !Number.isInteger(msg.rows) ||
+          msg.rows < 1 ||
+          msg.rows > 200
+        )
+          return null;
+        break;
+      case "terminal_close":
+        if (!isNonEmptyString(msg.requestId)) return null;
+        if (
+          !isNonEmptyString(msg.terminalId) ||
+          msg.terminalId.length > 128
+        )
+          return null;
         break;
       default:
         return null;

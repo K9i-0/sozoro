@@ -459,6 +459,9 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsClaudeSessionSettings =>
       _protocolCapabilities.contains('claude_session_settings_v1');
 
+  /// Bridge understands the remote terminal protocol (`terminal_*`).
+  bool get supportsTerminal => _protocolCapabilities.contains('terminal_v1');
+
   String? projectRequestIdForWire(String requestId) =>
       supportsProjectRequestCorrelation ? requestId : null;
 
@@ -2358,6 +2361,10 @@ class BridgeService implements BridgeServiceBase {
     if (message.type == 'read_file_for_edit' ||
         message.type == 'write_file' ||
         message.type == 'list_ai_settings') {
+      return;
+    }
+    // Terminal traffic is live interactive I/O; never replay after a disconnect.
+    if (message.type.startsWith('terminal_')) {
       return;
     }
     // SharedStateSync keeps its own pending writes and sends them again

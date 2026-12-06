@@ -26,6 +26,7 @@ import {
   usesUnboundedBridgeLatest,
 } from "./distribution.js";
 import { activeBrandEnvName } from "./env.js";
+import { probeTerminalAvailability } from "./terminal-manager.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -846,6 +847,31 @@ export async function checkKeychainAccess(): Promise<CheckResult> {
   };
 }
 
+export async function checkTerminalPty(): Promise<CheckResult> {
+  const name = "Terminal (PTY)";
+  if (process.env.BRIDGE_DISABLE_TERMINAL === "1") {
+    return {
+      name,
+      status: "skip",
+      message: "Disabled via BRIDGE_DISABLE_TERMINAL=1",
+    };
+  }
+  const result = await probeTerminalAvailability(false);
+  if (result.available) {
+    return {
+      name,
+      status: "pass",
+      message: "@lydell/node-pty ready",
+    };
+  }
+  return {
+    name,
+    status: "warn",
+    message: result.reason ?? "PTY backend unavailable",
+    remediation: result.remediation,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
@@ -878,6 +904,7 @@ function getAllChecks(): CheckDefinition[] {
     // Optional — connectivity & services
     { name: "Tailscale", category: "optional", run: checkTailscale },
     { name: "GitHub CLI", category: "optional", run: checkGitHubCli },
+    { name: "Terminal (PTY)", category: "optional", run: checkTerminalPty },
     {
       name: "Firebase connectivity",
       category: "optional",

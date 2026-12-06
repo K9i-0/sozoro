@@ -162,6 +162,7 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "context_compaction_v1",
   "shared_state_v1",
   "session_handoff_v1",
+  "terminal_v1",
 ];
 /** Advertised only while session messaging is turned on. */
 export const SESSION_MESSAGING_CAPABILITY = "session_messaging_v1";
@@ -201,6 +202,8 @@ export const OPT_IN_SERVER_MESSAGE_TYPES = [
   "shared_state",
   "shared_state_changed",
   "shared_state_seeded",
+  "terminal_output",
+  "terminal_exit",
 ] as const;
 
 export const OPT_IN_SERVER_MESSAGES = new Set<string>(

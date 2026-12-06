@@ -5495,4 +5495,80 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get quickConnectChecking => '正在检查…';
+
+  @override
+  String get terminalTitle => '终端';
+
+  @override
+  String get terminalNewTab => '新建终端';
+
+  @override
+  String get terminalCloseTab => '关闭终端';
+
+  @override
+  String get terminalRestart => '重新启动';
+
+  @override
+  String get terminalClear => '清屏';
+
+  @override
+  String get terminalPaste => '粘贴';
+
+  @override
+  String get terminalHideKeyboard => '隐藏键盘';
+
+  @override
+  String get terminalCopyCommand => '复制命令';
+
+  @override
+  String get terminalCommandCopied => '已复制命令';
+
+  @override
+  String get terminalErrorUnsupportedTitle => '需要更新 Bridge';
+
+  @override
+  String get terminalErrorUnsupportedBody =>
+      '此 Bridge 尚不支持远程终端。请将 Bridge 更新到最新版本后重新连接。';
+
+  @override
+  String get terminalErrorDisabledTitle => '终端已禁用';
+
+  @override
+  String get terminalErrorDisabledBody =>
+      '此 Bridge 已禁用远程终端（BRIDGE_DISABLE_TERMINAL=1）。请移除该标志并重启 Bridge。';
+
+  @override
+  String get terminalErrorUnavailableTitle => '此 Bridge 无法使用终端';
+
+  @override
+  String get terminalErrorUnavailableBody =>
+      '无法在 Bridge 主机上加载 PTY 后端。请在主机上运行 doctor 检查安装情况。';
+
+  @override
+  String get terminalErrorNotAllowedTitle => '目录未获允许';
+
+  @override
+  String get terminalErrorNotAllowedBody =>
+      '目标目录不在 BRIDGE_ALLOWED_DIRS 范围内或不存在。';
+
+  @override
+  String get terminalErrorLimitTitle => '已达到终端数量上限';
+
+  @override
+  String get terminalErrorLimitBody => '请先关闭现有终端，再打开新终端。';
+
+  @override
+  String get terminalErrorDisconnectedTitle => '已与 Bridge 断开连接';
+
+  @override
+  String get terminalErrorDisconnectedBody => '请重新连接 Bridge 以恢复终端。';
+
+  @override
+  String get terminalErrorFailedTitle => '无法启动终端';
+
+  @override
+  String get terminalToggleTooltip => '切换终端显示';
+
+  @override
+  String get terminalEmptyHint => '在 Bridge 主机上打开 Shell';
 }

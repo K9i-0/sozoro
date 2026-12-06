@@ -5602,4 +5602,80 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get quickConnectChecking => '확인 중…';
+
+  @override
+  String get terminalTitle => '터미널';
+
+  @override
+  String get terminalNewTab => '새 터미널';
+
+  @override
+  String get terminalCloseTab => '터미널 닫기';
+
+  @override
+  String get terminalRestart => '다시 시작';
+
+  @override
+  String get terminalClear => '지우기';
+
+  @override
+  String get terminalPaste => '붙여넣기';
+
+  @override
+  String get terminalHideKeyboard => '키보드 숨기기';
+
+  @override
+  String get terminalCopyCommand => '명령 복사';
+
+  @override
+  String get terminalCommandCopied => '명령을 복사했습니다';
+
+  @override
+  String get terminalErrorUnsupportedTitle => 'Bridge 업데이트가 필요합니다';
+
+  @override
+  String get terminalErrorUnsupportedBody =>
+      '이 Bridge는 아직 원격 터미널을 지원하지 않습니다. Bridge를 최신 버전으로 업데이트한 뒤 다시 연결하세요.';
+
+  @override
+  String get terminalErrorDisabledTitle => '터미널이 비활성화되었습니다';
+
+  @override
+  String get terminalErrorDisabledBody =>
+      '이 Bridge에서는 원격 터미널이 비활성화되어 있습니다(BRIDGE_DISABLE_TERMINAL=1). 플래그를 제거하고 Bridge를 재시작하세요.';
+
+  @override
+  String get terminalErrorUnavailableTitle => '이 Bridge에서 터미널을 사용할 수 없습니다';
+
+  @override
+  String get terminalErrorUnavailableBody =>
+      'Bridge 호스트에서 PTY 백엔드를 불러올 수 없습니다. 호스트에서 doctor를 실행해 설치 상태를 확인하세요.';
+
+  @override
+  String get terminalErrorNotAllowedTitle => '허용되지 않은 디렉터리입니다';
+
+  @override
+  String get terminalErrorNotAllowedBody =>
+      '대상 디렉터리가 BRIDGE_ALLOWED_DIRS 범위를 벗어났거나 존재하지 않습니다.';
+
+  @override
+  String get terminalErrorLimitTitle => '터미널 한도에 도달했습니다';
+
+  @override
+  String get terminalErrorLimitBody => '새 터미널을 열기 전에 기존 터미널을 닫아 주세요.';
+
+  @override
+  String get terminalErrorDisconnectedTitle => 'Bridge 연결이 끊어졌습니다';
+
+  @override
+  String get terminalErrorDisconnectedBody => '터미널을 다시 시작하려면 Bridge에 다시 연결하세요.';
+
+  @override
+  String get terminalErrorFailedTitle => '터미널을 시작할 수 없습니다';
+
+  @override
+  String get terminalToggleTooltip => '터미널 표시 전환';
+
+  @override
+  String get terminalEmptyHint => 'Bridge 호스트에서 셸을 엽니다';
 }
