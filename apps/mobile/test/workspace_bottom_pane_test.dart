@@ -798,6 +798,50 @@ void main() {
         expect(harness.shellKey.currentState!.selectedSession, isNotNull);
       },
     );
+
+    testWidgets(
+      'compact toggle brings a terminal hidden behind the chat forward',
+      (tester) async {
+        final session = _makeSession(id: 'sess-hidden');
+        final selection = WorkspaceSessionSelection(
+          sessionId: session.id,
+          projectPath: session.projectPath,
+          provider: Provider.claude,
+        );
+        final harness = await _pumpWorkspace(
+          tester,
+          platform: TargetPlatform.iOS,
+          surfaceSize: const Size(430, 800),
+          initialSessions: [session],
+          initialSession: selection,
+        );
+        final shell = harness.shellKey.currentState!;
+
+        shell.toggleTerminalPane();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(shell.isTerminalPaneShown, isTrue);
+
+        // Selecting the session (as a notification tap does) puts the chat in
+        // front and leaves the terminal open behind it.
+        shell.selectSession(selection);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(shell.isTerminalPaneOpen, isTrue);
+        expect(shell.isTerminalPaneShown, isFalse);
+
+        shell.toggleTerminalPane();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(shell.isTerminalPaneOpen, isTrue);
+        expect(shell.isTerminalPaneShown, isTrue);
+
+        shell.toggleTerminalPane();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(shell.isTerminalPaneOpen, isFalse);
+      },
+    );
   });
 
   group('Entry points, desktop shortcuts & conflict guard', () {

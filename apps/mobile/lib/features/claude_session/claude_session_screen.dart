@@ -28,10 +28,10 @@ import '../../utils/composer_tokens.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/diff_parser.dart';
+import '../chat_session/widgets/session_terminal_button.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../session_link/widgets/session_unavailable_view.dart';
 import '../settings/state/settings_cubit.dart';
-import '../terminal/terminal_screen.dart';
 import '../../widgets/approval_bar.dart';
 import '../../widgets/bubbles/ask_user_question_widget.dart';
 import '../../widgets/message_bubble.dart';
@@ -1092,41 +1092,10 @@ class _ChatScreenBody extends HookWidget {
                           );
                         },
                       ),
-                    IconButton(
-                      key: const ValueKey('appbar_terminal_button'),
-                      icon: Icon(
-                        Icons.terminal,
-                        size: 18,
-                        color: (currentShell?.isTerminalPaneOpen ?? false)
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      tooltip: l.terminalToggleTooltip,
-                      onPressed: () {
-                        final shell = WorkspaceShellScreen.maybeOf(context);
-                        final terminalPath =
-                            effectiveWorktreePath ?? effectiveProjectPath;
-                        if (shell != null) {
-                          shell.toggleTerminalPane(
-                            projectPath: terminalPath,
-                            sessionId: sessionId,
-                          );
-                          return;
-                        }
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => TerminalScreen(
-                              projectPath: terminalPath,
-                              sessionId: sessionId,
-                            ),
-                          ),
-                        );
-                      },
+                    SessionTerminalButton(
+                      projectPath:
+                          effectiveWorktreePath ?? effectiveProjectPath,
+                      sessionId: sessionId,
                     ),
                     if (showMessageHistoryAction)
                       IconButton(

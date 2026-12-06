@@ -405,6 +405,11 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   WorkspaceCenterOverlay get _centerOverlay => _state.overlay;
   bool get canOpenToolPane => true;
   bool get isTerminalPaneOpen => _terminalPane != null;
+
+  /// The terminal is on screen. In a single pane it can be open behind the
+  /// chat, where the toggle brings it forward instead of closing it.
+  bool get isTerminalPaneShown =>
+      _terminalPane != null && (!isSinglePane || _state.terminalInFront);
   WorkspaceTerminalPaneData? get terminalPane => _terminalPane;
   bool get isTerminalFocused => _terminalHasFocus;
 
@@ -710,6 +715,22 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     );
   }
 
+  /// The pane stays open across session switches with its tabs as they
+  /// are; a new terminal then starts in the session now selected.
+  WorkspaceTerminalPaneData _terminalPaneForActiveSession(
+    WorkspaceTerminalPaneData pane,
+  ) {
+    final sessions = context.read<BridgeService>().sessions;
+    final activePath =
+        _activeWorktreePath(sessions) ?? _activeProjectPath(sessions);
+    final activeSessionId = _state.liveSessionId ?? _selectedSession?.sessionId;
+    if (activePath == null || activeSessionId == null) return pane;
+    return WorkspaceTerminalPaneData(
+      projectPath: activePath,
+      sessionId: activeSessionId,
+    );
+  }
+
   void closeTerminalPane({int? entry}) {
     if (entry != null && entry != _state.terminalEntry) return;
     final wasFocused = _terminalHasFocus;
@@ -728,7 +749,13 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   }
 
   void toggleTerminalPane({String? projectPath, String? sessionId}) {
-    if (_terminalPane != null) {
+    final hiddenBehindAnotherPane =
+        isSinglePane && _terminalPane != null && !_state.terminalInFront;
+    if (hiddenBehindAnotherPane) {
+      // Only one pane shows at a time here: a terminal left open behind the
+      // chat is what the user is asking to see, not something to close.
+      _navigation.bringTerminalToFront();
+    } else if (_terminalPane != null) {
       closeTerminalPane();
     } else {
       openTerminalPane(projectPath: projectPath, sessionId: sessionId);
@@ -1723,9 +1750,12 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
 
     final closeTitle = switch (_centerOverlay) {
       WorkspaceCenterOverlay.settings => l.menuCloseSettings,
+      // Same condition as _handleCloseActive, so the menu says what ⌘W does.
       WorkspaceCenterOverlay.none
           when _terminalPane != null &&
-              (_terminalHasFocus || _state.terminalInFront) =>
+              (_terminalHasFocus ||
+                  _state.terminalInFront ||
+                  _toolPane == null) =>
         l.terminalCloseTab,
       WorkspaceCenterOverlay.none when hasActiveSession => l.menuCloseSession,
       _ => l.menuCloseWindow,
@@ -2253,7 +2283,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                       key: ValueKey(('terminal', _state.terminalEntry)),
                       compact: compact,
                       child: _WorkspaceTerminalPaneHost(
-                        pane: pane,
+                        pane: _terminalPaneForActiveSession(pane),
                         embedded: !compact,
                         onClose: () => closeTerminalPane(entry: terminalEntry),
                         onFocusChanged: _handleTerminalFocusChanged,

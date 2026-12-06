@@ -97,7 +97,6 @@ String applyTerminalModifiers(
 
 typedef TerminalOpenFailure = ({TerminalFailureKind kind, String? message});
 
-const _responseTimeout = Duration(seconds: 15);
 const _resizeDebounce = Duration(milliseconds: 80);
 
 TerminalFailureKind terminalFailureFromCode(String? code) {
@@ -115,6 +114,7 @@ class TerminalCubit extends Cubit<TerminalState> {
     required this._gateway,
     String? projectPath,
     String? sessionId,
+    this._responseTimeout = const Duration(seconds: 15),
   }) : super(TerminalState(projectPath: projectPath, sessionId: sessionId)) {
     _messageSub = _gateway.messages.listen(_onServerMessage);
     _connectionSub = _gateway.connectionStatus.listen(_onConnectionChanged);
@@ -133,6 +133,9 @@ class TerminalCubit extends Cubit<TerminalState> {
   }
 
   final TerminalBridgeGateway _gateway;
+
+  /// How long a list, open or attach may go unanswered.
+  final Duration _responseTimeout;
   final Map<String, Terminal> _terminals = {};
   final Map<String, ({int cols, int rows})> _lastSentSizes = {};
   final Set<String> _attachedIds = {};

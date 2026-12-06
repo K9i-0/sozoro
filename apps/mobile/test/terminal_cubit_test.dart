@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:ccpocket/features/terminal/state/terminal_cubit.dart';
 import 'package:ccpocket/features/terminal/state/terminal_state.dart';
 import 'package:ccpocket/models/messages.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm2/xterm.dart' hide TerminalState;
 
@@ -330,14 +329,17 @@ void main() {
       expect(gateway.sent.last.type, 'terminal_list');
     });
 
-    test('fails with a retry when the Bridge does not answer', () {
-      fakeAsync((async) {
-        cubit.loadOrOpen();
-        expect(cubit.state.isLoading, isTrue);
-        async.elapse(const Duration(seconds: 16));
-        expect(cubit.state.isLoading, isFalse);
-        expect(cubit.state.failureKind, TerminalFailureKind.failed);
-      });
+    test('fails with a retry when the Bridge does not answer', () async {
+      final impatient = TerminalCubit(
+        gateway: gateway,
+        responseTimeout: const Duration(milliseconds: 10),
+      );
+      addTearDown(impatient.close);
+      impatient.loadOrOpen();
+      expect(impatient.state.isLoading, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(impatient.state.isLoading, isFalse);
+      expect(impatient.state.failureKind, TerminalFailureKind.failed);
     });
 
     test('replay does not answer terminal queries to the live shell', () async {

@@ -151,7 +151,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           final showAccessoryBar =
               (isTouchPlatform || isNarrow) &&
               activeTerminal != null &&
-              state.failureKind == null;
+              (state.failureKind == null ||
+                  state.failureKind == TerminalFailureKind.disconnected);
 
           final content = _TerminalScreenContent(
             state: state,
@@ -381,21 +382,34 @@ class _TerminalBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (state.failureKind != null) {
+    final terminal = activeTerminal;
+    // A dropped connection comes back on its own: keep what was on screen
+    // readable (and the view focused) instead of replacing it with an error.
+    final reconnecting =
+        state.failureKind == TerminalFailureKind.disconnected &&
+        terminal != null;
+    if (state.failureKind != null && !reconnecting) {
       return TerminalErrorView(
         kind: state.failureKind!,
         message: state.errorMessage,
         onRetry: onRetry,
       );
     }
-    if (activeTerminal != null) {
-      return TerminalViewPane(
-        terminal: activeTerminal!,
-        focusNode: focusNode,
-        controller: terminalController,
-        onFocusChanged: onFocusChanged,
-        autofocus: embedded,
-        readOnly: activeExited,
+    if (terminal != null) {
+      return Column(
+        children: [
+          if (reconnecting) const _TerminalReconnectingBanner(),
+          Expanded(
+            child: TerminalViewPane(
+              terminal: terminal,
+              focusNode: focusNode,
+              controller: terminalController,
+              onFocusChanged: onFocusChanged,
+              autofocus: embedded,
+              readOnly: activeExited || reconnecting,
+            ),
+          ),
+        ],
       );
     }
     if (state.isLoading || state.isOpening) {
@@ -405,6 +419,43 @@ class _TerminalBody extends StatelessWidget {
       );
     }
     return _TerminalEmptyView(onNewTerminal: onNewTab);
+  }
+}
+
+class _TerminalReconnectingBanner extends StatelessWidget {
+  const _TerminalReconnectingBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return ColoredBox(
+      key: const ValueKey('terminal_reconnecting_banner'),
+      color: colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 14,
+              color: colorScheme.onErrorContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context).terminalErrorDisconnectedTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onErrorContainer,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
