@@ -25,6 +25,9 @@ class SketchToolbar extends StatelessWidget {
   final ValueChanged<Color> onColorChanged;
   final ValueChanged<double> onStrokeWidthChanged;
 
+  static const minStrokeWidth = 2.0;
+  static const maxStrokeWidth = 24.0;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -62,8 +65,8 @@ class SketchToolbar extends StatelessWidget {
                     child: Slider(
                       key: const ValueKey('sketch_stroke_width_slider'),
                       value: strokeWidth,
-                      min: 2,
-                      max: 24,
+                      min: minStrokeWidth,
+                      max: maxStrokeWidth,
                       divisions: 11,
                       label: strokeWidth.round().toString(),
                       semanticFormatterCallback: (value) =>

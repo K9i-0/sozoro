@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_painter/flutter_painter.dart';
 
 import '../../l10n/app_localizations.dart';
 import 'sketch_document.dart';
+import 'sketch_preferences.dart';
 import 'widgets/sketch_text_dialog.dart';
 import 'widgets/sketch_toolbar.dart';
 import '../../widgets/app_toast.dart';
@@ -33,9 +35,12 @@ class _SketchScreenState extends State<SketchScreen> {
   SketchDocument _document = const SketchDocument();
   List<Drawable> _originalDrawables = const [];
   ui.Image? _backgroundImage;
-  SketchTool _tool = SketchTool.pen;
-  Color _color = Colors.black;
-  double _strokeWidth = 6;
+  SketchTool _tool = SketchPreferences.defaultTool;
+  Color _color = SketchPreferences.defaultColor;
+  double _strokeWidth = SketchPreferences.defaultStrokeWidth;
+  bool _userChangedTool = false;
+  bool _userChangedColor = false;
+  bool _userChangedStrokeWidth = false;
   bool _loading = false;
   bool _loadFailed = false;
   bool _exporting = false;
@@ -49,14 +54,41 @@ class _SketchScreenState extends State<SketchScreen> {
     _controller = PainterController(
       background: const ColorBackgroundDrawable(color: Colors.white),
       settings: const PainterSettings(
-        freeStyle: FreeStyleSettings(mode: FreeStyleMode.draw, strokeWidth: 6),
+        freeStyle: FreeStyleSettings(
+          mode: FreeStyleMode.draw,
+          strokeWidth: SketchPreferences.defaultStrokeWidth,
+        ),
         scale: ScaleSettings(enabled: true, maxScale: 4),
       ),
     )..addListener(_onDrawingChanged);
+    _configureTool();
+    unawaited(_loadPreferences());
     final initialJson = widget.initialDocumentJson;
     if (initialJson != null || widget.backgroundImageBytes != null) {
       _loading = true;
       _loadDocument(initialJson);
+    }
+  }
+
+  Future<void> _loadPreferences() async {
+    final prefs = await SketchPreferences.load();
+    if (!mounted) return;
+    var changed = false;
+    if (!_userChangedTool && _tool != prefs.tool) {
+      _tool = prefs.tool;
+      changed = true;
+    }
+    if (!_userChangedColor && _color != prefs.color) {
+      _color = prefs.color;
+      changed = true;
+    }
+    if (!_userChangedStrokeWidth && _strokeWidth != prefs.strokeWidth) {
+      _strokeWidth = prefs.strokeWidth;
+      changed = true;
+    }
+    if (changed) {
+      setState(() {});
+      _configureTool();
     }
   }
 
@@ -150,9 +182,11 @@ class _SketchScreenState extends State<SketchScreen> {
       _editText();
       return;
     }
+    _userChangedTool = true;
     _controller.deselectObjectDrawable();
     setState(() => _tool = tool);
     _configureTool();
+    unawaited(SketchPreferences.saveTool(tool));
   }
 
   Future<void> _editText() async {
@@ -181,15 +215,19 @@ class _SketchScreenState extends State<SketchScreen> {
   }
 
   void _changeColor(Color color) {
+    _userChangedColor = true;
     setState(() => _color = color);
     final selected = _controller.selectedObjectDrawable;
     if (selected != null) _controller.setDrawableColor(selected, color);
     _configureTool();
+    unawaited(SketchPreferences.saveColor(color));
   }
 
   void _changeStrokeWidth(double width) {
+    _userChangedStrokeWidth = true;
     setState(() => _strokeWidth = width);
     _configureTool();
+    unawaited(SketchPreferences.saveStrokeWidth(width));
   }
 
   Future<void> _close() async {

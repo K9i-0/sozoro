@@ -3,12 +3,15 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:ccpocket/features/sketch/sketch_document.dart';
+import 'package:ccpocket/features/sketch/sketch_preferences.dart';
 import 'package:ccpocket/features/sketch/sketch_screen.dart';
+import 'package:ccpocket/features/sketch/widgets/sketch_toolbar.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_painter/flutter_painter.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/pump_native_image.dart';
 
@@ -58,6 +61,10 @@ PainterController painterController(WidgetTester tester) =>
     tester.widget<FlutterPainter>(find.byType(FlutterPainter)).controller;
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets(
     'image annotations export separately and erasing preserves the background',
     (tester) async {
@@ -282,6 +289,65 @@ void main() {
           rendered.dispose();
         }
       });
+    },
+  );
+
+  testWidgets(
+    'persists selected drawing tool, color, and stroke width across sessions',
+    (tester) async {
+      await openEditor(tester);
+      await tester.pumpAndSettle();
+
+      // Pick rectangle tool, red color (index 2), and change stroke width.
+      await tester.tap(find.byKey(const ValueKey('sketch_rectangle_button')));
+      await tester.tap(find.byKey(const ValueKey('sketch_color_2_button')));
+      final sliderFinder = find.byKey(
+        const ValueKey('sketch_stroke_width_slider'),
+      );
+      tester.widget<Slider>(sliderFinder).onChanged?.call(12.0);
+      await tester.pumpAndSettle();
+
+      // Switching to non-drawing tools (eraser / select) should not overwrite
+      // the remembered drawing tool.
+      await tester.tap(find.byKey(const ValueKey('sketch_eraser_button')));
+      await tester.tap(find.byKey(const ValueKey('sketch_select_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('sketch_close_button')));
+      await tester.pumpAndSettle();
+
+      // Reopen a fresh SketchScreen and verify tool, color, and stroke width are restored.
+      await openEditor(tester);
+      await tester.pumpAndSettle();
+
+      final rectButton = tester.widget<IconButton>(
+        find.byKey(const ValueKey('sketch_rectangle_button')),
+      );
+      expect(rectButton.isSelected, isTrue);
+
+      final controller = painterController(tester);
+      final red = SketchColorPalette.colors[2];
+      expect(controller.settings.shape.factory, isA<RectangleFactory>());
+      expect(controller.settings.shape.paint?.color.toARGB32(), red.toARGB32());
+      expect(controller.settings.shape.paint?.strokeWidth, 12.0);
+      expect(controller.settings.freeStyle.color.toARGB32(), red.toARGB32());
+      expect(controller.settings.freeStyle.strokeWidth, 12.0);
+      expect(tester.widget<Slider>(sliderFinder).value, 12.0);
+    },
+  );
+
+  test(
+    'SketchPreferences falls back to defaults for invalid persisted values',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'sketch_last_tool': 'eraser',
+        'sketch_last_color': 0xff123456,
+        'sketch_last_stroke_width': 999.0,
+      });
+      final loaded = await SketchPreferences.load();
+      expect(loaded.tool, SketchPreferences.defaultTool);
+      expect(loaded.color, SketchPreferences.defaultColor);
+      expect(loaded.strokeWidth, SketchPreferences.defaultStrokeWidth);
     },
   );
 }
