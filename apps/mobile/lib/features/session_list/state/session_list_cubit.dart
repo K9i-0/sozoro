@@ -182,6 +182,9 @@ class SessionListCubit extends Cubit<SessionListState> {
           state.filters.hasEffectiveFilters(
             hasSearchQuery: state.searchQuery.isNotEmpty,
           )) {
+        if (!state.isInitialLoading) {
+          emit(state.copyWith(isInitialLoading: true));
+        }
         _requestWithCurrentFilters();
       }
     });
@@ -191,6 +194,11 @@ class SessionListCubit extends Cubit<SessionListState> {
       if (isClosed || !_hasRequestedList) return;
       switch (state.providerFilter) {
         case ProviderFilter.all || ProviderFilter.antigravity:
+          if (!state.isInitialLoading &&
+              (state.providerFilter == ProviderFilter.antigravity ||
+                  state.sessions.isEmpty)) {
+            emit(state.copyWith(isInitialLoading: true));
+          }
           _requestWithCurrentFilters();
         case ProviderFilter.claude || ProviderFilter.codex:
           break;
@@ -212,11 +220,14 @@ class SessionListCubit extends Cubit<SessionListState> {
       RecentSessionFilterStore.bridgeScopeKey(_bridge.lastUrl);
 
   /// Restore the saved project selection when connecting to a Bridge or
-  /// switching to a different one.
-  void _syncProjectFiltersForCurrentBridge() {
-    if (!_preferencesLoadedDone || isClosed) return;
+  /// switching to a different one. Returns true when the active project filter
+  /// changed.
+  bool _syncProjectFiltersForCurrentBridge() {
+    if (!_preferencesLoadedDone || isClosed) return false;
     final bridgeKey = _currentBridgeKey;
-    if (bridgeKey == null || bridgeKey == _loadedProjectBridgeKey) return;
+    if (bridgeKey == null || bridgeKey == _loadedProjectBridgeKey) {
+      return false;
+    }
     _loadedProjectBridgeKey = bridgeKey;
     _projectFiltersTouched = false;
     final restoredProjects =
@@ -227,7 +238,9 @@ class SessionListCubit extends Cubit<SessionListState> {
           filters: state.filters.copyWith(projectKeys: restoredProjects),
         ),
       );
+      return true;
     }
+    return false;
   }
 
   /// Ask the Bridge for its pins, offering this device's pins as the seed
@@ -290,6 +303,10 @@ class SessionListCubit extends Cubit<SessionListState> {
         .difference(loaded)
         .isNotEmpty;
     if (_hasRequestedList && (addedUnloaded || state.filters.pinnedOnly)) {
+      if (!state.isInitialLoading &&
+          (state.filters.pinnedOnly || state.sessions.isEmpty)) {
+        emit(state.copyWith(isInitialLoading: true));
+      }
       _requestWithCurrentFilters();
     }
   }
@@ -376,6 +393,9 @@ class SessionListCubit extends Cubit<SessionListState> {
       hasSearchQuery: state.searchQuery.isNotEmpty,
     );
 
+    final shouldReRequest =
+        _hasRequestedList &&
+        (pinnedSessionKeys.isNotEmpty || filtersAffectRequest);
     emit(
       state.copyWith(
         providerFilter: nextProvider,
@@ -384,13 +404,16 @@ class SessionListCubit extends Cubit<SessionListState> {
         collapsedProjectPaths: collapsedProjectPaths,
         pinnedSessionKeys: pinnedSessionKeys,
         pinnedProjectPaths: pinnedProjectPaths,
+        isInitialLoading:
+            state.isInitialLoading ||
+            (shouldReRequest &&
+                (filtersAffectRequest || state.sessions.isEmpty)),
       ),
     );
     _pushPinnedSessionsToBridge();
     // The first page may have been requested before preferences loaded; ask
     // again so restored pins and filters apply to the listing.
-    if (_hasRequestedList &&
-        (pinnedSessionKeys.isNotEmpty || filtersAffectRequest)) {
+    if (shouldReRequest) {
       _requestWithCurrentFilters();
     }
     // The connection may have been established while preferences loaded.
@@ -437,6 +460,32 @@ class SessionListCubit extends Cubit<SessionListState> {
 
   void _onSessionsUpdate(List<RecentSession> sessions) {
     final response = _bridge.lastRecentSessionsMessage;
+    // BridgeService clears its bridge-scoped state on disconnect or Bridge
+    // switch by resetting lastRecentSessionsMessage to null and publishing an
+    // empty list. Treat that as returning to initial loading instead of an
+    // empty server response so the next connection never flashes an empty
+    // state before recent_sessions arrives.
+    if (response == null && sessions.isEmpty) {
+      _searchDebounce?.cancel();
+      _hasRequestedList = false;
+      _loadedProjectBridgeKey = null;
+      _projectFiltersTouched = false;
+      emit(
+        state.copyWith(
+          sessions: const [],
+          searchQuery: '',
+          hasMore: false,
+          isLoadingMore: false,
+          isInitialLoading: true,
+          accumulatedProjectPaths: const {},
+          loadingProjectPaths: const {},
+          exhaustedProjectPaths: const {},
+          projectSessionDisplayLimits: const {},
+          filters: state.filters.copyWith(projectKeys: const {}),
+        ),
+      );
+      return;
+    }
     final projectPath = response?.projectFilterKey;
     final isProjectPage =
         response?.requestScope == 'project' &&
@@ -455,7 +504,6 @@ class SessionListCubit extends Cubit<SessionListState> {
       emit(
         state.copyWith(
           sessions: sessions,
-          isInitialLoading: false,
           accumulatedProjectPaths: merged,
           loadingProjectPaths: {...state.loadingProjectPaths}
             ..remove(projectPath),
@@ -837,7 +885,12 @@ class SessionListCubit extends Cubit<SessionListState> {
       _bridge.setSessionPin(entry, pinned: next.contains(key));
     }
     // Pins define the pinned-only result set.
-    if (state.filters.pinnedOnly) _requestWithCurrentFilters();
+    if (state.filters.pinnedOnly) {
+      if (!state.isInitialLoading && state.sessions.isEmpty) {
+        emit(state.copyWith(isInitialLoading: true));
+      }
+      _requestWithCurrentFilters();
+    }
     await _persistStringSet(_pinnedSessionKeysKey, next);
   }
 
@@ -860,7 +913,11 @@ class SessionListCubit extends Cubit<SessionListState> {
 
   /// Request fresh data from the server.
   void refresh() {
-    _syncProjectFiltersForCurrentBridge();
+    final projectFiltersChanged = _syncProjectFiltersForCurrentBridge();
+    if (!state.isInitialLoading &&
+        (projectFiltersChanged || state.sessions.isEmpty)) {
+      emit(state.copyWith(isInitialLoading: true));
+    }
     _bridge.requestSessionList();
     _requestWithCurrentFilters();
     _bridge.requestProjectHistory();

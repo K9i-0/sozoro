@@ -103,6 +103,14 @@ class MockBridgeService extends BridgeService {
     _recentSessionsController.add(sessions);
   }
 
+  /// Simulates BridgeService._clearBridgeScopedState(), which clears
+  /// lastRecentSessionsMessage and publishes an empty list asynchronously.
+  void emitBridgeCleared() {
+    _hasMore = false;
+    _lastRecentSessionsMessage = null;
+    _recentSessionsController.add(const []);
+  }
+
   void emitProjectSessions(
     String projectPath,
     List<RecentSession> sessions, {
@@ -1143,6 +1151,129 @@ void main() {
         expect(cubit.state.isInitialLoading, isFalse);
       },
     );
+
+    test('bridge-scoped empty clear keeps isInitialLoading true even after resetFilters', () async {
+      mockBridge.emitSessions([_session(id: 's1', projectPath: '/a/proj1')]);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+      expect(cubit.state.accumulatedProjectPaths, {'/a/proj1'});
+
+      // Mirrors SessionListScreen._disconnect(): bridge.disconnect() schedules
+      // an empty list broadcast, then resetFilters() runs synchronously before
+      // the broadcast microtask delivers the empty list.
+      mockBridge.emitBridgeCleared();
+      cubit.resetFilters();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(cubit.state.sessions, isEmpty);
+      expect(cubit.state.accumulatedProjectPaths, isEmpty);
+      expect(cubit.state.isInitialLoading, isTrue);
+    });
+
+    test(
+      'refresh restores isInitialLoading when sessions are empty after failure',
+      () async {
+        mockBridge.emitRecentSessionsFailure();
+        await Future.microtask(() {});
+        expect(cubit.state.isInitialLoading, isFalse);
+        expect(cubit.state.sessions, isEmpty);
+
+        cubit.refresh();
+        expect(cubit.state.isInitialLoading, isTrue);
+      },
+    );
+
+    test('refresh sets isInitialLoading when switching to a Bridge with different project filters', () async {
+      mockBridge.mockLastUrl = 'ws://mac-a.local:8765/';
+      mockBridge.supportsFilters = true;
+      await Future<void>.delayed(Duration.zero);
+
+      cubit.setProjectFilters({'/mac-a/app'});
+      mockBridge.emitSessions([_session(id: 's1', projectPath: '/mac-a/app')]);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+
+      mockBridge.mockLastUrl = 'ws://mac-b.local:8765/';
+      cubit.refresh();
+
+      expect(cubit.state.filters.projectKeys, isEmpty);
+      expect(cubit.state.isInitialLoading, isTrue);
+    });
+
+    test('capability and preference re-requests restore isInitialLoading so stale empty results do not flash', () async {
+      // 1. Filters capability arrives after an early response already cleared loading.
+      cubit.setProjectFilters({'/a', '/b'});
+      mockBridge.emitSessions(const []);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+
+      mockBridge.supportsFilters = true;
+      mockBridge.announceRecentFilters();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.isInitialLoading, isTrue);
+
+      // 2. Antigravity capability arrives while empty.
+      mockBridge.emitSessions(const []);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+
+      mockBridge.announceAntigravity(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.isInitialLoading, isTrue);
+
+      // 3. Bridge pins arrive while pinnedOnly is active and empty.
+      cubit.togglePinnedOnly();
+      mockBridge.emitSessions(const []);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+
+      mockBridge.emitPins(
+        sessions: const [
+          (provider: 'claude', sessionId: 'remote-pin', projectPath: '/a'),
+        ],
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.isInitialLoading, isTrue);
+    });
+
+    test('restoring persisted filters after an early empty response re-enters loading', () async {
+      await cubit.close();
+      mockBridge.dispose();
+      SharedPreferences.setMockInitialValues({
+        'session_list_provider': 'codex',
+      });
+      mockBridge = MockBridgeService();
+      cubit = SessionListCubit(bridge: mockBridge);
+
+      cubit.refresh();
+      // Early unfiltered response arrives before SharedPreferences completes.
+      mockBridge.emitSessions(const []);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+
+      // Preferences finish loading and re-request with provider=codex.
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.providerFilter, ProviderFilter.codex);
+      expect(cubit.state.isInitialLoading, isTrue);
+    });
+
+    test('project-scoped response does not clear isInitialLoading during filter reload', () async {
+      mockBridge.emitSessions([
+        _session(id: 's1', projectPath: '/a/proj1'),
+      ], hasMore: true);
+      await Future.microtask(() {});
+
+      cubit.loadMoreProject('/a/proj1');
+      cubit.setProviderFilter(ProviderFilter.codex);
+      expect(cubit.state.isInitialLoading, isTrue);
+
+      mockBridge.emitProjectSessions('/a/proj1', [
+        _session(id: 's1', projectPath: '/a/proj1'),
+      ], hasMore: false);
+      await Future.microtask(() {});
+
+      expect(cubit.state.isInitialLoading, isTrue);
+    });
   });
 
   group('pin identity', () {

@@ -1141,9 +1141,11 @@ class BridgeService implements BridgeServiceBase {
                 _codexAutoReviewPolicyController.add(codexAutoReviewDisabled);
                 _bridgeVersion = bridgeVersion;
                 _protocolCapabilities = protocolCapabilities;
+                var recentCapabilitiesChanged = false;
                 if (_recentFiltersPendingCapabilities &&
                     supportsRecentSessionFilters) {
                   _recentFiltersPendingCapabilities = false;
+                  recentCapabilitiesChanged = true;
                   _recentFiltersAvailableController.add(null);
                 }
                 final antigravity = supportsAntigravity;
@@ -1152,6 +1154,7 @@ class BridgeService implements BridgeServiceBase {
                         _antigravityAtLastListRequest != antigravity)) {
                   _antigravityAnnounced = antigravity;
                   _antigravityAtLastListRequest = null;
+                  recentCapabilitiesChanged = true;
                   _antigravityAvailabilityController.add(antigravity);
                 }
                 // Ask ahead of the new-session sheet: the Bridge needs a few
@@ -1165,7 +1168,14 @@ class BridgeService implements BridgeServiceBase {
                 if (!supportsPerformanceMode) {
                   _applyDeliveryMode(supported: false);
                 }
-                _flushMessageQueue();
+                if (recentCapabilitiesChanged) {
+                  // Let capability listeners (e.g. SessionListCubit) issue a
+                  // replacement list_recent_sessions before flushing so stale
+                  // pre-capability queued requests are superseded, not sent.
+                  Future.microtask(_flushMessageQueue);
+                } else {
+                  _flushMessageQueue();
+                }
                 if (_sharedStateReadyEpoch != _connectionEpoch) {
                   _sharedStateReadyEpoch = _connectionEpoch;
                   _sharedStateReadyController.add(supportsSharedState);
@@ -1328,7 +1338,7 @@ class BridgeService implements BridgeServiceBase {
               case ArchiveResultMessage(:final success):
                 if (success) {
                   // Refresh the recent sessions list to reflect the archived session
-                  requestRecentSessions();
+                  requestRecentSessions(projectPath: _currentProjectFilter);
                 }
               case WorktreeRemovedMessage():
                 final accepted = _acceptWorktreeRemovedResponse(msg);
@@ -3860,11 +3870,22 @@ class BridgeService implements BridgeServiceBase {
     );
   }
 
+  void _clearProjectScopedRecentSessionsRequests() {
+    for (final entry in _pendingRecentSessionsRequests.entries.toList()) {
+      if (entry.value.requestScope != 'project') continue;
+      entry.value.timeoutTimer?.cancel();
+      _pendingRecentSessionsRequests.remove(entry.key);
+      _latestRecentSessionsRequestIds[entry.key] =
+          'superseded-${++_nextRecentSessionsRequestId}';
+    }
+  }
+
   /// Switch project filter: fetches from offset 0 for the new project.
   /// Old sessions remain visible until the server response arrives.
   void switchProjectFilter(String? projectPath, {int pageSize = 20}) {
     _currentProjectFilter = projectPath;
     _appendMode = false;
+    _clearProjectScopedRecentSessionsRequests();
     _sendRecentSessionsRequest(
       limit: pageSize,
       offset: 0,
@@ -3895,6 +3916,7 @@ class BridgeService implements BridgeServiceBase {
     _currentSearchQuery = searchQuery;
     _currentExtraFilters = extraFilters;
     _appendMode = false;
+    _clearProjectScopedRecentSessionsRequests();
     _sendRecentSessionsRequest(
       limit: pageSize,
       offset: 0,

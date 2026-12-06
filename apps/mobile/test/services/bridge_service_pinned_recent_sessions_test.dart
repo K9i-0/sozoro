@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ccpocket/features/session_list/state/recent_session_filters.dart';
+import 'package:ccpocket/features/session_list/state/session_list_cubit.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -415,6 +417,146 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(announced, 1);
       await sub.cancel();
+      await harness.close();
+    });
+
+    test('supersedes a pre-capability queued list request when session_list announces filters', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final requests = <Map<String, dynamic>>[];
+      final sockets = <WebSocket>[];
+      final socketReady = Completer<WebSocket>();
+      server.transform(WebSocketTransformer()).listen((socket) {
+        sockets.add(socket);
+        if (!socketReady.isCompleted) socketReady.complete(socket);
+        socket.listen((data) {
+          final json = jsonDecode(data as String) as Map<String, dynamic>;
+          if (json['type'] == 'list_recent_sessions') {
+            requests.add(json);
+          }
+        });
+      });
+
+      final bridge = BridgeService();
+      final cubit = SessionListCubit(bridge: bridge);
+      await Future<void>.delayed(Duration.zero);
+
+      final connected = bridge.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.connected,
+      );
+      bridge.connect('ws://127.0.0.1:${server.port}');
+      await connected.timeout(const Duration(seconds: 2));
+      final socket = await socketReady.future.timeout(
+        const Duration(seconds: 2),
+      );
+
+      // Before session_list arrives, capabilities are empty so the request
+      // is queued without extra filters.
+      cubit.setDateFilter(const RecentDateFilter(RecentDatePreset.today));
+      expect(requests, isEmpty);
+
+      // Bridge sends initial session_list announcing recent_sessions_filters_v1.
+      socket.add(
+        jsonEncode({
+          'type': 'session_list',
+          'sessions': <Object>[],
+          'bridgeInstanceId': 'bridge-cap-test',
+          'protocolCapabilities': ['recent_sessions_filters_v1'],
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+
+      // Only the replacement request with the date filter should reach Bridge.
+      expect(requests, hasLength(1));
+      expect(requests.single['modifiedAfter'], isNotNull);
+
+      await cubit.close();
+      bridge.disconnect();
+      for (final s in sockets) {
+        unawaited(s.close());
+      }
+      await server.close(force: true);
+      bridge.dispose();
+    });
+
+    test(
+      'switchFilter drops late project-scoped responses from previous filters',
+      () async {
+        final harness = await _Harness.start(
+          capabilities: const ['recent_sessions_filters_v1'],
+        );
+        harness.bridge.switchFilter();
+        final initial = await harness.nextRequest();
+        await harness.respond(
+          initial,
+          sessions: [_session('s1')],
+          hasMore: true,
+        );
+
+        harness.bridge.loadMoreRecentSessions(
+          projectPath: '/tmp/project',
+          offset: 1,
+          requestScope: 'project',
+        );
+        final projectReq = await harness.nextRequest();
+        expect(projectReq['requestScope'], 'project');
+
+        // User changes filter before the project page comes back.
+        harness.bridge.switchFilter(provider: 'codex');
+        final filteredReq = await harness.nextRequest();
+        expect(filteredReq['provider'], 'codex');
+
+        // Late project response from the previous filter must be ignored.
+        final emissions = <List<RecentSession>>[];
+        final sub = harness.bridge.recentSessionsStream.listen(emissions.add);
+        (await harness._socket.future).add(
+          jsonEncode({
+            'type': 'recent_sessions',
+            'sessions': [_session('stale-project-row')],
+            'hasMore': false,
+            'projectPath': '/tmp/project',
+            'offset': 1,
+            'requestScope': 'project',
+            'requestId': projectReq['requestId'],
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(emissions, isEmpty);
+
+        await harness.respond(
+          filteredReq,
+          sessions: [_session('codex-row', provider: 'codex')],
+          hasMore: false,
+        );
+        expect(_ids(harness.bridge.recentSessions), ['codex:codex-row']);
+
+        await sub.cancel();
+        await harness.close();
+      },
+    );
+
+    test('disconnect and reconnect keeps SessionListCubit in initial loading until new response arrives', () async {
+      final harness = await _Harness.start(
+        capabilities: const ['recent_sessions_filters_v1'],
+      );
+      final cubit = SessionListCubit(bridge: harness.bridge);
+      await Future<void>.delayed(Duration.zero);
+
+      cubit.refresh();
+      final first = await harness.nextRequest();
+      await harness.respond(first, sessions: [_session('s1')]);
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.isInitialLoading, isFalse);
+      expect(cubit.state.sessions, hasLength(1));
+
+      // Real disconnect + resetFilters sequence from SessionListScreen.
+      harness.bridge.disconnect();
+      cubit.resetFilters();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(cubit.state.sessions, isEmpty);
+      expect(cubit.state.isInitialLoading, isTrue);
+
+      await cubit.close();
       await harness.close();
     });
   });
