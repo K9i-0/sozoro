@@ -692,6 +692,8 @@ export class BridgeWebSocketServer {
             this.send(client, exitMsg);
           }
         },
+        // Session cards show whether a shell is running in their directory.
+        onLiveChange: () => this.broadcastSessionList(),
         onClosed: (terminalId, subscribers) => {
           const closedMsg = {
             type: "terminal_exit" as const,

@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { WebSocket } from "ws";
 import type { SessionInfo, SessionSummary } from "../session.js";
 import type { ServerMessage } from "../parser.js";
@@ -9,9 +10,40 @@ import type { BridgeWebSocketServer } from "../websocket.js";
 export function runtimeSessionsWithWorkspaces(server: BridgeWebSocketServer): Array<
   SessionSummary & { workspace?: ResolvedWorkspace }
 > {
-  return server.sessionManager
-    .list()
-    .map((summary) => runtimeSessionWithWorkspace(server, summary));
+  const terminalCounts = server.terminalManager.liveCountsByCwd();
+  return server.sessionManager.list().map((summary) => {
+    const session = runtimeSessionWithWorkspace(server, summary);
+    const terminalCount = terminalCountForSession(
+      server,
+      summary,
+      terminalCounts,
+    );
+    return terminalCount > 0 ? { ...session, terminalCount } : session;
+  });
+}
+
+/**
+ * Running shells in the directory the session works in. A terminal belongs
+ * to a directory, not to a session, so sessions that share it all count it.
+ */
+function terminalCountForSession(
+  server: BridgeWebSocketServer,
+  summary: SessionSummary,
+  terminalCounts: ReadonlyMap<string, number>,
+): number {
+  if (terminalCounts.size === 0) return 0;
+  const resolved = resolvePlatformPath(
+    summary.worktreePath ?? summary.projectPath,
+    server.platform,
+  );
+  let canonical = resolved;
+  try {
+    // Terminals record the canonical path of their directory.
+    canonical = realpathSync(resolved);
+  } catch {
+    // The directory is gone; fall back to the path as given.
+  }
+  return terminalCounts.get(canonical) ?? 0;
 }
 
 export function runtimeSessionWithWorkspace(

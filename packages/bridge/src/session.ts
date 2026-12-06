@@ -235,6 +235,8 @@ export interface SessionSummary {
   gitBranch: string;
   lastMessage: string;
   /** Number of live background tasks. Absent when there are none. */
+  /** Running Bridge terminals in this session's directory. Absent when none. */
+  terminalCount?: number;
   backgroundTaskCount?: number;
   /** Agents among backgroundTaskCount. Absent when there are none. */
   backgroundAgentCount?: number;

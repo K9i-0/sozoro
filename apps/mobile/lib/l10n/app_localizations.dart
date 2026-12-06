@@ -7046,6 +7046,12 @@ abstract class AppLocalizations {
   /// **'バックグラウンド {count}'**
   String sessionCardBackgroundTasks(int count);
 
+  /// No description provided for @sessionCardTerminals.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count, plural, =1{ターミナル起動中} other{ターミナル {count} 個が起動中}}'**
+  String sessionCardTerminals(int count);
+
   /// No description provided for @liteModeBackground.
   ///
   /// In ja, this message translates to:

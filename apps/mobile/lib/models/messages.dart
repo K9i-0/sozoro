@@ -6200,6 +6200,10 @@ class SessionInfo {
 
   /// Agents among [backgroundTaskCount].
   final int backgroundAgentCount;
+
+  /// Running Bridge terminals in this session's directory. Sessions that
+  /// share the directory all count them. 0 from a Bridge without terminals.
+  final int terminalCount;
   final SessionWorkspaceInfo? workspace;
 
   const SessionInfo({
@@ -6242,6 +6246,7 @@ class SessionInfo {
     this.sessionInbox,
     this.backgroundTaskCount = 0,
     this.backgroundAgentCount = 0,
+    this.terminalCount = 0,
     this.workspace,
   });
 
@@ -6307,6 +6312,7 @@ class SessionInfo {
     bool clearQueuedInput = false,
     int? backgroundTaskCount,
     int? backgroundAgentCount,
+    int? terminalCount,
   }) {
     return SessionInfo(
       id: id,
@@ -6354,6 +6360,7 @@ class SessionInfo {
       sessionInbox: sessionInbox,
       backgroundTaskCount: backgroundTaskCount ?? this.backgroundTaskCount,
       backgroundAgentCount: backgroundAgentCount ?? this.backgroundAgentCount,
+      terminalCount: terminalCount ?? this.terminalCount,
       workspace: workspace,
     );
   }
@@ -6429,6 +6436,7 @@ class SessionInfo {
       sessionInbox: SessionInbox.fromJsonOrNull(json['sessionInbox']),
       backgroundTaskCount: json['backgroundTaskCount'] as int? ?? 0,
       backgroundAgentCount: json['backgroundAgentCount'] as int? ?? 0,
+      terminalCount: json['terminalCount'] as int? ?? 0,
       workspace: switch (json['workspace']) {
         final Map workspace => SessionWorkspaceInfo.fromJson(
           Map<String, dynamic>.from(workspace),

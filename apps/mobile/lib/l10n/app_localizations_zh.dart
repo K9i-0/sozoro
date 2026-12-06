@@ -3728,6 +3728,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String sessionCardTerminals(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 个终端运行中',
+      one: '终端运行中',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get liteModeBackground => '后台运行中';
 
   @override

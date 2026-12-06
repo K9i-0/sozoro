@@ -3773,6 +3773,17 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String sessionCardTerminals(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'ターミナル $count 個が起動中',
+      one: 'ターミナル起動中',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get liteModeBackground => 'バックグラウンド実行中';
 
   @override

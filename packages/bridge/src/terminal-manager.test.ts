@@ -291,6 +291,38 @@ describe("TerminalManager", () => {
     expect(spawned[0].killed).toBe(true);
   });
 
+  it("counts running shells per directory and reports each change", async () => {
+    const spawned: FakePty[] = [];
+    let changes = 0;
+    const mgr = new TerminalManager<string>({
+      backendLoader: async () => fakeBackend(spawned),
+      onLiveChange: () => changes++,
+    });
+    const first = await mgr.open({ cwd: "/a", cols: 80, rows: 24, subscriber: "x" });
+    await mgr.open({ cwd: "/a", cols: 80, rows: 24, subscriber: "x" });
+    const other = await mgr.open({ cwd: "/b", cols: 80, rows: 24, subscriber: "x" });
+    expect(changes).toBe(3);
+    expect([...mgr.liveCountsByCwd()]).toEqual([
+      ["/a", 2],
+      ["/b", 1],
+    ]);
+
+    // An exited shell keeps its tab but no longer counts.
+    spawned[0].emitExit(0);
+    expect(changes).toBe(4);
+    expect(mgr.liveCountsByCwd().get("/a")).toBe(1);
+    // Closing that tab changes nothing that is running.
+    mgr.close(first.terminalId);
+    expect(changes).toBe(4);
+
+    mgr.close(other.terminalId);
+    expect(changes).toBe(5);
+    expect(mgr.liveCountsByCwd().has("/b")).toBe(false);
+
+    mgr.destroyAll();
+    expect(changes).toBe(5);
+  });
+
   it("does not notify on Bridge shutdown", async () => {
     const closed: string[] = [];
     const mgr = new TerminalManager<string>({

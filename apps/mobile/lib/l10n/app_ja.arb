@@ -1611,6 +1611,14 @@
       }
     }
   },
+  "sessionCardTerminals": "{count, plural, =1{ターミナル起動中} other{ターミナル {count} 個が起動中}}",
+  "@sessionCardTerminals": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "liteModeBackground": "バックグラウンド実行中",
   "sessionCardBackgroundAgents": "サブエージェント {count}",
   "@sessionCardBackgroundAgents": {

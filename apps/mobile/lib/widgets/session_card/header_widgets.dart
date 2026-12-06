@@ -105,6 +105,53 @@ class SessionCountBadge extends StatelessWidget {
   }
 }
 
+/// A shell is open in the session's directory. One terminal shows the icon
+/// alone; more show how many.
+class SessionTerminalBadge extends StatelessWidget {
+  final int count;
+  final String label;
+  final Color color;
+
+  const SessionTerminalBadge({
+    super.key,
+    required this.count,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.terminal, size: 13, color: color),
+              if (count > 1) ...[
+                const SizedBox(width: 2),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Extends a header action's tap target to the header's edges while the
 /// visible button keeps its size. The button still handles its own taps and
 /// semantics; this region only catches the surrounding misses.

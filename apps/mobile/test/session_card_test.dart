@@ -665,6 +665,58 @@ void main() {
       );
     });
 
+    testWidgets('marks a session whose directory has a terminal running', (
+      tester,
+    ) async {
+      SessionInfo session(Map<String, dynamic> extra) => SessionInfo.fromJson({
+        'id': 's1',
+        'provider': 'claude',
+        'projectPath': '/home/user/my-app',
+        'status': 'idle',
+        'createdAt': DateTime.now().toIso8601String(),
+        'lastActivityAt': DateTime.now().toIso8601String(),
+        ...extra,
+      });
+      final badge = find.byKey(const ValueKey('session_card_terminal_badge'));
+
+      // A Bridge without terminals does not send the count.
+      await tester.pumpWidget(
+        _wrap(RunningSessionCard(session: session({}), onTap: () {})),
+      );
+      expect(badge, findsNothing);
+
+      await tester.pumpWidget(
+        _wrap(
+          RunningSessionCard(
+            session: session({'terminalCount': 1}),
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(badge, findsOneWidget);
+      expect(find.byTooltip('Terminal running'), findsOneWidget);
+      expect(
+        find.descendant(of: badge, matching: find.byType(Text)),
+        findsNothing,
+      );
+      // A shell left open is not work in progress: the status stays Ready.
+      expect(find.byTooltip('Ready'), findsOneWidget);
+
+      await tester.pumpWidget(
+        _wrap(
+          RunningSessionCard(
+            session: session({'terminalCount': 3}),
+            onTap: () {},
+          ),
+        ),
+      );
+      expect(
+        find.descendant(of: badge, matching: find.text('3')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('3 terminals running'), findsOneWidget);
+    });
+
     testWidgets('places the background badge in the footer row, not header', (
       tester,
     ) async {

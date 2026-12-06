@@ -1530,6 +1530,14 @@
       }
     }
   },
+  "sessionCardTerminals": "{count, plural, =1{Terminal running} other{{count} terminals running}}",
+  "@sessionCardTerminals": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "liteModeBackground": "Background running",
   "sessionCardBackgroundAgents": "{count, plural, =1{1 agent} other{{count} agents}}",
   "@sessionCardBackgroundAgents": {

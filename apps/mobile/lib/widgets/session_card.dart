@@ -334,6 +334,7 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
                         queuedInput: queuedInput,
                         subagentBadgeCount: subagentBadgeCount,
                         backgroundBadgeCount: backgroundBadgeCount,
+                        terminalCount: session.terminalCount,
                         backgroundWorkColor: backgroundWorkColor,
                         isCompacting: isCompacting,
                         isWorktree: isWorktree,
@@ -495,6 +496,7 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
   final QueuedInputItem? queuedInput;
   final int subagentBadgeCount;
   final int backgroundBadgeCount;
+  final int terminalCount;
   final Color backgroundWorkColor;
   final bool isCompacting;
   final bool isWorktree;
@@ -509,6 +511,7 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
     required this.queuedInput,
     required this.subagentBadgeCount,
     required this.backgroundBadgeCount,
+    required this.terminalCount,
     required this.backgroundWorkColor,
     required this.isCompacting,
     required this.isWorktree,
@@ -639,6 +642,15 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
             count: backgroundBadgeCount,
             label: l.sessionCardBackgroundTasks(backgroundBadgeCount),
             color: backgroundWorkColor,
+          ),
+        ],
+        if (terminalCount > 0) ...[
+          const SizedBox(width: 5),
+          SessionTerminalBadge(
+            key: const ValueKey('session_card_terminal_badge'),
+            count: terminalCount,
+            label: l.sessionCardTerminals(terminalCount),
+            color: appColors.subtleText,
           ),
         ],
       ],

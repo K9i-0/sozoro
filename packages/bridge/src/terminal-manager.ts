@@ -92,6 +92,11 @@ export interface TerminalManagerOptions<TSubscriber = unknown> {
     terminalId: string,
     subscribers: ReadonlySet<TSubscriber>,
   ) => void;
+  /**
+   * The set of running shells changed: one started, exited or was closed.
+   * Not reported on shutdown.
+   */
+  onLiveChange?: () => void;
 }
 
 export interface OpenTerminalRequest<TSubscriber = unknown> {
@@ -382,6 +387,7 @@ export class TerminalManager<TSubscriber = unknown> {
   private readonly onOutput?: TerminalManagerOptions<TSubscriber>["onOutput"];
   private readonly onExit?: TerminalManagerOptions<TSubscriber>["onExit"];
   private readonly onClosed?: TerminalManagerOptions<TSubscriber>["onClosed"];
+  private readonly onLiveChange?: () => void;
   /** Opens that passed the limit check but have not registered a PTY yet. */
   private pendingOpens = 0;
   private backendPromise: Promise<PtyBackend> | null = null;
@@ -414,6 +420,7 @@ export class TerminalManager<TSubscriber = unknown> {
     this.onOutput = options.onOutput;
     this.onExit = options.onExit;
     this.onClosed = options.onClosed;
+    this.onLiveChange = options.onLiveChange;
   }
 
   get isDisabled(): boolean {
@@ -467,6 +474,19 @@ export class TerminalManager<TSubscriber = unknown> {
     }
     list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return list;
+  }
+
+  /**
+   * Number of running shells per working directory. Shells that exited are
+   * left out: their tab only holds scrollback.
+   */
+  liveCountsByCwd(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const entry of this.terminals.values()) {
+      if (entry.exited) continue;
+      counts.set(entry.cwd, (counts.get(entry.cwd) ?? 0) + 1);
+    }
+    return counts;
   }
 
   async open(request: OpenTerminalRequest<TSubscriber>): Promise<TerminalSummary> {
@@ -592,6 +612,7 @@ export class TerminalManager<TSubscriber = unknown> {
       entry.exitCode = exitCode;
       entry.signal = signal;
       this.onExit?.(entry.id, exitCode, signal, entry.subscribers);
+      this.onLiveChange?.();
       if (entry.subscribers.size === 0) {
         this.scheduleIdleEviction(entry);
       }
@@ -599,6 +620,7 @@ export class TerminalManager<TSubscriber = unknown> {
     if (exitDisposable) entry.disposables.push(exitDisposable);
 
     this.terminals.set(id, entry);
+    this.onLiveChange?.();
     return this.toSummary(entry);
   }
 
@@ -899,6 +921,7 @@ export class TerminalManager<TSubscriber = unknown> {
     if (notify && entry.subscribers.size > 0) {
       this.onClosed?.(entry.id, new Set(entry.subscribers));
     }
+    if (notify && !entry.exited) this.onLiveChange?.();
     entry.subscribers.clear();
     entry.subscriberSizes.clear();
     entry.activeSubscriber = undefined;

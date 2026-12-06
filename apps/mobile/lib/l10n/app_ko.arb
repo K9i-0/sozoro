@@ -1443,6 +1443,14 @@
   "backgroundTasksRunning": "백그라운드에서 실행 중",
   "backgroundTasksMore": "외 {count}개",
   "sessionCardBackgroundTasks": "백그라운드 {count}",
+  "sessionCardTerminals": "{count, plural, =1{터미널 실행 중} other{터미널 {count}개 실행 중}}",
+  "@sessionCardTerminals": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "liteModeBackground": "백그라운드 실행 중",
   "sessionCardBackgroundAgents": "서브에이전트 {count}",
   "@sessionCardBackgroundAgents": {
