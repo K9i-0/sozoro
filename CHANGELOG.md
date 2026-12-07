@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.212.1] - 2026-12-07
+
+### Fixed
+
+- Media: restored background playback for video previews and kept SSH tunnels alive while media is actively playing in the background (suspending tunnels when paused or stopped, and resuming them when playback resumes from lock screen controls).
+
 ## [1.212.0] - 2026-12-07
 
 ### Added
