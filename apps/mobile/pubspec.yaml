@@ -109,7 +109,7 @@ dev_dependencies:
   # compatible constructors (rrousselGit/freezed#1352).
   freezed: ^4.0.3
   flutter_launcher_icons: ^0.14.4
-  build_runner: ^2.16.1
+  build_runner: ^2.16.2
   bloc_test: ^10.0.1
   patrol_finders: ^3.7.1
   url_launcher_platform_interface: ^2.3.2
