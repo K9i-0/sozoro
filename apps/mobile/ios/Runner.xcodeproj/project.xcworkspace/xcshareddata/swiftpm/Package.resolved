@@ -131,8 +131,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/RevenueCat/purchases-hybrid-common.git",
       "state" : {
-        "revision" : "c74f91e3e0bb1bfcec2f327b62df8e1fcee5c0f5",
-        "version" : "20.10.0"
+        "revision" : "fff485e09dce800de183bcd922979ec3ce66dc64",
+        "version" : "21.3.0"
       }
     },
     {
@@ -140,8 +140,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/RevenueCat/purchases-ios-spm",
       "state" : {
-        "revision" : "5f7c6a01399038a20fe568d4c68db66b55865f6c",
-        "version" : "5.103.1"
+        "revision" : "f526476bcdbcb460a1948ccf25de8755406e357c",
+        "version" : "5.106.0"
       }
     }
   ],
