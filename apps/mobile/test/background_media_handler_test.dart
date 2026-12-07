@@ -2,11 +2,15 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:ccpocket/features/file_peek/playback/background_media_handler.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 
 class _Streams extends Fake implements PlayerStream {
   final changes = StreamController<bool>.broadcast(sync: true);
+  final positions = StreamController<Duration>.broadcast(sync: true);
+  final durations = StreamController<Duration>.broadcast(sync: true);
+  final rates = StreamController<double>.broadcast(sync: true);
   @override
   Stream<bool> get playing => changes.stream;
   @override
@@ -14,11 +18,18 @@ class _Streams extends Fake implements PlayerStream {
   @override
   Stream<bool> get buffering => const Stream.empty();
   @override
-  Stream<Duration> get position => const Stream.empty();
+  Stream<Duration> get position => positions.stream;
   @override
-  Stream<Duration> get duration => const Stream.empty();
+  Stream<Duration> get duration => durations.stream;
   @override
-  Stream<double> get rate => const Stream.empty();
+  Stream<double> get rate => rates.stream;
+
+  void closeAll() {
+    changes.close();
+    positions.close();
+    durations.close();
+    rates.close();
+  }
 }
 
 class _Player extends Fake implements Player {
@@ -43,6 +54,17 @@ class _Player extends Fake implements Player {
   @override
   Future<void> seek(Duration position) async {
     state = state.copyWith(position: position);
+  }
+}
+
+class _AsyncSeekPlayer extends _Player {
+  // Mimics media_kit's NativePlayer.seek: returns before mpv emits time-pos
+  // into player.state.position.
+  Duration? lastRequestedSeek;
+
+  @override
+  Future<void> seek(Duration position) async {
+    lastRequestedSeek = position;
   }
 }
 
@@ -103,4 +125,125 @@ void main() {
       expect(handler.playbackState.value.playing, isFalse);
     },
   );
+
+  test('position ticks do not spam playbackState publications, while seek publishes', () async {
+    final handler = BackgroundMediaHandler();
+    final player = _Player();
+    addTearDown(player.stream.closeAll);
+
+    final states = <PlaybackState>[];
+    final sub = handler.playbackState.listen(states.add);
+    addTearDown(sub.cancel);
+
+    handler.attach(player, 'preview');
+    await handler.play();
+    await Future<void>.delayed(Duration.zero);
+    final countAfterPlay = states.length;
+
+    // Simulate rapid playback position ticks from libmpv.
+    for (var i = 1; i <= 20; i++) {
+      player.state = player.state.copyWith(position: Duration(seconds: i));
+      player.stream.positions.add(Duration(seconds: i));
+    }
+    await Future<void>.delayed(Duration.zero);
+
+    // Position ticks must NOT trigger playbackState IPC updates.
+    expect(states.length, countAfterPlay);
+
+    // Explicit seek updates playbackState once with the new position.
+    await handler.seek(const Duration(seconds: 42));
+    await Future<void>.delayed(Duration.zero);
+    expect(states.length, countAfterPlay + 1);
+    expect(
+      handler.playbackState.value.updatePosition,
+      const Duration(seconds: 42),
+    );
+
+    handler.detach(player);
+  });
+
+  test(
+    'ensureInitialized attaches native Android service lazily and deduplicates '
+    'concurrent calls',
+    () async {
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      BackgroundMediaHandler.instance = null;
+
+      var nativeAttachCalls = 0;
+      var initCalls = 0;
+      final initGate = Completer<BackgroundMediaHandler>();
+
+      BackgroundMediaHandler.ensureNativeServiceAttachedOverride = () async {
+        nativeAttachCalls++;
+      };
+      BackgroundMediaHandler.audioServiceInitOverride = () {
+        initCalls++;
+        return initGate.future;
+      };
+
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = previousPlatform;
+        BackgroundMediaHandler.instance = null;
+        BackgroundMediaHandler.ensureNativeServiceAttachedOverride = null;
+        BackgroundMediaHandler.audioServiceInitOverride = null;
+      });
+
+      final first = BackgroundMediaHandler.ensureInitialized();
+      final second = BackgroundMediaHandler.ensureInitialized();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(nativeAttachCalls, 1);
+      expect(initCalls, 1);
+
+      final created = BackgroundMediaHandler();
+      initGate.complete(created);
+      await Future.wait([first, second]);
+
+      expect(BackgroundMediaHandler.instance, same(created));
+
+      // Subsequent calls are no-ops.
+      await BackgroundMediaHandler.ensureInitialized();
+      expect(nativeAttachCalls, 1);
+      expect(initCalls, 1);
+    },
+  );
+
+  test('seek and notifySeeked publish sought position even before player.state.position updates', () async {
+    final handler = BackgroundMediaHandler();
+    final player = _AsyncSeekPlayer()
+      ..state = const PlayerState(
+        playing: true,
+        position: Duration(seconds: 5),
+        duration: Duration(minutes: 2),
+      );
+    addTearDown(player.stream.closeAll);
+
+    handler.attach(player, 'async-seek');
+    expect(
+      handler.playbackState.value.updatePosition,
+      const Duration(seconds: 5),
+    );
+
+    // OS control seek publishes the target position without waiting for mpv.
+    await handler.seek(const Duration(seconds: 47));
+    expect(player.lastRequestedSeek, const Duration(seconds: 47));
+    expect(player.state.position, const Duration(seconds: 5));
+    expect(
+      handler.playbackState.value.updatePosition,
+      const Duration(seconds: 47),
+    );
+
+    // In-app seek clamps out-of-range positions to [0, duration].
+    handler.notifySeeked(player, const Duration(minutes: 5));
+    expect(
+      handler.playbackState.value.updatePosition,
+      const Duration(minutes: 2),
+    );
+
+    handler.notifySeeked(player, const Duration(seconds: -3));
+    expect(handler.playbackState.value.updatePosition, Duration.zero);
+
+    handler.detach(player);
+  });
 }

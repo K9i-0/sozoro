@@ -3,19 +3,56 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
 /// OS controls share the preview's player; closing the preview ends playback.
 class BackgroundMediaHandler extends BaseAudioHandler {
+  static const _mediaServiceChannel = MethodChannel('ccpocket/media_service');
   static BackgroundMediaHandler? instance;
+  static Future<void>? _initializing;
+
+  @visibleForTesting
+  static Future<void> Function()? ensureNativeServiceAttachedOverride;
+
+  @visibleForTesting
+  static Future<BackgroundMediaHandler> Function()? audioServiceInitOverride;
 
   static bool get supported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.android);
 
-  static Future<void> initialize() async {
+  /// Lazily attaches Android's `AudioServicePlugin` and initializes
+  /// `AudioService` on first media preview rather than at cold start.
+  static Future<void> ensureInitialized() => initialize();
+
+  static Future<void> initialize() {
+    if (!supported || instance != null) return Future<void>.value();
+    return _initializing ??= _doInitialize().whenComplete(() {
+      _initializing = null;
+    });
+  }
+
+  static Future<void> _doInitialize() async {
     if (!supported || instance != null) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final attachOverride = ensureNativeServiceAttachedOverride;
+      if (attachOverride != null) {
+        await attachOverride();
+      } else {
+        try {
+          await _mediaServiceChannel.invokeMethod<void>('ensureAttached');
+        } on MissingPluginException {
+          // Environments without MainActivity's lazy media service channel.
+        }
+      }
+    }
+    final initOverride = audioServiceInitOverride;
+    if (initOverride != null) {
+      instance = await initOverride();
+      return;
+    }
     instance = await AudioService.init(
       builder: BackgroundMediaHandler.new,
       config: const AudioServiceConfig(
@@ -44,10 +81,12 @@ class BackgroundMediaHandler extends BaseAudioHandler {
         _publish();
       }),
     );
+    // OS media sessions extrapolate playback position from (updatePosition,
+    // speed, updateTime), so do NOT subscribe to player.stream.position here
+    // (which would spam MethodChannel IPC continuously during playback).
     for (final stream in <Stream<dynamic>>[
       player.stream.completed,
       player.stream.buffering,
-      player.stream.position,
       player.stream.duration,
       player.stream.rate,
     ]) {
@@ -69,13 +108,20 @@ class BackgroundMediaHandler extends BaseAudioHandler {
     mediaItem.add(null);
   }
 
-  void _publish() {
+  void _publish({Duration? positionOverride}) {
     final player = _player;
     if (player == null) return;
     final state = player.state;
     final item = mediaItem.value;
     if (item != null && item.duration != state.duration) {
       mediaItem.add(item.copyWith(duration: state.duration));
+    }
+    var effectivePosition = positionOverride ?? state.position;
+    if (effectivePosition < Duration.zero) {
+      effectivePosition = Duration.zero;
+    } else if (state.duration > Duration.zero &&
+        effectivePosition > state.duration) {
+      effectivePosition = state.duration;
     }
     playbackState.add(
       PlaybackState(
@@ -93,11 +139,16 @@ class BackgroundMediaHandler extends BaseAudioHandler {
             ? AudioProcessingState.buffering
             : AudioProcessingState.ready,
         playing: state.playing && !state.completed && !_stopped,
-        updatePosition: state.position,
+        updatePosition: effectivePosition,
         bufferedPosition: state.buffer,
         speed: state.rate,
       ),
     );
+  }
+
+  /// Publishes an updated position after an explicit in-app seek.
+  void notifySeeked(Player player, Duration position) {
+    if (_player == player) _publish(positionOverride: position);
   }
 
   @override
@@ -107,7 +158,16 @@ class BackgroundMediaHandler extends BaseAudioHandler {
   Future<void> pause() async => _player?.pause();
 
   @override
-  Future<void> seek(Duration position) async => _player?.seek(position);
+  Future<void> seek(Duration position) async {
+    final player = _player;
+    if (player == null) return;
+    await player.seek(position);
+    if (_player == player &&
+        !(player is SessionMediaPlayer &&
+            identical(BackgroundMediaHandler.instance, this))) {
+      _publish(positionOverride: position);
+    }
+  }
 
   @override
   Future<void> stop() async {
@@ -217,6 +277,12 @@ class SessionMediaPlayer extends Player {
     final generation = ++_generation;
     await super.stop();
     await _releaseSession(generation: generation);
+  }
+
+  @override
+  Future<void> seek(Duration duration) async {
+    await super.seek(duration);
+    BackgroundMediaHandler.instance?.notifySeeked(this, duration);
   }
 
   @override

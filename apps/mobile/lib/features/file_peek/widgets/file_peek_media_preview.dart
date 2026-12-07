@@ -99,6 +99,9 @@ class _FilePeekMediaPreviewState extends State<FilePeekMediaPreview> {
   @override
   void initState() {
     super.initState();
+    // Initialize media_kit lazily on first media preview so cold startup does
+    // not load libmpv.so when the user never previews media.
+    MediaKit.ensureInitialized();
     _player = SessionMediaPlayer();
     if (widget.isVideo) _videoController = VideoController(_player);
     _errorSubscription = _player.stream.error.listen((error) {
@@ -147,7 +150,11 @@ class _FilePeekMediaPreviewState extends State<FilePeekMediaPreview> {
         _loading = true;
         _failed = false;
       });
-      await BackgroundMediaHandler.initialize();
+      try {
+        await BackgroundMediaHandler.ensureInitialized();
+      } catch (_) {
+        // OS media controls are optional; preview playback should still work.
+      }
       final source = await snapshot?.prepare(url) ?? url;
       if (!mounted || generation != _openGeneration) {
         await snapshot?.dispose();
@@ -262,7 +269,7 @@ class _VideoPreview extends StatelessWidget {
                       children: [
                         Video(
                           controller: controller,
-                          pauseUponEnteringBackgroundMode: false,
+                          pauseUponEnteringBackgroundMode: true,
                           fit: BoxFit.contain,
                           aspectRatio: aspectRatio,
                           controls: filePeekVideoControlsBuilder,

@@ -5,9 +5,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
-import com.ryanheise.audioservice.AudioServiceActivity
+import com.ryanheise.audioservice.AudioServicePlugin
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.PluginRegistry
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugins.GeneratedPluginRegistrant
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -16,6 +21,7 @@ import java.util.concurrent.RejectedExecutionException
 
 private const val APP_ICON_CHANNEL = "ccpocket/app_icon"
 private const val CLIPBOARD_CHANNEL = "ccpocket/clipboard"
+private const val MEDIA_SERVICE_CHANNEL = "ccpocket/media_service"
 private const val MAX_CLIPBOARD_IMAGE_BYTES = 20 * 1024 * 1024
 
 private val SUPPORTED_IMAGE_MIME_TYPES = listOf(
@@ -27,7 +33,54 @@ private val SUPPORTED_IMAGE_MIME_TYPES = listOf(
 
 private class ImageTooLargeException : IOException("Clipboard image exceeds size limit")
 
-class MainActivity : AudioServiceActivity() {
+/**
+ * Registers all generated plugins except [AudioServicePlugin] on cold start so
+ * `AudioServicePlugin.onAttachedToEngine()` never eagerly binds `AudioService`
+ * (which would block Android's App Freezer) or populates `AudioService.listener`.
+ * `AudioServicePlugin` is attached lazily via [MEDIA_SERVICE_CHANNEL] when the
+ * user opens a media preview.
+ */
+private class LazyAudioServiceFlutterEngine(
+    context: Context,
+    dartVmArgs: Array<String>,
+    waitForRestorationData: Boolean,
+) : FlutterEngine(
+    context,
+    dartVmArgs,
+    /* automaticallyRegisterPlugins = */ false,
+    waitForRestorationData,
+) {
+    private var deferAudioServicePlugin = false
+
+    fun registerPluginsDeferringAudioService() {
+        deferAudioServicePlugin = true
+        try {
+            GeneratedPluginRegistrant.registerWith(this)
+        } finally {
+            deferAudioServicePlugin = false
+        }
+    }
+
+    override fun getPlugins(): PluginRegistry {
+        val delegate = super.getPlugins()
+        if (!deferAudioServicePlugin) return delegate
+        return object : PluginRegistry by delegate {
+            override fun add(plugin: FlutterPlugin) {
+                if (plugin is AudioServicePlugin) return
+                delegate.add(plugin)
+            }
+
+            override fun add(plugins: MutableSet<FlutterPlugin>) {
+                val filtered = plugins.filterNotTo(LinkedHashSet()) { it is AudioServicePlugin }
+                if (filtered.isNotEmpty()) {
+                    delegate.add(filtered)
+                }
+            }
+        }
+    }
+}
+
+class MainActivity : FlutterActivity() {
     private val clipboardExecutor = Executors.newSingleThreadExecutor()
 
     // app_links owns URI delivery. FlutterActivity reads
@@ -36,6 +89,39 @@ class MainActivity : AudioServiceActivity() {
     // manifest flag alone doesn't stop Flutter from pushing the URI as a route.
     override fun shouldHandleDeeplinking(): Boolean = false
 
+    override fun provideFlutterEngine(context: Context): FlutterEngine {
+        val cached = FlutterEngineCache.getInstance()
+            .get(AudioServicePlugin.getFlutterEngineId())
+        if (cached != null) {
+            return cached
+        }
+        val engine = LazyAudioServiceFlutterEngine(
+            context = context.applicationContext,
+            dartVmArgs = flutterShellArgs.toArray(),
+            waitForRestorationData = shouldRestoreAndSaveState(),
+        )
+        engine.registerPluginsDeferringAudioService()
+        return engine
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean = !isMediaServiceAttached()
+
+    private fun isMediaServiceAttached(): Boolean {
+        val engine = flutterEngine ?: return false
+        return engine.plugins.has(AudioServicePlugin::class.java)
+    }
+
+    private fun ensureMediaServiceAttached(engine: FlutterEngine) {
+        val engineId = AudioServicePlugin.getFlutterEngineId()
+        val cache = FlutterEngineCache.getInstance()
+        if (cache.get(engineId) !== engine) {
+            cache.put(engineId, engine)
+        }
+        if (!engine.plugins.has(AudioServicePlugin::class.java)) {
+            engine.plugins.add(AudioServicePlugin())
+        }
+    }
+
     override fun onDestroy() {
         clipboardExecutor.shutdownNow()
         super.onDestroy()
@@ -43,6 +129,22 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            MEDIA_SERVICE_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "ensureAttached" -> {
+                    try {
+                        ensureMediaServiceAttached(flutterEngine)
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error("media_service_attach_failed", error.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             APP_ICON_CHANNEL,
