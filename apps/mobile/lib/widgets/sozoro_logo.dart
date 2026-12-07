@@ -57,6 +57,21 @@ typedef _GlowLogoCacheKey = ({
   int dprCentis,
 });
 
+class _CachedGlowImage {
+  _CachedGlowImage(this.image);
+
+  final ui.Image image;
+  bool _disposed = false;
+
+  bool get isDisposed => _disposed;
+
+  void disposeOnce() {
+    if (_disposed) return;
+    _disposed = true;
+    image.dispose();
+  }
+}
+
 class SozoroLogoPainter extends CustomPainter {
   const SozoroLogoPainter({
     required this.look,
@@ -98,8 +113,8 @@ class SozoroLogoPainter extends CustomPainter {
   static const _maxGlowCacheEntries = 8;
   static const _maxCachedImageDimensionPx = 2048;
 
-  static final LinkedHashMap<_GlowLogoCacheKey, ui.Image> _glowCache =
-      LinkedHashMap<_GlowLogoCacheKey, ui.Image>();
+  static final LinkedHashMap<_GlowLogoCacheKey, _CachedGlowImage> _glowCache =
+      LinkedHashMap<_GlowLogoCacheKey, _CachedGlowImage>();
   static int _glowRenderCount = 0;
 
   @visibleForTesting
@@ -110,10 +125,8 @@ class SozoroLogoPainter extends CustomPainter {
 
   @visibleForTesting
   static void clearGlowCache() {
-    for (final image in _glowCache.values) {
-      if (!image.debugDisposed) {
-        image.dispose();
-      }
+    for (final entry in _glowCache.values) {
+      entry.disposeOnce();
     }
     _glowCache.clear();
     _glowRenderCount = 0;
@@ -167,19 +180,20 @@ class SozoroLogoPainter extends CustomPainter {
       heightHalfPx: (size.height * 2).round(),
       dprCentis: (dpr * 100).round(),
     );
-    var image = _glowCache.remove(key);
-    if (image != null && image.debugDisposed) {
-      image = null;
+    var entry = _glowCache.remove(key);
+    if (entry != null && entry.isDisposed) {
+      entry = null;
     }
-    if (image == null) {
-      image = _renderGlowImage(
+    if (entry == null) {
+      final rendered = _renderGlowImage(
         size: size,
         bleed: bleed,
         dpr: dpr,
         pixelW: pixelW,
         pixelH: pixelH,
       );
-      if (image == null) return false;
+      if (rendered == null) return false;
+      entry = _CachedGlowImage(rendered);
       _glowRenderCount++;
       while (_glowCache.length >= _maxGlowCacheEntries) {
         final oldestKey = _glowCache.keys.first;
@@ -189,15 +203,21 @@ class SozoroLogoPainter extends CustomPainter {
         }
       }
     }
-    _glowCache[key] = image;
+    _glowCache[key] = entry;
 
+    final image = entry.image;
     final src = Rect.fromLTWH(
       0,
       0,
       image.width.toDouble(),
       image.height.toDouble(),
     );
-    final dst = Rect.fromLTWH(-bleed, -bleed, totalW, totalH);
+    final dst = Rect.fromLTWH(
+      -bleed,
+      -bleed,
+      image.width / dpr,
+      image.height / dpr,
+    );
     canvas.drawImageRect(
       image,
       src,
@@ -207,7 +227,7 @@ class SozoroLogoPainter extends CustomPainter {
     return true;
   }
 
-  static void _disposeEvictedImage(ui.Image image) {
+  static void _disposeEvictedImage(_CachedGlowImage entry) {
     SchedulerBinding? binding;
     try {
       binding = SchedulerBinding.instance;
@@ -215,13 +235,13 @@ class SozoroLogoPainter extends CustomPainter {
       binding = null;
     }
     if (binding == null) {
-      if (!image.debugDisposed) image.dispose();
+      entry.disposeOnce();
       return;
     }
     // Defer disposal until after the current frame finishes submitting so no
     // in-flight DisplayList references a disposed handle.
     binding.addPostFrameCallback((_) {
-      if (!image.debugDisposed) image.dispose();
+      entry.disposeOnce();
     });
   }
 

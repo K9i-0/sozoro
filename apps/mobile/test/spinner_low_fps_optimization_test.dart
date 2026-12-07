@@ -558,6 +558,18 @@ void main() {
         // completes cleanly without exceptions.
         await tester.pump();
         expect(tester.takeException(), isNull);
+
+        // Fractional DPR (e.g. Pixel 7 2.625) also renders and reuses cache.
+        tester.view.devicePixelRatio = 2.625;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final beforeDprRenders = SozoroLogoPainter.glowRenderCount;
+        repaintCounter.value++;
+        await tester.pump();
+        expect(SozoroLogoPainter.glowRenderCount, beforeDprRenders + 1);
+        repaintCounter.value++;
+        await tester.pump();
+        expect(SozoroLogoPainter.glowRenderCount, beforeDprRenders + 1);
+        expect(tester.takeException(), isNull);
       },
     );
   });
