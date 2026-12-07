@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.212.2] - 2026-12-07
+
+### Fixed
+
+- Mobile: preserved the session list and open workspace overlays across background connection suspension and foreground resume (avoiding machine-picker flashes and full-screen loading skeletons), delayed reconnect banners and status indicators briefly for fast resumes, and prevented redundant session list skeleton reloads when Bridge capabilities re-announce after reconnect.
+
 ## [1.212.1] - 2026-12-07
 
 ### Fixed
