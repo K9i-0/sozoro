@@ -1,27 +1,61 @@
-import 'package:flutter/foundation.dart';
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Whether floating chat chrome (composer, mode bar, scroll-to-bottom button)
-/// should use real-time `BackdropFilter(ImageFilter.blur(...))` over live
-/// scrolling content.
+import '../features/settings/state/settings_cubit.dart';
+import '../features/settings/state/settings_state.dart'
+    show defaultFrostedGlassEnabled;
+
+/// Shared Gaussian blur sigma for grouped floating chat chrome surfaces
+/// (composer, mode bar, scroll-to-bottom button).
 ///
-/// Disabled on Android, where stacked live Gaussian blurs over scrolling text
-/// under Impeller/Vulkan saturate mobile GPUs and trigger scroll compositing
-/// artifacts. Android renders an opaque elevated surface instead.
-bool get useLiveBackdropBlur => defaultTargetPlatform != TargetPlatform.android;
+/// Using an identical [ImageFilter] across every [BackdropFilter.grouped] in
+/// the chat [BackdropGroup] allows Flutter's compositor (Impeller) to share
+/// both the backdrop capture and blur pass across all floating chrome layers.
+const double floatingChromeBlurSigma = 20;
+
+/// Cached [ImageFilter] shared across grouped floating chat chrome widgets.
+final ImageFilter floatingChromeBlurFilter = ImageFilter.blur(
+  sigmaX: floatingChromeBlurSigma,
+  sigmaY: floatingChromeBlurSigma,
+);
+
+/// Platform default for whether floating chat chrome (composer, mode bar,
+/// scroll-to-bottom button) uses real-time `BackdropFilter(ImageFilter.blur)`
+/// over live scrolling content.
+///
+/// Disabled by default on Android, where stacked live Gaussian blurs over
+/// scrolling text under Impeller/Vulkan increase mobile GPU load and battery
+/// usage; users can override this in Appearance settings. Widgets with a
+/// [BuildContext] should call [shouldUseLiveBackdropBlur].
+bool get useLiveBackdropBlur => defaultFrostedGlassEnabled;
+
+/// Selects only [SettingsState.frostedGlassEnabled] from [SettingsCubit],
+/// falling back to [useLiveBackdropBlur] when no [SettingsCubit] ancestor is
+/// mounted (such as standalone widget tests).
+bool shouldUseLiveBackdropBlur(BuildContext context) {
+  try {
+    return context.select<SettingsCubit, bool>(
+      (cubit) => cubit.state.frostedGlassEnabled,
+    );
+  } on ProviderNotFoundException {
+    return useLiveBackdropBlur;
+  }
+}
 
 /// Solid elevated surface color for floating chat chrome when live backdrop
-/// blur is disabled (Android).
+/// blur is disabled.
 ///
 /// Without Gaussian blur, even subtle translucency (e.g. 0.94–0.96 alpha) lets
 /// sharp high-contrast chat glyphs bleed through dark OLED surfaces and compete
 /// with foreground icons. A fully opaque elevated surface with a subtle
 /// hairline border eliminates ghost text while keeping floating depth and
-/// avoiding alpha-blended overdraw on Android GPUs.
+/// avoiding alpha-blended overdraw.
 Color nonBlurredChromeSurfaceColor(ColorScheme colorScheme) =>
     colorScheme.surfaceContainerHigh;
 
-/// Subtle hairline border color for non-blurred floating chat chrome (Android).
+/// Subtle hairline border color for non-blurred floating chat chrome.
 Color nonBlurredChromeBorderColor(
   ColorScheme colorScheme, {
   required bool isDark,
@@ -36,7 +70,7 @@ class ComposerGlassStyle {
     this.lightBottomAlpha = 0.40,
     this.darkTopAlpha = 0.05,
     this.darkBottomAlpha = 0.18,
-    this.blurSigma = 20,
+    this.blurSigma = floatingChromeBlurSigma,
     this.fillOpacity = 0.72,
   });
 

@@ -1,7 +1,6 @@
 import '../../../widgets/shortcut_tooltip.dart';
 
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -162,7 +161,7 @@ class SessionModeBar extends StatelessWidget {
         antigravitySettings != null && antigravitySettings.models.isNotEmpty;
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final useBlur = useLiveBackdropBlur;
+    final useBlur = shouldUseLiveBackdropBlur(context);
 
     void openSettings() {
       if (isCodex) {
@@ -318,8 +317,8 @@ class SessionModeBar extends StatelessWidget {
     final bar = useBlur
         ? ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: BackdropFilter.grouped(
+              filter: floatingChromeBlurFilter,
               child: barContent,
             ),
           )

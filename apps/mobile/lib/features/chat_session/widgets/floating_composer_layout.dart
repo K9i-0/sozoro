@@ -134,6 +134,7 @@ class FloatingComposerLayout extends StatefulWidget {
 }
 
 class _FloatingComposerLayoutState extends State<FloatingComposerLayout> {
+  final BackdropKey _backdropKey = BackdropKey();
   ValueListenable<KeyboardGuideFrame?>? _keyboardFrame;
   bool _composerFocused = false;
   bool _completionVisible = false;
@@ -236,58 +237,61 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncOrigin());
     }
 
-    return CustomMultiChildLayout(
-      delegate: _FloatingComposerLayoutDelegate(
-        keyboardTop: floating ? frame.rect.top - _origin.dy : null,
-        completionReserve: _completionVisible
-            ? floatingComposerCompletionReserve
-            : 0,
-        onObscuredBottomChanged: _onObscuredBottomChanged,
-      ),
-      children: [
-        LayoutId(
-          id: _Slot.content,
-          child: FloatingComposerStatus(
-            isFloating: floating,
-            obscuredBottom: _obscuredBottom,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              // Inner taps (buttons, links) win the arena; plain chat area
-              // taps close the floating keyboard.
-              onTap: floating ? _dismissKeyboard : null,
-              child: widget.content,
+    return BackdropGroup(
+      backdropKey: _backdropKey,
+      child: CustomMultiChildLayout(
+        delegate: _FloatingComposerLayoutDelegate(
+          keyboardTop: floating ? frame.rect.top - _origin.dy : null,
+          completionReserve: _completionVisible
+              ? floatingComposerCompletionReserve
+              : 0,
+          onObscuredBottomChanged: _onObscuredBottomChanged,
+        ),
+        children: [
+          LayoutId(
+            id: _Slot.content,
+            child: FloatingComposerStatus(
+              isFloating: floating,
+              obscuredBottom: _obscuredBottom,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                // Inner taps (buttons, links) win the arena; plain chat area
+                // taps close the floating keyboard.
+                onTap: floating ? _dismissKeyboard : null,
+                child: widget.content,
+              ),
             ),
           ),
-        ),
-        LayoutId(id: _Slot.bars, child: widget.bars),
-        if (composer != null)
-          LayoutId(
-            id: _Slot.composer,
-            child: FloatingComposerScope(
-              onCompletionVisibilityChanged: _onCompletionVisibilityChanged,
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                includeSemantics: false,
-                onFocusChange: _onComposerFocusChanged,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onVerticalDragStart: floating
-                      ? (_) => _composerDragDistance = 0
-                      : null,
-                  onVerticalDragUpdate: floating
-                      ? (details) => _composerDragDistance += details.delta.dy
-                      : null,
-                  onVerticalDragEnd: floating ? _onComposerDragEnd : null,
-                  child: _FloatingComposerFrame(
-                    floating: floating,
-                    child: composer,
+          LayoutId(id: _Slot.bars, child: widget.bars),
+          if (composer != null)
+            LayoutId(
+              id: _Slot.composer,
+              child: FloatingComposerScope(
+                onCompletionVisibilityChanged: _onCompletionVisibilityChanged,
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  includeSemantics: false,
+                  onFocusChange: _onComposerFocusChanged,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragStart: floating
+                        ? (_) => _composerDragDistance = 0
+                        : null,
+                    onVerticalDragUpdate: floating
+                        ? (details) => _composerDragDistance += details.delta.dy
+                        : null,
+                    onVerticalDragEnd: floating ? _onComposerDragEnd : null,
+                    child: _FloatingComposerFrame(
+                      floating: floating,
+                      child: composer,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -377,7 +381,7 @@ class _FloatingComposerFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const style = ComposerGlassStyle();
-    final useBlur = useLiveBackdropBlur;
+    final useBlur = shouldUseLiveBackdropBlur(context);
     final radius = BorderRadius.circular(floating ? 20 : 0);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -385,7 +389,7 @@ class _FloatingComposerFrame extends StatelessWidget {
     final edgeColor = useBlur
         ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.55)
         : nonBlurredChromeBorderColor(cs, isDark: isDark);
-    // Frosted glass on Apple/desktop; solid elevated surface on Android to
+    // Frosted glass when enabled; solid elevated surface when disabled to
     // avoid live BackdropFilter blur passes and crisp text bleed-through.
     final surfaceDecoration = BoxDecoration(
       borderRadius: radius,
@@ -447,11 +451,13 @@ class _FloatingComposerFrame extends StatelessWidget {
             // Always clip: an unclipped BackdropFilter blurs the whole screen.
             clipBehavior: floating ? Clip.antiAlias : Clip.hardEdge,
             child: useBlur
-                ? BackdropFilter(
-                    filter: ImageFilter.blur(
-                      sigmaX: style.blurSigma,
-                      sigmaY: style.blurSigma,
-                    ),
+                ? BackdropFilter.grouped(
+                    filter: style.blurSigma == floatingChromeBlurSigma
+                        ? floatingChromeBlurFilter
+                        : ImageFilter.blur(
+                            sigmaX: style.blurSigma,
+                            sigmaY: style.blurSigma,
+                          ),
                     child: frostedChild,
                   )
                 : frostedChild,

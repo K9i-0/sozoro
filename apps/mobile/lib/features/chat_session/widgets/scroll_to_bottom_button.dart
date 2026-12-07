@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../../widgets/frosted_composer.dart';
@@ -14,7 +12,7 @@ class ScrollToBottomButton extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final useBlur = useLiveBackdropBlur;
+    final useBlur = shouldUseLiveBackdropBlur(context);
 
     final buttonSurface = DecoratedBox(
       decoration: BoxDecoration(
@@ -75,8 +73,8 @@ class ScrollToBottomButton extends StatelessWidget {
         child: useBlur
             ? ClipRRect(
                 borderRadius: BorderRadius.circular(18),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: BackdropFilter.grouped(
+                  filter: floatingChromeBlurFilter,
                   child: buttonSurface,
                 ),
               )
