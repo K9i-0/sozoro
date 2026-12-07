@@ -94,7 +94,7 @@ class ResultChip extends StatelessWidget {
               ),
               constraints: BoxConstraints(
                 maxWidth:
-                    MediaQuery.of(context).size.width *
+                    MediaQuery.sizeOf(context).width *
                     AppSpacing.maxBubbleWidthFraction,
               ),
               decoration: BoxDecoration(

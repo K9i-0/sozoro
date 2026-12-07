@@ -188,7 +188,7 @@ class ChatInputBar extends StatelessWidget {
         left: 8,
         right: 8,
         top: 8,
-        bottom: MediaQuery.of(context).padding.bottom + 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 8,
       ),
       // On frosted glass the composer frame paints the background. Keep a
       // decoration either way: a null one changes Container's subtree and
@@ -345,11 +345,16 @@ class _ComposerToolbarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final button = ShortcutTooltip(
+    final resolvedBackground = backgroundColor == null
+        ? Colors.transparent
+        : enabled
+        ? backgroundColor!
+        : backgroundColor!.withValues(alpha: backgroundColor!.a * 0.38);
+    return ShortcutTooltip(
       message: tooltip,
       shortcutId: shortcutId,
       child: Material(
-        color: backgroundColor ?? Colors.transparent,
+        color: resolvedBackground,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           key: inkWellKey,
@@ -361,8 +366,6 @@ class _ComposerToolbarButton extends StatelessWidget {
         ),
       ),
     );
-    if (enabled) return button;
-    return Opacity(opacity: 0.38, child: button);
   }
 }
 
@@ -403,7 +406,9 @@ class _DedentButton extends StatelessWidget {
       child: Icon(
         Icons.format_indent_decrease,
         size: 18,
-        color: cs.onSurfaceVariant,
+        color: enabled
+            ? cs.onSurfaceVariant
+            : cs.onSurfaceVariant.withValues(alpha: 0.38),
       ),
     );
   }
@@ -451,7 +456,9 @@ class _MentionButton extends StatelessWidget {
         style: TextStyle(
           fontSize: 17,
           fontWeight: FontWeight.w600,
-          color: cs.onSurfaceVariant,
+          color: enabled
+              ? cs.onSurfaceVariant
+              : cs.onSurfaceVariant.withValues(alpha: 0.38),
         ),
       ),
     );
@@ -1530,33 +1537,36 @@ class _SendButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context);
-    return Opacity(
-      opacity: enabled ? 1.0 : 0.36,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
-        child: ShortcutTooltip(
-          message: switch (delivery) {
-            InputDelivery.steer => l.sendAsSteer,
-            InputDelivery.queue => l.sendAsQueue,
-            null => l.tooltipSendMessage,
-          },
-          shortcutId: delivery == null ? 'send_message' : null,
-          child: IconButton(
-            key: const ValueKey('send_button'),
-            onPressed: enabled ? onSend : null,
-            onLongPress: enabled ? onLongPress : null,
-            icon: Icon(
-              switch (delivery) {
-                InputDelivery.steer => Icons.subdirectory_arrow_left,
-                InputDelivery.queue => Icons.schedule_send_outlined,
-                null => Icons.arrow_upward,
-              },
-              color: cs.onPrimary,
-              size: 20,
-            ),
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-            padding: EdgeInsets.zero,
+    final backgroundColor = enabled
+        ? cs.primary
+        : cs.primary.withValues(alpha: 0.36);
+    final foregroundColor = enabled
+        ? cs.onPrimary
+        : cs.onPrimary.withValues(alpha: 0.36);
+    return DecoratedBox(
+      decoration: BoxDecoration(color: backgroundColor, shape: BoxShape.circle),
+      child: ShortcutTooltip(
+        message: switch (delivery) {
+          InputDelivery.steer => l.sendAsSteer,
+          InputDelivery.queue => l.sendAsQueue,
+          null => l.tooltipSendMessage,
+        },
+        shortcutId: delivery == null ? 'send_message' : null,
+        child: IconButton(
+          key: const ValueKey('send_button'),
+          onPressed: enabled ? onSend : null,
+          onLongPress: enabled ? onLongPress : null,
+          icon: Icon(
+            switch (delivery) {
+              InputDelivery.steer => Icons.subdirectory_arrow_left,
+              InputDelivery.queue => Icons.schedule_send_outlined,
+              null => Icons.arrow_upward,
+            },
+            color: foregroundColor,
+            size: 20,
           ),
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          padding: EdgeInsets.zero,
         ),
       ),
     );

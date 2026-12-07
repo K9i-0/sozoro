@@ -713,14 +713,47 @@ class _CodexChatBody extends HookWidget {
 
     // --- Bloc state ---
     final chatSessionCubit = context.read<ChatSessionCubit>();
-    final sessionState = context.watch<ChatSessionCubit>().state;
-    final bridgeState = context.watch<ConnectionCubit>().state;
+    final sessionSlice = context
+        .select<
+          ChatSessionCubit,
+          ({
+            String? projectPath,
+            String? worktreePath,
+            ProcessStatus status,
+            ApprovalState approval,
+            bool inPlanMode,
+            QueuedInputItem? queuedInput,
+            CodexGoal? goal,
+            CodexRecoveryInfo? recovery,
+            bool sessionUnavailable,
+            bool sessionContextLoaded,
+            bool hasSentUserMessage,
+            bool showsEmptyGitHubEntry,
+            bool supportsMessageEdit,
+          })
+        >(
+          (cubit) => (
+            projectPath: cubit.state.projectPath,
+            worktreePath: cubit.state.worktreePath,
+            status: cubit.state.status,
+            approval: cubit.state.approval,
+            inPlanMode: cubit.state.inPlanMode,
+            queuedInput: cubit.state.queuedInput,
+            goal: cubit.state.goal,
+            recovery: cubit.state.recovery,
+            sessionUnavailable: cubit.state.sessionUnavailable,
+            sessionContextLoaded: cubit.state.sessionContextLoaded,
+            hasSentUserMessage: _hasSentUserMessage(cubit.state.entries),
+            showsEmptyGitHubEntry: showsEmptyChatGitHubEntry(cubit.state),
+            supportsMessageEdit: cubit.supportsMessageEdit,
+          ),
+        );
     final effectiveProjectPath = firstNonEmptyProjectPath(
-      sessionState.projectPath,
+      sessionSlice.projectPath,
       projectPath,
     );
     final effectiveWorktreePath = firstNonEmptyProjectPath(
-      sessionState.worktreePath,
+      sessionSlice.worktreePath,
       worktreePath,
     );
     final gitProjectPath = effectiveWorktreePath ?? effectiveProjectPath;
@@ -733,8 +766,7 @@ class _CodexChatBody extends HookWidget {
     final parentState = context
         .findAncestorStateOfType<_CodexSessionScreenState>();
     final canCopyCodexCliJoinCommand =
-        codexCliJoinCommand.value != null &&
-        _hasSentUserMessage(sessionState.entries);
+        codexCliJoinCommand.value != null && sessionSlice.hasSentUserMessage;
     void handleExploreResult(ExploreScreenResult result) {
       if (!context.mounted) return;
       parentState?.updateExplorerState(
@@ -748,10 +780,11 @@ class _CodexChatBody extends HookWidget {
 
     void handleFilePeekOpened(String filePath) {
       if (!context.mounted) return;
+      final currentState = context.read<ChatSessionCubit>().state;
       final currentPath =
-          parentState?._explorerCurrentPath ?? sessionState.explorerCurrentPath;
+          parentState?._explorerCurrentPath ?? currentState.explorerCurrentPath;
       final recentPeekedFiles = updateRecentPeekedFiles(
-        parentState?._recentPeekedFiles ?? sessionState.recentPeekedFiles,
+        parentState?._recentPeekedFiles ?? currentState.recentPeekedFiles,
         filePath,
       );
       parentState?.updateExplorerState(
@@ -876,14 +909,12 @@ class _CodexChatBody extends HookWidget {
     });
 
     // --- Destructure state ---
-    final status = sessionState.status;
-    final supportsMessageEdit = context.select<ChatSessionCubit, bool>(
-      (cubit) => cubit.supportsMessageEdit,
-    );
-    final approval = sessionState.approval;
-    final inPlanMode = sessionState.inPlanMode;
-    final queuedInput = sessionState.queuedInput;
-    final currentGoal = _goalCardData(sessionState.goal);
+    final status = sessionSlice.status;
+    final supportsMessageEdit = sessionSlice.supportsMessageEdit;
+    final approval = sessionSlice.approval;
+    final inPlanMode = sessionSlice.inPlanMode;
+    final queuedInput = sessionSlice.queuedInput;
+    final currentGoal = _goalCardData(sessionSlice.goal);
 
     // Approval state pattern matching (Codex: permission + ask-user only)
     String? pendingToolUseId;
@@ -1083,12 +1114,15 @@ class _CodexChatBody extends HookWidget {
                           ),
                           onPressed: () async {
                             final shell = WorkspaceShellScreen.maybeOf(context);
+                            final currentState = context
+                                .read<ChatSessionCubit>()
+                                .state;
                             final initialPath =
                                 parentState?._explorerCurrentPath ??
-                                sessionState.explorerCurrentPath;
+                                currentState.explorerCurrentPath;
                             final recentPeekedFiles =
                                 parentState?._recentPeekedFiles ??
-                                sessionState.recentPeekedFiles;
+                                currentState.recentPeekedFiles;
                             if (shell?.canOpenToolPane ?? false) {
                               shell!.openExplorePane(
                                 sessionId: sessionId,
@@ -1379,7 +1413,7 @@ class _CodexChatBody extends HookWidget {
                     ),
                   ],
                 ),
-                body: sessionState.sessionUnavailable
+                body: sessionSlice.sessionUnavailable
                     ? SessionUnavailableView(
                         onOpenRecentSessions:
                             onBackToSessions ??
@@ -1392,9 +1426,21 @@ class _CodexChatBody extends HookWidget {
             },
             child: Column(
               children: [
-                if (bridgeState == BridgeConnectionState.reconnecting ||
-                    bridgeState == BridgeConnectionState.disconnected)
-                  ReconnectBanner(bridgeState: bridgeState),
+                BlocSelector<
+                  ConnectionCubit,
+                  BridgeConnectionState,
+                  BridgeConnectionState?
+                >(
+                  selector: (state) =>
+                      state == BridgeConnectionState.reconnecting ||
+                          state == BridgeConnectionState.disconnected
+                      ? state
+                      : null,
+                  builder: (context, bannerState) {
+                    if (bannerState == null) return const SizedBox.shrink();
+                    return ReconnectBanner(bridgeState: bannerState);
+                  },
+                ),
                 Expanded(
                   child: FloatingComposerLayout(
                     content: BottomOverlayLayout(
@@ -1466,10 +1512,16 @@ class _CodexChatBody extends HookWidget {
                                                 final originalText =
                                                     _extractPlanText(
                                                       pendingPermission,
-                                                      sessionState.entries,
+                                                      context
+                                                          .read<
+                                                            ChatSessionCubit
+                                                          >()
+                                                          .state
+                                                          .entries,
                                                     );
-                                                if (originalText == null)
+                                                if (originalText == null) {
                                                   return;
+                                                }
                                                 showPlanDetailSheet(
                                                   context,
                                                   originalText,
@@ -1481,7 +1533,7 @@ class _CodexChatBody extends HookWidget {
                                 ),
                               ),
                             ),
-                      topOverlay: sessionState.sessionContextLoaded
+                      topOverlay: sessionSlice.sessionContextLoaded
                           ? Positioned(
                               top: 0,
                               left: 0,
@@ -1489,9 +1541,11 @@ class _CodexChatBody extends HookWidget {
                               child: Center(
                                 child: SessionModeBar(
                                   showExtendedCodexEfforts: context
-                                      .watch<SettingsCubit>()
-                                      .state
-                                      .showExtendedCodexEfforts,
+                                      .select<SettingsCubit, bool>(
+                                        (cubit) => cubit
+                                            .state
+                                            .showExtendedCodexEfforts,
+                                      ),
                                   onBeforeRestart: () async {
                                     draftService.saveDraft(
                                       sessionId,
@@ -1503,14 +1557,17 @@ class _CodexChatBody extends HookWidget {
                             )
                           : null,
                       floatingButtonBuilder: (overlayHeight) {
-                        if (!scroll.showScrollToLatest) {
-                          return const SizedBox.shrink();
-                        }
                         return Positioned(
                           right: 12,
                           bottom: overlayHeight + 12,
-                          child: ScrollToBottomButton(
-                            onPressed: scroll.goToLatest,
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable:
+                                scroll.showScrollToLatestListenable,
+                            builder: (context, show, child) =>
+                                show ? child! : const SizedBox.shrink(),
+                            child: ScrollToBottomButton(
+                              onPressed: scroll.goToLatest,
+                            ),
                           ),
                         );
                       },
@@ -1555,12 +1612,15 @@ class _CodexChatBody extends HookWidget {
                             },
                             scrollToUserEntry: scrollToUserEntry,
                             collapseToolResults: collapseToolResults,
-                            bottomPadding: chatListBottomPaddingFor(
-                              sessionState,
-                              projectPath: effectiveProjectPath,
-                            ),
+                            bottomPadding:
+                                effectiveProjectPath != null &&
+                                    effectiveProjectPath.isNotEmpty &&
+                                    sessionSlice.showsEmptyGitHubEntry
+                                ? 8 + emptyChatGitHubEntryHeight
+                                : 8,
                             isCodex: true,
-                            isReadingHistory: scroll.isReadingHistory,
+                            isReadingHistoryListenable:
+                                scroll.isReadingHistoryListenable,
                             onScrollMetricsChanged:
                                 scroll.onScrollMetricsChanged,
                             onFilePeekOpened: context
@@ -1579,7 +1639,7 @@ class _CodexChatBody extends HookWidget {
                     bars: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (sessionState.recovery case final recovery?
+                        if (sessionSlice.recovery case final recovery?
                             when recovery.enabled &&
                                 [
                                   'waiting',
@@ -1602,7 +1662,7 @@ class _CodexChatBody extends HookWidget {
                               onEdit: () => unawaited(
                                 _showCodexGoalEditor(
                                   context,
-                                  sessionState.goal?.objective ??
+                                  sessionSlice.goal?.objective ??
                                       currentGoal.objective,
                                 ),
                               ),

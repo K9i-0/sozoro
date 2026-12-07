@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart'
@@ -8,6 +6,7 @@ import 'package:flutter/rendering.dart'
         RenderProxyBox,
         RenderSliverMultiBoxAdaptor,
         RenderViewportBase,
+        ScrollCacheExtent,
         ScrollDirection,
         applyGrowthDirectionToAxisDirection;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -559,6 +558,11 @@ bool isEditableTextFocused() {
   return editable != null && !editable.widget.readOnly;
 }
 
+/// Test hook invoked whenever [_ChatMessageListState._measureVisibleAnchor]
+/// walks the visible render tree to compute a scroll anchor.
+@visibleForTesting
+VoidCallback? debugOnChatListMeasureVisibleAnchor;
+
 class ChatMessageList extends StatefulWidget {
   final String sessionId;
   final IndexedScrollController scrollController;
@@ -574,6 +578,7 @@ class ChatMessageList extends StatefulWidget {
   final bool liteMode;
   final ChatDisplayFilter? displayFilter;
   final bool isReadingHistory;
+  final ValueListenable<bool>? isReadingHistoryListenable;
   final ValueChanged<String>? onFilePeekOpened;
 
   /// Project path for file peek (reading files from Bridge).
@@ -605,6 +610,7 @@ class ChatMessageList extends StatefulWidget {
     this.liteMode = false,
     this.displayFilter,
     this.isReadingHistory = false,
+    this.isReadingHistoryListenable,
     this.onFilePeekOpened,
   });
 
@@ -633,23 +639,33 @@ class _ChatMessageListState extends State<ChatMessageList> {
       widget.displayFilter ??
       (widget.liteMode ? ChatDisplayFilter.recommended : ChatDisplayFilter.all);
 
+  bool get _isReadingHistory =>
+      widget.isReadingHistoryListenable?.value ?? widget.isReadingHistory;
+
+  bool get _isUserScrolling =>
+      widget.scrollController.hasClients &&
+      widget.scrollController.position.isScrollingNotifier.value;
+
   /// Rows to display: compaction folding first, then display filter.
-  List<ChatEntry> _displayEntries(ChatSessionState state) {
-    final entries = state.entries;
-    final compacting = state.status == ProcessStatus.compacting;
+  List<ChatEntry> _displayEntries({
+    required List<ChatEntry> entries,
+    required bool olderHistoryAvailable,
+    required ProcessStatus status,
+  }) {
+    final compacting = status == ProcessStatus.compacting;
     final filter = _effectiveDisplayFilter;
     if (_projectedEntries == null ||
         !listEquals(_projectionSource, entries) ||
-        _projectionOlderHistory != state.olderHistoryAvailable ||
+        _projectionOlderHistory != olderHistoryAvailable ||
         _projectionCompacting != compacting ||
         _projectionFilter != filter) {
       _projectionSource = entries;
-      _projectionOlderHistory = state.olderHistoryAvailable;
+      _projectionOlderHistory = olderHistoryAvailable;
       _projectionCompacting = compacting;
       _projectionFilter = filter;
       final folded = compactionVisibleEntries(
         entries,
-        olderHistoryAvailable: state.olderHistoryAvailable,
+        olderHistoryAvailable: olderHistoryAvailable,
         compacting: compacting,
       );
       _projectedEntries = filter.isFiltered
@@ -670,7 +686,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     );
   }
 
-  ChatSessionState? _derivedForState;
+  _ChatListSessionSlice? _derivedForSlice;
   List<ChatEntry>? _derivedEntries;
   List<ChatEntry>? _derivedSourceEntries;
   String? _derivedForHttpBaseUrl;
@@ -782,7 +798,12 @@ class _ChatMessageListState extends State<ChatMessageList> {
   /// Uses [IndexedScrollController.scrollToIndex] which handles both on-screen
   /// and off-screen items correctly with variable-height widgets.
   void _scrollToUserEntry(UserChatEntry entry) {
-    final entries = _displayEntries(context.read<ChatSessionCubit>().state);
+    final state = context.read<ChatSessionCubit>().state;
+    final entries = _displayEntries(
+      entries: state.entries,
+      olderHistoryAvailable: state.olderHistoryAvailable,
+      status: state.status,
+    );
     final idx = entries.indexOf(entry);
     if (idx < 0) return;
     widget.scrollController.scrollToIndex(
@@ -799,7 +820,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
   /// This also runs while the user drags or flings: content growing below
   /// the reading position must not push the text under their finger.
   void _captureVisibleAnchor() {
-    if (!widget.isReadingHistory ||
+    if (!_isReadingHistory ||
         !widget.scrollController.hasClients ||
         widget.scrollController.isAutoScrolling ||
         _anchorCorrectionScheduled) {
@@ -818,6 +839,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
   }
 
   _VisibleAnchor? _measureVisibleAnchor() {
+    assert(() {
+      debugOnChatListMeasureVisibleAnchor?.call();
+      return true;
+    }());
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewport == null || !viewport.attached || !viewport.hasSize) {
@@ -875,13 +900,16 @@ class _ChatMessageListState extends State<ChatMessageList> {
     _anchorTrackedPixels = pixels;
   }
 
-  void _scheduleAnchorMeasurement() {
+  void _scheduleAnchorMeasurement({bool ignoreCurrentScrollingFlag = false}) {
     if (_anchorMeasurementScheduled) return;
+    if (!ignoreCurrentScrollingFlag && _isUserScrolling) return;
     _anchorMeasurementScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _anchorMeasurementScheduled = false;
-      if (!mounted || !widget.scrollController.hasClients) return;
-      _measuredResizeAnchor = widget.isReadingHistory
+      if (!mounted || !widget.scrollController.hasClients || _isUserScrolling) {
+        return;
+      }
+      _measuredResizeAnchor = _isReadingHistory
           ? _measureVisibleAnchor()
           : null;
       _measuredResizeOffset = widget.scrollController.offset;
@@ -892,7 +920,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     final anchor = _measuredResizeAnchor;
     if (anchor == null ||
         _anchorCorrectionScheduled ||
-        !widget.isReadingHistory ||
+        !_isReadingHistory ||
         !widget.scrollController.hasClients ||
         widget.scrollController.isAutoScrolling ||
         widget.scrollController.position.isScrollingNotifier.value) {
@@ -920,7 +948,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     _pendingAnchor = null;
     if (!mounted ||
         anchor == null ||
-        !widget.isReadingHistory ||
+        !_isReadingHistory ||
         !widget.scrollController.hasClients ||
         widget.scrollController.isAutoScrolling ||
         // A jump would cancel the user's drag or fling. While scrolling, the
@@ -943,7 +971,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
   double? _pendingAnchorCorrection() {
     if (!mounted ||
-        !widget.isReadingHistory ||
+        !_isReadingHistory ||
         !widget.scrollController.hasClients ||
         widget.scrollController.isAutoScrolling) {
       return null;
@@ -1074,13 +1102,17 @@ class _ChatMessageListState extends State<ChatMessageList> {
   Widget build(BuildContext context) {
     chatListPerformanceProbe.recordBuild();
     _notifyScrollMetricsAfterLayout();
-    final chatState = context.watch<ChatSessionCubit>().state;
-    final hiddenToolUseIds = chatState.hiddenToolUseIds;
-    final allEntries = _displayEntries(chatState);
-    final activePermissionId = switch (chatState.approval) {
-      ApprovalPermission(:final toolUseId) => toolUseId,
-      _ => null,
-    };
+    final sessionSlice = context
+        .select<ChatSessionCubit, _ChatListSessionSlice>(
+          (cubit) => _ChatListSessionSlice.fromState(cubit.state),
+        );
+    final hiddenToolUseIds = sessionSlice.hiddenToolUseIds;
+    final allEntries = _displayEntries(
+      entries: sessionSlice.entries,
+      olderHistoryAvailable: sessionSlice.olderHistoryAvailable,
+      status: sessionSlice.status,
+    );
+    final activePermissionId = sessionSlice.activePermissionId;
 
     // Watch only coarse streaming flags (not the full streaming text or
     // per-second activity updates) so the list rebuilds only when row
@@ -1113,13 +1145,13 @@ class _ChatMessageListState extends State<ChatMessageList> {
         streamingFlags.isStreaming &&
         (streamingFlags.hasText || hasVisibleThinking);
     final derivedData = _deriveData(
-      chatState,
+      sessionSlice,
       allEntries,
       activePermissionId: activePermissionId,
     );
-    final hasApproval = chatState.approval is! ApprovalNone;
+    final hasApproval = sessionSlice.hasApproval;
     final hasActivityBar = shouldShowLiveAgentActivityBar(
-      status: chatState.status,
+      status: sessionSlice.status,
       hasApproval: hasApproval,
       isPreparingTool: streamingFlags.isPreparingTool,
       hasStreamingText: streamingFlags.hasText,
@@ -1127,7 +1159,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     );
     final totalCount =
         allEntries.length + (hasStreaming ? 1 : 0) + (hasActivityBar ? 1 : 0);
-    final entryKeys = _entryKeys(allEntries);
+    final entryKeys = derivedData.entryKeys;
     if (!_wasStreaming && hasStreaming) {
       _streamingStartEntryCount = allEntries.length;
     } else if (_wasStreaming && !hasStreaming) {
@@ -1157,12 +1189,6 @@ class _ChatMessageListState extends State<ChatMessageList> {
       _captureVisibleAnchor();
     }
     _lastBottomInset = bottomInset;
-    final childIndexByEntryKey = <String, int>{
-      for (var entryIndex = 0; entryIndex < allEntries.length; entryIndex++)
-        entryKeys[entryIndex]: totalCount - 1 - entryIndex,
-      if (hasStreaming) 'streaming': totalCount - 1 - allEntries.length,
-      if (hasActivityBar) 'agent_activity_bar': 0,
-    };
     final effectiveHiddenToolUseIds = {
       ...hiddenToolUseIds,
       ...derivedData.completedGeneratedImageToolUseIds,
@@ -1172,6 +1198,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
     return MultiBlocListener(
       listeners: [
         BlocListener<ChatSessionCubit, ChatSessionState>(
+          listenWhen: (previous, current) =>
+              _ChatListSessionSlice.fromState(previous) !=
+              _ChatListSessionSlice.fromState(current),
           listener: (_, _) => _captureVisibleAnchor(),
         ),
         BlocListener<StreamingStateCubit, StreamingState>(
@@ -1206,6 +1235,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
                 !FloatingComposerStatus.isFloatingOf(context)) {
               FocusScope.of(context).unfocus();
             }
+            if (notification.depth == 0 &&
+                notification is ScrollEndNotification) {
+              _scheduleAnchorMeasurement(ignoreCurrentScrollingFlag: true);
+            }
             return false;
           },
           child: _ViewportResizeObserver(
@@ -1225,8 +1258,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
                 child: ListView.builder(
                   controller: widget.scrollController,
                   reverse: true,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(500.0),
                   physics: MaintainReadingPositionOnResizePhysics(
-                    shouldMaintain: () => widget.isReadingHistory,
+                    shouldMaintain: () => _isReadingHistory,
                   ),
                   // Reach the newest message above the frosted composer while
                   // older ones scroll behind it.
@@ -1237,7 +1271,17 @@ class _ChatMessageListState extends State<ChatMessageList> {
                   itemCount: totalCount,
                   findChildIndexCallback: (key) {
                     if (key is! ValueKey<String>) return null;
-                    return childIndexByEntryKey[key.value];
+                    final value = key.value;
+                    if (hasActivityBar && value == 'agent_activity_bar') {
+                      return 0;
+                    }
+                    if (hasStreaming && value == 'streaming') {
+                      return totalCount - 1 - allEntries.length;
+                    }
+                    final entryIndex = derivedData.entryIndexByKey[value];
+                    return entryIndex == null
+                        ? null
+                        : totalCount - 1 - entryIndex;
                   },
                   itemBuilder: (context, index) {
                     // index 0 = newest entry (bottom of chat)
@@ -1248,7 +1292,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
                     if (hasActivityBar && entryIndex == totalCount - 1) {
                       return _AgentActivityBar(
                         key: const ValueKey<String>('agent_activity_bar'),
-                        status: chatState.status,
+                        status: sessionSlice.status,
                         hasApproval: hasApproval,
                         incompleteTool: derivedData.latestIncompleteToolUse,
                         hasStreamingText: streamingFlags.hasText,
@@ -1412,21 +1456,22 @@ class _ChatMessageListState extends State<ChatMessageList> {
   }
 
   _ChatListDerivedData _deriveData(
-    ChatSessionState chatState,
+    _ChatListSessionSlice sessionSlice,
     List<ChatEntry> entries, {
     required String? activePermissionId,
   }) {
     final cached = _derivedData;
     if (_derivedForHttpBaseUrl == widget.httpBaseUrl && cached != null) {
-      if (identical(_derivedForState, chatState)) return cached;
+      if (identical(_derivedForSlice, sessionSlice)) return cached;
       final previousEntries = _derivedEntries;
       if (previousEntries != null &&
           listEquals(previousEntries, entries) &&
-          listEquals(_derivedSourceEntries, chatState.entries) &&
-          _derivedForProcessStatus == chatState.status &&
-          _derivedForBackgroundAgentsActive == chatState.hasBackgroundAgents &&
+          listEquals(_derivedSourceEntries, sessionSlice.entries) &&
+          _derivedForProcessStatus == sessionSlice.status &&
+          _derivedForBackgroundAgentsActive ==
+              sessionSlice.hasBackgroundAgents &&
           _derivedForActivePermissionId == activePermissionId) {
-        _derivedForState = chatState;
+        _derivedForSlice = sessionSlice;
         return cached;
       }
     }
@@ -1444,7 +1489,13 @@ class _ChatMessageListState extends State<ChatMessageList> {
       imageItemsByAnchor[group.anchorEntryIndex] = items;
       imageGroupMemberIndices.addAll(group.memberEntryIndices);
     }
+    final entryKeys = _entryKeys(entries);
+    final entryIndexByKey = <String, int>{
+      for (var i = 0; i < entryKeys.length; i++) entryKeys[i]: i,
+    };
     final next = _ChatListDerivedData(
+      entryKeys: entryKeys,
+      entryIndexByKey: entryIndexByKey,
       imageGroupMemberIndices: imageGroupMemberIndices,
       imageItemsByAnchor: imageItemsByAnchor,
       completedGeneratedImageToolUseIds: completedGeneratedImageToolUseIds(
@@ -1459,22 +1510,24 @@ class _ChatMessageListState extends State<ChatMessageList> {
           ? const <int>{}
           : intermediateResultEntryIndices(
               entries,
-              backgroundAgentsActive: chatState.hasBackgroundAgents,
+              backgroundAgentsActive: sessionSlice.hasBackgroundAgents,
             ),
       permissionTranscriptStatuses: derivePermissionTranscriptStatuses(
-        chatState.entries,
-        processStatus: chatState.status,
+        sessionSlice.entries,
+        processStatus: sessionSlice.status,
         activeToolUseId: activePermissionId,
       ),
-      latestPlanText: _findPlanFromWriteTool(chatState.entries),
-      latestIncompleteToolUse: findLatestIncompleteToolUse(chatState.entries),
+      latestPlanText: _findPlanFromWriteTool(sessionSlice.entries),
+      latestIncompleteToolUse: findLatestIncompleteToolUse(
+        sessionSlice.entries,
+      ),
     );
-    _derivedForState = chatState;
+    _derivedForSlice = sessionSlice;
     _derivedEntries = entries;
-    _derivedSourceEntries = chatState.entries;
+    _derivedSourceEntries = sessionSlice.entries;
     _derivedForHttpBaseUrl = widget.httpBaseUrl;
-    _derivedForProcessStatus = chatState.status;
-    _derivedForBackgroundAgentsActive = chatState.hasBackgroundAgents;
+    _derivedForProcessStatus = sessionSlice.status;
+    _derivedForBackgroundAgentsActive = sessionSlice.hasBackgroundAgents;
     _derivedForActivePermissionId = activePermissionId;
     _derivedData = next;
     stopwatch?.stop();
@@ -1571,18 +1624,108 @@ class _ChatMessageListState extends State<ChatMessageList> {
   }
 
   int _assistantContentKey(List<AssistantContent> contents) {
-    final signature = contents
-        .map((content) {
-          return switch (content) {
-            TextContent(:final text) => 'text:$text',
-            ThinkingContent(:final thinking) => 'thinking:$thinking',
-            ToolUseContent(:final id, :final name, :final input) =>
-              'tool:$id:$name:${jsonEncode(input)}',
-          };
-        })
-        .join('|');
-    return signature.hashCode;
+    return Object.hashAll(
+      contents.map((content) {
+        return switch (content) {
+          TextContent(:final text) => Object.hash('text', text),
+          ThinkingContent(:final thinking) => Object.hash('thinking', thinking),
+          ToolUseContent(:final id, :final name, :final input) => Object.hash(
+            'tool',
+            id,
+            name,
+            _stableValueHash(input),
+          ),
+        };
+      }),
+    );
   }
+
+  int _stableValueHash(Object? value, {int depth = 0}) {
+    if (value == null || value is num || value is bool || value is String) {
+      return value.hashCode;
+    }
+    if (depth >= 4) {
+      return value.runtimeType.hashCode;
+    }
+    if (value is List) {
+      return Object.hashAll(
+        value.map((item) => _stableValueHash(item, depth: depth + 1)),
+      );
+    }
+    if (value is Map) {
+      return Object.hashAllUnordered(
+        value.entries.map(
+          (entry) => Object.hash(
+            entry.key,
+            _stableValueHash(entry.value, depth: depth + 1),
+          ),
+        ),
+      );
+    }
+    return value.hashCode;
+  }
+}
+
+class _ChatListSessionSlice {
+  final List<ChatEntry> entries;
+  final bool olderHistoryAvailable;
+  final ProcessStatus status;
+  final Set<String> hiddenToolUseIds;
+  final String? activePermissionId;
+  final bool hasApproval;
+  final bool hasBackgroundAgents;
+
+  const _ChatListSessionSlice({
+    required this.entries,
+    required this.olderHistoryAvailable,
+    required this.status,
+    required this.hiddenToolUseIds,
+    required this.activePermissionId,
+    required this.hasApproval,
+    required this.hasBackgroundAgents,
+  });
+
+  factory _ChatListSessionSlice.fromState(ChatSessionState state) {
+    final activePermissionId = switch (state.approval) {
+      ApprovalPermission(:final toolUseId) => toolUseId,
+      _ => null,
+    };
+    return _ChatListSessionSlice(
+      entries: state.entries,
+      olderHistoryAvailable: state.olderHistoryAvailable,
+      status: state.status,
+      hiddenToolUseIds: state.hiddenToolUseIds,
+      activePermissionId: activePermissionId,
+      hasApproval: state.approval is! ApprovalNone,
+      hasBackgroundAgents: state.hasBackgroundAgents,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is _ChatListSessionSlice &&
+        olderHistoryAvailable == other.olderHistoryAvailable &&
+        status == other.status &&
+        activePermissionId == other.activePermissionId &&
+        hasApproval == other.hasApproval &&
+        hasBackgroundAgents == other.hasBackgroundAgents &&
+        (identical(entries, other.entries) ||
+            listEquals(entries, other.entries)) &&
+        (identical(hiddenToolUseIds, other.hiddenToolUseIds) ||
+            setEquals(hiddenToolUseIds, other.hiddenToolUseIds));
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    entries.length,
+    olderHistoryAvailable,
+    status,
+    hiddenToolUseIds.length,
+    activePermissionId,
+    hasApproval,
+    hasBackgroundAgents,
+  );
 }
 
 /// A row and the screen Y of the edge that should stay where it is.
@@ -1627,6 +1770,8 @@ class _LayoutSizeReporterRenderBox extends RenderProxyBox {
 }
 
 class _ChatListDerivedData {
+  final List<String> entryKeys;
+  final Map<String, int> entryIndexByKey;
   final Set<int> imageGroupMemberIndices;
   final Map<int, List<GeneratedImagePreviewItem>> imageItemsByAnchor;
   final Set<String> completedGeneratedImageToolUseIds;
@@ -1639,6 +1784,8 @@ class _ChatListDerivedData {
   final ToolUseContent? latestIncompleteToolUse;
 
   const _ChatListDerivedData({
+    required this.entryKeys,
+    required this.entryIndexByKey,
     required this.imageGroupMemberIndices,
     required this.imageItemsByAnchor,
     required this.completedGeneratedImageToolUseIds,
@@ -1699,12 +1846,14 @@ class _AgentActivityBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          SizedBox.square(
-            dimension: 12,
-            child: CircularProgressIndicator(
-              value: staticSpinner ? 0.7 : null,
-              strokeWidth: 1.8,
-              color: Theme.of(context).colorScheme.primary,
+          RepaintBoundary(
+            child: SizedBox.square(
+              dimension: 12,
+              child: CircularProgressIndicator(
+                value: staticSpinner ? 0.7 : null,
+                strokeWidth: 1.8,
+                color: Theme.of(context).colorScheme.primary,
+              ),
             ),
           ),
           const SizedBox(width: 8),

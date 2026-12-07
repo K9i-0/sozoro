@@ -682,14 +682,49 @@ class _ChatScreenBody extends HookWidget {
 
     // --- Bloc state ---
     final chatSessionCubit = context.read<ChatSessionCubit>();
-    final sessionState = context.watch<ChatSessionCubit>().state;
-    final bridgeState = context.watch<ConnectionCubit>().state;
+    final sessionSlice = context
+        .select<
+          ChatSessionCubit,
+          ({
+            String? projectPath,
+            String? worktreePath,
+            ProcessStatus status,
+            QueuedInputItem? queuedInput,
+            ApprovalState approval,
+            bool inPlanMode,
+            bool sessionUnavailable,
+            bool sessionContextLoaded,
+            bool showsEmptyGitHubEntry,
+            Provider effectiveProvider,
+            bool supportsMessageEdit,
+            bool supportsRewind,
+            bool supportsFork,
+            bool showsUsageSummary,
+          })
+        >(
+          (cubit) => (
+            projectPath: cubit.state.projectPath,
+            worktreePath: cubit.state.worktreePath,
+            status: cubit.state.status,
+            queuedInput: cubit.state.queuedInput,
+            approval: cubit.state.approval,
+            inPlanMode: cubit.state.inPlanMode,
+            sessionUnavailable: cubit.state.sessionUnavailable,
+            sessionContextLoaded: cubit.state.sessionContextLoaded,
+            showsEmptyGitHubEntry: showsEmptyChatGitHubEntry(cubit.state),
+            effectiveProvider: cubit.effectiveProvider,
+            supportsMessageEdit: cubit.supportsMessageEdit,
+            supportsRewind: cubit.supportsRewind,
+            supportsFork: cubit.supportsFork,
+            showsUsageSummary: cubit.showsUsageSummary,
+          ),
+        );
     final effectiveProjectPath = firstNonEmptyProjectPath(
-      sessionState.projectPath,
+      sessionSlice.projectPath,
       projectPath,
     );
     final effectiveWorktreePath = firstNonEmptyProjectPath(
-      sessionState.worktreePath,
+      sessionSlice.worktreePath,
       worktreePath,
     );
     final gitProjectPath = effectiveWorktreePath ?? effectiveProjectPath;
@@ -714,10 +749,11 @@ class _ChatScreenBody extends HookWidget {
 
     void handleFilePeekOpened(String filePath) {
       if (!context.mounted) return;
+      final currentState = context.read<ChatSessionCubit>().state;
       final currentPath =
-          parentState?._explorerCurrentPath ?? sessionState.explorerCurrentPath;
+          parentState?._explorerCurrentPath ?? currentState.explorerCurrentPath;
       final recentPeekedFiles = updateRecentPeekedFiles(
-        parentState?._recentPeekedFiles ?? sessionState.recentPeekedFiles,
+        parentState?._recentPeekedFiles ?? currentState.recentPeekedFiles,
         filePath,
       );
       parentState?.updateExplorerState(
@@ -745,9 +781,6 @@ class _ChatScreenBody extends HookWidget {
         shell?.unregisterSessionToolPaneBindings(sessionId);
       };
     }, [sessionId]);
-
-    final tokenUsage = _collectTokenUsage(sessionState.entries);
-    final toolUsage = _collectToolUsage(sessionState.entries);
 
     // --- Side effects subscription ---
     useEffect(() {
@@ -827,23 +860,15 @@ class _ChatScreenBody extends HookWidget {
     });
 
     // --- Destructure state ---
-    final status = sessionState.status;
-    final supportsMessageEdit = context.select<ChatSessionCubit, bool>(
-      (cubit) => cubit.supportsMessageEdit,
-    );
+    final status = sessionSlice.status;
+    final supportsMessageEdit = sessionSlice.supportsMessageEdit;
     // Provider capabilities (Antigravity has no rewind, fork or usage bar).
-    final supportsRewind = context.select<ChatSessionCubit, bool>(
-      (cubit) => cubit.supportsRewind,
-    );
-    final supportsFork = context.select<ChatSessionCubit, bool>(
-      (cubit) => cubit.supportsFork,
-    );
-    final showsUsageSummary = context.select<ChatSessionCubit, bool>(
-      (cubit) => cubit.showsUsageSummary,
-    );
-    final queuedInput = sessionState.queuedInput;
-    final approval = sessionState.approval;
-    final inPlanMode = sessionState.inPlanMode;
+    final supportsRewind = sessionSlice.supportsRewind;
+    final supportsFork = sessionSlice.supportsFork;
+    final showsUsageSummary = sessionSlice.showsUsageSummary;
+    final queuedInput = sessionSlice.queuedInput;
+    final approval = sessionSlice.approval;
+    final inPlanMode = sessionSlice.inPlanMode;
 
     // Approval state pattern matching
     String? pendingToolUseId;
@@ -1023,12 +1048,15 @@ class _ChatScreenBody extends HookWidget {
                           ),
                           onPressed: () async {
                             final shell = WorkspaceShellScreen.maybeOf(context);
+                            final currentState = context
+                                .read<ChatSessionCubit>()
+                                .state;
                             final initialPath =
                                 parentState?._explorerCurrentPath ??
-                                sessionState.explorerCurrentPath;
+                                currentState.explorerCurrentPath;
                             final recentPeekedFiles =
                                 parentState?._recentPeekedFiles ??
-                                sessionState.recentPeekedFiles;
+                                currentState.recentPeekedFiles;
                             if (shell?.canOpenToolPane ?? false) {
                               shell!.openExplorePane(
                                 sessionId: sessionId,
@@ -1289,7 +1317,7 @@ class _ChatScreenBody extends HookWidget {
                     ),
                   ],
                 ),
-                body: sessionState.sessionUnavailable
+                body: sessionSlice.sessionUnavailable
                     ? SessionUnavailableView(
                         onOpenRecentSessions:
                             onBackToSessions ??
@@ -1302,24 +1330,22 @@ class _ChatScreenBody extends HookWidget {
             },
             child: Column(
               children: [
-                if (showsUsageSummary)
-                  UsageSummaryBar(
-                    totalCost: sessionState.totalCost,
-                    totalDuration: sessionState.totalDuration,
-                    inputTokens: tokenUsage.inputTokens,
-                    cachedInputTokens: tokenUsage.cachedInputTokens,
-                    outputTokens: tokenUsage.outputTokens,
-                    thoughtTokens: tokenUsage.thoughtTokens,
-                    toolCalls: toolUsage.toolCalls,
-                    fileEdits: toolUsage.fileEdits,
-                    contextUsed:
-                        sessionState.antigravitySettings?.contextUsage?.used,
-                    contextSize:
-                        sessionState.antigravitySettings?.contextUsage?.size,
-                  ),
-                if (bridgeState == BridgeConnectionState.reconnecting ||
-                    bridgeState == BridgeConnectionState.disconnected)
-                  ReconnectBanner(bridgeState: bridgeState),
+                if (showsUsageSummary) const _SessionUsageSummaryBar(),
+                BlocSelector<
+                  ConnectionCubit,
+                  BridgeConnectionState,
+                  BridgeConnectionState?
+                >(
+                  selector: (state) =>
+                      state == BridgeConnectionState.reconnecting ||
+                          state == BridgeConnectionState.disconnected
+                      ? state
+                      : null,
+                  builder: (context, bannerState) {
+                    if (bannerState == null) return const SizedBox.shrink();
+                    return ReconnectBanner(bridgeState: bannerState);
+                  },
+                ),
                 Expanded(
                   child: FloatingComposerLayout(
                     content: BottomOverlayLayout(
@@ -1383,12 +1409,18 @@ class _ChatScreenBody extends HookWidget {
                                             ? () {
                                                 final originalText =
                                                     _extractPlanText(
-                                                      sessionState.entries,
+                                                      context
+                                                          .read<
+                                                            ChatSessionCubit
+                                                          >()
+                                                          .state
+                                                          .entries,
                                                       pendingPermission:
                                                           pendingPermission,
                                                     );
-                                                if (originalText == null)
+                                                if (originalText == null) {
                                                   return;
+                                                }
                                                 showPlanDetailSheet(
                                                   context,
                                                   originalText,
@@ -1400,7 +1432,7 @@ class _ChatScreenBody extends HookWidget {
                                 ),
                               ),
                             ),
-                      topOverlay: sessionState.sessionContextLoaded
+                      topOverlay: sessionSlice.sessionContextLoaded
                           ? Positioned(
                               top: 0,
                               left: 0,
@@ -1418,14 +1450,17 @@ class _ChatScreenBody extends HookWidget {
                             )
                           : null,
                       floatingButtonBuilder: (overlayHeight) {
-                        if (!scroll.showScrollToLatest) {
-                          return const SizedBox.shrink();
-                        }
                         return Positioned(
                           right: 12,
                           bottom: overlayHeight + 12,
-                          child: ScrollToBottomButton(
-                            onPressed: scroll.goToLatest,
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable:
+                                scroll.showScrollToLatestListenable,
+                            builder: (context, show, child) =>
+                                show ? child! : const SizedBox.shrink(),
+                            child: ScrollToBottomButton(
+                              onPressed: scroll.goToLatest,
+                            ),
                           ),
                         );
                       },
@@ -1488,12 +1523,15 @@ class _ChatScreenBody extends HookWidget {
                                 : null,
                             collapseToolResults: collapseToolResults,
                             scrollToUserEntry: scrollToUserEntry,
-                            bottomPadding: chatListBottomPaddingFor(
-                              sessionState,
-                              projectPath: effectiveProjectPath,
-                            ),
+                            bottomPadding:
+                                effectiveProjectPath != null &&
+                                    effectiveProjectPath.isNotEmpty &&
+                                    sessionSlice.showsEmptyGitHubEntry
+                                ? 8 + emptyChatGitHubEntryHeight
+                                : 8,
                             isCodex: false,
-                            isReadingHistory: scroll.isReadingHistory,
+                            isReadingHistoryListenable:
+                                scroll.isReadingHistoryListenable,
                             onScrollMetricsChanged:
                                 scroll.onScrollMetricsChanged,
                             onFilePeekOpened: context
@@ -1570,6 +1608,47 @@ class _ChatScreenBody extends HookWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SessionUsageSummaryBar extends StatelessWidget {
+  const _SessionUsageSummaryBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final data = context
+        .select<
+          ChatSessionCubit,
+          ({
+            List<ChatEntry> entries,
+            double totalCost,
+            Duration? totalDuration,
+            int? contextUsed,
+            int? contextSize,
+          })
+        >(
+          (cubit) => (
+            entries: cubit.state.entries,
+            totalCost: cubit.state.totalCost,
+            totalDuration: cubit.state.totalDuration,
+            contextUsed: cubit.state.antigravitySettings?.contextUsage?.used,
+            contextSize: cubit.state.antigravitySettings?.contextUsage?.size,
+          ),
+        );
+    final tokenUsage = _collectTokenUsage(data.entries);
+    final toolUsage = _collectToolUsage(data.entries);
+    return UsageSummaryBar(
+      totalCost: data.totalCost,
+      totalDuration: data.totalDuration,
+      inputTokens: tokenUsage.inputTokens,
+      cachedInputTokens: tokenUsage.cachedInputTokens,
+      outputTokens: tokenUsage.outputTokens,
+      thoughtTokens: tokenUsage.thoughtTokens,
+      toolCalls: toolUsage.toolCalls,
+      fileEdits: toolUsage.fileEdits,
+      contextUsed: data.contextUsed,
+      contextSize: data.contextSize,
     );
   }
 }

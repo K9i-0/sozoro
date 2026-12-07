@@ -93,7 +93,7 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
         ),
         constraints: BoxConstraints(
           maxWidth:
-              MediaQuery.of(context).size.width *
+              MediaQuery.sizeOf(context).width *
               AppSpacing.maxBubbleWidthFraction,
         ),
         decoration: BoxDecoration(
