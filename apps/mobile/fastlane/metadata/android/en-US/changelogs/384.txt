@@ -1,0 +1,2 @@
+• Background resume: keeps the session list and open panels in place when returning from the background instead of flashing the machine picker or full-screen loading screen.
+• Reconnect UX: delays reconnect banners and status indicators briefly so fast reconnects feel seamless, and avoids redundant loading skeletons when filters reload after reconnecting.

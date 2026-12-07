@@ -3,3 +3,4 @@
 • Settings: added a "Frosted glass effect" toggle under Appearance to turn backdrop blur on floating chat bars on or off.
 • Sketch: remembers the selected drawing tool, color, and stroke width across sessions.
 • Performance: reduced GPU, CPU, and battery usage during chat scrolling, Markdown streaming, and in the background by pausing idle work and connections, while keeping active background media playback working smoothly.
+• Background resume: returning to the app after a short time in the background now keeps the session list and open panels in place instead of briefly flashing the machine picker or full-screen loading skeleton, and avoids flashing reconnect banners when reconnecting quickly.
