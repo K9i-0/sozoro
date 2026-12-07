@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.212.3] - 2026-12-07
+
+### Changed
+
+- Performance (Android): throttled active chat and session-list status animations to a shared 15Hz clock, replaced heavy Material progress indicators with a lightweight rounded-arc spinner, cached the Sozoro logo neon glow offscreen, and flattened non-blurred floating chat chrome shadows to dramatically reduce GPU, CPU, and power usage during active turns and `/compact`.
+
+### Fixed
+
+- Mobile: updated app background/resume lifecycle tracking synchronously on lifecycle state changes so resume callbacks and background state detection remain reliable even when frame builds are suppressed while paused or hidden.
+
 ## [1.212.2] - 2026-12-07
 
 ### Fixed
