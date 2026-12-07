@@ -1,6 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+/// Whether floating chat chrome (composer, mode bar, scroll-to-bottom button)
+/// should use real-time `BackdropFilter(ImageFilter.blur(...))` over live
+/// scrolling content.
+///
+/// Disabled on Android, where stacked live Gaussian blurs over scrolling text
+/// under Impeller/Vulkan saturate mobile GPUs and trigger scroll compositing
+/// artifacts. Android renders a high-opacity tinted surface instead.
+bool get useLiveBackdropBlur => defaultTargetPlatform != TargetPlatform.android;
+
 /// Look of the frosted chat composer: clearly see-through, with a strong
 /// blur so text behind it stays unreadable.
 @immutable

@@ -377,70 +377,88 @@ class _FloatingComposerFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const style = ComposerGlassStyle();
+    final useBlur = useLiveBackdropBlur;
     final radius = BorderRadius.circular(floating ? 20 : 0);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final cs = theme.colorScheme;
-    final edgeColor = Colors.white.withValues(alpha: isDark ? 0.14 : 0.55);
-    // Frosted glass in the style of ScrollToBottomButton, more see-through.
-    final glass = BoxDecoration(
+    final edgeColor = useBlur
+        ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.55)
+        : cs.outlineVariant.withValues(alpha: isDark ? 0.65 : 0.85);
+    // Frosted glass on Apple/desktop; high-opacity tinted surface on Android
+    // to avoid live BackdropFilter blur passes over scrolling chat text.
+    final surfaceDecoration = BoxDecoration(
       borderRadius: radius,
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withValues(
-            alpha: isDark ? style.darkTopAlpha : style.lightTopAlpha,
-          ),
-          (isDark ? cs.surfaceContainerHigh : cs.surface).withValues(
-            alpha: isDark ? style.darkBottomAlpha : style.lightBottomAlpha,
-          ),
-        ],
-      ),
+      color: useBlur
+          ? null
+          : (isDark ? cs.surfaceContainerHigh : cs.surface).withValues(
+              alpha: isDark ? 0.96 : 0.97,
+            ),
+      gradient: useBlur
+          ? LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(
+                  alpha: isDark ? style.darkTopAlpha : style.lightTopAlpha,
+                ),
+                (isDark ? cs.surfaceContainerHigh : cs.surface).withValues(
+                  alpha: isDark
+                      ? style.darkBottomAlpha
+                      : style.lightBottomAlpha,
+                ),
+              ],
+            )
+          : null,
       // A full border would draw lines down the pane edges when docked.
       border: floating
           ? Border.all(color: edgeColor)
           : Border(top: BorderSide(color: edgeColor)),
     );
-    return MediaQuery.removePadding(
-      context: context,
-      removeBottom: floating,
-      child: DecoratedBox(
-        key: const ValueKey('floating_composer_frame'),
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [
-            if (floating)
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.08),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              )
-            else
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.15),
-                blurRadius: 8,
-                offset: const Offset(0, -2),
-              ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          // Always clip: an unclipped BackdropFilter blurs the whole screen.
-          clipBehavior: floating ? Clip.antiAlias : Clip.hardEdge,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: style.blurSigma,
-              sigmaY: style.blurSigma,
-            ),
-            child: DecoratedBox(
-              decoration: glass,
-              child: FrostedComposer(
-                enabled: true,
-                fillOpacity: style.fillOpacity,
-                child: child,
-              ),
-            ),
+    final frostedChild = DecoratedBox(
+      decoration: surfaceDecoration,
+      child: FrostedComposer(
+        enabled: true,
+        fillOpacity: useBlur ? style.fillOpacity : 0.92,
+        child: child,
+      ),
+    );
+    return RepaintBoundary(
+      child: MediaQuery.removePadding(
+        context: context,
+        removeBottom: floating,
+        child: DecoratedBox(
+          key: const ValueKey('floating_composer_frame'),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: [
+              if (floating)
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.08),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                )
+              else
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, -2),
+                ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            // Always clip: an unclipped BackdropFilter blurs the whole screen.
+            clipBehavior: floating ? Clip.antiAlias : Clip.hardEdge,
+            child: useBlur
+                ? BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: style.blurSigma,
+                      sigmaY: style.blurSigma,
+                    ),
+                    child: frostedChild,
+                  )
+                : frostedChild,
           ),
         ),
       ),

@@ -1,5 +1,6 @@
 import '../../../widgets/shortcut_tooltip.dart';
 
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
@@ -13,19 +14,40 @@ import '../../../utils/model_filter.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../widgets/desktop_option_palette.dart';
 import '../../../widgets/antigravity_model_options_panel.dart';
+import '../../../widgets/frosted_composer.dart';
 import '../../../theme/app_theme.dart';
 import '../../../theme/provider_style.dart';
 import '../../../widgets/claude_settings_panel.dart';
 import '../../../widgets/codex_effort_slider.dart';
 import '../../settings/state/settings_cubit.dart';
-import '../../settings/state/settings_state.dart';
 import '../state/chat_session_state.dart';
 import '../state/chat_session_cubit.dart';
 import 'codex_settings_sheet.dart';
 
-SettingsState? _watchSettingsState(BuildContext context) {
+({
+  ModelPickerStyle modelPickerStyle,
+  Set<String> enabledClaudeModels,
+  Set<String> enabledCodexModels,
+  Set<String> enabledAntigravityModels,
+})?
+_selectModeBarSettings(BuildContext context) {
   try {
-    return context.watch<SettingsCubit>().state;
+    return context.select<
+      SettingsCubit,
+      ({
+        ModelPickerStyle modelPickerStyle,
+        Set<String> enabledClaudeModels,
+        Set<String> enabledCodexModels,
+        Set<String> enabledAntigravityModels,
+      })
+    >(
+      (cubit) => (
+        modelPickerStyle: cubit.state.modelPickerStyle,
+        enabledClaudeModels: cubit.state.enabledClaudeModels,
+        enabledCodexModels: cubit.state.enabledCodexModels,
+        enabledAntigravityModels: cubit.state.enabledAntigravityModels,
+      ),
+    );
   } on ProviderNotFoundException {
     return null;
   }
@@ -54,19 +76,66 @@ class SessionModeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chatCubit = context.watch<ChatSessionCubit>();
-    final settingsState = _watchSettingsState(context);
+    final chatCubit = context.read<ChatSessionCubit>();
+    // Subscribe only to fields shown by the mode bar so streaming deltas,
+    // incoming messages, token counts, and unrelated state changes never
+    // rebuild the bar or its frosted chrome.
+    final modeBarSlice = context.select<ChatSessionCubit, Object>((cubit) {
+      final s = cubit.state;
+      final isActive =
+          s.status == ProcessStatus.running ||
+          s.status == ProcessStatus.waitingApproval ||
+          s.status == ProcessStatus.compacting;
+      return (
+        s.executionMode,
+        s.planMode,
+        s.inPlanMode,
+        isActive,
+        s.sandboxMode,
+        s.permissionMode,
+        cubit.isCodex,
+        cubit.isAntigravity,
+        cubit.effectiveProvider,
+        cubit.supportsClaudeSessionSettings,
+        cubit.supportsSandboxToggle,
+        s.codexModel,
+        s.codexModelReasoningEffort,
+        s.codexSpeed,
+        s.codexApprovalPolicy,
+        s.codexApprovalsReviewer,
+        s.codexPermissionsMode,
+        s.claudeModel,
+        s.claudeEffort,
+        s.claudeFastMode,
+        s.claudeUltracode,
+        s.antigravitySettings,
+        cubit.codexModels.length,
+        cubit.claudeModels.length,
+        cubit.claudeModelOptions.length,
+        cubit.codexModelServiceTierMetadata.length,
+      );
+    });
+    // Reference slice so lints/optimizers keep the subscription intact.
+    assert(modeBarSlice.hashCode >= 0 || modeBarSlice.hashCode < 0);
+
+    final settingsSlice =
+        (modelPickerStyle != null &&
+            enabledClaudeModels != null &&
+            enabledCodexModels != null &&
+            enabledAntigravityModels != null)
+        ? null
+        : _selectModeBarSettings(context);
     final effectivePickerStyle =
         modelPickerStyle ??
-        settingsState?.modelPickerStyle ??
+        settingsSlice?.modelPickerStyle ??
         ModelPickerStyle.bottomSheet;
     final effectiveClaudeModels =
-        enabledClaudeModels ?? settingsState?.enabledClaudeModels ?? const {};
+        enabledClaudeModels ?? settingsSlice?.enabledClaudeModels ?? const {};
     final effectiveCodexModels =
-        enabledCodexModels ?? settingsState?.enabledCodexModels ?? const {};
+        enabledCodexModels ?? settingsSlice?.enabledCodexModels ?? const {};
     final effectiveAntigravityModels =
         enabledAntigravityModels ??
-        settingsState?.enabledAntigravityModels ??
+        settingsSlice?.enabledAntigravityModels ??
         const {};
     final executionMode = chatCubit.state.executionMode;
     final planMode = chatCubit.state.planMode;
@@ -93,6 +162,7 @@ class SessionModeBar extends StatelessWidget {
         antigravitySettings != null && antigravitySettings.models.isNotEmpty;
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final useBlur = useLiveBackdropBlur;
 
     void openSettings() {
       if (isCodex) {
@@ -123,130 +193,146 @@ class SessionModeBar extends StatelessWidget {
       }
     }
 
-    final bar = ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-          decoration: BoxDecoration(
-            color: isDark
-                ? cs.surface.withValues(alpha: 0.6)
-                : cs.surface.withValues(alpha: 0.7),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.white.withValues(alpha: 0.6),
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            clipBehavior: Clip.antiAlias,
-            // One tap target for the whole bar: the icons are too narrow to
-            // hit one by one, so every setting is changed in the sheet.
-            child: InkWell(
-              key: const ValueKey('session_mode_bar_button'),
-              onTap: openSettings,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-                child: IntrinsicHeight(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (isCodex)
-                        CodexModelChip(
-                          model: codexModel!,
-                          reasoningEffort: codexReasoningEffort,
-                          speed: codexSpeedForDisplay(
-                            chatCubit.state.codexSpeed,
-                            chatCubit
-                                    .codexModelServiceTierMetadata[codexModel] ??
-                                const [],
-                          ),
-                        )
-                      else if (chatCubit.supportsClaudeSessionSettings)
-                        ClaudeModelChip(
-                          key: const ValueKey('claude_model_chip'),
-                          label: claudeModelLabel(
-                            _claudeModelOptions(chatCubit),
-                            chatCubit.state.claudeModel,
-                          ),
-                          effort: chatCubit.state.claudeEffort,
-                          fastMode: chatCubit.state.claudeFastMode,
-                          ultracode: chatCubit.state.claudeUltracode,
-                        )
-                      else if (hasAntigravityModelChip)
-                        AntigravityModelChip(
-                          key: const ValueKey('antigravity_model_chip'),
-                          label:
-                              antigravitySettings.modelSummary ??
-                              AppLocalizations.of(context).model,
-                        )
-                      else
-                        // No model is known, so the tool still shows.
-                        Padding(
-                          padding: const EdgeInsets.only(left: 6, right: 2),
-                          child: Center(
-                            child: _ModeBarProviderMark(
-                              chatCubit.effectiveProvider,
-                            ),
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 2,
-                          vertical: 4,
-                        ),
-                        child: VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          color: cs.outlineVariant.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      if (isCodex) ...[
-                        PlanModeChip(enabled: planMode),
-                        ExecutionModeChip(
-                          currentMode: executionMode,
-                          codexApprovalPolicy:
-                              chatCubit.state.codexApprovalPolicy,
-                          codexApprovalsReviewer:
-                              chatCubit.state.codexApprovalsReviewer,
-                          codexPermissionsMode:
-                              chatCubit.state.codexPermissionsMode,
-                          provider: chatCubit.provider,
-                        ),
-                      ] else
-                        PermissionModeChip(
-                          key: const ValueKey('permission_mode_chip'),
-                          currentMode: permissionMode,
-                        ),
-                      if (chatCubit.supportsSandboxToggle)
-                        SandboxModeChip(
-                          currentMode: sandboxMode,
-                          provider: chatCubit.provider,
-                        ),
-                      Icon(
-                        Icons.arrow_drop_down,
-                        key: const ValueKey('mode_bar_dropdown'),
-                        size: 14,
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.5),
-                      ),
-                    ],
+    final barContent = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+      decoration: BoxDecoration(
+        color: useBlur
+            ? (isDark
+                  ? cs.surface.withValues(alpha: 0.6)
+                  : cs.surface.withValues(alpha: 0.7))
+            : (isDark
+                  ? cs.surfaceContainerHigh.withValues(alpha: 0.94)
+                  : cs.surface.withValues(alpha: 0.96)),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: useBlur
+              ? (isDark
+                    ? Colors.white.withValues(alpha: 0.1)
+                    : Colors.white.withValues(alpha: 0.6))
+              : cs.outlineVariant.withValues(alpha: isDark ? 0.6 : 0.8),
+        ),
+        boxShadow: useBlur
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        // One tap target for the whole bar: the icons are too narrow to
+        // hit one by one, so every setting is changed in the sheet.
+        child: InkWell(
+          key: const ValueKey('session_mode_bar_button'),
+          onTap: openSettings,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (isCodex)
+                  CodexModelChip(
+                    model: codexModel!,
+                    reasoningEffort: codexReasoningEffort,
+                    speed: codexSpeedForDisplay(
+                      chatCubit.state.codexSpeed,
+                      chatCubit.codexModelServiceTierMetadata[codexModel] ??
+                          const [],
+                    ),
+                  )
+                else if (chatCubit.supportsClaudeSessionSettings)
+                  ClaudeModelChip(
+                    key: const ValueKey('claude_model_chip'),
+                    label: claudeModelLabel(
+                      _claudeModelOptions(chatCubit),
+                      chatCubit.state.claudeModel,
+                    ),
+                    effort: chatCubit.state.claudeEffort,
+                    fastMode: chatCubit.state.claudeFastMode,
+                    ultracode: chatCubit.state.claudeUltracode,
+                  )
+                else if (hasAntigravityModelChip)
+                  AntigravityModelChip(
+                    key: const ValueKey('antigravity_model_chip'),
+                    label:
+                        antigravitySettings.modelSummary ??
+                        AppLocalizations.of(context).model,
+                  )
+                else
+                  // No model is known, so the tool still shows.
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, right: 2),
+                    child: Center(
+                      child: _ModeBarProviderMark(chatCubit.effectiveProvider),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 4,
+                  ),
+                  child: SizedBox(
+                    width: 1,
+                    height: 14,
+                    child: ColoredBox(
+                      color: cs.outlineVariant.withValues(alpha: 0.4),
+                    ),
                   ),
                 ),
-              ),
+                if (isCodex) ...[
+                  PlanModeChip(enabled: planMode),
+                  ExecutionModeChip(
+                    currentMode: executionMode,
+                    codexApprovalPolicy: chatCubit.state.codexApprovalPolicy,
+                    codexApprovalsReviewer:
+                        chatCubit.state.codexApprovalsReviewer,
+                    codexPermissionsMode: chatCubit.state.codexPermissionsMode,
+                    provider: chatCubit.provider,
+                  ),
+                ] else
+                  PermissionModeChip(
+                    key: const ValueKey('permission_mode_chip'),
+                    currentMode: permissionMode,
+                  ),
+                if (chatCubit.supportsSandboxToggle)
+                  SandboxModeChip(
+                    currentMode: sandboxMode,
+                    provider: chatCubit.provider,
+                  ),
+                Icon(
+                  Icons.arrow_drop_down,
+                  key: const ValueKey('mode_bar_dropdown'),
+                  size: 14,
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.5),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: _PulsingModeBarSurface(
-        inPlanMode: inPlanMode && isActive,
-        child: bar,
+    final bar = useBlur
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              child: barContent,
+            ),
+          )
+        : barContent;
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: _PulsingModeBarSurface(
+          inPlanMode: inPlanMode && isActive,
+          child: bar,
+        ),
       ),
     );
   }
@@ -304,22 +390,32 @@ class _PulsingModeBarSurfaceState extends State<_PulsingModeBarSurface>
       return widget.child;
     }
 
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        return CustomPaint(
-          painter: _RotatingBorderPainter(
-            progress: _controller.value,
-            color: appColors.statusPlan,
-            glowColor: appColors.statusPlanGlow,
-            borderRadius: 12,
-            strokeWidth: 1.5,
-            isDark: isDark,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) {
+                  return CustomPaint(
+                    painter: _RotatingBorderPainter(
+                      progress: _controller.value,
+                      color: appColors.statusPlan,
+                      glowColor: appColors.statusPlanGlow,
+                      borderRadius: 12,
+                      strokeWidth: 1.5,
+                      isDark: isDark,
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
-          child: child,
-        );
-      },
+        ),
+      ],
     );
   }
 }
@@ -341,74 +437,103 @@ class _RotatingBorderPainter extends CustomPainter {
     required this.isDark,
   });
 
+  /// Computes a point along the perimeter of a rounded rectangle in O(1) math,
+  /// avoiding per-frame `Path.computeMetrics()` allocations.
+  static Offset _pointOnRRectPerimeter(Size size, double radius, double t) {
+    final w = size.width;
+    final h = size.height;
+    final r = math.min(radius, math.min(w, h) / 2);
+    final straightW = math.max(0.0, w - 2 * r);
+    final straightH = math.max(0.0, h - 2 * r);
+    final quarterArc = 0.5 * math.pi * r;
+    final total = 2 * (straightW + straightH) + 4 * quarterArc;
+    if (total <= 0) return Offset.zero;
+
+    var d = (t % 1.0) * total;
+    if (d < 0) d += total;
+
+    // Top edge: (r, 0) -> (w - r, 0)
+    if (d <= straightW) return Offset(r + d, 0);
+    d -= straightW;
+    // Top-right corner: -pi/2 -> 0
+    if (d <= quarterArc) {
+      final a =
+          -math.pi / 2 +
+          (quarterArc > 0 ? (d / quarterArc) * (math.pi / 2) : 0);
+      return Offset(w - r + math.cos(a) * r, r + math.sin(a) * r);
+    }
+    d -= quarterArc;
+    // Right edge: (w, r) -> (w, h - r)
+    if (d <= straightH) return Offset(w, r + d);
+    d -= straightH;
+    // Bottom-right corner: 0 -> pi/2
+    if (d <= quarterArc) {
+      final a = quarterArc > 0 ? (d / quarterArc) * (math.pi / 2) : 0.0;
+      return Offset(w - r + math.cos(a) * r, h - r + math.sin(a) * r);
+    }
+    d -= quarterArc;
+    // Bottom edge: (w - r, h) -> (r, h)
+    if (d <= straightW) return Offset(w - r - d, h);
+    d -= straightW;
+    // Bottom-left corner: pi/2 -> pi
+    if (d <= quarterArc) {
+      final a =
+          math.pi / 2 + (quarterArc > 0 ? (d / quarterArc) * (math.pi / 2) : 0);
+      return Offset(r + math.cos(a) * r, h - r + math.sin(a) * r);
+    }
+    d -= quarterArc;
+    // Left edge: (0, h - r) -> (0, r)
+    if (d <= straightH) return Offset(0, h - r - d);
+    d -= straightH;
+    // Top-left corner: pi -> 3pi/2
+    final a = math.pi + (quarterArc > 0 ? (d / quarterArc) * (math.pi / 2) : 0);
+    return Offset(r + math.cos(a) * r, r + math.sin(a) * r);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
     final rect = Rect.fromLTWH(0, 0, size.width, size.height);
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(borderRadius));
 
     // Subtle base border
     final basePaint = Paint()
-      ..color = color.withValues(alpha: isDark ? 0.12 : 0.08)
+      ..color = color.withValues(alpha: isDark ? 0.14 : 0.10)
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth;
     canvas.drawRRect(rrect, basePaint);
 
-    // Build path from the rounded rect and find the dot position
-    final path = Path()..addRRect(rrect);
-    final metric = path.computeMetrics().first;
-    final totalLen = metric.length;
-    final dotOffset = metric.getTangentForOffset(totalLen * progress)!.position;
+    // O(1) perimeter point + direct stroked RRect radial gradients (zero
+    // Path.computeMetrics, zero evenOdd clipPath, zero MaskFilter.blur).
+    final dotOffset = _pointOnRRectPerimeter(size, borderRadius, progress);
 
-    // Radial gradient centered on the dot for a clean glow
-    final glowRadius = 18.0;
-    final dotRect = Rect.fromCircle(center: dotOffset, radius: glowRadius);
-    final radial = RadialGradient(
-      colors: [
-        glowColor.withValues(alpha: isDark ? 0.85 : 0.7),
-        color.withValues(alpha: isDark ? 0.4 : 0.25),
-        Colors.transparent,
-      ],
-      stops: const [0.0, 0.35, 1.0],
-    );
-
-    // Clip to border stroke region (outer rrect minus inner rrect)
-    final halfW = (strokeWidth + 4) / 2;
-    final outerRRect = RRect.fromRectAndRadius(
-      rect.inflate(halfW),
-      Radius.circular(borderRadius + halfW),
-    );
-    final innerRRect = RRect.fromRectAndRadius(
-      rect.deflate(halfW),
-      Radius.circular((borderRadius - halfW).clamp(0, double.infinity)),
-    );
-    final clipPath = Path()
-      ..addRRect(outerRRect)
-      ..addRRect(innerRRect)
-      ..fillType = PathFillType.evenOdd;
-
-    canvas.save();
-    canvas.clipPath(clipPath);
-
-    // Outer glow
+    final glowRect = Rect.fromCircle(center: dotOffset, radius: 22);
     final glowPaint = Paint()
-      ..shader = radial.createShader(dotRect)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
-    canvas.drawRect(dotRect, glowPaint);
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth + 1.5
+      ..shader = RadialGradient(
+        colors: [
+          glowColor.withValues(alpha: isDark ? 0.85 : 0.7),
+          color.withValues(alpha: isDark ? 0.4 : 0.25),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.35, 1.0],
+      ).createShader(glowRect);
+    canvas.drawRRect(rrect, glowPaint);
 
-    // Bright core
-    final coreRect = Rect.fromCircle(center: dotOffset, radius: 8);
-    final coreGradient = RadialGradient(
-      colors: [
-        glowColor.withValues(alpha: isDark ? 1.0 : 0.9),
-        color.withValues(alpha: isDark ? 0.5 : 0.35),
-        Colors.transparent,
-      ],
-      stops: const [0.0, 0.4, 1.0],
-    );
-    final corePaint = Paint()..shader = coreGradient.createShader(coreRect);
-    canvas.drawRect(coreRect, corePaint);
-
-    canvas.restore();
+    final coreRect = Rect.fromCircle(center: dotOffset, radius: 9);
+    final corePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..shader = RadialGradient(
+        colors: [
+          glowColor.withValues(alpha: isDark ? 1.0 : 0.9),
+          color.withValues(alpha: isDark ? 0.55 : 0.35),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(coreRect);
+    canvas.drawRRect(rrect, corePaint);
   }
 
   @override
@@ -732,7 +857,7 @@ class AntigravityModelSheet extends StatelessWidget {
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

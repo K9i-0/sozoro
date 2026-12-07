@@ -289,39 +289,63 @@ void main() {
       expect(rectOf(tester, _composerKey).bottom, 600);
     });
 
-    testWidgets('frosts the composer in both modes with a clipped blur', (
-      tester,
-    ) async {
-      bool frosted() => tester
-          .element(find.byKey(_fieldKey))
-          .getInheritedWidgetOfExactType<FrostedComposer>()!
-          .enabled;
-      void expectClippedBlur() {
-        expect(
-          tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
-          isTrue,
-        );
-        // An unclipped BackdropFilter would blur the whole screen.
-        final clip = tester.widget<ClipRRect>(
-          find.ancestor(
-            of: find.byType(BackdropFilter),
-            matching: find.byType(ClipRRect),
-          ),
-        );
-        expect(clip.clipBehavior, isNot(Clip.none));
-      }
+    testWidgets(
+      'frosts the composer in both modes with a clipped blur on iOS',
+      (tester) async {
+        bool frosted() => tester
+            .element(find.byKey(_fieldKey))
+            .getInheritedWidgetOfExactType<FrostedComposer>()!
+            .enabled;
+        void expectClippedBlur() {
+          expect(
+            tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+            isTrue,
+          );
+          // An unclipped BackdropFilter would blur the whole screen.
+          final clip = tester.widget<ClipRRect>(
+            find.ancestor(
+              of: find.byType(BackdropFilter),
+              matching: find.byType(ClipRRect),
+            ),
+          );
+          expect(clip.clipBehavior, isNot(Clip.none));
+        }
 
-      await pumpLayout(tester);
-      await tester.showKeyboard(find.byKey(_fieldKey));
-      expect(frosted(), isTrue);
-      expectClippedBlur();
+        await pumpLayout(tester);
+        await tester.showKeyboard(find.byKey(_fieldKey));
+        expect(frosted(), isTrue);
+        expectClippedBlur();
 
-      keyboard.value = _floatingAt(300);
-      await tester.pump();
-      await tester.pump();
-      expect(frosted(), isTrue);
-      expectClippedBlur();
-    });
+        keyboard.value = _floatingAt(300);
+        await tester.pump();
+        await tester.pump();
+        expect(frosted(), isTrue);
+        expectClippedBlur();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'bypasses BackdropFilter on Android while keeping translucent surface chrome',
+      (tester) async {
+        bool frosted() => tester
+            .element(find.byKey(_fieldKey))
+            .getInheritedWidgetOfExactType<FrostedComposer>()!
+            .enabled;
+
+        await pumpLayout(tester);
+        await tester.showKeyboard(find.byKey(_fieldKey));
+        expect(frosted(), isTrue);
+        expect(find.byType(BackdropFilter), findsNothing);
+
+        keyboard.value = _floatingAt(300);
+        await tester.pump();
+        await tester.pump();
+        expect(frosted(), isTrue);
+        expect(find.byType(BackdropFilter), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
 
     testWidgets('lays out without a composer', (tester) async {
       await pumpLayout(tester, withComposer: false);
