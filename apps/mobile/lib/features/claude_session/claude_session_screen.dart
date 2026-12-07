@@ -1331,21 +1331,7 @@ class _ChatScreenBody extends HookWidget {
             child: Column(
               children: [
                 if (showsUsageSummary) const _SessionUsageSummaryBar(),
-                BlocSelector<
-                  ConnectionCubit,
-                  BridgeConnectionState,
-                  BridgeConnectionState?
-                >(
-                  selector: (state) =>
-                      state == BridgeConnectionState.reconnecting ||
-                          state == BridgeConnectionState.disconnected
-                      ? state
-                      : null,
-                  builder: (context, bannerState) {
-                    if (bannerState == null) return const SizedBox.shrink();
-                    return ReconnectBanner(bridgeState: bannerState);
-                  },
-                ),
+                const BridgeReconnectBanner(),
                 Expanded(
                   child: FloatingComposerLayout(
                     content: BottomOverlayLayout(

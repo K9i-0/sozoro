@@ -41,6 +41,8 @@ import '../../widgets/new_session_sheet.dart';
 import '../../widgets/rename_session_dialog.dart';
 import '../../widgets/session_visual_status.dart';
 import '../../widgets/soft_keyboard_dismissal.dart';
+import '../chat_session/widgets/reconnect_banner.dart'
+    show kReconnectIndicatorDelay;
 import '../settings/state/settings_cubit.dart';
 import '../settings/state/settings_state.dart';
 import '../../widgets/duo/duo_control_strip.dart';
@@ -560,6 +562,8 @@ class _SessionListScreenState extends State<SessionListScreen>
   Widget? _lastVisibleBody;
   Widget? _lastVisibleHomeContent;
   WorkspaceShellScreenState? _attachedShell;
+  Timer? _reconnectingIndicatorTimer;
+  bool _showReconnectingIndicator = false;
 
   static const _prefKeyUrl = 'bridge_url';
   static const _prefKeyMacOSNativeAppBannerDismissed =
@@ -577,6 +581,12 @@ class _SessionListScreenState extends State<SessionListScreen>
     WidgetsBinding.instance.addObserver(this);
     // session_created navigation (the only manual subscription)
     final bridge = context.read<BridgeService>();
+    if (widget.debugRecentSessions == null) {
+      final connectionCubit = context.read<ConnectionCubit?>();
+      if (connectionCubit != null) {
+        _syncReconnectingIndicator(connectionCubit.state, notify: false);
+      }
+    }
     if (bridge.isConnected && bridge.lastUsageResult == null) {
       bridge.requestUsage();
     }
@@ -1100,6 +1110,8 @@ class _SessionListScreenState extends State<SessionListScreen>
       _attachedShell = null;
     }
     _archiveRequests.dispose();
+    _reconnectingIndicatorTimer?.cancel();
+    _reconnectingIndicatorTimer = null;
     WidgetsBinding.instance.removeObserver(this);
     _deepLinkNotifier?.removeListener(_onDeepLink);
     _messageSub?.cancel();
@@ -1107,6 +1119,35 @@ class _SessionListScreenState extends State<SessionListScreen>
     _antigravitySub?.cancel();
     _unseenCubit.close();
     super.dispose();
+  }
+
+  void _syncReconnectingIndicator(
+    BridgeConnectionState state, {
+    bool notify = true,
+  }) {
+    if (state == BridgeConnectionState.reconnecting) {
+      if (_showReconnectingIndicator || _reconnectingIndicatorTimer != null) {
+        return;
+      }
+      _reconnectingIndicatorTimer = Timer(kReconnectIndicatorDelay, () {
+        _reconnectingIndicatorTimer = null;
+        if (!mounted) return;
+        if (context.read<ConnectionCubit>().state ==
+            BridgeConnectionState.reconnecting) {
+          setState(() => _showReconnectingIndicator = true);
+        }
+      });
+      return;
+    }
+    _reconnectingIndicatorTimer?.cancel();
+    _reconnectingIndicatorTimer = null;
+    if (_showReconnectingIndicator) {
+      if (notify) {
+        setState(() => _showReconnectingIndicator = false);
+      } else {
+        _showReconnectingIndicator = false;
+      }
+    }
   }
 
   void _onTitleTap() {
@@ -2369,9 +2410,21 @@ class _SessionListScreenState extends State<SessionListScreen>
         .state
         .projects;
 
+    final bridge = context.read<BridgeService>();
+    final isBackgroundPaused =
+        connectionState == BridgeConnectionState.disconnected &&
+        bridge.isBackgroundConnectionPaused;
     final isConnected = connectionState == BridgeConnectionState.connected;
     final showConnectedUI =
-        isConnected || connectionState == BridgeConnectionState.reconnecting;
+        isConnected ||
+        connectionState == BridgeConnectionState.reconnecting ||
+        isBackgroundPaused;
+    final displayConnectionState =
+        isBackgroundPaused ||
+            (connectionState == BridgeConnectionState.reconnecting &&
+                !_showReconnectingIndicator)
+        ? BridgeConnectionState.connected
+        : connectionState;
 
     final l = AppLocalizations.of(context);
 
@@ -2417,6 +2470,7 @@ class _SessionListScreenState extends State<SessionListScreen>
           shell?.updateUnseenSessionIds(unseenSessionIds);
           return BlocListener<ConnectionCubit, BridgeConnectionState>(
             listener: (context, nextState) {
+              _syncReconnectingIndicator(nextState);
               // Clear auto-connecting spinner once we get any connection state update
               if (_isAutoConnecting) {
                 setState(() => _isAutoConnecting = false);
@@ -2435,6 +2489,7 @@ class _SessionListScreenState extends State<SessionListScreen>
                     l: l,
                     showConnectedUI: showConnectedUI,
                     connectionState: connectionState,
+                    displayConnectionState: displayConnectionState,
                     sessions: sessions,
                     recentSessionsList: recentSessionsList,
                     workspaceProjects: workspaceProjects,
@@ -2467,6 +2522,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     required AppLocalizations l,
     required bool showConnectedUI,
     required BridgeConnectionState connectionState,
+    required BridgeConnectionState displayConnectionState,
     required List<SessionInfo> sessions,
     required List<RecentSession> recentSessionsList,
     required List<WorkspaceProject> workspaceProjects,
@@ -2493,6 +2549,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       context: context,
       showConnectedUI: showConnectedUI,
       connectionState: connectionState,
+      displayConnectionState: displayConnectionState,
       sessions: sessions,
       recentSessionsList: recentSessionsList,
       workspaceProjects: workspaceProjects,
@@ -2582,12 +2639,13 @@ class _SessionListScreenState extends State<SessionListScreen>
                     statusLabel: showConnectedUI
                         ? _connectionStatusLabel(
                             l,
-                            connectionState,
+                            displayConnectionState,
                             machineState,
                           )
                         : null,
                     reconnecting:
-                        connectionState == BridgeConnectionState.reconnecting,
+                        displayConnectionState ==
+                        BridgeConnectionState.reconnecting,
                     logoStyle: logoStyle,
                     showLogo: showConnectedUI,
                     showActions: !hasStrip,
@@ -2648,6 +2706,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     required BuildContext context,
     required bool showConnectedUI,
     required BridgeConnectionState connectionState,
+    required BridgeConnectionState displayConnectionState,
     required List<SessionInfo> sessions,
     required List<RecentSession> recentSessionsList,
     required List<WorkspaceProject> workspaceProjects,
@@ -2697,7 +2756,7 @@ class _SessionListScreenState extends State<SessionListScreen>
             onRefresh: () async => _refresh(),
             child: HomeContent(
               key: _homeContentKey,
-              connectionState: connectionState,
+              connectionState: displayConnectionState,
               showReconnectBanner: !_headerShowsStatus(context),
               bridgeVersion: bridge.bridgeVersion,
               latestBridgeVersion: machineState?.latestBridgeVersion,
@@ -2874,11 +2933,12 @@ class _SessionListScreenState extends State<SessionListScreen>
                   bridgeLabel: connectedBridgeLabel,
                   statusLabel: _connectionStatusLabel(
                     AppLocalizations.of(context),
-                    connectionState,
+                    displayConnectionState,
                     machineState,
                   ),
                   reconnecting:
-                      connectionState == BridgeConnectionState.reconnecting,
+                      displayConnectionState ==
+                      BridgeConnectionState.reconnecting,
                   logoStyle: settingsState.logoStyle,
                   showActions: !DuoStripScope.hasStrip(context),
                 ),

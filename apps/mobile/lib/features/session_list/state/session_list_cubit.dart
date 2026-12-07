@@ -182,7 +182,7 @@ class SessionListCubit extends Cubit<SessionListState> {
           state.filters.hasEffectiveFilters(
             hasSearchQuery: state.searchQuery.isNotEmpty,
           )) {
-        if (!state.isInitialLoading) {
+        if (!state.isInitialLoading && state.sessions.isEmpty) {
           emit(state.copyWith(isInitialLoading: true));
         }
         _requestWithCurrentFilters();
@@ -194,9 +194,7 @@ class SessionListCubit extends Cubit<SessionListState> {
       if (isClosed || !_hasRequestedList) return;
       switch (state.providerFilter) {
         case ProviderFilter.all || ProviderFilter.antigravity:
-          if (!state.isInitialLoading &&
-              (state.providerFilter == ProviderFilter.antigravity ||
-                  state.sessions.isEmpty)) {
+          if (!state.isInitialLoading && state.sessions.isEmpty) {
             emit(state.copyWith(isInitialLoading: true));
           }
           _requestWithCurrentFilters();

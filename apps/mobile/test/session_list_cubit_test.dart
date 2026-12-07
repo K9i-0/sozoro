@@ -1236,6 +1236,50 @@ void main() {
       expect(cubit.state.isInitialLoading, isTrue);
     });
 
+    test('capability re-requests refresh silently without re-entering skeleton '
+        'when sessions are already loaded', () async {
+      // Seed loaded sessions under active filters and Antigravity filter.
+      cubit.setProjectFilters({'/a', '/b'});
+      mockBridge.emitSessions([_session(id: 's1', projectPath: '/a')]);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+      expect(cubit.state.sessions, hasLength(1));
+
+      final requestsBeforeFilters = mockBridge.sentMessages.length;
+      mockBridge.supportsFilters = true;
+      mockBridge.announceRecentFilters();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.isInitialLoading, isFalse);
+      expect(
+        mockBridge.sentMessages.length,
+        greaterThan(requestsBeforeFilters),
+      );
+
+      // Antigravity capability announcing after reconnect keeps loaded items
+      // visible while refreshing in the background.
+      cubit.setProviderFilter(ProviderFilter.antigravity);
+      mockBridge.emitSessions([
+        const RecentSession(
+          sessionId: 'ag-1',
+          provider: 'antigravity',
+          firstPrompt: 'test prompt',
+          created: '2025-01-01T00:00:00Z',
+          modified: '2025-01-01T00:00:00Z',
+          gitBranch: 'main',
+          projectPath: '/a',
+          isSidechain: false,
+        ),
+      ]);
+      await Future.microtask(() {});
+      expect(cubit.state.isInitialLoading, isFalse);
+
+      final requestsBeforeAg = mockBridge.sentMessages.length;
+      mockBridge.announceAntigravity(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.isInitialLoading, isFalse);
+      expect(mockBridge.sentMessages.length, greaterThan(requestsBeforeAg));
+    });
+
     test('restoring persisted filters after an early empty response re-enters loading', () async {
       await cubit.close();
       mockBridge.dispose();

@@ -1257,7 +1257,9 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     final connectionState = context.read<ConnectionCubit>().state;
     final showConnectedUI =
         connectionState == BridgeConnectionState.connected ||
-        connectionState == BridgeConnectionState.reconnecting;
+        connectionState == BridgeConnectionState.reconnecting ||
+        (connectionState == BridgeConnectionState.disconnected &&
+            bridge.isBackgroundConnectionPaused);
     final sessionId = _state.liveSessionId ?? _selectedSession?.sessionId;
     final sessions = bridge.sessions;
     final projectPath = _activeProjectPath(sessions);
@@ -1662,13 +1664,15 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
 
   void _syncDockBadgeFromCurrentContext() {
     if (!_desktopMenuService.isSupported || !mounted) return;
+    final bridge = context.read<BridgeService>();
     final connectionState = context.read<ConnectionCubit>().state;
     final showConnectedUI =
         connectionState == BridgeConnectionState.connected ||
-        connectionState == BridgeConnectionState.reconnecting;
+        connectionState == BridgeConnectionState.reconnecting ||
+        (connectionState == BridgeConnectionState.disconnected &&
+            bridge.isBackgroundConnectionPaused);
     final activeSessions =
-        context.read<ActiveSessionsCubit?>()?.state ??
-        context.read<BridgeService>().sessions;
+        context.read<ActiveSessionsCubit?>()?.state ?? bridge.sessions;
     final badge = _computeDockBadge(
       showConnectedUI: showConnectedUI,
       activeSessions: activeSessions,
@@ -1683,6 +1687,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   void _syncDesktopChrome({
     required AppLocalizations l,
     required BridgeConnectionState connectionState,
+    required bool isBackgroundConnectionPaused,
     required List<SessionInfo> activeSessions,
     required SettingsState settingsState,
     required MachineManagerState? machineState,
@@ -1692,7 +1697,9 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     if (!_desktopMenuService.isSupported) return;
     final showConnectedUI =
         connectionState == BridgeConnectionState.connected ||
-        connectionState == BridgeConnectionState.reconnecting;
+        connectionState == BridgeConnectionState.reconnecting ||
+        (connectionState == BridgeConnectionState.disconnected &&
+            isBackgroundConnectionPaused);
     final canDisconnect =
         showConnectedUI || connectionState == BridgeConnectionState.connecting;
     final hasActiveSession = _selectedSession != null;
@@ -1969,7 +1976,10 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
 
     return BlocListener<ConnectionCubit, BridgeConnectionState>(
       listener: (context, state) {
-        if (state != BridgeConnectionState.disconnected) return;
+        if (state != BridgeConnectionState.disconnected ||
+            context.read<BridgeService>().isBackgroundConnectionPaused) {
+          return;
+        }
 
         // Keep an open chat visible while disconnected, even if reconnecting
         // takes a long time. Only clear transient workspace overlays when
@@ -1978,6 +1988,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
           if (!context.mounted ||
               context.read<ConnectionCubit>().state !=
                   BridgeConnectionState.disconnected ||
+              context.read<BridgeService>().isBackgroundConnectionPaused ||
               _selectedSession != null) {
             return;
           }
@@ -2010,6 +2021,9 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
           _syncDesktopChrome(
             l: l,
             connectionState: connectionState,
+            isBackgroundConnectionPaused: context
+                .read<BridgeService>()
+                .isBackgroundConnectionPaused,
             activeSessions: activeSessions,
             settingsState: settingsState,
             machineState: machineState,
@@ -2834,16 +2848,19 @@ class _WorkspaceContentHost extends StatelessWidget {
         break;
     }
 
+    final isConnected =
+        connectionState != BridgeConnectionState.disconnected ||
+        bridge.isBackgroundConnectionPaused;
     switch (root) {
       case WorkspaceCenterRoot.offline:
         return WorkspaceLandingScreen(
-          isConnected: connectionState != BridgeConnectionState.disconnected,
+          isConnected: isConnected,
           hasSessions: hasSessions,
         );
       case WorkspaceCenterRoot.session:
         if (selection == null) {
           return WorkspaceLandingScreen(
-            isConnected: connectionState != BridgeConnectionState.disconnected,
+            isConnected: isConnected,
             hasSessions: hasSessions,
           );
         }

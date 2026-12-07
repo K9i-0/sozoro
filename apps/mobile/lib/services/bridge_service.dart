@@ -561,6 +561,7 @@ class BridgeService implements BridgeServiceBase {
   final Duration staleConnectAttemptAge;
   DateTime? _connectAttemptStartedAt;
   bool _intentionalDisconnect = false;
+  bool _hasConnectedToCurrentBridge = false;
   bool _suspendedForBackground = false;
   bool _backgroundReconnectBlocked = false;
   BridgeAuthRejection? _authRejection;
@@ -693,6 +694,20 @@ class BridgeService implements BridgeServiceBase {
   /// backgrounded (either during the grace window or while fully suspended).
   bool get isBackgroundReconnectBlocked =>
       _backgroundReconnectBlocked || _suspendedForBackground;
+
+  /// Whether an already-established Bridge connection is temporarily paused
+  /// while the app is backgrounded (suspended or blocked from reconnecting
+  /// during the grace window) and will reconnect automatically on resume.
+  ///
+  /// UI screens use this to keep displaying cached connected content instead of
+  /// flashing the machine picker or clearing workspace overlays across short
+  /// background pauses.
+  bool get isBackgroundConnectionPaused =>
+      _hasConnectedToCurrentBridge &&
+      !_intentionalDisconnect &&
+      _authRejection == null &&
+      _lastUrl != null &&
+      (_suspendedForBackground || _backgroundReconnectBlocked);
   List<SessionInfo> get sessions => _sessions;
   List<RecentSession> get recentSessions => _visibleRecentSessions;
 
@@ -1004,8 +1019,26 @@ class BridgeService implements BridgeServiceBase {
   int _offlineQueueGeneration = 0;
 
   void _setBridgeConnectionState(BridgeConnectionState state) {
+    if (state == BridgeConnectionState.connected) {
+      _hasConnectedToCurrentBridge = true;
+    }
     _connectionState = state;
     _connectionController.add(state);
+  }
+
+  bool get _canScheduleReconnect =>
+      !_intentionalDisconnect &&
+      !_suspendedForBackground &&
+      !_backgroundReconnectBlocked &&
+      _lastUrl != null &&
+      _authRejection == null;
+
+  void _transitionAfterTransportLoss() {
+    if (_canScheduleReconnect) {
+      _scheduleReconnect();
+    } else {
+      _setBridgeConnectionState(BridgeConnectionState.disconnected);
+    }
   }
 
   void connect(String url) {
@@ -1041,15 +1074,22 @@ class BridgeService implements BridgeServiceBase {
     _antigravityCatalogRequested = false;
     _promptHistoryBridgeId = null;
     if (isBridgeSwitch) {
+      _hasConnectedToCurrentBridge = false;
       _clearBridgeScopedState(
         clearOfflineQueue: true,
         preserveQueuedInputs: true,
       );
     }
+    final isReconnectToSameBridge =
+        !isBridgeSwitch && _hasConnectedToCurrentBridge;
     _lastUrl = url;
     _connectAttemptStartedAt = DateTime.now();
 
-    _setBridgeConnectionState(BridgeConnectionState.connecting);
+    _setBridgeConnectionState(
+      isReconnectToSameBridge
+          ? BridgeConnectionState.reconnecting
+          : BridgeConnectionState.connecting,
+    );
     try {
       final channel = _channelFactory(Uri.parse(url));
       _channel = channel;
@@ -1549,16 +1589,22 @@ class BridgeService implements BridgeServiceBase {
         onError: (error, stackTrace) {
           if (epoch != _connectionEpoch || _suspendedForBackground) return;
           logger.error('WS stream error', error, stackTrace);
+          if (identical(_channel, channel)) {
+            _channel = null;
+          }
+          _connectAttemptStartedAt = null;
           _protocolCapabilities = const {};
-          _setBridgeConnectionState(BridgeConnectionState.disconnected);
           _clearTransportScopedRequestState();
           _requeueInFlightInputMessages();
           _requeueInFlightPendingMessages();
-          _scheduleReconnect();
+          _transitionAfterTransportLoss();
         },
         onDone: () {
           if (epoch != _connectionEpoch || _suspendedForBackground) return;
-          _channel = null;
+          if (identical(_channel, channel)) {
+            _channel = null;
+          }
+          _connectAttemptStartedAt = null;
           _protocolCapabilities = const {};
           _clearTransportScopedRequestState();
           if (!_intentionalDisconnect &&
@@ -1566,6 +1612,7 @@ class BridgeService implements BridgeServiceBase {
             // Retrying with the same key cannot succeed. Stop the reconnect
             // loop and let the UI ask the user to re-pair.
             logger.info('Bridge rejected the API key (close code 4001)');
+            _hasConnectedToCurrentBridge = false;
             _reconnectTimer?.cancel();
             _reconnectTimer = null;
             _setAuthRejection(BridgeAuthRejection.fromUrl(url));
@@ -1573,10 +1620,9 @@ class BridgeService implements BridgeServiceBase {
             _requeueInFlightInputMessages();
             _requeueInFlightPendingMessages();
           } else if (!_intentionalDisconnect) {
-            _setBridgeConnectionState(BridgeConnectionState.disconnected);
             _requeueInFlightInputMessages();
             _requeueInFlightPendingMessages();
-            _scheduleReconnect();
+            _transitionAfterTransportLoss();
           } else {
             _setBridgeConnectionState(BridgeConnectionState.disconnected);
           }
@@ -1591,6 +1637,7 @@ class BridgeService implements BridgeServiceBase {
                   _suspendedForBackground) {
                 return;
               }
+              _connectAttemptStartedAt = null;
               _setBridgeConnectionState(BridgeConnectionState.connected);
               _reconnectAttempt = 0;
               if (_deliveryHandshakeEpoch != epoch) {
@@ -1608,16 +1655,20 @@ class BridgeService implements BridgeServiceBase {
                 return;
               }
               logger.error('WS handshake failed', error, stackTrace);
-              _setBridgeConnectionState(BridgeConnectionState.disconnected);
+              if (identical(_channel, channel)) {
+                _channel = null;
+              }
+              _connectAttemptStartedAt = null;
               _requeueInFlightInputMessages();
               _requeueInFlightPendingMessages();
-              _scheduleReconnect();
+              _transitionAfterTransportLoss();
             }),
       );
     } catch (e, st) {
       logger.error('WS connect failed', e, st);
-      _setBridgeConnectionState(BridgeConnectionState.disconnected);
-      _scheduleReconnect();
+      _channel = null;
+      _connectAttemptStartedAt = null;
+      _transitionAfterTransportLoss();
     }
   }
 
@@ -2091,6 +2142,8 @@ class BridgeService implements BridgeServiceBase {
     );
     _taggedMessageController.add((error, null));
     _messageController.add(error);
+    _hasConnectedToCurrentBridge = false;
+    _connectAttemptStartedAt = null;
     _setBridgeConnectionState(BridgeConnectionState.disconnected);
     rejectedChannel?.sink.close(4406, 'Incompatible protocol version');
   }
@@ -3390,6 +3443,7 @@ class BridgeService implements BridgeServiceBase {
   bool _prepareSessionLinkConnection() {
     if (_intentionalDisconnect) return false;
     if (_connectionState == BridgeConnectionState.reconnecting &&
+        _channel == null &&
         _lastUrl != null) {
       // A notification tap is an active foreground request, so do not make
       // the user wait for an exponential background reconnect delay.
@@ -5487,8 +5541,17 @@ class BridgeService implements BridgeServiceBase {
     } else if (_connectionState == BridgeConnectionState.disconnected) {
       connect(_lastUrl!);
     } else if (_connectionState == BridgeConnectionState.reconnecting) {
-      _reconnectAttempt = 0;
-      connect(_lastUrl!);
+      if (_channel != null) {
+        final startedAt = _connectAttemptStartedAt;
+        if (startedAt == null ||
+            DateTime.now().difference(startedAt) >= staleConnectAttemptAge) {
+          _reconnectAttempt = 0;
+          connect(_lastUrl!);
+        }
+      } else {
+        _reconnectAttempt = 0;
+        connect(_lastUrl!);
+      }
     } else if (_connectionState == BridgeConnectionState.connecting) {
       final startedAt = _connectAttemptStartedAt;
       if (startedAt == null ||
@@ -5502,8 +5565,10 @@ class BridgeService implements BridgeServiceBase {
   void disconnect() {
     _connectionEpoch++;
     _intentionalDisconnect = true;
+    _hasConnectedToCurrentBridge = false;
     _suspendedForBackground = false;
     _backgroundReconnectBlocked = false;
+    _connectAttemptStartedAt = null;
     _setAuthRejection(null);
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -5548,8 +5613,10 @@ class BridgeService implements BridgeServiceBase {
     _disposed = true;
     _connectionEpoch++;
     _intentionalDisconnect = true;
+    _hasConnectedToCurrentBridge = false;
     _suspendedForBackground = false;
     _backgroundReconnectBlocked = false;
+    _connectAttemptStartedAt = null;
     // Invalidate suspended flushes without deleting the durable offline queue.
     _offlineQueueGeneration++;
     _completePendingSessionLinkResolutions(

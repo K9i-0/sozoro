@@ -138,6 +138,7 @@ void main() {
         await disconnected.timeout(const Duration(seconds: 2));
 
         expect(service.isSuspendedForBackground, isTrue);
+        expect(service.isBackgroundConnectionPaused, isTrue);
         expect(service.isConnected, isFalse);
         expect(service.lastUrl, _url);
         expect(service.sessions, hasLength(1));
@@ -167,16 +168,25 @@ void main() {
           BridgeConnectionState.disconnected,
         );
 
-        // Resume from background immediately reconnects to the preserved URL.
+        // Resume from background immediately reconnects to the preserved URL
+        // via reconnecting (not initial connecting) so connected UI stays put.
+        final resumeStates = <BridgeConnectionState>[];
+        final resumeSub = service.connectionStatus.listen(resumeStates.add);
+        addTearDown(resumeSub.cancel);
         final reconnected = service.connectionStatus.firstWhere(
           (state) => state == BridgeConnectionState.connected,
         );
         service.resumeFromBackground();
         expect(service.isSuspendedForBackground, isFalse);
+        expect(service.isBackgroundConnectionPaused, isFalse);
         await reconnected.timeout(const Duration(seconds: 2));
         expect(attempts, hasLength(2));
         expect(attempts.last.toString(), _url);
         expect(service.isConnected, isTrue);
+        expect(resumeStates, [
+          BridgeConnectionState.reconnecting,
+          BridgeConnectionState.connected,
+        ]);
       },
     );
 
@@ -309,5 +319,120 @@ void main() {
         expect(service.isConnected, isTrue);
       },
     );
+
+    test('ensureConnected leaves a fresh resume reconnect handshake intact and '
+        'replaces it once stale', () async {
+      var callCount = 0;
+      service = BridgeService(
+        staleConnectAttemptAge: const Duration(milliseconds: 50),
+        channelFactory: (uri) {
+          attempts.add(uri);
+          callCount++;
+          if (callCount == 1) {
+            final (client, server) = fakes();
+            servers.add(server);
+            return AdapterWebSocketChannel(client);
+          }
+          // Subsequent attempts stay pending in handshake.
+          return AdapterWebSocketChannel(Completer<WebSocket>().future);
+        },
+      );
+      final connected = service.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.connected,
+      );
+      service.connect(_url);
+      await connected.timeout(const Duration(seconds: 2));
+
+      service.suspendForBackground();
+      expect(service.isBackgroundConnectionPaused, isTrue);
+
+      // Resume starts a fresh reconnecting handshake.
+      service.resumeFromBackground();
+      expect(
+        service.currentBridgeConnectionState,
+        BridgeConnectionState.reconnecting,
+      );
+      expect(attempts, hasLength(2));
+
+      // Immediate ensureConnected (e.g. from SessionListScreen resume hook)
+      // must not cancel the young handshake.
+      service.ensureConnected();
+      expect(attempts, hasLength(2));
+
+      // Once the attempt ages past staleConnectAttemptAge, ensureConnected
+      // replaces it with a fresh dial.
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+      service.ensureConnected();
+      expect(attempts, hasLength(3));
+    });
+
+    test('failed resume reconnect stays in reconnecting without flashing '
+        'disconnected, while disconnect and bridge switch reset to connecting', () async {
+      var failNext = false;
+      service = BridgeService(
+        channelFactory: (uri) {
+          attempts.add(uri);
+          if (failNext) {
+            return AdapterWebSocketChannel(
+              Future<WebSocket>.error(StateError('offline')),
+            );
+          }
+          final (client, server) = fakes();
+          servers.add(server);
+          return AdapterWebSocketChannel(client);
+        },
+      );
+      final connected = service.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.connected,
+      );
+      service.connect(_url);
+      await connected.timeout(const Duration(seconds: 2));
+
+      service.suspendForBackground();
+      expect(service.isBackgroundConnectionPaused, isTrue);
+
+      // Resume while offline: transitions directly to reconnecting and stays
+      // in reconnecting across handshake failure without emitting disconnected.
+      failNext = true;
+      final resumeStates = <BridgeConnectionState>[];
+      final sub = service.connectionStatus.listen(resumeStates.add);
+      addTearDown(sub.cancel);
+
+      service.resumeFromBackground();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(
+        service.currentBridgeConnectionState,
+        BridgeConnectionState.reconnecting,
+      );
+      expect(resumeStates, isNot(contains(BridgeConnectionState.disconnected)));
+      expect(resumeStates, isNot(contains(BridgeConnectionState.connecting)));
+
+      // Switching to a different Bridge uses initial connecting state.
+      failNext = false;
+      final switchStates = <BridgeConnectionState>[];
+      final switchSub = service.connectionStatus.listen(switchStates.add);
+      addTearDown(switchSub.cancel);
+      final switchedConnected = service.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.connected,
+      );
+      service.connect('ws://192.168.1.99:8765');
+      await switchedConnected.timeout(const Duration(seconds: 2));
+      expect(switchStates.first, BridgeConnectionState.connecting);
+
+      // Explicit disconnect resets state so a later connect uses connecting.
+      service.disconnect();
+      expect(service.isBackgroundConnectionPaused, isFalse);
+      final afterDisconnectStates = <BridgeConnectionState>[];
+      final afterSub = service.connectionStatus.listen(
+        afterDisconnectStates.add,
+      );
+      addTearDown(afterSub.cancel);
+      final reconnected = service.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.connected,
+      );
+      service.connect('ws://192.168.1.99:8765');
+      await reconnected.timeout(const Duration(seconds: 2));
+      expect(afterDisconnectStates.first, BridgeConnectionState.connecting);
+    });
   });
 }
