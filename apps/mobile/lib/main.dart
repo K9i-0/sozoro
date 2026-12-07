@@ -402,6 +402,9 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
         if (!isMobilePlatform) return;
         _wasBackgrounded = true;
         if (_backgroundSuspended || _backgroundGraceTimer != null) return;
+        if (mounted) {
+          context.read<BridgeService>().enterBackgroundGrace();
+        }
         final grace = _computeBackgroundGracePeriod();
         _backgroundGraceTimer = Timer(grace, _suspendForBackground);
       case AppLifecycleState.resumed:
@@ -417,7 +420,12 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
           context.read<BridgeService>().resumeFromBackground();
           TerminalCubit.resumeAllFromBackground();
         } else if (isMobilePlatform && mounted) {
-          context.read<BridgeService>().ensureConnected();
+          final bridge = context.read<BridgeService>();
+          if (bridge.isBackgroundReconnectBlocked) {
+            bridge.resumeFromBackground();
+          } else {
+            bridge.ensureConnected();
+          }
         }
       case AppLifecycleState.detached:
         _backgroundGraceTimer?.cancel();

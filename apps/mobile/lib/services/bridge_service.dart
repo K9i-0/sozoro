@@ -562,6 +562,7 @@ class BridgeService implements BridgeServiceBase {
   DateTime? _connectAttemptStartedAt;
   bool _intentionalDisconnect = false;
   bool _suspendedForBackground = false;
+  bool _backgroundReconnectBlocked = false;
   BridgeAuthRejection? _authRejection;
   bool _disposed = false;
   DateTime? _legacyFileDownloadResponseDeadline;
@@ -687,6 +688,11 @@ class BridgeService implements BridgeServiceBase {
   /// backgrounded. Unlike [disconnect], cached session state, [_lastUrl], and
   /// queued offline inputs are preserved for [resumeFromBackground].
   bool get isSuspendedForBackground => _suspendedForBackground;
+
+  /// Whether automatic WebSocket reconnects are blocked while the app is
+  /// backgrounded (either during the grace window or while fully suspended).
+  bool get isBackgroundReconnectBlocked =>
+      _backgroundReconnectBlocked || _suspendedForBackground;
   List<SessionInfo> get sessions => _sessions;
   List<RecentSession> get recentSessions => _visibleRecentSessions;
 
@@ -1015,6 +1021,7 @@ class BridgeService implements BridgeServiceBase {
     final epoch = _connectionEpoch;
     _intentionalDisconnect = false;
     _suspendedForBackground = false;
+    _backgroundReconnectBlocked = false;
     _setAuthRejection(null);
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -2172,7 +2179,10 @@ class BridgeService implements BridgeServiceBase {
   }
 
   void _scheduleReconnect() {
-    if (_intentionalDisconnect || _suspendedForBackground || _lastUrl == null) {
+    if (_intentionalDisconnect ||
+        _suspendedForBackground ||
+        _backgroundReconnectBlocked ||
+        _lastUrl == null) {
       return;
     }
     if (_authRejection != null) return;
@@ -2187,7 +2197,8 @@ class BridgeService implements BridgeServiceBase {
     _reconnectTimer = Timer(Duration(seconds: delay), () {
       if (_lastUrl != null &&
           !_intentionalDisconnect &&
-          !_suspendedForBackground) {
+          !_suspendedForBackground &&
+          !_backgroundReconnectBlocked) {
         connect(_lastUrl!);
       }
     });
@@ -5389,6 +5400,24 @@ class BridgeService implements BridgeServiceBase {
     }
   }
 
+  /// Block automatic WebSocket reconnect attempts while the app is in its
+  /// background grace window (before [suspendForBackground] closes the live
+  /// socket).
+  ///
+  /// Keeps an already-connected socket open so short background switches or
+  /// active turns can finish without reconnecting, while cancelling any
+  /// pending reconnect backoff timer and preventing OS-triggered socket drops
+  /// during the grace window from dialing doomed background TCP SYNs.
+  void enterBackgroundGrace() {
+    if (_disposed || _intentionalDisconnect || _suspendedForBackground) return;
+    _backgroundReconnectBlocked = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    if (_connectionState == BridgeConnectionState.reconnecting) {
+      _setBridgeConnectionState(BridgeConnectionState.disconnected);
+    }
+  }
+
   /// Pause the WebSocket and cancel automatic reconnects while the app is in
   /// the background.
   ///
@@ -5398,6 +5427,7 @@ class BridgeService implements BridgeServiceBase {
   void suspendForBackground() {
     if (_disposed || _intentionalDisconnect || _suspendedForBackground) return;
     _suspendedForBackground = true;
+    _backgroundReconnectBlocked = false;
     _connectionEpoch++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -5420,11 +5450,13 @@ class BridgeService implements BridgeServiceBase {
     }
   }
 
-  /// Lift background suspension and reconnect immediately if a Bridge URL is
-  /// still active.
+  /// Lift background grace or suspension and reconnect immediately if a Bridge
+  /// URL is still active and the socket is no longer connected.
   void resumeFromBackground() {
-    if (_disposed || !_suspendedForBackground) return;
+    if (_disposed) return;
+    if (!_suspendedForBackground && !_backgroundReconnectBlocked) return;
     _suspendedForBackground = false;
+    _backgroundReconnectBlocked = false;
     ensureConnected();
   }
 
@@ -5438,7 +5470,10 @@ class BridgeService implements BridgeServiceBase {
   /// backoff timer of up to [_maxReconnectDelay] seconds. Both are replaced
   /// with a fresh attempt instead of making the user wait them out.
   void ensureConnected() {
-    if (_intentionalDisconnect || _suspendedForBackground || _lastUrl == null) {
+    if (_intentionalDisconnect ||
+        _suspendedForBackground ||
+        _backgroundReconnectBlocked ||
+        _lastUrl == null) {
       return;
     }
     // Waiting for the user to re-pair; resuming must not retry the old key.
@@ -5468,6 +5503,7 @@ class BridgeService implements BridgeServiceBase {
     _connectionEpoch++;
     _intentionalDisconnect = true;
     _suspendedForBackground = false;
+    _backgroundReconnectBlocked = false;
     _setAuthRejection(null);
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -5513,6 +5549,7 @@ class BridgeService implements BridgeServiceBase {
     _connectionEpoch++;
     _intentionalDisconnect = true;
     _suspendedForBackground = false;
+    _backgroundReconnectBlocked = false;
     // Invalidate suspended flushes without deleting the durable offline queue.
     _offlineQueueGeneration++;
     _completePendingSessionLinkResolutions(

@@ -104,6 +104,7 @@ class _TrackingGitHubBridge extends BridgeService {
 }
 
 class _LifecycleTrackingBridge extends BridgeService {
+  int graceCalls = 0;
   int suspendCalls = 0;
   int resumeCalls = 0;
   int ensureConnectedCalls = 0;
@@ -113,6 +114,12 @@ class _LifecycleTrackingBridge extends BridgeService {
   List<SessionInfo> get sessions => _fakeSessions;
 
   set fakeSessions(List<SessionInfo> value) => _fakeSessions = value;
+
+  @override
+  void enterBackgroundGrace() {
+    graceCalls++;
+    super.enterBackgroundGrace();
+  }
 
   @override
   void suspendForBackground() {
@@ -440,6 +447,8 @@ void main() {
         );
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        expect(bridge.graceCalls, 1);
+        expect(bridge.isBackgroundReconnectBlocked, isTrue);
         await tester.pump(const Duration(seconds: 14));
         expect(bridge.suspendCalls, 0);
 
@@ -456,6 +465,53 @@ void main() {
         );
         await tester.pump();
         expect(bridge.resumeCalls, 1);
+        expect(bridge.isBackgroundReconnectBlocked, isFalse);
+      },
+    );
+
+    testWidgets(
+      'blocks reconnects immediately on hidden/paused and resumes when returning before grace expires',
+      (tester) async {
+        final previousPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final bridge = _LifecycleTrackingBridge();
+        final settings = SettingsCubit(prefs);
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = previousPlatform;
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          settings.close();
+          bridge.dispose();
+        });
+
+        await pumpApp(tester, bridge: bridge, settings: settings);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        expect(bridge.graceCalls, 1);
+        expect(bridge.suspendCalls, 0);
+        expect(bridge.isBackgroundReconnectBlocked, isTrue);
+
+        // Return after 5s (before 15s grace expires): never suspended, but
+        // resumeFromBackground unblocks reconnects and checks connectivity.
+        await tester.pump(const Duration(seconds: 5));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(bridge.suspendCalls, 0);
+        expect(bridge.resumeCalls, 1);
+        expect(bridge.isBackgroundReconnectBlocked, isFalse);
       },
     );
 

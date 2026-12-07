@@ -207,5 +207,107 @@ void main() {
         expect(attempts, hasLength(1));
       },
     );
+
+    test('enterBackgroundGrace keeps live socket open, blocks reconnect on OS drop, '
+        'and resumeFromBackground reconnects cleanly', () async {
+      service = BridgeService(
+        channelFactory: (uri) {
+          attempts.add(uri);
+          final (client, server) = fakes();
+          servers.add(server);
+          return AdapterWebSocketChannel(client);
+        },
+      );
+      final connected = service.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.connected,
+      );
+      service.connect(_url);
+      await connected.timeout(const Duration(seconds: 2));
+      expect(attempts, hasLength(1));
+
+      // Enter grace window: live socket remains connected, reconnects blocked.
+      service.enterBackgroundGrace();
+      expect(service.isBackgroundReconnectBlocked, isTrue);
+      expect(service.isSuspendedForBackground, isFalse);
+      expect(service.isConnected, isTrue);
+
+      // Simulate Android 17 severing the TCP socket during the 15s grace
+      // window (before suspendForBackground fires).
+      final disconnected = service.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.disconnected,
+      );
+      await servers.last.close(4000, 'android background socket drop');
+      await disconnected.timeout(const Duration(seconds: 2));
+      expect(
+        service.currentBridgeConnectionState,
+        BridgeConnectionState.disconnected,
+      );
+
+      // ensureConnected is blocked during grace, and waiting past the 2s
+      // initial reconnect backoff must not dial a new socket.
+      service.ensureConnected();
+      await Future<void>.delayed(const Duration(milliseconds: 2300));
+      expect(attempts, hasLength(1));
+      expect(
+        service.currentBridgeConnectionState,
+        BridgeConnectionState.disconnected,
+      );
+
+      // Returning to foreground lifts the block and reconnects immediately.
+      final reconnected = service.connectionStatus.firstWhere(
+        (state) => state == BridgeConnectionState.connected,
+      );
+      service.resumeFromBackground();
+      expect(service.isBackgroundReconnectBlocked, isFalse);
+      await reconnected.timeout(const Duration(seconds: 2));
+      expect(attempts, hasLength(2));
+      expect(service.isConnected, isTrue);
+    });
+
+    test(
+      'enterBackgroundGrace cancels an active reconnect backoff timer and '
+      'resumeFromBackground without socket drop does not churn live connection',
+      () async {
+        service = BridgeService(
+          channelFactory: (uri) {
+            attempts.add(uri);
+            final (client, server) = fakes();
+            servers.add(server);
+            return AdapterWebSocketChannel(client);
+          },
+        );
+        service.connect(_url);
+        final reconnecting = service.connectionStatus.firstWhere(
+          (state) => state == BridgeConnectionState.reconnecting,
+        );
+        await servers.last.close(4000, 'transient drop');
+        await reconnecting.timeout(const Duration(seconds: 2));
+        expect(attempts, hasLength(1));
+
+        service.enterBackgroundGrace();
+        expect(
+          service.currentBridgeConnectionState,
+          BridgeConnectionState.disconnected,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 2300));
+        expect(attempts, hasLength(1));
+
+        // Resuming reconnects immediately.
+        final reconnected = service.connectionStatus.firstWhere(
+          (state) => state == BridgeConnectionState.connected,
+        );
+        service.resumeFromBackground();
+        await reconnected.timeout(const Duration(seconds: 2));
+        expect(attempts, hasLength(2));
+
+        // Brief grace -> resume while socket stayed healthy keeps same socket.
+        service.enterBackgroundGrace();
+        expect(service.isConnected, isTrue);
+        service.resumeFromBackground();
+        expect(service.isBackgroundReconnectBlocked, isFalse);
+        expect(attempts, hasLength(2));
+        expect(service.isConnected, isTrue);
+      },
+    );
   });
 }
