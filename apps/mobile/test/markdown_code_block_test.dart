@@ -8,6 +8,7 @@ import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/assistant_bubble.dart';
+import 'package:ccpocket/widgets/markdown/ccpocket_markdown.dart';
 
 Widget _wrap(Widget child) {
   return MaterialApp(
@@ -361,5 +362,57 @@ void main() {
       expect(clipboardContent, equals(markdown));
       expect(find.text('Copied'), findsOneWidget);
     });
+
+    testWidgets(
+      'keeps code block container key and toolbar state stable while streaming without Clip.antiAlias',
+      (tester) async {
+        Future<void> pumpStreaming(String code) async {
+          await tester.pumpWidget(
+            _wrap(CcpocketMarkdown(data: '```dart\n$code', isStreaming: true)),
+          );
+          await tester.pump();
+        }
+
+        await pumpStreaming('final a = 1;');
+        final firstContainer = tester.widget<Container>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                (widget.key! as ValueKey<String>).value.startsWith(
+                  'code_block_container_dart_',
+                ),
+          ),
+        );
+        expect(firstContainer.clipBehavior, Clip.none);
+
+        // Tap copy so toolbar state enters `_copied = true`.
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (_) async => null,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('code_block_copy_button_dart')),
+        );
+        await tester.pump();
+        expect(find.byIcon(Icons.check), findsOneWidget);
+
+        // Stream additional tokens into the same unclosed code block.
+        await pumpStreaming('final a = 1;\nfinal b = 2;');
+        final secondContainer = tester.widget<Container>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                (widget.key! as ValueKey<String>).value.startsWith(
+                  'code_block_container_dart_',
+                ),
+          ),
+        );
+
+        expect(secondContainer.key, equals(firstContainer.key));
+        // Toolbar state was preserved instead of torn down and recreated.
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 1600));
+      },
+    );
   });
 }

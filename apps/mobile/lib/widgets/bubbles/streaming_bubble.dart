@@ -40,7 +40,6 @@ class _StreamingBubbleState extends State<StreamingBubble>
   // character. Completed top-level blocks are additionally cached inside
   // `MarkdownView` so only the trailing block is re-parsed and rebuilt.
   static const _markdownUpdateInterval = Duration(milliseconds: 32);
-  static const _immediateDeltaLength = 128;
 
   late final AnimationController _cursorController;
   late String _renderedText;
@@ -53,22 +52,39 @@ class _StreamingBubbleState extends State<StreamingBubble>
     _cursorController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
-    )..repeat(reverse: true);
+    );
+    _syncCursorAnimation();
+  }
+
+  void _syncCursorAnimation() {
+    final shouldAnimate = _renderedText.isNotEmpty;
+    if (shouldAnimate && !_cursorController.isAnimating) {
+      _cursorController.repeat(reverse: true);
+    } else if (!shouldAnimate && _cursorController.isAnimating) {
+      _cursorController.stop();
+      _cursorController.reset();
+    }
   }
 
   @override
   void didUpdateWidget(covariant StreamingBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.text == _renderedText) return;
+    if (widget.text == _renderedText) {
+      _syncCursorAnimation();
+      return;
+    }
 
-    final isAppend = widget.text.startsWith(oldWidget.text);
-    final deltaLength = isAppend
-        ? widget.text.length - oldWidget.text.length
-        : _immediateDeltaLength;
-    if (deltaLength >= _immediateDeltaLength) {
+    // Flush immediately on the first visible token or when the stream resets /
+    // shrinks, using O(1) length checks instead of scanning the full string.
+    final isInitialOrReset =
+        _renderedText.isEmpty ||
+        widget.text.isEmpty ||
+        widget.text.length < _renderedText.length;
+    if (isInitialOrReset) {
       _markdownUpdateTimer?.cancel();
       _markdownUpdateTimer = null;
       _renderedText = widget.text;
+      _syncCursorAnimation();
       return;
     }
 
@@ -81,7 +97,10 @@ class _StreamingBubbleState extends State<StreamingBubble>
     if (!mounted || widget.text == _renderedText) return;
     widget.onBeforeTextUpdate?.call();
     if (!mounted) return;
-    setState(() => _renderedText = widget.text);
+    setState(() {
+      _renderedText = widget.text;
+      _syncCursorAnimation();
+    });
   }
 
   @override
@@ -133,17 +152,8 @@ class _StreamingBubbleState extends State<StreamingBubble>
                   onBlockBuilt: _recordBlockBuilt,
                   onBlockReused: _recordBlockReused,
                 ),
-                AnimatedBuilder(
-                  animation: _cursorController,
-                  builder: (context, child) {
-                    return Opacity(
-                      opacity: _cursorController.value,
-                      child: const Text(
-                        '\u258D',
-                        style: TextStyle(fontSize: 16, height: 1),
-                      ),
-                    );
-                  },
+                RepaintBoundary(
+                  child: _StreamingCursor(animation: _cursorController),
                 ),
               ],
             ),
@@ -162,6 +172,27 @@ class _StreamingBubbleState extends State<StreamingBubble>
         ),
         ?textSection,
       ],
+    );
+  }
+}
+
+class _StreamingCursor extends AnimatedWidget {
+  const _StreamingCursor({required Animation<double> animation})
+    : super(listenable: animation);
+
+  @override
+  Widget build(BuildContext context) {
+    final opacity = (listenable as Animation<double>).value;
+    final baseColor =
+        DefaultTextStyle.of(context).style.color ??
+        Theme.of(context).colorScheme.onSurface;
+    return Text(
+      '\u258D',
+      style: TextStyle(
+        fontSize: 16,
+        height: 1,
+        color: baseColor.withValues(alpha: baseColor.a * opacity),
+      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/markdown/ccpocket_markdown.dart';
+import 'package:ccpocket/widgets/markdown/markdown_math.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -89,6 +90,20 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(Math), findsOneWidget);
+  });
+
+  testWidgets('parses a new valid formula only once on first render', (
+    tester,
+  ) async {
+    resetMathParseCacheForTesting();
+
+    await _pump(tester, r'Energy: \(a^2 + b^2 = c^2\)');
+    expect(find.byType(Math), findsOneWidget);
+    expect(mathParseCountForTesting, 1);
+
+    // Rebuilding with the same formula does not re-parse.
+    await _pump(tester, r'Energy: \(a^2 + b^2 = c^2\)');
+    expect(mathParseCountForTesting, 1);
   });
 
   testWidgets('inline math lays out inside a narrow table', (tester) async {

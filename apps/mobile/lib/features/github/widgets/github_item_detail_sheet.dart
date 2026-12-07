@@ -48,43 +48,62 @@ class GitHubItemDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.88,
-      minChildSize: 0.4,
-      maxChildSize: 1,
-      builder: (context, scrollController) =>
-          BlocBuilder<GitHubItemCubit, GitHubItemState>(
-            builder: (context, state) {
-              final detail = state.detail;
-              final failure = state.failure;
-              return ListView(
-                key: const ValueKey('github_detail_list'),
-                controller: scrollController,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-                children: [
-                  _GitHubDetailHeader(
-                    summary: state.summary,
-                    detail: detail,
-                    kind: kind,
-                  ),
-                  const SizedBox(height: 16),
-                  if (failure != null)
-                    GitHubErrorView(
-                      failure: failure,
-                      onRetry: context.read<GitHubItemCubit>().load,
-                    )
-                  else if (detail == null)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 48),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else
-                    _GitHubDetailTimeline(detail: detail),
-                ],
-              );
-            },
-          ),
+    return CcpocketSelectionScope(
+      allowCrossDocumentSelection: false,
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.88,
+        minChildSize: 0.4,
+        maxChildSize: 1,
+        builder: (context, scrollController) =>
+            BlocBuilder<GitHubItemCubit, GitHubItemState>(
+              builder: (context, state) {
+                final detail = state.detail;
+                final failure = state.failure;
+                final itemCount = failure != null || detail == null
+                    ? 2
+                    : 2 + detail.comments.length;
+                return ListView.builder(
+                  key: const ValueKey('github_detail_list'),
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                  itemCount: itemCount,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: _GitHubDetailHeader(
+                          summary: state.summary,
+                          detail: detail,
+                          kind: kind,
+                        ),
+                      );
+                    }
+                    if (failure != null) {
+                      return GitHubErrorView(
+                        failure: failure,
+                        onRetry: context.read<GitHubItemCubit>().load,
+                      );
+                    }
+                    if (detail == null) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 48),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    if (index == 1) {
+                      return _GitHubDetailDescriptionSection(detail: detail);
+                    }
+                    final commentIndex = index - 2;
+                    return _GitHubDetailCommentItem(
+                      detail: detail,
+                      commentIndex: commentIndex,
+                    );
+                  },
+                );
+              },
+            ),
+      ),
     );
   }
 }
@@ -380,10 +399,10 @@ class _GitHubChecksPill extends StatelessWidget {
   }
 }
 
-class _GitHubDetailTimeline extends StatelessWidget {
+class _GitHubDetailDescriptionSection extends StatelessWidget {
   final GitHubItemDetail detail;
 
-  const _GitHubDetailTimeline({required this.detail});
+  const _GitHubDetailDescriptionSection({required this.detail});
 
   @override
   Widget build(BuildContext context) {
@@ -394,7 +413,6 @@ class _GitHubDetailTimeline extends StatelessWidget {
       color: colorScheme.onSurfaceVariant,
       fontStyle: FontStyle.italic,
     );
-    final itemAuthorLogin = detail.summary.author.login;
     final totalComments = detail.totalCommentCount;
     final shownComments = detail.comments.length;
     return Column(
@@ -411,6 +429,8 @@ class _GitHubDetailTimeline extends StatelessWidget {
               : GitHubMarkdown(
                   key: const ValueKey('github_detail_body'),
                   data: detail.body,
+                  documentId: 'github:${detail.summary.number}:body',
+                  documentOrder: 0,
                 ),
         ),
         const _GitHubTimelineConnector(height: 16),
@@ -451,22 +471,42 @@ class _GitHubDetailTimeline extends StatelessWidget {
                 color: colorScheme.onSurfaceVariant,
               ),
             ),
-          )
-        else
-          for (var i = 0; i < detail.comments.length; i++) ...[
-            _GitHubTimelineBox(
-              author: detail.comments[i].author,
-              createdAt: detail.comments[i].createdAt,
-              roleBadge: _roleBadgeForComment(
-                l,
-                detail.comments[i].author,
-                itemAuthorLogin,
-              ),
-              child: GitHubMarkdown(data: detail.comments[i].body),
-            ),
-            if (i < detail.comments.length - 1)
-              const _GitHubTimelineConnector(height: 12),
-          ],
+          ),
+      ],
+    );
+  }
+}
+
+class _GitHubDetailCommentItem extends StatelessWidget {
+  final GitHubItemDetail detail;
+  final int commentIndex;
+
+  const _GitHubDetailCommentItem({
+    required this.detail,
+    required this.commentIndex,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final comment = detail.comments[commentIndex];
+    final itemAuthorLogin = detail.summary.author.login;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _GitHubTimelineBox(
+          author: comment.author,
+          createdAt: comment.createdAt,
+          roleBadge: _roleBadgeForComment(l, comment.author, itemAuthorLogin),
+          child: GitHubMarkdown(
+            data: comment.body,
+            documentId: 'github:${detail.summary.number}:comment:$commentIndex',
+            documentOrder: commentIndex + 1,
+          ),
+        ),
+        if (commentIndex < detail.comments.length - 1)
+          const _GitHubTimelineConnector(height: 12),
       ],
     );
   }
@@ -519,7 +559,6 @@ class _GitHubTimelineBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: borderColor),
       ),
-      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -528,6 +567,9 @@ class _GitHubTimelineBox extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: headerColor,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(11),
+              ),
               border: Border(
                 bottom: BorderSide(color: borderColor, width: 0.8),
               ),
@@ -607,11 +649,22 @@ class _GitHubTimelineConnector extends StatelessWidget {
 /// GitHub Markdown rendered with the app's chat Markdown style.
 class GitHubMarkdown extends StatelessWidget {
   final String data;
+  final String? documentId;
+  final int documentOrder;
 
-  const GitHubMarkdown({super.key, required this.data});
+  const GitHubMarkdown({
+    super.key,
+    required this.data,
+    this.documentId,
+    this.documentOrder = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return CcpocketMarkdown(data: data);
+    return CcpocketMarkdown(
+      data: data,
+      documentId: documentId,
+      documentOrder: documentOrder,
+    );
   }
 }

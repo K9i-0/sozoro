@@ -33,15 +33,64 @@ class PlanCard extends StatefulWidget {
   State<PlanCard> createState() => _PlanCardState();
 }
 
-class _PlanCardState extends State<PlanCard> {
-  bool _isLongPlan = false;
-
-  int get _sectionCount {
-    return RegExp(
-      r'^#{1,3}\s',
-      multiLine: true,
-    ).allMatches(widget.planText).length;
+/// Truncates long implementation plans before parsing the collapsed card
+/// preview so multi-hundred-line plans are not fully parsed and laid out only
+/// to be clipped to [PlanCard._maxPreviewHeight].
+@visibleForTesting
+({String text, bool truncated}) truncatePlanPreview(String planText) {
+  const maxLines = 40;
+  const maxChars = 2400;
+  var lineCount = 1;
+  var cutIndex = -1;
+  final limit = planText.length < maxChars ? planText.length : maxChars;
+  for (var i = 0; i < limit; i++) {
+    if (planText.codeUnitAt(i) == 0x0A /* \n */ ) {
+      lineCount++;
+      if (lineCount > maxLines) {
+        cutIndex = i;
+        break;
+      }
+    }
   }
+  if (cutIndex < 0) {
+    if (planText.length <= maxChars) {
+      return (text: planText, truncated: false);
+    }
+    cutIndex = maxChars;
+    // Avoid splitting a UTF-16 surrogate pair.
+    final prevUnit = planText.codeUnitAt(cutIndex - 1);
+    if (prevUnit >= 0xD800 && prevUnit <= 0xDBFF) {
+      cutIndex--;
+    }
+  }
+  return (text: planText.substring(0, cutIndex), truncated: true);
+}
+
+class _PlanCardState extends State<PlanCard> {
+  static final RegExp _sectionHeadingPattern = RegExp(
+    r'^#{1,3}\s',
+    multiLine: true,
+  );
+
+  bool _isLongPlan = false;
+  late int _sectionCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _sectionCount = _countSections(widget.planText);
+  }
+
+  @override
+  void didUpdateWidget(covariant PlanCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.planText != widget.planText) {
+      _sectionCount = _countSections(widget.planText);
+    }
+  }
+
+  int _countSections(String text) =>
+      _sectionHeadingPattern.allMatches(text).length;
 
   void _handleOverflowChanged(bool isLongPlan) {
     if (_isLongPlan == isLongPlan) return;
@@ -168,6 +217,25 @@ class _PlanBodyState extends State<_PlanBody> {
   final ScrollController _scrollController = ScrollController();
   bool _checkScheduled = false;
   bool _overflows = false;
+  late ({String text, bool truncated}) _preview;
+
+  @override
+  void initState() {
+    super.initState();
+    _preview = truncatePlanPreview(widget.planText);
+    _overflows = _preview.truncated;
+  }
+
+  @override
+  void didUpdateWidget(covariant _PlanBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.planText != widget.planText) {
+      _preview = truncatePlanPreview(widget.planText);
+      if (_preview.truncated) {
+        _overflows = true;
+      }
+    }
+  }
 
   void _scheduleOverflowCheck() {
     if (_checkScheduled) return;
@@ -175,7 +243,9 @@ class _PlanBodyState extends State<_PlanBody> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkScheduled = false;
       if (!mounted || !_scrollController.hasClients) return;
-      final overflows = _scrollController.position.maxScrollExtent > 0.5;
+      final overflows =
+          _preview.truncated ||
+          _scrollController.position.maxScrollExtent > 0.5;
       if (_overflows != overflows) {
         setState(() => _overflows = overflows);
       }
@@ -197,7 +267,7 @@ class _PlanBodyState extends State<_PlanBody> {
     final markdownWidget = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: CcpocketMarkdown(
-        data: widget.planText,
+        data: _preview.text,
         documentId: widget.documentId,
         documentOrder: widget.documentOrder,
         onFileTap: widget.onFileTap,
@@ -215,19 +285,32 @@ class _PlanBodyState extends State<_PlanBody> {
           child: markdownWidget,
         );
         if (_overflows) {
-          preview = ShaderMask(
-            shaderCallback: (bounds) => LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.white,
-                Colors.white,
-                Colors.white.withValues(alpha: 0),
-              ],
-              stops: const [0.0, 0.7, 1.0],
-            ).createShader(bounds),
-            blendMode: BlendMode.dstIn,
-            child: preview,
+          final cs = Theme.of(context).colorScheme;
+          final fadeColor = Color.alphaBlend(
+            cs.primary.withValues(alpha: 0.06),
+            cs.surface,
+          );
+          preview = Stack(
+            children: [
+              preview,
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 60,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [fadeColor.withValues(alpha: 0), fadeColor],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           );
         }
         return ClipRect(

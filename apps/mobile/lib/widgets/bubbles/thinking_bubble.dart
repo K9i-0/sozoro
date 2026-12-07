@@ -158,18 +158,15 @@ class _ThinkingBubbleState extends State<ThinkingBubble>
                         children: [
                           // Subtle accent pulse only while streaming; neutral when idle
                           if (widget.isStreaming)
-                            AnimatedBuilder(
-                              animation: _pulseAnimation,
-                              builder: (context, child) {
-                                return Opacity(
-                                  opacity: _pulseAnimation.value,
-                                  child: Icon(
-                                    Icons.psychology,
-                                    size: 15,
-                                    color: cs.primary,
-                                  ),
-                                );
-                              },
+                            RepaintBoundary(
+                              child: FadeTransition(
+                                opacity: _pulseAnimation,
+                                child: Icon(
+                                  Icons.psychology,
+                                  size: 15,
+                                  color: cs.primary,
+                                ),
+                              ),
                             )
                           else
                             Icon(

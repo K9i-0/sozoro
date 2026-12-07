@@ -29,7 +29,17 @@ const int _maxCachedVerdicts = 500;
 final LinkedHashMap<String, bool> _parseVerdicts =
     LinkedHashMap<String, bool>();
 
+@visibleForTesting
+int mathParseCountForTesting = 0;
+
+@visibleForTesting
+void resetMathParseCacheForTesting() {
+  _parseVerdicts.clear();
+  mathParseCountForTesting = 0;
+}
+
 SyntaxTree? _parseMath(String expression) {
+  mathParseCountForTesting++;
   try {
     return SyntaxTree(
       greenRoot: TexParser(
@@ -42,16 +52,41 @@ SyntaxTree? _parseMath(String expression) {
   }
 }
 
-bool _canTypeset(String expression) {
+/// One-shot handoff so the [SyntaxTree] built during the verdict check is
+/// consumed by a single [_TypesetMathState] without risking two mounted
+/// widgets ever sharing a tree (each tree owns `GlobalKey`s).
+class _OneShotSyntaxTree {
+  _OneShotSyntaxTree(this._tree);
+
+  SyntaxTree? _tree;
+
+  SyntaxTree? take() {
+    final tree = _tree;
+    _tree = null;
+    return tree;
+  }
+}
+
+({bool canTypeset, _OneShotSyntaxTree? preParsed}) _resolveMath(
+  String expression,
+) {
   final source = expression.trim();
-  if (source.isEmpty) return false;
+  if (source.isEmpty) return (canTypeset: false, preParsed: null);
   final cached = _parseVerdicts.remove(source);
-  final verdict = cached ?? _parseMath(source) != null;
+  if (cached != null) {
+    _parseVerdicts[source] = cached;
+    return (canTypeset: cached, preParsed: null);
+  }
+  final tree = _parseMath(source);
+  final verdict = tree != null;
   _parseVerdicts[source] = verdict;
   if (_parseVerdicts.length > _maxCachedVerdicts) {
     _parseVerdicts.remove(_parseVerdicts.keys.first);
   }
-  return verdict;
+  return (
+    canTypeset: verdict,
+    preParsed: tree != null ? _OneShotSyntaxTree(tree) : null,
+  );
 }
 
 /// One typeset formula, holding its own parsed tree.
@@ -60,24 +95,27 @@ class _TypesetMath extends StatefulWidget {
     required this.expression,
     required this.mathStyle,
     required this.style,
+    this.preParsed,
   });
 
   final String expression;
   final MathStyle mathStyle;
   final TextStyle style;
+  final _OneShotSyntaxTree? preParsed;
 
   @override
   State<_TypesetMath> createState() => _TypesetMathState();
 }
 
 class _TypesetMathState extends State<_TypesetMath> {
-  late SyntaxTree? _tree = _parseMath(widget.expression);
+  late SyntaxTree? _tree =
+      widget.preParsed?.take() ?? _parseMath(widget.expression);
 
   @override
   void didUpdateWidget(_TypesetMath oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.expression != widget.expression) {
-      _tree = _parseMath(widget.expression);
+      _tree = widget.preParsed?.take() ?? _parseMath(widget.expression);
     }
   }
 
@@ -114,7 +152,8 @@ InlineSpan? buildCcpocketInlineLatex(
   InlineLatexInline latex,
   TextStyle style,
 ) {
-  if (!_canTypeset(latex.expression)) return null;
+  final resolved = _resolveMath(latex.expression);
+  if (!resolved.canTypeset) return null;
   return WidgetSpan(
     alignment: PlaceholderAlignment.baseline,
     baseline: TextBaseline.alphabetic,
@@ -122,6 +161,7 @@ InlineSpan? buildCcpocketInlineLatex(
       expression: latex.expression,
       mathStyle: MathStyle.text,
       style: style,
+      preParsed: resolved.preParsed,
     ),
   );
 }
@@ -135,7 +175,8 @@ Widget? buildCcpocketBlockLatex(
   // An unclosed block is still streaming; typesetting it would flicker between
   // parse errors and partial formulas.
   if (!latex.closed) return null;
-  if (!_canTypeset(latex.expression)) return null;
+  final resolved = _resolveMath(latex.expression);
+  if (!resolved.canTypeset) return null;
   final latexStyle = theme.latexStyle;
   return DecoratedBox(
     decoration: BoxDecoration(
@@ -160,6 +201,7 @@ Widget? buildCcpocketBlockLatex(
               expression: latex.expression,
               mathStyle: MathStyle.display,
               style: latexStyle.blockStyle,
+              preParsed: resolved.preParsed,
             ),
           ),
         ),

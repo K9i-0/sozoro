@@ -147,5 +147,31 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'uses gradient overlay instead of ShaderMask and truncates huge plan previews',
+      (tester) async {
+        final hugePlan = List.generate(
+          60,
+          (i) => '## Section ${i + 1}\n\n- Detail line for section ${i + 1}',
+        ).join('\n\n');
+
+        await tester.pumpWidget(buildSubject(planText: hugePlan));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ShaderMask), findsNothing);
+        expect(
+          find.byKey(const ValueKey('view_full_plan_button')),
+          findsOneWidget,
+        );
+        // Section count still reflects the full plan text.
+        expect(find.text('60 sections'), findsOneWidget);
+        // Tail sections beyond the preview window were not parsed for the card.
+        expect(
+          find.textContaining('Section 60', findRichText: true),
+          findsNothing,
+        );
+      },
+    );
   });
 }

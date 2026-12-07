@@ -554,6 +554,94 @@ int count = 42;
         expect(markdownPerformanceProbe.highlightCacheHits, 1);
       },
     );
+
+    testWidgets(
+      'throttles re_highlight during streaming prefix extensions and highlights immediately on close',
+      (tester) async {
+        var now = DateTime(2026, 12, 7, 12, 0, 0);
+        highlightClockForTesting = () => now;
+        addTearDown(resetHighlightCacheForTesting);
+
+        late List<TextSpan> initial;
+        late List<TextSpan> throttled;
+        late List<TextSpan> refreshed;
+        late List<TextSpan> closed;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                const baseStyle = TextStyle(fontSize: 12);
+                // First streaming snapshot runs re_highlight once.
+                initial = highlightToTextSpans(
+                  context: context,
+                  source: 'final a = 1;\n',
+                  baseStyle: baseStyle,
+                  language: 'dart',
+                  isStreaming: true,
+                );
+                // 32ms later with appended tokens -> throttled (no re-lex).
+                now = now.add(const Duration(milliseconds: 32));
+                throttled = highlightToTextSpans(
+                  context: context,
+                  source: 'final a = 1;\nfinal b = 2;\n',
+                  baseStyle: baseStyle,
+                  language: 'dart',
+                  isStreaming: true,
+                );
+                // Backward clock step must not stall highlighting.
+                now = now.subtract(const Duration(seconds: 10));
+                highlightToTextSpans(
+                  context: context,
+                  source: 'final a = 1;\nfinal b = 2;\nfinal clock = 0;\n',
+                  baseStyle: baseStyle,
+                  language: 'dart',
+                  isStreaming: true,
+                );
+                // After throttle interval elapses -> re-highlights full code.
+                now = now.add(const Duration(milliseconds: 250));
+                refreshed = highlightToTextSpans(
+                  context: context,
+                  source: 'final a = 1;\nfinal b = 2;\nfinal clock = 0;\nfinal c = 3;',
+                  baseStyle: baseStyle,
+                  language: 'dart',
+                  isStreaming: true,
+                );
+                // Closing fence with additional chars highlights immediately.
+                now = now.add(const Duration(milliseconds: 16));
+                closed = highlightToTextSpans(
+                  context: context,
+                  source: 'final a = 1;\nfinal b = 2;\nfinal clock = 0;\nfinal c = 3;\nfinal d = 4;',
+                  baseStyle: baseStyle,
+                  language: 'dart',
+                  isStreaming: false,
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+
+        expect(TextSpan(children: initial).toPlainText(), 'final a = 1;\n');
+        expect(
+          TextSpan(children: throttled).toPlainText(),
+          'final a = 1;\nfinal b = 2;\n',
+        );
+        expect(
+          TextSpan(children: refreshed).toPlainText(),
+          'final a = 1;\nfinal b = 2;\nfinal clock = 0;\nfinal c = 3;',
+        );
+        expect(
+          TextSpan(children: closed).toPlainText(),
+          'final a = 1;\nfinal b = 2;\nfinal clock = 0;\nfinal c = 3;\nfinal d = 4;',
+        );
+        // 4 highlight calls (initial, backward clock, refreshed, closed) + 1 throttled skip.
+        expect(markdownPerformanceProbe.highlightCalls, 4);
+        expect(markdownPerformanceProbe.highlightSkipped, 1);
+      },
+    );
   });
 
   group('FilePeekCode syntax highlighting', () {

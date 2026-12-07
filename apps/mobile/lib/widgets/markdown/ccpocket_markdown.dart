@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:markdown_kit/markdown_kit.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -431,6 +433,141 @@ InlineSpan _buildCcpocketInlineCode({
   return CodeTextSpan(text: code, style: style, codeStyle: codeStyle);
 }
 
+const int _maxSharedMarkdownParsers = 8;
+final LinkedHashMap<MarkdownParserOptions, GfmMarkdownParser>
+_sharedMarkdownParsers =
+    LinkedHashMap<MarkdownParserOptions, GfmMarkdownParser>();
+
+/// Returns a shared [GfmMarkdownParser] pooled by [options] so virtualized
+/// scroll-ins and streaming-to-final handoffs reuse parsed AST/block LRU caches
+/// instead of allocating an empty per-widget parser on every mount.
+GfmMarkdownParser sharedCcpocketMarkdownParser(MarkdownParserOptions options) {
+  final existing = _sharedMarkdownParsers.remove(options);
+  if (existing != null) {
+    _sharedMarkdownParsers[options] = existing;
+    return existing;
+  }
+  final created = GfmMarkdownParser(options: options);
+  _sharedMarkdownParsers[options] = created;
+  while (_sharedMarkdownParsers.length > _maxSharedMarkdownParsers) {
+    _sharedMarkdownParsers.remove(_sharedMarkdownParsers.keys.first);
+  }
+  return created;
+}
+
+@visibleForTesting
+int get sharedMarkdownParserCountForTesting => _sharedMarkdownParsers.length;
+
+@visibleForTesting
+void resetSharedMarkdownParserCacheForTesting() {
+  _sharedMarkdownParsers.clear();
+}
+
+/// Isolates every top-level block in its own [RepaintBoundary] while streaming
+/// so 30fps tail updates do not re-rasterize completed sibling blocks.
+Widget _wrapStreamingMarkdownBlock(int _, MarkdownBlock _, Widget child) {
+  return RepaintBoundary(child: child);
+}
+
+/// Isolates heavy non-streaming blocks (syntax-highlighted code, tables, and
+/// display LaTeX) in their own [RepaintBoundary] without allocating per-block
+/// GPU layers for lightweight paragraphs inside already-bounded list items.
+Widget _wrapHeavyMarkdownBlock(int _, MarkdownBlock block, Widget child) {
+  if (block is CodeBlock || block is TableBlock || block is BlockLatexBlock) {
+    return RepaintBoundary(child: child);
+  }
+  return child;
+}
+
+const int _maxRetainedSelectionDocuments = 64;
+const int _targetRetainedUnmountedDocuments = 32;
+const int _selectionPruneDisposeInterval = 16;
+
+class _SelectionPruneState {
+  int disposesSinceCheck = 0;
+  bool scheduled = false;
+}
+
+final Expando<_SelectionPruneState> _selectionPruneStates =
+    Expando<_SelectionPruneState>('ccpocket selection document prune');
+
+void _trackSelectionDocumentDispose(MarkdownSelectionController? controller) {
+  if (controller == null || controller.allowCrossDocumentSelection) return;
+  final state = _selectionPruneStates[controller] ??= _SelectionPruneState();
+  state.disposesSinceCheck++;
+  if (state.scheduled ||
+      state.disposesSinceCheck < _selectionPruneDisposeInterval) {
+    return;
+  }
+  state.disposesSinceCheck = 0;
+  state.scheduled = true;
+  SchedulerBinding.instance.addPostFrameCallback((_) {
+    state.scheduled = false;
+    _pruneUnmountedSelectionDocuments(controller);
+  });
+}
+
+void _pruneUnmountedSelectionDocuments(MarkdownSelectionController controller) {
+  if (controller.allowCrossDocumentSelection) return;
+  final docs = controller.documents;
+  if (docs.length <= _maxRetainedSelectionDocuments) return;
+
+  final mountedDocIds = <String>{
+    for (final surface in controller.mountedSurfaces) surface.documentId,
+  };
+  final selection = controller.selection;
+  final selectedBaseId = selection?.base.documentId;
+  final selectedExtentId = selection?.extent.documentId;
+
+  var minMountedOrder = 0;
+  var maxMountedOrder = 0;
+  var hasMountedOrder = false;
+  final evictable = <MarkdownDocumentRef>[];
+  for (final ref in docs) {
+    final id = ref.id;
+    if (mountedDocIds.contains(id)) {
+      if (!hasMountedOrder) {
+        minMountedOrder = ref.order;
+        maxMountedOrder = ref.order;
+        hasMountedOrder = true;
+      } else {
+        if (ref.order < minMountedOrder) minMountedOrder = ref.order;
+        if (ref.order > maxMountedOrder) maxMountedOrder = ref.order;
+      }
+      continue;
+    }
+    if (id == selectedBaseId || id == selectedExtentId) {
+      continue;
+    }
+    evictable.add(ref);
+  }
+
+  final excess = evictable.length - _targetRetainedUnmountedDocuments;
+  if (excess <= 0) return;
+  if (hasMountedOrder) {
+    int distanceFromViewport(MarkdownDocumentRef ref) {
+      if (ref.order < minMountedOrder) return minMountedOrder - ref.order;
+      if (ref.order > maxMountedOrder) return ref.order - maxMountedOrder;
+      return 0;
+    }
+
+    evictable.sort((a, b) {
+      final byDistance = distanceFromViewport(b)
+          .compareTo(distanceFromViewport(a));
+      if (byDistance != 0) return byDistance;
+      return a.order.compareTo(b.order);
+    });
+  }
+  for (var i = 0; i < excess; i++) {
+    controller.removeDocument(evictable[i].id);
+  }
+}
+
+@visibleForTesting
+void pruneSelectionDocumentsForTesting(MarkdownSelectionController controller) {
+  _pruneUnmountedSelectionDocuments(controller);
+}
+
 MarkdownParserOptions _buildCcpocketParserOptions({
   required bool enableLocalhostAutolink,
   required bool enableBareFilePaths,
@@ -499,12 +636,29 @@ class CcpocketMarkdown extends StatefulWidget {
 
 class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
   late MarkdownParserOptions _parserOptions;
+  late GfmMarkdownParser _parser;
   late MarkdownBuilders _builders;
+  MarkdownSelectionController? _selectionController;
 
   @override
   void initState() {
     super.initState();
     _rebuildConfig();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _selectionController = MarkdownSelectionScope.maybeOf(context);
+  }
+
+  @override
+  void dispose() {
+    if (widget.selectable && widget.keepDocumentOnDispose) {
+      _trackSelectionDocumentDispose(_selectionController);
+    }
+    _selectionController = null;
+    super.dispose();
   }
 
   @override
@@ -534,6 +688,7 @@ class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
       enableBareFilePaths: onFileTap != null,
       knownPathSuffixes: suffixes,
     );
+    _parser = sharedCcpocketMarkdownParser(_parserOptions);
 
     final MarkdownLinkTapCallback effectiveOnLinkTap;
     if (widget.onLinkTap != null) {
@@ -598,6 +753,7 @@ class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
       document: widget.document,
       documentId: widget.documentId,
       documentOrder: widget.documentOrder,
+      parser: _parser,
       parserOptions: _parserOptions,
       theme: markdownTheme,
       builders: _builders,
@@ -609,6 +765,9 @@ class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
       onSelectionChanged: widget.onSelectionChanged,
       onBlockBuilt: widget.onBlockBuilt,
       onBlockReused: widget.onBlockReused,
+      blockWrapper: widget.isStreaming
+          ? _wrapStreamingMarkdownBlock
+          : _wrapHeavyMarkdownBlock,
       shrinkWrap: widget.shrinkWrap,
       keepDocumentOnDispose: widget.keepDocumentOnDispose,
     );
@@ -665,6 +824,7 @@ class CcpocketSliverMarkdown extends StatefulWidget {
 
 class _CcpocketSliverMarkdownState extends State<CcpocketSliverMarkdown> {
   late MarkdownParserOptions _parserOptions;
+  late GfmMarkdownParser _parser;
   late MarkdownBuilders _builders;
 
   @override
@@ -700,6 +860,7 @@ class _CcpocketSliverMarkdownState extends State<CcpocketSliverMarkdown> {
       enableBareFilePaths: onFileTap != null,
       knownPathSuffixes: suffixes,
     );
+    _parser = sharedCcpocketMarkdownParser(_parserOptions);
 
     final MarkdownLinkTapCallback effectiveOnLinkTap;
     if (widget.onLinkTap != null) {
@@ -764,6 +925,7 @@ class _CcpocketSliverMarkdownState extends State<CcpocketSliverMarkdown> {
       document: widget.document,
       documentId: widget.documentId,
       documentOrder: widget.documentOrder,
+      parser: _parser,
       parserOptions: _parserOptions,
       theme: markdownTheme,
       builders: _builders,
@@ -846,7 +1008,10 @@ class CcpocketSelectableText extends StatelessWidget {
 
 /// Styled command-text variant for `UserBubble`'s `/command args` display,
 /// participating in the same [MarkdownSelectionScope] engine.
-class CcpocketSelectableCommandText extends StatelessWidget {
+///
+/// Caches [MarkdownDocument] and [MarkdownBuilders] in state so parent rebuilds
+/// keep `MarkdownView`'s block widget cache valid.
+class CcpocketSelectableCommandText extends StatefulWidget {
   const CcpocketSelectableCommandText({
     super.key,
     required this.commandName,
@@ -882,54 +1047,114 @@ class CcpocketSelectableCommandText extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final hasArgs = args != null && args!.isNotEmpty;
-    final fullText = hasArgs ? '$commandName $args' : commandName;
-    final doc = MarkdownDocument(
+  State<CcpocketSelectableCommandText> createState() =>
+      _CcpocketSelectableCommandTextState();
+}
+
+class _CcpocketSelectableCommandTextState
+    extends State<CcpocketSelectableCommandText> {
+  late MarkdownDocument _document;
+  late MarkdownBuilders _builders;
+  MarkdownSelectionController? _selectionController;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildDocument();
+    _rebuildBuilders();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _selectionController = MarkdownSelectionScope.maybeOf(context);
+  }
+
+  @override
+  void didUpdateWidget(covariant CcpocketSelectableCommandText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.commandName != widget.commandName ||
+        oldWidget.args != widget.args) {
+      _rebuildDocument();
+    }
+    if (oldWidget.textColor != widget.textColor) {
+      _rebuildBuilders();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.keepDocumentOnDispose) {
+      _trackSelectionDocumentDispose(_selectionController);
+    }
+    _selectionController = null;
+    super.dispose();
+  }
+
+  void _rebuildDocument() {
+    final args = widget.args;
+    final hasArgs = args != null && args.isNotEmpty;
+    final fullText = hasArgs
+        ? '${widget.commandName} $args'
+        : widget.commandName;
+    _document = MarkdownDocument(
       blocks: [
         ParagraphBlock(
           inlines: [
-            CustomInline(kind: _commandInlineKind, text: commandName),
+            CustomInline(
+              kind: CcpocketSelectableCommandText._commandInlineKind,
+              text: widget.commandName,
+            ),
             if (hasArgs) TextInline(' $args'),
           ],
         ),
       ],
       source: fullText,
     );
+  }
+
+  void _rebuildBuilders() {
+    final color = widget.textColor;
+    _builders = MarkdownBuilders(
+      customInlineBuilder: (ctx, inline, style) {
+        if (inline.kind == CcpocketSelectableCommandText._commandInlineKind) {
+          return TextSpan(
+            text: inline.text,
+            style: style.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'monospace',
+            ),
+          );
+        }
+        return TextSpan(text: inline.text, style: style);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final baseStyle = (DefaultTextStyle.of(
       context,
-    ).style).copyWith(color: textColor);
+    ).style).copyWith(color: widget.textColor);
     final highlightColor =
-        selectionColor ?? ccpocketSelectionHighlightColor(context);
+        widget.selectionColor ?? ccpocketSelectionHighlightColor(context);
 
     return MarkdownView(
-      document: doc,
-      documentId: documentId,
-      documentOrder: documentOrder,
+      document: _document,
+      documentId: widget.documentId,
+      documentOrder: widget.documentOrder,
       theme: MarkdownThemeData(
         bodyStyle: baseStyle,
         selectionColor: highlightColor,
       ),
-      builders: MarkdownBuilders(
-        customInlineBuilder: (ctx, inline, style) {
-          if (inline.kind == _commandInlineKind) {
-            return TextSpan(
-              text: inline.text,
-              style: style.copyWith(
-                color: textColor,
-                fontWeight: FontWeight.w600,
-                fontFamily: 'monospace',
-              ),
-            );
-          }
-          return TextSpan(text: inline.text, style: style);
-        },
-      ),
+      builders: _builders,
       selectionColor: highlightColor,
-      contextMenuBuilder: _plainTextContextMenuBuilder,
+      contextMenuBuilder:
+          CcpocketSelectableCommandText._plainTextContextMenuBuilder,
       handleBuilder: ccpocketSelectionHandleBuilder,
-      onSelectionChanged: onSelectionChanged,
-      keepDocumentOnDispose: keepDocumentOnDispose,
+      onSelectionChanged: widget.onSelectionChanged,
+      keepDocumentOnDispose: widget.keepDocumentOnDispose,
     );
   }
 }

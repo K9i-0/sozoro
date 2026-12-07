@@ -99,14 +99,28 @@ import '../widgets/app_toast.dart';
 
 final Highlight _reHighlight = _createReHighlight();
 final markdownPerformanceProbe = MarkdownPerformanceProbe();
-final _highlightCache = _HighlightSpanCache(maxEntries: 80);
+final _highlightCache = _HighlightSpanCache(maxEntries: 200);
 
 // Single-slot cache for actively streaming (unclosed) code blocks so incremental
-// token updates never thrash the shared 80-entry completed-block LRU cache.
+// token updates never thrash the shared completed-block LRU cache.
 _HighlightCacheKey? _streamingHighlightKey;
 List<TextSpan>? _streamingHighlightSpans;
 
+// Throttled full-highlight snapshot for streaming (unclosed) code blocks:
+// while tokens arrive faster than [_streamingHighlightInterval], appended
+// characters are rendered as a plain trailing TextSpan instead of re-lexing
+// the entire block synchronously on every 32ms tick.
+_HighlightCacheKey? _streamingBaseKey;
+List<TextSpan>? _streamingBaseSpans;
+DateTime? _streamingBaseHighlightedAt;
+
 const _maxHighlightedCodeBlockChars = 6000;
+const _streamingHighlightInterval = Duration(milliseconds: 200);
+const _streamingLargeHighlightInterval = Duration(milliseconds: 350);
+const _streamingLargeCodeChars = 2000;
+
+@visibleForTesting
+DateTime Function() highlightClockForTesting = DateTime.now;
 
 @visibleForTesting
 int get highlightCacheLengthForTesting => _highlightCache.length;
@@ -116,6 +130,10 @@ void resetHighlightCacheForTesting() {
   _highlightCache.clear();
   _streamingHighlightKey = null;
   _streamingHighlightSpans = null;
+  _streamingBaseKey = null;
+  _streamingBaseSpans = null;
+  _streamingBaseHighlightedAt = null;
+  highlightClockForTesting = DateTime.now;
 }
 
 class MarkdownPerformanceProbe {
@@ -451,11 +469,8 @@ Widget buildCcpocketCodeBlock(
   final baseStyle = _ccpocketCodeBaseStyle(context);
 
   return Container(
-    key: ValueKey(
-      'code_block_container_${displayLanguage}_${source.length}_${source.hashCode}',
-    ),
+    key: ValueKey('code_block_container_${displayLanguage}_frame'),
     width: double.infinity,
-    clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
       color: appColors.codeBackground,
       borderRadius: BorderRadius.circular(8),
@@ -532,6 +547,7 @@ class _CodeBlockToolbarState extends State<_CodeBlockToolbar> {
       padding: const EdgeInsets.only(left: 12, right: 4),
       decoration: BoxDecoration(
         color: headerBackground,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(7)),
         border: Border(bottom: BorderSide(color: appColors.codeBorder)),
       ),
       child: Row(
@@ -608,11 +624,46 @@ List<TextSpan> highlightToTextSpans({
       if (!kReleaseMode) markdownPerformanceProbe.highlightCacheHits += 1;
       return _streamingHighlightSpans!;
     }
+    final baseKey = _streamingBaseKey;
+    final baseSpans = _streamingBaseSpans;
+    final highlightedAt = _streamingBaseHighlightedAt;
+    if (normalizedLanguage != null &&
+        baseKey != null &&
+        baseSpans != null &&
+        highlightedAt != null &&
+        baseKey.hasSameStyleAndLanguage(cacheKey) &&
+        source.length > baseKey.source.length &&
+        source.startsWith(baseKey.source)) {
+      final now = highlightClockForTesting();
+      final throttleInterval = source.length >= _streamingLargeCodeChars
+          ? _streamingLargeHighlightInterval
+          : _streamingHighlightInterval;
+      final elapsed = now.difference(highlightedAt);
+      if (!elapsed.isNegative && elapsed < throttleInterval) {
+        final tail = source.substring(baseKey.source.length);
+        final spans = <TextSpan>[
+          ...baseSpans,
+          TextSpan(text: tail, style: baseStyle),
+        ];
+        _streamingHighlightKey = cacheKey;
+        _streamingHighlightSpans = spans;
+        if (!kReleaseMode) markdownPerformanceProbe.highlightSkipped += 1;
+        return spans;
+      }
+    }
   } else {
     final cached = _highlightCache.get(cacheKey);
     if (cached != null) {
       if (!kReleaseMode) markdownPerformanceProbe.highlightCacheHits += 1;
       return cached;
+    }
+    // Promote an already-highlighted streaming base snapshot when the closing
+    // fence arrives without additional code characters.
+    if (_streamingBaseKey == cacheKey && _streamingBaseSpans != null) {
+      final promoted = _streamingBaseSpans!;
+      _highlightCache.put(cacheKey, promoted);
+      if (!kReleaseMode) markdownPerformanceProbe.highlightCacheHits += 1;
+      return promoted;
     }
   }
 
@@ -627,6 +678,9 @@ List<TextSpan> highlightToTextSpans({
     if (isStreaming) {
       _streamingHighlightKey = cacheKey;
       _streamingHighlightSpans = spans;
+      _streamingBaseKey = cacheKey;
+      _streamingBaseSpans = spans;
+      _streamingBaseHighlightedAt = highlightClockForTesting();
     } else {
       _highlightCache.put(cacheKey, spans);
     }
@@ -999,6 +1053,14 @@ class _HighlightCacheKey {
     required this.fontSize,
     required this.textColor,
   });
+
+  bool hasSameStyleAndLanguage(_HighlightCacheKey other) {
+    return other.language == language &&
+        other.brightness == brightness &&
+        other.fontFamily == fontFamily &&
+        other.fontSize == fontSize &&
+        other.textColor == textColor;
+  }
 
   @override
   bool operator ==(Object other) {

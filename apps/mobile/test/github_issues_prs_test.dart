@@ -35,6 +35,7 @@ import 'package:ccpocket/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:markdown_kit/markdown_kit.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1847,6 +1848,12 @@ void main() {
         expect(find.text('main'), findsOneWidget);
         expect(find.text('+184'), findsOneWidget);
         expect(find.text('-42'), findsOneWidget);
+        // Body and comments share one selection scope inside a lazy ListView.
+        expect(find.byType(MarkdownSelectionScope), findsOneWidget);
+        final detailList = tester.widget<ListView>(
+          find.byKey(const ValueKey('github_detail_list')),
+        );
+        expect(detailList.childrenDelegate, isA<SliverChildBuilderDelegate>());
       },
     );
 

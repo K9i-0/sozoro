@@ -72,23 +72,206 @@ void main() {
     expect(beforeTextUpdateCalls, 1);
   });
 
-  testWidgets('renders a large delta immediately', (tester) async {
-    final largeDelta = List.filled(128, 'x').join();
+  testWidgets(
+    'throttles large streaming deltas within the coalescing window while rendering the first token immediately',
+    (tester) async {
+      final largeDelta = List.filled(200, 'x').join();
 
-    Future<void> pumpBubble(String text) {
-      return tester.pumpWidget(
+      Future<void> pumpBubble(String text) {
+        return tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: StreamingBubble(text: text),
+          ),
+        );
+      }
+
+      // Empty -> first token flushes immediately without waiting for timer.
+      await pumpBubble('');
+      expect(find.byType(MarkdownView), findsNothing);
+      await pumpBubble('first');
+      expect(
+        tester.widget<MarkdownView>(find.byType(MarkdownView)).data,
+        'first',
+      );
+
+      // Large streaming delta does not bypass the 32ms coalescing window.
+      await pumpBubble('first$largeDelta');
+      expect(
+        tester.widget<MarkdownView>(find.byType(MarkdownView)).data,
+        'first',
+      );
+
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(
+        tester.widget<MarkdownView>(find.byType(MarkdownView)).data,
+        'first$largeDelta',
+      );
+    },
+  );
+
+  testWidgets(
+    'isolates blinking cursor in its own RepaintBoundary without Opacity and stops while text is empty',
+    (tester) async {
+      // Empty text: cursor is not mounted and its AnimationController is not
+      // ticking, so pumpAndSettle completes cleanly without timing out.
+      await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
-          home: StreamingBubble(text: text),
+          home: const Scaffold(
+            body: StreamingBubble(text: '', thinking: ''),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('\u258D'), findsNothing);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Once text arrives, cursor starts ticking inside its own RepaintBoundary
+      // without using an Opacity (saveLayer) widget.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Scaffold(body: StreamingBubble(text: 'Hello streaming')),
+        ),
+      );
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      final cursorFinder = find.text('\u258D');
+      expect(cursorFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: cursorFinder, matching: find.byType(RepaintBoundary)),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(StreamingBubble),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+      // Direct RepaintBoundary isolates cursor without wrapping CcpocketMarkdown.
+      final cursorBoundary = find
+          .ancestor(of: cursorFinder, matching: find.byType(RepaintBoundary))
+          .first;
+      expect(
+        find.descendant(
+          of: cursorBoundary,
+          matching: find.byType(CcpocketMarkdown),
+        ),
+        findsNothing,
+      );
+
+      // Clearing text back to empty stops the cursor ticker cleanly.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Scaffold(
+            body: StreamingBubble(text: '', thinking: ''),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    },
+  );
+
+  testWidgets(
+    'pools shared GfmMarkdownParser across CcpocketMarkdown widgets',
+    (tester) async {
+      resetSharedMarkdownParserCacheForTesting();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Scaffold(
+            body: Column(
+              children: [
+                CcpocketMarkdown(data: 'First message'),
+                CcpocketMarkdown(data: 'Second message'),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final views = tester
+          .widgetList<MarkdownView>(find.byType(MarkdownView))
+          .toList();
+      expect(views, hasLength(2));
+      expect(views[0].parser, isNotNull);
+      expect(identical(views[0].parser, views[1].parser), isTrue);
+      expect(sharedMarkdownParserCountForTesting, 1);
+    },
+  );
+
+  testWidgets(
+    'caches MarkdownDocument and MarkdownBuilders in CcpocketSelectableCommandText across rebuilds',
+    (tester) async {
+      Future<void> pumpCommand(int tick) {
+        return tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  Text('tick $tick'),
+                  const CcpocketSelectableCommandText(
+                    commandName: '/plan',
+                    args: 'optimize',
+                    textColor: Colors.black,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      await pumpCommand(0);
+      final firstView = tester.widget<MarkdownView>(find.byType(MarkdownView));
+
+      await pumpCommand(1);
+      final secondView = tester.widget<MarkdownView>(find.byType(MarkdownView));
+
+      expect(identical(firstView.document, secondView.document), isTrue);
+      expect(identical(firstView.builders, secondView.builders), isTrue);
+    },
+  );
+
+  test('prunes unmounted unselected documents on single-document selection controllers', () {
+    final controller = MarkdownSelectionController(
+      allowCrossDocumentSelection: false,
+    );
+    addTearDown(controller.dispose);
+
+    for (var i = 0; i < 80; i++) {
+      controller.putDocument(
+        MarkdownDocumentRef(
+          id: 'doc-$i',
+          document: MarkdownDocument(
+            source: 'msg $i',
+            blocks: [
+              ParagraphBlock(inlines: [TextInline('msg $i')]),
+            ],
+          ),
+          order: i,
         ),
       );
     }
+    // Active selection on the oldest document must survive pruning.
+    controller.setSelection(
+      const MarkdownSelection(
+        base: MarkdownPosition(documentId: 'doc-0', blockIndex: 0, offset: 0),
+        extent: MarkdownPosition(documentId: 'doc-0', blockIndex: 0, offset: 3),
+      ),
+    );
+    expect(controller.documents, hasLength(80));
 
-    await pumpBubble('first');
-    await pumpBubble('first$largeDelta');
-
-    final markdown = tester.widget<MarkdownView>(find.byType(MarkdownView));
-    expect(markdown.data, 'first$largeDelta');
+    pruneSelectionDocumentsForTesting(controller);
+    // 32 retained unmounted docs + 1 selected doc = 33.
+    expect(controller.documents.length, 33);
+    expect(controller.documentForId('doc-0'), isNotNull);
+    expect(controller.hasSelection, isTrue);
   });
 
   testWidgets('cancels a pending markdown update when disposed', (

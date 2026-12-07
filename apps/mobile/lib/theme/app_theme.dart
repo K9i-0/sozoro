@@ -1,3 +1,6 @@
+import 'dart:collection';
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 // ---------------------------------------------------------------------------
@@ -133,37 +136,65 @@ class AppTheme {
     );
   }
 
+  static const int _maxCachedThemesPerBrightness = 16;
+  static final LinkedHashMap<(TargetPlatform, Locale?), ThemeData>
+  _lightThemeCache = LinkedHashMap<(TargetPlatform, Locale?), ThemeData>();
+  static final LinkedHashMap<(TargetPlatform, Locale?), ThemeData>
+  _darkThemeCache = LinkedHashMap<(TargetPlatform, Locale?), ThemeData>();
+
+  static ThemeData _cachedThemeForLocale(
+    LinkedHashMap<(TargetPlatform, Locale?), ThemeData> cache,
+    Locale? locale,
+    ThemeData Function(Locale? normalizedLocale) build,
+  ) {
+    final normalizedLocale = _cjkTextLocale(locale);
+    final key = (defaultTargetPlatform, normalizedLocale);
+    final existing = cache.remove(key);
+    if (existing != null) {
+      cache[key] = existing;
+      return existing;
+    }
+    final created = build(normalizedLocale);
+    cache[key] = created;
+    while (cache.length > _maxCachedThemesPerBrightness) {
+      cache.remove(cache.keys.first);
+    }
+    return created;
+  }
+
   static ThemeData get lightTheme {
     return lightThemeForLocale(null);
   }
 
   static ThemeData lightThemeForLocale(Locale? locale) {
-    final colorScheme = ColorScheme.light(
-      surface: const Color(0xFFF7F7F8), // cleaner off-white bg (Zinc 50)
-      surfaceContainerLowest: Colors.white,
-      surfaceContainerLow: const Color(0xFFF4F4F5), // Zinc 100
-      surfaceContainer: const Color(0xFFE4E4E7), // Zinc 200
-      surfaceContainerHigh: Colors.white, // crisp white card bg
-      surfaceContainerHighest: const Color(0xFFD4D4D8), // Zinc 300
-      primary: const Color(0xFFD4450A), // Ember (brighter)
-      onPrimary: Colors.white,
-      primaryContainer: const Color(0xFFFFF0E0), // warm Orange 100
-      onPrimaryContainer: const Color(0xFFD4450A), // Ember (vibrant contrast)
-      secondary: const Color(0xFF0D9488), // Teal 600 (brighter accent)
-      onSecondary: Colors.white,
-      tertiary: const Color(0xFF92400E), // Amber 800 (subtle warm variant)
-      error: const Color(0xFFB91C1C), // Red 700
-      onError: Colors.white,
-      outline: const Color(0xFF71717A), // Zinc 500 (cleaner grey)
-      outlineVariant: const Color(0xFFE4E4E7), // Zinc 200 (clean border)
-    );
+    return _cachedThemeForLocale(_lightThemeCache, locale, (normalizedLocale) {
+      final colorScheme = ColorScheme.light(
+        surface: const Color(0xFFF7F7F8), // cleaner off-white bg (Zinc 50)
+        surfaceContainerLowest: Colors.white,
+        surfaceContainerLow: const Color(0xFFF4F4F5), // Zinc 100
+        surfaceContainer: const Color(0xFFE4E4E7), // Zinc 200
+        surfaceContainerHigh: Colors.white, // crisp white card bg
+        surfaceContainerHighest: const Color(0xFFD4D4D8), // Zinc 300
+        primary: const Color(0xFFD4450A), // Ember (brighter)
+        onPrimary: Colors.white,
+        primaryContainer: const Color(0xFFFFF0E0), // warm Orange 100
+        onPrimaryContainer: const Color(0xFFD4450A), // Ember (vibrant contrast)
+        secondary: const Color(0xFF0D9488), // Teal 600 (brighter accent)
+        onSecondary: Colors.white,
+        tertiary: const Color(0xFF92400E), // Amber 800 (subtle warm variant)
+        error: const Color(0xFFB91C1C), // Red 700
+        onError: Colors.white,
+        outline: const Color(0xFF71717A), // Zinc 500 (cleaner grey)
+        outlineVariant: const Color(0xFFE4E4E7), // Zinc 200 (clean border)
+      );
 
-    return _buildTheme(
-      colorScheme,
-      Brightness.light,
-      AppColors.light(),
-      locale: locale,
-    );
+      return _buildTheme(
+        colorScheme,
+        Brightness.light,
+        AppColors.light(),
+        locale: normalizedLocale,
+      );
+    });
   }
 
   static ThemeData get darkTheme {
@@ -171,36 +202,38 @@ class AppTheme {
   }
 
   static ThemeData darkThemeForLocale(Locale? locale) {
-    final colorScheme = ColorScheme.dark(
-      surface: const Color(0xFF0A0A0A), // Deep neat black bg (Neutral 950)
-      surfaceContainerLowest: const Color(0xFF000000), // Pure Black
-      surfaceContainerLow: const Color(0xFF171717), // Neutral 900
-      surfaceContainer: const Color(0xFF171717), // Neutral 900
-      surfaceContainerHigh: const Color(
-        0xFF161616,
-      ), // near-surface card bg, glow-focused
-      surfaceContainerHighest: const Color(0xFF3F3F46), // Zinc 700
-      primary: const Color(0xFFF97316), // Orange 500 (brighter for dark)
-      onPrimary: Colors.white,
-      primaryContainer: const Color(0xFFC2410C),
-      onPrimaryContainer: Colors.white,
-      secondary: const Color(0xFF2DD4BF), // Teal 300 (bright for dark)
-      onSecondary: Colors.black,
-      tertiary: const Color(0xFFFBBF24), // Amber 400
-      error: const Color(0xFFF87171), // Red 400
-      onError: Colors.black,
-      onSurface: const Color(0xFFF5F5F5), // Clean white (Neutral 100)
-      onSurfaceVariant: const Color(0xFFA3A3A3), // Neutral 400
-      outline: const Color(0xFF737373), // Neutral 500
-      outlineVariant: const Color(0xFF27272A), // refined hairline (Zinc 800)
-    );
+    return _cachedThemeForLocale(_darkThemeCache, locale, (normalizedLocale) {
+      final colorScheme = ColorScheme.dark(
+        surface: const Color(0xFF0A0A0A), // Deep neat black bg (Neutral 950)
+        surfaceContainerLowest: const Color(0xFF000000), // Pure Black
+        surfaceContainerLow: const Color(0xFF171717), // Neutral 900
+        surfaceContainer: const Color(0xFF171717), // Neutral 900
+        surfaceContainerHigh: const Color(
+          0xFF161616,
+        ), // near-surface card bg, glow-focused
+        surfaceContainerHighest: const Color(0xFF3F3F46), // Zinc 700
+        primary: const Color(0xFFF97316), // Orange 500 (brighter for dark)
+        onPrimary: Colors.white,
+        primaryContainer: const Color(0xFFC2410C),
+        onPrimaryContainer: Colors.white,
+        secondary: const Color(0xFF2DD4BF), // Teal 300 (bright for dark)
+        onSecondary: Colors.black,
+        tertiary: const Color(0xFFFBBF24), // Amber 400
+        error: const Color(0xFFF87171), // Red 400
+        onError: Colors.black,
+        onSurface: const Color(0xFFF5F5F5), // Clean white (Neutral 100)
+        onSurfaceVariant: const Color(0xFFA3A3A3), // Neutral 400
+        outline: const Color(0xFF737373), // Neutral 500
+        outlineVariant: const Color(0xFF27272A), // refined hairline (Zinc 800)
+      );
 
-    return _buildTheme(
-      colorScheme,
-      Brightness.dark,
-      AppColors.dark(),
-      locale: locale,
-    );
+      return _buildTheme(
+        colorScheme,
+        Brightness.dark,
+        AppColors.dark(),
+        locale: normalizedLocale,
+      );
+    });
   }
 
   static ThemeData _buildTheme(

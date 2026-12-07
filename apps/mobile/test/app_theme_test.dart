@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -239,6 +241,73 @@ void main() {
         );
       },
     );
+
+    test('memoizes ThemeData instances by normalized typography locale', () {
+      expect(
+        identical(AppTheme.lightTheme, AppTheme.lightThemeForLocale(null)),
+        isTrue,
+      );
+      expect(
+        identical(
+          AppTheme.lightThemeForLocale(const Locale('en')),
+          AppTheme.lightThemeForLocale(const Locale('en', 'US')),
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          AppTheme.lightThemeForLocale(const Locale('ja', 'JP')),
+          AppTheme.lightThemeForLocale(const Locale('ja', 'JP')),
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          AppTheme.darkThemeForLocale(const Locale('ja', 'JP')),
+          AppTheme.darkThemeForLocale(const Locale('ja', 'JP')),
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          AppTheme.lightThemeForLocale(const Locale('ja', 'JP')),
+          AppTheme.lightThemeForLocale(const Locale('ko', 'KR')),
+        ),
+        isFalse,
+      );
+    });
+
+    test('keys memoized ThemeData by defaultTargetPlatform so platform overrides stay accurate', () {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final androidLight = AppTheme.lightThemeForLocale(const Locale('ja'));
+      final androidDark = AppTheme.darkThemeForLocale(const Locale('ja'));
+      expect(androidLight.platform, TargetPlatform.android);
+      expect(androidDark.platform, TargetPlatform.android);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final macLight = AppTheme.lightThemeForLocale(const Locale('ja'));
+      final macDark = AppTheme.darkThemeForLocale(const Locale('ja'));
+      expect(macLight.platform, TargetPlatform.macOS);
+      expect(macDark.platform, TargetPlatform.macOS);
+      expect(identical(androidLight, macLight), isFalse);
+      expect(identical(androidDark, macDark), isFalse);
+
+      // Switching back hits the cached Android instances.
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(
+        identical(
+          androidLight,
+          AppTheme.lightThemeForLocale(const Locale('ja')),
+        ),
+        isTrue,
+      );
+      expect(
+        identical(androidDark, AppTheme.darkThemeForLocale(const Locale('ja'))),
+        isTrue,
+      );
+    });
   });
 
   group('AppTheme surfaces and contrast', () {

@@ -65,8 +65,30 @@ void main() {
       );
 
       final cs = AppTheme.darkTheme.colorScheme;
-      final streamingIcon = tester.widget<Icon>(find.byIcon(Icons.psychology));
+      final iconFinder = find.byIcon(Icons.psychology);
+      final streamingIcon = tester.widget<Icon>(iconFinder);
       expect(streamingIcon.color, cs.primary);
+      expect(
+        find.descendant(
+          of: find.byType(ThinkingBubble),
+          matching: find.byType(FadeTransition),
+        ),
+        findsOneWidget,
+      );
+      final iconBoundary = find
+          .ancestor(of: iconFinder, matching: find.byType(RepaintBoundary))
+          .first;
+      expect(
+        find.descendant(of: iconBoundary, matching: find.text('Thinking...')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(ThinkingBubble),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
 
       final previewText = tester.widget<Text>(find.text('Analyzing code...'));
       expect(
