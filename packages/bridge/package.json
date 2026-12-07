@@ -57,7 +57,7 @@
     "doctor": "tsx src/cli.ts doctor"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.337",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5",
     "socks": "^2.8.11",
