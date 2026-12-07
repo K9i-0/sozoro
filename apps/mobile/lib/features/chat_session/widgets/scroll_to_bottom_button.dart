@@ -19,11 +19,7 @@ class ScrollToBottomButton extends StatelessWidget {
     final buttonSurface = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        color: useBlur
-            ? null
-            : (isDark ? cs.surfaceContainerHigh : cs.surface).withValues(
-                alpha: isDark ? 0.95 : 0.97,
-              ),
+        color: useBlur ? null : nonBlurredChromeSurfaceColor(cs),
         gradient: useBlur
             ? LinearGradient(
                 begin: Alignment.topLeft,
@@ -39,7 +35,7 @@ class ScrollToBottomButton extends StatelessWidget {
         border: Border.all(
           color: useBlur
               ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.55)
-              : cs.outlineVariant.withValues(alpha: isDark ? 0.65 : 0.85),
+              : nonBlurredChromeBorderColor(cs, isDark: isDark),
         ),
         boxShadow: [
           BoxShadow(

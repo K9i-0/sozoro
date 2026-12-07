@@ -155,6 +155,18 @@ void main() {
       await tester.pump();
 
       expect(find.byType(BackdropFilter), findsNothing);
+      final surfaceBox = tester.widget<DecoratedBox>(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('scroll_to_bottom_button')),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      final surfaceDecoration = surfaceBox.decoration as BoxDecoration;
+      expect(surfaceDecoration.gradient, isNull);
+      expect(surfaceDecoration.color, isNotNull);
+      expect(surfaceDecoration.color!.a, 1.0);
       expect(
         find.ancestor(
           of: find.byKey(const ValueKey('scroll_to_bottom_button')),
@@ -219,6 +231,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.byType(BackdropFilter), findsNothing);
+        final barContainer = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('session_mode_bar_button')),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        final barDecoration = barContainer.decoration as BoxDecoration;
+        expect(barDecoration.color, isNotNull);
+        expect(barDecoration.color!.a, 1.0);
         final borderPaint = find.byWidgetPredicate(
           (widget) =>
               widget is CustomPaint &&

@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Whether floating chat chrome (composer, mode bar, scroll-to-bottom button)
 /// should use real-time `BackdropFilter(ImageFilter.blur(...))` over live
@@ -7,8 +7,25 @@ import 'package:flutter/widgets.dart';
 ///
 /// Disabled on Android, where stacked live Gaussian blurs over scrolling text
 /// under Impeller/Vulkan saturate mobile GPUs and trigger scroll compositing
-/// artifacts. Android renders a high-opacity tinted surface instead.
+/// artifacts. Android renders an opaque elevated surface instead.
 bool get useLiveBackdropBlur => defaultTargetPlatform != TargetPlatform.android;
+
+/// Solid elevated surface color for floating chat chrome when live backdrop
+/// blur is disabled (Android).
+///
+/// Without Gaussian blur, even subtle translucency (e.g. 0.94–0.96 alpha) lets
+/// sharp high-contrast chat glyphs bleed through dark OLED surfaces and compete
+/// with foreground icons. A fully opaque elevated surface with a subtle
+/// hairline border eliminates ghost text while keeping floating depth and
+/// avoiding alpha-blended overdraw on Android GPUs.
+Color nonBlurredChromeSurfaceColor(ColorScheme colorScheme) =>
+    colorScheme.surfaceContainerHigh;
+
+/// Subtle hairline border color for non-blurred floating chat chrome (Android).
+Color nonBlurredChromeBorderColor(
+  ColorScheme colorScheme, {
+  required bool isDark,
+}) => colorScheme.outlineVariant.withValues(alpha: isDark ? 0.75 : 0.9);
 
 /// Look of the frosted chat composer: clearly see-through, with a strong
 /// blur so text behind it stays unreadable.

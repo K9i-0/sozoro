@@ -384,16 +384,12 @@ class _FloatingComposerFrame extends StatelessWidget {
     final cs = theme.colorScheme;
     final edgeColor = useBlur
         ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.55)
-        : cs.outlineVariant.withValues(alpha: isDark ? 0.65 : 0.85);
-    // Frosted glass on Apple/desktop; high-opacity tinted surface on Android
-    // to avoid live BackdropFilter blur passes over scrolling chat text.
+        : nonBlurredChromeBorderColor(cs, isDark: isDark);
+    // Frosted glass on Apple/desktop; solid elevated surface on Android to
+    // avoid live BackdropFilter blur passes and crisp text bleed-through.
     final surfaceDecoration = BoxDecoration(
       borderRadius: radius,
-      color: useBlur
-          ? null
-          : (isDark ? cs.surfaceContainerHigh : cs.surface).withValues(
-              alpha: isDark ? 0.96 : 0.97,
-            ),
+      color: useBlur ? null : nonBlurredChromeSurfaceColor(cs),
       gradient: useBlur
           ? LinearGradient(
               begin: Alignment.topLeft,
@@ -419,7 +415,7 @@ class _FloatingComposerFrame extends StatelessWidget {
       decoration: surfaceDecoration,
       child: FrostedComposer(
         enabled: true,
-        fillOpacity: useBlur ? style.fillOpacity : 0.92,
+        fillOpacity: useBlur ? style.fillOpacity : 1.0,
         child: child,
       ),
     );

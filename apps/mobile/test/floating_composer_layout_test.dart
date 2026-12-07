@@ -326,23 +326,40 @@ void main() {
     );
 
     testWidgets(
-      'bypasses BackdropFilter on Android while keeping translucent surface chrome',
+      'bypasses BackdropFilter on Android with opaque elevated surface chrome',
       (tester) async {
-        bool frosted() => tester
+        FrostedComposer frostedScope() => tester
             .element(find.byKey(_fieldKey))
-            .getInheritedWidgetOfExactType<FrostedComposer>()!
-            .enabled;
+            .getInheritedWidgetOfExactType<FrostedComposer>()!;
+        void expectOpaqueAndroidSurface() {
+          final surfaceBox = tester.widget<DecoratedBox>(
+            find
+                .ancestor(
+                  of: find.byType(FrostedComposer),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          );
+          final decoration = surfaceBox.decoration as BoxDecoration;
+          expect(decoration.gradient, isNull);
+          expect(decoration.color, isNotNull);
+          expect(decoration.color!.a, 1.0);
+        }
 
         await pumpLayout(tester);
         await tester.showKeyboard(find.byKey(_fieldKey));
-        expect(frosted(), isTrue);
+        expect(frostedScope().enabled, isTrue);
+        expect(frostedScope().fillOpacity, 1.0);
         expect(find.byType(BackdropFilter), findsNothing);
+        expectOpaqueAndroidSurface();
 
         keyboard.value = _floatingAt(300);
         await tester.pump();
         await tester.pump();
-        expect(frosted(), isTrue);
+        expect(frostedScope().enabled, isTrue);
+        expect(frostedScope().fillOpacity, 1.0);
         expect(find.byType(BackdropFilter), findsNothing);
+        expectOpaqueAndroidSurface();
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );

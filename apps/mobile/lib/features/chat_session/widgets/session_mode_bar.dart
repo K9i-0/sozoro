@@ -200,16 +200,14 @@ class SessionModeBar extends StatelessWidget {
             ? (isDark
                   ? cs.surface.withValues(alpha: 0.6)
                   : cs.surface.withValues(alpha: 0.7))
-            : (isDark
-                  ? cs.surfaceContainerHigh.withValues(alpha: 0.94)
-                  : cs.surface.withValues(alpha: 0.96)),
+            : nonBlurredChromeSurfaceColor(cs),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: useBlur
               ? (isDark
                     ? Colors.white.withValues(alpha: 0.1)
                     : Colors.white.withValues(alpha: 0.6))
-              : cs.outlineVariant.withValues(alpha: isDark ? 0.6 : 0.8),
+              : nonBlurredChromeBorderColor(cs, isDark: isDark),
         ),
         boxShadow: useBlur
             ? null
