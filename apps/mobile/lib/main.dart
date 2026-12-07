@@ -373,7 +373,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
   Timer? _backgroundGraceTimer;
   bool _wasBackgrounded = false;
   bool _backgroundSuspended = false;
-  bool _sshTunnelSuspendDeferred = false;
+  bool _backgroundMediaListenerAttached = false;
 
   static const _defaultBackgroundGracePeriod = Duration(seconds: 15);
   static const _activeSessionNoFcmGracePeriod = Duration(seconds: 45);
@@ -413,7 +413,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
         NotificationService.instance.cancelAll();
         _backgroundGraceTimer?.cancel();
         _backgroundGraceTimer = null;
-        _cancelDeferredSshTunnelSuspend();
+        _detachBackgroundMediaListener();
         if (!_wasBackgrounded) return;
         _wasBackgrounded = false;
         if (_backgroundSuspended) {
@@ -433,7 +433,17 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
       case AppLifecycleState.detached:
         _backgroundGraceTimer?.cancel();
         _backgroundGraceTimer = null;
-        _cancelDeferredSshTunnelSuspend();
+        // On Android, AudioService can keep the FlutterEngine alive after
+        // MainActivity is evicted/finished while media is actively playing.
+        // Keep the background media listener attached (cleaned up in dispose()
+        // or on resumed) and ensure background suspension runs if detached
+        // before the grace timer fired.
+        if (isMobilePlatform &&
+            _wasBackgrounded &&
+            !_backgroundSuspended &&
+            BackgroundMediaHandler.isActivelyPlaying) {
+          _suspendForBackground();
+        }
       case AppLifecycleState.inactive:
         break;
     }
@@ -463,34 +473,41 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
     // immediately stops streaming output.
     TerminalCubit.suspendAllForBackground();
     context.read<BridgeService>().suspendForBackground();
-    if (BackgroundMediaHandler.isActivelyPlaying) {
-      _deferSshTunnelSuspend();
-    } else {
+    _attachBackgroundMediaListener();
+    if (!BackgroundMediaHandler.isActivelyPlaying) {
       context.read<SshBridgeTunnelService?>()?.suspendAllForBackground();
     }
   }
 
-  void _deferSshTunnelSuspend() {
-    if (_sshTunnelSuspendDeferred) return;
-    _sshTunnelSuspendDeferred = true;
+  void _attachBackgroundMediaListener() {
+    if (_backgroundMediaListenerAttached) return;
+    _backgroundMediaListenerAttached = true;
     BackgroundMediaHandler.activelyPlayingListenable.addListener(
-      _handleDeferredSshTunnelSuspend,
+      _handleBackgroundMediaPlaybackChanged,
     );
   }
 
-  void _cancelDeferredSshTunnelSuspend() {
-    if (!_sshTunnelSuspendDeferred) return;
-    _sshTunnelSuspendDeferred = false;
+  void _detachBackgroundMediaListener() {
+    if (!_backgroundMediaListenerAttached) return;
+    _backgroundMediaListenerAttached = false;
     BackgroundMediaHandler.activelyPlayingListenable.removeListener(
-      _handleDeferredSshTunnelSuspend,
+      _handleBackgroundMediaPlaybackChanged,
     );
   }
 
-  void _handleDeferredSshTunnelSuspend() {
-    if (BackgroundMediaHandler.isActivelyPlaying) return;
-    _cancelDeferredSshTunnelSuspend();
+  void _handleBackgroundMediaPlaybackChanged() {
     if (!mounted || !_wasBackgrounded || !_backgroundSuspended) return;
-    context.read<SshBridgeTunnelService?>()?.suspendAllForBackground();
+    final sshTunnels = context.read<SshBridgeTunnelService?>();
+    if (sshTunnels == null) return;
+    if (BackgroundMediaHandler.isActivelyPlaying) {
+      if (sshTunnels.isSuspendedForBackground) {
+        sshTunnels.resumeFromBackground();
+      }
+    } else {
+      if (!sshTunnels.isSuspendedForBackground) {
+        sshTunnels.suspendAllForBackground();
+      }
+    }
   }
 
   void _initRouter() {
@@ -667,7 +684,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
       StoreScreenshotState.navigatorKeys.remove(_appRouter.navigatorKey);
     }
     _backgroundGraceTimer?.cancel();
-    _cancelDeferredSshTunnelSuspend();
+    _detachBackgroundMediaListener();
     _lifecycleListener.dispose();
     _linkSub?.cancel();
     _fcmOnMessageSub?.cancel();
