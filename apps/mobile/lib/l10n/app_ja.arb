@@ -2374,5 +2374,7 @@
   "terminalErrorDisconnectedBody": "ターミナルを再開するにはBridgeへ再接続してください。",
   "terminalErrorFailedTitle": "ターミナルを開始できませんでした",
   "terminalToggleTooltip": "ターミナルの表示切替",
-  "terminalEmptyHint": "Bridgeホストでシェルを開きます"
+  "terminalEmptyHint": "Bridgeホストでシェルを開きます",
+  "frostedGlassEffect": "すりガラス効果",
+  "frostedGlassEffectDescription": "チャットのフローティングバーに背景ぼかしを適用します。AndroidではGPU負荷やバッテリー消費が増えることがあります。"
 }

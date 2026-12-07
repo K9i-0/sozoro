@@ -5692,4 +5692,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get terminalEmptyHint => 'Bridge 호스트에서 셸을 엽니다';
+
+  @override
+  String get frostedGlassEffect => '반투명 유리 효과';
+
+  @override
+  String get frostedGlassEffectDescription =>
+      '채팅의 플로팅 바에 배경 흐림 효과를 적용합니다. Android에서는 GPU 사용량과 배터리 소모가 늘어날 수 있습니다.';
 }

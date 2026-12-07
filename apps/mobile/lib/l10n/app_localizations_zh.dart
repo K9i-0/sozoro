@@ -5585,4 +5585,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get terminalEmptyHint => '在 Bridge 主机上打开 Shell';
+
+  @override
+  String get frostedGlassEffect => '毛玻璃效果';
+
+  @override
+  String get frostedGlassEffectDescription =>
+      '为聊天悬浮栏添加背景模糊效果。在 Android 上开启可能会增加 GPU 负载和电量消耗。';
 }

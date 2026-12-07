@@ -111,6 +111,17 @@ class AppearanceSettingsSection extends StatelessWidget {
                 ),
               ),
             SettingsItem(
+              id: SettingsEntryIds.frostedGlass,
+              child: SettingsSwitchTile(
+                key: const ValueKey('frosted_glass_toggle'),
+                icon: Icons.blur_on_rounded,
+                title: l.frostedGlassEffect,
+                subtitle: l.frostedGlassEffectDescription,
+                value: state.frostedGlassEnabled,
+                onChanged: cubit.setFrostedGlassEnabled,
+              ),
+            ),
+            SettingsItem(
               id: SettingsEntryIds.textDensity,
               child: TextScaleTile(
                 value: state.textScale,

@@ -2140,5 +2140,7 @@
   "terminalErrorDisconnectedBody": "Reconnect to Bridge to resume the terminal.",
   "terminalErrorFailedTitle": "Could not start terminal",
   "terminalToggleTooltip": "Toggle terminal",
-  "terminalEmptyHint": "Open a shell on the Bridge host"
+  "terminalEmptyHint": "Open a shell on the Bridge host",
+  "frostedGlassEffect": "Frosted glass effect",
+  "frostedGlassEffectDescription": "Blurs floating chat bars over scrolling messages. Turning it on may increase GPU and battery usage on Android."
 }

@@ -2479,6 +2479,7 @@ void main() {
         'language',
         'logo_style',
         'app_icon',
+        'frosted_glass',
         'text_density',
         'multi_pane_breakpoint',
         'code_font',

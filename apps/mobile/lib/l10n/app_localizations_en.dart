@@ -5875,4 +5875,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get terminalEmptyHint => 'Open a shell on the Bridge host';
+
+  @override
+  String get frostedGlassEffect => 'Frosted glass effect';
+
+  @override
+  String get frostedGlassEffectDescription =>
+      'Blurs floating chat bars over scrolling messages. Turning it on may increase GPU and battery usage on Android.';
 }

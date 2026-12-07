@@ -5654,4 +5654,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get terminalEmptyHint => 'Bridgeホストでシェルを開きます';
+
+  @override
+  String get frostedGlassEffect => 'すりガラス効果';
+
+  @override
+  String get frostedGlassEffectDescription =>
+      'チャットのフローティングバーに背景ぼかしを適用します。AndroidではGPU負荷やバッテリー消費が増えることがあります。';
 }

@@ -50,6 +50,7 @@ class SettingsCubit extends Cubit<SettingsState> {
   static const _localUrlKeyPrefix = 'local_url_settings:';
   static const _keyChatDisplayFilter = 'settings_chat_display_filter';
   static const _keyThemeMode = 'settings_theme_mode';
+  static const _keyFrostedGlassEnabled = 'settings_frosted_glass_enabled';
   static const _keyAppLocale = 'settings_app_locale';
   static const _keySpeechLocale = 'settings_speech_locale';
   static const _keyFcmMachines = 'settings_fcm_machines';
@@ -189,6 +190,7 @@ class SettingsCubit extends Cubit<SettingsState> {
 
   static SettingsState _load(SharedPreferences prefs) {
     final themeModeIndex = prefs.getInt(_keyThemeMode);
+    final frostedGlassEnabledOverride = prefs.getBool(_keyFrostedGlassEnabled);
     final appLocale = prefs.getString(_keyAppLocale) ?? '';
     final speechLocale = prefs.getString(_keySpeechLocale);
 
@@ -341,6 +343,7 @@ class SettingsCubit extends Cubit<SettingsState> {
               themeModeIndex < ThemeMode.values.length)
           ? ThemeMode.values[themeModeIndex]
           : ThemeMode.system,
+      frostedGlassEnabledOverride: frostedGlassEnabledOverride,
       appLocaleId: appLocale,
       speechLocaleId: speechLocale ?? '',
       fcmEnabledMachines: fcmMachines,
@@ -515,6 +518,11 @@ class SettingsCubit extends Cubit<SettingsState> {
   void setThemeMode(ThemeMode mode) {
     _prefs.setInt(_keyThemeMode, mode.index);
     emit(state.copyWith(themeMode: mode));
+  }
+
+  void setFrostedGlassEnabled(bool enabled) {
+    _prefs.setBool(_keyFrostedGlassEnabled, enabled);
+    emit(state.copyWith(frostedGlassEnabledOverride: enabled));
   }
 
   void setAppLocaleId(String localeId) {

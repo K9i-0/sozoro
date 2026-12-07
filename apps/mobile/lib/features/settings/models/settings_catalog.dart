@@ -124,6 +124,7 @@ abstract final class SettingsEntryIds {
   static const language = 'language';
   static const logoStyle = 'logo_style';
   static const appIcon = 'app_icon';
+  static const frostedGlass = 'frosted_glass';
   static const textDensity = 'text_density';
   static const multiPaneBreakpoint = 'multi_pane_breakpoint';
   static const codeFont = 'code_font';
@@ -307,6 +308,14 @@ final List<SettingsEntry> settingsEntries = [
     title: (l) => l.appIconTitle,
     keywords: 'app icon アイコン',
     visibleWhen: (v) => v.appIconSupported,
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.frostedGlass,
+    category: SettingsCategory.appearance,
+    title: (l) => l.frostedGlassEffect,
+    keywords:
+        'blur frosted glass translucent backdrop gpu performance '
+        'すりガラス ぼかし 透過 ブラー パフォーマンス',
   ),
   SettingsEntry(
     id: SettingsEntryIds.textDensity,

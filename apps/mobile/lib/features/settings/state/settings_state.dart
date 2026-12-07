@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -32,6 +33,11 @@ enum FcmStatusKey {
 
 enum UsageDisplayMode { remaining, used }
 
+/// Default value for [SettingsState.frostedGlassEnabled] when no explicit user
+/// preference has been persisted: disabled on Android, enabled elsewhere.
+bool get defaultFrostedGlassEnabled =>
+    defaultTargetPlatform != TargetPlatform.android;
+
 /// Application-wide user settings.
 @freezed
 abstract class SettingsState with _$SettingsState {
@@ -46,6 +52,11 @@ abstract class SettingsState with _$SettingsState {
 
     /// Theme mode: system, light, or dark.
     @Default(ThemeMode.system) ThemeMode themeMode,
+
+    /// Explicit user preference for frosted glass blur on floating chat chrome.
+    /// Null means follow [defaultFrostedGlassEnabled] (off on Android, on
+    /// elsewhere).
+    bool? frostedGlassEnabledOverride,
 
     /// App display locale ID (e.g. 'ja', 'en').
     /// Empty string means follow the device default.
@@ -199,6 +210,10 @@ abstract class SettingsState with _$SettingsState {
   /// Whether this Bridge has acknowledged the active token registration.
   bool get fcmReady =>
       fcmAvailable && fcmEnabled && fcmStatusKey == FcmStatusKey.enabled;
+
+  /// Whether frosted glass blur is enabled on floating chat chrome.
+  bool get frostedGlassEnabled =>
+      frostedGlassEnabledOverride ?? defaultFrostedGlassEnabled;
 
   /// Whether privacy mode is enabled for the currently connected machine.
   bool get fcmPrivacy =>

@@ -10474,6 +10474,18 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'Bridgeホストでシェルを開きます'**
   String get terminalEmptyHint;
+
+  /// No description provided for @frostedGlassEffect.
+  ///
+  /// In ja, this message translates to:
+  /// **'すりガラス効果'**
+  String get frostedGlassEffect;
+
+  /// No description provided for @frostedGlassEffectDescription.
+  ///
+  /// In ja, this message translates to:
+  /// **'チャットのフローティングバーに背景ぼかしを適用します。AndroidではGPU負荷やバッテリー消費が増えることがあります。'**
+  String get frostedGlassEffectDescription;
 }
 
 class _AppLocalizationsDelegate
