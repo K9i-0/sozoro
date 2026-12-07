@@ -1,0 +1,2 @@
+• Performance: significantly reduced GPU, CPU, and battery usage while sessions are running or compacting context by optimizing status animations, loading spinners, logo glow rendering, and chat bar shadows.
+• Background resume: improved background and foreground state tracking so returning to the app stays reliable even after being idle.
