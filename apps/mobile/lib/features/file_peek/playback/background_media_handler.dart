@@ -9,8 +9,33 @@ import 'package:media_kit/media_kit.dart';
 /// OS controls share the preview's player; closing the preview ends playback.
 class BackgroundMediaHandler extends BaseAudioHandler {
   static const _mediaServiceChannel = MethodChannel('ccpocket/media_service');
-  static BackgroundMediaHandler? instance;
+  static BackgroundMediaHandler? _instance;
   static Future<void>? _initializing;
+  static final ValueNotifier<bool> _activelyPlayingNotifier =
+      ValueNotifier<bool>(false);
+
+  static BackgroundMediaHandler? get instance => _instance;
+
+  static set instance(BackgroundMediaHandler? value) {
+    if (identical(_instance, value)) return;
+    _instance = value;
+    _syncActivelyPlaying();
+  }
+
+  /// Whether the active [BackgroundMediaHandler] instance is currently playing
+  /// media (not paused, stopped, completed, or detached).
+  static bool get isActivelyPlaying => _activelyPlayingNotifier.value;
+
+  /// Notifies listeners whenever [isActivelyPlaying] changes.
+  static ValueListenable<bool> get activelyPlayingListenable =>
+      _activelyPlayingNotifier;
+
+  static void _syncActivelyPlaying() {
+    final active = _instance?._isPlaying ?? false;
+    if (_activelyPlayingNotifier.value != active) {
+      _activelyPlayingNotifier.value = active;
+    }
+  }
 
   @visibleForTesting
   static Future<void> Function()? ensureNativeServiceAttachedOverride;
@@ -66,11 +91,24 @@ class BackgroundMediaHandler extends BaseAudioHandler {
   Player? _player;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   bool _stopped = false;
+  bool _isPlaying = false;
+
+  /// Whether this handler currently has an attached player that is actively
+  /// playing (not paused, stopped, completed, or detached).
+  bool get isPlaying => _isPlaying;
+
+  void _setPlaying(bool value) {
+    if (_isPlaying == value) return;
+    _isPlaying = value;
+    if (identical(_instance, this)) {
+      _syncActivelyPlaying();
+    }
+  }
 
   void attach(Player player, String id) {
     final previous = _player;
+    _detach(previous, syncActiveState: false);
     if (previous != null && previous != player) unawaited(previous.pause());
-    detach(previous);
     _player = player;
     _stopped = false;
     // Do not expose Bridge capability URLs on the lock screen.
@@ -95,7 +133,9 @@ class BackgroundMediaHandler extends BaseAudioHandler {
     _publish();
   }
 
-  void detach(Player? player) {
+  void detach(Player? player) => _detach(player, syncActiveState: true);
+
+  void _detach(Player? player, {required bool syncActiveState}) {
     if (player == null || player != _player) return;
     _player = null;
     for (final subscription in _subscriptions) {
@@ -106,6 +146,9 @@ class BackgroundMediaHandler extends BaseAudioHandler {
       PlaybackState(processingState: AudioProcessingState.idle),
     );
     mediaItem.add(null);
+    if (syncActiveState) {
+      _setPlaying(false);
+    }
   }
 
   void _publish({Duration? positionOverride}) {
@@ -123,6 +166,7 @@ class BackgroundMediaHandler extends BaseAudioHandler {
         effectivePosition > state.duration) {
       effectivePosition = state.duration;
     }
+    final playing = state.playing && !state.completed && !_stopped;
     playbackState.add(
       PlaybackState(
         controls: [
@@ -138,12 +182,13 @@ class BackgroundMediaHandler extends BaseAudioHandler {
             : state.buffering
             ? AudioProcessingState.buffering
             : AudioProcessingState.ready,
-        playing: state.playing && !state.completed && !_stopped,
+        playing: playing,
         updatePosition: effectivePosition,
         bufferedPosition: state.buffer,
         speed: state.rate,
       ),
     );
+    _setPlaying(playing);
   }
 
   /// Publishes an updated position after an explicit in-app seek.

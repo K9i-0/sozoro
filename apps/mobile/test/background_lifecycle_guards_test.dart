@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ccpocket/features/chat_session/session_screen_shared.dart';
 import 'package:ccpocket/features/chat_session/state/chat_session_state.dart';
+import 'package:ccpocket/features/file_peek/playback/background_media_handler.dart';
 import 'package:ccpocket/features/github/state/github_list_cubit.dart';
 import 'package:ccpocket/features/github/state/github_run_cubit.dart';
 import 'package:ccpocket/features/github/widgets/github_run_detail_sheet.dart';
@@ -16,6 +17,7 @@ import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/services/chat_message_handler.dart';
 import 'package:ccpocket/services/fcm_service.dart';
+import 'package:ccpocket/services/ssh_bridge_tunnel_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/duo/duo_control_strip.dart';
 import 'package:flutter/foundation.dart'
@@ -24,6 +26,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TrackingGitHubBridge extends BridgeService {
@@ -137,6 +140,73 @@ class _LifecycleTrackingBridge extends BridgeService {
   void ensureConnected() {
     ensureConnectedCalls++;
     super.ensureConnected();
+  }
+}
+
+class _LifecycleTrackingSshTunnelService extends Fake
+    implements SshBridgeTunnelService {
+  int suspendCalls = 0;
+  int resumeCalls = 0;
+  bool _suspended = false;
+
+  @override
+  bool get isSuspendedForBackground => _suspended;
+
+  @override
+  void suspendAllForBackground() {
+    suspendCalls++;
+    _suspended = true;
+  }
+
+  @override
+  void resumeFromBackground() {
+    resumeCalls++;
+    _suspended = false;
+  }
+}
+
+class _FakeMediaPlayerStream extends Fake implements PlayerStream {
+  final playingController = StreamController<bool>.broadcast(sync: true);
+  final completedController = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<bool> get playing => playingController.stream;
+  @override
+  Stream<bool> get completed => completedController.stream;
+  @override
+  Stream<bool> get buffering => const Stream.empty();
+  @override
+  Stream<Duration> get duration => const Stream.empty();
+  @override
+  Stream<double> get rate => const Stream.empty();
+
+  void close() {
+    playingController.close();
+    completedController.close();
+  }
+}
+
+class _FakeMediaPlayer extends Fake implements Player {
+  @override
+  final _FakeMediaPlayerStream stream = _FakeMediaPlayerStream();
+  @override
+  PlayerState state = const PlayerState(duration: Duration(minutes: 3));
+
+  @override
+  Future<void> play() async {
+    state = state.copyWith(playing: true, completed: false);
+    stream.playingController.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    state = state.copyWith(playing: false);
+    stream.playingController.add(false);
+  }
+
+  void complete() {
+    state = state.copyWith(completed: true);
+    stream.completedController.add(true);
   }
 }
 
@@ -359,11 +429,18 @@ void main() {
       WidgetTester tester, {
       required _LifecycleTrackingBridge bridge,
       required SettingsCubit settings,
+      SshBridgeTunnelService? sshTunnelService,
     }) async {
       final fcmService = FcmService();
       await tester.pumpWidget(
-        RepositoryProvider<BridgeService>.value(
-          value: bridge,
+        MultiRepositoryProvider(
+          providers: [
+            RepositoryProvider<BridgeService>.value(value: bridge),
+            if (sshTunnelService != null)
+              RepositoryProvider<SshBridgeTunnelService>.value(
+                value: sshTunnelService,
+              ),
+          ],
           child: MultiBlocProvider(
             providers: [
               BlocProvider.value(value: settings),
@@ -620,6 +697,182 @@ void main() {
           ),
           isTrue,
         );
+      },
+    );
+
+    testWidgets(
+      'defers SSH tunnel suspension while media is actively playing and suspends once playback stops in background',
+      (tester) async {
+        final previousPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final bridge = _LifecycleTrackingBridge();
+        final sshTunnels = _LifecycleTrackingSshTunnelService();
+        final settings = SettingsCubit(prefs);
+        final mediaHandler = BackgroundMediaHandler();
+        final player = _FakeMediaPlayer();
+        BackgroundMediaHandler.instance = mediaHandler;
+        mediaHandler.attach(player, 'audio-1');
+        await mediaHandler.play();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isTrue);
+
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = previousPlatform;
+          BackgroundMediaHandler.instance = null;
+          player.stream.close();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          settings.close();
+          bridge.dispose();
+        });
+
+        await pumpApp(
+          tester,
+          bridge: bridge,
+          settings: settings,
+          sshTunnelService: sshTunnels,
+        );
+
+        // Background the app while media is playing.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+        // After 15s grace, BridgeService suspends, but SSH tunnels stay alive.
+        await tester.pump(const Duration(seconds: 15));
+        expect(bridge.suspendCalls, 1);
+        expect(sshTunnels.suspendCalls, 0);
+        expect(sshTunnels.isSuspendedForBackground, isFalse);
+
+        // When playback stops (or completes/detaches) while still backgrounded,
+        // SSH tunnels suspend immediately.
+        await mediaHandler.stop();
+        await tester.pump();
+        expect(sshTunnels.suspendCalls, 1);
+        expect(sshTunnels.isSuspendedForBackground, isTrue);
+
+        // Returning to foreground resumes both BridgeService and SSH tunnels.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(bridge.resumeCalls, 1);
+        expect(sshTunnels.resumeCalls, 1);
+        expect(sshTunnels.isSuspendedForBackground, isFalse);
+      },
+    );
+
+    testWidgets(
+      'cancels deferred SSH tunnel suspension when resumed before playback stops',
+      (tester) async {
+        final previousPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final bridge = _LifecycleTrackingBridge();
+        final sshTunnels = _LifecycleTrackingSshTunnelService();
+        final settings = SettingsCubit(prefs);
+        final mediaHandler = BackgroundMediaHandler();
+        final player = _FakeMediaPlayer();
+        BackgroundMediaHandler.instance = mediaHandler;
+        mediaHandler.attach(player, 'video-1');
+        await mediaHandler.play();
+
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = previousPlatform;
+          BackgroundMediaHandler.instance = null;
+          player.stream.close();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          settings.close();
+          bridge.dispose();
+        });
+
+        await pumpApp(
+          tester,
+          bridge: bridge,
+          settings: settings,
+          sshTunnelService: sshTunnels,
+        );
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+        await tester.pump(const Duration(seconds: 15));
+        expect(bridge.suspendCalls, 1);
+        expect(sshTunnels.suspendCalls, 0);
+
+        // Return to foreground while playback is still active.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(bridge.resumeCalls, 1);
+        expect(sshTunnels.suspendCalls, 0);
+
+        // Stopping playback now in foreground must NOT suspend SSH tunnels.
+        player.complete();
+        mediaHandler.detach(player);
+        await tester.pump();
+        expect(sshTunnels.suspendCalls, 0);
+        expect(sshTunnels.isSuspendedForBackground, isFalse);
+      },
+    );
+
+    testWidgets(
+      'suspends SSH tunnels immediately after grace when media is not actively playing',
+      (tester) async {
+        final previousPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final bridge = _LifecycleTrackingBridge();
+        final sshTunnels = _LifecycleTrackingSshTunnelService();
+        final settings = SettingsCubit(prefs);
+        BackgroundMediaHandler.instance = null;
+
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = previousPlatform;
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          settings.close();
+          bridge.dispose();
+        });
+
+        await pumpApp(
+          tester,
+          bridge: bridge,
+          settings: settings,
+          sshTunnelService: sshTunnels,
+        );
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+        await tester.pump(const Duration(seconds: 15));
+        expect(bridge.suspendCalls, 1);
+        expect(sshTunnels.suspendCalls, 1);
+        expect(sshTunnels.isSuspendedForBackground, isTrue);
       },
     );
   });

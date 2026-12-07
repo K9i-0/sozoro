@@ -8,13 +8,14 @@ import 'package:media_kit/media_kit.dart';
 
 class _Streams extends Fake implements PlayerStream {
   final changes = StreamController<bool>.broadcast(sync: true);
+  final completions = StreamController<bool>.broadcast(sync: true);
   final positions = StreamController<Duration>.broadcast(sync: true);
   final durations = StreamController<Duration>.broadcast(sync: true);
   final rates = StreamController<double>.broadcast(sync: true);
   @override
   Stream<bool> get playing => changes.stream;
   @override
-  Stream<bool> get completed => const Stream.empty();
+  Stream<bool> get completed => completions.stream;
   @override
   Stream<bool> get buffering => const Stream.empty();
   @override
@@ -26,6 +27,7 @@ class _Streams extends Fake implements PlayerStream {
 
   void closeAll() {
     changes.close();
+    completions.close();
     positions.close();
     durations.close();
     rates.close();
@@ -40,7 +42,7 @@ class _Player extends Fake implements Player {
   int pauses = 0;
   @override
   Future<void> play() async {
-    state = state.copyWith(playing: true);
+    state = state.copyWith(playing: true, completed: false);
     stream.changes.add(true);
   }
 
@@ -49,6 +51,11 @@ class _Player extends Fake implements Player {
     pauses++;
     state = state.copyWith(playing: false);
     stream.changes.add(false);
+  }
+
+  void complete() {
+    state = state.copyWith(completed: true);
+    stream.completions.add(true);
   }
 
   @override
@@ -245,5 +252,118 @@ void main() {
     expect(handler.playbackState.value.updatePosition, Duration.zero);
 
     handler.detach(player);
+  });
+
+  group('BackgroundMediaHandler.isActivelyPlaying', () {
+    test(
+      'tracks playing -> paused, stopped, completed, and detached transitions',
+      () async {
+        final handler = BackgroundMediaHandler();
+        final player = _Player();
+        final events = <bool>[];
+        void listener() => events.add(BackgroundMediaHandler.isActivelyPlaying);
+
+        BackgroundMediaHandler.instance = null;
+        BackgroundMediaHandler.activelyPlayingListenable.addListener(listener);
+        addTearDown(() {
+          BackgroundMediaHandler.activelyPlayingListenable.removeListener(
+            listener,
+          );
+          BackgroundMediaHandler.instance = null;
+          player.stream.closeAll();
+        });
+
+        expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+
+        BackgroundMediaHandler.instance = handler;
+        handler.attach(player, 'track-1');
+        expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+        expect(events, isEmpty);
+
+        // Playing -> paused
+        await handler.play();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isTrue);
+        expect(handler.isPlaying, isTrue);
+        await handler.pause();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+        expect(handler.isPlaying, isFalse);
+
+        // Playing -> stopped
+        await handler.play();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isTrue);
+        await handler.stop();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+
+        // Playing -> completed (even if player.state.playing is still true)
+        await handler.play();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isTrue);
+        player.complete();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+
+        // Playing -> detached
+        await handler.play();
+        expect(BackgroundMediaHandler.isActivelyPlaying, isTrue);
+        handler.detach(player);
+        expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+
+        expect(events, [true, false, true, false, true, false, true, false]);
+      },
+    );
+
+    test('ignores non-singleton handlers, resets on instance clear, and avoids flicker on active replacement', () async {
+      final active = BackgroundMediaHandler();
+      final other = BackgroundMediaHandler();
+      final first = _Player();
+      final second = _Player()
+        ..state = const PlayerState(
+          playing: true,
+          duration: Duration(minutes: 2),
+        );
+      final pausedReplacement = _Player();
+      final events = <bool>[];
+      void listener() => events.add(BackgroundMediaHandler.isActivelyPlaying);
+
+      BackgroundMediaHandler.instance = active;
+      BackgroundMediaHandler.activelyPlayingListenable.addListener(listener);
+      addTearDown(() {
+        BackgroundMediaHandler.activelyPlayingListenable.removeListener(
+          listener,
+        );
+        BackgroundMediaHandler.instance = null;
+        first.stream.closeAll();
+        second.stream.closeAll();
+        pausedReplacement.stream.closeAll();
+      });
+
+      // A non-instance handler must not affect the global signal.
+      other.attach(pausedReplacement, 'other');
+      await other.play();
+      expect(other.isPlaying, isTrue);
+      expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+      expect(events, isEmpty);
+      await other.pause();
+      other.detach(pausedReplacement);
+
+      // Replacing a playing player with another already-playing player must
+      // not emit a spurious false transition.
+      active.attach(first, 'first');
+      await active.play();
+      expect(events, [true]);
+      active.attach(second, 'second');
+      expect(BackgroundMediaHandler.isActivelyPlaying, isTrue);
+      expect(events, [true]);
+
+      // Replacing with a paused player transitions to false once.
+      active.attach(pausedReplacement, 'paused');
+      expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+      expect(events, [true, false]);
+
+      // Clearing instance while playing resets the global signal.
+      await active.play();
+      expect(BackgroundMediaHandler.isActivelyPlaying, isTrue);
+      BackgroundMediaHandler.instance = null;
+      expect(BackgroundMediaHandler.isActivelyPlaying, isFalse);
+      expect(events, [true, false, true, false]);
+    });
   });
 }

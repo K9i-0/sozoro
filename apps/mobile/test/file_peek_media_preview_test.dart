@@ -1,7 +1,98 @@
+import 'dart:async';
+
 import 'package:ccpocket/features/file_peek/widgets/file_peek_media_preview.dart';
 import 'package:ccpocket/features/file_peek/widgets/file_peek_media_controls.dart';
+import 'package:ccpocket/l10n/app_localizations.dart';
+import 'package:ccpocket/l10n/app_localizations_delegates.dart';
+import 'package:ccpocket/theme/app_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+class _FakeVideoPlayerStream extends Fake implements PlayerStream {
+  final playingController = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<bool> get playing => playingController.stream;
+  @override
+  Stream<bool> get completed => const Stream.empty();
+  @override
+  Stream<bool> get buffering => const Stream.empty();
+  @override
+  Stream<Duration> get duration => const Stream.empty();
+  @override
+  Stream<Duration> get position => const Stream.empty();
+  @override
+  Stream<Duration> get buffer => const Stream.empty();
+  @override
+  Stream<double> get volume => const Stream.empty();
+  @override
+  Stream<double> get rate => const Stream.empty();
+  @override
+  Stream<VideoParams> get videoParams => const Stream.empty();
+  @override
+  Stream<String> get error => const Stream.empty();
+  @override
+  Stream<int?> get width => const Stream.empty();
+  @override
+  Stream<int?> get height => const Stream.empty();
+  @override
+  Stream<List<String>> get subtitle => const Stream.empty();
+
+  Future<void> close() => playingController.close();
+}
+
+class _FakeVideoPlayer extends Fake implements Player {
+  @override
+  final _FakeVideoPlayerStream stream = _FakeVideoPlayerStream();
+  @override
+  PlayerState state = const PlayerState(duration: Duration(seconds: 30));
+  @override
+  PlatformPlayer? get platform => null;
+
+  int pauseCalls = 0;
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {
+    state = state.copyWith(playing: play);
+    stream.playingController.add(play);
+  }
+
+  @override
+  Future<void> play() async {
+    state = state.copyWith(playing: true);
+    stream.playingController.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseCalls++;
+    state = state.copyWith(playing: false);
+    stream.playingController.add(false);
+  }
+
+  @override
+  Future<void> stop() async {
+    state = state.copyWith(playing: false);
+    stream.playingController.add(false);
+  }
+
+  @override
+  Future<void> dispose() => stream.close();
+}
+
+class _FakeVideoController extends Fake implements VideoController {
+  _FakeVideoController(this.player);
+
+  @override
+  final Player player;
+
+  @override
+  final ValueNotifier<PlatformVideoController?> notifier = ValueNotifier(null);
+
+  void disposeNotifier() => notifier.dispose();
+}
 
 void main() {
   group('resolveFilePeekMediaUrl', () {
@@ -126,5 +217,59 @@ void main() {
     test('offers the supported playback rates', () {
       expect(filePeekPlaybackRates, [0.5, 1.0, 1.5, 2.0]);
     });
+  });
+
+  group('FilePeekMediaPreview video background playback', () {
+    testWidgets(
+      'sets pauseUponEnteringBackgroundMode to false and keeps playing when backgrounded',
+      (tester) async {
+        final player = _FakeVideoPlayer();
+        late _FakeVideoController controller;
+        addTearDown(() {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          controller.disposeNotifier();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: FilePeekMediaPreview(
+                mediaUrl: 'https://example.com/video.mp4',
+                isVideo: true,
+                playerFactory: () => player,
+                videoControllerFactory: (p) =>
+                    controller = _FakeVideoController(p),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final video = tester.widget<Video>(find.byType(Video));
+        expect(video.pauseUponEnteringBackgroundMode, isFalse);
+
+        await player.play();
+        await tester.pump();
+        expect(player.state.playing, isTrue);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+
+        expect(player.pauseCalls, 0);
+        expect(player.state.playing, isTrue);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+      },
+    );
   });
 }

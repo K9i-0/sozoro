@@ -29,6 +29,7 @@ import 'core/app_bloc_observer.dart';
 import 'core/logger.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/app_localizations_delegates.dart';
+import 'features/file_peek/playback/background_media_handler.dart';
 import 'features/session_list/state/session_list_cubit.dart';
 import 'features/session_list/workspace_shell_screen.dart';
 import 'features/git/state/git_status_cubit.dart';
@@ -372,6 +373,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
   Timer? _backgroundGraceTimer;
   bool _wasBackgrounded = false;
   bool _backgroundSuspended = false;
+  bool _sshTunnelSuspendDeferred = false;
 
   static const _defaultBackgroundGracePeriod = Duration(seconds: 15);
   static const _activeSessionNoFcmGracePeriod = Duration(seconds: 45);
@@ -411,6 +413,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
         NotificationService.instance.cancelAll();
         _backgroundGraceTimer?.cancel();
         _backgroundGraceTimer = null;
+        _cancelDeferredSshTunnelSuspend();
         if (!_wasBackgrounded) return;
         _wasBackgrounded = false;
         if (_backgroundSuspended) {
@@ -430,6 +433,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
       case AppLifecycleState.detached:
         _backgroundGraceTimer?.cancel();
         _backgroundGraceTimer = null;
+        _cancelDeferredSshTunnelSuspend();
       case AppLifecycleState.inactive:
         break;
     }
@@ -459,6 +463,33 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
     // immediately stops streaming output.
     TerminalCubit.suspendAllForBackground();
     context.read<BridgeService>().suspendForBackground();
+    if (BackgroundMediaHandler.isActivelyPlaying) {
+      _deferSshTunnelSuspend();
+    } else {
+      context.read<SshBridgeTunnelService?>()?.suspendAllForBackground();
+    }
+  }
+
+  void _deferSshTunnelSuspend() {
+    if (_sshTunnelSuspendDeferred) return;
+    _sshTunnelSuspendDeferred = true;
+    BackgroundMediaHandler.activelyPlayingListenable.addListener(
+      _handleDeferredSshTunnelSuspend,
+    );
+  }
+
+  void _cancelDeferredSshTunnelSuspend() {
+    if (!_sshTunnelSuspendDeferred) return;
+    _sshTunnelSuspendDeferred = false;
+    BackgroundMediaHandler.activelyPlayingListenable.removeListener(
+      _handleDeferredSshTunnelSuspend,
+    );
+  }
+
+  void _handleDeferredSshTunnelSuspend() {
+    if (BackgroundMediaHandler.isActivelyPlaying) return;
+    _cancelDeferredSshTunnelSuspend();
+    if (!mounted || !_wasBackgrounded || !_backgroundSuspended) return;
     context.read<SshBridgeTunnelService?>()?.suspendAllForBackground();
   }
 
@@ -636,6 +667,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
       StoreScreenshotState.navigatorKeys.remove(_appRouter.navigatorKey);
     }
     _backgroundGraceTimer?.cancel();
+    _cancelDeferredSshTunnelSuspend();
     _lifecycleListener.dispose();
     _linkSub?.cancel();
     _fcmOnMessageSub?.cancel();

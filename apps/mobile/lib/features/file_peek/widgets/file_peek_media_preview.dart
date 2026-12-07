@@ -74,6 +74,12 @@ class FilePeekMediaPreview extends StatefulWidget {
   final MediaFeedbackBinding? feedback;
   final FeedbackMedia? feedbackMedia;
 
+  @visibleForTesting
+  final Player Function()? playerFactory;
+
+  @visibleForTesting
+  final VideoController Function(Player player)? videoControllerFactory;
+
   const FilePeekMediaPreview({
     super.key,
     required this.mediaUrl,
@@ -81,6 +87,8 @@ class FilePeekMediaPreview extends StatefulWidget {
     this.formatLabel,
     this.feedback,
     this.feedbackMedia,
+    @visibleForTesting this.playerFactory,
+    @visibleForTesting this.videoControllerFactory,
   });
 
   @override
@@ -99,11 +107,17 @@ class _FilePeekMediaPreviewState extends State<FilePeekMediaPreview> {
   @override
   void initState() {
     super.initState();
-    // Initialize media_kit lazily on first media preview so cold startup does
-    // not load libmpv.so when the user never previews media.
-    MediaKit.ensureInitialized();
-    _player = SessionMediaPlayer();
-    if (widget.isVideo) _videoController = VideoController(_player);
+    if (widget.playerFactory == null) {
+      // Initialize media_kit lazily on first media preview so cold startup does
+      // not load libmpv.so when the user never previews media.
+      MediaKit.ensureInitialized();
+    }
+    _player = widget.playerFactory?.call() ?? SessionMediaPlayer();
+    if (widget.isVideo) {
+      _videoController =
+          widget.videoControllerFactory?.call(_player) ??
+          VideoController(_player);
+    }
     _errorSubscription = _player.stream.error.listen((error) {
       if (isFatalFilePeekMediaError(error)) _markFailed();
     });
@@ -114,7 +128,9 @@ class _FilePeekMediaPreviewState extends State<FilePeekMediaPreview> {
   void didUpdateWidget(FilePeekMediaPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isVideo && _videoController == null) {
-      _videoController = VideoController(_player);
+      _videoController =
+          widget.videoControllerFactory?.call(_player) ??
+          VideoController(_player);
     }
     if (oldWidget.mediaUrl != widget.mediaUrl ||
         oldWidget.isVideo != widget.isVideo) {
@@ -269,7 +285,7 @@ class _VideoPreview extends StatelessWidget {
                       children: [
                         Video(
                           controller: controller,
-                          pauseUponEnteringBackgroundMode: true,
+                          pauseUponEnteringBackgroundMode: false,
                           fit: BoxFit.contain,
                           aspectRatio: aspectRatio,
                           controls: filePeekVideoControlsBuilder,
