@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.212.0] - 2026-12-07
+
+### Added
+
+- Settings: added a "Frosted glass effect" toggle under Appearance to control backdrop blur on floating chat bars (off by default on Android to save GPU and battery, on by default on other platforms).
+- Sketch: remembers the selected drawing tool, color, and stroke width across sessions.
+
+### Changed
+
+- Chat: moved the Terminal action from the session app bar into the overflow menu.
+- Performance: reduced GPU, CPU, and battery usage during chat scrolling, Markdown streaming, and background time — including shared backdrop blur passes when frosted glass is enabled, opaque floating chat bars when disabled, lazily built session lists, deferred audio/media initialization on Android, and suspending background connections, timers, and idle animations.
+
+### Fixed
+
+- Mobile: prevented background WebSocket reconnect attempts during the background suspend grace window.
+
 ## [1.211.0] - 2026-12-06
 
 ### Added
