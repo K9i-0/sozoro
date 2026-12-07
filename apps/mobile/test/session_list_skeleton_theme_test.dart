@@ -23,16 +23,19 @@ Widget _wrap(ThemeData theme, {Widget? child, bool disableAnimations = false}) {
   );
 }
 
-Color _firstBoneColor(WidgetTester tester) {
-  final bone = tester
-      .widgetList<DecoratedBox>(
-        find.descendant(
-          of: find.byType(ShaderMask).first,
-          matching: find.byType(DecoratedBox),
-        ),
+BoxDecoration _firstBoneDecoration(WidgetTester tester) {
+  final firstCard = find
+      .descendant(
+        of: find.byType(SessionListSkeleton),
+        matching: find.byType(Card),
       )
       .first;
-  return (bone.decoration as BoxDecoration).color!;
+  final bone = tester
+      .widgetList<DecoratedBox>(
+        find.descendant(of: firstCard, matching: find.byType(DecoratedBox)),
+      )
+      .first;
+  return bone.decoration as BoxDecoration;
 }
 
 void main() {
@@ -52,10 +55,23 @@ void main() {
         final expected = SessionListSkeleton.shimmerColorsFor(
           AppTheme.darkTheme,
         );
-        expect(_firstBoneColor(tester), expected.base);
+        final gradient =
+            _firstBoneDecoration(tester).gradient! as LinearGradient;
+        expect(gradient.colors, [
+          expected.base,
+          expected.highlight,
+          expected.base,
+        ]);
         expect(expected.base.computeLuminance(), lessThan(0.15));
         expect(expected.highlight.computeLuminance(), lessThan(0.25));
-        expect(find.byType(ShaderMask), findsNWidgets(5));
+        expect(find.byType(ShaderMask), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(SessionListSkeleton),
+            matching: find.byType(RepaintBoundary),
+          ),
+          findsAtLeastNWidgets(1),
+        );
       },
     );
 
@@ -71,10 +87,16 @@ void main() {
         final expected = SessionListSkeleton.shimmerColorsFor(
           AppTheme.lightTheme,
         );
-        expect(_firstBoneColor(tester), expected.base);
+        final gradient =
+            _firstBoneDecoration(tester).gradient! as LinearGradient;
+        expect(gradient.colors, [
+          expected.base,
+          expected.highlight,
+          expected.base,
+        ]);
         expect(expected.base.computeLuminance(), greaterThan(0.6));
         expect(expected.highlight.computeLuminance(), greaterThan(0.8));
-        expect(find.byType(ShaderMask), findsNWidgets(5));
+        expect(find.byType(ShaderMask), findsNothing);
       },
     );
 
@@ -148,7 +170,7 @@ void main() {
 
       // 5 bones per card: title + pin slot, 1-line body, project badge + date.
       final bones = find.descendant(
-        of: find.byType(ShaderMask).first,
+        of: skeletonCardFinder,
         matching: find.byType(DecoratedBox),
       );
       expect(bones, findsNWidgets(5));

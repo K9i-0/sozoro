@@ -3,6 +3,7 @@ import '../shortcut_tooltip.dart';
 import 'dart:math' as math;
 
 import 'package:duo_kit/duo_kit.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -43,6 +44,10 @@ class _DuoStripHostState extends State<DuoStripHost> {
 
   @override
   Widget build(BuildContext context) {
+    final shouldDetect =
+        widget.detectStrip ?? (defaultTargetPlatform == TargetPlatform.iOS);
+    if (!shouldDetect) return widget.child;
+
     final mediaQuery = MediaQuery.of(context);
     final strip = FoldGeometry.fromMediaQuery(
       mediaQuery,
@@ -253,9 +258,13 @@ class _DuoStripTouchRegionState extends State<DuoStripTouchRegion> {
 
   @override
   Widget build(BuildContext context) {
+    final scope = DuoStripScope.maybeOf(context);
+    if (scope == null) return widget.child;
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => setState(() => _touches++),
+      onPointerDown: scope.strip != null
+          ? (_) => setState(() => _touches++)
+          : null,
       child: _DuoStripTouches(touches: _touches, child: widget.child),
     );
   }

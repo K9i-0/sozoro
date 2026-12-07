@@ -1818,10 +1818,10 @@ void main() {
       await tester.pump();
       // The closing route remains painted while its native pop completes.
       final toolSlot = find.byKey(const ValueKey('workspace_tool_slot'));
-      final toolOpacity = find
-          .descendant(of: toolSlot, matching: find.byType(Opacity))
+      final toolOffstage = find
+          .descendant(of: toolSlot, matching: find.byType(Offstage))
           .first;
-      expect(tester.widget<Opacity>(toolOpacity).opacity, 1);
+      expect(tester.widget<Offstage>(toolOffstage).offstage, isFalse);
       await tester.pump(const Duration(milliseconds: 100));
       final paneStack = tester.widget<Stack>(
         find.ancestor(of: toolSlot, matching: find.byType(Stack)).first,

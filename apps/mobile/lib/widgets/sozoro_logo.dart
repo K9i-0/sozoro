@@ -28,12 +28,14 @@ class SozoroLogo extends StatelessWidget {
     return Semantics(
       label: AppLocalizations.of(context).appTitle,
       image: true,
-      child: CustomPaint(
-        size: Size.square(size),
-        painter: SozoroLogoPainter(
-          look: look,
-          dark: dark,
-          monoColor: theme.colorScheme.onSurface,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size.square(size),
+          painter: SozoroLogoPainter(
+            look: look,
+            dark: dark,
+            monoColor: theme.colorScheme.onSurface,
+          ),
         ),
       ),
     );

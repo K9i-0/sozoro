@@ -89,6 +89,7 @@ RecentSession _session({
 SessionInfo _runningSession({
   required String id,
   String projectPath = '/home/user/project-a',
+  String status = 'running',
   String? projectId,
   String? projectName,
   String? claudeSessionId,
@@ -97,7 +98,7 @@ SessionInfo _runningSession({
     'id': id,
     'claudeSessionId': ?claudeSessionId,
     'projectPath': projectPath,
-    'status': 'running',
+    'status': status,
     'createdAt': '2025-01-01T12:00:00Z',
     'lastActivityAt': '2025-01-01T12:00:00Z',
     'gitBranch': 'main',
@@ -724,7 +725,18 @@ void main() {
         find.byKey(const ValueKey('running_sessions_header_icon')),
       );
       expect(icon.icon, Icons.play_arrow_rounded);
-      expect(icon.shadows, isNotEmpty);
+      expect(icon.shadows, isNull);
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('running_sessions_header_icon')),
+          matching: find.byType(RepaintBoundary),
+        ),
+        findsAtLeastNWidgets(1),
+      );
+      final header = tester.widget<RunningSessionsHeader>(
+        find.byType(RunningSessionsHeader),
+      );
+      expect(header.animate, isTrue);
 
       final labelCenterY = tester
           .getCenter(
@@ -736,6 +748,29 @@ void main() {
           .dy;
       expect((labelCenterY - usageCenterY).abs(), lessThanOrEqualTo(1.5));
     });
+
+    testWidgets(
+      'does not animate RunningSessionsHeader when running sessions are idle/ready',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildHomeContent(
+            sessions: [_runningSession(id: 'idle-1', status: 'idle')],
+            recentSessions: [_session(id: 's1')],
+            cubit: cubit,
+            draftService: draftService,
+            revenueCatService: revenueCatService,
+            supportBannerService: supportBannerService,
+          ),
+        );
+        // If no continuous ticker is running, pumpAndSettle completes cleanly.
+        await tester.pumpAndSettle();
+
+        final header = tester.widget<RunningSessionsHeader>(
+          find.byType(RunningSessionsHeader),
+        );
+        expect(header.animate, isFalse);
+      },
+    );
 
     testWidgets('shows real session cards (not skeleton) when sessions exist '
         'and isInitialLoading is false', (tester) async {

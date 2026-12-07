@@ -71,43 +71,46 @@ class _WorkspacePaneNavigatorState extends State<WorkspacePaneNavigator> {
         onPointerDown: widget.active
             ? (_) => widget.onInteraction?.call()
             : null,
-        child: Opacity(
-          opacity: widget.visible ? 1 : 0,
-          child: IgnorePointer(
-            ignoring: !widget.active,
-            child: ExcludeSemantics(
-              excluding: !widget.active,
-              child: ExcludeFocus(
+        child: Offstage(
+          offstage: !widget.visible,
+          child: TickerMode(
+            enabled: widget.visible,
+            child: IgnorePointer(
+              ignoring: !widget.active,
+              child: ExcludeSemantics(
                 excluding: !widget.active,
-                child: HeroControllerScope(
-                  controller: _heroController,
-                  child: NavigatorPopHandler<Object?>(
-                    enabled: widget.handlesBack && widget.active,
-                    onPopWithResult: (result) {
-                      // PopScope notifies every registered handler, including
-                      // disabled panes, when a sibling vetoes the root pop.
-                      if (widget.handlesBack && widget.active) {
-                        widget.navigatorKey.currentState?.pop(result);
-                      }
-                    },
-                    child: WorkspacePaneScope(
-                      compact: widget.compact,
-                      active: widget.active,
-                      child: DuoStripTouchRegion(
-                        child: Navigator(
-                          key: widget.navigatorKey,
-                          // The sibling list must retain focus when no page is selected.
-                          requestFocus: widget.active && widget.handlesBack,
-                          pages: [
-                            WorkspacePanePage(
-                              key: const ValueKey('pane_root'),
-                              compact: widget.compact,
-                              isRoot: true,
-                              child: widget.background,
-                            ),
-                            ...widget.pages,
-                          ],
-                          onDidRemovePage: widget.onDidRemovePage,
+                child: ExcludeFocus(
+                  excluding: !widget.active,
+                  child: HeroControllerScope(
+                    controller: _heroController,
+                    child: NavigatorPopHandler<Object?>(
+                      enabled: widget.handlesBack && widget.active,
+                      onPopWithResult: (result) {
+                        // PopScope notifies every registered handler, including
+                        // disabled panes, when a sibling vetoes the root pop.
+                        if (widget.handlesBack && widget.active) {
+                          widget.navigatorKey.currentState?.pop(result);
+                        }
+                      },
+                      child: WorkspacePaneScope(
+                        compact: widget.compact,
+                        active: widget.active,
+                        child: DuoStripTouchRegion(
+                          child: Navigator(
+                            key: widget.navigatorKey,
+                            // The sibling list must retain focus when no page is selected.
+                            requestFocus: widget.active && widget.handlesBack,
+                            pages: [
+                              WorkspacePanePage(
+                                key: const ValueKey('pane_root'),
+                                compact: widget.compact,
+                                isRoot: true,
+                                child: widget.background,
+                              ),
+                              ...widget.pages,
+                            ],
+                            onDidRemovePage: widget.onDidRemovePage,
+                          ),
                         ),
                       ),
                     ),

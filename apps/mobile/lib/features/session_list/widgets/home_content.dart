@@ -23,6 +23,7 @@ import '../../../utils/platform_helper.dart';
 import '../../../widgets/adaptive_context_menu.dart';
 import '../../../widgets/pin_toggle_button.dart';
 import '../../../widgets/session_card.dart';
+import '../../../widgets/session_visual_status.dart';
 import '../../../widgets/workspace_pane_chrome.dart';
 
 import 'package:intl/intl.dart';
@@ -666,12 +667,21 @@ class HomeContentState extends State<HomeContent> {
       ),
       _ => null,
     };
+    final hasActiveRunningSession = widget.sessions.any(
+      (session) => sessionVisualStatusFor(
+        rawStatus: session.status,
+        permissionMode: session.effectivePermissionMode,
+        planMode: session.resolvedPlanMode,
+        pendingPermission: session.pendingPermission,
+      ).animate,
+    );
     final runningSessionsHeader = RunningSessionsHeader(
       label: l.running,
       emptyLabel: l.noActiveSessions,
       color: appColors.statusOnline,
       usageSummary: usageSummary,
       showEmptyMessage: !hasRunningSessions,
+      animate: hasActiveRunningSession,
       recordWidth: true,
     );
 
@@ -903,342 +913,477 @@ class HomeContentState extends State<HomeContent> {
       );
     }
 
-    return ListView(
+    final showRecentSection =
+        widget.isInitialLoading ||
+        hasRecentSessions ||
+        hasKnownProjects ||
+        hasActiveFilter;
+    final showEmptyRecent =
+        (filteredSessions.isEmpty && !widget.hasMoreSessions) ||
+        (_groupRecentSessions &&
+            groupedRecentSessions.isEmpty &&
+            !widget.hasMoreSessions);
+    final flatRecentItems = <_RecentListItem>[];
+    if (showRecentSection &&
+        !widget.isInitialLoading &&
+        !showEmptyRecent &&
+        !_groupRecentSessions) {
+      if (pinnedListSessions.isNotEmpty) {
+        flatRecentItems.add(
+          _RecentListSubheaderItem(
+            key: const ValueKey('recent_pinned_section'),
+            icon: Icons.push_pin,
+            label: l.recentPinnedSection,
+          ),
+        );
+        for (final session in pinnedListSessions) {
+          flatRecentItems.add(
+            _RecentListSessionItem(
+              session: session,
+              isPinned: true,
+              underDateHeader: false,
+            ),
+          );
+        }
+      }
+      for (final (index, session) in unpinnedListSessions.indexed) {
+        if (index == 0 ||
+            _localDay(session) != _localDay(unpinnedListSessions[index - 1])) {
+          flatRecentItems.add(
+            _RecentListSubheaderItem(
+              key: ValueKey('recent_date_header_${_localDay(session)}'),
+              icon: Icons.calendar_today_outlined,
+              label: _dayLabel(context, session),
+            ),
+          );
+        }
+        flatRecentItems.add(
+          _RecentListSessionItem(
+            session: session,
+            isPinned: false,
+            underDateHeader: true,
+          ),
+        );
+      }
+    }
+
+    final pendingActionCount = hasRunningSessions
+        ? widget.offlinePendingActions.length
+        : 0;
+    final runningCount = hasRunningSessions ? runningSessions.length : 0;
+
+    return CustomScrollView(
       key: const ValueKey('session_list'),
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(12),
-      children: [
-        if (isReconnecting) const SessionReconnectBanner(),
-        ?connectedBridgeBanner,
-        ?updateBanner,
-        ?supportBanner,
-        ?macOSNativeAppBanner,
-        runningSessionsHeader,
-        if (hasRunningSessions) ...[
-          for (final action in widget.offlinePendingActions)
-            OfflinePendingSessionCard(
-              key: ValueKey('pending_session_${action.id}'),
-              action: action,
-              onCancel:
-                  widget.onCancelOfflinePendingAction == null ||
-                      !action.canCancel
-                  ? null
-                  : () => widget.onCancelOfflinePendingAction!(action.id),
-            ),
-          for (final session in runningSessions)
-            Slidable(
-              key: ValueKey('running_session_${session.id}'),
-              endActionPane: ActionPane(
-                motion: const BehindMotion(),
-                extentRatio: 0.18,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.all(12),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverList.list(
                 children: [
-                  CustomSlidableAction(
-                    key: ValueKey('running_session_swipe_stop_${session.id}'),
-                    onPressed: (_) =>
-                        (widget.onStopSessionImmediately ??
-                        widget.onStopSession)(session.id),
-                    backgroundColor: Colors.transparent,
-                    padding: EdgeInsets.zero,
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.error,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.stop_circle_outlined,
-                        color: Colors.white,
-                        size: 22,
-                      ),
-                    ),
-                  ),
+                  if (isReconnecting) const SessionReconnectBanner(),
+                  ?connectedBridgeBanner,
+                  ?updateBanner,
+                  ?supportBanner,
+                  ?macOSNativeAppBanner,
+                  runningSessionsHeader,
                 ],
               ),
-              child: RunningSessionCard(
-                session: session,
-                projectNameOverride:
-                    currentProjectNames[session.workspaceGroupKey],
-                isPinned: isRunningPinned(session),
-                onTogglePinned:
-                    runningSessionPinKey(session) == null ||
-                        widget.onToggleRunningSessionPinned == null
-                    ? null
-                    : () => widget.onToggleRunningSessionPinned!(session),
-                onRename: widget.onRenameRunningSession == null
-                    ? null
-                    : () => widget.onRenameRunningSession!(session),
-                isUnseen: widget.unseenSessionIds.contains(session.id),
-                isSelected:
-                    selectedSessionId == session.id &&
-                    selectedSessionProvider == session.provider,
-                onLongPress: () =>
-                    widget.onLongPressRunningSession(session, null),
-                onShowActions: (position) =>
-                    widget.onLongPressRunningSession(session, position),
-                onStop: showInlineStopButton
-                    ? () => widget.onStopSession(session.id)
-                    : null,
-                onTap: () => widget.onTapRunning(
-                  session.id,
-                  projectPath: session.projectPath,
-                  workspace: session.workspace,
-                  gitBranch: session.worktreePath != null
-                      ? session.worktreeBranch
-                      : session.gitBranch,
-                  worktreePath: session.worktreePath,
-                  provider: session.provider,
-                  permissionMode: session.permissionMode,
-                  sandboxMode: session.codexSandboxMode,
-                  approvalPolicy: session.codexApprovalPolicy,
-                  approvalsReviewer: session.codexApprovalsReviewer,
+              if (pendingActionCount + runningCount > 0)
+                SliverList.builder(
+                  itemCount: pendingActionCount + runningCount,
+                  itemBuilder: (context, index) {
+                    if (index < pendingActionCount) {
+                      final action = widget.offlinePendingActions[index];
+                      return OfflinePendingSessionCard(
+                        key: ValueKey('pending_session_${action.id}'),
+                        action: action,
+                        onCancel:
+                            widget.onCancelOfflinePendingAction == null ||
+                                !action.canCancel
+                            ? null
+                            : () => widget.onCancelOfflinePendingAction!(
+                                action.id,
+                              ),
+                      );
+                    }
+                    final session = runningSessions[index - pendingActionCount];
+                    return Slidable(
+                      key: ValueKey('running_session_${session.id}'),
+                      endActionPane: ActionPane(
+                        motion: const BehindMotion(),
+                        extentRatio: 0.18,
+                        children: [
+                          CustomSlidableAction(
+                            key: ValueKey(
+                              'running_session_swipe_stop_${session.id}',
+                            ),
+                            onPressed: (_) =>
+                                (widget.onStopSessionImmediately ??
+                                widget.onStopSession)(session.id),
+                            backgroundColor: Colors.transparent,
+                            padding: EdgeInsets.zero,
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.error,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.stop_circle_outlined,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      child: RunningSessionCard(
+                        session: session,
+                        projectNameOverride:
+                            currentProjectNames[session.workspaceGroupKey],
+                        isPinned: isRunningPinned(session),
+                        onTogglePinned:
+                            runningSessionPinKey(session) == null ||
+                                widget.onToggleRunningSessionPinned == null
+                            ? null
+                            : () =>
+                                  widget.onToggleRunningSessionPinned!(session),
+                        onRename: widget.onRenameRunningSession == null
+                            ? null
+                            : () => widget.onRenameRunningSession!(session),
+                        isUnseen: widget.unseenSessionIds.contains(session.id),
+                        isSelected:
+                            selectedSessionId == session.id &&
+                            selectedSessionProvider == session.provider,
+                        onLongPress: () =>
+                            widget.onLongPressRunningSession(session, null),
+                        onShowActions: (position) =>
+                            widget.onLongPressRunningSession(session, position),
+                        onStop: showInlineStopButton
+                            ? () => widget.onStopSession(session.id)
+                            : null,
+                        onTap: () => widget.onTapRunning(
+                          session.id,
+                          projectPath: session.projectPath,
+                          workspace: session.workspace,
+                          gitBranch: session.worktreePath != null
+                              ? session.worktreeBranch
+                              : session.gitBranch,
+                          worktreePath: session.worktreePath,
+                          provider: session.provider,
+                          permissionMode: session.permissionMode,
+                          sandboxMode: session.codexSandboxMode,
+                          approvalPolicy: session.codexApprovalPolicy,
+                          approvalsReviewer: session.codexApprovalsReviewer,
+                        ),
+                        onApprove: (toolUseId, {bool clearContext = false}) =>
+                            widget.onApprovePermission?.call(
+                              session.id,
+                              toolUseId,
+                              clearContext: clearContext,
+                            ),
+                        onApproveAlways: (toolUseId) =>
+                            widget.onApproveAlways?.call(session.id, toolUseId),
+                        onReject: (toolUseId, {String? message}) => widget
+                            .onRejectPermission
+                            ?.call(session.id, toolUseId, message: message),
+                        onAnswer: (toolUseId, result) => widget.onAnswerQuestion
+                            ?.call(session.id, toolUseId, result),
+                      ),
+                    );
+                  },
                 ),
-                onApprove: (toolUseId, {bool clearContext = false}) => widget
-                    .onApprovePermission
-                    ?.call(session.id, toolUseId, clearContext: clearContext),
-                onApproveAlways: (toolUseId) =>
-                    widget.onApproveAlways?.call(session.id, toolUseId),
-                onReject: (toolUseId, {String? message}) => widget
-                    .onRejectPermission
-                    ?.call(session.id, toolUseId, message: message),
-                onAnswer: (toolUseId, result) => widget.onAnswerQuestion?.call(
-                  session.id,
-                  toolUseId,
-                  result,
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
+              if (showRecentSection) ...[
+                SliverList.list(
+                  children: [
+                    SectionHeader(
+                      icon: Icons.history,
+                      label: l.recentSessions,
+                      color: appColors.subtleText,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            key: const ValueKey('search_button'),
+                            icon: Icon(
+                              Icons.search,
+                              size: 18,
+                              color: widget.searchQuery.isNotEmpty
+                                  ? Theme.of(context).colorScheme.primary
+                                  : appColors.subtleText,
+                            ),
+                            onPressed: openSearch,
+                            tooltip: isDesktopPlatform
+                                ? '${l.search} (${isMacOSPlatform ? '⌘K' : 'Ctrl+K'})'
+                                : l.search,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          IconButton(
+                            key: const ValueKey(
+                              'recent_display_settings_button',
+                            ),
+                            icon: Icon(
+                              Icons.tune,
+                              size: 18,
+                              color: appColors.subtleText,
+                            ),
+                            onPressed: _openDisplaySettings,
+                            tooltip: l.recentDisplaySettings,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SessionFilterBar(
+                      filters: widget.filters.projectKeys.isEmpty
+                          ? widget.filters.copyWith(
+                              projectKeys: selectedProjectKeys,
+                            )
+                          : widget.filters,
+                      supportsAdvancedFilters: widget.supportsAdvancedFilters,
+                      providerFilter: widget.providerFilter,
+                      providerOptions: widget.providerFilterOptions,
+                      onProviderSelected: (next) {
+                        final cubit = _maybeCubit();
+                        if (cubit != null) {
+                          cubit.setProviderFilter(next);
+                        } else {
+                          widget.onToggleProvider();
+                        }
+                      },
+                      projects: projectOptions,
+                      onOpenProjectPicker: () =>
+                          _openProjectPicker(projectOptions),
+                      onTogglePinnedOnly: () =>
+                          _maybeCubit()?.togglePinnedOnly(),
+                      onDateFilterChanged: (filter) =>
+                          _maybeCubit()?.setDateFilter(filter),
+                      onPickCustomDateRange: _pickCustomDateRange,
+                      advancedCount: advancedCount,
+                      onOpenAdvancedSearch: () =>
+                          _openAdvancedSearch(projectOptions),
+                      onClearFilters:
+                          hasActiveFilter &&
+                              (selectedProjectKeys.isNotEmpty ||
+                                  widget.namedOnly ||
+                                  widget.searchQuery.isNotEmpty ||
+                                  hasEffectiveFilters)
+                          ? _clearFilters
+                          : null,
+                    ),
+                    const SizedBox(height: 8),
+                    if (widget.isInitialLoading)
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SessionListLoadingStatus(),
+                          SizedBox(height: 12),
+                          SessionListSkeleton(),
+                        ],
+                      )
+                    else if (showEmptyRecent)
+                      _RecentSessionsEmptyResult(
+                        title: hasActiveFilter
+                            ? l.noSessionsMatchFilters
+                            : l.noRecentSessions,
+                        subtitle: hasActiveFilter
+                            ? l.adjustFiltersAndSearch
+                            : null,
+                      )
+                    else if (!_groupRecentSessions && filteredSessions.isEmpty)
+                      _RecentSessionsEmptyResult(
+                        title: hasActiveFilter
+                            ? l.noSessionsMatchFilters
+                            : l.noRecentSessions,
+                        subtitle: hasActiveFilter
+                            ? l.adjustFiltersAndSearch
+                            : null,
+                      ),
+                  ],
                 ),
-              ),
-            ),
-        ],
-        const SizedBox(height: 16),
-        if (widget.isInitialLoading ||
-            hasRecentSessions ||
-            hasKnownProjects ||
-            hasActiveFilter) ...[
-          SectionHeader(
-            icon: Icons.history,
-            label: l.recentSessions,
-            color: appColors.subtleText,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  key: const ValueKey('search_button'),
-                  icon: Icon(
-                    Icons.search,
-                    size: 18,
-                    color: widget.searchQuery.isNotEmpty
-                        ? Theme.of(context).colorScheme.primary
-                        : appColors.subtleText,
-                  ),
-                  onPressed: openSearch,
-                  tooltip: isDesktopPlatform
-                      ? '${l.search} (${isMacOSPlatform ? '⌘K' : 'Ctrl+K'})'
-                      : l.search,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                ),
-                IconButton(
-                  key: const ValueKey('recent_display_settings_button'),
-                  icon: Icon(Icons.tune, size: 18, color: appColors.subtleText),
-                  onPressed: _openDisplaySettings,
-                  tooltip: l.recentDisplaySettings,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                ),
+                if (!widget.isInitialLoading && !showEmptyRecent) ...[
+                  if (!_groupRecentSessions) ...[
+                    if (flatRecentItems.isNotEmpty)
+                      SliverList.builder(
+                        itemCount: flatRecentItems.length,
+                        itemBuilder: (context, index) {
+                          return switch (flatRecentItems[index]) {
+                            _RecentListSubheaderItem(
+                              :final key,
+                              :final icon,
+                              :final label,
+                            ) =>
+                              _RecentListSubheader(
+                                key: key,
+                                icon: icon,
+                                label: label,
+                              ),
+                            _RecentListSessionItem(
+                              :final session,
+                              :final isPinned,
+                              :final underDateHeader,
+                            ) =>
+                              _RecentSessionSlidable(
+                                session: session,
+                                projectNameOverride:
+                                    currentProjectNames[session
+                                        .workspaceGroupKey],
+                                isPinned: isPinned,
+                                underDateHeader: underDateHeader,
+                                displayMode: _displayMode,
+                                highlightQuery: highlightQuery,
+                                archivingSessionIds: widget.archivingSessionIds,
+                                onArchiveSession: widget.onArchiveSession,
+                                onResumeSession: widget.onResumeSession,
+                                onTogglePinned:
+                                    widget.onToggleRecentSessionPinned ==
+                                            null ||
+                                        !isPinnableProvider(session.provider)
+                                    ? null
+                                    : () => widget.onToggleRecentSessionPinned!(
+                                        session,
+                                      ),
+                                onRename: widget.onRenameRecentSession == null
+                                    ? null
+                                    : () => widget.onRenameRecentSession!(
+                                        session,
+                                      ),
+                                onLongPressRecentSession:
+                                    widget.onLongPressRecentSession,
+                              ),
+                          };
+                        },
+                      ),
+                    if (widget.hasMoreSessions)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: _LoadMoreRecentSessionsButton(
+                            isLoadingMore: widget.isLoadingMore,
+                            onLoadMore: widget.onLoadMore,
+                          ),
+                        ),
+                      ),
+                  ] else ...[
+                    if (groupedRecentSessions.isNotEmpty)
+                      SliverList.builder(
+                        itemCount: groupedRecentSessions.length,
+                        itemBuilder: (context, index) {
+                          final group = groupedRecentSessions[index];
+                          return _ProjectRecentSessionGroup(
+                            group: group,
+                            displayMode: _displayMode,
+                            isCollapsed: widget.collapsedProjectPaths.contains(
+                              group.groupKey,
+                            ),
+                            isLoadingMore: widget.loadingProjectPaths.contains(
+                              group.groupKey,
+                            ),
+                            displayLimit:
+                                widget.projectSessionDisplayLimits[group
+                                    .groupKey] ??
+                                5,
+                            canLoadFromBridge:
+                                widget.currentProjectFilter == null &&
+                                !widget.exhaustedProjectPaths.contains(
+                                  group.groupKey,
+                                ),
+                            archivingSessionIds: widget.archivingSessionIds,
+                            isSessionPinned: isRecentPinned,
+                            highlightQuery: highlightQuery,
+                            isPinned: widget.pinnedProjectPaths.contains(
+                              group.groupKey,
+                            ),
+                            canToggleCollapsed:
+                                widget.onToggleProjectCollapsed != null,
+                            onToggleCollapsed: () => widget
+                                .onToggleProjectCollapsed
+                                ?.call(group.groupKey),
+                            onTogglePinned: widget.onToggleProjectPinned == null
+                                ? null
+                                : () => widget.onToggleProjectPinned!(
+                                    group.groupKey,
+                                  ),
+                            onNewSession: widget.onNewSession,
+                            onFilterProject:
+                                widget.currentProjectFilter == group.groupKey
+                                ? null
+                                : () => widget.onSelectProject(group.groupKey),
+                            onOpenGitHub: widget.onOpenProjectGitHub,
+                            onLoadMore: () =>
+                                widget.onLoadMoreProject?.call(group.groupKey),
+                            onArchiveSession: widget.onArchiveSession,
+                            onResumeSession: widget.onResumeSession,
+                            onToggleSessionPinned:
+                                widget.onToggleRecentSessionPinned,
+                            onRenameSession: widget.onRenameRecentSession,
+                            onLongPressRecentSession:
+                                widget.onLongPressRecentSession,
+                          );
+                        },
+                      ),
+                    if (widget.hasMoreSessions)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: _LoadMoreRecentSessionsButton(
+                            isLoadingMore: widget.isLoadingMore,
+                            onLoadMore: widget.onLoadMore,
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
               ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          SessionFilterBar(
-            filters: widget.filters.projectKeys.isEmpty
-                ? widget.filters.copyWith(projectKeys: selectedProjectKeys)
-                : widget.filters,
-            supportsAdvancedFilters: widget.supportsAdvancedFilters,
-            providerFilter: widget.providerFilter,
-            providerOptions: widget.providerFilterOptions,
-            onProviderSelected: (next) {
-              final cubit = _maybeCubit();
-              if (cubit != null) {
-                cubit.setProviderFilter(next);
-              } else {
-                widget.onToggleProvider();
-              }
-            },
-            projects: projectOptions,
-            onOpenProjectPicker: () => _openProjectPicker(projectOptions),
-            onTogglePinnedOnly: () => _maybeCubit()?.togglePinnedOnly(),
-            onDateFilterChanged: (filter) =>
-                _maybeCubit()?.setDateFilter(filter),
-            onPickCustomDateRange: _pickCustomDateRange,
-            advancedCount: advancedCount,
-            onOpenAdvancedSearch: () => _openAdvancedSearch(projectOptions),
-            onClearFilters:
-                hasActiveFilter &&
-                    (selectedProjectKeys.isNotEmpty ||
-                        widget.namedOnly ||
-                        widget.searchQuery.isNotEmpty ||
-                        hasEffectiveFilters)
-                ? _clearFilters
-                : null,
-          ),
-          const SizedBox(height: 8),
-          if (widget.isInitialLoading)
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SessionListLoadingStatus(),
-                SizedBox(height: 12),
-                SessionListSkeleton(),
-              ],
-            )
-          else ...[
-            // An empty page can still have more (content search stops at a
-            // file bound), so list mode keeps its "load more" button below.
-            if (filteredSessions.isEmpty && !widget.hasMoreSessions ||
-                (_groupRecentSessions &&
-                    groupedRecentSessions.isEmpty &&
-                    !widget.hasMoreSessions))
-              _RecentSessionsEmptyResult(
-                title: hasActiveFilter
-                    ? l.noSessionsMatchFilters
-                    : l.noRecentSessions,
-                subtitle: hasActiveFilter ? l.adjustFiltersAndSearch : null,
-              )
-            else if (!_groupRecentSessions) ...[
-              if (filteredSessions.isEmpty)
-                _RecentSessionsEmptyResult(
-                  title: hasActiveFilter
-                      ? l.noSessionsMatchFilters
-                      : l.noRecentSessions,
-                  subtitle: hasActiveFilter ? l.adjustFiltersAndSearch : null,
-                ),
-              if (pinnedListSessions.isNotEmpty) ...[
-                _RecentListSubheader(
-                  key: const ValueKey('recent_pinned_section'),
-                  icon: Icons.push_pin,
-                  label: l.recentPinnedSection,
-                ),
-                for (final session in pinnedListSessions)
-                  _RecentSessionSlidable(
-                    session: session,
-                    projectNameOverride:
-                        currentProjectNames[session.workspaceGroupKey],
-                    isPinned: true,
-                    displayMode: _displayMode,
-                    highlightQuery: highlightQuery,
-                    archivingSessionIds: widget.archivingSessionIds,
-                    onArchiveSession: widget.onArchiveSession,
-                    onResumeSession: widget.onResumeSession,
-                    onTogglePinned:
-                        widget.onToggleRecentSessionPinned == null ||
-                            !isPinnableProvider(session.provider)
-                        ? null
-                        : () => widget.onToggleRecentSessionPinned!(session),
-                    onRename: widget.onRenameRecentSession == null
-                        ? null
-                        : () => widget.onRenameRecentSession!(session),
-                    onLongPressRecentSession: widget.onLongPressRecentSession,
-                  ),
-              ],
-              for (final (index, session) in unpinnedListSessions.indexed) ...[
-                if (index == 0 ||
-                    _localDay(session) !=
-                        _localDay(unpinnedListSessions[index - 1]))
-                  _RecentListSubheader(
-                    key: ValueKey('recent_date_header_${_localDay(session)}'),
-                    icon: Icons.calendar_today_outlined,
-                    label: _dayLabel(context, session),
-                  ),
-                _RecentSessionSlidable(
-                  session: session,
-                  projectNameOverride:
-                      currentProjectNames[session.workspaceGroupKey],
-                  isPinned: false,
-                  underDateHeader: true,
-                  displayMode: _displayMode,
-                  highlightQuery: highlightQuery,
-                  archivingSessionIds: widget.archivingSessionIds,
-                  onArchiveSession: widget.onArchiveSession,
-                  onResumeSession: widget.onResumeSession,
-                  onTogglePinned:
-                      widget.onToggleRecentSessionPinned == null ||
-                          !isPinnableProvider(session.provider)
-                      ? null
-                      : () => widget.onToggleRecentSessionPinned!(session),
-                  onRename: widget.onRenameRecentSession == null
-                      ? null
-                      : () => widget.onRenameRecentSession!(session),
-                  onLongPressRecentSession: widget.onLongPressRecentSession,
-                ),
-              ],
-              if (widget.hasMoreSessions) ...[
-                const SizedBox(height: 8),
-                _LoadMoreRecentSessionsButton(
-                  isLoadingMore: widget.isLoadingMore,
-                  onLoadMore: widget.onLoadMore,
-                ),
-                const SizedBox(height: 8),
-              ],
-            ] else
-              for (final group in groupedRecentSessions)
-                _ProjectRecentSessionGroup(
-                  group: group,
-                  displayMode: _displayMode,
-                  isCollapsed: widget.collapsedProjectPaths.contains(
-                    group.groupKey,
-                  ),
-                  isLoadingMore: widget.loadingProjectPaths.contains(
-                    group.groupKey,
-                  ),
-                  displayLimit:
-                      widget.projectSessionDisplayLimits[group.groupKey] ?? 5,
-                  canLoadFromBridge:
-                      widget.currentProjectFilter == null &&
-                      !widget.exhaustedProjectPaths.contains(group.groupKey),
-                  archivingSessionIds: widget.archivingSessionIds,
-                  isSessionPinned: isRecentPinned,
-                  highlightQuery: highlightQuery,
-                  isPinned: widget.pinnedProjectPaths.contains(group.groupKey),
-                  canToggleCollapsed: widget.onToggleProjectCollapsed != null,
-                  onToggleCollapsed: () =>
-                      widget.onToggleProjectCollapsed?.call(group.groupKey),
-                  onTogglePinned: widget.onToggleProjectPinned == null
-                      ? null
-                      : () => widget.onToggleProjectPinned!(group.groupKey),
-                  onNewSession: widget.onNewSession,
-                  onFilterProject: widget.currentProjectFilter == group.groupKey
-                      ? null
-                      : () => widget.onSelectProject(group.groupKey),
-                  onOpenGitHub: widget.onOpenProjectGitHub,
-                  onLoadMore: () =>
-                      widget.onLoadMoreProject?.call(group.groupKey),
-                  onArchiveSession: widget.onArchiveSession,
-                  onResumeSession: widget.onResumeSession,
-                  onToggleSessionPinned: widget.onToggleRecentSessionPinned,
-                  onRenameSession: widget.onRenameRecentSession,
-                  onLongPressRecentSession: widget.onLongPressRecentSession,
-                ),
-            if (_groupRecentSessions && widget.hasMoreSessions) ...[
-              const SizedBox(height: 8),
-              _LoadMoreRecentSessionsButton(
-                isLoadingMore: widget.isLoadingMore,
-                onLoadMore: widget.onLoadMore,
-              ),
-              const SizedBox(height: 8),
             ],
-          ],
-        ],
+          ),
+        ),
       ],
     );
   }
+}
+
+sealed class _RecentListItem {
+  const _RecentListItem();
+}
+
+class _RecentListSubheaderItem extends _RecentListItem {
+  final Key key;
+  final IconData icon;
+  final String label;
+
+  const _RecentListSubheaderItem({
+    required this.key,
+    required this.icon,
+    required this.label,
+  });
+}
+
+class _RecentListSessionItem extends _RecentListItem {
+  final RecentSession session;
+  final bool isPinned;
+  final bool underDateHeader;
+
+  const _RecentListSessionItem({
+    required this.session,
+    required this.isPinned,
+    required this.underDateHeader,
+  });
 }
 
 class _LoadMoreRecentSessionsButton extends StatelessWidget {

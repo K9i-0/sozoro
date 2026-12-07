@@ -348,9 +348,9 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
         ),
         Positioned(
           left: cardMargin.left,
-          right: cardMargin.right,
           top: cardMargin.top,
           bottom: cardMargin.bottom,
+          width: sessionCardAccentWidth,
           child: SessionCardStatusAccentLayer(
             color: statusColor,
             animate: visualStatus.animate,
@@ -404,13 +404,14 @@ class _RunningSessionCardHeader extends StatelessWidget {
         ? '${visualStatus.label}: $statusDetail'
         : visualStatus.label;
 
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(12, 8, 4, bottomPad),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(12, 8, 4, bottomPad),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 22),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -456,32 +457,37 @@ class _RunningSessionCardHeader extends StatelessWidget {
               ),
             ),
           ),
-          SessionCardHeaderTapRegion(
-            key: ValueKey('running_session_pin_${sessionId}_hit'),
-            onTap: onTogglePinned,
-            padding: EdgeInsets.fromLTRB(
-              6,
-              6,
-              onStop != null ? 3 : 10,
-              bottomPad,
-            ),
-            child: PinToggleButton(
-              key: ValueKey('running_session_pin_${sessionId}_button'),
-              isPinned: isPinned,
-              onPressed: onTogglePinned,
-              pinTooltip: l.pin,
-              unpinTooltip: l.unpin,
+        ),
+        SessionCardHeaderTapRegion(
+          key: ValueKey('running_session_pin_${sessionId}_hit'),
+          onTap: onTogglePinned,
+          padding: EdgeInsets.fromLTRB(
+            6,
+            6,
+            onStop != null ? 3 : 10,
+            bottomPad,
+          ),
+          child: SizedBox(
+            height: 24,
+            child: Center(
+              child: PinToggleButton(
+                key: ValueKey('running_session_pin_${sessionId}_button'),
+                isPinned: isPinned,
+                onPressed: onTogglePinned,
+                pinTooltip: l.pin,
+                unpinTooltip: l.unpin,
+              ),
             ),
           ),
-          if (onStop != null)
-            SessionCardHeaderTapRegion(
-              key: const ValueKey('running_session_stop_hit'),
-              onTap: onStop,
-              padding: EdgeInsets.fromLTRB(3, 6, 10, bottomPad),
-              child: RunningSessionStopButton(onPressed: onStop!),
-            ),
-        ],
-      ),
+        ),
+        if (onStop != null)
+          SessionCardHeaderTapRegion(
+            key: const ValueKey('running_session_stop_hit'),
+            onTap: onStop,
+            padding: EdgeInsets.fromLTRB(3, 6, 10, bottomPad),
+            child: RunningSessionStopButton(onPressed: onStop!),
+          ),
+      ],
     );
   }
 }

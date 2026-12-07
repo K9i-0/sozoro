@@ -12,6 +12,10 @@ class RunningSessionsHeader extends StatelessWidget {
   final Widget? usageSummary;
   final bool showEmptyMessage;
 
+  /// Whether at least one session is actively working / waiting for approval.
+  /// Keeps the icon stationary when all sessions are idle/ready.
+  final bool animate;
+
   /// Whether this is the header of the session list itself, whose width is
   /// kept in [lastListWidth].
   final bool recordWidth;
@@ -23,6 +27,7 @@ class RunningSessionsHeader extends StatelessWidget {
     required this.color,
     required this.usageSummary,
     required this.showEmptyMessage,
+    this.animate = false,
     this.recordWidth = false,
   });
 
@@ -46,7 +51,10 @@ class RunningSessionsHeader extends StatelessWidget {
           key: const ValueKey('running_sessions_header'),
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _RunningHeaderIcon(color: color, animate: !showEmptyMessage),
+            _RunningHeaderIcon(
+              color: color,
+              animate: animate && !showEmptyMessage,
+            ),
             const SizedBox(width: 4),
             Text(
               label,
@@ -161,28 +169,48 @@ class _RunningHeaderIconState extends State<_RunningHeaderIcon>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _pulseAnimation,
-      builder: (context, _) {
-        final pulse = widget.animate ? _pulseAnimation.value : 0.88;
-        final glowAlpha = widget.animate ? pulse * 0.65 : 0.4;
-        return Icon(
-          Icons.play_arrow_rounded,
-          key: const ValueKey('running_sessions_header_icon'),
-          size: 17,
-          color: widget.color.withValues(alpha: pulse),
-          shadows: [
-            Shadow(
-              color: widget.color.withValues(alpha: glowAlpha),
-              blurRadius: 8,
+    if (!widget.animate) {
+      return Icon(
+        Icons.play_arrow_rounded,
+        key: const ValueKey('running_sessions_header_icon'),
+        size: 17,
+        color: widget.color.withValues(alpha: 0.88),
+      );
+    }
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _pulseAnimation,
+        builder: (context, _) {
+          final pulse = _pulseAnimation.value;
+          return SizedBox.square(
+            dimension: 17,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        widget.color.withValues(alpha: pulse * 0.32),
+                        widget.color.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+                Icon(
+                  Icons.play_arrow_rounded,
+                  key: const ValueKey('running_sessions_header_icon'),
+                  size: 17,
+                  color: widget.color.withValues(alpha: pulse),
+                ),
+              ],
             ),
-            Shadow(
-              color: widget.color.withValues(alpha: glowAlpha * 0.55),
-              blurRadius: 3,
-            ),
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_theme.dart';
@@ -82,24 +84,26 @@ class _StatusDotState extends State<SessionStatusDot>
     final appColors = Theme.of(context).extension<AppColors>()!;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return AnimatedBuilder(
-      animation: Listenable.merge([_pulseAnimation, _orbitController]),
-      builder: (context, child) {
-        return CustomPaint(
-          size: const Size(14, 14),
-          painter: _StatusDotPainter(
-            color: widget.color,
-            pulseValue: _pulseAnimation.value,
-            animate: widget.animate,
-            glow: widget.glow,
-            inPlanMode: widget.inPlanMode,
-            orbitProgress: _orbitController.value,
-            planColor: appColors.statusPlan,
-            planGlowColor: appColors.statusPlanGlow,
-            isDark: isDark,
-          ),
-        );
-      },
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_pulseAnimation, _orbitController]),
+        builder: (context, child) {
+          return CustomPaint(
+            size: const Size(14, 14),
+            painter: _StatusDotPainter(
+              color: widget.color,
+              pulseValue: _pulseAnimation.value,
+              animate: widget.animate,
+              glow: widget.glow,
+              inPlanMode: widget.inPlanMode,
+              orbitProgress: _orbitController.value,
+              planColor: appColors.statusPlan,
+              planGlowColor: appColors.statusPlanGlow,
+              isDark: isDark,
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -132,76 +136,72 @@ class _StatusDotPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     const dotRadius = 5.0;
 
-    // Glow behind the dot (animated pulse or static unseen glow)
-    if (animate) {
+    // Soft radial halo behind the dot (replaces MaskFilter.blur).
+    if (animate || glow) {
+      final glowAlpha = animate ? pulseValue * 0.45 : 0.4;
+      const haloRadius = dotRadius + 3.5;
+      final haloRect = Rect.fromCircle(center: center, radius: haloRadius);
       final glowPaint = Paint()
-        ..color = color.withValues(alpha: pulseValue * 0.4)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
-      canvas.drawCircle(center, dotRadius + 1.5, glowPaint);
-    } else if (glow) {
-      final glowPaint = Paint()
-        ..color = color.withValues(alpha: 0.4)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
-      canvas.drawCircle(center, dotRadius + 1.5, glowPaint);
+        ..shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: glowAlpha),
+            color.withValues(alpha: glowAlpha * 0.35),
+            color.withValues(alpha: 0),
+          ],
+          stops: const [0.45, 0.72, 1.0],
+        ).createShader(haloRect);
+      canvas.drawCircle(center, haloRadius, glowPaint);
     }
 
     // Main dot
     final dotPaint = Paint()..color = color.withValues(alpha: pulseValue);
     canvas.drawCircle(center, dotRadius, dotPaint);
 
-    // Plan mode: orbiting light around the dot
+    // Plan mode: orbiting light around the dot (analytic trig + radial gradients,
+    // avoiding Path.computeMetrics, evenOdd clipPath, and MaskFilter.blur).
     if (inPlanMode) {
-      final orbitRadius = dotRadius + 2.5;
-      final path = Path()
-        ..addOval(Rect.fromCircle(center: center, radius: orbitRadius));
-      final metric = path.computeMetrics().first;
-      final lightPos = metric
-          .getTangentForOffset(metric.length * orbitProgress)!
-          .position;
-
-      // Clip to a thin ring around the dot
-      const ringHalf = 2.0;
-      final clipPath = Path()
-        ..addOval(
-          Rect.fromCircle(center: center, radius: orbitRadius + ringHalf),
-        )
-        ..addOval(Rect.fromCircle(center: center, radius: dotRadius - 0.5))
-        ..fillType = PathFillType.evenOdd;
-
-      canvas.save();
-      canvas.clipPath(clipPath);
-
-      // Glow
-      final glowRect = Rect.fromCircle(center: lightPos, radius: 8);
-      final radial = RadialGradient(
-        colors: [
-          planGlowColor.withValues(alpha: isDark ? 0.9 : 0.7),
-          planColor.withValues(alpha: isDark ? 0.3 : 0.2),
-          Colors.transparent,
-        ],
-        stops: const [0.0, 0.4, 1.0],
-      );
-      final glowPaint = Paint()
-        ..shader = radial.createShader(glowRect)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5);
-      canvas.drawRect(glowRect, glowPaint);
-
-      // Bright core
-      final coreRect = Rect.fromCircle(center: lightPos, radius: 4);
-      final coreGradient = RadialGradient(
-        colors: [
-          planGlowColor.withValues(alpha: isDark ? 1.0 : 0.85),
-          planColor.withValues(alpha: isDark ? 0.4 : 0.3),
-          Colors.transparent,
-        ],
-        stops: const [0.0, 0.5, 1.0],
-      );
-      canvas.drawRect(
-        coreRect,
-        Paint()..shader = coreGradient.createShader(coreRect),
+      const orbitRadius = dotRadius + 2.5;
+      final angle = orbitProgress * 2 * math.pi;
+      final lightPos = Offset(
+        center.dx + math.cos(angle) * orbitRadius,
+        center.dy + math.sin(angle) * orbitRadius,
       );
 
-      canvas.restore();
+      // Subtle trailing ring arc
+      final ringRect = Rect.fromCircle(center: center, radius: orbitRadius);
+      final ringPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..shader = SweepGradient(
+          startAngle: 0,
+          endAngle: math.pi * 2,
+          transform: GradientRotation(angle - math.pi * 0.6),
+          colors: [
+            Colors.transparent,
+            planColor.withValues(alpha: isDark ? 0.55 : 0.4),
+            planGlowColor.withValues(alpha: isDark ? 0.95 : 0.8),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.18, 0.30, 0.36],
+        ).createShader(ringRect);
+      canvas.drawCircle(center, orbitRadius, ringPaint);
+
+      // Soft glow + bright core at the orbiting point
+      final glowRect = Rect.fromCircle(center: lightPos, radius: 4.5);
+      canvas.drawCircle(
+        lightPos,
+        4.5,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              planGlowColor.withValues(alpha: isDark ? 1.0 : 0.85),
+              planColor.withValues(alpha: isDark ? 0.4 : 0.25),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.45, 1.0],
+          ).createShader(glowRect),
+      );
     }
   }
 

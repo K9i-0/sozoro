@@ -163,34 +163,40 @@ class _SessionListSkeletonState extends State<SessionListSkeleton>
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final colors = SessionListSkeleton.shimmerColorsFor(theme);
-    final textDirection = Directionality.maybeOf(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final borderColor = colorScheme.outlineVariant.withValues(alpha: 0.45);
 
     return ExcludeSemantics(
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final dx = -2.0 + 4.0 * _controller.value;
-          final gradient = LinearGradient(
-            begin: AlignmentDirectional(dx - 1.0, -0.2),
-            end: AlignmentDirectional(dx + 1.0, 0.2),
-            colors: [colors.base, colors.highlight, colors.base],
-            stops: const [0.1, 0.5, 0.9],
-          );
-          return Column(
-            children: [
-              for (var i = 0; i < widget.itemCount; i++)
-                _SkeletonSessionCard(
-                  spec: _cardSpecs[i % _cardSpecs.length],
-                  cardColor: colorScheme.surfaceContainerHigh,
-                  borderColor: borderColor,
-                  boneColor: colors.base,
-                  gradient: gradient,
-                  textDirection: textDirection,
-                ),
-            ],
-          );
-        },
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final LinearGradient? gradient;
+            if (disableAnimations) {
+              gradient = null;
+            } else {
+              final dx = -2.0 + 4.0 * _controller.value;
+              gradient = LinearGradient(
+                begin: AlignmentDirectional(dx - 1.0, -0.2),
+                end: AlignmentDirectional(dx + 1.0, 0.2),
+                colors: [colors.base, colors.highlight, colors.base],
+                stops: const [0.1, 0.5, 0.9],
+              );
+            }
+            return Column(
+              children: [
+                for (var i = 0; i < widget.itemCount; i++)
+                  _SkeletonSessionCard(
+                    spec: _cardSpecs[i % _cardSpecs.length],
+                    cardColor: colorScheme.surfaceContainerHigh,
+                    borderColor: borderColor,
+                    boneColor: colors.base,
+                    gradient: gradient,
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -217,15 +223,13 @@ class _SkeletonSessionCard extends StatelessWidget {
     required this.borderColor,
     required this.boneColor,
     required this.gradient,
-    required this.textDirection,
   });
 
   final _SkeletonCardSpec spec;
   final Color cardColor;
   final Color borderColor;
   final Color boneColor;
-  final LinearGradient gradient;
-  final TextDirection? textDirection;
+  final LinearGradient? gradient;
 
   @override
   Widget build(BuildContext context) {
@@ -240,77 +244,77 @@ class _SkeletonSessionCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: ShaderMask(
-          blendMode: BlendMode.srcATop,
-          shaderCallback: (bounds) =>
-              gradient.createShader(bounds, textDirection: textDirection),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Title row: session name + pin button slot
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FractionallySizedBox(
-                        widthFactor: spec.titleFactor,
-                        child: _SkeletonBone(
-                          height: 14,
-                          borderRadius: 4,
-                          color: boneColor,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 28,
-                    height: 18,
-                    child: Center(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Title row: session name + pin button slot
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FractionallySizedBox(
+                      widthFactor: spec.titleFactor,
                       child: _SkeletonBone(
-                        width: 15,
-                        height: 15,
+                        height: 14,
                         borderRadius: 4,
                         color: boneColor,
+                        gradient: gradient,
                       ),
                     ),
                   ),
-                ],
+                ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 28,
+                  height: 18,
+                  child: Center(
+                    child: _SkeletonBone(
+                      width: 15,
+                      height: 15,
+                      borderRadius: 4,
+                      color: boneColor,
+                      gradient: gradient,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            // Single-line secondary body preview
+            FractionallySizedBox(
+              widthFactor: spec.bodyFactor,
+              child: _SkeletonBone(
+                height: 12.5,
+                borderRadius: 4,
+                color: boneColor,
+                gradient: gradient,
               ),
-              const SizedBox(height: 5),
-              // Single-line secondary body preview
-              FractionallySizedBox(
-                widthFactor: spec.bodyFactor,
-                child: _SkeletonBone(
-                  height: 12.5,
+            ),
+            const SizedBox(height: 7),
+            // Compact footer: project badge + timestamp
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _SkeletonBone(
+                  width: spec.badgeWidth,
+                  height: 18,
+                  borderRadius: 5,
+                  color: boneColor,
+                  gradient: gradient,
+                ),
+                const Spacer(),
+                _SkeletonBone(
+                  width: spec.dateWidth,
+                  height: 11,
                   borderRadius: 4,
                   color: boneColor,
+                  gradient: gradient,
                 ),
-              ),
-              const SizedBox(height: 7),
-              // Compact footer: project badge + timestamp
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _SkeletonBone(
-                    width: spec.badgeWidth,
-                    height: 18,
-                    borderRadius: 5,
-                    color: boneColor,
-                  ),
-                  const Spacer(),
-                  _SkeletonBone(
-                    width: spec.dateWidth,
-                    height: 11,
-                    borderRadius: 4,
-                    color: boneColor,
-                  ),
-                ],
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -323,12 +327,14 @@ class _SkeletonBone extends StatelessWidget {
     required this.height,
     required this.borderRadius,
     required this.color,
+    this.gradient,
   });
 
   final double width;
   final double height;
   final double borderRadius;
   final Color color;
+  final LinearGradient? gradient;
 
   @override
   Widget build(BuildContext context) {
@@ -337,7 +343,8 @@ class _SkeletonBone extends StatelessWidget {
       height: height,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: color,
+          color: gradient == null ? color : null,
+          gradient: gradient,
           borderRadius: BorderRadius.circular(borderRadius),
         ),
       ),

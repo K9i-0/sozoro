@@ -5,6 +5,10 @@ import 'package:material_ui/material_ui.dart';
 /// Shared corner radius for [RunningSessionCard] and its status accent layer.
 const sessionCardBorderRadius = 14.0;
 
+/// Width of the left-edge accent strip so pulsing repaints only a narrow
+/// boundary instead of the full card.
+const sessionCardAccentWidth = 14.0;
+
 /// Matches the card content's left inset so the glow never tints the project label.
 const _leftWashWidth = 12.0;
 
@@ -83,20 +87,24 @@ class _SessionCardStatusAccentLayerState
       return const SizedBox.shrink();
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return IgnorePointer(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(sessionCardBorderRadius),
-        child: AnimatedBuilder(
-          animation: _strength,
-          builder: (context, _) {
-            return CustomPaint(
-              painter: _LeftEdgeAccentPainter(
-                color: widget.color,
-                strength: _strength.value,
-                isDark: isDark,
-              ),
-            );
-          },
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: ClipRRect(
+          borderRadius: const BorderRadius.horizontal(
+            left: Radius.circular(sessionCardBorderRadius),
+          ),
+          child: AnimatedBuilder(
+            animation: _strength,
+            builder: (context, _) {
+              return CustomPaint(
+                painter: _LeftEdgeAccentPainter(
+                  color: widget.color,
+                  strength: _strength.value,
+                  isDark: isDark,
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -118,7 +126,13 @@ class _LeftEdgeAccentPainter extends CustomPainter {
   });
 
   static const _rimWidth = 1.9;
+  static const _haloWidth = 5.0;
   static const _coreWidth = 0.85;
+
+  /// Cache tapered paths by `(height, width)` so animated frames do not rebuild
+  /// curve geometry every tick.
+  static final Map<(double, double), Path> _pathCache = {};
+  static const _maxPathCacheEntries = 32;
 
   /// Dark neutral colors on a light surface (e.g. unseen Ready using onSurface)
   /// look like shadows/smudges if blurred; keep them crisp and restrained.
@@ -132,7 +146,8 @@ class _LeftEdgeAccentPainter extends CustomPainter {
     final h = size.height;
     final cornerFrac = (sessionCardBorderRadius / h).clamp(0.05, 0.45);
 
-    // Delicate non-linear inward wash stopping at 12px.
+    // Delicate non-linear inward wash stopping at 12px (also replaces an
+    // expensive MaskFilter.blur halo with a zero-blur soft gradient).
     final washRect = Rect.fromLTWH(0, 0, _leftWashWidth, h);
     canvas.drawRect(
       washRect,
@@ -140,40 +155,48 @@ class _LeftEdgeAccentPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
-          stops: const [0.0, 0.32, 0.70, 1.0],
+          stops: const [0.0, 0.25, 0.60, 1.0],
           colors: [
             color.withValues(
               alpha: isDark
-                  ? 0.14 * s
-                  : (_isLightNeutral ? 0.03 * s : 0.06 * s),
+                  ? 0.22 * s
+                  : (_isLightNeutral ? 0.03 * s : 0.09 * s),
             ),
             color.withValues(
               alpha: isDark
-                  ? 0.045 * s
-                  : (_isLightNeutral ? 0.008 * s : 0.018 * s),
+                  ? 0.08 * s
+                  : (_isLightNeutral ? 0.008 * s : 0.025 * s),
             ),
-            color.withValues(alpha: isDark ? 0.012 * s : 0.0),
+            color.withValues(alpha: isDark ? 0.018 * s : 0.0),
             color.withValues(alpha: 0.0),
           ],
         ).createShader(washRect),
     );
 
-    final edgePath = _buildTaperedEdgePath(size, _rimWidth);
+    final verticalRect = Offset.zero & size;
 
-    // Ambient luminous halo (omitted for dark-on-light neutrals).
+    // Soft blur-free outer halo along the curved edge.
     if (!_isLightNeutral) {
+      final haloPath = _cachedTaperedEdgePath(h, _haloWidth);
       canvas.drawPath(
-        edgePath,
+        haloPath,
         Paint()
-          ..color = color.withValues(alpha: (isDark ? 0.52 : 0.15) * s)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, isDark ? 4.8 : 2.2),
+          ..shader = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              color.withValues(alpha: (isDark ? 0.34 : 0.12) * s),
+              color.withValues(alpha: 0.0),
+            ],
+          ).createShader(Rect.fromLTWH(0, 0, _haloWidth, h)),
       );
     }
+
+    final edgePath = _cachedTaperedEdgePath(h, _rimWidth);
 
     // Crisp rim line with subtle vertical fade into the corner tips.
     final peakAlpha = (_isLightNeutral ? 0.80 : 0.96) * s;
     final tipAlpha = (_isLightNeutral ? 0.30 : 0.45) * s;
-    final verticalRect = Offset.zero & size;
     canvas.drawPath(
       edgePath,
       Paint()
@@ -192,7 +215,7 @@ class _LeftEdgeAccentPainter extends CustomPainter {
 
     // Ultra-fine luminous core along the outer rim in dark mode.
     if (isDark) {
-      final corePath = _buildTaperedEdgePath(size, _coreWidth);
+      final corePath = _cachedTaperedEdgePath(h, _coreWidth);
       final coreColor = Color.lerp(color, Colors.white, 0.42)!;
       canvas.drawPath(
         corePath,
@@ -212,8 +235,18 @@ class _LeftEdgeAccentPainter extends CustomPainter {
     }
   }
 
-  Path _buildTaperedEdgePath(Size size, double width) {
-    final h = size.height;
+  static Path _cachedTaperedEdgePath(double height, double width) {
+    final roundedH = (height * 2).roundToDouble() / 2;
+    final key = (roundedH, width);
+    final existing = _pathCache[key];
+    if (existing != null) return existing;
+    if (_pathCache.length >= _maxPathCacheEntries) {
+      _pathCache.clear();
+    }
+    return _pathCache[key] = _buildTaperedEdgePath(roundedH, width);
+  }
+
+  static Path _buildTaperedEdgePath(double h, double width) {
     final r = math.min(sessionCardBorderRadius, h / 2);
     final w = math.min(width, math.max(0.5, r - 0.5));
     final outerTop = Rect.fromCircle(center: Offset(r, r), radius: r);

@@ -75,27 +75,32 @@ class _StatusLineState extends State<StatusLine>
       ProcessStatus.compacting => appColors.statusCompacting,
     };
 
-    return AnimatedBuilder(
-      animation: _glowAnimation,
-      builder: (context, child) {
-        final glowOpacity = _isActive ? _glowAnimation.value : 0.4;
-        final blurRadius = _isActive ? 6.0 * _glowAnimation.value : 0.0;
+    if (!_isActive) {
+      return ColoredBox(
+        color: color.withValues(alpha: 0.4),
+        child: const SizedBox(height: 2, width: double.infinity),
+      );
+    }
 
-        return Container(
-          height: 2,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: glowOpacity),
-            boxShadow: [
-              if (blurRadius > 0)
-                BoxShadow(
-                  color: color.withValues(alpha: glowOpacity * 0.6),
-                  blurRadius: blurRadius,
-                  spreadRadius: 1,
-                ),
-            ],
-          ),
-        );
-      },
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _glowAnimation,
+        builder: (context, child) {
+          final glowOpacity = _glowAnimation.value;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  color.withValues(alpha: glowOpacity * 0.45),
+                  color.withValues(alpha: glowOpacity),
+                  color.withValues(alpha: glowOpacity * 0.45),
+                ],
+              ),
+            ),
+            child: const SizedBox(height: 2, width: double.infinity),
+          );
+        },
+      ),
     );
   }
 }
