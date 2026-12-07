@@ -37,7 +37,7 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^2.0.0
-  material_ui: ^1.11.1
+  material_ui: ^1.12.0
   cupertino_ui: ^1.1.7
   web_socket_channel: ^3.0.3
   webview_flutter: ^4.14.1
@@ -61,7 +61,7 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.5
   url_launcher: ^6.3.3
-  dartssh2: ^4.2.0
+  dartssh2: ^4.3.0
   flutter_secure_storage: ^11.2.0
   firebase_core: ^5.2.0
   firebase_messaging: ^17.1.0
@@ -107,7 +107,7 @@ dev_dependencies:
   altive_lints: ^4.2.0
   # Dart 3.13 forbids `final` on regular parameters; Freezed 4 generates
   # compatible constructors (rrousselGit/freezed#1352).
-  freezed: ^4.0.1
+  freezed: ^4.0.3
   flutter_launcher_icons: ^0.14.4
   build_runner: ^2.16.1
   bloc_test: ^10.0.1
@@ -115,11 +115,11 @@ dev_dependencies:
   url_launcher_platform_interface: ^2.3.2
   shared_preferences_platform_interface: ^2.4.2
   json_serializable: ^6.15.2
-  auto_route_generator: ^10.4.0
+  auto_route_generator: ^10.7.0
   web_socket: ^1.0.1
   ffigen: ^23.0.0
   # Parses the Dart sources for tool/protocol_surface.dart.
-  analyzer: ^13.3.0
+  analyzer: ^14.7.0
 
 # media_kit has supported Swift Package Manager on main since May 2026
 # (media-kit/media-kit#1412) but has not published it to pub.dev
