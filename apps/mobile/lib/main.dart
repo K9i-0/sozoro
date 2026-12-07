@@ -365,6 +365,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
 
   late final AppRouter _appRouter;
   late final DeepLinkDispatcher _deepLinkDispatcher;
+  final GlobalKey _duoStripHostKey = GlobalKey();
   bool _routerInitialized = false;
   bool _fcmHandlersInitialized = false;
   late final AppLifecycleListener _lifecycleListener;
@@ -674,11 +675,12 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
                 appRouter: _appRouter,
                 child: bridged,
               );
+              final host = DuoStripHost(key: _duoStripHostKey, child: app);
               if (settings.textScale == 1.0) {
-                return DuoStripHost(child: app);
+                return host;
               }
               final mediaQuery = MediaQuery.maybeOf(context);
-              if (mediaQuery == null) return DuoStripHost(child: app);
+              if (mediaQuery == null) return host;
               return MediaQuery(
                 data: mediaQuery.copyWith(
                   textScaler: _AppTextScaler(
@@ -686,7 +688,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
                     multiplier: settings.textScale,
                   ),
                 ),
-                child: DuoStripHost(child: app),
+                child: host,
               );
             },
             debugShowCheckedModeBanner: false,

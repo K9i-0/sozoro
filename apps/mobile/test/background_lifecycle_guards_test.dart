@@ -17,6 +17,7 @@ import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/services/chat_message_handler.dart';
 import 'package:ccpocket/services/fcm_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/widgets/duo/duo_control_strip.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
@@ -512,6 +513,57 @@ void main() {
         );
         await tester.pump();
         expect(bridge.resumeCalls, 1);
+      },
+    );
+
+    testWidgets(
+      'preserves DuoStripHost and Router state across textScale 1.0 -> 1.2 -> 1.0',
+      (tester) async {
+        final previousPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final bridge = _LifecycleTrackingBridge();
+        final settings = SettingsCubit(prefs);
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = previousPlatform;
+          settings.close();
+          bridge.dispose();
+        });
+
+        await pumpApp(tester, bridge: bridge, settings: settings);
+        final initialHostState = tester.state(find.byType(DuoStripHost));
+        final initialNavigatorState = tester.state(
+          find.byType(Navigator).first,
+        );
+
+        settings.setTextScale(1.2);
+        await tester.pump();
+        expect(
+          identical(tester.state(find.byType(DuoStripHost)), initialHostState),
+          isTrue,
+        );
+        expect(
+          identical(
+            tester.state(find.byType(Navigator).first),
+            initialNavigatorState,
+          ),
+          isTrue,
+        );
+
+        settings.setTextScale(1.0);
+        await tester.pump();
+        expect(
+          identical(tester.state(find.byType(DuoStripHost)), initialHostState),
+          isTrue,
+        );
+        expect(
+          identical(
+            tester.state(find.byType(Navigator).first),
+            initialNavigatorState,
+          ),
+          isTrue,
+        );
       },
     );
   });

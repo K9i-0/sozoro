@@ -37,19 +37,25 @@ class _QrScanScreenState extends State<QrScanScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final controller = _controller;
-    if (controller == null || _hasPopped) return;
+    if (controller == null ||
+        _hasPopped ||
+        !controller.value.hasCameraPermission) {
+      return;
+    }
     switch (state) {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         if (!_cameraPausedForLifecycle) {
           _cameraPausedForLifecycle = true;
-          unawaited(controller.stop());
+          unawaited(controller.stop().catchError((Object _) {}));
         }
       case AppLifecycleState.resumed:
         if (_cameraPausedForLifecycle) {
           _cameraPausedForLifecycle = false;
-          unawaited(controller.start());
+          if (!controller.value.isStarting && !controller.value.isRunning) {
+            unawaited(controller.start().catchError((Object _) {}));
+          }
         }
       case AppLifecycleState.inactive:
         break;
