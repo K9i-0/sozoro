@@ -1,0 +1,5 @@
+• Terminal: built-in Bridge terminal from the session menu, with tabs and a mobile key bar (needs Bridge 1.132.0+).
+• Session list: shows a terminal icon while a terminal is running (needs Bridge 1.132.0+).
+• Settings: added "Frosted glass effect" under Appearance (off by default to save battery).
+• Sketch: remembers your drawing tool, color, and stroke width.
+• Performance: reduced GPU, CPU, and battery usage during scrolling, streaming, and in the background.

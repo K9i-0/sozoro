@@ -1,8 +1,5 @@
-• GitHub: a new Actions tab lists workflow runs. Filter them by workflow and open a run to see the progress of its jobs and steps. Active runs refresh automatically. This needs Bridge 1.131.0 or later.
-• GitHub: the Issue and PR lists show the number of comments and the colors of the labels.
-• GitHub: the Issue and PR detail has a new design with the Open or Draft state, the branch and diff stats of a PR, and the conversation as a timeline.
-• Prompt history: opens instantly. You can undo a delete, and clear the search or the filters with one tap.
-• Session list: the usage summary no longer shows the "Remaining" / "Used" label, which leaves more room for the windows. A window with 30% or less remaining shows its percentage in orange, and in red at 10% or less.
-• Settings: the usage card uses the same green, orange and red colors as the session list.
-• Session list: fixed the history briefly looking empty while recent sessions load.
-• Fixed Japanese, Korean and Traditional Chinese text sometimes using Simplified Chinese glyphs when the app language is not one of them, such as English.
+• Terminal: added a built-in terminal that runs on the Bridge machine, opened from a session's menu (requires Bridge 1.132.0 or later). It starts in the session's project, keeps its tabs across session switches and reconnects, and adds a mobile key bar (Esc, Tab, Ctrl, Alt, ^C, ^D, arrows, symbols, paste, and Copy when text is selected). On wide screens, it opens as a resizable pane under the chat (⌘J).
+• Session list: session cards now show a terminal icon while a terminal is running in that session's directory (requires Bridge 1.132.0 or later).
+• Settings: added a "Frosted glass effect" toggle under Appearance to turn backdrop blur on floating chat bars on or off.
+• Sketch: remembers the selected drawing tool, color, and stroke width across sessions.
+• Performance: reduced GPU, CPU, and battery usage during chat scrolling, Markdown streaming, and in the background by pausing idle work and connections, while keeping active background media playback working smoothly.
