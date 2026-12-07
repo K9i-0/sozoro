@@ -76,6 +76,9 @@ class LiteModeActivityBar extends StatelessWidget {
   const LiteModeActivityBar({super.key, required this.sessionId});
   final String sessionId;
 
+  @visibleForTesting
+  static int debugActiveTimerCount = 0;
+
   @override
   Widget build(BuildContext context) {
     return BlocSelector<SettingsCubit, SettingsState, ChatDisplayFilter>(
@@ -97,21 +100,63 @@ class _ActivityStatus extends StatefulWidget {
 
 class _ActivityStatusState extends State<_ActivityStatus> {
   Timer? _timer;
+  late final AppLifecycleListener _lifecycleListener;
+  bool _appResumed = true;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted &&
-          context.read<ChatSessionCubit>().state.status != ProcessStatus.idle) {
+    final initialLifecycle = WidgetsBinding.instance.lifecycleState;
+    _appResumed =
+        initialLifecycle == null ||
+        initialLifecycle == AppLifecycleState.resumed;
+    _lifecycleListener = AppLifecycleListener(
+      onStateChange: _handleLifecycleState,
+    );
+  }
+
+  void _handleLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    _appResumed = resumed;
+    if (!mounted) return;
+    final status = context.read<ChatSessionCubit>().state.status;
+    _syncTimer(status);
+    if (resumed && status != ProcessStatus.idle) {
+      setState(() {});
+    }
+  }
+
+  void _cancelTimer() {
+    if (_timer != null) {
+      _timer!.cancel();
+      _timer = null;
+      LiteModeActivityBar.debugActiveTimerCount--;
+    }
+  }
+
+  void _syncTimer(ProcessStatus status) {
+    final shouldTick = _appResumed && status != ProcessStatus.idle;
+    if (shouldTick && _timer == null) {
+      LiteModeActivityBar.debugActiveTimerCount++;
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final currentStatus = context.read<ChatSessionCubit>().state.status;
+        if (!_appResumed || currentStatus == ProcessStatus.idle) {
+          _cancelTimer();
+          return;
+        }
         setState(() {});
-      }
-    });
+      });
+    } else if (!shouldTick && _timer != null) {
+      _cancelTimer();
+    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _cancelTimer();
+    _lifecycleListener.dispose();
     super.dispose();
   }
 
@@ -120,6 +165,7 @@ class _ActivityStatusState extends State<_ActivityStatus> {
     final cubit = context.watch<ChatSessionCubit>();
     final l = AppLocalizations.of(context);
     final status = cubit.state.status;
+    _syncTimer(status);
     final active = status != ProcessStatus.idle;
     final label = switch (status) {
       ProcessStatus.running => l.liteModeRunning,

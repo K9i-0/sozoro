@@ -352,4 +352,94 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'LiteModeActivityBar only runs its 1s timer when active and resumed',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = SettingsCubit(await SharedPreferences.getInstance());
+      settings.setChatDisplayFilter(ChatDisplayFilter.recommended);
+      final bridge = MockBridgeService();
+      final streaming = StreamingStateCubit();
+      final chat = ChatSessionCubit(
+        sessionId: 's-timer',
+        bridge: bridge,
+        streamingCubit: streaming,
+      );
+      addTearDown(settings.close);
+      addTearDown(bridge.dispose);
+      addTearDown(streaming.close);
+      addTearDown(chat.close);
+      addTearDown(() {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      });
+
+      // Move session to idle BEFORE mounting the activity bar.
+      bridge.emitMessage(
+        const StatusMessage(status: ProcessStatus.idle),
+        sessionId: 's-timer',
+      );
+      await tester.pump();
+      expect(chat.state.status, ProcessStatus.idle);
+      expect(LiteModeActivityBar.debugActiveTimerCount, 0);
+
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: settings),
+            BlocProvider.value(value: chat),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: LiteModeActivityBar(sessionId: 's-timer'),
+            ),
+          ),
+        ),
+      );
+
+      // Idle in foreground -> zero periodic timer created.
+      expect(LiteModeActivityBar.debugActiveTimerCount, 0);
+
+      // Transition to running -> starts 1s timer.
+      bridge.emitMessage(
+        const StatusMessage(status: ProcessStatus.running),
+        sessionId: 's-timer',
+      );
+      await tester.pump();
+      expect(LiteModeActivityBar.debugActiveTimerCount, 1);
+
+      // App goes to background via valid lifecycle transitions -> timer cancels.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      expect(LiteModeActivityBar.debugActiveTimerCount, 0);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(LiteModeActivityBar.debugActiveTimerCount, 0);
+
+      // App resumes while still running -> timer restarts.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(LiteModeActivityBar.debugActiveTimerCount, 1);
+
+      // Session becomes idle -> timer stops immediately.
+      bridge.emitMessage(
+        const StatusMessage(status: ProcessStatus.idle),
+        sessionId: 's-timer',
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(LiteModeActivityBar.debugActiveTimerCount, 0);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

@@ -1064,10 +1064,20 @@ class _SessionListScreenState extends State<SessionListScreen>
     );
   }
 
+  bool _wasBackgrounded = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _wasBackgrounded = true;
+      return;
+    }
     if (state == AppLifecycleState.resumed) {
+      if (!_wasBackgrounded) return;
+      _wasBackgrounded = false;
       final bridge = context.read<BridgeService>();
       bridge.ensureConnected();
       if (bridge.isConnected) {

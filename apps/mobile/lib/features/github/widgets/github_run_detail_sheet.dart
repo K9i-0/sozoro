@@ -52,12 +52,51 @@ class GitHubRunDetailSheet extends StatefulWidget {
 
 class _GitHubRunDetailSheetState extends State<GitHubRunDetailSheet> {
   Timer? _autoRefreshTimer;
+  late final AppLifecycleListener _lifecycleListener;
+  bool _isBackgrounded = false;
+
+  static bool _isBackgroundState(AppLifecycleState? state) =>
+      state == AppLifecycleState.hidden ||
+      state == AppLifecycleState.paused ||
+      state == AppLifecycleState.detached;
+
+  @override
+  void initState() {
+    super.initState();
+    _isBackgrounded = _isBackgroundState(
+      WidgetsBinding.instance.lifecycleState,
+    );
+    _lifecycleListener = AppLifecycleListener(
+      onStateChange: _handleLifecycleState,
+    );
+  }
+
+  void _handleLifecycleState(AppLifecycleState state) {
+    if (_isBackgroundState(state)) {
+      _isBackgrounded = true;
+      _autoRefreshTimer?.cancel();
+      _autoRefreshTimer = null;
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _isBackgrounded) {
+      _isBackgrounded = false;
+      if (!mounted) return;
+      final cubit = context.read<GitHubRunCubit>();
+      _syncAutoRefresh(cubit.state);
+      if (cubit.state.summary.isActive &&
+          cubit.state.failure == null &&
+          !cubit.state.loading) {
+        cubit.load();
+      }
+    }
+  }
 
   void _syncAutoRefresh(GitHubRunState state) {
-    final shouldPoll = state.summary.isActive && state.failure == null;
+    final shouldPoll =
+        !_isBackgrounded && state.summary.isActive && state.failure == null;
     if (shouldPoll && _autoRefreshTimer == null) {
       _autoRefreshTimer = Timer.periodic(widget.autoRefreshInterval, (_) {
-        if (!mounted) return;
+        if (!mounted || _isBackgrounded) return;
         final cubit = context.read<GitHubRunCubit>();
         if (!cubit.state.loading) cubit.load();
       });
@@ -70,6 +109,7 @@ class _GitHubRunDetailSheetState extends State<GitHubRunDetailSheet> {
   @override
   void dispose() {
     _autoRefreshTimer?.cancel();
+    _lifecycleListener.dispose();
     super.dispose();
   }
 

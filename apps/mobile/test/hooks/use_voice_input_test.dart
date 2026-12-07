@@ -192,6 +192,76 @@ void main() {
         expect(service.startCalls, 1);
         expect(result().isRecording, isTrue);
       });
+
+      testWidgets('stops listening immediately when app enters background', (
+        tester,
+      ) async {
+        final service = _FakeVoiceInputService();
+        final result = await pumpHook(tester, service);
+        addTearDown(
+          () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          ),
+        );
+
+        result().toggle();
+        await tester.pump();
+        expect(result().isRecording, isTrue);
+        expect(service.stopCalls, 0);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+        // Microphone stops synchronously without waiting for a paused frame.
+        expect(service.stopCalls, 1);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(result().isRecording, isFalse);
+      });
+
+      testWidgets(
+        'does not start listening if app backgrounds while initializing',
+        (tester) async {
+          final service = _FakeVoiceInputService(holdInitialize: true);
+          final result = await pumpHook(tester, service);
+
+          result().toggle();
+          await tester.pump();
+          expect(service.initializeCalls, 1);
+          expect(service.startCalls, 0);
+
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          await tester.pump();
+          service.completeInitialize(true);
+          await tester.pump();
+
+          expect(service.startCalls, 0);
+          expect(result().isRecording, isFalse);
+
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+        },
+      );
     });
 
     testWidgets('returns initial state correctly', (tester) async {

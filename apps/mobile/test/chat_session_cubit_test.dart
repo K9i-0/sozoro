@@ -7,6 +7,7 @@ import 'package:ccpocket/features/chat_session/state/streaming_state_cubit.dart'
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/utils/request_user_input.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,8 @@ class MockBridgeService extends BridgeService {
       StreamController<(ServerMessage, String?)>.broadcast();
   final _sessionListController =
       StreamController<List<SessionInfo>>.broadcast();
+  final _connectionStatusController =
+      StreamController<BridgeConnectionState>.broadcast();
   final sentMessages = <ClientMessage>[];
   final updatedOfflineInputs = <Map<String, dynamic>>[];
   final canceledOfflineInputs = <Map<String, dynamic>>[];
@@ -46,11 +49,20 @@ class MockBridgeService extends BridgeService {
     _sessionListController.add(sessions);
   }
 
+  void emitConnectionStatus(BridgeConnectionState status) {
+    connected = status == BridgeConnectionState.connected;
+    _connectionStatusController.add(status);
+  }
+
   @override
   Stream<ServerMessage> get messages => _messageController.stream;
 
   @override
   Stream<List<SessionInfo>> get sessionList => _sessionListController.stream;
+
+  @override
+  Stream<BridgeConnectionState> get connectionStatus =>
+      _connectionStatusController.stream;
 
   @override
   bool get isConnected => connected;
@@ -178,6 +190,7 @@ class MockBridgeService extends BridgeService {
   void dispose() {
     _messageController.close();
     _taggedController.close();
+    _connectionStatusController.close();
     _sessionListController.close();
     super.dispose();
   }
@@ -4162,6 +4175,63 @@ void main() {
       await Future.microtask(() {});
 
       expect(cubit.state.sessionUnavailable, isFalse);
+    });
+
+    testWidgets('starting status refresh timer pauses when backgrounded or disconnected '
+        'and stops after exponential backoff retry cap', (tester) async {
+      final cubit = createCubit('s-starting');
+      addTearDown(cubit.close);
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+
+      expect(mockBridge.requestSessionHistoryCallCount, 1);
+      expect(cubit.hasActiveStatusRefreshTimerForTesting, isTrue);
+
+      // Backgrounding immediately pauses the polling timer.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(cubit.hasActiveStatusRefreshTimerForTesting, isFalse);
+
+      await tester.pump(const Duration(seconds: 15));
+      expect(mockBridge.requestSessionHistoryCallCount, 1);
+
+      // Returning to foreground resumes polling.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(cubit.hasActiveStatusRefreshTimerForTesting, isTrue);
+
+      // Disconnecting pauses polling; reconnecting resumes it.
+      mockBridge.emitConnectionStatus(BridgeConnectionState.disconnected);
+      await tester.pump();
+      expect(cubit.hasActiveStatusRefreshTimerForTesting, isFalse);
+      await tester.pump(const Duration(seconds: 10));
+      expect(mockBridge.requestSessionHistoryCallCount, 1);
+
+      mockBridge.emitConnectionStatus(BridgeConnectionState.connected);
+      await tester.pump();
+      expect(cubit.hasActiveStatusRefreshTimerForTesting, isTrue);
+
+      // Exponential backoff: 3s, 6s, 12s, 24s, 30s, 30s (capped at 6 retries).
+      await tester.pump(const Duration(seconds: 3));
+      expect(mockBridge.requestSessionHistoryCallCount, 2);
+
+      // 3s later should NOT fire yet because next delay is 6s.
+      await tester.pump(const Duration(seconds: 3));
+      expect(mockBridge.requestSessionHistoryCallCount, 2);
+      await tester.pump(const Duration(seconds: 3));
+      expect(mockBridge.requestSessionHistoryCallCount, 3);
+
+      // Advance well past all remaining retries (12 + 24 + 30 + 30 = 96s).
+      await tester.pump(const Duration(minutes: 5));
+      expect(mockBridge.requestSessionHistoryCallCount, 7);
+      expect(cubit.hasActiveStatusRefreshTimerForTesting, isFalse);
     });
 
     test('ignores duplicate past history messages in same session', () async {

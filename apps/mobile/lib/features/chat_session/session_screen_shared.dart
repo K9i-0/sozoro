@@ -172,11 +172,11 @@ void executeSessionSideEffects(
   for (final effect in effects) {
     switch (effect) {
       case ChatSideEffect.heavyHaptic:
-        HapticFeedback.heavyImpact();
+        if (!isBackground) HapticFeedback.heavyImpact();
       case ChatSideEffect.mediumHaptic:
-        HapticFeedback.mediumImpact();
+        if (!isBackground) HapticFeedback.mediumImpact();
       case ChatSideEffect.lightHaptic:
-        HapticFeedback.lightImpact();
+        if (!isBackground) HapticFeedback.lightImpact();
       case ChatSideEffect.collapseToolResults:
         if (shouldAutoCollapseToolResults(isReadingHistory())) {
           collapseToolResults.value++;

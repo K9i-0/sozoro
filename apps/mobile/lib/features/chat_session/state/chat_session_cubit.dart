@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/logger.dart';
@@ -28,6 +31,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   static const offlineQueuedInputPrefix = 'offline:';
   static const deliveryPendingQueuedInputPrefix = 'pending:';
   static const _deliveryPendingDelay = Duration(milliseconds: 600);
+  static const _statusRefreshBaseDelay = Duration(seconds: 3);
+  static const _statusRefreshMaxDelay = Duration(seconds: 30);
+  static const _maxStatusRefreshAttempts = 6;
 
   final String sessionId;
   final Provider? provider;
@@ -37,10 +43,14 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   StreamSubscription<ServerMessage>? _subscription;
   StreamSubscription<List<SessionInfo>>? _sessionContextSubscription;
+  StreamSubscription<BridgeConnectionState>? _connectionSubscription;
+  AppLifecycleListener? _lifecycleListener;
   late final Future<void> _pendingInputRestoreFuture;
   SessionInfo? _latestSessionContext;
   bool _pastHistoryLoaded = false;
   Timer? _statusRefreshTimer;
+  int _statusRefreshAttempts = 0;
+  bool _isAppBackgrounded = false;
   late final BackgroundCompletionGate _completionGate =
       BackgroundCompletionGate(
         isSettled: () =>
@@ -338,20 +348,108 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     _bridge.requestSessionContext(sessionId);
     _bridge.requestSessionHistory(sessionId);
 
+    _initLifecycleListener();
+    _connectionSubscription = _bridge.connectionStatus.listen(
+      _onBridgeConnectionChanged,
+    );
+
     // Re-query history while status is "starting" to handle lost broadcasts
+    // (paused when disconnected/backgrounded, with exponential backoff + cap).
     _startStatusRefreshTimer();
   }
 
-  void _startStatusRefreshTimer() {
-    _statusRefreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (state.status != ProcessStatus.starting) {
-        _statusRefreshTimer?.cancel();
-        _statusRefreshTimer = null;
+  static bool _isBackgroundLifecycleState(AppLifecycleState? state) =>
+      state == AppLifecycleState.hidden ||
+      state == AppLifecycleState.paused ||
+      state == AppLifecycleState.detached;
+
+  void _initLifecycleListener() {
+    try {
+      final binding = WidgetsBinding.instance;
+      _isAppBackgrounded = _isBackgroundLifecycleState(binding.lifecycleState);
+      _lifecycleListener = AppLifecycleListener(
+        binding: binding,
+        onStateChange: _handleAppLifecycleState,
+      );
+    } on Object {
+      // No WidgetsBinding initialized in pure Dart unit tests.
+    }
+  }
+
+  void _handleAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (_isBackgroundLifecycleState(lifecycleState)) {
+      _isAppBackgrounded = true;
+      _cancelStatusRefreshTimer();
+      return;
+    }
+    if (lifecycleState == AppLifecycleState.resumed && _isAppBackgrounded) {
+      _isAppBackgrounded = false;
+      if (state.status == ProcessStatus.starting &&
+          !state.sessionUnavailable &&
+          _bridge.isConnected) {
+        _startStatusRefreshTimer(resetAttempts: true);
+      }
+    }
+  }
+
+  void _onBridgeConnectionChanged(BridgeConnectionState connection) {
+    if (isClosed) return;
+    if (connection == BridgeConnectionState.connected) {
+      if (state.status == ProcessStatus.starting &&
+          !state.sessionUnavailable &&
+          !_isAppBackgrounded) {
+        _startStatusRefreshTimer(resetAttempts: true);
+      }
+    } else {
+      _cancelStatusRefreshTimer();
+    }
+  }
+
+  void _cancelStatusRefreshTimer() {
+    _statusRefreshTimer?.cancel();
+    _statusRefreshTimer = null;
+  }
+
+  void _startStatusRefreshTimer({bool resetAttempts = false}) {
+    if (resetAttempts) {
+      _statusRefreshAttempts = 0;
+    }
+    _cancelStatusRefreshTimer();
+    if (isClosed ||
+        state.status != ProcessStatus.starting ||
+        state.sessionUnavailable ||
+        _isAppBackgrounded ||
+        !_bridge.isConnected ||
+        _statusRefreshAttempts >= _maxStatusRefreshAttempts) {
+      return;
+    }
+    final factor = 1 << _statusRefreshAttempts.clamp(0, 4);
+    final delayMs = (_statusRefreshBaseDelay.inMilliseconds * factor).clamp(
+      _statusRefreshBaseDelay.inMilliseconds,
+      _statusRefreshMaxDelay.inMilliseconds,
+    );
+    _statusRefreshTimer = Timer(Duration(milliseconds: delayMs), () {
+      _statusRefreshTimer = null;
+      if (isClosed ||
+          state.status != ProcessStatus.starting ||
+          state.sessionUnavailable ||
+          _isAppBackgrounded ||
+          !_bridge.isConnected) {
         return;
       }
+      _statusRefreshAttempts++;
       _bridge.requestSessionHistory(sessionId);
+      _startStatusRefreshTimer();
     });
   }
+
+  @visibleForTesting
+  bool get hasActiveStatusRefreshTimerForTesting =>
+      _statusRefreshTimer?.isActive ?? false;
+
+  @visibleForTesting
+  void handleAppLifecycleStateForTesting(AppLifecycleState lifecycleState) =>
+      _handleAppLifecycleState(lifecycleState);
 
   // ---------------------------------------------------------------------------
   // Message processing
@@ -539,8 +637,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       logger.error('[session:$sessionId] Error from bridge: ${msg.message}');
       _rollbackFailedModeChange(msg);
       if (_isSessionNotFound(msg)) {
-        _statusRefreshTimer?.cancel();
-        _statusRefreshTimer = null;
+        _cancelStatusRefreshTimer();
         emit(state.copyWith(sessionUnavailable: true));
         return;
       }
@@ -1099,8 +1196,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
     // Stop status refresh timer when status changes from starting
     if (update.status != null && update.status != ProcessStatus.starting) {
-      _statusRefreshTimer?.cancel();
-      _statusRefreshTimer = null;
+      _cancelStatusRefreshTimer();
     }
 
     // --- Update hidden tool use IDs (for subagent summary compression) ---
@@ -3132,7 +3228,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   @override
   Future<void> close() {
-    _statusRefreshTimer?.cancel();
+    _cancelStatusRefreshTimer();
+    _lifecycleListener?.dispose();
+    _connectionSubscription?.cancel();
     _completionGate.dispose();
     for (final timer in _deliveryPendingTimers.values) {
       timer.cancel();

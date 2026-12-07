@@ -39,6 +39,17 @@ VoiceInputResult useVoiceInput(
 
   useEffect(() => voiceInput.dispose, const []);
 
+  useOnAppLifecycleStateChange((_, current) {
+    if (current == AppLifecycleState.hidden ||
+        current == AppLifecycleState.paused ||
+        current == AppLifecycleState.detached) {
+      if (isRecording.value) {
+        voiceInput.stopListening();
+        isRecording.value = false;
+      }
+    }
+  });
+
   void startListening() {
     HapticFeedback.mediumImpact();
     isRecording.value = true;
@@ -66,6 +77,12 @@ VoiceInputResult useVoiceInput(
       isInitializing.value = false;
     }
     if (!context.mounted) return;
+    final currentLifecycle = WidgetsBinding.instance.lifecycleState;
+    if (currentLifecycle == AppLifecycleState.hidden ||
+        currentLifecycle == AppLifecycleState.paused ||
+        currentLifecycle == AppLifecycleState.detached) {
+      return;
+    }
     if (!available) {
       _showUnavailableMessage(context);
       return;

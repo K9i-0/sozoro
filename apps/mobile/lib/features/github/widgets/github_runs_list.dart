@@ -124,13 +124,55 @@ class GitHubRunsList extends StatefulWidget {
 
 class _GitHubRunsListState extends State<GitHubRunsList> {
   Timer? _autoRefreshTimer;
+  late final AppLifecycleListener _lifecycleListener;
+  bool _isBackgrounded = false;
+
+  static bool _isBackgroundState(AppLifecycleState? state) =>
+      state == AppLifecycleState.hidden ||
+      state == AppLifecycleState.paused ||
+      state == AppLifecycleState.detached;
+
+  @override
+  void initState() {
+    super.initState();
+    _isBackgrounded = _isBackgroundState(
+      WidgetsBinding.instance.lifecycleState,
+    );
+    _lifecycleListener = AppLifecycleListener(
+      onStateChange: _handleLifecycleState,
+    );
+  }
+
+  void _handleLifecycleState(AppLifecycleState state) {
+    if (_isBackgroundState(state)) {
+      _isBackgrounded = true;
+      _autoRefreshTimer?.cancel();
+      _autoRefreshTimer = null;
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _isBackgrounded) {
+      _isBackgrounded = false;
+      if (!mounted) return;
+      final cubit = context.read<GitHubListCubit>();
+      _syncAutoRefresh(cubit.state);
+      if (widget.active &&
+          cubit.state.hasActiveRuns &&
+          cubit.state.runs.failure == null &&
+          !cubit.state.runs.loading) {
+        unawaited(cubit.refreshRuns());
+      }
+    }
+  }
 
   void _syncAutoRefresh(GitHubListState state) {
     final shouldPoll =
-        widget.active && state.hasActiveRuns && state.runs.failure == null;
+        !_isBackgrounded &&
+        widget.active &&
+        state.hasActiveRuns &&
+        state.runs.failure == null;
     if (shouldPoll && _autoRefreshTimer == null) {
       _autoRefreshTimer = Timer.periodic(widget.autoRefreshInterval, (_) {
-        if (!mounted) return;
+        if (!mounted || _isBackgrounded) return;
         final cubit = context.read<GitHubListCubit>();
         if (!cubit.state.runs.loading) unawaited(cubit.refreshRuns());
       });
@@ -151,6 +193,7 @@ class _GitHubRunsListState extends State<GitHubRunsList> {
   @override
   void dispose() {
     _autoRefreshTimer?.cancel();
+    _lifecycleListener.dispose();
     super.dispose();
   }
 
