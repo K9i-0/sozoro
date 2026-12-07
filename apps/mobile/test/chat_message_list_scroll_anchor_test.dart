@@ -210,6 +210,11 @@ void main() {
       List.generate(8, (index) => '\n\nstreaming line $index').join(),
     );
     await tester.pump();
+    expect(
+      tester.getSize(streamingEntry).height,
+      closeTo(streamingHeightBefore, 0.1),
+    );
+    await tester.pump(const Duration(milliseconds: 32));
 
     expect(
       tester.getSize(streamingEntry).height,
@@ -326,8 +331,10 @@ void main() {
         List.generate(12, (index) => '\n\nnew line $index').join(),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
 
       final streamingHeightAfter = tester.getSize(streamingEntry).height;
+      expect(streamingHeightAfter, greaterThan(streamingHeightBefore));
       expect(tester.getTopLeft(streamingEntry).dy, closeTo(topBefore, 1));
       expect(
         controller.offset - offsetBefore,
@@ -395,14 +402,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
       expect(chat.controller.position.isScrollingNotifier.value, isTrue);
 
-      final topBefore = tester.getTopLeft(streamingEntry).dy;
-      final heightBefore = tester.getSize(streamingEntry).height;
       chat.streamingCubit.appendText(
         List.generate(
           12,
-          (index) => '\n\nlong enough to render at once $index',
+          (index) => '\n\nstreaming burst during fling $index',
         ).join(),
       );
+      // First 16ms frame delivers the delta to StreamingBubble and starts its
+      // 32ms coalescing timer; the second 16ms frame is mid-window. Capture
+      // geometry right before the flush frame so `moved` reflects only the
+      // single fling frame in which the streaming row grows.
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      final topBefore = tester.getTopLeft(streamingEntry).dy;
+      final heightBefore = tester.getSize(streamingEntry).height;
       await tester.pump(const Duration(milliseconds: 16));
 
       final growth = tester.getSize(streamingEntry).height - heightBefore;
