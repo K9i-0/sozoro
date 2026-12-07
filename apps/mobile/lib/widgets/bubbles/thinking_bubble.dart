@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/code_text_style.dart';
 import '../google_search_text_selection.dart';
+import '../shared_low_fps_clock.dart';
 
 /// Builds the collapsed preview text for [ThinkingBubble].
 ///
@@ -50,9 +51,16 @@ class ThinkingBubble extends StatefulWidget {
 
 class _ThinkingBubbleState extends State<ThinkingBubble>
     with SingleTickerProviderStateMixin {
+  static const _pulseDuration = Duration(milliseconds: 1000);
+  static const _minOpacity = 0.6;
+  static const _maxOpacity = 1.0;
+
   late bool _expanded;
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
+  AnimationController? _pulseController;
+  Animation<double>? _pulseAnimation;
+  SharedClockAnimation? _clockAnimation;
+  bool _usingLowFps = false;
+  bool _shouldAnimate = false;
   Timer? _copiedResetTimer;
   bool _copied = false;
 
@@ -60,33 +68,81 @@ class _ThinkingBubbleState extends State<ThinkingBubble>
   void initState() {
     super.initState();
     _expanded = widget.initiallyExpanded;
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    );
-    _pulseAnimation = Tween<double>(begin: 0.6, end: 1.0).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
-    if (widget.isStreaming) {
-      _pulseController.repeat(reverse: true);
-    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDriver();
   }
 
   @override
   void didUpdateWidget(ThinkingBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isStreaming && !_pulseController.isAnimating) {
-      _pulseController.repeat(reverse: true);
-    } else if (!widget.isStreaming && _pulseController.isAnimating) {
-      _pulseController.stop();
-      _pulseController.reset();
+    _syncDriver();
+  }
+
+  void _syncDriver() {
+    final lowFps = useLowFpsStatusAnimations;
+    final shouldAnimate = shouldAnimateStatus(
+      context,
+      active: widget.isStreaming,
+    );
+    _usingLowFps = lowFps;
+    _shouldAnimate = shouldAnimate;
+
+    if (lowFps) {
+      if (_pulseController != null) {
+        _pulseController!.dispose();
+        _pulseController = null;
+        _pulseAnimation = null;
+      }
+      _clockAnimation ??= SharedClockAnimation(
+        clock: SharedAnimationClock.instance,
+        evaluator: (clock) => clock.pulseRange(
+          _pulseDuration,
+          begin: _minOpacity,
+          end: _maxOpacity,
+        ),
+        idleValue: 1.0,
+      );
+      _clockAnimation!.setActive(shouldAnimate);
+    } else {
+      if (_clockAnimation != null) {
+        _clockAnimation!.dispose();
+        _clockAnimation = null;
+      }
+      if (shouldAnimate) {
+        if (_pulseController == null) {
+          _pulseController = AnimationController(
+            vsync: this,
+            duration: _pulseDuration,
+          );
+          _pulseAnimation = Tween<double>(begin: _minOpacity, end: _maxOpacity)
+              .animate(
+                CurvedAnimation(
+                  parent: _pulseController!,
+                  curve: Curves.easeInOut,
+                ),
+              );
+        }
+        if (!_pulseController!.isAnimating) {
+          _pulseController!.repeat(reverse: true);
+        }
+      } else if (_pulseController != null) {
+        if (_pulseController!.isAnimating) {
+          _pulseController!.stop();
+        }
+        _pulseController!.reset();
+      }
     }
   }
 
   @override
   void dispose() {
     _copiedResetTimer?.cancel();
-    _pulseController.dispose();
+    _clockAnimation?.dispose();
+    _pulseController?.dispose();
     super.dispose();
   }
 
@@ -160,7 +216,17 @@ class _ThinkingBubbleState extends State<ThinkingBubble>
                           if (widget.isStreaming)
                             RepaintBoundary(
                               child: FadeTransition(
-                                opacity: _pulseAnimation,
+                                opacity: _shouldAnimate
+                                    ? (_usingLowFps
+                                          ? (_clockAnimation ??
+                                                const AlwaysStoppedAnimation<
+                                                  double
+                                                >(1.0))
+                                          : (_pulseAnimation ??
+                                                const AlwaysStoppedAnimation<
+                                                  double
+                                                >(1.0)))
+                                    : const AlwaysStoppedAnimation<double>(1.0),
                                 child: Icon(
                                   Icons.psychology,
                                   size: 15,

@@ -8,6 +8,7 @@ import '../../../models/logo_style.dart';
 import '../../../router/app_router.dart';
 import '../../../services/app_update_service.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/app_spinner.dart';
 import '../../../widgets/sozoro_logo.dart';
 import '../../../widgets/workspace_pane_chrome.dart';
 
@@ -337,13 +338,10 @@ class SessionListTitle extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (reconnecting) ...[
-                      SizedBox(
-                        width: 10,
-                        height: 10,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.5,
-                          color: statusColor,
-                        ),
+                      AppSpinner(
+                        size: 10,
+                        strokeWidth: 1.5,
+                        color: statusColor,
                       ),
                       const SizedBox(width: 6),
                     ],

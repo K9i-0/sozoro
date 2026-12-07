@@ -6,6 +6,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import '../../utils/command_parser.dart';
 import '../adaptive_context_menu.dart';
+import '../app_spinner.dart';
 import '../codex_environment_summary.dart';
 import '../pin_toggle_button.dart';
 import 'header_widgets.dart';
@@ -269,11 +270,7 @@ class RecentSessionCard extends StatelessWidget {
                     color: colorScheme.surface.withValues(alpha: 0.55),
                   ),
                   child: const Center(
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
-                    ),
+                    child: AppSpinner(size: 22, strokeWidth: 2.2),
                   ),
                 ),
               ),

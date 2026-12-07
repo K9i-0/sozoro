@@ -7,6 +7,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../providers/bridge_cubits.dart';
 import '../../../services/bridge_service.dart';
+import '../../../widgets/app_spinner.dart';
 
 /// How long a transient [BridgeConnectionState.reconnecting] state must persist
 /// before reconnect banners and status labels become visible.
@@ -134,11 +135,7 @@ class ReconnectBanner extends StatelessWidget {
       child: Row(
         children: [
           if (isReconnecting)
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+            AppSpinner(size: 14, strokeWidth: 2, color: errorColor)
           else
             Icon(Icons.cloud_off, size: 16, color: errorColor),
           const SizedBox(width: 8),

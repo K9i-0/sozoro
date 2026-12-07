@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../shared_low_fps_clock.dart';
+
 /// Shared corner radius for [RunningSessionCard] and its status accent layer.
 const sessionCardBorderRadius = 14.0;
 
@@ -42,18 +44,19 @@ class SessionCardStatusAccentLayer extends StatefulWidget {
 class _SessionCardStatusAccentLayerState
     extends State<SessionCardStatusAccentLayer>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-  late final Animation<double> _strength = Tween(
-    begin: 0.55,
-    end: 1.0,
-  ).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut));
+  static const _pulseDuration = Duration(milliseconds: 1200);
+  static const _minStrength = 0.55;
+  static const _maxStrength = 1.0;
+
+  AnimationController? _pulse;
+  Animation<double>? _strength;
+  SharedClockAnimation? _clockStrength;
+  bool _usingLowFps = false;
+  bool _shouldPulse = false;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _syncPulse();
   }
 
@@ -64,20 +67,59 @@ class _SessionCardStatusAccentLayerState
   }
 
   void _syncPulse() {
-    final shouldPulse = widget.animate && widget.visible;
-    if (shouldPulse && !_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    } else if (!shouldPulse && _pulse.isAnimating) {
-      _pulse.stop();
-      _pulse.value = 1.0;
-    } else if (!shouldPulse) {
-      _pulse.value = 1.0;
+    final lowFps = useLowFpsStatusAnimations;
+    final shouldPulse = shouldAnimateStatus(
+      context,
+      active: widget.animate && widget.visible,
+    );
+    _usingLowFps = lowFps;
+    _shouldPulse = shouldPulse;
+
+    if (lowFps) {
+      if (_pulse != null) {
+        _pulse!.dispose();
+        _pulse = null;
+        _strength = null;
+      }
+      _clockStrength ??= SharedClockAnimation(
+        clock: SharedAnimationClock.instance,
+        evaluator: (clock) => clock.pulseRange(
+          _pulseDuration,
+          begin: _minStrength,
+          end: _maxStrength,
+        ),
+        idleValue: _maxStrength,
+      );
+      _clockStrength!.setActive(shouldPulse);
+    } else {
+      if (_clockStrength != null) {
+        _clockStrength!.dispose();
+        _clockStrength = null;
+      }
+      if (shouldPulse) {
+        if (_pulse == null) {
+          _pulse = AnimationController(vsync: this, duration: _pulseDuration);
+          _strength = Tween(
+            begin: _minStrength,
+            end: _maxStrength,
+          ).animate(CurvedAnimation(parent: _pulse!, curve: Curves.easeInOut));
+        }
+        if (!_pulse!.isAnimating) {
+          _pulse!.repeat(reverse: true);
+        }
+      } else if (_pulse != null) {
+        if (_pulse!.isAnimating) {
+          _pulse!.stop();
+        }
+        _pulse!.value = _maxStrength;
+      }
     }
   }
 
   @override
   void dispose() {
-    _pulse.dispose();
+    _clockStrength?.dispose();
+    _pulse?.dispose();
     super.dispose();
   }
 
@@ -87,23 +129,21 @@ class _SessionCardStatusAccentLayerState
       return const SizedBox.shrink();
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final Animation<double>? strengthAnimation = _shouldPulse
+        ? (_usingLowFps ? _clockStrength : _strength)
+        : null;
     return RepaintBoundary(
       child: IgnorePointer(
         child: ClipRRect(
           borderRadius: const BorderRadius.horizontal(
             left: Radius.circular(sessionCardBorderRadius),
           ),
-          child: AnimatedBuilder(
-            animation: _strength,
-            builder: (context, _) {
-              return CustomPaint(
-                painter: _LeftEdgeAccentPainter(
-                  color: widget.color,
-                  strength: _strength.value,
-                  isDark: isDark,
-                ),
-              );
-            },
+          child: CustomPaint(
+            painter: _LeftEdgeAccentPainter(
+              color: widget.color,
+              strengthAnimation: strengthAnimation,
+              isDark: isDark,
+            ),
           ),
         ),
       ),
@@ -116,14 +156,14 @@ class _SessionCardStatusAccentLayerState
 /// exactly where the corner meets the top and bottom edges.
 class _LeftEdgeAccentPainter extends CustomPainter {
   final Color color;
-  final double strength;
+  final Animation<double>? strengthAnimation;
   final bool isDark;
 
-  const _LeftEdgeAccentPainter({
+  _LeftEdgeAccentPainter({
     required this.color,
-    required this.strength,
+    required this.strengthAnimation,
     required this.isDark,
-  });
+  }) : super(repaint: strengthAnimation);
 
   static const _rimWidth = 1.9;
   static const _haloWidth = 5.0;
@@ -142,7 +182,7 @@ class _LeftEdgeAccentPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
 
-    final s = strength;
+    final s = strengthAnimation?.value ?? 1.0;
     final h = size.height;
     final cornerFrac = (sessionCardBorderRadius / h).clamp(0.05, 0.45);
 
@@ -277,5 +317,7 @@ class _LeftEdgeAccentPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LeftEdgeAccentPainter old) =>
-      old.color != color || old.strength != strength || old.isDark != isDark;
+      old.color != color ||
+      old.strengthAnimation != strengthAnimation ||
+      old.isDark != isDark;
 }

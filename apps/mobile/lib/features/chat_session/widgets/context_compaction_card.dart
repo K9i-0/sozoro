@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/app_spinner.dart';
 import '../../../widgets/markdown/ccpocket_markdown.dart';
 
 /// Divider shown at a context compaction boundary.
@@ -111,12 +112,10 @@ class CompactingIndicatorRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
         children: [
-          SizedBox.square(
-            dimension: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: appColors.statusCompacting,
-            ),
+          AppSpinner(
+            size: 14,
+            strokeWidth: 2,
+            color: appColors.statusCompacting,
           ),
           const SizedBox(width: 10),
           Flexible(

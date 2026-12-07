@@ -5,6 +5,7 @@ import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/theme/markdown_style.dart';
 import 'package:ccpocket/widgets/bubbles/streaming_bubble.dart';
 import 'package:ccpocket/widgets/bubbles/thinking_bubble.dart';
+import 'package:ccpocket/widgets/shared_low_fps_clock.dart';
 import 'package:ccpocket/widgets/markdown/ccpocket_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,14 +129,21 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
 
       // Once text arrives, cursor starts ticking inside its own RepaintBoundary
-      // without using an Opacity (saveLayer) widget.
+      // without using an Opacity (saveLayer) widget. On Android it runs on the
+      // shared low-FPS clock (no 90/120 Hz VSync ticker); elsewhere it uses a
+      // VSync AnimationController.
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
           home: const Scaffold(body: StreamingBubble(text: 'Hello streaming')),
         ),
       );
-      expect(tester.binding.hasScheduledFrame, isTrue);
+      if (useLowFpsStatusAnimations) {
+        expect(SharedAnimationClock.instance.isRunning, isTrue);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      } else {
+        expect(tester.binding.hasScheduledFrame, isTrue);
+      }
       final cursorFinder = find.text('\u258D');
       expect(cursorFinder, findsOneWidget);
       expect(
@@ -172,6 +180,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(SharedAnimationClock.instance.isRunning, isFalse);
     },
   );
 

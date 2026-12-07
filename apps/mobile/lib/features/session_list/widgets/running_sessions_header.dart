@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../theme/app_theme.dart';
+import '../../../widgets/shared_low_fps_clock.dart';
 
 /// Header of the Running section of the session list: the status label and,
 /// to its right, the plan usage summary. The usage settings preview renders
@@ -118,32 +119,59 @@ class _RunningHeaderIcon extends StatefulWidget {
 
 class _RunningHeaderIconState extends State<_RunningHeaderIcon>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseController;
-  late final Animation<double> _pulseAnimation;
+  static const _pulseDuration = Duration(milliseconds: 1200);
+  static const _minPulse = 0.55;
+  static const _maxPulse = 1.0;
 
-  @override
-  void initState() {
-    super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    _pulseAnimation = Tween(begin: 0.55, end: 1.0).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
-  }
+  AnimationController? _pulseController;
+  Animation<double>? _pulseAnimation;
+  SharedClockAnimation? _clockAnimation;
+  bool _usingLowFps = false;
+  bool _shouldAnimate = false;
 
   void _syncAnimation() {
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (widget.animate && !disableAnimations) {
-      if (!_pulseController.isAnimating) {
-        _pulseController.repeat(reverse: true);
+    final lowFps = useLowFpsStatusAnimations;
+    final shouldAnimate = shouldAnimateStatus(context, active: widget.animate);
+    _usingLowFps = lowFps;
+    _shouldAnimate = shouldAnimate;
+
+    if (lowFps) {
+      if (_pulseController != null) {
+        _pulseController!.dispose();
+        _pulseController = null;
+        _pulseAnimation = null;
       }
+      _clockAnimation ??= SharedClockAnimation(
+        clock: SharedAnimationClock.instance,
+        evaluator: (clock) =>
+            clock.pulseRange(_pulseDuration, begin: _minPulse, end: _maxPulse),
+        idleValue: _maxPulse,
+      );
+      _clockAnimation!.setActive(shouldAnimate);
     } else {
-      if (_pulseController.isAnimating) {
-        _pulseController.stop();
+      if (_clockAnimation != null) {
+        _clockAnimation!.dispose();
+        _clockAnimation = null;
       }
-      _pulseController.value = 1.0;
+      if (shouldAnimate) {
+        if (_pulseController == null) {
+          _pulseController = AnimationController(
+            vsync: this,
+            duration: _pulseDuration,
+          );
+          _pulseAnimation = Tween(begin: _minPulse, end: _maxPulse).animate(
+            CurvedAnimation(parent: _pulseController!, curve: Curves.easeInOut),
+          );
+        }
+        if (!_pulseController!.isAnimating) {
+          _pulseController!.repeat(reverse: true);
+        }
+      } else if (_pulseController != null) {
+        if (_pulseController!.isAnimating) {
+          _pulseController!.stop();
+        }
+        _pulseController!.value = _maxPulse;
+      }
     }
   }
 
@@ -156,15 +184,43 @@ class _RunningHeaderIconState extends State<_RunningHeaderIcon>
   @override
   void didUpdateWidget(_RunningHeaderIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.animate != widget.animate) {
-      _syncAnimation();
-    }
+    _syncAnimation();
   }
 
   @override
   void dispose() {
-    _pulseController.dispose();
+    _clockAnimation?.dispose();
+    _pulseController?.dispose();
     super.dispose();
+  }
+
+  Widget _buildAnimatedIcon(double pulse) {
+    return SizedBox.square(
+      dimension: 17,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  widget.color.withValues(alpha: pulse * 0.32),
+                  widget.color.withValues(alpha: 0),
+                ],
+              ),
+            ),
+            child: const SizedBox.expand(),
+          ),
+          Icon(
+            Icons.play_arrow_rounded,
+            key: const ValueKey('running_sessions_header_icon'),
+            size: 17,
+            color: widget.color.withValues(alpha: pulse),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -178,38 +234,17 @@ class _RunningHeaderIconState extends State<_RunningHeaderIcon>
       );
     }
 
+    final Animation<double>? animation = _usingLowFps
+        ? _clockAnimation
+        : _pulseAnimation;
+    if (!_shouldAnimate || animation == null) {
+      return RepaintBoundary(child: _buildAnimatedIcon(_maxPulse));
+    }
+
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _pulseAnimation,
-        builder: (context, _) {
-          final pulse = _pulseAnimation.value;
-          return SizedBox.square(
-            dimension: 17,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        widget.color.withValues(alpha: pulse * 0.32),
-                        widget.color.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                  child: const SizedBox.expand(),
-                ),
-                Icon(
-                  Icons.play_arrow_rounded,
-                  key: const ValueKey('running_sessions_header_icon'),
-                  size: 17,
-                  color: widget.color.withValues(alpha: pulse),
-                ),
-              ],
-            ),
-          );
-        },
+        animation: animation,
+        builder: (context, _) => _buildAnimatedIcon(animation.value),
       ),
     );
   }

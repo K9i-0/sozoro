@@ -60,6 +60,11 @@ class ChatEntryWidget extends StatelessWidget {
   final VoidCallback? onBeforeStreamingTextUpdate;
   final bool isCodex;
 
+  /// Whether a mounted [StreamingBubble] should animate its live cursor and
+  /// thinking pulse. Paused while context compaction is active so stale
+  /// streams stay readable without driving extra frames.
+  final bool animateStreaming;
+
   /// Opens the full transcript from a compaction or older-history card.
   final VoidCallback? onOpenTranscript;
   final String? documentId;
@@ -84,6 +89,7 @@ class ChatEntryWidget extends StatelessWidget {
     this.onFileTap,
     this.onBeforeStreamingTextUpdate,
     this.isCodex = false,
+    this.animateStreaming = true,
     this.onOpenTranscript,
     this.documentId,
     this.documentOrder = 0,
@@ -146,6 +152,7 @@ class ChatEntryWidget extends StatelessWidget {
             StreamingChatEntry(:final text, :final thinking) => StreamingBubble(
               text: text,
               thinking: thinking,
+              animate: animateStreaming,
               onFileTap: onFileTap,
               onBeforeTextUpdate: onBeforeStreamingTextUpdate,
               documentId: documentId,

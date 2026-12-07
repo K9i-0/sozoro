@@ -21,6 +21,7 @@ import '../../../theme/provider_style.dart';
 import '../../../router/app_router.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../widgets/adaptive_context_menu.dart';
+import '../../../widgets/app_spinner.dart';
 import '../../../widgets/pin_toggle_button.dart';
 import '../../../widgets/session_card.dart';
 import '../../../widgets/session_visual_status.dart';
@@ -1401,11 +1402,7 @@ class _LoadMoreRecentSessionsButton extends StatelessWidget {
       child: isLoadingMore
           ? const Padding(
               padding: EdgeInsets.all(16),
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              child: AppSpinner(size: 24, strokeWidth: 2),
             )
           : TextButton.icon(
               key: const ValueKey('load_more_button'),
@@ -1645,11 +1642,7 @@ class _ProjectRecentSessionGroup extends StatelessWidget {
               const Center(
                 child: Padding(
                   padding: EdgeInsets.all(12),
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  child: AppSpinner(size: 20, strokeWidth: 2),
                 ),
               )
             else if (canShowMore)
@@ -1958,14 +1951,7 @@ class OfflinePendingSessionCard extends StatelessWidget {
             color: statusColor.withValues(alpha: 0.08),
             child: Row(
               children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: statusColor,
-                  ),
-                ),
+                AppSpinner(size: 14, strokeWidth: 2, color: statusColor),
                 const SizedBox(width: 8),
                 Text(
                   status,

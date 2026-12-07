@@ -12,6 +12,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/command_parser.dart';
 import '../../utils/platform_helper.dart';
 import '../adaptive_context_menu.dart';
+import '../app_spinner.dart';
 import '../markdown/ccpocket_markdown.dart';
 import '../../router/open_running_session.dart';
 import '../../utils/session_message.dart';
@@ -995,13 +996,10 @@ class _StatusIndicator extends StatelessWidget {
     final appColors = Theme.of(context).extension<AppColors>()!;
 
     return switch (status) {
-      MessageStatus.sending => SizedBox(
-        width: 12,
-        height: 12,
-        child: CircularProgressIndicator(
-          strokeWidth: 1.5,
-          color: appColors.subtleText,
-        ),
+      MessageStatus.sending => AppSpinner(
+        size: 12,
+        strokeWidth: 1.5,
+        color: appColors.subtleText,
       ),
       MessageStatus.queued => Icon(
         Icons.schedule,

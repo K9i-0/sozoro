@@ -685,6 +685,12 @@ class _CodexChatBody extends HookWidget {
         lifecycleState != null && lifecycleState != AppLifecycleState.resumed;
     final isBackgroundRef = useRef(isBackground);
     isBackgroundRef.value = isBackground;
+    // Update synchronously on lifecycle transitions because Flutter disables
+    // frame builds while paused/hidden, so build() alone may not run until
+    // resume when no VSync animation is active.
+    useOnAppLifecycleStateChange((_, state) {
+      isBackgroundRef.value = state != AppLifecycleState.resumed;
+    });
     final scroll = useScrollTracking(sessionId);
 
     // Chat input controller

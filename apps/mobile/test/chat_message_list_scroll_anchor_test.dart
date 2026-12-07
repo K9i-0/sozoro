@@ -209,7 +209,7 @@ void main() {
     streamingCubit.appendText(
       List.generate(8, (index) => '\n\nstreaming line $index').join(),
     );
-    await tester.pump();
+    await tester.pump(Duration.zero);
     expect(
       tester.getSize(streamingEntry).height,
       closeTo(streamingHeightBefore, 0.1),
@@ -229,7 +229,7 @@ void main() {
     final beforeDelayedUpdate = tester.getTopLeft(target).dy;
     final heightBeforeDelayedUpdate = tester.getSize(streamingEntry).height;
     streamingCubit.appendText('\n\nsmall line one\n\nsmall line two');
-    await tester.pump();
+    await tester.pump(Duration.zero);
     expect(
       tester.getSize(streamingEntry).height,
       closeTo(heightBeforeDelayedUpdate, 0.1),

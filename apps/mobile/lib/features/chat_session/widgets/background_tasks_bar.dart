@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../theme/swarm_colors.dart';
+import '../../../widgets/app_spinner.dart';
 import '../state/chat_session_cubit.dart';
 import '../state/chat_session_state.dart';
 
@@ -139,14 +140,7 @@ class BackgroundTasksBar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
             child: Row(
               children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.8,
-                    color: cs.primary,
-                  ),
-                ),
+                AppSpinner(size: 14, strokeWidth: 1.8, color: cs.primary),
                 const SizedBox(width: 10),
                 if (isSwarmOnly) ...[
                   Icon(Icons.hub_outlined, size: 14, color: cs.primary),

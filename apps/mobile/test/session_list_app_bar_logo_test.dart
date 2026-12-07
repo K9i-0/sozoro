@@ -5,6 +5,7 @@ import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/logo_style.dart';
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/widgets/app_spinner.dart';
 import 'package:ccpocket/widgets/sozoro_logo.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,11 +88,11 @@ void main() {
     await tester.pumpWidget(header(reconnecting: false));
     expect(find.text('MacBook Pro'), findsOneWidget);
     expect(find.text('Connected over LAN'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(AppSpinner), findsNothing);
 
     await tester.pumpWidget(header(reconnecting: true));
     expect(find.text('Reconnecting'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(AppSpinner), findsOneWidget);
   });
 
   testWidgets('shows the status alone when the Bridge name is hidden', (

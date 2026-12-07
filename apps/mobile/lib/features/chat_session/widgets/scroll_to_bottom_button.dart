@@ -35,13 +35,15 @@ class ScrollToBottomButton extends StatelessWidget {
               ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.55)
               : nonBlurredChromeBorderColor(cs, isDark: isDark),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.10),
-            blurRadius: useBlur ? 18 : 10,
-            offset: Offset(0, useBlur ? 8 : 4),
-          ),
-        ],
+        boxShadow: !useBlur && flattenNonBlurredChromeShadows
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.10),
+                  blurRadius: useBlur ? 18 : 10,
+                  offset: Offset(0, useBlur ? 8 : 4),
+                ),
+              ],
       ),
       child: Material(
         color: Colors.transparent,

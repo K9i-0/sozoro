@@ -18,6 +18,7 @@ import '../../../theme/app_theme.dart';
 import '../../../theme/provider_style.dart';
 import '../../../widgets/claude_settings_panel.dart';
 import '../../../widgets/codex_effort_slider.dart';
+import '../../../widgets/shared_low_fps_clock.dart';
 import '../../settings/state/settings_cubit.dart';
 import '../state/chat_session_state.dart';
 import '../state/chat_session_cubit.dart';
@@ -208,7 +209,7 @@ class SessionModeBar extends StatelessWidget {
                     : Colors.white.withValues(alpha: 0.6))
               : nonBlurredChromeBorderColor(cs, isDark: isDark),
         ),
-        boxShadow: useBlur
+        boxShadow: useBlur || flattenNonBlurredChromeShadows
             ? null
             : [
                 BoxShadow(
@@ -347,34 +348,71 @@ class _PulsingModeBarSurface extends StatefulWidget {
 
 class _PulsingModeBarSurfaceState extends State<_PulsingModeBarSurface>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  static const _orbitDuration = Duration(milliseconds: 2500);
+
+  AnimationController? _controller;
+  SharedClockAnimation? _clockAnimation;
+  bool _usingLowFps = false;
+  bool _shouldAnimate = false;
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 2500),
-      vsync: this,
-    );
-    if (widget.inPlanMode) {
-      _controller.repeat();
-    }
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDriver();
   }
 
   @override
   void didUpdateWidget(_PulsingModeBarSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.inPlanMode && !_controller.isAnimating) {
-      _controller.repeat();
-    } else if (!widget.inPlanMode && _controller.isAnimating) {
-      _controller.stop();
-      _controller.reset();
+    _syncDriver();
+  }
+
+  void _syncDriver() {
+    final lowFps = useLowFpsStatusAnimations;
+    final shouldAnimate = shouldAnimateStatus(
+      context,
+      active: widget.inPlanMode,
+    );
+    _usingLowFps = lowFps;
+    _shouldAnimate = shouldAnimate;
+
+    if (lowFps) {
+      if (_controller != null) {
+        _controller!.dispose();
+        _controller = null;
+      }
+      _clockAnimation ??= SharedClockAnimation(
+        clock: SharedAnimationClock.instance,
+        evaluator: (clock) => clock.phase(_orbitDuration),
+        idleValue: 0.0,
+      );
+      _clockAnimation!.setActive(shouldAnimate);
+    } else {
+      if (_clockAnimation != null) {
+        _clockAnimation!.dispose();
+        _clockAnimation = null;
+      }
+      if (shouldAnimate) {
+        _controller ??= AnimationController(
+          duration: _orbitDuration,
+          vsync: this,
+        );
+        if (!_controller!.isAnimating) {
+          _controller!.repeat();
+        }
+      } else if (_controller != null) {
+        if (_controller!.isAnimating) {
+          _controller!.stop();
+        }
+        _controller!.reset();
+      }
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _clockAnimation?.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -387,6 +425,10 @@ class _PulsingModeBarSurfaceState extends State<_PulsingModeBarSurface>
       return widget.child;
     }
 
+    final Animation<double>? progress = _shouldAnimate
+        ? (_usingLowFps ? _clockAnimation : _controller)
+        : null;
+
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -394,20 +436,15 @@ class _PulsingModeBarSurfaceState extends State<_PulsingModeBarSurface>
         Positioned.fill(
           child: IgnorePointer(
             child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) {
-                  return CustomPaint(
-                    painter: _RotatingBorderPainter(
-                      progress: _controller.value,
-                      color: appColors.statusPlan,
-                      glowColor: appColors.statusPlanGlow,
-                      borderRadius: 12,
-                      strokeWidth: 1.5,
-                      isDark: isDark,
-                    ),
-                  );
-                },
+              child: CustomPaint(
+                painter: _RotatingBorderPainter(
+                  progress: progress,
+                  color: appColors.statusPlan,
+                  glowColor: appColors.statusPlanGlow,
+                  borderRadius: 12,
+                  strokeWidth: 1.5,
+                  isDark: isDark,
+                ),
               ),
             ),
           ),
@@ -418,7 +455,7 @@ class _PulsingModeBarSurfaceState extends State<_PulsingModeBarSurface>
 }
 
 class _RotatingBorderPainter extends CustomPainter {
-  final double progress;
+  final Animation<double>? progress;
   final Color color;
   final Color glowColor;
   final double borderRadius;
@@ -432,7 +469,7 @@ class _RotatingBorderPainter extends CustomPainter {
     required this.borderRadius,
     required this.strokeWidth,
     required this.isDark,
-  });
+  }) : super(repaint: progress);
 
   /// Computes a point along the perimeter of a rounded rectangle in O(1) math,
   /// avoiding per-frame `Path.computeMetrics()` allocations.
@@ -502,7 +539,9 @@ class _RotatingBorderPainter extends CustomPainter {
 
     // O(1) perimeter point + direct stroked RRect radial gradients (zero
     // Path.computeMetrics, zero evenOdd clipPath, zero MaskFilter.blur).
-    final dotOffset = _pointOnRRectPerimeter(size, borderRadius, progress);
+    final progressValue = progress?.value;
+    if (progressValue == null) return;
+    final dotOffset = _pointOnRRectPerimeter(size, borderRadius, progressValue);
 
     final glowRect = Rect.fromCircle(center: dotOffset, radius: 22);
     final glowPaint = Paint()
@@ -535,7 +574,12 @@ class _RotatingBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RotatingBorderPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.glowColor != glowColor ||
+      oldDelegate.borderRadius != borderRadius ||
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.isDark != isDark;
 }
 
 String _currentCodexModel(ChatSessionCubit chatCubit) {

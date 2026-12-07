@@ -203,13 +203,15 @@ class ChatInputBar extends StatelessWidget {
                   width: 0.5,
                 ),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 6,
-                  offset: const Offset(0, -1),
-                ),
-              ],
+              boxShadow: flattenNonBlurredChromeShadows
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.06),
+                        blurRadius: 6,
+                        offset: const Offset(0, -1),
+                      ),
+                    ],
             ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

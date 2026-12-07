@@ -1,5 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -60,6 +62,15 @@ Color nonBlurredChromeBorderColor(
   ColorScheme colorScheme, {
   required bool isDark,
 }) => colorScheme.outlineVariant.withValues(alpha: isDark ? 0.75 : 0.9);
+
+/// Whether non-blurred floating chat chrome should drop blurred [BoxShadow]
+/// layers in favor of crisp hairline borders.
+///
+/// On Android (Impeller/Vulkan), static `BoxShadow` blurs are re-executed on
+/// every animated or scrolled frame. Dropping them when live backdrop blur is
+/// disabled reduces per-frame GPU work while keeping iOS/macOS unchanged.
+bool get flattenNonBlurredChromeShadows =>
+    defaultTargetPlatform == TargetPlatform.android;
 
 /// Look of the frosted chat composer: clearly see-through, with a strong
 /// blur so text behind it stays unreadable.

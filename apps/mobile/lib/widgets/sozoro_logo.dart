@@ -1,3 +1,7 @@
+import 'dart:collection';
+import 'dart:ui' as ui;
+
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
@@ -25,6 +29,7 @@ class SozoroLogo extends StatelessWidget {
       LogoStyle.themeColor => SozoroLogoLook.themeColor,
       LogoStyle.mono => SozoroLogoLook.mono,
     };
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     return Semantics(
       label: AppLocalizations.of(context).appTitle,
       image: true,
@@ -35,6 +40,7 @@ class SozoroLogo extends StatelessWidget {
             look: look,
             dark: dark,
             monoColor: theme.colorScheme.onSurface,
+            devicePixelRatio: dpr,
           ),
         ),
       ),
@@ -45,16 +51,24 @@ class SozoroLogo extends StatelessWidget {
 /// The resolved drawing of the logo once the theme is known.
 enum SozoroLogoLook { glow, themeColor, mono }
 
+typedef _GlowLogoCacheKey = ({
+  int widthHalfPx,
+  int heightHalfPx,
+  int dprCentis,
+});
+
 class SozoroLogoPainter extends CustomPainter {
   const SozoroLogoPainter({
     required this.look,
     required this.dark,
     required this.monoColor,
+    this.devicePixelRatio = 1.0,
   });
 
   final SozoroLogoLook look;
   final bool dark;
   final Color monoColor;
+  final double devicePixelRatio;
 
   // Brand colors of the icon, and the darker pair that reads on a light
   // background (the light theme's Ember and Teal).
@@ -78,8 +92,171 @@ class SozoroLogoPainter extends CustomPainter {
   static const _boxOrigin = 146.0;
   static const _boxSize = 732.0;
 
+  // Extra padding around the cached glow image so the sigma=22 outer halo
+  // never clips against the image bounds.
+  static const _glowBleedFraction = 0.18;
+  static const _maxGlowCacheEntries = 8;
+  static const _maxCachedImageDimensionPx = 2048;
+
+  static final LinkedHashMap<_GlowLogoCacheKey, ui.Image> _glowCache =
+      LinkedHashMap<_GlowLogoCacheKey, ui.Image>();
+  static int _glowRenderCount = 0;
+
+  @visibleForTesting
+  static int get glowCacheLength => _glowCache.length;
+
+  @visibleForTesting
+  static int get glowRenderCount => _glowRenderCount;
+
+  @visibleForTesting
+  static void clearGlowCache() {
+    for (final image in _glowCache.values) {
+      if (!image.debugDisposed) {
+        image.dispose();
+      }
+    }
+    _glowCache.clear();
+    _glowRenderCount = 0;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
+    if (look == SozoroLogoLook.glow) {
+      if (_paintCachedGlow(canvas, size)) {
+        return;
+      }
+      _paintGlowVector(canvas, size);
+      return;
+    }
+
+    _withLogoTransform(canvas, size, () {
+      switch (look) {
+        case SozoroLogoLook.glow:
+          break;
+        case SozoroLogoLook.themeColor:
+          _drawRings(
+            canvas,
+            dark ? _ember : _emberOnLight,
+            dark ? _green : _tealOnLight,
+            width: 30,
+          );
+        case SozoroLogoLook.mono:
+          _drawRings(canvas, monoColor, monoColor, width: 30);
+      }
+    });
+  }
+
+  bool _paintCachedGlow(Canvas canvas, Size size) {
+    final dpr = devicePixelRatio.clamp(1.0, 4.0);
+    final bleed = size.shortestSide * _glowBleedFraction;
+    final totalW = size.width + bleed * 2;
+    final totalH = size.height + bleed * 2;
+    final pixelW = (totalW * dpr).ceil();
+    final pixelH = (totalH * dpr).ceil();
+    if (pixelW <= 0 ||
+        pixelH <= 0 ||
+        pixelW > _maxCachedImageDimensionPx ||
+        pixelH > _maxCachedImageDimensionPx) {
+      return false;
+    }
+
+    final key = (
+      widthHalfPx: (size.width * 2).round(),
+      heightHalfPx: (size.height * 2).round(),
+      dprCentis: (dpr * 100).round(),
+    );
+    var image = _glowCache.remove(key);
+    if (image != null && image.debugDisposed) {
+      image = null;
+    }
+    if (image == null) {
+      image = _renderGlowImage(
+        size: size,
+        bleed: bleed,
+        dpr: dpr,
+        pixelW: pixelW,
+        pixelH: pixelH,
+      );
+      if (image == null) return false;
+      _glowRenderCount++;
+      while (_glowCache.length >= _maxGlowCacheEntries) {
+        final oldestKey = _glowCache.keys.first;
+        final evicted = _glowCache.remove(oldestKey);
+        if (evicted != null) {
+          _disposeEvictedImage(evicted);
+        }
+      }
+    }
+    _glowCache[key] = image;
+
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      image.width.toDouble(),
+      image.height.toDouble(),
+    );
+    final dst = Rect.fromLTWH(-bleed, -bleed, totalW, totalH);
+    canvas.drawImageRect(
+      image,
+      src,
+      dst,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+    return true;
+  }
+
+  static void _disposeEvictedImage(ui.Image image) {
+    SchedulerBinding? binding;
+    try {
+      binding = SchedulerBinding.instance;
+    } on Object {
+      binding = null;
+    }
+    if (binding == null) {
+      if (!image.debugDisposed) image.dispose();
+      return;
+    }
+    // Defer disposal until after the current frame finishes submitting so no
+    // in-flight DisplayList references a disposed handle.
+    binding.addPostFrameCallback((_) {
+      if (!image.debugDisposed) image.dispose();
+    });
+  }
+
+  ui.Image? _renderGlowImage({
+    required Size size,
+    required double bleed,
+    required double dpr,
+    required int pixelW,
+    required int pixelH,
+  }) {
+    final recorder = ui.PictureRecorder();
+    final recordCanvas = Canvas(recorder);
+    recordCanvas.scale(dpr, dpr);
+    recordCanvas.translate(bleed, bleed);
+    _paintGlowVector(recordCanvas, size);
+    final picture = recorder.endRecording();
+    try {
+      return picture.toImageSync(pixelW, pixelH);
+    } on Object {
+      return null;
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  void _paintGlowVector(Canvas canvas, Size size) {
+    _withLogoTransform(canvas, size, () {
+      _drawRings(canvas, _ember, _green, width: 44, opacity: 0.7, blur: 22);
+      _drawRings(canvas, _ember, _green, width: 24, opacity: 0.95, blur: 6);
+      _drawRings(canvas, _ember, _green, width: 18);
+      _drawRings(canvas, _emberCore, _greenCore, width: 7);
+    });
+  }
+
+  void _withLogoTransform(Canvas canvas, Size size, VoidCallback draw) {
     final scale = size.shortestSide / _boxSize;
     canvas.save();
     canvas.translate(
@@ -88,23 +265,7 @@ class SozoroLogoPainter extends CustomPainter {
     );
     canvas.scale(scale);
     canvas.translate(-_boxOrigin, -_boxOrigin);
-
-    switch (look) {
-      case SozoroLogoLook.glow:
-        _drawRings(canvas, _ember, _green, width: 44, opacity: 0.7, blur: 22);
-        _drawRings(canvas, _ember, _green, width: 24, opacity: 0.95, blur: 6);
-        _drawRings(canvas, _ember, _green, width: 18);
-        _drawRings(canvas, _emberCore, _greenCore, width: 7);
-      case SozoroLogoLook.themeColor:
-        _drawRings(
-          canvas,
-          dark ? _ember : _emberOnLight,
-          dark ? _green : _tealOnLight,
-          width: 30,
-        );
-      case SozoroLogoLook.mono:
-        _drawRings(canvas, monoColor, monoColor, width: 30);
-    }
+    draw();
     canvas.restore();
   }
 
@@ -145,5 +306,6 @@ class SozoroLogoPainter extends CustomPainter {
   bool shouldRepaint(SozoroLogoPainter oldDelegate) =>
       oldDelegate.look != look ||
       oldDelegate.dark != dark ||
-      oldDelegate.monoColor != monoColor;
+      oldDelegate.monoColor != monoColor ||
+      oldDelegate.devicePixelRatio != devicePixelRatio;
 }

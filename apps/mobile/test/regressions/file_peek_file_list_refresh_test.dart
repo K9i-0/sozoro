@@ -329,7 +329,7 @@ void main() {
         ),
         sessionId: 'claude-session',
       );
-      await tester.pump();
+      await tester.pump(Duration.zero);
 
       expect(
         find.byKey(const ValueKey('appbar_explore_button')),
@@ -359,7 +359,7 @@ void main() {
           const StatusMessage(status: ProcessStatus.idle),
           sessionId: 'claude-session',
         );
-        await tester.pump();
+        await tester.pump(Duration.zero);
         await tester.enterText(
           find.byKey(const ValueKey('message_input')),
           'draft survives context hydration',
@@ -392,7 +392,7 @@ void main() {
           ),
           sessionId: 'claude-session',
         );
-        await tester.pump();
+        await tester.pump(Duration.zero);
 
         expect(find.byType(SessionModeBar), findsOneWidget);
         expect(
@@ -466,7 +466,7 @@ void main() {
         ),
         sessionId: 'codex-session',
       );
-      await tester.pump();
+      await tester.pump(Duration.zero);
 
       expect(
         find.byKey(const ValueKey('appbar_explore_button')),
@@ -573,7 +573,7 @@ void main() {
         ),
         sessionId: 'codex-session',
       );
-      await tester.pump();
+      await tester.pump(Duration.zero);
 
       expect(
         find.byKey(const ValueKey('appbar_copy_codex_join_button')),
@@ -584,7 +584,7 @@ void main() {
         const UserInputMessage(text: 'hello'),
         sessionId: 'codex-session',
       );
-      await tester.pump();
+      await tester.pump(Duration.zero);
 
       expect(
         find.byKey(const ValueKey('appbar_copy_codex_join_button')),

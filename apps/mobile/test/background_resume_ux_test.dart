@@ -140,7 +140,7 @@ void main() {
       expect(find.byType(ReconnectBanner), findsOneWidget);
 
       bridge.emitState(BridgeConnectionState.connected);
-      await tester.pump();
+      await tester.pump(Duration.zero);
       expect(find.byType(ReconnectBanner), findsNothing);
 
       // Real disconnect (not background paused) shows banner immediately, and
@@ -149,11 +149,11 @@ void main() {
         BridgeConnectionState.disconnected,
         backgroundPaused: false,
       );
-      await tester.pump();
+      await tester.pump(Duration.zero);
       expect(find.byType(ReconnectBanner), findsOneWidget);
 
       bridge.emitState(BridgeConnectionState.reconnecting);
-      await tester.pump();
+      await tester.pump(Duration.zero);
       expect(find.byType(ReconnectBanner), findsOneWidget);
     });
   });

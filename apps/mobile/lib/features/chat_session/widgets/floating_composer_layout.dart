@@ -423,6 +423,7 @@ class _FloatingComposerFrame extends StatelessWidget {
         child: child,
       ),
     );
+    final showShadow = useBlur || !flattenNonBlurredChromeShadows;
     return RepaintBoundary(
       child: MediaQuery.removePadding(
         context: context,
@@ -431,20 +432,26 @@ class _FloatingComposerFrame extends StatelessWidget {
           key: const ValueKey('floating_composer_frame'),
           decoration: BoxDecoration(
             borderRadius: radius,
-            boxShadow: [
-              if (floating)
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.08),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
-                )
-              else
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.08),
-                  blurRadius: 8,
-                  offset: const Offset(0, -2),
-                ),
-            ],
+            boxShadow: showShadow
+                ? [
+                    if (floating)
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.24 : 0.08,
+                        ),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      )
+                    else
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.16 : 0.08,
+                        ),
+                        blurRadius: 8,
+                        offset: const Offset(0, -2),
+                      ),
+                  ]
+                : null,
           ),
           child: ClipRRect(
             borderRadius: radius,

@@ -25,9 +25,11 @@ import '../../../theme/app_theme.dart';
 import '../../../utils/codex_plan_update.dart';
 import '../../../utils/diff_parser.dart';
 import '../../../utils/platform_helper.dart';
+import '../../../widgets/app_spinner.dart';
 import '../../../widgets/indexed_scroll_controller.dart';
 import '../../../widgets/markdown/ccpocket_markdown.dart';
 import '../../../widgets/message_bubble.dart';
+import '../../../widgets/shared_low_fps_clock.dart';
 import '../../generated_image_preview/generated_image_preview_mapper.dart';
 import '../../generated_image_preview/generated_image_preview_item.dart';
 import '../../generated_image_preview/generated_image_response_grouping.dart';
@@ -1327,6 +1329,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
                                     collapseToolResults: null,
                                     hiddenToolUseIds: const {},
                                     isCodex: widget.isCodex,
+                                    animateStreaming:
+                                        sessionSlice.status !=
+                                        ProcessStatus.compacting,
                                     onFileTap: _openFilePeek,
                                     onBeforeStreamingTextUpdate:
                                         _captureVisibleAnchor,
@@ -1834,11 +1839,9 @@ class _AgentActivityBar extends StatelessWidget {
 
     final appColors = Theme.of(context).extension<AppColors>()!;
     final color = appColors.subtleText;
-    final staticSpinner =
-        MediaQuery.disableAnimationsOf(context) ||
-        WidgetsBinding.instance.runtimeType.toString().contains(
-          'TestWidgetsFlutterBinding',
-        );
+    final isTestBinding = WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('TestWidgetsFlutterBinding');
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.bubbleMarginH,
@@ -1846,15 +1849,14 @@ class _AgentActivityBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          RepaintBoundary(
-            child: SizedBox.square(
-              dimension: 12,
-              child: CircularProgressIndicator(
-                value: staticSpinner ? 0.7 : null,
-                strokeWidth: 1.8,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
+          AppSpinner(
+            size: 12,
+            strokeWidth: 1.8,
+            color: Theme.of(context).colorScheme.primary,
+            // On Android the shared low-FPS timer settles cleanly in widget
+            // tests without hanging pumpAndSettle; keep non-Android test
+            // bindings static so existing VSync pumpAndSettle tests pass.
+            animate: useLowFpsStatusAnimations || !isTestBinding,
           ),
           const SizedBox(width: 8),
           Expanded(
