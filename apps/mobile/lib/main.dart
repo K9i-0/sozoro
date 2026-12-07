@@ -23,14 +23,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/app_bloc_observer.dart';
 import 'core/logger.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/app_localizations_delegates.dart';
-import 'features/file_peek/playback/background_media_handler.dart';
 import 'features/session_list/state/session_list_cubit.dart';
 import 'features/session_list/workspace_shell_screen.dart';
 import 'features/git/state/git_status_cubit.dart';
@@ -39,6 +37,7 @@ import 'features/github/state/github_view_cache_service.dart';
 import 'features/settings/state/settings_cubit.dart';
 import 'features/settings/state/settings_state.dart';
 import 'features/settings/widgets/keyboard_shortcuts_dialog.dart';
+import 'features/terminal/state/terminal_cubit.dart';
 import 'models/messages.dart';
 import 'providers/bridge_cubits.dart';
 import 'providers/machine_manager_cubit.dart';
@@ -120,12 +119,9 @@ class CcpocketBootstrap {
 /// Initializes the services shared by the whole app. The binding must be
 /// initialized first.
 Future<CcpocketBootstrap> bootstrapCcpocket() async {
-  MediaKit.ensureInitialized();
-  try {
-    await BackgroundMediaHandler.initialize();
-  } catch (error) {
-    logger.error('[main] Media service init failed', error);
-  }
+  // MediaKit and BackgroundMediaHandler are initialized lazily when a media
+  // preview is opened, so cold startup avoids loading libmpv.so and binding
+  // Android's AudioService (which would block Android's App Freezer).
   Bloc.observer = AppBlocObserver(logger: logger);
 
   FlutterError.onError = (details) {
@@ -177,11 +173,15 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
   );
   StoreScreenshotState.draftService = draftService;
   final dbService = DatabaseService();
-  final promptHistoryService = PromptHistoryService(dbService);
+  final promptHistoryService = PromptHistoryService(
+    dbService,
+    sshBridgeTunnelService: sshBridgeTunnelService,
+  );
   unawaited(promptHistoryService.warmUp());
   final detachPromptHistoryBridge = promptHistoryService.attachToBridge(bridge);
   final promptHistorySyncSub = bridge.connectionStatus.listen((state) {
-    if (state == BridgeConnectionState.connected) {
+    if (state == BridgeConnectionState.connected &&
+        !bridge.isSuspendedForBackground) {
       unawaited(
         promptHistoryService.syncAll(
           machineManager: machineManagerService,
@@ -368,6 +368,12 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
   bool _routerInitialized = false;
   bool _fcmHandlersInitialized = false;
   late final AppLifecycleListener _lifecycleListener;
+  Timer? _backgroundGraceTimer;
+  bool _wasBackgrounded = false;
+  bool _backgroundSuspended = false;
+
+  static const _defaultBackgroundGracePeriod = Duration(seconds: 15);
+  static const _activeSessionNoFcmGracePeriod = Duration(seconds: 45);
 
   @override
   void initState() {
@@ -375,13 +381,10 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _deepLinkDispatcher = DeepLinkDispatcher(_handleUri);
 
-    // Clear stale notifications on launch and whenever the app is resumed.
+    // Coordinate foreground/background suspension and clear stale notifications
+    // whenever the app returns to the foreground.
     _lifecycleListener = AppLifecycleListener(
-      onStateChange: (state) {
-        if (state == AppLifecycleState.resumed) {
-          NotificationService.instance.cancelAll();
-        }
-      },
+      onStateChange: _handleAppLifecycleState,
     );
     NotificationService.instance.cancelAll();
 
@@ -389,6 +392,65 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
       _appLinks = AppLinks();
       _initDeepLinks();
     }
+  }
+
+  void _handleAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        if (!isMobilePlatform) return;
+        _wasBackgrounded = true;
+        if (_backgroundSuspended || _backgroundGraceTimer != null) return;
+        final grace = _computeBackgroundGracePeriod();
+        _backgroundGraceTimer = Timer(grace, _suspendForBackground);
+      case AppLifecycleState.resumed:
+        NotificationService.instance.cancelAll();
+        _backgroundGraceTimer?.cancel();
+        _backgroundGraceTimer = null;
+        if (!_wasBackgrounded) return;
+        _wasBackgrounded = false;
+        if (_backgroundSuspended) {
+          _backgroundSuspended = false;
+          if (!mounted) return;
+          context.read<SshBridgeTunnelService?>()?.resumeFromBackground();
+          context.read<BridgeService>().resumeFromBackground();
+          TerminalCubit.resumeAllFromBackground();
+        } else if (isMobilePlatform && mounted) {
+          context.read<BridgeService>().ensureConnected();
+        }
+      case AppLifecycleState.detached:
+        _backgroundGraceTimer?.cancel();
+        _backgroundGraceTimer = null;
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  Duration _computeBackgroundGracePeriod() {
+    if (!mounted) return _defaultBackgroundGracePeriod;
+    final settings = context.read<SettingsCubit>().state;
+    final bridge = context.read<BridgeService>();
+    final hasRunningSession = bridge.sessions.any(
+      (s) =>
+          s.status == 'running' ||
+          s.status == 'starting' ||
+          s.status == 'compacting',
+    );
+    if (!settings.fcmReady && hasRunningSession) {
+      return _activeSessionNoFcmGracePeriod;
+    }
+    return _defaultBackgroundGracePeriod;
+  }
+
+  void _suspendForBackground() {
+    _backgroundGraceTimer = null;
+    if (!mounted || !_wasBackgrounded || _backgroundSuspended) return;
+    _backgroundSuspended = true;
+    // Detach terminal PTY streams while the socket is still open so the Bridge
+    // immediately stops streaming output.
+    TerminalCubit.suspendAllForBackground();
+    context.read<BridgeService>().suspendForBackground();
+    context.read<SshBridgeTunnelService?>()?.suspendAllForBackground();
   }
 
   void _initRouter() {
@@ -564,6 +626,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
     if (_routerInitialized) {
       StoreScreenshotState.navigatorKeys.remove(_appRouter.navigatorKey);
     }
+    _backgroundGraceTimer?.cancel();
     _lifecycleListener.dispose();
     _linkSub?.cancel();
     _fcmOnMessageSub?.cancel();
@@ -604,7 +667,6 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
               navigatorObservers: () => [SessionRouteObserver()],
             ),
             builder: (context, child) {
-              final mediaQuery = MediaQuery.maybeOf(context);
               final bridged = LegacyMaterialBridge(
                 child: child ?? const SizedBox.shrink(),
               );
@@ -612,7 +674,11 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
                 appRouter: _appRouter,
                 child: bridged,
               );
-              if (mediaQuery == null) return app;
+              if (settings.textScale == 1.0) {
+                return DuoStripHost(child: app);
+              }
+              final mediaQuery = MediaQuery.maybeOf(context);
+              if (mediaQuery == null) return DuoStripHost(child: app);
               return MediaQuery(
                 data: mediaQuery.copyWith(
                   textScaler: _AppTextScaler(

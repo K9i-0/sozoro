@@ -17,6 +17,7 @@ import '../utils/uuid_v4.dart';
 import 'bridge_service.dart';
 import 'database_service.dart';
 import 'machine_manager_service.dart';
+import 'ssh_bridge_tunnel_service.dart';
 
 String _maxIso(String left, String right) =>
     left.compareTo(right) >= 0 ? left : right;
@@ -362,6 +363,7 @@ class PromptHistoryService {
   static const _syncTimeout = Duration(seconds: 8);
 
   final DatabaseService _dbService;
+  SshBridgeTunnelService? _sshBridgeTunnelService;
   final _changesController = StreamController<void>.broadcast();
 
   final Map<String, _CachedPromptRow> _cacheRows = {};
@@ -380,7 +382,11 @@ class PromptHistoryService {
   PromptSortOrder? _cachedSortOrder;
   Map<String, String>? _cachedBridgeAliases;
 
-  PromptHistoryService(this._dbService);
+  PromptHistoryService(this._dbService, {this._sshBridgeTunnelService});
+
+  void setSshBridgeTunnelService(SshBridgeTunnelService? service) {
+    _sshBridgeTunnelService = service;
+  }
 
   Future<Database?> get _db => _dbService.database;
 
@@ -802,6 +808,9 @@ class PromptHistoryService {
     BridgeService? bridgeService,
   }) async {
     await warmUp();
+    if (bridgeService?.isSuspendedForBackground == true) {
+      return getSyncStatuses();
+    }
     final targets = <PromptHistorySyncTarget>[];
     final seen = <String>{};
     void addTarget(PromptHistorySyncTarget target) {
@@ -837,35 +846,75 @@ class PromptHistoryService {
       );
     }
 
-    if (machineManager != null) {
-      final aliases = await getBridgeAliasMap();
-      for (final item in machineManager.machinesWithStatus) {
-        if (item.status != MachineStatus.online) continue;
-        final bridgeUrl = await machineManager.buildWsUrl(item.machine.id);
-        final targetBridgeId = bridgeIdForUrl(bridgeUrl) ?? item.machine.id;
-        final canonical = aliases[targetBridgeId] ?? targetBridgeId;
-        if (seen.contains(canonical) || seen.contains(targetBridgeId)) continue;
-        addTarget(
-          PromptHistorySyncTarget(
-            bridgeId: targetBridgeId,
-            bridgeUrl: bridgeUrl,
-            bridgeName: item.machine.displayName,
-          ),
-        );
+    final tunnelService = _sshBridgeTunnelService;
+    final temporaryTunnelMachineIds = <String>{};
+    try {
+      if (machineManager != null &&
+          tunnelService?.isSuspendedForBackground != true) {
+        final aliases = await getBridgeAliasMap();
+        for (final item in machineManager.machinesWithStatus) {
+          if (item.status != MachineStatus.online) continue;
+          final machineId = item.machine.id;
+          final hadTunnel = tunnelService?.hasTunnel(machineId) ?? false;
+          final String bridgeUrl;
+          try {
+            bridgeUrl = await machineManager.buildWsUrl(machineId);
+          } catch (e) {
+            logger.warning(
+              '[PromptHistory] Failed to resolve URL for $machineId',
+              e,
+            );
+            continue;
+          }
+          if (!hadTunnel && (tunnelService?.hasTunnel(machineId) ?? false)) {
+            temporaryTunnelMachineIds.add(machineId);
+          }
+          final targetBridgeId = bridgeIdForUrl(bridgeUrl) ?? machineId;
+          final canonical = aliases[targetBridgeId] ?? targetBridgeId;
+          if (seen.contains(canonical) || seen.contains(targetBridgeId)) {
+            continue;
+          }
+          addTarget(
+            PromptHistorySyncTarget(
+              bridgeId: targetBridgeId,
+              bridgeUrl: bridgeUrl,
+              bridgeName: item.machine.displayName,
+            ),
+          );
+        }
       }
-    }
 
-    final currentStatusIds = <String>{?connectedStatusId};
-    if (targets.isNotEmpty) {
-      final results = await Future.wait(targets.map(syncBridge));
-      for (final statusId in results) {
-        if (statusId != null) currentStatusIds.add(statusId);
+      final currentStatusIds = <String>{?connectedStatusId};
+      if (targets.isNotEmpty) {
+        final results = await Future.wait(targets.map(syncBridge));
+        for (final statusId in results) {
+          if (statusId != null) currentStatusIds.add(statusId);
+        }
+      }
+      if (currentStatusIds.isNotEmpty) {
+        await _pruneSyncStatuses(currentStatusIds);
+      }
+      return await getSyncStatuses();
+    } finally {
+      if (tunnelService != null && temporaryTunnelMachineIds.isNotEmpty) {
+        final activeBridgePort = _extractLoopbackPort(bridgeService?.lastUrl);
+        final activeTunnelMachineId = activeBridgePort != null
+            ? tunnelService.machineIdForLocalPort(activeBridgePort)
+            : null;
+        for (final machineId in temporaryTunnelMachineIds) {
+          if (machineId == activeTunnelMachineId) continue;
+          await tunnelService.closeForMachine(machineId);
+        }
       }
     }
-    if (currentStatusIds.isNotEmpty) {
-      await _pruneSyncStatuses(currentStatusIds);
-    }
-    return getSyncStatuses();
+  }
+
+  static int? _extractLoopbackPort(String? url) {
+    if (url == null || url.isEmpty) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasPort) return null;
+    if (uri.host != '127.0.0.1' && uri.host != 'localhost') return null;
+    return uri.port;
   }
 
   /// Syncs prompt history over the already-open [bridgeService] WebSocket

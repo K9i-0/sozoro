@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket/testing.dart';
 import 'package:web_socket/web_socket.dart';
 import 'package:web_socket_channel/adapter_web_socket_channel.dart';
@@ -73,5 +75,137 @@ void main() {
     service.ensureConnected();
 
     expect(attempts, hasLength(2));
+  });
+
+  group('background suspend and resume', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
+
+    test(
+      'suspendForBackground closes active socket, blocks reconnects, preserves '
+      'URL/sessions/offline queue, and resumeFromBackground reconnects cleanly',
+      () async {
+        final serverReceived = <String>[];
+        service = BridgeService(
+          channelFactory: (uri) {
+            attempts.add(uri);
+            final (client, server) = fakes();
+            servers.add(server);
+            server.events.listen((event) {
+              if (event is TextDataReceived) {
+                serverReceived.add(event.text);
+              }
+            });
+            return AdapterWebSocketChannel(client);
+          },
+        );
+
+        final connected = service.connectionStatus.firstWhere(
+          (state) => state == BridgeConnectionState.connected,
+        );
+        service.connect(_url);
+        await connected.timeout(const Duration(seconds: 2));
+        expect(attempts, hasLength(1));
+
+        // Seed active session list over the connected socket.
+        final sessionsReceived = service.sessionList.firstWhere(
+          (list) => list.isNotEmpty,
+        );
+        servers.last.sendText(
+          jsonEncode({
+            'type': 'session_list',
+            'sessions': [
+              {
+                'id': 'sess-1',
+                'provider': 'claude',
+                'projectPath': '/tmp/repo',
+                'status': 'running',
+                'createdAt': '2026-12-07T00:00:00Z',
+                'lastActivityAt': '2026-12-07T00:00:01Z',
+              },
+            ],
+          }),
+        );
+        await sessionsReceived.timeout(const Duration(seconds: 2));
+        expect(service.sessions, hasLength(1));
+
+        // Suspend for background: disconnects cleanly without clearing state.
+        final disconnected = service.connectionStatus.firstWhere(
+          (state) => state == BridgeConnectionState.disconnected,
+        );
+        service.suspendForBackground();
+        await disconnected.timeout(const Duration(seconds: 2));
+
+        expect(service.isSuspendedForBackground, isTrue);
+        expect(service.isConnected, isFalse);
+        expect(service.lastUrl, _url);
+        expect(service.sessions, hasLength(1));
+
+        // Queue an offline input while suspended: preserved in queue without
+        // dialing a background socket.
+        await service.queueInput(
+          ClientMessage.input(
+            'hello after resume',
+            sessionId: 'sess-1',
+            clientMessageId: 'cm-1',
+          ),
+        );
+        final pending = await service.pendingInputMessagesForSession('sess-1');
+        expect(pending, hasLength(1));
+
+        // ensureConnected is a no-op while suspended.
+        service.ensureConnected();
+        expect(attempts, hasLength(1));
+
+        // Waiting beyond the initial reconnect backoff does not trigger a
+        // background reconnect storm.
+        await Future<void>.delayed(const Duration(milliseconds: 2200));
+        expect(attempts, hasLength(1));
+        expect(
+          service.currentBridgeConnectionState,
+          BridgeConnectionState.disconnected,
+        );
+
+        // Resume from background immediately reconnects to the preserved URL.
+        final reconnected = service.connectionStatus.firstWhere(
+          (state) => state == BridgeConnectionState.connected,
+        );
+        service.resumeFromBackground();
+        expect(service.isSuspendedForBackground, isFalse);
+        await reconnected.timeout(const Duration(seconds: 2));
+        expect(attempts, hasLength(2));
+        expect(attempts.last.toString(), _url);
+        expect(service.isConnected, isTrue);
+      },
+    );
+
+    test(
+      'suspendForBackground cancels an active reconnect backoff timer',
+      () async {
+        service = BridgeService(
+          channelFactory: (uri) {
+            attempts.add(uri);
+            final (client, server) = fakes();
+            servers.add(server);
+            return AdapterWebSocketChannel(client);
+          },
+        );
+        service.connect(_url);
+        final reconnecting = service.connectionStatus.firstWhere(
+          (state) => state == BridgeConnectionState.reconnecting,
+        );
+        await servers.last.close(4000, 'network severed');
+        await reconnecting.timeout(const Duration(seconds: 2));
+        expect(attempts, hasLength(1));
+
+        service.suspendForBackground();
+        expect(service.isSuspendedForBackground, isTrue);
+
+        // Initial backoff is 2s; wait longer to verify the timer was cancelled.
+        await Future<void>.delayed(const Duration(milliseconds: 2300));
+        expect(attempts, hasLength(1));
+      },
+    );
   });
 }

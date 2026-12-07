@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, FocusManager, WidgetsBinding;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:xterm2/xterm.dart' hide TerminalState;
 
@@ -110,14 +112,33 @@ TerminalFailureKind terminalFailureFromCode(String? code) {
 }
 
 class TerminalCubit extends Cubit<TerminalState> {
+  static final Set<TerminalCubit> _activeInstances = {};
+
+  /// Detaches PTY streams on all active terminal cubits before background
+  /// suspension so the Bridge stops streaming terminal output immediately.
+  static void suspendAllForBackground() {
+    for (final cubit in _activeInstances.toList()) {
+      cubit.suspendForBackground();
+    }
+  }
+
+  /// Resumes all active terminal cubits after returning to the foreground.
+  static void resumeAllFromBackground() {
+    for (final cubit in _activeInstances.toList()) {
+      cubit.resumeFromBackground();
+    }
+  }
+
   TerminalCubit({
     required this._gateway,
     String? projectPath,
     String? sessionId,
     this._responseTimeout = const Duration(seconds: 15),
   }) : super(TerminalState(projectPath: projectPath, sessionId: sessionId)) {
+    _activeInstances.add(this);
     _messageSub = _gateway.messages.listen(_onServerMessage);
     _connectionSub = _gateway.connectionStatus.listen(_onConnectionChanged);
+    _initLifecycleListener();
   }
 
   factory TerminalCubit.fromBridge(
@@ -142,9 +163,58 @@ class TerminalCubit extends Cubit<TerminalState> {
 
   StreamSubscription<ServerMessage>? _messageSub;
   StreamSubscription<BridgeConnectionState>? _connectionSub;
+  AppLifecycleListener? _lifecycleListener;
   final _openFailures = StreamController<TerminalOpenFailure>.broadcast();
   Timer? _responseTimer;
   Timer? _resizeTimer;
+  bool _suspendedForBackground = false;
+  String? _suspendedActiveTerminalId;
+
+  bool get isSuspendedForBackground => _suspendedForBackground;
+
+  void _initLifecycleListener() {
+    try {
+      _lifecycleListener = AppLifecycleListener(
+        binding: WidgetsBinding.instance,
+        onPause: _handleAppPaused,
+      );
+    } on Object {
+      // No WidgetsBinding initialized in pure Dart unit tests.
+    }
+  }
+
+  void _handleAppPaused() {
+    if (isClosed || _terminals.isEmpty) return;
+    // Unfocusing stops xterm2's periodic cursor blink timer while paused.
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  void suspendForBackground() {
+    if (isClosed || _suspendedForBackground) return;
+    _suspendedForBackground = true;
+    _suspendedActiveTerminalId = state.activeTerminalId;
+    _responseTimer?.cancel();
+    _responseTimer = null;
+    _resizeTimer?.cancel();
+    _resizeTimer = null;
+    _afterNegotiation = null;
+    detachAll();
+  }
+
+  void resumeFromBackground() {
+    if (isClosed || !_suspendedForBackground) return;
+    _suspendedForBackground = false;
+    final targetId = _suspendedActiveTerminalId ?? state.activeTerminalId;
+    _suspendedActiveTerminalId = null;
+    if ((!_started && targetId == null) || !_gateway.isConnected) return;
+    if (targetId != null &&
+        _gateway.isProtocolReady &&
+        _gateway.supportsTerminal) {
+      selectTerminal(targetId);
+    } else if (_started) {
+      loadOrOpen();
+    }
+  }
 
   /// What to run once the Bridge has announced its capabilities.
   void Function()? _afterNegotiation;
@@ -529,7 +599,7 @@ class TerminalCubit extends Cubit<TerminalState> {
   void _onConnectionChanged(BridgeConnectionState connection) {
     if (isClosed) return;
     if (connection == BridgeConnectionState.connected) {
-      if (!_started) return;
+      if (!_started || _suspendedForBackground) return;
       // Capabilities arrive after the socket opens; list again then. That
       // re-attaches the active terminal (replaying what was missed), drops
       // terminals that are gone and picks up ones opened elsewhere.
@@ -851,6 +921,8 @@ class TerminalCubit extends Cubit<TerminalState> {
 
   @override
   Future<void> close() async {
+    _activeInstances.remove(this);
+    _lifecycleListener?.dispose();
     detachAll();
     _responseTimer?.cancel();
     _resizeTimer?.cancel();

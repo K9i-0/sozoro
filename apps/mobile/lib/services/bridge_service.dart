@@ -561,6 +561,7 @@ class BridgeService implements BridgeServiceBase {
   final Duration staleConnectAttemptAge;
   DateTime? _connectAttemptStartedAt;
   bool _intentionalDisconnect = false;
+  bool _suspendedForBackground = false;
   BridgeAuthRejection? _authRejection;
   bool _disposed = false;
   DateTime? _legacyFileDownloadResponseDeadline;
@@ -681,6 +682,11 @@ class BridgeService implements BridgeServiceBase {
   BridgeConnectionState get currentBridgeConnectionState => _connectionState;
   @override
   bool get isConnected => _connectionState == BridgeConnectionState.connected;
+
+  /// Whether the WebSocket is intentionally paused while the app is
+  /// backgrounded. Unlike [disconnect], cached session state, [_lastUrl], and
+  /// queued offline inputs are preserved for [resumeFromBackground].
+  bool get isSuspendedForBackground => _suspendedForBackground;
   List<SessionInfo> get sessions => _sessions;
   List<RecentSession> get recentSessions => _visibleRecentSessions;
 
@@ -1008,6 +1014,7 @@ class BridgeService implements BridgeServiceBase {
     _legacyWorktreeRemoveFamilyQuarantined = false;
     final epoch = _connectionEpoch;
     _intentionalDisconnect = false;
+    _suspendedForBackground = false;
     _setAuthRejection(null);
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -1533,7 +1540,7 @@ class BridgeService implements BridgeServiceBase {
           }
         },
         onError: (error, stackTrace) {
-          if (epoch != _connectionEpoch) return;
+          if (epoch != _connectionEpoch || _suspendedForBackground) return;
           logger.error('WS stream error', error, stackTrace);
           _protocolCapabilities = const {};
           _setBridgeConnectionState(BridgeConnectionState.disconnected);
@@ -1543,7 +1550,7 @@ class BridgeService implements BridgeServiceBase {
           _scheduleReconnect();
         },
         onDone: () {
-          if (epoch != _connectionEpoch) return;
+          if (epoch != _connectionEpoch || _suspendedForBackground) return;
           _channel = null;
           _protocolCapabilities = const {};
           _clearTransportScopedRequestState();
@@ -1573,7 +1580,8 @@ class BridgeService implements BridgeServiceBase {
             .then((_) {
               if (epoch != _connectionEpoch ||
                   !identical(_channel, channel) ||
-                  _intentionalDisconnect) {
+                  _intentionalDisconnect ||
+                  _suspendedForBackground) {
                 return;
               }
               _setBridgeConnectionState(BridgeConnectionState.connected);
@@ -1587,7 +1595,11 @@ class BridgeService implements BridgeServiceBase {
               }
             })
             .catchError((Object error, StackTrace stackTrace) {
-              if (epoch != _connectionEpoch || _intentionalDisconnect) return;
+              if (epoch != _connectionEpoch ||
+                  _intentionalDisconnect ||
+                  _suspendedForBackground) {
+                return;
+              }
               logger.error('WS handshake failed', error, stackTrace);
               _setBridgeConnectionState(BridgeConnectionState.disconnected);
               _requeueInFlightInputMessages();
@@ -2160,7 +2172,9 @@ class BridgeService implements BridgeServiceBase {
   }
 
   void _scheduleReconnect() {
-    if (_intentionalDisconnect || _lastUrl == null) return;
+    if (_intentionalDisconnect || _suspendedForBackground || _lastUrl == null) {
+      return;
+    }
     if (_authRejection != null) return;
     if (_reconnectTimer?.isActive ?? false) {
       _setBridgeConnectionState(BridgeConnectionState.reconnecting);
@@ -2171,7 +2185,9 @@ class BridgeService implements BridgeServiceBase {
     final delay = min(pow(2, _reconnectAttempt).toInt(), _maxReconnectDelay);
     _setBridgeConnectionState(BridgeConnectionState.reconnecting);
     _reconnectTimer = Timer(Duration(seconds: delay), () {
-      if (_lastUrl != null && !_intentionalDisconnect) {
+      if (_lastUrl != null &&
+          !_intentionalDisconnect &&
+          !_suspendedForBackground) {
         connect(_lastUrl!);
       }
     });
@@ -5373,18 +5389,58 @@ class BridgeService implements BridgeServiceBase {
     }
   }
 
+  /// Pause the WebSocket and cancel automatic reconnects while the app is in
+  /// the background.
+  ///
+  /// Unlike [disconnect], this keeps [_lastUrl], cached session state, and the
+  /// offline input queue intact so [resumeFromBackground] can reconnect and
+  /// catch up via incremental history delta sync without losing UI state.
+  void suspendForBackground() {
+    if (_disposed || _intentionalDisconnect || _suspendedForBackground) return;
+    _suspendedForBackground = true;
+    _connectionEpoch++;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempt = 0;
+    _connectAttemptStartedAt = null;
+    _protocolCapabilities = const {};
+    _protocolCompatibility = null;
+    _clearTransportScopedRequestState();
+    _requeueInFlightInputMessages();
+    _requeueInFlightPendingMessages();
+    _channelSub?.cancel();
+    _channelSub = null;
+    final channel = _channel;
+    _channel = null;
+    if (channel != null) {
+      unawaited(channel.sink.close().catchError((Object _) {}));
+    }
+    if (_connectionState != BridgeConnectionState.disconnected) {
+      _setBridgeConnectionState(BridgeConnectionState.disconnected);
+    }
+  }
+
+  /// Lift background suspension and reconnect immediately if a Bridge URL is
+  /// still active.
+  void resumeFromBackground() {
+    if (_disposed || !_suspendedForBackground) return;
+    _suspendedForBackground = false;
+    ensureConnected();
+  }
+
   /// Verify WebSocket health and reconnect if the connection is stale.
   ///
   /// Call this when the app returns to foreground — iOS may silently kill
   /// background WebSocket connections without triggering [onDone]/[onError].
   ///
-  /// Android keeps running the reconnect loop in the background while the OS
-  /// blocks the app's network, so a resume can land on a handshake whose SYN
-  /// is stuck in kernel retransmission (up to ~2 minutes) or on a backoff
-  /// timer of up to [_maxReconnectDelay] seconds. Both are replaced with a
-  /// fresh attempt instead of making the user wait them out.
+  /// Android can also drop or block background sockets before suspension runs,
+  /// leaving a handshake stuck in kernel SYN retransmission or waiting on a
+  /// backoff timer of up to [_maxReconnectDelay] seconds. Both are replaced
+  /// with a fresh attempt instead of making the user wait them out.
   void ensureConnected() {
-    if (_intentionalDisconnect || _lastUrl == null) return;
+    if (_intentionalDisconnect || _suspendedForBackground || _lastUrl == null) {
+      return;
+    }
     // Waiting for the user to re-pair; resuming must not retry the old key.
     if (_authRejection != null) return;
     if (_connectionState == BridgeConnectionState.connected) {
@@ -5411,6 +5467,7 @@ class BridgeService implements BridgeServiceBase {
   void disconnect() {
     _connectionEpoch++;
     _intentionalDisconnect = true;
+    _suspendedForBackground = false;
     _setAuthRejection(null);
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -5455,6 +5512,7 @@ class BridgeService implements BridgeServiceBase {
     _disposed = true;
     _connectionEpoch++;
     _intentionalDisconnect = true;
+    _suspendedForBackground = false;
     // Invalidate suspended flushes without deleting the durable offline queue.
     _offlineQueueGeneration++;
     _completePendingSessionLinkResolutions(

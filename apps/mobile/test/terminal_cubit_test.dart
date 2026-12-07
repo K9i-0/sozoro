@@ -525,5 +525,32 @@ void main() {
       expect(_decode(gateway.sent.single)['cols'], 120);
       expect(_decode(gateway.sent.single)['rows'], 40);
     });
+
+    test(
+      'suspendAllForBackground detaches active PTY and resumeAllFromBackground '
+      're-attaches cleanly',
+      () async {
+        await openTerminal('term_a');
+        gateway.sent.clear();
+
+        TerminalCubit.suspendAllForBackground();
+        expect(cubit.isSuspendedForBackground, isTrue);
+        expect(gateway.sent.map((m) => m.type), ['terminal_detach']);
+        expect(_decode(gateway.sent.single)['terminalId'], 'term_a');
+
+        // Reconnect events while suspended must not re-attach prematurely.
+        gateway.sent.clear();
+        gateway.connectionController.add(BridgeConnectionState.connected);
+        await pump();
+        expect(gateway.sent, isEmpty);
+
+        // Resuming while connected immediately re-attaches the active terminal.
+        TerminalCubit.resumeAllFromBackground();
+        await pump();
+        expect(cubit.isSuspendedForBackground, isFalse);
+        expect(gateway.sent.map((m) => m.type), ['terminal_attach']);
+        expect(_decode(gateway.sent.single)['terminalId'], 'term_a');
+      },
+    );
   });
 }
