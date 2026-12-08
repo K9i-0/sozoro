@@ -35,16 +35,18 @@ jobs:
         run: |
           sudo timeout 10m apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 update
           sudo env DEBIAN_FRONTEND=noninteractive timeout 10m \
-            apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 install -y \
+            apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 install -y --no-install-recommends \
             clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev \
-            libmpv-dev libsqlite3-0 libsqlite3-dev xvfb
-
-      - name: Disable precompiled Rust artifacts for Linux CI
-        run: |
-          printf '%s\n' 'use_precompiled_binaries: false' > apps/mobile/cargokit_options.yaml
+            libmpv-dev libsqlite3-0 libsqlite3-dev xvfb xauth
 
       - run: flutter pub get
         working-directory: apps/mobile
+
+      - name: Restore Flutter native asset hooks cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/.dart_tool/hooks_runner
+          key: ${{ runner.os }}-flutter-hooks-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}
 
       - name: Build Linux app
         run: flutter build linux --release

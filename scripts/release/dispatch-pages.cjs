@@ -16,7 +16,7 @@ module.exports = async function dispatchPages({
   const start = now();
   let runId;
   while (now() - start < timeoutMs) {
-    await sleep(10_000);
+    await sleep(4_000);
     let run;
     if (runId) {
       ({ data: run } = await github.rest.actions.getWorkflowRun({

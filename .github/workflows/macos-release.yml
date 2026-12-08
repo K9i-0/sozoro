@@ -36,6 +36,8 @@ jobs:
       APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
       MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
       MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      SPARKLE_VERSION: 2.9.1
+      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -103,7 +105,9 @@ jobs:
         # update as arm64-only so Sparkle does not offer it on Intel.
         env:
           FLUTTER_XCODE_EXCLUDED_ARCHS: x86_64
-        run: flutter build macos --release
+        run: |
+          printf '\nCOMPILER_INDEX_STORE_ENABLE = NO\n' >> macos/Flutter/Flutter-Release.xcconfig
+          flutter build macos --release
 
       - name: Verify the app is Apple silicon only
         run: |
@@ -239,6 +243,8 @@ jobs:
 
       # --- Create DMG ---
       - name: Install create-dmg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: brew install create-dmg
 
       - name: Create DMG
@@ -367,29 +373,6 @@ jobs:
             echo "legacy_dmg_path=$LEGACY_DMG"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: ${{ steps.changelog.outputs.notes }}
-        run: |
-          printf '%s\n' "$RELEASE_NOTES" > /tmp/release_notes.md
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" \
-              --title "macOS ${{ steps.version.outputs.version }}" \
-              --notes-file /tmp/release_notes.md
-            gh release upload "$GITHUB_REF_NAME" \
-              "${{ steps.rename.outputs.dmg_path }}" \
-              "${{ steps.rename.outputs.legacy_dmg_path }}" \
-              --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" \
-              "${{ steps.rename.outputs.dmg_path }}" \
-              "${{ steps.rename.outputs.legacy_dmg_path }}" \
-              --title "macOS ${{ steps.version.outputs.version }}" \
-              --notes-file /tmp/release_notes.md
-          fi
-
       - name: Prepare release URLs
         if: startsWith(github.ref, 'refs/tags/')
         id: release_urls
@@ -400,54 +383,11 @@ jobs:
             echo "dmg_url=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_URL}/${{ steps.rename.outputs.dmg_name }}"
           } >> "$GITHUB_OUTPUT"
 
-  deploy-sparkle-appcast:
-    if: startsWith(github.ref, 'refs/tags/macos/v')
-    needs: release
-    runs-on: macos-15
-    permissions:
-      actions: write
-      contents: write
-    environment:
-      name: github-pages
-      url: https://k9i-0.github.io/sozoro/sparkle/appcast.xml
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SPARKLE_VERSION: 2.9.1
-      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-
-      - name: Download macOS release asset
-        id: asset
-        run: |
-          ASSET_DIR="$RUNNER_TEMP/sparkle-release"
-          # GitHub API calls from macOS runners occasionally fail with
-          # transient connection errors, so retry with a delay.
-          retry() {
-            local attempt
-            for attempt in 1 2 3 4 5; do
-              "$@" && return 0
-              echo "Attempt $attempt failed: $*; retrying in 15s"
-              sleep 15
-            done
-            echo "::error::Command failed after 5 attempts: $*"
-            return 1
-          }
-          mkdir -p "$ASSET_DIR"
-          retry gh release download "$GITHUB_REF_NAME" \
-            --pattern "${{ needs.release.outputs.dmg_name }}" \
-            --dir "$ASSET_DIR" --clobber
-          DMG_PATH="$ASSET_DIR/${{ needs.release.outputs.dmg_name }}"
-          if [[ ! -f "$DMG_PATH" ]]; then
-            echo "::error::Downloaded DMG not found at $DMG_PATH"
-            exit 1
-          fi
-          echo "dmg_path=$DMG_PATH" >> "$GITHUB_OUTPUT"
-
       - name: Download Sparkle tools
+        if: startsWith(github.ref, 'refs/tags/macos/v')
         id: sparkle
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           TOOLS_DIR="$RUNNER_TEMP/sparkle-tools"
           # GitHub API calls from macOS runners occasionally fail with
@@ -476,7 +416,11 @@ jobs:
           fi
           echo "sign_update_path=$SIGN_UPDATE_PATH" >> "$GITHUB_OUTPUT"
 
-      - name: Generate Sparkle appcast
+      - name: Generate and validate Sparkle appcast
+        if: startsWith(github.ref, 'refs/tags/macos/v')
+        env:
+          EXPECTED_BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          EXPECTED_SEMVER: ${{ steps.version.outputs.semver }}
         run: |
           if [[ -z "$SPARKLE_PRIVATE_KEY" ]]; then
             echo "::error::SPARKLE_PRIVATE_KEY secret is not configured"
@@ -488,7 +432,7 @@ jobs:
           SIGNATURE_FRAGMENT="$(printf '%s' "$SPARKLE_PRIVATE_KEY" | \
             "${{ steps.sparkle.outputs.sign_update_path }}" \
               --ed-key-file - \
-              "${{ steps.asset.outputs.dmg_path }}")"
+              "${{ steps.rename.outputs.dmg_path }}")"
 
           PUB_DATE="$(LC_ALL=C date -Ru)"
           printf '%s\n' \
@@ -502,16 +446,16 @@ jobs:
             '    <description>Updates for Sozoro macOS</description>' \
             '    <language>en</language>' \
             '    <item>' \
-            '      <title>Version ${{ needs.release.outputs.semver }}</title>' \
+            '      <title>Version ${{ steps.version.outputs.semver }}</title>' \
             "      <pubDate>$PUB_DATE</pubDate>" \
-            '      <sparkle:version>${{ needs.release.outputs.build_number }}</sparkle:version>' \
-            '      <sparkle:shortVersionString>${{ needs.release.outputs.semver }}</sparkle:shortVersionString>' \
-            '      <sparkle:releaseNotesLink>${{ needs.release.outputs.release_url }}</sparkle:releaseNotesLink>' \
+            '      <sparkle:version>${{ steps.version.outputs.build_number }}</sparkle:version>' \
+            '      <sparkle:shortVersionString>${{ steps.version.outputs.semver }}</sparkle:shortVersionString>' \
+            '      <sparkle:releaseNotesLink>${{ steps.release_urls.outputs.release_url }}</sparkle:releaseNotesLink>' \
             '      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>' \
             '      <enclosure' \
-            '        url="${{ needs.release.outputs.dmg_url }}"' \
-            '        sparkle:version="${{ needs.release.outputs.build_number }}"' \
-            '        sparkle:shortVersionString="${{ needs.release.outputs.semver }}"' \
+            '        url="${{ steps.release_urls.outputs.dmg_url }}"' \
+            '        sparkle:version="${{ steps.version.outputs.build_number }}"' \
+            '        sparkle:shortVersionString="${{ steps.version.outputs.semver }}"' \
             "        $SIGNATURE_FRAGMENT" \
             '        type="application/octet-stream" />' \
             '    </item>' \
@@ -521,11 +465,6 @@ jobs:
 
           cat docs/sparkle/appcast.xml
 
-      - name: Validate generated Sparkle appcast
-        env:
-          EXPECTED_BUILD_NUMBER: ${{ needs.release.outputs.build_number }}
-          EXPECTED_SEMVER: ${{ needs.release.outputs.semver }}
-        run: |
           python3 - docs/sparkle/appcast.xml <<'PY'
           import os
           import sys
@@ -578,21 +517,45 @@ jobs:
           print(f"Generated Sparkle appcast is {actual_semver}+{actual_build}")
           PY
 
-      - name: Publish signed appcast with the release
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ steps.changelog.outputs.notes }}
         run: |
-          # GitHub API calls from macOS runners occasionally fail with
-          # transient connection errors, so retry with a delay.
-          retry() {
-            local attempt
-            for attempt in 1 2 3 4 5; do
-              "$@" && return 0
-              echo "Attempt $attempt failed: $*; retrying in 15s"
-              sleep 15
-            done
-            echo "::error::Command failed after 5 attempts: $*"
-            return 1
-          }
-          retry gh release upload "$GITHUB_REF_NAME" docs/sparkle/appcast.xml --clobber
+          printf '%s\n' "$RELEASE_NOTES" > /tmp/release_notes.md
+          ASSETS=(
+            "${{ steps.rename.outputs.dmg_path }}"
+            "${{ steps.rename.outputs.legacy_dmg_path }}"
+          )
+          if [[ -f docs/sparkle/appcast.xml ]]; then
+            ASSETS+=("docs/sparkle/appcast.xml")
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "macOS ${{ steps.version.outputs.version }}" \
+              --notes-file /tmp/release_notes.md
+            gh release upload "$GITHUB_REF_NAME" \
+              "${ASSETS[@]}" \
+              --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              "${ASSETS[@]}" \
+              --title "macOS ${{ steps.version.outputs.version }}" \
+              --notes-file /tmp/release_notes.md
+          fi
+
+  deploy-sparkle-appcast:
+    if: startsWith(github.ref, 'refs/tags/macos/v')
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
 
       - name: Publish through the Pages workflow
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -672,9 +635,7 @@ jobs:
 
   deploy-cloudflare-site:
     if: startsWith(github.ref, 'refs/tags/macos/v')
-    needs:
-      - release
-      - deploy-sparkle-appcast
+    needs: release
     runs-on: ubuntu-latest
     permissions:
       actions: write

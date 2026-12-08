@@ -50,9 +50,6 @@ jobs:
           pipx ensurepath
       - name: Setup Firebase config
         run: echo "${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}" | base64 -d > apps/mobile/ios/Runner/GoogleService-Info.plist
-      - name: Use precompiled Rust artifacts
-        run: |
-          printf '%s\n' 'use_precompiled_binaries: true' > apps/mobile/cargokit_options.yaml
       - run: flutter pub get
         working-directory: apps/mobile
       - name: Fetch signing files
@@ -70,6 +67,7 @@ jobs:
       - name: Build iOS release
         working-directory: apps/mobile
         run: |
+          printf '\nCOMPILER_INDEX_STORE_ENABLE = NO\n' >> ios/Flutter/Release.xcconfig
           flutter build ipa --release \
             --export-options-plist="$HOME/export_options.plist" \
             --dart-define=REVENUECAT_PUBLIC_KEY="${REVENUECAT_PUBLIC_KEY}"

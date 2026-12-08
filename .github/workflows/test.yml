@@ -78,6 +78,11 @@ jobs:
           cache: true
       - run: flutter pub get
         working-directory: apps/mobile
+      - name: Cache Flutter native asset hooks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/.dart_tool/hooks_runner
+          key: ${{ runner.os }}-flutter-hooks-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}
       - name: Generate SSH private key smoke credentials
         run: |
           mkdir -p tools/ssh-jump-smoke/generated
@@ -132,14 +137,14 @@ jobs:
         run: docker compose -f tools/ssh-jump-smoke/docker-compose.yml down -v
 
   mobile-test:
-    name: mobile-test (${{ matrix.shard }}/3)
+    name: mobile-test (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3, 4, 5]
     env:
-      TOTAL_SHARDS: 3
+      TOTAL_SHARDS: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read Flutter version from .mise.toml
@@ -151,6 +156,11 @@ jobs:
           cache: true
       - run: flutter pub get
         working-directory: apps/mobile
+      - name: Cache Flutter native asset hooks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/.dart_tool/hooks_runner
+          key: ${{ runner.os }}-flutter-hooks-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}
       - name: Restore Flutter test cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -198,17 +208,29 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read Flutter version from .mise.toml
+        id: mise
+        shell: pwsh
+        run: |
+          $mise = Get-Content .mise.toml -Raw
+          if ($mise -notmatch 'flutter\s*=\s*"([^"]+)"') {
+            throw 'Could not read Flutter version from .mise.toml'
+          }
+          "flutter_version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+      - name: Cache Windows Flutter SDK
+        id: flutter-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\flutter-install
+          key: Windows-flutter-sdk-${{ steps.mise.outputs.flutter_version }}
       - name: Set up Flutter from official archive
+        if: steps.flutter-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           Set-StrictMode -Version Latest
           $ErrorActionPreference = 'Stop'
 
-          $mise = Get-Content .mise.toml -Raw
-          if ($mise -notmatch 'flutter\s*=\s*"([^"]+)"') {
-            throw 'Could not read Flutter version from .mise.toml'
-          }
-          $version = $Matches[1]
+          $version = '${{ steps.mise.outputs.flutter_version }}'
           $manifestUrl = 'https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json'
           $manifest = Invoke-RestMethod -Uri $manifestUrl
           $release = $manifest.releases |
@@ -239,7 +261,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "7-Zip failed with exit code $LASTEXITCODE"
           }
-          "$installRoot\flutter\bin" >> $env:GITHUB_PATH
+      - name: Configure Flutter environment
+        shell: pwsh
+        run: |
+          "$env:RUNNER_TEMP\flutter-install\flutter\bin" >> $env:GITHUB_PATH
           "PUB_CACHE=$env:RUNNER_TEMP\pub-cache" >> $env:GITHUB_ENV
       - name: Restore Pub cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
