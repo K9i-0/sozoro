@@ -311,16 +311,19 @@ class ChatInputWithOverlays extends HookWidget {
     final pluginTokens = pluginEntities.map((c) => c.command).toSet();
     // Other sessions of this project, when the Bridge lets agents message
     // each other. Shown above plugins and files after `@`.
-    // Rebuilt only when the set of names changes: the session list is
-    // broadcast on every message of every session.
-    final sessionMentionsKey = chatCubit.supportsSessionMessaging
-        ? context.select<ActiveSessionsCubit?, String>(
-            (cubit) => sessionMentionCandidates(
+    // Always subscribe to ActiveSessionsCubit so reconnecting / receiving the
+    // first `session_list` with `session_messaging_v1` immediately updates
+    // candidates, while still rebuilding only when the set of names changes.
+    final sessionMentionsKey = context.select<ActiveSessionsCubit?, String>(
+      (cubit) => chatCubit.supportsSessionMessaging
+          ? sessionMentionCandidates(
               sessions: cubit?.state ?? const <SessionInfo>[],
               currentSessionId: sessionId,
-            ).map((c) => c.command).join('\u0001'),
-          )
-        : '';
+              currentProjectPath: historyProjectPath,
+              currentWorkspace: workspace,
+            ).map((c) => c.command).join('\u0001')
+          : '',
+    );
     final sessionMentions = sessionMentionsKey.isEmpty
         ? const <SlashCommand>[]
         : sessionMentionCandidates(
@@ -328,6 +331,8 @@ class ChatInputWithOverlays extends HookWidget {
                 context.read<ActiveSessionsCubit?>()?.state ??
                 const <SessionInfo>[],
             currentSessionId: sessionId,
+            currentProjectPath: historyProjectPath,
+            currentWorkspace: workspace,
           );
     final composerTokenConfig = ComposerTokenConfig(
       provider: provider,
@@ -495,44 +500,52 @@ class ChatInputWithOverlays extends HookWidget {
               hideCompletion(_CompletionOverlay.dollar, dollarPortalController);
             }
             hideCompletion(_CompletionOverlay.file, filePortalController);
-          } else if (mentionQuery != null &&
-              (projectFiles.isNotEmpty ||
-                  pluginEntities.isNotEmpty ||
-                  sessionMentions.isNotEmpty)) {
+          } else if (mentionQuery != null) {
             hideCompletion(_CompletionOverlay.slash, slashPortalController);
             hideCompletion(_CompletionOverlay.dollar, dollarPortalController);
-            final q = mentionQuery.toLowerCase();
-            final filteredPluginItems = [
-              ...filterSessionMentions(sessionMentions, q),
-              ...rankCommandCompletions(
-                pluginEntities,
-                '@$q',
-                (command) => command.command,
-              ),
-            ];
-            final scored =
-                projectFiles
-                    .map((f) => (file: f, score: scoreFileMentionPath(f, q)))
-                    .where((e) => e.score >= 0)
-                    .toList()
-                  ..sort((a, b) {
-                    final cmp = a.score.compareTo(b.score);
-                    return cmp != 0
-                        ? cmp
-                        : a.file.length.compareTo(b.file.length);
-                  });
-            final filtered = scored.take(15).map((e) => e.file).toList();
-            if (filteredPluginItems.isNotEmpty || filtered.isNotEmpty) {
-              filteredPlugins.value = filteredPluginItems;
-              filteredFiles.value = filtered;
-              showCompletion(
-                _CompletionOverlay.file,
-                filteredPluginItems.length + filtered.length,
-                filePortalController,
-              );
-            } else {
+            if (projectFiles.isEmpty &&
+                pluginEntities.isEmpty &&
+                sessionMentions.isEmpty) {
+              // Keep allowCompletionRef armed while waiting for async
+              // projectFiles / sessionMentions so the overlay opens as soon as
+              // candidates arrive.
               filteredPlugins.value = const [];
+              filteredFiles.value = const [];
               hideCompletion(_CompletionOverlay.file, filePortalController);
+            } else {
+              final q = mentionQuery.toLowerCase();
+              final filteredPluginItems = [
+                ...filterSessionMentions(sessionMentions, q),
+                ...rankCommandCompletions(
+                  pluginEntities,
+                  '@$q',
+                  (command) => command.command,
+                ),
+              ];
+              final scored =
+                  projectFiles
+                      .map((f) => (file: f, score: scoreFileMentionPath(f, q)))
+                      .where((e) => e.score >= 0)
+                      .toList()
+                    ..sort((a, b) {
+                      final cmp = a.score.compareTo(b.score);
+                      return cmp != 0
+                          ? cmp
+                          : a.file.length.compareTo(b.file.length);
+                    });
+              final filtered = scored.take(15).map((e) => e.file).toList();
+              if (filteredPluginItems.isNotEmpty || filtered.isNotEmpty) {
+                filteredPlugins.value = filteredPluginItems;
+                filteredFiles.value = filtered;
+                showCompletion(
+                  _CompletionOverlay.file,
+                  filteredPluginItems.length + filtered.length,
+                  filePortalController,
+                );
+              } else {
+                filteredPlugins.value = const [];
+                hideCompletion(_CompletionOverlay.file, filePortalController);
+              }
             }
           } else {
             filteredPlugins.value = const [];

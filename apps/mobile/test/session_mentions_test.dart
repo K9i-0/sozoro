@@ -83,6 +83,51 @@ void main() {
     expect(_commands([_session('aa11')], current: 'pending'), isEmpty);
   });
 
+  test(
+    'falls back to currentProjectPath when current session is not listed yet',
+    () {
+      final candidates = sessionMentionCandidates(
+        sessions: [
+          _session('aa11', provider: 'codex', name: 'Render'),
+          _session('bb22', projectPath: '/work/other', name: 'Elsewhere'),
+        ],
+        currentSessionId: 'new-session',
+        currentProjectPath: '/work/app',
+      );
+      expect(candidates.map((c) => c.command), ['@Render']);
+    },
+  );
+
+  test('falls back to currentWorkspace roots when current session is not listed yet', () {
+    final candidates = sessionMentionCandidates(
+      sessions: [
+        _session('aa11', projectPath: '/lib', name: 'Library'),
+        _session('bb22', projectPath: '/docs', name: 'Docs'),
+      ],
+      currentSessionId: 'new-session',
+      currentProjectPath: '/work/app',
+      currentWorkspace: const SessionWorkspaceInfo(
+        kind: 'project',
+        projectId: 'p1',
+        projectName: 'App + Lib',
+        rootPaths: ['/work/app', '/lib'],
+      ),
+    );
+    expect(candidates.map((c) => c.command), ['@Library']);
+  });
+
+  test('prefers listed current session roots over fallback projectPath once available', () {
+    final candidates = sessionMentionCandidates(
+      sessions: [
+        _session('me', projectPath: '/work/app', roots: ['/work/app', '/lib']),
+        _session('aa11', projectPath: '/lib', name: 'Library'),
+      ],
+      currentSessionId: 'me',
+      currentProjectPath: '/work/app',
+    );
+    expect(candidates.map((c) => c.command), ['@Library']);
+  });
+
   test('filters by the text typed after @', () {
     final candidates = sessionMentionCandidates(
       sessions: [

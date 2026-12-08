@@ -1185,9 +1185,6 @@ class BridgeService implements BridgeServiceBase {
                 final compatibility = announcedCompatibility!;
                 _protocolCompatibility = compatibility;
                 _rememberPromptHistoryBridgeId(bridgeInstanceId);
-                _sessions = _applyLocalDeliveryPendingInputs(sessions);
-                _clearPendingStartActionsForSessions(_sessions);
-                _publishSessionList();
                 _allowedDirs = allowedDirs;
                 _claudeModels = claudeModels;
                 _claudeModelOptions = claudeModelOptions;
@@ -1199,9 +1196,14 @@ class BridgeService implements BridgeServiceBase {
                 _codexProfiles = codexProfiles;
                 _defaultCodexProfile = defaultCodexProfile;
                 _codexAutoReviewDisabled = codexAutoReviewDisabled;
-                _codexAutoReviewPolicyController.add(codexAutoReviewDisabled);
                 _bridgeVersion = bridgeVersion;
                 _protocolCapabilities = protocolCapabilities;
+                _sessions = _applyLocalDeliveryPendingInputs(sessions);
+                _clearPendingStartActionsForSessions(_sessions);
+                // Publish after capabilities and model catalogs are updated so
+                // sessionList listeners immediately observe the new metadata.
+                _publishSessionList();
+                _codexAutoReviewPolicyController.add(codexAutoReviewDisabled);
                 var recentCapabilitiesChanged = false;
                 if (_recentFiltersPendingCapabilities &&
                     supportsRecentSessionFilters) {

@@ -306,7 +306,8 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
             lazy: false,
           ),
           BlocProvider(
-            create: (_) => ActiveSessionsCubit(const [], bridge.sessionList),
+            create: (_) =>
+                ActiveSessionsCubit(bridge.sessions, bridge.sessionList),
           ),
           BlocProvider(
             create: (_) =>

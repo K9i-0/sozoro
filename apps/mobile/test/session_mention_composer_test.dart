@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:ccpocket/features/chat_session/state/chat_session_cubit.dart';
 import 'package:ccpocket/features/chat_session/state/streaming_state_cubit.dart';
 import 'package:ccpocket/features/chat_session/widgets/chat_input_with_overlays.dart';
@@ -16,12 +19,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket/testing.dart';
+import 'package:web_socket_channel/adapter_web_socket_channel.dart';
 
 import 'chat_screen/helpers/chat_test_helpers.dart' show MockBridgeService;
 
 class _Bridge extends MockBridgeService {
   _Bridge({required this.messaging});
-  final bool messaging;
+  bool messaging;
 
   @override
   bool get supportsSessionMessaging => messaging;
@@ -45,26 +50,39 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const nativePasteChannel = MethodChannel('ccpocket/native_paste_bridge');
 
-  Future<ComposerTextEditingController> pumpComposer(
+  Future<
+    ({
+      ComposerTextEditingController input,
+      _Bridge bridge,
+      StreamController<List<SessionInfo>> sessionListController,
+    })
+  >
+  pumpComposer(
     WidgetTester tester, {
     required bool messaging,
     List<SessionInfo>? sessions,
+    String? initialProjectPath,
+    SessionWorkspaceInfo? workspace,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(nativePasteChannel, (_) async => null);
     final bridge = _Bridge(messaging: messaging);
+    final sessionListController =
+        StreamController<List<SessionInfo>>.broadcast();
     final streaming = StreamingStateCubit();
     final chat = ChatSessionCubit(
       sessionId: 'me',
       bridge: bridge,
       streamingCubit: streaming,
+      initialProjectPath: initialProjectPath,
     );
     final input = ComposerTextEditingController();
     addTearDown(() async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(nativePasteChannel, null);
+      await sessionListController.close();
       await chat.close();
       await streaming.close();
       bridge.dispose();
@@ -96,7 +114,7 @@ void main() {
                         _session('me'),
                         _session('aa11', name: 'Render', provider: 'codex'),
                       ],
-                  const Stream.empty(),
+                  sessionListController.stream,
                 ),
               ),
               BlocProvider<ChatSessionCubit>.value(value: chat),
@@ -106,6 +124,7 @@ void main() {
                 alignment: Alignment.bottomCenter,
                 child: ChatInputWithOverlays(
                   sessionId: 'me',
+                  workspace: workspace,
                   status: ProcessStatus.idle,
                   onGoToLatest: () {},
                   inputController: input,
@@ -117,13 +136,20 @@ void main() {
       ),
     );
     await tester.pump();
-    return input;
+    return (
+      input: input,
+      bridge: bridge,
+      sessionListController: sessionListController,
+    );
   }
 
   testWidgets('offers the other sessions after @ and inserts the name', (
     tester,
   ) async {
-    final input = await pumpComposer(tester, messaging: true);
+    final (:input, bridge: _, sessionListController: _) = await pumpComposer(
+      tester,
+      messaging: true,
+    );
     await tester.enterText(find.byKey(const ValueKey('message_input')), '@');
     await tester.pump();
 
@@ -138,7 +164,7 @@ void main() {
   testWidgets(
     'highlights multi-word session mention after selection in composer',
     (tester) async {
-      final input = await pumpComposer(
+      final (:input, bridge: _, sessionListController: _) = await pumpComposer(
         tester,
         messaging: true,
         sessions: [
@@ -187,5 +213,104 @@ void main() {
     await tester.pump();
 
     expect(find.text('@Render'), findsNothing);
+  });
+
+  testWidgets(
+    'offers peer sessions immediately before current session appears in ActiveSessionsCubit',
+    (tester) async {
+      await pumpComposer(
+        tester,
+        messaging: true,
+        initialProjectPath: '/work/app',
+        sessions: [_session('aa11', name: 'Render', provider: 'codex')],
+      );
+      await tester.enterText(find.byKey(const ValueKey('message_input')), '@');
+      await tester.pump();
+
+      expect(find.text('@Render'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'opens mention overlay automatically when session candidates arrive after typing @',
+    (tester) async {
+      final (input: _, bridge: _, :sessionListController) = await pumpComposer(
+        tester,
+        messaging: true,
+        initialProjectPath: '/work/app',
+        sessions: const [],
+      );
+      await tester.enterText(find.byKey(const ValueKey('message_input')), '@');
+      await tester.pump();
+      expect(find.text('@Render'), findsNothing);
+
+      sessionListController.add([
+        _session('me'),
+        _session('aa11', name: 'Render', provider: 'codex'),
+      ]);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('@Render'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'updates session mentions when session_messaging_v1 arrives on a later session_list',
+    (tester) async {
+      final (input: _, :bridge, :sessionListController) = await pumpComposer(
+        tester,
+        messaging: false,
+        initialProjectPath: '/work/app',
+        sessions: const [],
+      );
+      await tester.enterText(find.byKey(const ValueKey('message_input')), '@');
+      await tester.pump();
+      expect(find.text('@Render'), findsNothing);
+
+      bridge.messaging = true;
+      sessionListController.add([
+        _session('me'),
+        _session('aa11', name: 'Render', provider: 'codex'),
+      ]);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('@Render'), findsOneWidget);
+    },
+  );
+
+  test('BridgeService exposes supportsSessionMessaging before emitting sessionList', () async {
+    SharedPreferences.setMockInitialValues({});
+    final (client, server) = fakes();
+    final bridge = BridgeService(
+      channelFactory: (_) => AdapterWebSocketChannel(client),
+    );
+    addTearDown(() async {
+      bridge.dispose();
+      try {
+        await server.close();
+      } catch (_) {}
+    });
+
+    var observedSupport = false;
+    final received = Completer<void>();
+    final sub = bridge.sessionList.listen((_) {
+      observedSupport = bridge.supportsSessionMessaging;
+      if (!received.isCompleted) received.complete();
+    });
+    addTearDown(sub.cancel);
+
+    bridge.connect('ws://127.0.0.1:8765');
+    server.sendText(
+      jsonEncode({
+        'type': 'session_list',
+        'sessions': <dynamic>[],
+        'protocolCapabilities': ['session_messaging_v1'],
+      }),
+    );
+    await received.future.timeout(const Duration(seconds: 5));
+
+    expect(observedSupport, isTrue);
   });
 }

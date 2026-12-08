@@ -10,16 +10,28 @@ import '../widgets/slash_command_sheet.dart';
 /// A mention is plain text: the agent reads it and addresses the session
 /// with its own `send_message` tool, which resolves names and ids on the
 /// Bridge. See docs/session-messaging.md.
+///
+/// Right after a new or resumed session opens, [sessions] may not contain
+/// [currentSessionId] yet until the follow-up `session_list` arrives. Passing
+/// [currentProjectPath] / [currentWorkspace] lets peer candidates resolve
+/// immediately from the session metadata the screen already has.
 List<SlashCommand> sessionMentionCandidates({
   required List<SessionInfo> sessions,
   required String currentSessionId,
+  String? currentProjectPath,
+  SessionWorkspaceInfo? currentWorkspace,
 }) {
   SessionInfo? current;
   for (final session in sessions) {
     if (session.id == currentSessionId) current = session;
   }
-  if (current == null) return const [];
-  final roots = _projectRoots(current).toSet();
+  final roots = current != null
+      ? _projectRoots(current).toSet()
+      : _fallbackProjectRoots(
+          projectPath: currentProjectPath,
+          workspace: currentWorkspace,
+        ).toSet();
+  if (roots.isEmpty) return const [];
   final peers = [
     for (final session in sessions)
       if (session.id != currentSessionId &&
@@ -75,4 +87,17 @@ List<SlashCommand> filterSessionMentions(
 List<String> _projectRoots(SessionInfo session) {
   final roots = session.workspace?.rootPaths ?? const <String>[];
   return roots.isNotEmpty ? roots : [session.projectPath];
+}
+
+List<String> _fallbackProjectRoots({
+  String? projectPath,
+  SessionWorkspaceInfo? workspace,
+}) {
+  final workspaceRoots = [
+    for (final root in workspace?.rootPaths ?? const <String>[])
+      if (root.trim().isNotEmpty) root.trim(),
+  ];
+  if (workspaceRoots.isNotEmpty) return workspaceRoots;
+  final trimmedPath = projectPath?.trim() ?? '';
+  return trimmedPath.isNotEmpty ? [trimmedPath] : const [];
 }
