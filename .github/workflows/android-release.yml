@@ -40,7 +40,15 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null
           "$SDKMANAGER" "ndk;29.0.13846066"
-      - uses: gradle/gradle-build-action@ac2d340dc04d9e1113182899e983b5400c17cda1 # v3.5.0
+      - name: Restore Android Gradle cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/android/**/*.gradle*', 'apps/mobile/pubspec.lock') }}
+          restore-keys: |
+            android-gradle-
       # Android signing: decode keystore from base64 secret
       - name: Setup Android signing
         run: |
@@ -55,6 +63,11 @@ jobs:
         run: echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > apps/mobile/android/app/google-services.json
       - run: flutter pub get
         working-directory: apps/mobile
+      - name: Restore Flutter native asset hooks cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/.dart_tool/hooks_runner
+          key: ${{ runner.os }}-flutter-hooks-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}
       - name: Build Android release
         working-directory: apps/mobile
         run: |

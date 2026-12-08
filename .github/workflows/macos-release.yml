@@ -48,9 +48,9 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ steps.mise.outputs.flutter_version }}
-          # A cache saved by a tag run is scoped to that tag, so no later
-          # release can restore it: saving ~2 GB only cost a minute per run.
-          cache: false
+          # Restores the main-branch macOS arm64 Flutter/Pub caches warmed by
+          # ci-cache-warm.yml (exact hits skip post-job cache saves).
+          cache: true
 
       - run: flutter pub get
         working-directory: apps/mobile

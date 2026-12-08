@@ -1,0 +1,106 @@
+name: Warm Release Caches
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.mise.toml'
+      - 'apps/mobile/pubspec.lock'
+      - 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+      - 'apps/mobile/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+      - 'apps/mobile/android/gradle/**'
+      - 'apps/mobile/android/build.gradle*'
+      - 'apps/mobile/android/app/build.gradle*'
+      - 'apps/mobile/android/settings.gradle*'
+      - '.github/workflows/ci-cache-warm.yml'
+  schedule:
+    # Touch caches twice a week so GitHub Actions' 7-day unused cache TTL does not evict them.
+    - cron: '0 18 * * 1,4'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cache-warm
+  cancel-in-progress: true
+
+jobs:
+  warm-apple:
+    # Populates the main-branch macOS arm64 Flutter SDK, Pub cache, and iOS
+    # SwiftPM SourcePackages caches so macOS/iOS tag releases can restore them.
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read Flutter version from .mise.toml
+        id: mise
+        run: echo "flutter_version=$(grep 'flutter' .mise.toml | sed 's/.*= *\"//' | sed 's/\"//')" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ steps.mise.outputs.flutter_version }}
+          cache: true
+
+      - run: flutter pub get
+        working-directory: apps/mobile
+
+      - name: Cache iOS SwiftPM SourcePackages
+        id: ios-spm-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/build/ios/SourcePackages
+          key: ios-spm-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      - name: Populate iOS SwiftPM SourcePackages
+        if: steps.ios-spm-cache.outputs.cache-hit != 'true'
+        working-directory: apps/mobile
+        run: |
+          flutter build ios --config-only --release --no-codesign
+          xcodebuild -resolvePackageDependencies \
+            -project ios/Runner.xcodeproj \
+            -scheme Runner \
+            -clonedSourcePackagesDirPath build/ios/SourcePackages
+
+  warm-android-gradle:
+    # Populates the main-branch Gradle dependency cache so Android tag releases
+    # do not start from an empty Gradle home.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read Flutter version from .mise.toml
+        id: mise
+        run: echo "flutter_version=$(grep 'flutter' .mise.toml | sed 's/.*= *\"//' | sed 's/\"//')" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ steps.mise.outputs.flutter_version }}
+          cache: true
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Android Gradle home
+        id: gradle-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/android/**/*.gradle*', 'apps/mobile/pubspec.lock') }}
+          restore-keys: |
+            android-gradle-
+
+      - name: Populate Android Gradle dependencies
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        working-directory: apps/mobile
+        run: |
+          flutter pub get
+          flutter build appbundle --config-only --release
+          cd android
+          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath >/dev/null

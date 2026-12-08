@@ -41,9 +41,9 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ steps.mise.outputs.flutter_version }}
-          # A cache saved by a tag run is scoped to that tag, so no later
-          # release can restore it: saving ~2 GB only cost a minute per run.
-          cache: false
+          # Restores the main-branch macOS arm64 Flutter/Pub caches warmed by
+          # ci-cache-warm.yml (exact hits skip post-job cache saves).
+          cache: true
       - name: Install Codemagic CLI Tools
         run: |
           pipx install codemagic-cli-tools
@@ -52,6 +52,13 @@ jobs:
         run: echo "${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}" | base64 -d > apps/mobile/ios/Runner/GoogleService-Info.plist
       - run: flutter pub get
         working-directory: apps/mobile
+      - name: Restore iOS SwiftPM SourcePackages cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/mobile/build/ios/SourcePackages
+          key: ios-spm-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ios-spm-
       - name: Fetch signing files
         run: |
           app-store-connect fetch-signing-files "$BUNDLE_ID" \
