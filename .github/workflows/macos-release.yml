@@ -167,7 +167,7 @@ jobs:
           fi
           /usr/libexec/PlistBuddy -c "Delete :com.apple.security.get-task-allow" "$EXTRACTED_ENTITLEMENTS_PATH" || true
 
-          # CocoaPods embeds Sparkle with prebuilt helper binaries. Re-sign
+          # Swift Package Manager embeds Sparkle with prebuilt helper binaries. Re-sign
           # them with our Developer ID identity so notarization accepts the
           # nested updater tools and sees secure timestamps on every binary.
           SPARKLE_FRAMEWORK_PATH="$APP_PATH/Contents/Frameworks/Sparkle.framework"
