@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -194,10 +192,7 @@ class GalleryImageViewer extends HookWidget {
               left: 0,
               right: 0,
               bottom: 0,
-              child: _ImageInfoOverlay(
-                image: currentImage,
-                bottomPadding: MediaQuery.of(context).padding.bottom,
-              ),
+              child: _ImageInfoOverlay(image: currentImage),
             ),
         ],
       ),
@@ -208,14 +203,13 @@ class GalleryImageViewer extends HookWidget {
 /// Semi-transparent bottom overlay showing image metadata.
 class _ImageInfoOverlay extends StatelessWidget {
   final GalleryImage image;
-  final double bottomPadding;
 
-  const _ImageInfoOverlay({required this.image, this.bottomPadding = 0});
+  const _ImageInfoOverlay({required this.image});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.fromLTRB(16, 12, 16, math.max(bottomPadding, 12)),
+    return DecoratedBox(
+      key: const ValueKey('gallery_image_info_overlay'),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -223,46 +217,50 @@ class _ImageInfoOverlay extends StatelessWidget {
           colors: [Colors.transparent, Colors.black87],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            image.projectName,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              image.projectName,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              const Icon(Icons.access_time, size: 13, color: Colors.white70),
-              const SizedBox(width: 4),
-              Text(
-                _formatDateTime(image.addedAt),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              const SizedBox(width: 16),
-              const Icon(Icons.straighten, size: 13, color: Colors.white70),
-              const SizedBox(width: 4),
-              Text(
-                _formatFileSize(image.sizeBytes),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                image.mimeType.replaceFirst('image/', '').toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.access_time, size: 13, color: Colors.white70),
+                const SizedBox(width: 4),
+                Text(
+                  _formatDateTime(image.addedAt),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
-              ),
-            ],
-          ),
-        ],
+                const SizedBox(width: 16),
+                const Icon(Icons.straighten, size: 13, color: Colors.white70),
+                const SizedBox(width: 4),
+                Text(
+                  _formatFileSize(image.sizeBytes),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                const SizedBox(width: 16),
+                Text(
+                  image.mimeType.replaceFirst('image/', '').toUpperCase(),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +12,84 @@ import '../../../widgets/media_export_actions.dart';
 
 /// Comparison mode for the full-screen diff image viewer.
 enum DiffCompareMode { sideBySide, slider, overlay, toggle }
+
+/// Returns whether side-by-side diff comparison should stack images vertically
+/// instead of horizontally for the given viewport and image aspect ratios
+/// (`width / height`).
+bool diffImageSideBySideUsesVerticalLayout({
+  required double viewportAspectRatio,
+  required double? imageAspectRatio,
+}) {
+  if (imageAspectRatio == null ||
+      !imageAspectRatio.isFinite ||
+      imageAspectRatio <= 0 ||
+      !viewportAspectRatio.isFinite ||
+      viewportAspectRatio <= 0) {
+    return false;
+  }
+  // Vertical stacking fits each pane larger whenever imageAspectRatio exceeds
+  // viewportAspectRatio. A small margin keeps tall mobile screenshots (~9:16)
+  // side-by-side in a portrait viewport where horizontal comparison is natural.
+  return imageAspectRatio > viewportAspectRatio * 1.25;
+}
+
+double? _probeImageAspectRatio(Uint8List? bytes, {required bool isSvg}) {
+  if (bytes == null || bytes.isEmpty) return null;
+  if (isSvg) return _svgAspectRatio(bytes);
+  return _pngAspectRatio(bytes);
+}
+
+double? _pngAspectRatio(Uint8List bytes) {
+  if (bytes.length < 24) return null;
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (var i = 0; i < signature.length; i++) {
+    if (bytes[i] != signature[i]) return null;
+  }
+  final data = ByteData.sublistView(bytes);
+  final width = data.getUint32(16);
+  final height = data.getUint32(20);
+  if (width == 0 || height == 0) return null;
+  return width / height;
+}
+
+double? _svgAspectRatio(Uint8List bytes) {
+  final snippet = utf8.decode(
+    bytes.length > 2048 ? bytes.sublist(0, 2048) : bytes,
+    allowMalformed: true,
+  );
+  final viewBoxMatch = RegExp(
+    r'''viewBox\s*=\s*["']\s*[-+]?[\d.]+[\s,]+[-+]?[\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']''',
+    caseSensitive: false,
+  ).firstMatch(snippet);
+  if (viewBoxMatch != null) {
+    final width = double.tryParse(viewBoxMatch.group(1)!);
+    final height = double.tryParse(viewBoxMatch.group(2)!);
+    if (width != null && height != null && width > 0 && height > 0) {
+      return width / height;
+    }
+  }
+  final svgTagMatch = RegExp(
+    r'<svg\b[^>]*>',
+    caseSensitive: false,
+  ).firstMatch(snippet);
+  if (svgTagMatch == null) return null;
+  final svgTag = svgTagMatch.group(0)!;
+  final width = _parseSvgDimension(svgTag, 'width');
+  final height = _parseSvgDimension(svgTag, 'height');
+  if (width != null && height != null && width > 0 && height > 0) {
+    return width / height;
+  }
+  return null;
+}
+
+double? _parseSvgDimension(String svgTag, String attr) {
+  final match = RegExp(
+    '''\\b$attr\\s*=\\s*["']\\s*([\\d.]+)(?:px)?\\s*["']''',
+    caseSensitive: false,
+  ).firstMatch(svgTag);
+  if (match == null) return null;
+  return double.tryParse(match.group(1)!);
+}
 
 /// Formats a byte count into a human-readable string.
 String _formatFileSize(int bytes) {
@@ -59,6 +137,9 @@ class DiffImageViewer extends HookWidget {
     final l = AppLocalizations.of(context);
     final fileName = file.filePath.split('/').last;
     final chrome = resolveStandalonePaneChrome(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final topLabelInset =
+        mediaPadding.top + (chromeVisible.value ? kToolbarHeight : 0);
 
     void toggleChrome() => chromeVisible.value = !chromeVisible.value;
 
@@ -114,12 +195,14 @@ class DiffImageViewer extends HookWidget {
                       oldBytes: imageData.oldBytes,
                       newBytes: imageData.newBytes,
                       isSvg: imageData.isSvg,
+                      topLabelInset: topLabelInset,
                       onTap: toggleChrome,
                     ),
                     DiffCompareMode.slider => _SliderContent(
                       oldBytes: imageData.oldBytes!,
                       newBytes: imageData.newBytes!,
                       isSvg: imageData.isSvg,
+                      topLabelInset: topLabelInset,
                       onTap: toggleChrome,
                     ),
                     DiffCompareMode.overlay => _OverlayContent(
@@ -133,6 +216,7 @@ class DiffImageViewer extends HookWidget {
                       oldBytes: imageData.oldBytes!,
                       newBytes: imageData.newBytes!,
                       isSvg: imageData.isSvg,
+                      topLabelInset: topLabelInset,
                     ),
                   }
                 : _SingleImageContent(
@@ -143,6 +227,7 @@ class DiffImageViewer extends HookWidget {
                         : file.isDeleted
                         ? l.diffDeleted
                         : null,
+                    topLabelInset: topLabelInset,
                     onTap: toggleChrome,
                   ),
           ),
@@ -162,7 +247,6 @@ class DiffImageViewer extends HookWidget {
                     ? overlayOpacity.value
                     : null,
                 onOpacityChanged: (v) => overlayOpacity.value = v,
-                bottomPadding: MediaQuery.of(context).padding.bottom,
               ),
             ),
         ],
@@ -175,42 +259,173 @@ class DiffImageViewer extends HookWidget {
 // Side-by-side content (two independent zoomable panes)
 // ---------------------------------------------------------------------------
 
-class _SideBySideContent extends StatelessWidget {
+class _SideBySideContent extends StatefulWidget {
   final Uint8List? oldBytes;
   final Uint8List? newBytes;
   final bool isSvg;
+  final double topLabelInset;
   final VoidCallback onTap;
 
   const _SideBySideContent({
     required this.oldBytes,
     required this.newBytes,
     required this.isSvg,
+    required this.topLabelInset,
     required this.onTap,
   });
 
   @override
+  State<_SideBySideContent> createState() => _SideBySideContentState();
+}
+
+class _SideBySideContentState extends State<_SideBySideContent> {
+  ImageStream? _imageStream;
+  ImageStreamListener? _imageStreamListener;
+  double? _imageAspectRatio;
+
+  Uint8List? get _referenceBytes => widget.newBytes ?? widget.oldBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _imageAspectRatio = _probeImageAspectRatio(
+      _referenceBytes,
+      isSvg: widget.isSvg,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolveImageAspectRatio();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SideBySideContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.newBytes != widget.newBytes ||
+        oldWidget.oldBytes != widget.oldBytes ||
+        oldWidget.isSvg != widget.isSvg) {
+      _imageAspectRatio = _probeImageAspectRatio(
+        _referenceBytes,
+        isSvg: widget.isSvg,
+      );
+      _resolveImageAspectRatio();
+    }
+  }
+
+  void _resolveImageAspectRatio() {
+    final bytes = _referenceBytes;
+    if (widget.isSvg || bytes == null || bytes.isEmpty) {
+      _removeImageStreamListener();
+      return;
+    }
+    final stream = MemoryImage(bytes)
+        .resolve(createLocalImageConfiguration(context));
+    if (stream.key == _imageStream?.key) return;
+    _removeImageStreamListener();
+    _imageStream = stream;
+    _imageStreamListener = ImageStreamListener(
+      (info, _) {
+        if (info.image.height <= 0) return;
+        final ratio = info.image.width / info.image.height;
+        if (!mounted || ratio == _imageAspectRatio) return;
+        setState(() => _imageAspectRatio = ratio);
+      },
+      onError: (_, _) {
+        // Error fallback is handled by the rendered image widget.
+      },
+    );
+    stream.addListener(_imageStreamListener!);
+  }
+
+  void _removeImageStreamListener() {
+    final listener = _imageStreamListener;
+    if (listener != null) {
+      _imageStream?.removeListener(listener);
+    }
+    _imageStreamListener = null;
+    _imageStream = null;
+  }
+
+  @override
+  void dispose() {
+    _removeImageStreamListener();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: _ZoomableMemoryImage(
-            bytes: oldBytes,
-            isSvg: isSvg,
-            label: l.diffBefore,
-            onTap: onTap,
-          ),
-        ),
-        const VerticalDivider(width: 1, thickness: 1, color: Colors.white24),
-        Expanded(
-          child: _ZoomableMemoryImage(
-            bytes: newBytes,
-            isSvg: isSvg,
-            label: l.diffAfter,
-            onTap: onTap,
-          ),
-        ),
-      ],
+    final mediaPadding = MediaQuery.paddingOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportAspectRatio = constraints.maxHeight > 0
+            ? constraints.maxWidth / constraints.maxHeight
+            : 1.0;
+        final vertical = diffImageSideBySideUsesVerticalLayout(
+          viewportAspectRatio: viewportAspectRatio,
+          imageAspectRatio: _imageAspectRatio,
+        );
+        if (vertical) {
+          return Column(
+            key: const ValueKey('diff_image_side_by_side_vertical'),
+            children: [
+              Expanded(
+                child: _ZoomableMemoryImage(
+                  bytes: widget.oldBytes,
+                  isSvg: widget.isSvg,
+                  label: l.diffBefore,
+                  topLabelInset: widget.topLabelInset,
+                  leftLabelInset: mediaPadding.left,
+                  onTap: widget.onTap,
+                ),
+              ),
+              const Divider(height: 1, thickness: 1, color: Colors.white24),
+              Expanded(
+                child: _ZoomableMemoryImage(
+                  bytes: widget.newBytes,
+                  isSvg: widget.isSvg,
+                  label: l.diffAfter,
+                  topLabelInset: 0,
+                  leftLabelInset: mediaPadding.left,
+                  onTap: widget.onTap,
+                ),
+              ),
+            ],
+          );
+        }
+        return Row(
+          key: const ValueKey('diff_image_side_by_side_horizontal'),
+          children: [
+            Expanded(
+              child: _ZoomableMemoryImage(
+                bytes: widget.oldBytes,
+                isSvg: widget.isSvg,
+                label: l.diffBefore,
+                topLabelInset: widget.topLabelInset,
+                leftLabelInset: mediaPadding.left,
+                onTap: widget.onTap,
+              ),
+            ),
+            const VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: Colors.white24,
+            ),
+            Expanded(
+              child: _ZoomableMemoryImage(
+                bytes: widget.newBytes,
+                isSvg: widget.isSvg,
+                label: l.diffAfter,
+                topLabelInset: widget.topLabelInset,
+                leftLabelInset: 0,
+                onTap: widget.onTap,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -223,12 +438,14 @@ class _SliderContent extends StatefulWidget {
   final Uint8List oldBytes;
   final Uint8List newBytes;
   final bool isSvg;
+  final double topLabelInset;
   final VoidCallback onTap;
 
   const _SliderContent({
     required this.oldBytes,
     required this.newBytes,
     required this.isSvg,
+    required this.topLabelInset,
     required this.onTap,
   });
 
@@ -321,15 +538,15 @@ class _SliderContentState extends State<_SliderContent> {
                   ),
                   // Before/After labels at top
                   Positioned(
-                    left: 8,
-                    top: 8,
+                    left: MediaQuery.paddingOf(context).left + 8,
+                    top: widget.topLabelInset + 8,
                     child: _ModeLabel(
                       text: AppLocalizations.of(context).diffBefore,
                     ),
                   ),
                   Positioned(
-                    right: 8,
-                    top: 8,
+                    right: MediaQuery.paddingOf(context).right + 8,
+                    top: widget.topLabelInset + 8,
                     child: _ModeLabel(
                       text: AppLocalizations.of(context).diffAfter,
                     ),
@@ -365,11 +582,13 @@ class _ToggleContent extends StatefulWidget {
   final Uint8List oldBytes;
   final Uint8List newBytes;
   final bool isSvg;
+  final double topLabelInset;
 
   const _ToggleContent({
     required this.oldBytes,
     required this.newBytes,
     required this.isSvg,
+    required this.topLabelInset,
   });
 
   @override
@@ -454,11 +673,15 @@ class _ToggleContentState extends State<_ToggleContent>
             ),
           ),
           // Current state label
-          Positioned(left: 8, top: 8, child: _ModeLabel(text: label)),
+          Positioned(
+            left: MediaQuery.paddingOf(context).left + 8,
+            top: widget.topLabelInset + 8,
+            child: _ModeLabel(text: label),
+          ),
           // Tap hint
           Positioned(
-            right: 8,
-            top: 8,
+            right: MediaQuery.paddingOf(context).right + 8,
+            top: widget.topLabelInset + 8,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
@@ -599,12 +822,14 @@ class _SingleImageContent extends StatelessWidget {
   final Uint8List? bytes;
   final bool isSvg;
   final String? label;
+  final double topLabelInset;
   final VoidCallback onTap;
 
   const _SingleImageContent({
     required this.bytes,
     required this.isSvg,
     this.label,
+    required this.topLabelInset,
     required this.onTap,
   });
 
@@ -614,6 +839,8 @@ class _SingleImageContent extends StatelessWidget {
       bytes: bytes,
       isSvg: isSvg,
       label: label,
+      topLabelInset: topLabelInset,
+      leftLabelInset: MediaQuery.paddingOf(context).left,
       onTap: onTap,
     );
   }
@@ -627,12 +854,16 @@ class _ZoomableMemoryImage extends StatefulWidget {
   final Uint8List? bytes;
   final bool isSvg;
   final String? label;
+  final double topLabelInset;
+  final double leftLabelInset;
   final VoidCallback? onTap;
 
   const _ZoomableMemoryImage({
     required this.bytes,
     required this.isSvg,
     this.label,
+    this.topLabelInset = 0,
+    this.leftLabelInset = 0,
     this.onTap,
   });
 
@@ -731,7 +962,11 @@ class _ZoomableMemoryImageState extends State<_ZoomableMemoryImage>
             ),
           ),
           if (widget.label != null)
-            Positioned(left: 8, top: 8, child: _ModeLabel(text: widget.label!)),
+            Positioned(
+              left: widget.leftLabelInset + 8,
+              top: widget.topLabelInset + 8,
+              child: _ModeLabel(text: widget.label!),
+            ),
         ],
       ),
     );
@@ -749,7 +984,6 @@ class _BottomBar extends StatelessWidget {
   final DiffImageData imageData;
   final double? overlayOpacity;
   final ValueChanged<double> onOpacityChanged;
-  final double bottomPadding;
 
   const _BottomBar({
     required this.mode,
@@ -758,14 +992,13 @@ class _BottomBar extends StatelessWidget {
     required this.imageData,
     this.overlayOpacity,
     required this.onOpacityChanged,
-    required this.bottomPadding,
   });
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Container(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, math.max(bottomPadding, 12)),
+    return DecoratedBox(
+      key: const ValueKey('diff_image_bottom_bar'),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -773,105 +1006,109 @@ class _BottomBar extends StatelessWidget {
           colors: [Colors.transparent, Colors.black87],
         ),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Mode-specific controls above the segmented button
-          if (overlayOpacity != null) ...[
-            Row(
-              children: [
-                Text(
-                  l.diffBefore,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderThemeData(
-                      activeTrackColor: Colors.white70,
-                      inactiveTrackColor: Colors.white24,
-                      thumbColor: Colors.white,
-                      overlayColor: Colors.white.withValues(alpha: 0.1),
-                    ),
-                    child: Slider(
-                      value: overlayOpacity!,
-                      onChanged: onOpacityChanged,
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Mode-specific controls above the segmented button
+            if (overlayOpacity != null) ...[
+              Row(
+                children: [
+                  Text(
+                    l.diffBefore,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderThemeData(
+                        activeTrackColor: Colors.white70,
+                        inactiveTrackColor: Colors.white24,
+                        thumbColor: Colors.white,
+                        overlayColor: Colors.white.withValues(alpha: 0.1),
+                      ),
+                      child: Slider(
+                        value: overlayOpacity!,
+                        onChanged: onOpacityChanged,
+                      ),
                     ),
                   ),
-                ),
-                Text(
-                  l.diffAfter,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-          ],
-          if (mode == DiffCompareMode.slider) ...[
-            _ModeLabel(
-              text:
-                  '← ${l.diffBefore}'
-                  '  |  '
-                  '${l.diffAfter} →',
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (showModeSelector) ...[
-            SegmentedButton<DiffCompareMode>(
-              segments: [
-                ButtonSegment(
-                  value: DiffCompareMode.sideBySide,
-                  icon: const Icon(Icons.view_column_outlined, size: 18),
-                  label: Text(l.diffCompareSideBySide),
-                  tooltip: l.diffCompareSideBySide,
-                ),
-                ButtonSegment(
-                  value: DiffCompareMode.slider,
-                  icon: const Icon(Icons.compare, size: 18),
-                  label: Text(l.diffCompareSlider),
-                  tooltip: l.diffCompareSlider,
-                ),
-                ButtonSegment(
-                  value: DiffCompareMode.overlay,
-                  icon: const Icon(Icons.layers_outlined, size: 18),
-                  label: Text(l.diffCompareOverlay),
-                  tooltip: l.diffCompareOverlay,
-                ),
-                ButtonSegment(
-                  value: DiffCompareMode.toggle,
-                  icon: const Icon(Icons.swap_horiz, size: 18),
-                  label: Text(l.diffCompareToggle),
-                  tooltip: l.diffCompareToggle,
-                ),
-              ],
-              selected: {mode},
-              onSelectionChanged: (s) => onModeChanged(s.first),
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                foregroundColor: WidgetStateProperty.resolveWith((states) {
-                  if (states.contains(WidgetState.selected)) {
-                    return Colors.black;
-                  }
-                  return Colors.white70;
-                }),
-                backgroundColor: WidgetStateProperty.resolveWith((states) {
-                  if (states.contains(WidgetState.selected)) {
-                    return Colors.white;
-                  }
-                  return Colors.white.withValues(alpha: 0.1);
-                }),
-                side: WidgetStateProperty.all(
-                  const BorderSide(color: Colors.white24),
-                ),
-                textStyle: WidgetStateProperty.all(
-                  const TextStyle(fontSize: 12),
+                  Text(
+                    l.diffAfter,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+            ],
+            if (mode == DiffCompareMode.slider) ...[
+              _ModeLabel(
+                text:
+                    '← ${l.diffBefore}'
+                    '  |  '
+                    '${l.diffAfter} →',
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (showModeSelector) ...[
+              SegmentedButton<DiffCompareMode>(
+                segments: [
+                  ButtonSegment(
+                    value: DiffCompareMode.sideBySide,
+                    icon: const Icon(Icons.view_column_outlined, size: 18),
+                    label: Text(l.diffCompareSideBySide),
+                    tooltip: l.diffCompareSideBySide,
+                  ),
+                  ButtonSegment(
+                    value: DiffCompareMode.slider,
+                    icon: const Icon(Icons.compare, size: 18),
+                    label: Text(l.diffCompareSlider),
+                    tooltip: l.diffCompareSlider,
+                  ),
+                  ButtonSegment(
+                    value: DiffCompareMode.overlay,
+                    icon: const Icon(Icons.layers_outlined, size: 18),
+                    label: Text(l.diffCompareOverlay),
+                    tooltip: l.diffCompareOverlay,
+                  ),
+                  ButtonSegment(
+                    value: DiffCompareMode.toggle,
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    label: Text(l.diffCompareToggle),
+                    tooltip: l.diffCompareToggle,
+                  ),
+                ],
+                selected: {mode},
+                onSelectionChanged: (s) => onModeChanged(s.first),
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  foregroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.selected)) {
+                      return Colors.black;
+                    }
+                    return Colors.white70;
+                  }),
+                  backgroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.selected)) {
+                      return Colors.white;
+                    }
+                    return Colors.white.withValues(alpha: 0.1);
+                  }),
+                  side: WidgetStateProperty.all(
+                    const BorderSide(color: Colors.white24),
+                  ),
+                  textStyle: WidgetStateProperty.all(
+                    const TextStyle(fontSize: 12),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
+              const SizedBox(height: 8),
+            ],
+            // Size info
+            _SizeInfoText(imageData: imageData),
           ],
-          // Size info
-          _SizeInfoText(imageData: imageData),
-        ],
+        ),
       ),
     );
   }

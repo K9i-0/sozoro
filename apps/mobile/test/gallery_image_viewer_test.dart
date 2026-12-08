@@ -160,4 +160,39 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('1 / 2'), findsOneWidget);
   });
+
+  testWidgets('metadata overlay respects landscape horizontal SafeArea', (
+    tester,
+  ) async {
+    const landscapeSize = Size(852, 393);
+    const landscapePadding = EdgeInsets.only(left: 59, right: 59, bottom: 21);
+    await tester.binding.setSurfaceSize(landscapeSize);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      _wrap(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: landscapeSize,
+            padding: landscapePadding,
+          ),
+          child: const GalleryImageViewer(
+            images: _images,
+            initialIndex: 0,
+            httpBaseUrl: 'http://localhost',
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final overlayRect = tester.getRect(
+      find.byKey(const ValueKey('gallery_image_info_overlay')),
+    );
+    expect(overlayRect.left, 0);
+    expect(overlayRect.right, landscapeSize.width);
+
+    final projectLabelRect = tester.getRect(find.text('project'));
+    expect(projectLabelRect.left, greaterThanOrEqualTo(landscapePadding.left));
+  });
 }
