@@ -2975,22 +2975,33 @@ describe("parseClientMessage field contracts", () => {
     );
   });
 
-  it.each(["fork", "rewind_dry_run"])(
-    "%s needs a session and a target message",
-    (type) => {
-      expectContract(
-        { type, sessionId: "s1", targetUuid: "u1" },
-        {
-          reject: [
-            { sessionId: undefined },
-            { sessionId: 5 },
-            { targetUuid: undefined },
-            { targetUuid: 5 },
-          ],
-        },
-      );
-    },
-  );
+  it("rewind_dry_run needs a session and a target message", () => {
+    expectContract(
+      { type: "rewind_dry_run", sessionId: "s1", targetUuid: "u1" },
+      {
+        reject: [
+          { sessionId: undefined },
+          { sessionId: 5 },
+          { targetUuid: undefined },
+          { targetUuid: 5 },
+        ],
+      },
+    );
+  });
+
+  it("fork needs a session and accepts an optional target message", () => {
+    expectContract(
+      { type: "fork", sessionId: "s1" },
+      {
+        accept: [{ targetUuid: "u1" }],
+        reject: [
+          { sessionId: undefined },
+          { sessionId: 5 },
+          { targetUuid: 5 },
+        ],
+      },
+    );
+  });
 
   it("take_screenshot", () => {
     expectContract(

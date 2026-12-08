@@ -147,6 +147,7 @@ vi.mock("./sdk-process.js", () => ({
 }));
 
 import { SessionManager } from "./session.js";
+import { AntigravityProcess } from "./antigravity-process.js";
 
 describe("SessionManager codex path", () => {
   it("preserves goal transitions queued during the initial lookup", async () => {
@@ -3083,5 +3084,103 @@ describe("SessionManager Claude session title", () => {
     manager.renameSession(sessionId, null);
     await vi.advanceTimersByTimeAsync(0);
     expect(manager.summary(sessionId)?.name).toBe("Login form fix");
+  });
+});
+
+describe("SessionManager Antigravity fork & autoReview metadata", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("preserves optional autoReview metadata in SessionSummary.pendingPermission", () => {
+    vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+    const manager = new SessionManager(() => {});
+    const sessionId = manager.create(
+      "/tmp/project-agy-autoreview",
+      undefined,
+      undefined,
+      undefined,
+      "antigravity",
+    );
+    const session = manager.get(sessionId)!;
+    const proc = session.process as AntigravityProcess;
+    const pendingWithAutoReview = {
+      toolUseId: "cmd-1",
+      toolName: "Bash",
+      input: { command: "git push" },
+      autoReview: {
+        decision: "escalated",
+        mode: "accept-edits",
+        trigger: { type: "default_fallback" },
+      },
+    };
+    vi.spyOn(proc, "getPendingPermissions").mockReturnValue([
+      pendingWithAutoReview,
+    ]);
+    proc.emit("status", "waiting_approval");
+
+    expect(manager.summary(sessionId)?.pendingPermission).toEqual(
+      pendingWithAutoReview,
+    );
+  });
+
+  it("seeds forked Antigravity history only when target has no replayed conversation", () => {
+    vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+    const manager = new SessionManager(() => {});
+    const sourceId = manager.create(
+      "/tmp/project-agy-fork",
+      undefined,
+      undefined,
+      undefined,
+      "antigravity",
+    );
+    const source = manager.get(sourceId)!;
+    source.process.emit("message", {
+      type: "user_input",
+      text: "Hello",
+      userMessageUuid: "u1",
+    });
+    source.process.emit("message", {
+      type: "assistant",
+      message: {
+        id: "a1",
+        role: "assistant",
+        model: "gemini-3.8-flash-high",
+        content: [{ type: "text", text: "Hi there!" }],
+      },
+    });
+
+    // Case 1: Target only has startup system(init) -> seeds inherited conversation before init
+    const targetId = manager.create(
+      "/tmp/project-agy-fork",
+      undefined,
+      undefined,
+      undefined,
+      "antigravity",
+    );
+    const target = manager.get(targetId)!;
+    target.process.emit("message", {
+      type: "system",
+      subtype: "init",
+      provider: "antigravity",
+      sessionId: "forked-conv-1",
+    });
+
+    expect(manager.seedForkedAntigravityHistory(sourceId, targetId)).toBe(true);
+    expect(target.history.map((m) => m.type)).toEqual([
+      "user_input",
+      "assistant",
+      "system",
+    ]);
+    expect(target.antigravityTranscript).toHaveLength(2);
+    expect(target.historyEntries.map((e) => e.seq)).toEqual([1, 2, 3]);
+
+    // Case 2: Target already has replayed conversation -> no duplication
+    expect(manager.seedForkedAntigravityHistory(sourceId, targetId)).toBe(false);
+    expect(target.history.map((m) => m.type)).toEqual([
+      "user_input",
+      "assistant",
+      "system",
+    ]);
   });
 });

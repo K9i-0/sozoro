@@ -1091,6 +1091,19 @@ export class BridgeWebSocketServer {
       }
     }
 
+    if (
+      provider === "antigravity" &&
+      session?.process instanceof AntigravityProcess
+    ) {
+      const agySettings = session.process.settings;
+      if (agySettings) {
+        msg.antigravity = agySettings;
+        if (agySettings.model !== undefined) {
+          msg.model = agySettings.model;
+        }
+      }
+    }
+
     return msg;
   }
 

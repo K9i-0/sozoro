@@ -20,7 +20,9 @@ import {
   elicitationContentFromAnswer,
   elicitationFieldsFromSchema,
   extractAntigravityCommandGrantKey,
+  extractAutoReviewMetadata,
   extractGeneratedImagePaths,
+  fileChangesFromContent,
   resolveAntigravityConfig,
   type AntigravityConfig,
 } from "./antigravity-process.js";
@@ -2816,5 +2818,460 @@ describe("AntigravityProcess image-generator subagent reports", () => {
       vi.useRealTimers();
       files.cleanup();
     }
+  });
+});
+
+describe("fileChangesFromContent multi-hunk consolidation (agy 1.5.22+)", () => {
+  it("merges multiple diff blocks for the same file into a single FileChange with one header", () => {
+    const changes = fileChangesFromContent(
+      [
+        {
+          type: "diff",
+          path: "/workspace/src/app.ts",
+          oldText: "const a = 1;",
+          newText: "const a = 2;",
+        },
+        {
+          type: "diff",
+          path: "/workspace/src/app.ts",
+          oldText: "const b = 10;",
+          newText: "const b = 20;",
+        },
+      ],
+      "/workspace",
+    );
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toEqual({
+      path: "/workspace/src/app.ts",
+      kind: "update",
+      diff: [
+        "--- a/src/app.ts",
+        "+++ b/src/app.ts",
+        "@@ -1,1 +1,1 @@",
+        "-const a = 1;",
+        "+const a = 2;",
+        "@@ -1,1 +1,1 @@",
+        "-const b = 10;",
+        "+const b = 20;",
+      ].join("\n"),
+    });
+  });
+
+  it("keeps different files separate while consolidating repeated blocks per file in order", () => {
+    const changes = fileChangesFromContent(
+      [
+        { type: "diff", path: "/workspace/a.ts", oldText: "x", newText: "y" },
+        { type: "diff", path: "/workspace/b.ts", oldText: null, newText: "new file" },
+        { type: "diff", path: "/workspace/a.ts", oldText: "m", newText: "n" },
+      ],
+      "/workspace",
+    );
+
+    expect(changes).toHaveLength(2);
+    expect(changes[0].path).toBe("/workspace/a.ts");
+    expect(changes[0].kind).toBe("update");
+    expect(changes[0].diff.match(/^--- /gm)).toHaveLength(1);
+    expect(changes[0].diff).toContain("-x\n+y");
+    expect(changes[0].diff).toContain("-m\n+n");
+    expect(changes[1]).toEqual({
+      path: "/workspace/b.ts",
+      kind: "add",
+      diff: "--- /dev/null\n+++ b/b.ts\n@@ -0,0 +1,1 @@\n+new file",
+    });
+  });
+
+  it("skips empty unchanged hunks when another hunk for the same file has changes", () => {
+    const changes = fileChangesFromContent(
+      [
+        { type: "diff", path: "/workspace/a.ts", oldText: "same", newText: "same" },
+        { type: "diff", path: "/workspace/a.ts", oldText: "old", newText: "new" },
+      ],
+      "/workspace",
+    );
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0].diff).not.toContain("@@ -0,0 +0,0 @@");
+    expect(changes[0].diff).toContain("-old\n+new");
+  });
+
+  it("consolidates multi-hunk edit_file diffs on permission_request and completion tool_result", async () => {
+    const { proc, transport, update, messages } = await startSession();
+    proc.sendInput("edit foo.ts in two places");
+
+    const multiHunkContent = [
+      { type: "diff", path: "/workspace/foo.ts", oldText: "alpha", newText: "ALPHA" },
+      { type: "diff", path: "/workspace/foo.ts", oldText: "omega", newText: "OMEGA" },
+    ];
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "edit-1",
+      kind: "edit",
+      name: "edit_file",
+      status: "in_progress",
+      content: multiHunkContent,
+    });
+    transport.emit("message", {
+      jsonrpc: "2.0",
+      id: "perm-edit-1",
+      method: "session/request_permission",
+      params: {
+        toolCall: {
+          toolCallId: "edit-1",
+          kind: "edit",
+          name: "edit_file",
+          content: multiHunkContent,
+        },
+        options: [
+          { optionId: "allow", kind: "allow_once" },
+          { optionId: "deny", kind: "reject_once" },
+        ],
+      },
+    });
+
+    const req = ofType(messages, "permission_request")[0];
+    const reqChanges = req.input.changes as Array<{ path: string; kind: string; diff: string }>;
+    expect(reqChanges).toHaveLength(1);
+    expect(reqChanges[0].path).toBe("/workspace/foo.ts");
+    expect(reqChanges[0].diff.match(/^--- /gm)).toHaveLength(1);
+    expect(reqChanges[0].diff).toContain("-alpha\n+ALPHA");
+    expect(reqChanges[0].diff).toContain("-omega\n+OMEGA");
+
+    expect(proc.approve("edit-1")).toBe(true);
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "edit-1",
+      kind: "edit",
+      status: "completed",
+      content: multiHunkContent,
+    });
+
+    const completedResult = ofType(messages, "tool_result").find(
+      (m) => m.toolUseId === "edit-1" && m.permissionOutcome === undefined,
+    );
+    expect(completedResult?.content.match(/^--- /gm)).toHaveLength(1);
+    expect(completedResult?.content).toContain("-alpha\n+ALPHA");
+    expect(completedResult?.content).toContain("-omega\n+OMEGA");
+    proc.stop();
+  });
+});
+
+describe("AntigravityProcess autoReview metadata (agy 1.5.25+)", () => {
+  it("extracts autoReview metadata and preserves unknown fields and triggers", () => {
+    expect(
+      extractAutoReviewMetadata({
+        antigravity: {
+          autoReview: {
+            decision: "escalated",
+            mode: "accept-edits",
+            trigger: { type: "default_fallback" },
+          },
+        },
+      }),
+    ).toEqual({
+      decision: "escalated",
+      mode: "accept-edits",
+      trigger: { type: "default_fallback" },
+    });
+
+    expect(
+      extractAutoReviewMetadata({
+        antigravity: {
+          autoReview: {
+            decision: "escalated",
+            mode: "auto",
+            reason: "outside workspace",
+            trigger: { type: "policy_rule", rule: "rm -rf", reason: "destructive", extra: 42 },
+            customFlag: true,
+          },
+        },
+      }),
+    ).toEqual({
+      decision: "escalated",
+      mode: "auto",
+      reason: "outside workspace",
+      trigger: { type: "policy_rule", rule: "rm -rf", reason: "destructive", extra: 42 },
+      customFlag: true,
+    });
+
+    expect(extractAutoReviewMetadata(undefined)).toBeUndefined();
+    expect(extractAutoReviewMetadata({ antigravity: { autoReview: true } })).toBeUndefined();
+    expect(extractAutoReviewMetadata({ antigravity: { autoReview: {} } })).toBeUndefined();
+  });
+
+  it("detects autoReview capability in initialize and propagates metadata from params._meta, toolCall._meta, and tool_call_update._meta", async () => {
+    const { proc, transport, update, messages } = await startSession({
+      initialize: {
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "Antigravity ACP Server", version: "1.5.26" },
+          agentCapabilities: {
+            sessionCapabilities: { fork: {}, load: {}, list: {} },
+            _meta: { antigravity: { autoReview: true } },
+          },
+        },
+      },
+    });
+    expect(proc.supportsAutoReview).toBe(true);
+    proc.sendInput("run commands");
+
+    // 1. params._meta takes precedence over toolCall._meta and tool_call_update._meta
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "cmd-1",
+      kind: "execute",
+      rawInput: { CommandLine: "git push" },
+      status: "in_progress",
+    });
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "cmd-1",
+      status: "pending",
+      _meta: {
+        antigravity: {
+          autoReview: {
+            decision: "escalated",
+            mode: "accept-edits",
+            trigger: { type: "from_update" },
+          },
+        },
+      },
+    });
+    transport.emit("message", {
+      jsonrpc: "2.0",
+      id: "perm-1",
+      method: "session/request_permission",
+      params: {
+        _meta: {
+          antigravity: {
+            autoReview: {
+              decision: "escalated",
+              mode: "accept-edits",
+              trigger: { type: "default_fallback" },
+            },
+          },
+        },
+        toolCall: {
+          toolCallId: "cmd-1",
+          kind: "execute",
+          rawInput: { CommandLine: "git push" },
+          _meta: {
+            antigravity: {
+              autoReview: {
+                decision: "escalated",
+                mode: "accept-edits",
+                trigger: { type: "from_tool_call" },
+              },
+            },
+          },
+        },
+        options: [
+          { optionId: "allow", kind: "allow_once" },
+          { optionId: "deny", kind: "reject_once" },
+        ],
+      },
+    });
+
+    const req1 = ofType(messages, "permission_request")[0];
+    expect(req1.autoReview).toEqual({
+      decision: "escalated",
+      mode: "accept-edits",
+      trigger: { type: "default_fallback" },
+    });
+    expect(proc.getPendingPermission("cmd-1")?.autoReview).toEqual(req1.autoReview);
+    expect(proc.approve("cmd-1")).toBe(true);
+
+    // 2. Fallback to toolCall._meta when params._meta is absent
+    transport.emit("message", {
+      jsonrpc: "2.0",
+      id: "perm-2",
+      method: "session/request_permission",
+      params: {
+        toolCall: {
+          toolCallId: "cmd-2",
+          kind: "execute",
+          rawInput: { CommandLine: "rm -rf build" },
+          _meta: {
+            antigravity: {
+              autoReview: {
+                decision: "escalated",
+                mode: "auto",
+                trigger: { type: "risk_classifier", reason: "destructive command" },
+              },
+            },
+          },
+        },
+        options: [
+          { optionId: "allow", kind: "allow_once" },
+          { optionId: "deny", kind: "reject_once" },
+        ],
+      },
+    });
+    const req2 = ofType(messages, "permission_request")[1];
+    expect(req2.autoReview).toEqual({
+      decision: "escalated",
+      mode: "auto",
+      trigger: { type: "risk_classifier", reason: "destructive command" },
+    });
+    expect(proc.approve("cmd-2")).toBe(true);
+
+    // 3. Fallback to tool_call_update._meta when neither params._meta nor toolCall._meta has it
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "cmd-3",
+      kind: "execute",
+      rawInput: { CommandLine: "curl https://example.com" },
+      status: "in_progress",
+    });
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "cmd-3",
+      status: "pending",
+      _meta: {
+        antigravity: {
+          autoReview: {
+            decision: "escalated",
+            mode: "auto",
+            trigger: { type: "network_access", rule: "deny_external" },
+          },
+        },
+      },
+    });
+    transport.emit("message", {
+      jsonrpc: "2.0",
+      id: "perm-3",
+      method: "session/request_permission",
+      params: {
+        toolCall: {
+          toolCallId: "cmd-3",
+          kind: "execute",
+          rawInput: { CommandLine: "curl https://example.com" },
+        },
+        options: [
+          { optionId: "allow", kind: "allow_once" },
+          { optionId: "deny", kind: "reject_once" },
+        ],
+      },
+    });
+    const req3 = ofType(messages, "permission_request")[2];
+    expect(req3.autoReview).toEqual({
+      decision: "escalated",
+      mode: "auto",
+      trigger: { type: "network_access", rule: "deny_external" },
+    });
+    expect(proc.getPendingPermissions()[0]?.autoReview).toEqual(req3.autoReview);
+    expect(proc.approve("cmd-3")).toBe(true);
+
+    // 4. Omitted when no autoReview metadata is present
+    transport.emit("message", {
+      jsonrpc: "2.0",
+      id: "perm-4",
+      method: "session/request_permission",
+      params: {
+        toolCall: {
+          toolCallId: "cmd-4",
+          kind: "execute",
+          rawInput: { CommandLine: "ls" },
+        },
+        options: [
+          { optionId: "allow", kind: "allow_once" },
+          { optionId: "deny", kind: "reject_once" },
+        ],
+      },
+    });
+    const req4 = ofType(messages, "permission_request")[3];
+    expect("autoReview" in req4).toBe(false);
+    expect(proc.getPendingPermission("cmd-4")?.autoReview).toBeUndefined();
+    proc.stop();
+  });
+});
+
+describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
+  it("detects sessionCapabilities.fork and forks from the tail without mutating the source session", async () => {
+    const { proc, transport } = await startSession({
+      initialize: {
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "Antigravity ACP Server", version: "1.5.26" },
+          agentCapabilities: {
+            sessionCapabilities: { fork: {}, load: {}, list: {} },
+          },
+        },
+      },
+      "session/fork": {
+        result: {
+          sessionId: "forked-session-1",
+          models: {
+            currentModelId: "gemini-3.8-flash-high",
+            availableModels: [
+              { modelId: "gemini-3.8-flash-high", name: "Gemini 3.8 Flash (High)" },
+            ],
+          },
+          modes: {
+            currentModeId: "default",
+            availableModes: [{ id: "default" }, { id: "accept-edits" }],
+          },
+          configOptions: [],
+          _meta: { antigravity: { tier: { name: "Google AI Ultra" } } },
+        },
+      },
+    });
+
+    expect(proc.supportsFork).toBe(true);
+    expect(proc.settings.supportsFork).toBe(true);
+    const originalId = proc.sessionId;
+    const forked = await proc.forkSession();
+
+    expect(forked.sessionId).toBe("forked-session-1");
+    expect(forked.state.model).toBe("gemini-3.8-flash-high");
+    expect(forked.state.permissionMode).toBe("default");
+    expect(forked.state.tier).toEqual({ name: "Google AI Ultra" });
+    // Source session keeps its original session ID and state.
+    expect(proc.sessionId).toBe(originalId);
+    const forkReq = transport.written.find((m) => m.method === "session/fork");
+    expect(forkReq?.params).toEqual({
+      sessionId: originalId,
+      cwd: "/workspace",
+      mcpServers: [],
+    });
+    proc.stop();
+  });
+
+  it("also detects snake_case session_capabilities.fork", async () => {
+    const { proc } = await startSession({
+      initialize: {
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "Antigravity ACP Server", version: "1.5.23" },
+          agentCapabilities: {
+            session_capabilities: { fork: true },
+          },
+        },
+      },
+    });
+    expect(proc.supportsFork).toBe(true);
+    expect(proc.settings.supportsFork).toBe(true);
+    proc.stop();
+  });
+
+  it("rejects forkSession with a clear error when agy does not advertise fork capability", async () => {
+    const { proc } = await startSession({
+      initialize: {
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "Antigravity ACP Server", version: "1.5.22" },
+          agentCapabilities: {
+            sessionCapabilities: { load: {}, list: {} },
+          },
+        },
+      },
+    });
+
+    expect(proc.supportsFork).toBe(false);
+    expect(proc.settings.supportsFork).toBe(false);
+    await expect(proc.forkSession()).rejects.toThrow(
+      /does not support session fork/i,
+    );
+    proc.stop();
   });
 });

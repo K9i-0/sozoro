@@ -92,6 +92,21 @@ export type CodexPermissionsMode =
   | "fullAccess"
   | "custom";
 
+export interface AutoReviewTrigger {
+  type?: string;
+  reason?: string;
+  rule?: string;
+  [key: string]: unknown;
+}
+
+export interface AutoReviewMetadata {
+  decision?: string;
+  mode?: string;
+  reason?: string;
+  trigger?: AutoReviewTrigger;
+  [key: string]: unknown;
+}
+
 export type Provider = "claude" | "codex" | "antigravity";
 
 export type CodexGoalStatus =
@@ -634,7 +649,7 @@ export type ClientMessage =
       mode: "conversation" | "code" | "both";
     }
   | { type: "rewind_dry_run"; sessionId: string; targetUuid: string }
-  | { type: "fork"; sessionId: string; targetUuid: string }
+  | { type: "fork"; sessionId: string; targetUuid?: string }
   | {
       /**
        * Stop a session and continue its task in a new session of another
@@ -1312,6 +1327,7 @@ export type ServerMessage =
       toolUseId: string;
       toolName: string;
       input: Record<string, unknown>;
+      autoReview?: AutoReviewMetadata;
     }
   | { type: "permission_resolved"; toolUseId: string }
   | { type: "stream_delta"; text: string }
@@ -2967,10 +2983,8 @@ export function parseClientMessage(data: string): ClientMessage | null {
           return null;
         break;
       case "fork":
-        if (
-          typeof msg.sessionId !== "string" ||
-          typeof msg.targetUuid !== "string"
-        )
+        if (typeof msg.sessionId !== "string") return null;
+        if (msg.targetUuid !== undefined && typeof msg.targetUuid !== "string")
           return null;
         break;
       case "handoff_session":

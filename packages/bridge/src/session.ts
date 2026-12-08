@@ -40,6 +40,7 @@ import type {
   ServerMessage,
   ProcessStatus,
   AssistantToolUseContent,
+  AutoReviewMetadata,
   Provider,
   QueuedInputItem,
   CodexGoal,
@@ -276,6 +277,7 @@ export interface SessionSummary {
     toolUseId: string;
     toolName: string;
     input: Record<string, unknown>;
+    autoReview?: AutoReviewMetadata;
   };
   queuedInput?: QueuedInputItem;
   /** Messages from other sessions that wait to be delivered. */
@@ -1770,6 +1772,68 @@ export class SessionManager {
     return delivery != null && !delivery.deferred && !delivery.discarded;
   }
 
+  /**
+   * Copies inherited conversation history and transcript from a forked
+   * Antigravity source session into the newly created session when
+   * `session/load` did not replay any conversation messages.
+   */
+  seedForkedAntigravityHistory(
+    sourceSessionId: string,
+    targetSessionId: string,
+  ): boolean {
+    const source = this.sessions.get(sourceSessionId);
+    const target = this.sessions.get(targetSessionId);
+    if (!source || !target) return false;
+    if (source.provider !== "antigravity" || target.provider !== "antigravity") {
+      return false;
+    }
+    const hasConversation = target.history.some(
+      (msg) =>
+        msg.type === "user_input" ||
+        msg.type === "assistant" ||
+        msg.type === "tool_result" ||
+        msg.type === "context_compaction",
+    );
+    if (hasConversation) return false;
+
+    const inheritedMessages = source.history.filter(
+      (msg) =>
+        msg.type === "user_input" ||
+        msg.type === "assistant" ||
+        msg.type === "tool_result" ||
+        msg.type === "context_compaction" ||
+        msg.type === "result",
+    );
+    const inheritedTranscript = source.antigravityTranscript?.map((item) =>
+      structuredClone(item),
+    );
+    if (inheritedMessages.length === 0 && !inheritedTranscript?.length) {
+      return false;
+    }
+
+    const startupMessages = target.history.slice();
+    target.history = [];
+    target.historyEntries = [];
+    target.historyRevision = 0;
+    target.historyLowWatermark = 1;
+    target.antigravityTranscript = [];
+    for (const msg of inheritedMessages) {
+      const cloned = structuredClone(msg);
+      delete (cloned as Record<string, unknown>).historySeq;
+      this.appendHistoryToSession(target, cloned);
+    }
+    for (const msg of startupMessages) {
+      const cloned = structuredClone(msg);
+      delete (cloned as Record<string, unknown>).historySeq;
+      this.appendHistoryToSession(target, cloned);
+    }
+    if (inheritedTranscript && inheritedTranscript.length > 0) {
+      target.antigravityTranscript = inheritedTranscript;
+    }
+    target.olderHistoryDropped = source.olderHistoryDropped;
+    return true;
+  }
+
   private buildSessionSummary(session: SessionInfo): SessionSummary {
     const codexSettings = session.process instanceof CodexProcess
       ? withDerivedCodexPermissionsMode(
@@ -1785,6 +1849,7 @@ export class SessionManager {
             toolUseId: string;
             toolName: string;
             input: Record<string, unknown>;
+            autoReview?: AutoReviewMetadata;
           }
         | undefined;
       getPendingPermissions?: () =>
@@ -1792,6 +1857,7 @@ export class SessionManager {
             toolUseId: string;
             toolName: string;
             input: Record<string, unknown>;
+            autoReview?: AutoReviewMetadata;
           }>
         | undefined;
     };

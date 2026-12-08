@@ -396,6 +396,11 @@ export async function forkClaudeSession(
     return;
   }
 
+  if (!targetUuid.trim()) {
+    fail("Fork target UUID is required for Claude sessions");
+    return;
+  }
+
   const history = await getSessionHistory(claudeSessionId);
   const targetIndex = history.findIndex(
     (message) => message.role === "assistant" && message.uuid === targetUuid,
@@ -570,6 +575,182 @@ export async function forkCodexSession(
       session: newSession,
       approvalsReviewer: newSession?.codexSettings?.approvalsReviewer,
       sandboxMode: newSession?.codexSettings?.sandboxMode,
+      sourceSessionId: sessionId,
+      forked: true,
+    }),
+  );
+  server.sendSessionList(ws);
+}
+
+/**
+ * Branch an Antigravity conversation from its current tail via ACP
+ * `session/fork` (agy 1.5.23+). The source session keeps running unchanged,
+ * and a new Bridge session attaches to the forked conversation with inherited
+ * history and store metadata.
+ */
+export async function forkAntigravitySession(
+  server: BridgeWebSocketServer,
+  ws: WebSocket,
+  sessionId: string,
+  targetUuid?: string,
+): Promise<void> {
+  const fail = (message: string): void => {
+    server.send(ws, {
+      type: "error",
+      sessionId,
+      message,
+      errorCode: "fork_failed",
+    });
+  };
+  const session = server.sessionManager.get(sessionId);
+  if (!session || session.provider !== "antigravity") {
+    fail(`Session ${sessionId} not found`);
+    return;
+  }
+  if (targetUuid !== undefined && targetUuid.trim().length > 0) {
+    fail("Antigravity only supports forking from the end of the conversation");
+    return;
+  }
+  const proc = session.process as AntigravityProcess;
+  if (typeof proc.forkSession !== "function") {
+    fail("Session is not an Antigravity session");
+    return;
+  }
+  const sourceProviderSessionId = proc.sessionId ?? session.claudeSessionId;
+  if (!sourceProviderSessionId || proc.isReady === false) {
+    fail("Antigravity session is not ready");
+    return;
+  }
+  if (
+    session.status !== "idle" ||
+    (proc.status ?? session.status) !== "idle" ||
+    proc.isTurnActive
+  ) {
+    fail("Cannot fork while Antigravity is running");
+    return;
+  }
+  if (session.queuedInput) {
+    fail("Cannot fork while Antigravity has queued input");
+    return;
+  }
+  if (!proc.supportsFork) {
+    fail(
+      "This version of Antigravity CLI does not support session fork (requires agy 1.5.23+)",
+    );
+    return;
+  }
+
+  server.flushSessionDeltaBatches(sessionId);
+  const forked = await proc.forkSession();
+  const forkedProviderSessionId = forked.sessionId;
+
+  const sourceRecord = server.antigravityStore.get(sourceProviderSessionId);
+  const model = forked.state.model ?? proc.model ?? sourceRecord?.model;
+  const permissionMode = proc.permissionMode ?? sourceRecord?.permissionMode;
+  const modeBeforePlan =
+    proc.currentModeBeforePlan ?? sourceRecord?.modeBeforePlan;
+  const compactions = sourceRecord?.compactions
+    ? sourceRecord.compactions.map((item) => ({ ...item }))
+    : undefined;
+  const permissionGrants = sourceRecord?.permissionGrants
+    ? {
+        ...(sourceRecord.permissionGrants.allowEdits
+          ? { allowEdits: true }
+          : {}),
+        ...(sourceRecord.permissionGrants.commands
+          ? { commands: [...sourceRecord.permissionGrants.commands] }
+          : {}),
+        ...(sourceRecord.permissionGrants.mcpTools
+          ? { mcpTools: [...sourceRecord.permissionGrants.mcpTools] }
+          : {}),
+      }
+    : undefined;
+
+  if (model) {
+    await server.antigravityStore.setModel(forkedProviderSessionId, model);
+  }
+  if (permissionMode) {
+    await server.antigravityStore.setPermissionMode(
+      forkedProviderSessionId,
+      permissionMode,
+      modeBeforePlan,
+    );
+  }
+  if (compactions) {
+    for (const compaction of compactions) {
+      await server.antigravityStore.addCompaction(
+        forkedProviderSessionId,
+        compaction,
+      );
+    }
+  }
+  if (permissionGrants) {
+    await server.antigravityStore.setPermissionGrants(
+      forkedProviderSessionId,
+      permissionGrants,
+    );
+  }
+
+  const workspace = workspaceForRuntimeSession(server, session);
+  const worktreeOpts: WorktreeOptions | undefined = session.worktreePath
+    ? {
+        existingWorktreePath: session.worktreePath,
+        worktreeBranch: session.worktreeBranch,
+      }
+    : undefined;
+  const additionalDirectories =
+    Array.isArray(proc.additionalDirectories) &&
+    proc.additionalDirectories.length > 0
+      ? [...proc.additionalDirectories]
+      : undefined;
+
+  const newSessionId = server.sessionManager.create(
+    session.projectPath,
+    {},
+    undefined,
+    worktreeOpts,
+    "antigravity",
+    undefined,
+    undefined,
+    {
+      sessionId: forkedProviderSessionId,
+      ...(model ? { model } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(modeBeforePlan ? { modeBeforePlan } : {}),
+      ...(compactions ? { compactions } : {}),
+      ...(permissionGrants ? { permissionGrants } : {}),
+      ...(additionalDirectories ? { additionalDirectories } : {}),
+    },
+  );
+  const newSession = server.sessionManager.get(newSessionId);
+  try {
+    if (
+      newSession?.process &&
+      typeof (newSession.process as AntigravityProcess).waitUntilReady ===
+        "function"
+    ) {
+      await (newSession.process as AntigravityProcess).waitUntilReady();
+      await server.sessionManager.waitForPendingMessages?.(newSessionId);
+    }
+  } catch (err) {
+    server.sessionManager.destroy(newSessionId);
+    throw err;
+  }
+  server.sessionManager.seedForkedAntigravityHistory?.(sessionId, newSessionId);
+  attachWorkspaceToRuntimeSession(server, newSessionId, workspace);
+
+  const forkedProc =
+    newSession?.process instanceof AntigravityProcess
+      ? newSession.process
+      : undefined;
+  server.send(
+    ws,
+    server.buildSessionCreatedMessage({
+      sessionId: newSessionId,
+      provider: "antigravity",
+      projectPath: session.projectPath,
+      session: newSession,
+      permissionMode: forkedProc?.permissionMode ?? permissionMode,
       sourceSessionId: sessionId,
       forked: true,
     }),

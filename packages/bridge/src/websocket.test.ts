@@ -177,18 +177,29 @@ vi.mock("./session.js", () => ({
       },
       pastMessages?: unknown[],
       _worktreeOptions?: unknown,
-      provider: "claude" | "codex" = "claude",
+      provider: "claude" | "codex" | "antigravity" = "claude",
       codexOptions?: unknown,
       creationOptions?: { deferProcessMessages?: boolean },
+      antigravityOptions?: unknown,
     ): string {
       const id = `s-${++this.seq}`;
+      const agyOpts =
+        antigravityOptions && typeof antigravityOptions === "object"
+          ? (antigravityOptions as Record<string, unknown>)
+          : undefined;
       const process = {
         status: "idle",
         isRunning: true,
+        isReady: true,
+        isTurnActive: false,
+        supportsFork: true,
         waitUntilReady: vi.fn(async () => {}),
-        sessionId: codexOptions && typeof codexOptions === "object" && "threadId" in codexOptions
-          ? (codexOptions as { threadId?: string }).threadId
-          : options?.sessionId,
+        sessionId:
+          provider === "antigravity" && typeof agyOpts?.sessionId === "string"
+            ? agyOpts.sessionId
+            : codexOptions && typeof codexOptions === "object" && "threadId" in codexOptions
+              ? (codexOptions as { threadId?: string }).threadId
+              : options?.sessionId,
         isWaitingForInput: true,
         setPermissionMode: vi.fn(async () => {}),
         approvalPolicy: "never",
@@ -259,14 +270,17 @@ vi.mock("./session.js", () => ({
         projectPath,
         startOptions: options,
         claudeSessionId:
-          codexOptions &&
-          typeof codexOptions === "object" &&
-          "threadId" in codexOptions
-            ? (codexOptions as { threadId?: string }).threadId
-            : options?.sessionId,
+          provider === "antigravity" && typeof agyOpts?.sessionId === "string"
+            ? agyOpts.sessionId
+            : codexOptions &&
+                typeof codexOptions === "object" &&
+                "threadId" in codexOptions
+              ? (codexOptions as { threadId?: string }).threadId
+              : options?.sessionId,
         pastMessages,
         codexInitialHistoryPending: false,
         codexOptions,
+        antigravityOptions: agyOpts,
         deferProcessMessages: creationOptions?.deferProcessMessages === true,
         codexSettings: codexOptions,
         history: [],
@@ -285,6 +299,23 @@ vi.mock("./session.js", () => ({
 
     get(id: string) {
       return this.sessions.get(id);
+    }
+
+    seedForkedAntigravityHistory(sourceId: string, targetId: string) {
+      const source = this.sessions.get(sourceId);
+      const target = this.sessions.get(targetId);
+      if (!source || !target) return false;
+      if (target.history.length > 0 || source.history.length === 0) return false;
+      target.history = [...source.history];
+      target.historyEntries = source.history.map((message: unknown, idx: number) => ({
+        seq: idx + 1,
+        message,
+      }));
+      target.historyRevision = target.historyEntries.length;
+      if (source.antigravityTranscript) {
+        target.antigravityTranscript = [...source.antigravityTranscript];
+      }
+      return true;
     }
 
     isUsageLimited(id: string) {
@@ -12657,6 +12688,393 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         message: "Cannot fork while Claude is running",
       });
       bridge.close();
+    });
+
+    it("rejects Claude fork when targetUuid is omitted", async () => {
+      const { bridge, ws, sessionId } = await startClaude();
+      await (bridge as any).handleClientMessage(
+        { type: "fork", sessionId },
+        ws,
+      );
+      await flush();
+      expect(JSON.parse(ws.send.mock.calls.at(-1)?.[0] as string)).toMatchObject({
+        type: "error",
+        sessionId,
+        errorCode: "fork_failed",
+        message: "Fork target UUID is required for Claude sessions",
+      });
+      bridge.close();
+    });
+  });
+
+  describe("Antigravity fork", () => {
+    const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+    async function setupAntigravity(options?: {
+      detectAntigravity?: boolean;
+      supportsFork?: boolean;
+      forkResult?: { sessionId: string; state: Record<string, unknown> };
+    }) {
+      const dir = mkdtempSync(join(tmpdir(), "ccpocket-agy-fork-"));
+      const store = new AntigravityStore(dir);
+      await store.setModel("agy-source-1", "gemini-3.8-flash-high");
+      await store.setPermissionMode("agy-source-1", "plan", "acceptEdits");
+      await store.addCompaction("agy-source-1", {
+        afterUserTurns: 1,
+        id: "cmp-fork-1",
+        timestamp: "2026-12-08T00:00:00Z",
+        trigger: "manual",
+      });
+      await store.setPermissionGrants("agy-source-1", {
+        allowEdits: true,
+        commands: ["prefix:git status"],
+      });
+
+      const bridge = new BridgeWebSocketServer({
+        server: httpServer,
+        detectAntigravity: async () => options?.detectAntigravity ?? true,
+        antigravityStore: store,
+      });
+      await (bridge as any).refreshAntigravityAvailability();
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+
+      const sessionId = (bridge as any).sessionManager.create(
+        dir,
+        {},
+        undefined,
+        undefined,
+        "antigravity",
+        undefined,
+        undefined,
+        { sessionId: "agy-source-1" },
+      );
+      const session = (bridge as any).sessionManager.get(sessionId);
+      const forkSession = vi.fn(
+        async () =>
+          options?.forkResult ?? {
+            sessionId: "agy-forked-2",
+            state: {
+              model: "gemini-3.8-flash-high",
+              models: [],
+              permissionMode: "default",
+              permissionModes: ["default", "acceptEdits", "auto", "plan"],
+            },
+          },
+      );
+      const agyProc = Object.create(AntigravityProcess.prototype) as any;
+      Object.defineProperties(agyProc, {
+        status: { value: "idle", writable: true, configurable: true },
+        isRunning: { value: true, writable: true, configurable: true },
+        isReady: { value: true, writable: true, configurable: true },
+        isTurnActive: { value: false, writable: true, configurable: true },
+        sessionId: { value: "agy-source-1", writable: true, configurable: true },
+        model: {
+          value: "gemini-3.8-flash-high",
+          writable: true,
+          configurable: true,
+        },
+        permissionMode: { value: "plan", writable: true, configurable: true },
+        currentModeBeforePlan: {
+          value: "acceptEdits",
+          writable: true,
+          configurable: true,
+        },
+        additionalDirectories: {
+          value: ["/extra/root"],
+          writable: true,
+          configurable: true,
+        },
+        supportsFork: {
+          value: options?.supportsFork ?? true,
+          writable: true,
+          configurable: true,
+        },
+        settings: {
+          value: {
+            model: "gemini-3.8-flash-high",
+            models: [],
+            modelOptions: [],
+            thoughtLevels: [],
+            permissionMode: "plan",
+            permissionModes: [
+              "default",
+              "acceptEdits",
+              "auto",
+              "plan",
+              "bypassPermissions",
+            ],
+            authMode: "login",
+            supportsFork: options?.supportsFork ?? true,
+          },
+          writable: true,
+          configurable: true,
+        },
+        forkSession: { value: forkSession, writable: true, configurable: true },
+        waitUntilReady: {
+          value: vi.fn(async () => {}),
+          writable: true,
+          configurable: true,
+        },
+        stop: { value: vi.fn(), writable: true, configurable: true },
+      });
+      session.process = agyProc;
+      session.status = "idle";
+      session.claudeSessionId = "agy-source-1";
+      session.history = [
+        { type: "user_input", text: "Hello Antigravity", userMessageUuid: "u1" },
+        {
+          type: "assistant",
+          message: {
+            id: "a1",
+            role: "assistant",
+            model: "gemini-3.8-flash-high",
+            content: [{ type: "text", text: "Hi from Antigravity!" }],
+          },
+        },
+      ];
+      session.antigravityTranscript = [
+        { role: "user", uuid: "u1", content: "Hello Antigravity" },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Hi from Antigravity!" }],
+        },
+      ];
+
+      return {
+        dir,
+        store,
+        bridge,
+        ws,
+        sessionId,
+        session,
+        agyProc,
+        forkSession,
+        cleanup: () => {
+          bridge.close();
+          rmSync(dir, { recursive: true, force: true });
+        },
+      };
+    }
+
+    it("advertises antigravity_fork_v1 only when agy is available", async () => {
+      const availableBridge = new BridgeWebSocketServer({
+        server: httpServer,
+        detectAntigravity: async () => true,
+      });
+      await (availableBridge as any).refreshAntigravityAvailability();
+      expect((availableBridge as any).protocolCapabilities()).toContain(
+        "antigravity_fork_v1",
+      );
+      availableBridge.close();
+
+      const unavailableBridge = new BridgeWebSocketServer({
+        server: httpServer,
+        detectAntigravity: async () => false,
+      });
+      await (unavailableBridge as any).refreshAntigravityAvailability();
+      expect((unavailableBridge as any).protocolCapabilities()).not.toContain(
+        "antigravity_fork_v1",
+      );
+      unavailableBridge.close();
+    });
+
+    it("forks from the tail, preserves source session, copies store metadata and history, and emits session_created", async () => {
+      const ctx = await setupAntigravity();
+      try {
+        await (ctx.bridge as any).handleClientMessage(
+          { type: "fork", sessionId: ctx.sessionId },
+          ctx.ws,
+        );
+
+        let sent: any[] = [];
+        let created: any;
+        await vi.waitFor(() => {
+          sent = ctx.ws.send.mock.calls.map((c: unknown[]) =>
+            JSON.parse(c[0] as string),
+          );
+          created = sent.find(
+            (m: any) => m.type === "system" && m.subtype === "session_created",
+          );
+          expect(created).toBeDefined();
+        });
+
+        expect(ctx.forkSession).toHaveBeenCalledTimes(1);
+        expect(created).toMatchObject({
+          type: "system",
+          subtype: "session_created",
+          provider: "antigravity",
+          projectPath: ctx.dir,
+          permissionMode: "plan",
+          sourceSessionId: ctx.sessionId,
+          forked: true,
+        });
+        expect(sent.some((m: any) => m.type === "session_list")).toBe(true);
+
+        // Also verify buildSessionCreatedMessage includes antigravity settings on real AntigravityProcess instances.
+        const createdWithAgySettings = (ctx.bridge as any).buildSessionCreatedMessage({
+          sessionId: ctx.sessionId,
+          provider: "antigravity",
+          projectPath: ctx.dir,
+          session: ctx.session,
+          permissionMode: "plan",
+          sourceSessionId: "src-1",
+          forked: true,
+        });
+        expect(createdWithAgySettings.antigravity).toMatchObject({
+          model: "gemini-3.8-flash-high",
+          supportsFork: true,
+        });
+        expect(createdWithAgySettings.model).toBe("gemini-3.8-flash-high");
+
+        // Source session keeps running untouched.
+        expect((ctx.bridge as any).sessionManager.get(ctx.sessionId)).toBeDefined();
+        expect(ctx.agyProc.stop).not.toHaveBeenCalled();
+
+        // Forked session receives provider session ID, inherited options, and history.
+        const forkedSession = (ctx.bridge as any).sessionManager.get(
+          created.sessionId,
+        );
+        expect(forkedSession).toBeDefined();
+        expect(forkedSession.claudeSessionId).toBe("agy-forked-2");
+        expect(forkedSession.antigravityOptions).toMatchObject({
+          sessionId: "agy-forked-2",
+          model: "gemini-3.8-flash-high",
+          permissionMode: "plan",
+          modeBeforePlan: "acceptEdits",
+          additionalDirectories: ["/extra/root"],
+          permissionGrants: {
+            allowEdits: true,
+            commands: ["prefix:git status"],
+          },
+        });
+        expect(forkedSession.history).toHaveLength(2);
+        expect(forkedSession.antigravityTranscript).toHaveLength(2);
+
+        // Store metadata copied for future resumes.
+        const storedFork = ctx.store.get("agy-forked-2");
+        expect(storedFork).toMatchObject({
+          model: "gemini-3.8-flash-high",
+          permissionMode: "plan",
+          modeBeforePlan: "acceptEdits",
+          permissionGrants: {
+            allowEdits: true,
+            commands: ["prefix:git status"],
+          },
+        });
+        expect(storedFork?.compactions).toHaveLength(1);
+      } finally {
+        ctx.cleanup();
+      }
+    });
+
+    it("rejects non-empty targetUuid, unsupported agy, running sessions, and queued input", async () => {
+      const ctx = await setupAntigravity();
+      try {
+        // 1. Non-empty targetUuid rejected (tail-only fork)
+        await (ctx.bridge as any).handleClientMessage(
+          { type: "fork", sessionId: ctx.sessionId, targetUuid: "u1" },
+          ctx.ws,
+        );
+        await flush();
+        expect(JSON.parse(ctx.ws.send.mock.calls.at(-1)?.[0] as string)).toMatchObject({
+          type: "error",
+          sessionId: ctx.sessionId,
+          errorCode: "fork_failed",
+          message: expect.stringMatching(/end of the conversation/i),
+        });
+
+        // 2. Running session rejected
+        ctx.session.status = "running";
+        ctx.ws.send.mockClear();
+        await (ctx.bridge as any).handleClientMessage(
+          { type: "fork", sessionId: ctx.sessionId },
+          ctx.ws,
+        );
+        await flush();
+        expect(JSON.parse(ctx.ws.send.mock.calls.at(-1)?.[0] as string)).toMatchObject({
+          type: "error",
+          sessionId: ctx.sessionId,
+          errorCode: "fork_failed",
+          message: "Cannot fork while Antigravity is running",
+        });
+        ctx.session.status = "idle";
+
+        // 3. Queued input rejected
+        ctx.session.queuedInput = { itemId: "q1", text: "next", createdAt: "2026-12-08T00:00:00Z" };
+        ctx.ws.send.mockClear();
+        await (ctx.bridge as any).handleClientMessage(
+          { type: "fork", sessionId: ctx.sessionId },
+          ctx.ws,
+        );
+        await flush();
+        expect(JSON.parse(ctx.ws.send.mock.calls.at(-1)?.[0] as string)).toMatchObject({
+          type: "error",
+          sessionId: ctx.sessionId,
+          errorCode: "fork_failed",
+          message: "Cannot fork while Antigravity has queued input",
+        });
+        ctx.session.queuedInput = undefined;
+
+        // 4. Older agy lacking sessionCapabilities.fork rejected clearly
+        ctx.agyProc.supportsFork = false;
+        ctx.ws.send.mockClear();
+        await (ctx.bridge as any).handleClientMessage(
+          { type: "fork", sessionId: ctx.sessionId },
+          ctx.ws,
+        );
+        await flush();
+        expect(JSON.parse(ctx.ws.send.mock.calls.at(-1)?.[0] as string)).toMatchObject({
+          type: "error",
+          sessionId: ctx.sessionId,
+          errorCode: "fork_failed",
+          message: expect.stringMatching(/does not support session fork/i),
+        });
+        expect(ctx.forkSession).not.toHaveBeenCalled();
+      } finally {
+        ctx.cleanup();
+      }
+    });
+
+    it("destroys the new session and keeps the source session if attaching the fork fails", async () => {
+      const ctx = await setupAntigravity();
+      try {
+        const origCreate = (ctx.bridge as any).sessionManager.create.bind(
+          (ctx.bridge as any).sessionManager,
+        );
+        let createdId: string | undefined;
+        vi.spyOn((ctx.bridge as any).sessionManager, "create").mockImplementation(
+          (...args: unknown[]) => {
+            createdId = origCreate(...args);
+            const created = (ctx.bridge as any).sessionManager.get(createdId);
+            created.process.waitUntilReady = vi.fn(async () => {
+              throw new Error("session/load failed");
+            });
+            return createdId!;
+          },
+        );
+        const destroySpy = vi.spyOn((ctx.bridge as any).sessionManager, "destroy");
+
+        await (ctx.bridge as any).handleClientMessage(
+          { type: "fork", sessionId: ctx.sessionId },
+          ctx.ws,
+        );
+
+        await vi.waitFor(() => {
+          expect(createdId).toBeDefined();
+          expect(destroySpy).toHaveBeenCalledWith(createdId);
+          expect(
+            JSON.parse(ctx.ws.send.mock.calls.at(-1)?.[0] as string),
+          ).toMatchObject({
+            type: "error",
+            sessionId: ctx.sessionId,
+            errorCode: "fork_failed",
+            message: "session/load failed",
+          });
+        });
+        expect((ctx.bridge as any).sessionManager.get(ctx.sessionId)).toBeDefined();
+      } finally {
+        ctx.cleanup();
+      }
     });
   });
 

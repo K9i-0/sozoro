@@ -18,6 +18,7 @@ import { SESSION_TOOL_SERVER_NAME } from "./session-messaging.js";
 import type { SessionToolServerSpec } from "./session-tool-relay.js";
 import type {
   AssistantContent,
+  AutoReviewMetadata,
   BackgroundTaskInfo,
   PermissionMode,
   ProcessStatus,
@@ -237,6 +238,14 @@ export interface AntigravitySettings {
   contextUsage?: AntigravityContextUsage;
   /** `agy` version. */
   agentVersion?: string;
+  /** Whether the connected `agy` CLI declared `sessionCapabilities.fork` (1.5.23+). */
+  supportsFork?: boolean;
+}
+
+/** Result of ACP `session/fork`. */
+export interface AntigravityForkResult {
+  sessionId: string;
+  state: AcpSessionState;
 }
 
 /** What a session can be started with, read without sending a prompt. */
@@ -369,6 +378,8 @@ interface PendingPermission {
     | { kind: "mcp"; tool: string };
   /** The swarm worker that asked. Its turns are not this session's turns. */
   worker?: string;
+  /** Auto-review escalation metadata attached by `agy` (1.5.25+). */
+  autoReview?: AutoReviewMetadata;
 }
 
 /** A swarm worker: its own conversation, opened here to hear what it asks for. */
@@ -577,6 +588,8 @@ interface ToolCallState {
     /** The subagent's conversation, once its file has been matched to the call. */
     conversationId?: string;
   };
+  /** Auto-review escalation metadata from `tool_call_update` `_meta`. */
+  autoReview?: AutoReviewMetadata;
 }
 
 interface ElicitationField {
@@ -664,14 +677,37 @@ export function cleanCommandOutput(raw: string): string {
 const DIFF_CONTEXT_LINES = 3;
 const DIFF_MAX_CELLS = 4_000_000;
 
-/** Minimal unified diff for the `{oldText, newText}` pairs ACP reports. */
-export function buildUnifiedDiff(
-  path: string,
+function cloneAutoReviewMetadata(
+  autoReview: AutoReviewMetadata,
+): AutoReviewMetadata {
+  const copy: AutoReviewMetadata = { ...autoReview };
+  if (isRecord(autoReview.trigger)) {
+    copy.trigger = { ...autoReview.trigger };
+  }
+  return copy;
+}
+
+/**
+ * Reads `_meta.antigravity.autoReview` from ACP `session/request_permission`
+ * or `tool_call_update` payloads (agy 1.5.25+). Preserves unknown fields and
+ * trigger shapes for forward compatibility.
+ */
+export function extractAutoReviewMetadata(
+  meta: unknown,
+): AutoReviewMetadata | undefined {
+  if (!isRecord(meta)) return undefined;
+  const antigravity = isRecord(meta.antigravity) ? meta.antigravity : undefined;
+  if (!antigravity) return undefined;
+  const raw = antigravity.autoReview;
+  if (!isRecord(raw) || Object.keys(raw).length === 0) return undefined;
+  return cloneAutoReviewMetadata(raw as AutoReviewMetadata);
+}
+
+/** Unified diff hunks (without file headers) for an `{oldText, newText}` edit. */
+function buildUnifiedDiffHunks(
   oldText: string | null | undefined,
   newText: string,
-): string {
-  const relative = path.replace(/^\/+/, "");
-  const header = `--- ${oldText == null ? "/dev/null" : `a/${relative}`}\n+++ b/${relative}\n`;
+): string[] {
   const split = (text: string): string[] => {
     if (text === "") return [];
     const lines = text.split("\n");
@@ -749,7 +785,7 @@ export function buildUnifiedDiff(
     const to = Math.min(ops.length - 1, index + DIFF_CONTEXT_LINES);
     for (let k = from; k <= to; k++) keep[k] = true;
   });
-  if (!keep.includes(true)) return `${header}@@ -0,0 +0,0 @@`;
+  if (!keep.includes(true)) return [];
 
   const hunks: string[] = [];
   let oldLine = 1;
@@ -783,7 +819,19 @@ export function buildUnifiedDiff(
       `@@ -${oldCount === 0 ? oldStart - 1 : oldStart},${oldCount} +${newCount === 0 ? newStart - 1 : newStart},${newCount} @@\n${body.join("\n")}`,
     );
   }
-  return header + hunks.join("\n");
+  return hunks;
+}
+
+/** Minimal unified diff for the `{oldText, newText}` pairs ACP reports. */
+export function buildUnifiedDiff(
+  path: string,
+  oldText: string | null | undefined,
+  newText: string,
+): string {
+  const relative = path.replace(/^\/+/, "");
+  const header = `--- ${oldText == null ? "/dev/null" : `a/${relative}`}\n+++ b/${relative}\n`;
+  const hunks = buildUnifiedDiffHunks(oldText, newText);
+  return hunks.length > 0 ? header + hunks.join("\n") : `${header}@@ -0,0 +0,0 @@`;
 }
 
 interface FileChange {
@@ -808,23 +856,53 @@ function displayPath(path: string, cwd: string): string {
   return isArtifactPath(path, cwd) ? basename(path) : path;
 }
 
-function fileChangesFromContent(content: unknown, cwd = ""): FileChange[] {
+/**
+ * Converts ACP `diff` content blocks into `FileChange` entries. Multiple diff
+ * blocks for the same file path (e.g. `edit_file` with `Edits: [...]` in agy
+ * 1.5.22+) are consolidated into one `FileChange` with a single file header
+ * and combined hunks.
+ */
+export function fileChangesFromContent(content: unknown, cwd = ""): FileChange[] {
   if (!Array.isArray(content)) return [];
-  const changes: FileChange[] = [];
+  const order: string[] = [];
+  const grouped = new Map<
+    string,
+    { path: string; shown: string; kind: "add" | "update"; hunks: string[] }
+  >();
   for (const block of content) {
     if (!isRecord(block) || block.type !== "diff") continue;
-    const path = stringOr(block.path);
-    if (!path) continue;
+    const rawPath = stringOr(block.path);
+    if (!rawPath) continue;
     const oldText = typeof block.oldText === "string" ? block.oldText : null;
-    const shown = displayPath(path, cwd);
-    changes.push({
-      // Artifacts live deep in the Antigravity profile; show their name.
-      path: isArtifactPath(path, cwd) ? shown : path,
-      kind: oldText == null ? "add" : "update",
-      diff: buildUnifiedDiff(shown, oldText, stringOr(block.newText)),
-    });
+    const newText = stringOr(block.newText);
+    const shown = displayPath(rawPath, cwd);
+    // Artifacts live deep in the Antigravity profile; show their name.
+    const normalizedPath = isArtifactPath(rawPath, cwd) ? shown : rawPath;
+    const blockHunks = buildUnifiedDiffHunks(oldText, newText);
+    const existing = grouped.get(normalizedPath);
+    if (existing) {
+      if (oldText != null) existing.kind = "update";
+      existing.hunks.push(...blockHunks);
+    } else {
+      order.push(normalizedPath);
+      grouped.set(normalizedPath, {
+        path: normalizedPath,
+        shown,
+        kind: oldText == null ? "add" : "update",
+        hunks: [...blockHunks],
+      });
+    }
   }
-  return changes;
+  return order.map((key) => {
+    const entry = grouped.get(key)!;
+    const relative = entry.shown.replace(/^\/+/, "");
+    const header = `--- ${entry.kind === "add" ? "/dev/null" : `a/${relative}`}\n+++ b/${relative}\n`;
+    const diff =
+      entry.hunks.length > 0
+        ? header + entry.hunks.join("\n")
+        : `${header}@@ -0,0 +0,0 @@`;
+    return { path: entry.path, kind: entry.kind, diff };
+  });
 }
 
 function textFromToolContent(content: unknown): string {
@@ -1491,6 +1569,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private _contextUsage: AntigravityContextUsage | undefined;
   private contextUsageDirty = false;
   private _agentVersion: string | undefined;
+  private initialized = false;
+  private _supportsFork = false;
+  private _supportsAutoReview = false;
   private _slashCommands: string[] = [];
   private _slashCommandDescriptions: Record<string, string> = {};
   private stopped = false;
@@ -1562,6 +1643,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private readonly toolCalls = new Map<string, ToolCallState>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
   private readonly pendingElicitations = new Map<string, PendingElicitation>();
+  private readonly workerAutoReview = new Map<string, AutoReviewMetadata>();
   /**
    * "Always allow" choices of this session. Antigravity only offers allow
    * once, so the Bridge remembers the choice and answers repeats itself.
@@ -1705,12 +1787,27 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     return this.config.apiKey ? "api_key" : "login";
   }
 
+  /** True when the connected `agy` CLI declared `sessionCapabilities.fork` (1.5.23+). */
+  get supportsFork(): boolean {
+    return this._supportsFork;
+  }
+
+  /** True when the connected `agy` CLI declared `_meta.antigravity.autoReview` (1.5.25+). */
+  get supportsAutoReview(): boolean {
+    return this._supportsAutoReview;
+  }
+
+  get additionalDirectories(): string[] {
+    return [...this.additionalDirs];
+  }
+
   get settings(): AntigravitySettings {
     return {
       ...this.catalog,
       thoughtLevels: [...(this.acpConfig?.thoughtLevels ?? [])],
       ...(this._permissionMode ? { permissionMode: this._permissionMode } : {}),
       ...(this._contextUsage ? { contextUsage: { ...this._contextUsage } } : {}),
+      ...(this.initialized ? { supportsFork: this._supportsFork } : {}),
     };
   }
 
@@ -1817,7 +1914,19 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       : {};
     const sessionCapabilities = isRecord(capabilities.sessionCapabilities)
       ? capabilities.sessionCapabilities
+      : isRecord(capabilities.session_capabilities)
+        ? capabilities.session_capabilities
+        : {};
+    this._supportsFork =
+      sessionCapabilities.fork === true || isRecord(sessionCapabilities.fork);
+    const capabilitiesMeta = isRecord(capabilities._meta) ? capabilities._meta : {};
+    const antigravityCapabilities = isRecord(capabilitiesMeta.antigravity)
+      ? capabilitiesMeta.antigravity
       : {};
+    this._supportsAutoReview =
+      antigravityCapabilities.autoReview === true ||
+      isRecord(antigravityCapabilities.autoReview);
+    this.initialized = true;
     const additionalDirectories =
       options?.additionalDirectories?.length &&
       isRecord(sessionCapabilities.additionalDirectories)
@@ -1943,6 +2052,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this.pendingRequests.clear();
     this.pendingPermissions.clear();
     this.pendingElicitations.clear();
+    this.workerAutoReview.clear();
     this.pendingPlan = null;
     this.queuedInputs = [];
     this.outstandingPrompts = 0;
@@ -2644,12 +2754,16 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     toolUseId: string;
     toolName: string;
     input: Record<string, unknown>;
+    autoReview?: AutoReviewMetadata;
   }> {
     return [
       ...[...this.pendingPermissions.values()].map((pending) => ({
         toolUseId: pending.toolUseId,
         toolName: pending.toolName,
         input: { ...pending.input },
+        ...(pending.autoReview
+          ? { autoReview: cloneAutoReviewMetadata(pending.autoReview) }
+          : {}),
       })),
       ...[...this.pendingElicitations.values()].map((pending) => ({
         toolUseId: pending.toolUseId,
@@ -2669,10 +2783,44 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   }
 
   getPendingPermission(toolUseId?: string):
-    | { toolUseId: string; toolName: string; input: Record<string, unknown> }
+    | {
+        toolUseId: string;
+        toolName: string;
+        input: Record<string, unknown>;
+        autoReview?: AutoReviewMetadata;
+      }
     | undefined {
     const all = this.getPendingPermissions();
     return toolUseId ? all.find((p) => p.toolUseId === toolUseId) : all[0];
+  }
+
+  /**
+   * Forks this conversation at its current tail via ACP `session/fork`
+   * (agy 1.5.23+). Returns the newly created Antigravity session ID and its
+   * initial ACP state immediately without replaying history.
+   */
+  async forkSession(): Promise<AntigravityForkResult> {
+    if (this.stopped || !this.transport || !this.ready || !this._sessionId) {
+      throw new Error("Antigravity session is not ready");
+    }
+    if (!this._supportsFork) {
+      throw new Error(
+        "This version of Antigravity CLI does not support session fork (requires agy 1.5.23+)",
+      );
+    }
+    const result = await this.request("session/fork", {
+      sessionId: this._sessionId,
+      cwd: this.cwd,
+      mcpServers: this.sessionMcpServers(),
+    });
+    const forkedSessionId = stringOr(result.sessionId);
+    if (!forkedSessionId) {
+      throw new Error("Antigravity did not return a forked session id");
+    }
+    return {
+      sessionId: forkedSessionId,
+      state: parseAcpSessionState(result),
+    };
   }
 
   async setPermissionMode(mode: PermissionMode): Promise<void> {
@@ -2985,6 +3133,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     for (const pending of [...this.pendingPermissions.values()]) {
       if (pending.worker !== name) continue;
       this.pendingPermissions.delete(pending.toolUseId);
+    this.workerAutoReview.delete(pending.toolUseId);
       this.respond(pending.requestId, { outcome: { outcome: "cancelled" } });
       this.emitToolResult(pending.toolUseId, "Cancelled", "rejected");
     }
@@ -3067,7 +3216,17 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (!worker.killed) worker.working = true;
     // Antigravity gives a worker's request 60 seconds, then fails the call
     // and lets the worker carry on. Answering after that reaches nobody.
-    const expired = this.pendingPermissions.get(stringOr(update.toolCallId));
+    const updateToolCallId = stringOr(update.toolCallId);
+    if (updateToolCallId && update.sessionUpdate === "tool_call_update") {
+      const workerAutoReview = extractAutoReviewMetadata(update._meta);
+      if (workerAutoReview) {
+        this.workerAutoReview.set(updateToolCallId, workerAutoReview);
+      }
+      if (["completed", "failed"].includes(stringOr(update.status))) {
+        this.workerAutoReview.delete(updateToolCallId);
+      }
+    }
+    const expired = this.pendingPermissions.get(updateToolCallId);
     if (
       expired?.worker &&
       update.sessionUpdate === "tool_call_update" &&
@@ -3448,6 +3607,11 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       return;
     }
 
+    const updateAutoReview = extractAutoReviewMetadata(update._meta);
+    if (updateAutoReview) {
+      call.autoReview = updateAutoReview;
+    }
+
     const status = stringOr(update.status);
     if ((status !== "completed" && status !== "failed") || call.finished) return;
     // `invoke_subagent` for `image-generator` completes as soon as the subagent
@@ -3569,14 +3733,17 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   private changesFromLocations(update: Record<string, unknown>): FileChange[] {
     const locations = Array.isArray(update.locations) ? update.locations : [];
-    return locations
-      .map((location) => (isRecord(location) ? stringOr(location.path) : ""))
-      .filter((path) => path.length > 0)
-      .map((path) => ({
-        path: displayPath(path, this.cwd),
-        kind: "update" as const,
-        diff: "",
-      }));
+    const seen = new Set<string>();
+    const changes: FileChange[] = [];
+    for (const location of locations) {
+      const path = isRecord(location) ? stringOr(location.path) : "";
+      if (!path) continue;
+      const shown = displayPath(path, this.cwd);
+      if (seen.has(shown)) continue;
+      seen.add(shown);
+      changes.push({ path: shown, kind: "update", diff: "" });
+    }
+    return changes;
   }
 
   private handlePermissionRequest(
@@ -3677,6 +3844,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       input = { ...(known?.input ?? rawInput), availableDecisions };
     }
 
+    const autoReview =
+      extractAutoReviewMetadata(params._meta) ??
+      extractAutoReviewMetadata(toolCall._meta) ??
+      this.toolCalls.get(toolUseId)?.autoReview ??
+      (worker ? this.workerAutoReview.get(toolUseId) : undefined);
+
     if (worker) {
       // The worker's own tool calls are not shown, so nothing has introduced
       // this one yet.
@@ -3708,6 +3881,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           options,
           ...(sessionGrant ? { sessionGrant } : {}),
           worker,
+          ...(autoReview ? { autoReview: cloneAutoReviewMetadata(autoReview) } : {}),
         });
         this.setStatus("waiting_approval");
         this.emitMessage({
@@ -3715,6 +3889,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           toolUseId,
           toolName,
           input: workerInput,
+          ...(autoReview ? { autoReview: cloneAutoReviewMetadata(autoReview) } : {}),
         });
       });
       return;
@@ -3731,11 +3906,18 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       // The worker's request, like one from its own conversation: it outlives
       // the coordinator's turn and a denial names the worker.
       ...(forwardedFrom ? { worker: forwardedFrom } : {}),
+      ...(autoReview ? { autoReview: cloneAutoReviewMetadata(autoReview) } : {}),
     });
     // Status first: the session summary broadcast with the request must
     // already say "waiting_approval", or clients drop the approval again.
     this.setStatus("waiting_approval");
-    this.emitMessage({ type: "permission_request", toolUseId, toolName, input });
+    this.emitMessage({
+      type: "permission_request",
+      toolUseId,
+      toolName,
+      input,
+      ...(autoReview ? { autoReview: cloneAutoReviewMetadata(autoReview) } : {}),
+    });
   }
 
   private findPendingPermission(toolUseId?: string): PendingPermission | undefined {
@@ -3759,6 +3941,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     // Never report an approval the agent was not told about.
     if (!option && outcome !== "rejected") return false;
     this.pendingPermissions.delete(pending.toolUseId);
+    this.workerAutoReview.delete(pending.toolUseId);
     this.respond(
       pending.requestId,
       option
@@ -4316,6 +4499,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this.stopSubagentWatch();
     this.pendingPermissions.clear();
     this.pendingElicitations.clear();
+    this.workerAutoReview.clear();
     this.pendingPlan = null;
     this.queuedInputs = [];
     for (const pending of this.pendingRequests.values()) {

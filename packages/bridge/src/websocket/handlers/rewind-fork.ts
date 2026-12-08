@@ -6,6 +6,7 @@ import {
   rewindCodexConversation,
   forkClaudeSession,
   forkCodexSession,
+  forkAntigravitySession,
 } from "../rewind-fork.js";
 
 export async function handleRewindDryRun(
@@ -215,12 +216,10 @@ export async function handleFork(
   const forkSource = server.sessionManager.get(msg.sessionId);
   const fork =
     forkSource?.provider === "antigravity"
-      ? Promise.reject(
-          new Error("Fork is not supported for Antigravity sessions"),
-        )
+      ? forkAntigravitySession(server, ws, msg.sessionId, msg.targetUuid)
       : forkSource?.provider === "claude"
-        ? forkClaudeSession(server, ws, msg.sessionId, msg.targetUuid)
-        : forkCodexSession(server, ws, msg.sessionId, msg.targetUuid);
+        ? forkClaudeSession(server, ws, msg.sessionId, msg.targetUuid ?? "")
+        : forkCodexSession(server, ws, msg.sessionId, msg.targetUuid ?? "");
   fork.catch((err) => {
     const errMsg = err instanceof Error ? err.message : String(err);
     server.send(ws, {
