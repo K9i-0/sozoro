@@ -95,7 +95,6 @@ Set<int> forkableAssistantEntryIndices(List<ChatEntry> entries) {
 /// task reported back), or background agents are still running after the
 /// latest one. Their completion chips would announce a finish too early.
 /// Shells and monitors may run indefinitely, so they do not hide the chip.
-@visibleForTesting
 Set<int> intermediateResultEntryIndices(
   List<ChatEntry> entries, {
   required bool backgroundAgentsActive,
@@ -118,7 +117,6 @@ Set<int> intermediateResultEntryIndices(
   return hidden;
 }
 
-@visibleForTesting
 Set<int> successResultFallbackEntryIndices(List<ChatEntry> entries) {
   final fallbackIndices = <int>{};
   final assistantTexts = <String>[];
@@ -685,6 +683,11 @@ class _ChatMessageListState extends State<ChatMessageList> {
       isCodex: widget.isCodex,
       liteMode: _effectiveDisplayFilter.isFiltered,
       displayFilter: _effectiveDisplayFilter,
+      projectPath: widget.projectPath,
+      claudeSessionId: context.read<ChatSessionCubit>().state.claudeSessionId,
+      onFilePeekOpened: widget.onFilePeekOpened,
+      fileListCubit: context.read<FileListCubit?>(),
+      mediaFeedbackBinding: MediaFeedbackBinding.maybeOf(context),
     );
   }
 

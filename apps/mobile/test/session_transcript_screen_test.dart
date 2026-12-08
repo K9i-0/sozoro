@@ -1,0 +1,452 @@
+import 'dart:async';
+
+import 'package:ccpocket/features/chat_session/widgets/context_compaction_card.dart';
+import 'package:ccpocket/features/generated_image_preview/widgets/generated_image_chat_group.dart';
+import 'package:ccpocket/features/media_feedback/media_feedback_scope.dart';
+import 'package:ccpocket/features/media_feedback/state/media_feedback_cubit.dart';
+import 'package:ccpocket/features/message_images/message_images_screen.dart';
+import 'package:ccpocket/features/session_transcript/session_transcript_screen.dart';
+import 'package:ccpocket/features/session_transcript/state/session_transcript_cubit.dart';
+import 'package:ccpocket/features/session_transcript/state/session_transcript_state.dart';
+import 'package:ccpocket/l10n/app_localizations.dart';
+import 'package:ccpocket/l10n/app_localizations_delegates.dart';
+import 'package:ccpocket/models/messages.dart';
+import 'package:ccpocket/providers/bridge_cubits.dart';
+import 'package:ccpocket/services/bridge_service.dart';
+import 'package:ccpocket/services/mock_bridge_service.dart';
+import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/widgets/bubbles/plan_card.dart';
+import 'package:ccpocket/widgets/bubbles/result_chip.dart';
+import 'package:ccpocket/widgets/bubbles/tool_result_bubble.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _TestTranscriptCubit extends SessionTranscriptCubit {
+  _TestTranscriptCubit(SessionTranscriptState initial)
+    : super(
+        messages: const Stream.empty(),
+        send: (_) {},
+        sessionId: 'session-1',
+      ) {
+    emit(initial);
+  }
+}
+
+Widget _wrapApp(
+  Widget home, {
+  List<String> files = const [],
+  BridgeService? bridge,
+  MediaFeedbackBinding? mediaFeedbackBinding,
+}) {
+  Widget child = MaterialApp(
+    localizationsDelegates: appLocalizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    locale: const Locale('en'),
+    theme: AppTheme.darkTheme,
+    home: home,
+  );
+  if (mediaFeedbackBinding != null) {
+    child = MediaFeedbackScope(binding: mediaFeedbackBinding, child: child);
+  }
+  return MultiBlocProvider(
+    providers: [
+      BlocProvider<FileListCubit>(
+        create: (_) => FileListCubit(files, const Stream.empty()),
+      ),
+      if (bridge != null)
+        RepositoryProvider<BridgeService>.value(value: bridge),
+    ],
+    child: child,
+  );
+}
+
+void main() {
+  group('ContextCompactionCard summary links', () {
+    testWidgets(
+      'opens file links and backtick file paths in compaction summary',
+      (tester) async {
+        final tappedPaths = <String>[];
+        await tester.pumpWidget(
+          _wrapApp(
+            Scaffold(
+              body: SingleChildScrollView(
+                child: ContextCompactionCard(
+                  message: const ContextCompactionMessage(
+                    id: 'c1',
+                    provider: 'claude',
+                    trigger: 'auto',
+                    summary: '[report](docs/report.md)\n\n`lib/main.dart`',
+                  ),
+                  onFileTap: tappedPaths.add,
+                ),
+              ),
+            ),
+            files: const ['docs/report.md', 'lib/main.dart'],
+          ),
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('context_compaction_summary_button')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('report', findRichText: true));
+        await tester.pump();
+        await tester.tap(find.text('lib/main.dart', findRichText: true));
+        await tester.pump();
+
+        expect(tappedPaths, ['docs/report.md', 'lib/main.dart']);
+      },
+    );
+  });
+
+  group('SessionTranscriptScreen', () {
+    testWidgets('taps markdown, backtick, and bare file paths in transcript', (
+      tester,
+    ) async {
+      final tappedPaths = <String>[];
+      final cubit = _TestTranscriptCubit(
+        SessionTranscriptState(
+          status: SessionTranscriptStatus.loaded,
+          entries: [
+            ServerChatEntry(
+              AssistantServerMessage(
+                message: AssistantMessage(
+                  id: 'a1',
+                  role: 'assistant',
+                  content: [
+                    TextContent(
+                      text: '[guide](docs/guide.md)\n\n`lib/main.dart`\n\nREADME.md',
+                    ),
+                  ],
+                  model: 'claude',
+                ),
+              ),
+              timestamp: DateTime(2026, 12, 8, 10, 0),
+            ),
+          ],
+        ),
+      );
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        _wrapApp(
+          BlocProvider<SessionTranscriptCubit>.value(
+            value: cubit,
+            child: SessionTranscriptScreen(
+              httpBaseUrl: 'http://localhost:8765',
+              isCodex: false,
+              liteMode: false,
+              projectPath: '/workspace/app',
+              onFileTap: tappedPaths.add,
+            ),
+          ),
+          files: const ['docs/guide.md', 'lib/main.dart', 'README.md'],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('guide', findRichText: true));
+      await tester.pump();
+      await tester.tap(find.text('lib/main.dart', findRichText: true));
+      await tester.pump();
+      await tester.tap(find.text('README.md', findRichText: true));
+      await tester.pump();
+
+      expect(tappedPaths, ['docs/guide.md', 'lib/main.dart', 'README.md']);
+    });
+
+    testWidgets(
+      'preserves FileListCubit and MediaFeedbackScope via openSessionTranscript',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final mediaCubit = MediaFeedbackCubit(prefs);
+        addTearDown(mediaCubit.close);
+        final binding = MediaFeedbackBinding(mediaCubit, 'session-42');
+        final bridge = MockBridgeService();
+        addTearDown(bridge.dispose);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () => openSessionTranscript(
+                    context,
+                    sessionId: 'session-42',
+                    httpBaseUrl: 'http://localhost:8765',
+                    isCodex: false,
+                    liteMode: false,
+                    projectPath: '/workspace/app',
+                    claudeSessionId: 'claude-42',
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+            files: const ['lib/from_parent.dart'],
+            bridge: bridge,
+            mediaFeedbackBinding: binding,
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        final screenContext = tester.element(
+          find.byType(SessionTranscriptScreen),
+        );
+        expect(screenContext.read<FileListCubit>().state, [
+          'lib/from_parent.dart',
+        ]);
+        expect(MediaFeedbackBinding.maybeOf(screenContext), same(binding));
+      },
+    );
+
+    testWidgets('resolves plan text written before ExitPlanMode', (
+      tester,
+    ) async {
+      final cubit = _TestTranscriptCubit(
+        SessionTranscriptState(
+          status: SessionTranscriptStatus.loaded,
+          entries: [
+            ServerChatEntry(
+              AssistantServerMessage(
+                message: AssistantMessage(
+                  id: 'a-write',
+                  role: 'assistant',
+                  content: [
+                    ToolUseContent(
+                      id: 'tool-write',
+                      name: 'Write',
+                      input: const {
+                        'file_path': '/Users/me/.claude/plans/my-plan.md',
+                        'content': '# Implementation Plan\n\nStep 1',
+                      },
+                    ),
+                  ],
+                  model: 'claude',
+                ),
+              ),
+              timestamp: DateTime(2026, 12, 8, 10, 0),
+            ),
+            ServerChatEntry(
+              AssistantServerMessage(
+                message: AssistantMessage(
+                  id: 'a-exit',
+                  role: 'assistant',
+                  content: [
+                    ToolUseContent(
+                      id: 'tool-exit',
+                      name: 'ExitPlanMode',
+                      input: const {},
+                    ),
+                  ],
+                  model: 'claude',
+                ),
+              ),
+              timestamp: DateTime(2026, 12, 8, 10, 1),
+            ),
+          ],
+        ),
+      );
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        _wrapApp(
+          BlocProvider<SessionTranscriptCubit>.value(
+            value: cubit,
+            child: const SessionTranscriptScreen(
+              httpBaseUrl: null,
+              isCodex: false,
+              liteMode: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PlanCard), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PlanCard),
+          matching: find.textContaining(
+            'Implementation Plan',
+            findRichText: true,
+          ),
+        ),
+        findsWidgets,
+      );
+    });
+
+    testWidgets(
+      'hides intermediate results and duplicate synthetic permission outcomes',
+      (tester) async {
+        final cubit = _TestTranscriptCubit(
+          SessionTranscriptState(
+            status: SessionTranscriptStatus.loaded,
+            entries: [
+              ServerChatEntry(
+                const PermissionRequestMessage(
+                  toolUseId: 'perm-1',
+                  toolName: 'Bash',
+                  input: {'command': 'ls'},
+                ),
+                timestamp: DateTime(2026, 12, 8, 10, 0),
+              ),
+              ServerChatEntry(
+                const ToolResultMessage(
+                  toolUseId: 'perm-1',
+                  toolName: 'Bash',
+                  content: 'Rejected by user',
+                  permissionOutcome: PermissionOutcome.rejected,
+                ),
+                timestamp: DateTime(2026, 12, 8, 10, 1),
+              ),
+              ServerChatEntry(
+                AssistantServerMessage(
+                  message: AssistantMessage(
+                    id: 'a-1',
+                    role: 'assistant',
+                    content: [TextContent(text: 'Done')],
+                    model: 'claude',
+                  ),
+                ),
+                timestamp: DateTime(2026, 12, 8, 10, 2),
+              ),
+              ServerChatEntry(
+                const ResultMessage(subtype: 'success', result: 'Done'),
+                timestamp: DateTime(2026, 12, 8, 10, 3),
+              ),
+              ServerChatEntry(
+                const ResultMessage(subtype: 'success', result: 'Done'),
+                timestamp: DateTime(2026, 12, 8, 10, 4),
+              ),
+            ],
+          ),
+        );
+        addTearDown(cubit.close);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            BlocProvider<SessionTranscriptCubit>.value(
+              value: cubit,
+              child: const SessionTranscriptScreen(
+                httpBaseUrl: null,
+                isCodex: false,
+                liteMode: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ToolResultBubble), findsNothing);
+        expect(find.byType(ResultChip), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'groups generated image responses into GeneratedImageChatGroup',
+      (tester) async {
+        const tinyPng =
+            'data:image/png;base64,'
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ'
+            'AAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
+        final cubit = _TestTranscriptCubit(
+          SessionTranscriptState(
+            status: SessionTranscriptStatus.loaded,
+            entries: [
+              ServerChatEntry(
+                const ToolResultMessage(
+                  toolUseId: 'gen-1',
+                  toolName: 'ImageGeneration',
+                  content: 'status: completed\nsavedPath: /tmp/a.png',
+                  images: [
+                    ImageRef(id: 'img-1', url: tinyPng, mimeType: 'image/png'),
+                  ],
+                ),
+                timestamp: DateTime(2026, 12, 8, 10, 0),
+              ),
+              ServerChatEntry(
+                const ToolResultMessage(
+                  toolUseId: 'gen-2',
+                  toolName: 'ImageGeneration',
+                  content: 'status: completed\nsavedPath: /tmp/b.png',
+                  images: [
+                    ImageRef(id: 'img-2', url: tinyPng, mimeType: 'image/png'),
+                  ],
+                ),
+                timestamp: DateTime(2026, 12, 8, 10, 1),
+              ),
+            ],
+          ),
+        );
+        addTearDown(cubit.close);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            BlocProvider<SessionTranscriptCubit>.value(
+              value: cubit,
+              child: const SessionTranscriptScreen(
+                httpBaseUrl: 'http://localhost:8765',
+                isCodex: false,
+                liteMode: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GeneratedImageChatGroup), findsOneWidget);
+        expect(find.byType(ToolResultBubble), findsNothing);
+      },
+    );
+
+    testWidgets('opens MessageImagesScreen when user image chip is tapped', (
+      tester,
+    ) async {
+      final bridge = MockBridgeService();
+      addTearDown(bridge.dispose);
+      final cubit = _TestTranscriptCubit(
+        SessionTranscriptState(
+          status: SessionTranscriptStatus.loaded,
+          entries: [
+            UserChatEntry(
+              'Check this screenshot',
+              timestamp: DateTime(2026, 12, 8, 10, 0),
+              messageUuid: 'user-msg-1',
+              imageCount: 1,
+            ),
+          ],
+        ),
+      );
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        _wrapApp(
+          BlocProvider<SessionTranscriptCubit>.value(
+            value: cubit,
+            child: const SessionTranscriptScreen(
+              httpBaseUrl: 'http://localhost:8765',
+              isCodex: false,
+              liteMode: false,
+              claudeSessionId: 'claude-session-1',
+            ),
+          ),
+          bridge: bridge,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.image_outlined));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(MessageImagesScreen), findsOneWidget);
+    });
+  });
+}

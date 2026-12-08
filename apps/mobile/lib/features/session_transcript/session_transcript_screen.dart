@@ -1,17 +1,31 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:markdown_kit/markdown_kit.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/chat_display_filter.dart';
 import '../../models/messages.dart';
+import '../../providers/bridge_cubits.dart';
 import '../../services/bridge_service.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
 import '../../widgets/message_bubble.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../chat_session/lite_mode_projection.dart';
+import '../chat_session/permission_transcript.dart';
 import '../chat_session/widgets/chat_message_list.dart'
-    show redundantFileChangeToolUseIds;
+    show
+        intermediateResultEntryIndices,
+        redundantFileChangeToolUseIds,
+        successResultFallbackEntryIndices;
+import '../file_peek/file_path_syntax.dart';
+import '../file_peek/file_peek_sheet.dart';
+import '../generated_image_preview/generated_image_preview_item.dart';
+import '../generated_image_preview/generated_image_preview_mapper.dart';
+import '../generated_image_preview/generated_image_response_grouping.dart';
+import '../generated_image_preview/widgets/generated_image_chat_group.dart';
+import '../media_feedback/media_feedback_scope.dart';
+import '../message_images/message_images_screen.dart';
 import 'state/session_transcript_cubit.dart';
 import 'state/session_transcript_state.dart';
 
@@ -23,23 +37,50 @@ void openSessionTranscript(
   required bool isCodex,
   required bool liteMode,
   ChatDisplayFilter? displayFilter,
+  String? projectPath,
+  String? claudeSessionId,
+  ValueChanged<String>? onFilePeekOpened,
+  FileListCubit? fileListCubit,
+  MediaFeedbackBinding? mediaFeedbackBinding,
 }) {
   final bridge = context.read<BridgeService>();
+  final effectiveFileListCubit =
+      fileListCubit ?? context.read<FileListCubit?>();
+  final effectiveMediaFeedback =
+      mediaFeedbackBinding ?? MediaFeedbackBinding.maybeOf(context);
   Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => BlocProvider(
-        create: (_) => SessionTranscriptCubit(
-          messages: bridge.messages,
-          send: bridge.send,
-          sessionId: sessionId,
-        )..load(),
-        child: SessionTranscriptScreen(
+      builder: (_) {
+        Widget screen = SessionTranscriptScreen(
           httpBaseUrl: httpBaseUrl,
           isCodex: isCodex,
           liteMode: liteMode,
           displayFilter: displayFilter,
-        ),
-      ),
+          projectPath: projectPath,
+          claudeSessionId: claudeSessionId,
+          onFilePeekOpened: onFilePeekOpened,
+        );
+        if (effectiveMediaFeedback != null) {
+          screen = MediaFeedbackScope(
+            binding: effectiveMediaFeedback,
+            child: screen,
+          );
+        }
+        return MultiBlocProvider(
+          providers: [
+            BlocProvider(
+              create: (_) => SessionTranscriptCubit(
+                messages: bridge.messages,
+                send: bridge.send,
+                sessionId: sessionId,
+              )..load(),
+            ),
+            if (effectiveFileListCubit != null)
+              BlocProvider<FileListCubit>.value(value: effectiveFileListCubit),
+          ],
+          child: screen,
+        );
+      },
     ),
   );
 }
@@ -53,12 +94,20 @@ class SessionTranscriptScreen extends StatelessWidget {
     required this.isCodex,
     required this.liteMode,
     this.displayFilter,
+    this.projectPath,
+    this.claudeSessionId,
+    this.onFilePeekOpened,
+    this.onFileTap,
   });
 
   final String? httpBaseUrl;
   final bool isCodex;
   final bool liteMode;
   final ChatDisplayFilter? displayFilter;
+  final String? projectPath;
+  final String? claudeSessionId;
+  final ValueChanged<String>? onFilePeekOpened;
+  final FilePathTapCallback? onFileTap;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +137,10 @@ class SessionTranscriptScreen extends StatelessWidget {
                 (liteMode
                     ? ChatDisplayFilter.recommended
                     : ChatDisplayFilter.all),
+            projectPath: projectPath,
+            claudeSessionId: claudeSessionId,
+            onFilePeekOpened: onFilePeekOpened,
+            onFileTap: onFileTap,
           ),
         },
       ),
@@ -95,43 +148,219 @@ class SessionTranscriptScreen extends StatelessWidget {
   }
 }
 
-class _TranscriptList extends StatelessWidget {
+class _TranscriptList extends StatefulWidget {
   const _TranscriptList({
     required this.state,
     required this.httpBaseUrl,
     required this.isCodex,
     required this.displayFilter,
+    this.projectPath,
+    this.claudeSessionId,
+    this.onFilePeekOpened,
+    this.onFileTap,
   });
 
   final SessionTranscriptState state;
   final String? httpBaseUrl;
   final bool isCodex;
   final ChatDisplayFilter displayFilter;
+  final String? projectPath;
+  final String? claudeSessionId;
+  final ValueChanged<String>? onFilePeekOpened;
+  final FilePathTapCallback? onFileTap;
+
+  @override
+  State<_TranscriptList> createState() => _TranscriptListState();
+}
+
+class _TranscriptListState extends State<_TranscriptList> {
+  final _generatedImageItemCache =
+      <GeneratedImageItemCacheKey, GeneratedImagePreviewItem>{};
+  List<ChatEntry>? _cachedSourceEntries;
+  ChatDisplayFilter? _cachedFilter;
+  String? _cachedHttpBaseUrl;
+  bool? _cachedIsCodex;
+  _TranscriptDerivedData? _derivedData;
+
+  _TranscriptDerivedData _deriveData() {
+    final source = widget.state.entries;
+    final cached = _derivedData;
+    if (cached != null &&
+        _cachedFilter == widget.displayFilter &&
+        _cachedHttpBaseUrl == widget.httpBaseUrl &&
+        _cachedIsCodex == widget.isCodex &&
+        (identical(_cachedSourceEntries, source) ||
+            listEquals(_cachedSourceEntries, source))) {
+      return cached;
+    }
+
+    final rawEntries = widget.displayFilter.isFiltered
+        ? liteModeEntries(source, filter: widget.displayFilter)
+        : source;
+    final imageGroupMemberIndices = <int>{};
+    final imageItemsByAnchor = <int, List<GeneratedImagePreviewItem>>{};
+    for (final group in groupGeneratedImageResponses(rawEntries)) {
+      final items = generatedImageItemsFromToolResults(
+        group.messages,
+        httpBaseUrl: widget.httpBaseUrl,
+        itemCache: _generatedImageItemCache,
+      );
+      if (items.isEmpty) continue;
+      imageItemsByAnchor[group.anchorEntryIndex] = items;
+      imageGroupMemberIndices.addAll(group.memberEntryIndices);
+    }
+
+    final hiddenToolUseIds = {
+      ...redundantFileChangeToolUseIds(rawEntries),
+      ...completedGeneratedImageToolUseIds(rawEntries),
+    };
+    final successFallbackIndices = successResultFallbackEntryIndices(
+      rawEntries,
+    );
+    final intermediateResultIndices = widget.isCodex
+        ? const <int>{}
+        : intermediateResultEntryIndices(
+            rawEntries,
+            backgroundAgentsActive: false,
+          );
+    final permissionStatuses = derivePermissionTranscriptStatuses(
+      source,
+      processStatus: ProcessStatus.idle,
+      activeToolUseId: null,
+    );
+    final resolvedPlanTexts = _resolvePlanTextsByEntry(source);
+
+    final rows = <_TranscriptRow>[];
+    ChatEntry? previousEntry;
+    for (var i = 0; i < rawEntries.length; i++) {
+      final imageItems = imageItemsByAnchor[i];
+      if (imageItems != null) {
+        rows.add(_TranscriptGeneratedImagesRow(items: imageItems));
+        continue;
+      }
+      if (imageGroupMemberIndices.contains(i)) continue;
+
+      final entry = rawEntries[i];
+      if (entry case ServerChatEntry(message: final ToolResultMessage result)
+          when permissionStatuses.containsKey(result.toolUseId) &&
+              isSyntheticPermissionOutcome(result)) {
+        continue;
+      }
+      if (intermediateResultIndices.contains(i) &&
+          !successFallbackIndices.contains(i)) {
+        continue;
+      }
+      if (entry case ServerChatEntry(:final message)
+          when !ServerMessageWidget.isVisible(
+            message,
+            hiddenToolUseIds: hiddenToolUseIds,
+          )) {
+        continue;
+      }
+
+      final permissionStatus = switch (entry) {
+        ServerChatEntry(message: PermissionRequestMessage(:final toolUseId)) =>
+          permissionStatuses[toolUseId],
+        _ => null,
+      };
+      rows.add(
+        _TranscriptEntryRow(
+          entry: entry,
+          previous: previousEntry,
+          resolvedPlanText: resolvedPlanTexts[entry],
+          showSuccessResultText: successFallbackIndices.contains(i),
+          permissionTranscriptStatus: permissionStatus,
+        ),
+      );
+      previousEntry = entry;
+    }
+
+    final next = _TranscriptDerivedData(
+      rows: List.unmodifiable(rows),
+      hiddenToolUseIds: Set.unmodifiable(hiddenToolUseIds),
+    );
+    _cachedSourceEntries = source;
+    _cachedFilter = widget.displayFilter;
+    _cachedHttpBaseUrl = widget.httpBaseUrl;
+    _cachedIsCodex = widget.isCodex;
+    _derivedData = next;
+    return next;
+  }
+
+  FilePathTapCallback? _effectiveFileTap() {
+    if (widget.onFileTap != null) return widget.onFileTap;
+    final projectPath = widget.projectPath;
+    if (projectPath == null || projectPath.isEmpty) return null;
+    return _openFilePeek;
+  }
+
+  void _openFilePeek(String filePath) {
+    final projectPath = widget.projectPath;
+    if (projectPath == null || projectPath.isEmpty) return;
+    final bridge = context.read<BridgeService?>();
+    if (bridge == null) return;
+    openFilePeek(
+      context,
+      bridge: bridge,
+      projectPath: projectPath,
+      filePath: filePath,
+      projectFiles: context.read<FileListCubit?>()?.state ?? const [],
+      onResolvedFilePath: widget.onFilePeekOpened,
+    );
+  }
+
+  void Function(UserChatEntry)? _effectiveImageTap() {
+    final claudeSessionId = widget.claudeSessionId;
+    final httpBaseUrl = widget.httpBaseUrl;
+    if (claudeSessionId == null ||
+        claudeSessionId.isEmpty ||
+        httpBaseUrl == null) {
+      return null;
+    }
+    return (user) => _openMessageImages(
+      user,
+      claudeSessionId: claudeSessionId,
+      httpBaseUrl: httpBaseUrl,
+    );
+  }
+
+  void _openMessageImages(
+    UserChatEntry user, {
+    required String claudeSessionId,
+    required String httpBaseUrl,
+  }) {
+    final messageUuid = user.messageUuid;
+    if (messageUuid == null || messageUuid.isEmpty) return;
+    final bridge = context.read<BridgeService?>();
+    if (bridge == null) return;
+    final feedback = MediaFeedbackBinding.maybeOf(context);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MessageImagesScreen(
+          feedback: feedback,
+          bridge: bridge,
+          httpBaseUrl: httpBaseUrl,
+          claudeSessionId: claudeSessionId,
+          messageUuid: messageUuid,
+          imageCount: user.imageCount,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final rawEntries = displayFilter.isFiltered
-        ? liteModeEntries(state.entries, filter: displayFilter)
-        : state.entries;
-    final hiddenToolUseIds = redundantFileChangeToolUseIds(rawEntries);
-    final entries = rawEntries
-        .where(
-          (entry) => switch (entry) {
-            ServerChatEntry(:final message) => ServerMessageWidget.isVisible(
-              message,
-              hiddenToolUseIds: hiddenToolUseIds,
-            ),
-            _ => true,
-          },
-        )
-        .toList();
-    if (entries.isEmpty && !state.hasOlder) {
+    final derived = _deriveData();
+    final rows = derived.rows;
+    if (rows.isEmpty && !widget.state.hasOlder) {
       return _TranscriptMessage(
         text: AppLocalizations.of(context).transcriptEmpty,
       );
     }
-    final headerCount = state.hasOlder ? 1 : 0;
-    final count = entries.length + headerCount;
+    final onFileTap = _effectiveFileTap();
+    final onImageTap = _effectiveImageTap();
+    final headerCount = widget.state.hasOlder ? 1 : 0;
+    final count = rows.length + headerCount;
     // Reversed so the page opens at its newest message: the compaction
     // boundary the user came from.
     return CcpocketSelectionScope(
@@ -147,23 +376,103 @@ class _TranscriptList extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         itemCount: count,
         itemBuilder: (context, index) {
-          final entryIndex = count - 1 - index - headerCount;
-          if (entryIndex < 0) return _LoadOlderButton(state: state);
-          final entry = entries[entryIndex];
-          final docPrefix = entry is UserChatEntry ? 'user_' : 'transcript_';
-          return ChatEntryWidget(
-            entry: entry,
-            previous: entryIndex > 0 ? entries[entryIndex - 1] : null,
-            httpBaseUrl: httpBaseUrl,
-            hiddenToolUseIds: hiddenToolUseIds,
-            isCodex: isCodex,
-            documentId: '$docPrefix$entryIndex',
-            documentOrder: entryIndex * 100,
-          );
+          final rowIndex = count - 1 - index - headerCount;
+          if (rowIndex < 0) return _LoadOlderButton(state: widget.state);
+          return switch (rows[rowIndex]) {
+            _TranscriptGeneratedImagesRow(:final items) =>
+              GeneratedImageChatGroup(items: items),
+            _TranscriptEntryRow(
+              :final entry,
+              :final previous,
+              :final resolvedPlanText,
+              :final showSuccessResultText,
+              :final permissionTranscriptStatus,
+            ) =>
+              ChatEntryWidget(
+                entry: entry,
+                previous: previous,
+                httpBaseUrl: widget.httpBaseUrl,
+                resolvedPlanText: resolvedPlanText,
+                showSuccessResultText: showSuccessResultText,
+                permissionTranscriptStatus: permissionTranscriptStatus,
+                hiddenToolUseIds: derived.hiddenToolUseIds,
+                onFileTap: onFileTap,
+                onImageTap: onImageTap,
+                isCodex: widget.isCodex,
+                documentId:
+                    '${entry is UserChatEntry ? 'user_' : 'transcript_'}$rowIndex',
+                documentOrder: rowIndex * 100,
+              ),
+          };
         },
       ),
     );
   }
+}
+
+Map<ChatEntry, String> _resolvePlanTextsByEntry(List<ChatEntry> entries) {
+  final result = Map<ChatEntry, String>.identity();
+  String? latestPlanText;
+  for (final entry in entries) {
+    if (entry is! ServerChatEntry) continue;
+    final message = entry.message;
+    if (message is! AssistantServerMessage) continue;
+    var hasExitPlanMode = false;
+    for (final content in message.message.content) {
+      if (content is! ToolUseContent) continue;
+      if (content.name == 'Write') {
+        final filePath = content.input['file_path']?.toString() ?? '';
+        if (filePath.contains('.claude/plans/')) {
+          final plan = content.input['content']?.toString();
+          if (plan != null && plan.isNotEmpty) {
+            latestPlanText = plan;
+          }
+        }
+      } else if (content.name == 'ExitPlanMode') {
+        hasExitPlanMode = true;
+      }
+    }
+    if (hasExitPlanMode && latestPlanText != null) {
+      result[entry] = latestPlanText;
+    }
+  }
+  return result;
+}
+
+class _TranscriptDerivedData {
+  const _TranscriptDerivedData({
+    required this.rows,
+    required this.hiddenToolUseIds,
+  });
+
+  final List<_TranscriptRow> rows;
+  final Set<String> hiddenToolUseIds;
+}
+
+sealed class _TranscriptRow {
+  const _TranscriptRow();
+}
+
+class _TranscriptEntryRow extends _TranscriptRow {
+  const _TranscriptEntryRow({
+    required this.entry,
+    required this.previous,
+    required this.resolvedPlanText,
+    required this.showSuccessResultText,
+    required this.permissionTranscriptStatus,
+  });
+
+  final ChatEntry entry;
+  final ChatEntry? previous;
+  final String? resolvedPlanText;
+  final bool showSuccessResultText;
+  final PermissionTranscriptStatus? permissionTranscriptStatus;
+}
+
+class _TranscriptGeneratedImagesRow extends _TranscriptRow {
+  const _TranscriptGeneratedImagesRow({required this.items});
+
+  final List<GeneratedImagePreviewItem> items;
 }
 
 class _LoadOlderButton extends StatelessWidget {

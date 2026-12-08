@@ -370,6 +370,7 @@ class ServerMessageWidget extends StatelessWidget {
       final ContextCompactionMessage msg => ContextCompactionCard(
         message: msg,
         onOpenTranscript: onOpenTranscript,
+        onFileTap: onFileTap,
         documentId: documentId,
         documentOrder: documentOrder,
       ),

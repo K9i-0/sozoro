@@ -1,10 +1,13 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
+import '../../../providers/bridge_cubits.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/app_spinner.dart';
 import '../../../widgets/markdown/ccpocket_markdown.dart';
+import '../../file_peek/file_path_syntax.dart';
 
 /// Divider shown at a context compaction boundary.
 ///
@@ -16,12 +19,14 @@ class ContextCompactionCard extends StatefulWidget {
     super.key,
     required this.message,
     this.onOpenTranscript,
+    this.onFileTap,
     this.documentId,
     this.documentOrder = 0,
   });
 
   final ContextCompactionMessage message;
   final VoidCallback? onOpenTranscript;
+  final FilePathTapCallback? onFileTap;
   final String? documentId;
   final int documentOrder;
 
@@ -56,6 +61,7 @@ class _ContextCompactionCardState extends State<ContextCompactionCard> {
           if (_summaryExpanded)
             _CompactionSummary(
               text: summary,
+              onFileTap: widget.onFileTap,
               documentId: widget.documentId,
               documentOrder: widget.documentOrder,
             ),
@@ -246,16 +252,24 @@ String formatTokenCount(int tokens) {
 class _CompactionSummary extends StatelessWidget {
   const _CompactionSummary({
     required this.text,
+    this.onFileTap,
     this.documentId,
     this.documentOrder = 0,
   });
 
   final String text;
+  final FilePathTapCallback? onFileTap;
   final String? documentId;
   final int documentOrder;
 
   @override
   Widget build(BuildContext context) {
+    final files = onFileTap != null
+        ? context.watch<FileListCubit?>()?.state
+        : null;
+    final fileSuffixes = files != null
+        ? FilePathSyntax.cachedSuffixSet(files)
+        : const <String>{};
     return Padding(
       key: const ValueKey('context_compaction_summary'),
       padding: const EdgeInsets.fromLTRB(24, 0, 0, 8),
@@ -263,6 +277,10 @@ class _CompactionSummary extends StatelessWidget {
         data: text,
         documentId: documentId,
         documentOrder: documentOrder,
+        onFileTap: onFileTap,
+        knownPathSuffixes: fileSuffixes,
+        useChatLinkHandler: true,
+        useChatImageBuilder: true,
       ),
     );
   }
