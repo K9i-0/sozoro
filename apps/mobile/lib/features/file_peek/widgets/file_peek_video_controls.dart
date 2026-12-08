@@ -149,38 +149,56 @@ class _FilePeekVideoControlsState extends State<FilePeekVideoControls> {
   @override
   Widget build(BuildContext context) {
     final fullscreen = isFullscreen(context);
-    return MouseRegion(
-      onHover: (_) => _show(),
-      onExit: (_) => _scheduleHide(),
-      child: Listener(
-        // Any interaction with a control keeps the controls on screen.
-        onPointerDown: (_) => _scheduleHide(),
-        child: GestureDetector(
-          key: const ValueKey('file_peek_video_controls'),
-          behavior: HitTestBehavior.opaque,
-          onTap: _toggleVisible,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _BufferingIndicator(player: widget.player),
-              IgnorePointer(
-                ignoring: !_visible,
-                child: AnimatedOpacity(
-                  opacity: _visible ? 1 : 0,
-                  duration: const Duration(milliseconds: 180),
-                  child: SafeArea(
-                    top: fullscreen,
-                    bottom: fullscreen,
-                    left: fullscreen,
-                    right: fullscreen,
-                    child: _ControlsLayout(
-                      player: widget.player,
-                      fullscreen: fullscreen,
+    return Material(
+      type: MaterialType.transparency,
+      child: MouseRegion(
+        onHover: (_) => _show(),
+        onExit: (_) => _scheduleHide(),
+        child: Listener(
+          // Any interaction with a control keeps the controls on screen.
+          onPointerDown: (_) => _scheduleHide(),
+          child: GestureDetector(
+            key: const ValueKey('file_peek_video_controls'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _toggleVisible,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _BufferingIndicator(player: widget.player),
+                IgnorePointer(
+                  ignoring: !_visible,
+                  child: AnimatedOpacity(
+                    opacity: _visible ? 1 : 0,
+                    duration: const Duration(milliseconds: 180),
+                    child: DecoratedBox(
+                      key: const ValueKey('file_peek_video_controls_scrim'),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [0, 0.45, 1],
+                          colors: [
+                            Color(0x33000000),
+                            Color(0x22000000),
+                            Color(0x99000000),
+                          ],
+                        ),
+                      ),
+                      child: SafeArea(
+                        top: fullscreen,
+                        bottom: fullscreen,
+                        left: fullscreen,
+                        right: fullscreen,
+                        child: _ControlsLayout(
+                          player: widget.player,
+                          fullscreen: fullscreen,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -200,68 +218,55 @@ class _ControlsLayout extends StatelessWidget {
       builder: (context, constraints) {
         final compact = filePeekVideoControlsCompact(constraints.maxHeight);
         final minimal = filePeekVideoControlsMinimal(constraints.maxHeight);
-        return DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: [0, 0.45, 1],
-              colors: [Color(0x33000000), Color(0x22000000), Color(0x99000000)],
-            ),
-          ),
-          child: minimal
-              ? ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.bottomCenter,
-                    minHeight: filePeekVideoMinimalControlsHeight,
-                    maxHeight: filePeekVideoMinimalControlsHeight,
+        return minimal
+            ? ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.bottomCenter,
+                  minHeight: filePeekVideoMinimalControlsHeight,
+                  maxHeight: filePeekVideoMinimalControlsHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                    child: _MinimalBar(player: player, fullscreen: fullscreen),
+                  ),
+                ),
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: compact
+                        ? const SizedBox.shrink()
+                        : Center(
+                            child: _CenterTransport(
+                              player: player,
+                              playSize: filePeekVideoPlayButtonSize(
+                                constraints.maxHeight,
+                              ),
+                            ),
+                          ),
+                  ),
+                  SizedBox(
+                    height: filePeekVideoBottomControlsHeight,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-                      child: _MinimalBar(
-                        player: player,
-                        fullscreen: fullscreen,
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                      child: Column(
+                        children: [
+                          SizedBox(
+                            height: 36,
+                            child: _VideoSeekBar(player: player),
+                          ),
+                          Expanded(
+                            child: _BottomBar(
+                              player: player,
+                              compact: compact,
+                              fullscreen: fullscreen,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                )
-              : Column(
-                  children: [
-                    Expanded(
-                      child: compact
-                          ? const SizedBox.shrink()
-                          : Center(
-                              child: _CenterTransport(
-                                player: player,
-                                playSize: filePeekVideoPlayButtonSize(
-                                  constraints.maxHeight,
-                                ),
-                              ),
-                            ),
-                    ),
-                    SizedBox(
-                      height: filePeekVideoBottomControlsHeight,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-                        child: Column(
-                          children: [
-                            SizedBox(
-                              height: 36,
-                              child: _VideoSeekBar(player: player),
-                            ),
-                            Expanded(
-                              child: _BottomBar(
-                                player: player,
-                                compact: compact,
-                                fullscreen: fullscreen,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-        );
+                ],
+              );
       },
     );
   }

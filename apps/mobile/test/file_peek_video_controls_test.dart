@@ -6,6 +6,7 @@ import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
 class _Streams extends Fake implements PlayerStream {
   final playingController = StreamController<bool>.broadcast();
@@ -274,4 +275,59 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'fullscreen scrim fills edge-to-edge while controls stay inside SafeArea',
+    (tester) async {
+      final player = _FakePlayer();
+      addTearDown(player.stream.close);
+      const viewportSize = Size(393, 852);
+      const safePadding = EdgeInsets.only(top: 59, bottom: 34);
+      await tester.binding.setSurfaceSize(viewportSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: viewportSize,
+              padding: safePadding,
+            ),
+            child: FullscreenInheritedWidget(
+              parent: _FakeVideoState(),
+              child: Scaffold(
+                backgroundColor: Colors.black,
+                body: SizedBox.fromSize(
+                  size: viewportSize,
+                  child: FilePeekVideoControls(player: player),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final scrimRect = tester.getRect(
+        find.byKey(const ValueKey('file_peek_video_controls_scrim')),
+      );
+      expect(scrimRect, const Rect.fromLTWH(0, 0, 393, 852));
+
+      final fullscreenButtonRect = tester.getRect(
+        find.byKey(const ValueKey('file_peek_video_fullscreen_button')),
+      );
+      expect(
+        fullscreenButtonRect.bottom,
+        lessThanOrEqualTo(viewportSize.height - safePadding.bottom),
+      );
+    },
+  );
+}
+
+class _FakeVideoState extends Fake implements VideoState {
+  @override
+  String toString({DiagnosticLevel minLevel = DiagnosticLevel.info}) =>
+      '_FakeVideoState';
 }
