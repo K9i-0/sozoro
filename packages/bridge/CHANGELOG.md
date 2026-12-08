@@ -2,6 +2,23 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.133.0] - 2026-12-08
+
+### Added
+
+- Antigravity: added tail-fork support using ACP `session/fork` (`agy` 1.5.23+), advertised via `antigravity_fork_v1` and per-session `supportsFork`. Clients can branch an idle Antigravity session from its current end without stopping the source session, carrying over conversation history and stored session metadata while closing the forked handle in the source process.
+- Antigravity: added `autoReview` escalation metadata (`agy` 1.5.25+) extracted from ACP `session/request_permission` and `tool_call_update` payloads and attached as an optional `autoReview` field on `permission_request` and `session_list.pendingPermission`.
+
+### Changed
+
+- Antigravity: switched quota fetching in `get_usage` to the dedicated `agy usage --json` subcommand (`agy` 1.5.22+), with automatic fallback to `agy -p /usage --output-format json` for older `agy` versions.
+- Antigravity: consolidated multi-hunk `edit_file` approval diffs (`agy` 1.5.22+) for the same file into a single `FileChange` entry with a combined unified diff header.
+- Dependencies: bumped `@anthropic-ai/claude-agent-sdk` and minor/patch npm dependencies.
+
+### Fixed
+
+- Antigravity: avoided emitting uninitialized stub `antigravity` settings on `session_created` before the ACP process finishes initialization.
+
 ## [1.132.0] - 2026-12-06
 
 ### Added
