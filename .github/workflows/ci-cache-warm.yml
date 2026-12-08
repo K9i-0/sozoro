@@ -85,6 +85,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Read Gradle version
+        id: gradle_ver
+        run: echo "version=$(sed -nE 's/.*gradle-([0-9.]+)-(all|bin)\.zip.*/\1/p' apps/mobile/android/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
+
+      - uses: gradle/gradle-build-action@ac2d340dc04d9e1113182899e983b5400c17cda1 # v3.5.0
+        with:
+          gradle-version: ${{ steps.gradle_ver.outputs.version }}
+          cache-disabled: true
+
       - name: Cache Android Gradle home
         id: gradle-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -100,7 +109,8 @@ jobs:
         if: steps.gradle-cache.outputs.cache-hit != 'true'
         working-directory: apps/mobile
         run: |
+          yes | "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           flutter pub get
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
           cd android
-          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath >/dev/null
+          gradle --no-daemon :app:dependencies --configuration releaseRuntimeClasspath >/dev/null
