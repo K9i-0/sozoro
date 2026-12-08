@@ -20,5 +20,8 @@ abstract class StreamingState with _$StreamingState {
 
     /// Ephemeral mid-turn live agent activity (`agent_activity`).
     AgentActivityInfo? activity,
+
+    /// Local timestamp of the latest text/thinking delta in the current stream.
+    DateTime? lastDeltaAt,
   }) = _StreamingState;
 }

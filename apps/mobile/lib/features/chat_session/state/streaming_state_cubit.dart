@@ -8,14 +8,30 @@ import 'streaming_state.dart';
 /// Kept separate from [ChatSessionCubit] to avoid rebuilding the
 /// entire message list on every streaming delta.
 class StreamingStateCubit extends Cubit<StreamingState> {
-  StreamingStateCubit() : super(const StreamingState());
+  final DateTime Function() _now;
+
+  StreamingStateCubit({DateTime Function()? now})
+    : _now = now ?? DateTime.now,
+      super(const StreamingState());
 
   void appendText(String text) {
-    emit(state.copyWith(text: state.text + text, isStreaming: true));
+    emit(
+      state.copyWith(
+        text: state.text + text,
+        isStreaming: true,
+        lastDeltaAt: _now(),
+      ),
+    );
   }
 
   void appendThinking(String text) {
-    emit(state.copyWith(thinking: state.thinking + text, isStreaming: true));
+    emit(
+      state.copyWith(
+        thinking: state.thinking + text,
+        isStreaming: true,
+        lastDeltaAt: _now(),
+      ),
+    );
   }
 
   void setActivity(AgentActivityInfo? activity) {

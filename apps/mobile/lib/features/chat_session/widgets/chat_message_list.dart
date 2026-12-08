@@ -1322,6 +1322,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
                                       thinking: showThinking
                                           ? streamingState.thinking
                                           : '',
+                                      timestamp: streamingState.lastDeltaAt,
                                     ),
                                     previous: null,
                                     httpBaseUrl: widget.httpBaseUrl,
