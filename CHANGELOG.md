@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.214.0] - 2026-12-08
+
+### Added
+
+- Session transcript: added File Peek support and rich chat viewing (matching display filter handling, context compaction cards, and media feedback from the main chat view).
+
+### Changed
+
+- Chat: changed the default chat display mode to Recommended (`recommended`).
+
+### Fixed
+
+- File Peek / Markdown: prevented explicit and schemeless URLs (such as `https://...`, `mailto:...`, `www.example.com/`, and `localhost:3000/`) from being misclassified as local file paths.
+- Chat: preserved the latest text/thinking delta timestamp on streaming chat entries.
+
 ## [1.213.0] - 2026-12-08
 
 ### Added
