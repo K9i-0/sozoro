@@ -47,6 +47,23 @@ abstract final class FilePathSyntax {
 
   static final _lineColPattern = RegExp(r'(:\d+){1,2}$');
   static final _windowsDrivePrefix = RegExp(r'^[A-Za-z]:[\\/]');
+  static final _explicitUrlSchemePattern = RegExp(
+    r'^[A-Za-z][A-Za-z0-9+.-]*://',
+  );
+  static final _nonPathSchemePattern = RegExp(
+    r'^(?:mailto|tel|javascript|data|about|blob):',
+    caseSensitive: false,
+  );
+  static final _whitespacePattern = RegExp(r'\s');
+  static final _schemelessHostPortPattern = RegExp(
+    r'^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}):\d{1,5}(?:[/?#]|$)',
+    caseSensitive: false,
+  );
+  static final _schemelessDomainPathPattern = RegExp(
+    r'^(?:www\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?:[/?#:]|$)|(?:localhost|\d{1,3}(?:\.\d{1,3}){3})/|(?:'
+    r'[A-Za-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|jp|co|edu|gov|me|gg|xyz|cloud|uk|de|fr|ca|au|info|biz|site|page|tech|design|pub|run)/)',
+    caseSensitive: false,
+  );
 
   /// Builds a suffix set from a list of file paths for efficient lookup.
   ///
@@ -102,19 +119,38 @@ abstract final class FilePathSyntax {
     return text.replaceFirst(_lineColPattern, '');
   }
 
+  /// Whether [raw] has an explicit URL scheme (`https://...`, `//...`,
+  /// `mailto:...`, etc.) that should never be treated as a local file path.
+  static bool hasExplicitUrlScheme(String raw) {
+    return _explicitUrlSchemePattern.hasMatch(raw) ||
+        raw.startsWith('//') ||
+        _nonPathSchemePattern.hasMatch(raw);
+  }
+
+  /// Whether [raw] looks like a schemeless web URL (e.g. `www.example.com/`,
+  /// `github.com/org/repo/`, `localhost:3000/`).
+  static bool looksLikeSchemelessUrl(String raw) {
+    return _schemelessHostPortPattern.hasMatch(raw) ||
+        _schemelessDomainPathPattern.hasMatch(raw);
+  }
+
   /// Whether a backtick inline-code string [raw] represents a tappable file
   /// path (matching [knownPathSuffixes], optionally after stripping `:line:col`,
   /// or an explicit path prefix/suffix).
   static bool isBacktickFilePath(String raw, Set<String> knownPathSuffixes) {
     if (raw.isEmpty || raw.contains('\n')) return false;
+    if (hasExplicitUrlScheme(raw)) return false;
     if (knownPathSuffixes.contains(raw)) return true;
     final stripped = stripLineCol(raw);
     if (stripped != raw && knownPathSuffixes.contains(stripped)) return true;
-    return raw.startsWith('/') ||
+    if (looksLikeSchemelessUrl(raw)) return false;
+    final hasExplicitPrefix =
+        (raw.startsWith('/') && !raw.startsWith('//')) ||
         raw.startsWith('./') ||
         raw.startsWith('../') ||
-        raw.endsWith('/') ||
         _windowsDrivePrefix.hasMatch(raw);
+    if (hasExplicitPrefix) return true;
+    return raw.endsWith('/') && !_whitespacePattern.hasMatch(raw);
   }
 }
 
@@ -176,6 +212,8 @@ class BareFilePathRule extends MarkdownInlineRule {
     }
 
     if (!hasDotOrSlash || end - index < 2) return null;
+    if (end + 3 <= text.length && text.startsWith('://', end)) return null;
+    if (_isInsideUrlToken(text, index)) return null;
 
     final candidate = text.substring(index, end);
     if ((!candidate.contains('/') && !candidate.contains('.')) ||
@@ -191,6 +229,33 @@ class BareFilePathRule extends MarkdownInlineRule {
         data: {'path': candidate},
       ),
     );
+  }
+
+  static bool _isInsideUrlToken(String text, int index) {
+    var start = index;
+    while (start > 0 && _isUrlTokenChar(text.codeUnitAt(start - 1))) {
+      start--;
+    }
+    if (start == index) return false;
+    final prefix = text.substring(start, index);
+    if (prefix.contains('://')) return true;
+    final lower = prefix.toLowerCase();
+    return lower.startsWith('www.') || lower.startsWith('mailto:');
+  }
+
+  static bool _isUrlTokenChar(int cu) {
+    if (cu <= 0x20 || cu > 0x7E) return false;
+    return cu != 0x28 /* ( */ &&
+        cu != 0x29 /* ) */ &&
+        cu != 0x5B /* [ */ &&
+        cu != 0x5D /* ] */ &&
+        cu != 0x7B /* { */ &&
+        cu != 0x7D /* } */ &&
+        cu != 0x3C /* < */ &&
+        cu != 0x3E /* > */ &&
+        cu != 0x22 /* " */ &&
+        cu != 0x27 /* ' */ &&
+        cu != 0x60 /* ` */;
   }
 
   static bool _isWordChar(int cu) {

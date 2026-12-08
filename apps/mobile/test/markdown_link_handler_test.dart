@@ -70,6 +70,52 @@ void main() {
       expect(target.kind, MarkdownLinkTargetKind.unsupported);
       expect(target.value, '#details');
     });
+
+    test('classifies schemeless web URLs as external instead of files', () {
+      final wwwOnly = classifyMarkdownLink('www.example.com');
+      final wwwPath = classifyMarkdownLink('www.example.com/docs/guide');
+      final githubPath = classifyMarkdownLink(
+        'github.com/org/repo/blob/main/lib/main.dart',
+      );
+      final flutterDocs = classifyMarkdownLink('docs.flutter.dev/ui?tab=1#top');
+      final localhostPort = classifyMarkdownLink('localhost:3000/api');
+      final ipPort = classifyMarkdownLink('127.0.0.1:8080/health');
+
+      expect(wwwOnly.kind, MarkdownLinkTargetKind.external);
+      expect(wwwOnly.uri, Uri.parse('https://www.example.com'));
+      expect(wwwPath.kind, MarkdownLinkTargetKind.external);
+      expect(wwwPath.uri, Uri.parse('https://www.example.com/docs/guide'));
+      expect(githubPath.kind, MarkdownLinkTargetKind.external);
+      expect(
+        githubPath.uri,
+        Uri.parse('https://github.com/org/repo/blob/main/lib/main.dart'),
+      );
+      expect(flutterDocs.kind, MarkdownLinkTargetKind.external);
+      expect(
+        flutterDocs.uri,
+        Uri.parse('https://docs.flutter.dev/ui?tab=1#top'),
+      );
+      expect(localhostPort.kind, MarkdownLinkTargetKind.external);
+      expect(localhostPort.uri, Uri.parse('http://localhost:3000/api'));
+      expect(ipPort.kind, MarkdownLinkTargetKind.external);
+      expect(ipPort.uri, Uri.parse('http://127.0.0.1:8080/health'));
+    });
+
+    test('keeps known project files with line numbers or domain-like dirs as files', () {
+      final lineFile = classifyMarkdownLink(
+        'README.md:12',
+        knownPathSuffixes: const {'README.md'},
+      );
+      final domainDirFile = classifyMarkdownLink(
+        'example.com/index.html',
+        knownPathSuffixes: const {'example.com/index.html'},
+      );
+
+      expect(lineFile.kind, MarkdownLinkTargetKind.file);
+      expect(lineFile.value, 'README.md:12');
+      expect(domainDirFile.kind, MarkdownLinkTargetKind.file);
+      expect(domainDirFile.value, 'example.com/index.html');
+    });
   });
 
   testWidgets('absolute markdown file link opens File Peek callback', (
@@ -155,6 +201,110 @@ void main() {
     expect(find.text('Could not open this link.'), findsOneWidget);
     expect(find.text('Copy'), findsOneWidget);
   });
+
+  testWidgets(
+    'markdown URL link with backtick file-path label opens URL instead of file',
+    (tester) async {
+      final originalLauncher = UrlLauncherPlatform.instance;
+      final launcher = _FakeUrlLauncher();
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = originalLauncher);
+      String? openedPath;
+      const url = 'https://github.com/org/repo/blob/main/lib/main.dart';
+
+      await tester.pumpWidget(
+        _wrap(
+          AssistantBubble(
+            message: _messageWithText('[`lib/main.dart`]($url)'),
+            onFileTap: (path) => openedPath = path,
+          ),
+          files: const ['lib/main.dart'],
+        ),
+      );
+
+      await tester.tap(find.text('lib/main.dart', findRichText: true));
+      await tester.pumpAndSettle();
+
+      expect(launcher.lastUrl, url);
+      expect(openedPath, isNull);
+    },
+  );
+
+  testWidgets(
+    'markdown URL link with bold backtick label opens URL instead of file',
+    (tester) async {
+      final originalLauncher = UrlLauncherPlatform.instance;
+      final launcher = _FakeUrlLauncher();
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = originalLauncher);
+      String? openedPath;
+      const url = 'https://example.com/docs/';
+
+      await tester.pumpWidget(
+        _wrap(
+          AssistantBubble(
+            message: _messageWithText(
+              '[**`https://example.com/docs/`**]($url)',
+            ),
+            onFileTap: (path) => openedPath = path,
+          ),
+          files: const ['docs/'],
+        ),
+      );
+
+      await tester.tap(
+        find.text('https://example.com/docs/', findRichText: true),
+      );
+      await tester.pumpAndSettle();
+
+      expect(launcher.lastUrl, url);
+      expect(openedPath, isNull);
+    },
+  );
+
+  testWidgets(
+    'markdown file link with backtick file-path label still opens File Peek',
+    (tester) async {
+      String? openedPath;
+
+      await tester.pumpWidget(
+        _wrap(
+          AssistantBubble(
+            message: _messageWithText('[`lib/main.dart`](lib/main.dart)'),
+            onFileTap: (path) => openedPath = path,
+          ),
+          files: const ['lib/main.dart'],
+        ),
+      );
+
+      await tester.tap(find.text('lib/main.dart', findRichText: true));
+      await tester.pump();
+
+      expect(openedPath, 'lib/main.dart');
+    },
+  );
+
+  testWidgets(
+    'standalone backtick URL with trailing slash does not open file',
+    (tester) async {
+      String? openedPath;
+
+      await tester.pumpWidget(
+        _wrap(
+          AssistantBubble(
+            message: _messageWithText('`https://example.com/`'),
+            onFileTap: (path) => openedPath = path,
+          ),
+          files: const ['lib/main.dart'],
+        ),
+      );
+
+      await tester.tap(find.text('https://example.com/', findRichText: true));
+      await tester.pump();
+
+      expect(openedPath, isNull);
+    },
+  );
 }
 
 AssistantServerMessage _messageWithText(String text) {

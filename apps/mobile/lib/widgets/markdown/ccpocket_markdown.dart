@@ -433,6 +433,95 @@ InlineSpan _buildCcpocketInlineCode({
   return CodeTextSpan(text: code, style: style, codeStyle: codeStyle);
 }
 
+/// Renders a [LinkInline] while unwrapping any nested file-path
+/// [TappableTextSpan] produced by [_buildCcpocketInlineCode] so tapping a
+/// markdown link like `` [`lib/main.dart`](https://github.com/...) `` always
+/// activates the outer link destination instead of opening File Peek.
+InlineSpan _buildCcpocketInlineLink(
+  BuildContext context,
+  LinkInline link,
+  List<InlineSpan> labelSpans,
+  TextStyle style,
+  VoidCallback? onTap,
+) {
+  final theme = MarkdownTheme.maybeOf(context) ?? buildMarkdownTheme(context);
+  final unwrapped = _unwrapNestedTappableSpans(
+    labelSpans,
+    linkStyle: style,
+    codeStyle: theme.inlineCodeStyle,
+  );
+  return TappableTextSpan(
+    children: unwrapped,
+    style: style,
+    hoverStyle: theme.linkHoverStyle,
+    mouseCursor: onTap != null ? SystemMouseCursors.click : null,
+    onTap: onTap,
+  );
+}
+
+List<InlineSpan> _unwrapNestedTappableSpans(
+  List<InlineSpan> spans, {
+  required TextStyle linkStyle,
+  required MarkdownInlineCodeStyle codeStyle,
+}) {
+  List<InlineSpan>? mutated;
+  for (var i = 0; i < spans.length; i++) {
+    final original = spans[i];
+    final next = _unwrapNestedTappableSpan(
+      original,
+      linkStyle: linkStyle,
+      codeStyle: codeStyle,
+    );
+    if (!identical(next, original)) {
+      mutated ??= spans.sublist(0, i);
+    }
+    mutated?.add(next);
+  }
+  return mutated ?? spans;
+}
+
+InlineSpan _unwrapNestedTappableSpan(
+  InlineSpan span, {
+  required TextStyle linkStyle,
+  required MarkdownInlineCodeStyle codeStyle,
+}) {
+  if (span is TappableTextSpan) {
+    final resolvedCodeStyle = codeStyle.resolveTextStyle(linkStyle);
+    final children = span.children;
+    return CodeTextSpan(
+      text: span.text,
+      style: resolvedCodeStyle,
+      codeStyle: codeStyle,
+      children: children != null
+          ? _unwrapNestedTappableSpans(
+              children,
+              linkStyle: linkStyle,
+              codeStyle: codeStyle,
+            )
+          : null,
+    );
+  }
+  if (span is TextSpan && span.children != null) {
+    final children = span.children!;
+    final unwrapped = _unwrapNestedTappableSpans(
+      children,
+      linkStyle: linkStyle,
+      codeStyle: codeStyle,
+    );
+    if (identical(unwrapped, children)) return span;
+    if (span is CodeTextSpan) {
+      return CodeTextSpan(
+        text: span.text,
+        style: span.style,
+        codeStyle: span.codeStyle,
+        children: unwrapped,
+      );
+    }
+    return TextSpan(text: span.text, style: span.style, children: unwrapped);
+  }
+  return span;
+}
+
 const int _maxSharedMarkdownParsers = 8;
 final LinkedHashMap<MarkdownParserOptions, GfmMarkdownParser>
 _sharedMarkdownParsers =
@@ -721,6 +810,7 @@ class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
             knownPathSuffixes: suffixes,
             enableColorCodes: enableColorCodes,
           ),
+      inlineLinkBuilder: onFileTap != null ? _buildCcpocketInlineLink : null,
       customInlineBuilder: onFileTap != null
           ? (ctx, inline, style) {
               if (inline.kind == kFilePathInlineKind) {
@@ -893,6 +983,7 @@ class _CcpocketSliverMarkdownState extends State<CcpocketSliverMarkdown> {
             knownPathSuffixes: suffixes,
             enableColorCodes: enableColorCodes,
           ),
+      inlineLinkBuilder: onFileTap != null ? _buildCcpocketInlineLink : null,
       customInlineBuilder: onFileTap != null
           ? (ctx, inline, style) {
               if (inline.kind == kFilePathInlineKind) {

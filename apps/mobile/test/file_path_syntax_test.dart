@@ -248,6 +248,26 @@ void main() {
       );
       expect(codeNode.code, 'main.dart:42');
     });
+
+    test('does not classify backtick URLs or commands as file paths', () {
+      final paths = _detectFilePaths(
+        'Check `https://example.com/`, `http://localhost:3000/`, '
+        '`ws://localhost:8765/`, `//example.com/docs`, '
+        '`mailto:test@example.com`, `www.example.com/`, '
+        '`github.com/org/repo/`, `localhost:3000/`, '
+        '`curl https://example.com/`, `cd src/`',
+        suffixes,
+      );
+      expect(paths, isEmpty);
+    });
+
+    test('keeps explicit paths with spaces tappable', () {
+      final paths = _detectFilePaths(
+        'Open `/Users/foo/My File.md` and `./my dir/file.txt`',
+        const {},
+      );
+      expect(paths, ['/Users/foo/My File.md', './my dir/file.txt']);
+    });
   });
 
   group('BareFilePathRule — real session messages', () {
@@ -324,6 +344,25 @@ void main() {
         const BareFilePathRule(knownPathSuffixes: {}).mayMatch('lib/main.dart'),
         isFalse,
       );
+    });
+
+    test('does not match file path fragments inside non-autolinked URLs', () {
+      expect(
+        _detectAllFilePaths(
+          '（https://example.com/?file=README.ja.md）と'
+          '参照:https://example.com/#docs/install/index.htmlと'
+          '（www.example.com/?p=lib/main.dart）',
+          suffixes,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('still matches bare file paths after colons or parentheses', () {
+      expect(_detectAllFilePaths('参照:lib/main.dart (README.ja.md)', suffixes), [
+        'lib/main.dart',
+        'README.ja.md',
+      ]);
     });
   });
 }

@@ -37,6 +37,10 @@ class MarkdownLinkTarget {
 
 final _windowsAbsolutePath = RegExp(r'^[A-Za-z]:[\\/]');
 final _lineColumnSuffix = RegExp(r'(:\d+){1,2}$');
+final _localHostOrIpPrefix = RegExp(
+  r'^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?:[:/?#]|$)',
+  caseSensitive: false,
+);
 
 /// Classifies a markdown destination before deciding how the app opens it.
 MarkdownLinkTarget classifyMarkdownLink(
@@ -48,6 +52,25 @@ MarkdownLinkTarget classifyMarkdownLink(
 
   if (_windowsAbsolutePath.hasMatch(raw) || raw.startsWith(r'\\')) {
     return MarkdownLinkTarget.file(raw);
+  }
+
+  // Known project file with `:line[:col]` (e.g. `README.md:12`) would
+  // otherwise be parsed as having a URI scheme (`README.md:`).
+  if (!raw.contains('://') &&
+      _lineColumnSuffix.hasMatch(raw) &&
+      _matchesKnownPath(_stripLineColumn(raw), knownPathSuffixes)) {
+    return MarkdownLinkTarget.file(raw);
+  }
+
+  // Schemeless `host:port` (e.g. `localhost:3000/app`, `127.0.0.1:8080/api`,
+  // `example.com:8080/docs`) must be normalized before `Uri.tryParse`, which
+  // would otherwise treat the host as a scheme or reject an IPv4 address.
+  if (!raw.contains('://') && FilePathSyntax.looksLikeSchemelessUrl(raw)) {
+    final normalized = _tryParseSchemelessWebUrl(raw);
+    if (normalized != null &&
+        !_matchesKnownPath(_stripLineColumn(raw), knownPathSuffixes)) {
+      return MarkdownLinkTarget.external(normalized);
+    }
   }
 
   final uri = Uri.tryParse(raw);
@@ -70,8 +93,16 @@ MarkdownLinkTarget classifyMarkdownLink(
       : '$decodedPath:$fragmentLine';
   if (path.startsWith('/')) return MarkdownLinkTarget.file(path);
 
-  if (_matchesKnownPath(_stripLineColumn(path), knownPathSuffixes) ||
-      _looksLikeFilePath(path)) {
+  if (_matchesKnownPath(_stripLineColumn(path), knownPathSuffixes)) {
+    return MarkdownLinkTarget.file(path);
+  }
+
+  final schemelessUrl = _tryParseSchemelessWebUrl(raw);
+  if (schemelessUrl != null) {
+    return MarkdownLinkTarget.external(schemelessUrl);
+  }
+
+  if (_looksLikeFilePath(path)) {
     return MarkdownLinkTarget.file(path);
   }
 
@@ -210,4 +241,16 @@ String _fileUriPath(Uri uri) {
   if (uri.host.isNotEmpty) return '//${uri.host}$path';
   if (RegExp(r'^/[A-Za-z]:/').hasMatch(path)) return path.substring(1);
   return path;
+}
+
+Uri? _tryParseSchemelessWebUrl(String raw) {
+  if (raw.startsWith('/') ||
+      raw.startsWith('./') ||
+      raw.startsWith('../') ||
+      raw.contains('\\')) {
+    return null;
+  }
+  if (!FilePathSyntax.looksLikeSchemelessUrl(raw)) return null;
+  final scheme = _localHostOrIpPrefix.hasMatch(raw) ? 'http' : 'https';
+  return Uri.tryParse('$scheme://$raw');
 }
