@@ -97,8 +97,8 @@ export type AppSent =
   | {
       type: "fork";
       from: "ClientMessage.forkSession";
-      always: "sessionId" | "targetUuid" | "type";
-      sometimes: never;
+      always: "sessionId" | "type";
+      sometimes: "targetUuid";
     }
   | {
       type: "get_antigravity_catalog";
@@ -1001,7 +1001,7 @@ export type AppRead =
   | {
       type: "permission_request";
       required: "input" | "toolName" | "toolUseId";
-      optional: never;
+      optional: "autoReview";
     }
   | {
       type: "permission_resolved";
