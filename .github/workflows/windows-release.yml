@@ -46,6 +46,19 @@ jobs:
       - run: flutter pub get
         working-directory: apps/mobile
 
+      - name: Strip unused Firebase plugin from Windows build
+        shell: pwsh
+        run: |
+          node scripts/release/strip-unused-plugins.mjs `
+            --app-dir apps/mobile `
+            --platform windows `
+            --out-dir "$env:RUNNER_TEMP\stripped-windows-plugins" `
+            --plugins firebase_core
+
+      - name: Refresh Flutter packages after stripping plugins
+        run: flutter pub get
+        working-directory: apps/mobile
+
       - name: Build Windows app
         run: flutter build windows --release
         working-directory: apps/mobile

@@ -55,6 +55,18 @@ jobs:
       - run: flutter pub get
         working-directory: apps/mobile
 
+      - name: Strip unused Firebase and RevenueCat plugins from macOS build
+        run: |
+          node scripts/release/strip-unused-plugins.mjs \
+            --app-dir apps/mobile \
+            --platform macos \
+            --out-dir "$RUNNER_TEMP/stripped-macos-plugins" \
+            --plugins firebase_core,firebase_messaging,purchases_flutter
+
+      - name: Refresh Flutter packages after stripping plugins
+        run: flutter pub get
+        working-directory: apps/mobile
+
       - name: Install Codemagic CLI Tools
         run: |
           pipx install codemagic-cli-tools
