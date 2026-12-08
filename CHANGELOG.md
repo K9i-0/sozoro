@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.213.0] - 2026-12-08
+
+### Added
+
+- Antigravity: added "Fork session" in the session overflow menu for idle Antigravity sessions (`antigravity_fork_v1`, `agy` 1.5.23+), branching the conversation from its current end into a new session while keeping the original running.
+- Antigravity: added an escalation reason badge in the approval bar, session card approval area, and expanded permission bubble when `auto` or `accept-edits` mode escalates a tool call for approval (`autoReview` metadata, `agy` 1.5.25+), localized in English, Japanese, Korean, and Chinese.
+
+### Changed
+
+- Dependencies: bumped `purchases_flutter` and minor/patch Flutter packages, and synced `expectedBridgeVersion` to `1.133.0`.
+
+### Fixed
+
+- Media: adapted the fullscreen image viewer layout and SafeArea handling to the image's aspect ratio and screen orientation.
+- Media: matched fullscreen video playback orientation to the video's aspect ratio.
+
 ## [1.212.3] - 2026-12-07
 
 ### Changed
