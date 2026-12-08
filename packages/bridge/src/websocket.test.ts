@@ -12910,7 +12910,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         });
         expect(sent.some((m: any) => m.type === "session_list")).toBe(true);
 
-        // Also verify buildSessionCreatedMessage includes antigravity settings on real AntigravityProcess instances.
+        // Also verify buildSessionCreatedMessage includes antigravity settings only when ready.
         const createdWithAgySettings = (ctx.bridge as any).buildSessionCreatedMessage({
           sessionId: ctx.sessionId,
           provider: "antigravity",
@@ -12925,6 +12925,18 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           supportsFork: true,
         });
         expect(createdWithAgySettings.model).toBe("gemini-3.8-flash-high");
+
+        ctx.agyProc.isReady = false;
+        const createdBeforeReady = (ctx.bridge as any).buildSessionCreatedMessage({
+          sessionId: ctx.sessionId,
+          provider: "antigravity",
+          projectPath: ctx.dir,
+          session: ctx.session,
+          permissionMode: "plan",
+        });
+        expect(createdBeforeReady.antigravity).toBeUndefined();
+        expect(createdBeforeReady.model).toBeUndefined();
+        ctx.agyProc.isReady = true;
 
         // Source session keeps running untouched.
         expect((ctx.bridge as any).sessionManager.get(ctx.sessionId)).toBeDefined();

@@ -2817,9 +2817,18 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (!forkedSessionId) {
       throw new Error("Antigravity did not return a forked session id");
     }
+    const state = parseAcpSessionState(result);
+    if (forkedSessionId !== this._sessionId) {
+      await this.request("session/close", { sessionId: forkedSessionId }).catch(
+        () => {
+          // Best effort: the forked conversation is persisted on disk and will
+          // be loaded by its own Bridge process.
+        },
+      );
+    }
     return {
       sessionId: forkedSessionId,
-      state: parseAcpSessionState(result),
+      state,
     };
   }
 

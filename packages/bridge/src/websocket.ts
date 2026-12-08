@@ -1093,7 +1093,8 @@ export class BridgeWebSocketServer {
 
     if (
       provider === "antigravity" &&
-      session?.process instanceof AntigravityProcess
+      session?.process instanceof AntigravityProcess &&
+      session.process.isReady
     ) {
       const agySettings = session.process.settings;
       if (agySettings) {

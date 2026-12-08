@@ -3215,6 +3215,7 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
           _meta: { antigravity: { tier: { name: "Google AI Ultra" } } },
         },
       },
+      "session/close": { result: {} },
     });
 
     expect(proc.supportsFork).toBe(true);
@@ -3234,6 +3235,38 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
       cwd: "/workspace",
       mcpServers: [],
     });
+    // Releases the forked handle on the source process.
+    const closeReq = transport.written.find((m) => m.method === "session/close");
+    expect(closeReq?.params).toEqual({ sessionId: "forked-session-1" });
+    proc.stop();
+  });
+
+  it("ignores session/close errors after session/fork succeeds", async () => {
+    const { proc, transport } = await startSession({
+      initialize: {
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "Antigravity ACP Server", version: "1.5.26" },
+          agentCapabilities: {
+            sessionCapabilities: { fork: {}, load: {}, list: {} },
+          },
+        },
+      },
+      "session/fork": {
+        result: {
+          sessionId: "forked-session-2",
+          models: { currentModelId: "gemini-3.8-flash-high", availableModels: [] },
+          modes: { currentModeId: "default", availableModes: [] },
+        },
+      },
+      "session/close": {
+        error: { code: -32601, message: "Method not found" },
+      },
+    });
+
+    const forked = await proc.forkSession();
+    expect(forked.sessionId).toBe("forked-session-2");
+    expect(transport.written.some((m) => m.method === "session/close")).toBe(true);
     proc.stop();
   });
 
