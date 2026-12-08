@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.214.1] - 2026-12-09
+
+### Fixed
+
+- Chat: resolved `@` session mention completion candidates immediately upon opening or resuming a session, without waiting for a follow-up session list update.
+
 ## [1.214.0] - 2026-12-08
 
 ### Added
