@@ -6,6 +6,7 @@ import '../../models/messages.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/code_text_style.dart';
+import '../auto_review_escalation_badge.dart';
 import '../google_search_text_selection.dart';
 
 class PermissionRequestBubble extends StatefulWidget {
@@ -148,6 +149,13 @@ class _PermissionRequestBubbleState extends State<PermissionRequestBubble> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (widget.message.autoReview?.isEscalated == true) ...[
+                      AutoReviewEscalationBadge(
+                        autoReview: widget.message.autoReview!,
+                        appColors: appColors,
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                     Text(
                       presentation.summary,
                       style: TextStyle(

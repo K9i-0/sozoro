@@ -141,6 +141,18 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Forking the conversation from an earlier message.
   bool get supportsFork => isClaude && _bridge.supportsClaudeFork;
 
+  /// Tail-forking the conversation from its current end (Antigravity `session/fork`).
+  bool get supportsTailFork =>
+      isAntigravity &&
+      _bridge.supportsAntigravityFork &&
+      state.antigravitySettings?.supportsFork != false;
+
+  /// Whether a tail-fork can be started right now (idle with no queued turn).
+  bool get canTailFork =>
+      supportsTailFork &&
+      state.status == ProcessStatus.idle &&
+      state.queuedInput == null;
+
   /// The sandbox chip (Claude restarts the session to toggle it).
   bool get supportsSandboxToggle => isClaude;
 
@@ -234,6 +246,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     PermissionMode? initialPermissionMode,
     SandboxMode? initialSandboxMode,
     AntigravitySettings? initialAntigravitySettings,
+    bool initialAntigravitySettingsProvisional = true,
     CodexApprovalPolicy? initialCodexApprovalPolicy,
     String? initialCodexApprovalsReviewer,
     CodexPermissionsMode? initialCodexPermissionsMode,
@@ -312,7 +325,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
          ),
        ) {
     _antigravitySettingsProvisional =
-        provider == Provider.antigravity && initialAntigravitySettings != null;
+        provider == Provider.antigravity &&
+        initialAntigravitySettings != null &&
+        initialAntigravitySettingsProvisional;
     _respondedToolUseIds.addAll(_bridge.respondedToolUseIds(sessionId));
     final cachedContext = _bridge.cachedSessionContext(sessionId);
     if (cachedContext != null) {
@@ -3030,7 +3045,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     _bridge.send(ClientMessage.rewind(sessionId, targetUuid, mode));
   }
 
-  void forkSession(String targetUuid) {
+  void forkSession([String? targetUuid]) {
     _bridge.send(ClientMessage.forkSession(sessionId, targetUuid));
   }
 

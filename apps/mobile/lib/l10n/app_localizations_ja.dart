@@ -5661,4 +5661,38 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get frostedGlassEffectDescription =>
       'チャットのフローティングバーに背景ぼかしを適用します。AndroidではGPU負荷やバッテリー消費が増えることがあります。';
+
+  @override
+  String get forkSession => 'セッションを分岐';
+
+  @override
+  String get forkSessionTitle => 'セッションを分岐しますか？';
+
+  @override
+  String get forkSessionBody => '現在の会話の末尾から新しいセッションを作成します。現在のセッションは変更されません。';
+
+  @override
+  String get autoReviewEscalated => '自動レビュー';
+
+  @override
+  String autoReviewEscalatedWithMode(String mode) {
+    return '自動レビュー ($mode)';
+  }
+
+  @override
+  String get autoReviewEscalatedFallback => '手動承認にエスカレーションされました';
+
+  @override
+  String get autoReviewTriggerDefaultFallback => 'このモードでは手動承認が必要です';
+
+  @override
+  String get autoReviewTriggerOutsideWorkspace => 'ワークスペース外へのアクセスです';
+
+  @override
+  String get autoReviewTriggerHighRisk => 'リスクの高い操作として検出されました';
+
+  @override
+  String autoReviewTriggerRule(String rule) {
+    return 'ルール一致: $rule';
+  }
 }

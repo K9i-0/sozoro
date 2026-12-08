@@ -5882,4 +5882,41 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get frostedGlassEffectDescription =>
       'Blurs floating chat bars over scrolling messages. Turning it on may increase GPU and battery usage on Android.';
+
+  @override
+  String get forkSession => 'Fork session';
+
+  @override
+  String get forkSessionTitle => 'Fork session?';
+
+  @override
+  String get forkSessionBody =>
+      'Create a new session from the current end of this conversation. The current session will remain unchanged.';
+
+  @override
+  String get autoReviewEscalated => 'Auto Review';
+
+  @override
+  String autoReviewEscalatedWithMode(String mode) {
+    return 'Auto Review ($mode)';
+  }
+
+  @override
+  String get autoReviewEscalatedFallback => 'Escalated for manual approval';
+
+  @override
+  String get autoReviewTriggerDefaultFallback =>
+      'Requires manual approval in this mode';
+
+  @override
+  String get autoReviewTriggerOutsideWorkspace =>
+      'Accesses files outside the workspace';
+
+  @override
+  String get autoReviewTriggerHighRisk => 'Flagged as potentially risky';
+
+  @override
+  String autoReviewTriggerRule(String rule) {
+    return 'Matched rule: $rule';
+  }
 }

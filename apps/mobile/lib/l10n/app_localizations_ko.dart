@@ -5699,4 +5699,38 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get frostedGlassEffectDescription =>
       '채팅의 플로팅 바에 배경 흐림 효과를 적용합니다. Android에서는 GPU 사용량과 배터리 소모가 늘어날 수 있습니다.';
+
+  @override
+  String get forkSession => '세션 분기';
+
+  @override
+  String get forkSessionTitle => '세션을 분기할까요?';
+
+  @override
+  String get forkSessionBody => '현재 대화의 끝에서 새 세션을 만듭니다. 현재 세션은 변경되지 않습니다.';
+
+  @override
+  String get autoReviewEscalated => '자동 리뷰';
+
+  @override
+  String autoReviewEscalatedWithMode(String mode) {
+    return '자동 리뷰 ($mode)';
+  }
+
+  @override
+  String get autoReviewEscalatedFallback => '수동 승인으로 전환되었습니다';
+
+  @override
+  String get autoReviewTriggerDefaultFallback => '이 모드에서는 수동 승인이 필요합니다';
+
+  @override
+  String get autoReviewTriggerOutsideWorkspace => '워크스페이스 외부에 접근합니다';
+
+  @override
+  String get autoReviewTriggerHighRisk => '위험할 수 있는 작업으로 감지되었습니다';
+
+  @override
+  String autoReviewTriggerRule(String rule) {
+    return '일치 규칙: $rule';
+  }
 }

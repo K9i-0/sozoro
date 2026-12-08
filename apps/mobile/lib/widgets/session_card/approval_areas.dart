@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/code_text_style.dart';
+import '../auto_review_escalation_badge.dart';
 import '../expandable_summary_text.dart';
 import 'ask_user_widgets.dart';
 
@@ -275,6 +276,10 @@ class SessionCardToolApprovalArea extends StatelessWidget {
               color: cs.onSurface,
             ),
           ),
+          if (permission.autoReview?.isEscalated == true) ...[
+            const SizedBox(height: 6),
+            AutoReviewEscalationBadge(autoReview: permission.autoReview!),
+          ],
           const SizedBox(height: 3),
           ExpandableSummaryText(
             text: presentation.summary,

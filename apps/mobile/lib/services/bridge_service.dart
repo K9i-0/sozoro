@@ -222,6 +222,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsAntigravityUsage =>
       _protocolCapabilities.contains('antigravity_usage_v1');
 
+  /// The Bridge can tail-fork Antigravity sessions via ACP `session/fork`.
+  bool get supportsAntigravityFork =>
+      _protocolCapabilities.contains('antigravity_fork_v1');
+
   /// What a new Antigravity session offers, as last reported by the Bridge.
   AntigravitySettings? get antigravityCatalog => _antigravityCatalog;
   AntigravitySettings? _antigravityCatalog;

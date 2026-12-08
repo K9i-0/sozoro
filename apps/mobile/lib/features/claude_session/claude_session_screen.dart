@@ -195,6 +195,7 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
 
   /// What a session started from here asked for; shown while it starts.
   AntigravitySettings? _antigravityStartSettings;
+  bool _antigravitySettingsProvisional = false;
   SandboxMode? _sandboxMode;
   StreamSubscription<ServerMessage>? _pendingSub;
   StreamSubscription<ServerMessage>? _sessionSwitchSub;
@@ -375,6 +376,7 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       _antigravityStartSettings = startSettings?.copyWith(
         permissionMode: _permissionMode,
       );
+      _antigravitySettingsProvisional = _antigravityStartSettings != null;
       _isPending = false;
     });
     _syncSessionRouteIdentity();
@@ -431,6 +433,10 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       _permissionMode =
           permissionModeFromRaw(msg.permissionMode) ?? _permissionMode;
       _sandboxMode = sandboxModeFromRaw(msg.sandboxMode) ?? _sandboxMode;
+      _antigravityStartSettings = widget.provider == Provider.antigravity
+          ? msg.antigravity
+          : null;
+      _antigravitySettingsProvisional = false;
       _explorerCurrentPath = explorerHistory.currentPath;
       _recentPeekedFiles = explorerHistory.recentPeekedFiles;
     });
@@ -463,6 +469,10 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       _isPending = widget.isPending;
       _permissionMode = permissionModeFromRaw(widget.initialPermissionMode);
       _sandboxMode = sandboxModeFromRaw(widget.initialSandboxMode);
+      if (oldWidget.sessionId != widget.sessionId) {
+        _antigravityStartSettings = null;
+        _antigravitySettingsProvisional = false;
+      }
       _explorerCurrentPath = explorerHistory.currentPath;
       _recentPeekedFiles = explorerHistory.recentPeekedFiles;
     });
@@ -536,6 +546,7 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       permissionMode: _permissionMode,
       sandboxMode: _sandboxMode,
       antigravityStartSettings: _antigravityStartSettings,
+      antigravitySettingsProvisional: _antigravitySettingsProvisional,
       onBackToSessions: widget.onBackToSessions,
       hideSessionBackButton: widget.hideSessionBackButton,
     );
@@ -555,6 +566,7 @@ class _ChatScreenProviders extends StatelessWidget {
   final PermissionMode? permissionMode;
   final SandboxMode? sandboxMode;
   final AntigravitySettings? antigravityStartSettings;
+  final bool antigravitySettingsProvisional;
   final VoidCallback? onBackToSessions;
   final bool hideSessionBackButton;
 
@@ -571,6 +583,7 @@ class _ChatScreenProviders extends StatelessWidget {
     this.permissionMode,
     this.sandboxMode,
     this.antigravityStartSettings,
+    this.antigravitySettingsProvisional = true,
     this.onBackToSessions,
     this.hideSessionBackButton = false,
   });
@@ -592,6 +605,8 @@ class _ChatScreenProviders extends StatelessWidget {
             initialPermissionMode: permissionMode,
             initialSandboxMode: sandboxMode,
             initialAntigravitySettings: antigravityStartSettings,
+            initialAntigravitySettingsProvisional:
+                antigravitySettingsProvisional,
             initialProjectPath: projectPath,
             initialWorktreePath: worktreePath,
             initialGitBranch: gitBranch,
@@ -705,6 +720,7 @@ class _ChatScreenBody extends HookWidget {
             bool supportsMessageEdit,
             bool supportsRewind,
             bool supportsFork,
+            bool canTailFork,
             bool showsUsageSummary,
           })
         >(
@@ -722,6 +738,7 @@ class _ChatScreenBody extends HookWidget {
             supportsMessageEdit: cubit.supportsMessageEdit,
             supportsRewind: cubit.supportsRewind,
             supportsFork: cubit.supportsFork,
+            canTailFork: cubit.canTailFork,
             showsUsageSummary: cubit.showsUsageSummary,
           ),
         );
@@ -868,7 +885,8 @@ class _ChatScreenBody extends HookWidget {
     // --- Destructure state ---
     final status = sessionSlice.status;
     final supportsMessageEdit = sessionSlice.supportsMessageEdit;
-    // Provider capabilities (Antigravity has no rewind, fork or usage bar).
+    // Provider capabilities (Antigravity has no rewind or per-message fork;
+    // tail-fork is exposed in the session overflow menu when idle).
     final supportsRewind = sessionSlice.supportsRewind;
     final supportsFork = sessionSlice.supportsFork;
     final showsUsageSummary = sessionSlice.showsUsageSummary;
@@ -1211,6 +1229,8 @@ class _ChatScreenBody extends HookWidget {
                             );
                           case 'rename':
                             renameSessionFromScreen(context, sessionId);
+                          case 'fork_session':
+                            unawaited(_forkAntigravitySession(context));
                           case sessionTerminalMenuValue:
                             toggleSessionTerminal(
                               context,
@@ -1287,6 +1307,17 @@ class _ChatScreenBody extends HookWidget {
                             ),
                           if (effectiveProjectPath != null)
                             gitHubSessionMenuItem(context),
+                          if (chatSessionCubit.canTailFork)
+                            PopupMenuItem(
+                              key: const ValueKey('menu_fork_session'),
+                              value: 'fork_session',
+                              child: ListTile(
+                                leading: const Icon(Icons.call_split, size: 20),
+                                title: Text(l.forkSession),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
                           ...handoffSessionMenuItems(
                             context,
                             current:
@@ -1882,4 +1913,13 @@ Future<void> _forkClaudeFromAssistant(
   final confirmed = await confirmForkConversation(context);
   if (!confirmed || !context.mounted) return;
   cubit.forkSession(targetUuid);
+}
+
+/// Tail-fork an Antigravity session from the current end of the conversation.
+Future<void> _forkAntigravitySession(BuildContext context) async {
+  final cubit = context.read<ChatSessionCubit>();
+  if (!cubit.canTailFork) return;
+  final confirmed = await confirmForkSession(context);
+  if (!confirmed || !context.mounted || !cubit.canTailFork) return;
+  cubit.forkSession();
 }

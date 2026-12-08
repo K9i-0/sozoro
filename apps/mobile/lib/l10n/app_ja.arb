@@ -2376,5 +2376,25 @@
   "terminalToggleTooltip": "ターミナルの表示切替",
   "terminalEmptyHint": "Bridgeホストでシェルを開きます",
   "frostedGlassEffect": "すりガラス効果",
-  "frostedGlassEffectDescription": "チャットのフローティングバーに背景ぼかしを適用します。AndroidではGPU負荷やバッテリー消費が増えることがあります。"
+  "frostedGlassEffectDescription": "チャットのフローティングバーに背景ぼかしを適用します。AndroidではGPU負荷やバッテリー消費が増えることがあります。",
+  "forkSession": "セッションを分岐",
+  "forkSessionTitle": "セッションを分岐しますか？",
+  "forkSessionBody": "現在の会話の末尾から新しいセッションを作成します。現在のセッションは変更されません。",
+  "autoReviewEscalated": "自動レビュー",
+  "autoReviewEscalatedWithMode": "自動レビュー ({mode})",
+  "@autoReviewEscalatedWithMode": {
+    "placeholders": {
+      "mode": { "type": "String" }
+    }
+  },
+  "autoReviewEscalatedFallback": "手動承認にエスカレーションされました",
+  "autoReviewTriggerDefaultFallback": "このモードでは手動承認が必要です",
+  "autoReviewTriggerOutsideWorkspace": "ワークスペース外へのアクセスです",
+  "autoReviewTriggerHighRisk": "リスクの高い操作として検出されました",
+  "autoReviewTriggerRule": "ルール一致: {rule}",
+  "@autoReviewTriggerRule": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  }
 }

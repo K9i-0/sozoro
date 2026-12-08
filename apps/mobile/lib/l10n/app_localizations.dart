@@ -10486,6 +10486,66 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'チャットのフローティングバーに背景ぼかしを適用します。AndroidではGPU負荷やバッテリー消費が増えることがあります。'**
   String get frostedGlassEffectDescription;
+
+  /// No description provided for @forkSession.
+  ///
+  /// In ja, this message translates to:
+  /// **'セッションを分岐'**
+  String get forkSession;
+
+  /// No description provided for @forkSessionTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'セッションを分岐しますか？'**
+  String get forkSessionTitle;
+
+  /// No description provided for @forkSessionBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'現在の会話の末尾から新しいセッションを作成します。現在のセッションは変更されません。'**
+  String get forkSessionBody;
+
+  /// No description provided for @autoReviewEscalated.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動レビュー'**
+  String get autoReviewEscalated;
+
+  /// No description provided for @autoReviewEscalatedWithMode.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動レビュー ({mode})'**
+  String autoReviewEscalatedWithMode(String mode);
+
+  /// No description provided for @autoReviewEscalatedFallback.
+  ///
+  /// In ja, this message translates to:
+  /// **'手動承認にエスカレーションされました'**
+  String get autoReviewEscalatedFallback;
+
+  /// No description provided for @autoReviewTriggerDefaultFallback.
+  ///
+  /// In ja, this message translates to:
+  /// **'このモードでは手動承認が必要です'**
+  String get autoReviewTriggerDefaultFallback;
+
+  /// No description provided for @autoReviewTriggerOutsideWorkspace.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワークスペース外へのアクセスです'**
+  String get autoReviewTriggerOutsideWorkspace;
+
+  /// No description provided for @autoReviewTriggerHighRisk.
+  ///
+  /// In ja, this message translates to:
+  /// **'リスクの高い操作として検出されました'**
+  String get autoReviewTriggerHighRisk;
+
+  /// No description provided for @autoReviewTriggerRule.
+  ///
+  /// In ja, this message translates to:
+  /// **'ルール一致: {rule}'**
+  String autoReviewTriggerRule(String rule);
 }
 
 class _AppLocalizationsDelegate

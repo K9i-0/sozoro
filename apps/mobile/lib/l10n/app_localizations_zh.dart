@@ -5592,4 +5592,38 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get frostedGlassEffectDescription =>
       '为聊天悬浮栏添加背景模糊效果。在 Android 上开启可能会增加 GPU 负载和电量消耗。';
+
+  @override
+  String get forkSession => '分叉会话';
+
+  @override
+  String get forkSessionTitle => '分叉会话？';
+
+  @override
+  String get forkSessionBody => '从当前对话的末尾创建一个新会话。当前会话不会改变。';
+
+  @override
+  String get autoReviewEscalated => '自动审查';
+
+  @override
+  String autoReviewEscalatedWithMode(String mode) {
+    return '自动审查 ($mode)';
+  }
+
+  @override
+  String get autoReviewEscalatedFallback => '已升级为手动批准';
+
+  @override
+  String get autoReviewTriggerDefaultFallback => '此模式下需要手动批准';
+
+  @override
+  String get autoReviewTriggerOutsideWorkspace => '访问工作区以外的资源';
+
+  @override
+  String get autoReviewTriggerHighRisk => '被标记为存在潜在风险的操作';
+
+  @override
+  String autoReviewTriggerRule(String rule) {
+    return '匹配规则：$rule';
+  }
 }

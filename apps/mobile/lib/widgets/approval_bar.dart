@@ -5,6 +5,7 @@ import '../models/messages.dart';
 import '../theme/app_theme.dart';
 import '../theme/code_text_style.dart';
 import '../utils/platform_helper.dart';
+import 'auto_review_escalation_badge.dart';
 import 'expandable_summary_text.dart';
 import 'google_search_text_selection.dart';
 
@@ -99,6 +100,9 @@ class ApprovalBar extends StatelessWidget {
                 summary: summary,
                 primaryTarget: presentation?.primaryTarget,
                 detailLines: detailLines,
+                autoReview: isPlanApproval
+                    ? null
+                    : pendingPermission?.autoReview,
                 onViewPlan: onViewPlan,
               ),
               if (isPlanApproval &&
@@ -138,6 +142,7 @@ class _ApprovalHeader extends StatelessWidget {
   final String summary;
   final String? primaryTarget;
   final List<String> detailLines;
+  final PermissionAutoReview? autoReview;
   final VoidCallback? onViewPlan;
 
   const _ApprovalHeader({
@@ -149,6 +154,7 @@ class _ApprovalHeader extends StatelessWidget {
     required this.summary,
     required this.primaryTarget,
     required this.detailLines,
+    this.autoReview,
     this.onViewPlan,
   });
 
@@ -200,6 +206,15 @@ class _ApprovalHeader extends StatelessWidget {
                         letterSpacing: -0.1,
                       ),
                     ),
+                    if (!isPlanApproval &&
+                        autoReview != null &&
+                        autoReview!.isEscalated) ...[
+                      const SizedBox(height: 6),
+                      AutoReviewEscalationBadge(
+                        autoReview: autoReview!,
+                        appColors: appColors,
+                      ),
+                    ],
                     const SizedBox(height: 2),
                     ExpandableSummaryText(
                       text: summary,

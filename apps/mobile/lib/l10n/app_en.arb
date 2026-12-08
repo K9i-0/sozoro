@@ -2142,5 +2142,25 @@
   "terminalToggleTooltip": "Toggle terminal",
   "terminalEmptyHint": "Open a shell on the Bridge host",
   "frostedGlassEffect": "Frosted glass effect",
-  "frostedGlassEffectDescription": "Blurs floating chat bars over scrolling messages. Turning it on may increase GPU and battery usage on Android."
+  "frostedGlassEffectDescription": "Blurs floating chat bars over scrolling messages. Turning it on may increase GPU and battery usage on Android.",
+  "forkSession": "Fork session",
+  "forkSessionTitle": "Fork session?",
+  "forkSessionBody": "Create a new session from the current end of this conversation. The current session will remain unchanged.",
+  "autoReviewEscalated": "Auto Review",
+  "autoReviewEscalatedWithMode": "Auto Review ({mode})",
+  "@autoReviewEscalatedWithMode": {
+    "placeholders": {
+      "mode": { "type": "String" }
+    }
+  },
+  "autoReviewEscalatedFallback": "Escalated for manual approval",
+  "autoReviewTriggerDefaultFallback": "Requires manual approval in this mode",
+  "autoReviewTriggerOutsideWorkspace": "Accesses files outside the workspace",
+  "autoReviewTriggerHighRisk": "Flagged as potentially risky",
+  "autoReviewTriggerRule": "Matched rule: {rule}",
+  "@autoReviewTriggerRule": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  }
 }

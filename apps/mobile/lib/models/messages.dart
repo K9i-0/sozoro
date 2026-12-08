@@ -424,6 +424,10 @@ class AntigravitySettings {
   /// Version of the `agy` CLI on the Bridge machine.
   final String? agentVersion;
 
+  /// Whether the `agy` CLI for this session advertises `sessionCapabilities.fork`.
+  /// `null` on older Bridges or before initialization completes.
+  final bool? supportsFork;
+
   const AntigravitySettings({
     this.model,
     this.models = const [],
@@ -437,6 +441,7 @@ class AntigravitySettings {
     this.tierName,
     this.contextUsage,
     this.agentVersion,
+    this.supportsFork,
   });
 
   static AntigravitySettings? fromJsonOrNull(Object? json) {
@@ -471,6 +476,9 @@ class AntigravitySettings {
         json['contextUsage'],
       ),
       agentVersion: text(json['agentVersion']),
+      supportsFork: json['supportsFork'] is bool
+          ? json['supportsFork'] as bool
+          : null,
     );
   }
 
@@ -548,6 +556,7 @@ class AntigravitySettings {
     Object? thoughtLevel = _unset,
     List<String>? thoughtLevels,
     PermissionMode? permissionMode,
+    Object? supportsFork = _unset,
   }) => AntigravitySettings(
     model: model ?? this.model,
     models: models,
@@ -563,6 +572,9 @@ class AntigravitySettings {
     tierName: tierName,
     contextUsage: contextUsage,
     agentVersion: agentVersion,
+    supportsFork: identical(supportsFork, _unset)
+        ? this.supportsFork
+        : supportsFork as bool?,
   );
 
   @override
@@ -576,6 +588,7 @@ class AntigravitySettings {
       other.tierName == tierName &&
       other.contextUsage == contextUsage &&
       other.agentVersion == agentVersion &&
+      other.supportsFork == supportsFork &&
       _listEquals(other.models, models) &&
       _listEquals(other.modelOptions, modelOptions) &&
       _listEquals(other.thoughtLevels, thoughtLevels) &&
@@ -591,6 +604,7 @@ class AntigravitySettings {
     tierName,
     contextUsage,
     agentVersion,
+    supportsFork,
     Object.hashAll(models),
     Object.hashAll(modelOptions),
     Object.hashAll(thoughtLevels),
@@ -1523,6 +1537,7 @@ sealed class ServerMessage {
         toolUseId: json['toolUseId'] as String,
         toolName: json['toolName'] as String,
         input: Map<String, dynamic>.from(json['input'] as Map),
+        autoReview: PermissionAutoReview.fromJsonOrNull(json['autoReview']),
       ),
       'permission_resolved' => PermissionResolvedMessage(
         toolUseId: json['toolUseId'] as String,
@@ -2979,15 +2994,93 @@ class ToolSuggestionApp {
   }
 }
 
+/// Optional auto-review escalation metadata attached to a
+/// [PermissionRequestMessage] (e.g. Antigravity ACP 1.5.25+ `autoReview`).
+class PermissionAutoReview {
+  final String? decision;
+  final String? mode;
+  final String? reason;
+  final String? triggerType;
+  final String? triggerReason;
+  final String? triggerRule;
+  final Map<String, dynamic> raw;
+
+  const PermissionAutoReview({
+    this.decision,
+    this.mode,
+    this.reason,
+    this.triggerType,
+    this.triggerReason,
+    this.triggerRule,
+    this.raw = const {},
+  });
+
+  bool get isEscalated => decision == 'escalated';
+
+  String? get effectiveReason {
+    final tReason = triggerReason?.trim();
+    if (tReason != null && tReason.isNotEmpty) return tReason;
+    final topReason = reason?.trim();
+    if (topReason != null && topReason.isNotEmpty) return topReason;
+    return null;
+  }
+
+  static PermissionAutoReview? fromJsonOrNull(Object? json) {
+    if (json is! Map) return null;
+    final map = Map<String, dynamic>.from(json);
+    if (map.isEmpty) return null;
+    String? text(Object? raw) {
+      if (raw is! String) return null;
+      final trimmed = raw.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
+    final trigger = map['trigger'] is Map
+        ? Map<String, dynamic>.from(map['trigger'] as Map)
+        : null;
+    return PermissionAutoReview(
+      decision: text(map['decision']),
+      mode: text(map['mode']),
+      reason: text(map['reason']),
+      triggerType: text(trigger?['type']),
+      triggerReason: text(trigger?['reason']),
+      triggerRule: text(trigger?['rule']),
+      raw: map,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PermissionAutoReview &&
+      other.decision == decision &&
+      other.mode == mode &&
+      other.reason == reason &&
+      other.triggerType == triggerType &&
+      other.triggerReason == triggerReason &&
+      other.triggerRule == triggerRule;
+
+  @override
+  int get hashCode => Object.hash(
+    decision,
+    mode,
+    reason,
+    triggerType,
+    triggerReason,
+    triggerRule,
+  );
+}
+
 /// Bridge prompt request, covering permission approvals and user questions.
 class PermissionRequestMessage implements ServerMessage {
   final String toolUseId;
   final String toolName;
   final Map<String, dynamic> input;
+  final PermissionAutoReview? autoReview;
   const PermissionRequestMessage({
     required this.toolUseId,
     required this.toolName,
     required this.input,
+    this.autoReview,
   });
 
   bool get isRequestUserInputApproval =>
@@ -6428,6 +6521,9 @@ class SessionInfo {
               toolUseId: permJson['toolUseId'] as String,
               toolName: permJson['toolName'] as String,
               input: Map<String, dynamic>.from(permJson['input'] as Map),
+              autoReview: PermissionAutoReview.fromJsonOrNull(
+                permJson['autoReview'],
+              ),
             )
           : null,
       queuedInput: queueJson != null
@@ -7583,11 +7679,12 @@ class ClientMessage {
         'targetUuid': targetUuid,
       });
 
-  factory ClientMessage.forkSession(String sessionId, String targetUuid) =>
+  factory ClientMessage.forkSession(String sessionId, [String? targetUuid]) =>
       ClientMessage._({
         'type': 'fork',
         'sessionId': sessionId,
-        'targetUuid': targetUuid,
+        if (targetUuid != null && targetUuid.isNotEmpty)
+          'targetUuid': targetUuid,
       });
 
   /// Stop [sessionId] and continue its task in a new [target] session.
