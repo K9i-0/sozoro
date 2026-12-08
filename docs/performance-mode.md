@@ -3,10 +3,12 @@
 Display mode reduces Bridge → mobile delivery as well as transcript rendering
 with per-category controls and presets (`All`, `Recommended`, `Custom`).
 
-Default and per-session overrides are device preferences:
+Default and per-session overrides are device preferences (the default for unset
+devices is `Recommended`):
 - `settings_chat_display_filter`: JSON object storing the 6 category booleans.
 - `settings_lite_mode`: kept in sync with `isFiltered` for backward compatibility
-  and migration (an existing `true` value migrates to the `Recommended` preset).
+  and migration (an existing `true` migrates to `Recommended`, an existing `false`
+  stays `All`, and unset defaults to `Recommended`).
 - `settings_session_lite_mode:<sessionId>`: per-session override (`false` = `All`,
   `true` = `Recommended`, absent = inherit default).
 

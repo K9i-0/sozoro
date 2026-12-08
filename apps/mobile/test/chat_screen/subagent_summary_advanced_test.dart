@@ -1,3 +1,4 @@
+import 'package:ccpocket/models/chat_display_filter.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/widgets/bubbles/tool_use_summary_bubble.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,7 +47,12 @@ void main() {
     patrolWidgetTest('M2: Summary interleaved with regular tool results', (
       $,
     ) async {
-      await $.pumpWidget(await buildTestChatScreen(bridge: bridge));
+      await $.pumpWidget(
+        await buildTestChatScreen(
+          bridge: bridge,
+          displayFilter: ChatDisplayFilter.all,
+        ),
+      );
       await pumpN($.tester);
 
       await emitAndPump($.tester, bridge, [
@@ -99,7 +105,12 @@ void main() {
     patrolWidgetTest('M4: Summary in history hides its tool results', (
       $,
     ) async {
-      await $.pumpWidget(await buildTestChatScreen(bridge: bridge));
+      await $.pumpWidget(
+        await buildTestChatScreen(
+          bridge: bridge,
+          displayFilter: ChatDisplayFilter.all,
+        ),
+      );
       await pumpN($.tester);
 
       final history = HistoryMessage(
@@ -139,7 +150,12 @@ void main() {
     patrolWidgetTest('M5: Summary followed by new live tool results', (
       $,
     ) async {
-      await $.pumpWidget(await buildTestChatScreen(bridge: bridge));
+      await $.pumpWidget(
+        await buildTestChatScreen(
+          bridge: bridge,
+          displayFilter: ChatDisplayFilter.all,
+        ),
+      );
       await pumpN($.tester);
 
       // Phase 1: summary hides some results

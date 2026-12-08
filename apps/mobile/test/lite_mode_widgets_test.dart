@@ -71,14 +71,14 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.text('おすすめ'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('display_mode_lite')));
+      await tester.tap(find.byKey(const ValueKey('display_mode_standard')));
       await tester.pumpAndSettle();
-      expect(settings.state.liteModeForSession('session'), true);
+      expect(settings.state.liteModeForSession('session'), false);
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('display_mode_default')));
       await tester.pumpAndSettle();
-      expect(settings.state.liteModeForSession('session'), false);
+      expect(settings.state.liteModeForSession('session'), true);
       expect(settings.state.sessionLiteModes, isEmpty);
       expect(tester.takeException(), isNull);
     },
@@ -287,7 +287,34 @@ void main() {
         ),
       );
 
-      // Default is All (all 6 toggles ON).
+      // Default is Recommended (tasks ON, codeEdits OFF).
+      expect(settings.state.chatDisplayFilter, ChatDisplayFilter.recommended);
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.descendant(
+                of: find.byKey(const ValueKey('display_item_tasks')),
+                matching: find.byType(SwitchListTile),
+              ),
+            )
+            .value,
+        true,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.descendant(
+                of: find.byKey(const ValueKey('display_item_code_edits')),
+                matching: find.byType(SwitchListTile),
+              ),
+            )
+            .value,
+        false,
+      );
+
+      // Selecting All turns all toggles ON.
+      await tester.tap(find.text('すべて'));
+      await tester.pumpAndSettle();
       expect(settings.state.chatDisplayFilter, ChatDisplayFilter.all);
       expect(
         tester

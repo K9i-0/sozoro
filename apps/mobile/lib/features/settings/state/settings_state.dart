@@ -46,8 +46,8 @@ abstract class SettingsState with _$SettingsState {
   const factory SettingsState({
     @Default({}) Map<String, String> localUrlSettings,
 
-    @Default(false) bool liteMode,
-    @Default(ChatDisplayFilter.all) ChatDisplayFilter chatDisplayFilter,
+    @Default(true) bool liteMode,
+    @Default(ChatDisplayFilter.recommended) ChatDisplayFilter chatDisplayFilter,
     @Default({}) Map<String, bool> sessionLiteModes,
 
     /// Theme mode: system, light, or dark.

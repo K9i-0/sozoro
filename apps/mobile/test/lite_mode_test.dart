@@ -282,6 +282,25 @@ void main() {
   });
 
   test(
+    'defaults to recommended when unset and preserves explicit legacy false',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final unsetPrefs = await SharedPreferences.getInstance();
+      final unsetCubit = SettingsCubit(unsetPrefs);
+      expect(unsetCubit.state.chatDisplayFilter, ChatDisplayFilter.recommended);
+      expect(unsetCubit.state.liteMode, true);
+      await unsetCubit.close();
+
+      SharedPreferences.setMockInitialValues({'settings_lite_mode': false});
+      final legacyFalsePrefs = await SharedPreferences.getInstance();
+      final legacyFalseCubit = SettingsCubit(legacyFalsePrefs);
+      expect(legacyFalseCubit.state.chatDisplayFilter, ChatDisplayFilter.all);
+      expect(legacyFalseCubit.state.liteMode, false);
+      await legacyFalseCubit.close();
+    },
+  );
+
+  test(
     'migrates legacy liteMode preference and persists custom filters',
     () async {
       SharedPreferences.setMockInitialValues({'settings_lite_mode': true});
@@ -368,8 +387,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final cubit = SettingsCubit(prefs);
-    expect(cubit.state.liteModeForSession('a'), false);
-    cubit.setLiteMode(true);
+    expect(cubit.state.liteModeForSession('a'), true);
     cubit.setSessionLiteMode('a', false);
     cubit.setSessionLiteMode('b', true);
     expect(cubit.state.liteModeForSession('a'), false);

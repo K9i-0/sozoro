@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:ccpocket/features/claude_session/claude_session_screen.dart';
 import 'package:ccpocket/features/codex_session/codex_session_screen.dart';
+import 'package:ccpocket/models/chat_display_filter.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/services/bridge_service.dart';
@@ -143,9 +144,11 @@ Future<Widget> buildTestClaudeSessionScreen({
   String sessionId = testSessionId,
   String? projectPath,
   bool openGalleryDirectly = false,
+  ChatDisplayFilter? displayFilter,
 }) => _buildTestSessionScreen(
   bridge: bridge,
   openGalleryDirectly: openGalleryDirectly,
+  displayFilter: displayFilter,
   child: ClaudeSessionScreen(
     sessionId: sessionId,
     projectPath: projectPath,
@@ -157,9 +160,12 @@ Future<Widget> _buildTestSessionScreen({
   required MockBridgeService bridge,
   required Widget child,
   bool openGalleryDirectly = false,
+  ChatDisplayFilter? displayFilter,
 }) async {
   SharedPreferences.setMockInitialValues({
     'settings_open_gallery_directly': openGalleryDirectly,
+    if (displayFilter != null)
+      'settings_chat_display_filter': displayFilter.toJsonString(),
   });
   final prefs = await SharedPreferences.getInstance();
   return MaterialApp(
@@ -200,19 +206,23 @@ Future<Widget> buildTestChatScreen({
   String sessionId = testSessionId,
   String? projectPath,
   bool openGalleryDirectly = false,
+  ChatDisplayFilter? displayFilter,
 }) => buildTestClaudeSessionScreen(
   bridge: bridge,
   sessionId: sessionId,
   projectPath: projectPath,
   openGalleryDirectly: openGalleryDirectly,
+  displayFilter: displayFilter,
 );
 
 Future<Widget> buildTestCodexSessionScreen({
   required MockBridgeService bridge,
   String sessionId = testSessionId,
   String? projectPath,
+  ChatDisplayFilter? displayFilter,
 }) => _buildTestSessionScreen(
   bridge: bridge,
+  displayFilter: displayFilter,
   child: CodexSessionScreen(sessionId: sessionId, projectPath: projectPath),
 );
 

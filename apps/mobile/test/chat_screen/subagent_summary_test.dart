@@ -1,3 +1,4 @@
+import 'package:ccpocket/models/chat_display_filter.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/widgets/bubbles/tool_use_summary_bubble.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,7 +58,12 @@ void main() {
     });
 
     patrolWidgetTest('F3: Non-hidden tool results display normally', ($) async {
-      await $.pumpWidget(await buildTestChatScreen(bridge: bridge));
+      await $.pumpWidget(
+        await buildTestChatScreen(
+          bridge: bridge,
+          displayFilter: ChatDisplayFilter.all,
+        ),
+      );
       await pumpN($.tester);
 
       await emitAndPump($.tester, bridge, [

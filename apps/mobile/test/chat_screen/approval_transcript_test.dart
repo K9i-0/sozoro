@@ -1,4 +1,5 @@
 import 'package:ccpocket/features/chat_session/permission_transcript.dart';
+import 'package:ccpocket/models/chat_display_filter.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/widgets/approval_bar.dart';
 import 'package:ccpocket/widgets/bubbles/permission_request_bubble.dart';
@@ -63,7 +64,12 @@ void main() {
   patrolWidgetTest(
     'resolved approval becomes one history event and keeps real command output',
     ($) async {
-      await $.pumpWidget(await buildTestCodexSessionScreen(bridge: bridge));
+      await $.pumpWidget(
+        await buildTestCodexSessionScreen(
+          bridge: bridge,
+          displayFilter: ChatDisplayFilter.all,
+        ),
+      );
       await pumpN($.tester);
 
       await emitAndPump($.tester, bridge, [
@@ -103,7 +109,12 @@ void main() {
   patrolWidgetTest(
     'standalone legacy output matching an outcome label stays visible',
     ($) async {
-      await $.pumpWidget(await buildTestCodexSessionScreen(bridge: bridge));
+      await $.pumpWidget(
+        await buildTestCodexSessionScreen(
+          bridge: bridge,
+          displayFilter: ChatDisplayFilter.all,
+        ),
+      );
       await pumpN($.tester);
 
       await emitAndPump($.tester, bridge, [
@@ -120,7 +131,12 @@ void main() {
   patrolWidgetTest(
     'ambiguous legacy output stays visible beside a matching request',
     ($) async {
-      await $.pumpWidget(await buildTestCodexSessionScreen(bridge: bridge));
+      await $.pumpWidget(
+        await buildTestCodexSessionScreen(
+          bridge: bridge,
+          displayFilter: ChatDisplayFilter.all,
+        ),
+      );
       await pumpN($.tester);
 
       await emitAndPump($.tester, bridge, [

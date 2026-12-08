@@ -314,12 +314,14 @@ class SettingsCubit extends Cubit<SettingsState> {
     final savedDisplayFilter = ChatDisplayFilter.fromJsonString(
       prefs.getString(_keyChatDisplayFilter),
     );
-    final legacyLiteMode = prefs.getBool('settings_lite_mode') ?? false;
+    final legacyLiteMode = prefs.getBool('settings_lite_mode');
     final chatDisplayFilter =
         savedDisplayFilter ??
-        (legacyLiteMode
+        (legacyLiteMode == null
             ? ChatDisplayFilter.recommended
-            : ChatDisplayFilter.all);
+            : (legacyLiteMode
+                  ? ChatDisplayFilter.recommended
+                  : ChatDisplayFilter.all));
 
     return SettingsState(
       liteMode: chatDisplayFilter.isFiltered,
