@@ -1,7 +1,7 @@
 # Antigravity（`agy acp`）連携の対応計画
 
-> 調査日: 2026-11-18 / 対象: Antigravity CLI `agy` 1.5.10（ACP protocol version 1）
-> 状態: Bridge とアプリに実装済み（2026-11-19、agy 1.5.12 で確認）。同日、他プロバイダーとの機能差を埋める改修（`antigravity_v2`）を追加した。2026-11-24 に agy 1.5.16 で一巡し、挙動が変わった箇所を直した（「agy 1.5.15 / 1.5.16 での変化」）。
+> 調査日: 2026-11-18 / 対象: Antigravity CLI `agy` 1.5.10（ACP protocol version 1）→ 2026-12-08 時点で `agy` 1.5.26 を確認
+> 状態: Bridge とアプリに実装済み（2026-11-19、agy 1.5.12 で確認）。同日、他プロバイダーとの機能差を埋める改修（`antigravity_v2`）を追加した。2026-11-24 に agy 1.5.16 で一巡し、挙動が変わった箇所を直した（「agy 1.5.15 / 1.5.16 での変化」）。2026-12-08 に agy 1.5.26 で再検証し、末尾フォーク・`autoReview` 表示・複数ハンク diff 統合・`agy usage --json` 移行を実装した（「agy 1.5.19〜1.5.26 での変化と対応」）。
 > 公開上の位置づけ: 2026-11-19 からプレビュー機能として公開し、2026-11-20 にプレビュー表記を外して Codex / Claude と並ぶ正式なエージェントにした。`agy` があれば自動で表示する。アプリ内のバッジと注記、README・Bridge の README の preview 表記は削除済みで、ストアの説明文・スクリーンショット・LP にも Antigravity を載せている。
 
 Google Antigravity を Sozoro の3つ目のプロバイダーとして扱うための、判断・検証ルール・実装の要点をまとめる。
@@ -429,6 +429,64 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
 - テスト用 Bridge に WebSocket でつなぎ、2 体を並列に起動して「パスを言わずに done とだけ返す」よう指示した。2 件とも、本体の返事より前に、それぞれの画像で閉じた。
 - 独立レビューで見つかった取り違え（本体の発言と報告が同じ画像で別々の呼び出しを閉じる、報告を対応づけの前に読み捨てる）を直し、テストを足した。
 
+## agy 1.5.19〜1.5.26 での変化と対応（2026-12-08、agy 1.5.26）
+
+2026-12-08 に `agy` 1.5.26 で ACP の機能宣言・挙動を一巡し、1.5.19〜1.5.26 の変更を Bridge とアプリに取り込んだ。
+
+### `session/fork`（1.5.23）
+
+- `initialize` の `agentCapabilities.sessionCapabilities.fork`（`{}` または `true`。`session_capabilities.fork` も許容）で宣言されるようになった。
+- `session/fork { sessionId, cwd, mcpServers }` は**現在の会話末尾からのフォークのみ**に対応する。履歴リプレイなしで即座にアクティブなセッション（`{ sessionId, models, modes, configOptions, _meta }`）を返し、`currentModelId` を引き継ぐ。フォーク先を `session/load` すると親＋子の履歴がリプレイされる。
+- 途中メッセージからのフォークや巻き戻し（`session/rewind`、`session/truncate`）は引き続き `-32601`。
+
+Bridge の対応:
+
+- `agy` が利用可能なとき、`session_list.protocolCapabilities` に `antigravity_fork_v1` を宣言する。あわせて、各セッションの `AntigravitySettings` に当該 `agy` の対応可否 `supportsFork?: boolean` を載せる（`sessionCapabilities.fork` ありで `true`、なしで `false`）。
+- クライアントの `fork` メッセージで `targetUuid` を任意にした。Claude / Codex は従来どおり `targetUuid` 必須。Antigravity は省略または空文字のときだけ末尾フォークを実行し、非空の `targetUuid` が来た場合は `errorCode: "fork_failed"` を返す。
+- `forkAntigravitySession`（[rewind-fork.ts](../packages/bridge/src/websocket/rewind-fork.ts)）は、対象セッションがアイドル・キュー空・`supportsFork: true` であることを検証したうえで、元セッションを稼働させたまま `AntigravityProcess.forkSession()` を呼ぶ。`AntigravityStore` のメタデータ（`model` / `permissionMode` / `modeBeforePlan` / `compactions` / `permissionGrants`）をフォーク先のプロバイダーセッション ID にコピーし、ワークスペース／ワークツリー／`additionalDirectories` を引き継いで新しい Bridge セッションを `session/load` で起動する（リプレイで会話メッセージが得られなかった場合のみ `SessionManager.seedForkedAntigravityHistory` で元セッションの履歴を補完する）。起動失敗時は新規セッションを破棄する。
+- 成功時は `system`（`subtype: "session_created"`、`forked: true`、`sourceSessionId`、`antigravity` 設定つき）を返し、続けて `session_list` を送る。
+
+アプリの対応:
+
+- `ChatSessionCubit` に `supportsTailFork`（`isAntigravity && supportsAntigravityFork && antigravitySettings?.supportsFork != false`）と `canTailFork`（`supportsTailFork && status == ProcessStatus.idle && queuedInput == null`）を追加した。既存のメッセージ単位フォーク判定（`supportsFork`）は Claude 専用のままにし、Antigravity の過去メッセージに動かない途中フォークボタンが出ないようにした。
+- `ClaudeSessionScreen` のオーバーフローメニューに、`canTailFork` のときだけ「セッションを分岐」（`ValueKey('menu_fork_session')`）を表示し、確認ダイアログ（`confirmForkSession`）から `targetUuid` なしの `fork` を送る。
+- `session_created`（`forked: true`）のセッション切替時に `msg.antigravity` を確定設定として反映し、ファイル探索履歴も `copyExplorerHistory` で引き継ぐ。
+
+### `autoReview` メタデータ（1.5.25）
+
+- `initialize` の `agentCapabilities._meta.antigravity.autoReview: true` で宣言される。
+- `auto` / `accept-edits` モードで自動承認されず確認へエスカレーションされたとき、`tool_call_update`（`pending`）の `update._meta` と `session/request_permission` の `params._meta`（および `toolCall._meta`）に `_meta.antigravity.autoReview` が付く。実測したペイロードは `{"decision":"escalated","mode":"accept-edits","trigger":{"type":"default_fallback"}}`（`reason` や `trigger.reason` / `trigger.rule` などの任意フィールドや未知の `trigger.type` もあり得る）。
+
+Bridge の対応:
+
+- `initialize` で `supportsAutoReview` を検知し、`session/request_permission` 受信時に `params._meta` → `toolCall._meta` → 先行した `tool_call_update` の `update._meta` の順で `_meta.antigravity.autoReview` を抽出する（swarm worker の承認要求を含む。未知のフィールドも保持）。
+- `permission_request` のトップレベル任意フィールド `autoReview` と、`SessionSummary.pendingPermission.autoReview` に載せる（存在しないときはキーを省く）。
+
+アプリの対応:
+
+- `PermissionAutoReview` としてパースし、`autoReview.isEscalated`（`decision == "escalated"`）のときだけ、`ApprovalBar`・`SessionCardToolApprovalArea`・展開した `PermissionRequestBubble` にコンパクトなバッジ（`AutoReviewEscalationBadge`）でエスカレーション理由を表示する。
+- `ja` / `en` / `ko` / `zh` の 4 言語に対応し、未知の `trigger.type` は読みやすい文言にフォールバックする。通常の `default` モードや plan 承認には表示しない。
+
+### `agy usage --json`（1.5.22）
+
+- print モード（`-p`）を使わずにプラン利用枠を取得する `agy usage --json`（`--output-format json` の短縮形）が追加された。JSON スキーマ（`command.data.groups[].buckets[]`）は `agy -p /usage --output-format json` と同一。
+- Bridge（[usage.ts](../packages/bridge/src/usage.ts)）の `fetchAntigravityUsage` は `["usage", "--json"]` を先に実行し、古い `agy`（1.5.21 以前）でサブコマンド非対応エラー（`unexpected argument`、`unknown command`、未定義フラグ、`Usage of agy:` など）になった場合のみ `["-p", "/usage", "--output-format", "json"]` へフォールバックする。`ENOENT`、タイムアウト／シグナル終了、認証・ネットワーク等の実行時エラー、JSON パース失敗では二重実行せずそのままエラーを返す。タイムアウト（60 秒）と環境変数（`AGY_CLI_DISABLE_AUTO_UPDATE: "true"`、`BROWSER: "false"`）は両方とも従来どおり維持する。
+
+### `edit_file` の複数ハンク編集（1.5.22）
+
+- 組み込みの `edit_file` ツールが `Edits` 配列で 1 ファイルへの複数箇所の非重複編集をアトミックに適用できるようになり、`session/request_permission` の `toolCall.content` に同一ファイルに対する複数の `{ type: "diff", path, oldText, newText }` ブロックが届くようになった。
+- Bridge（[antigravity-process.ts](../packages/bridge/src/antigravity-process.ts)）の `buildUnifiedDiff` / `fileChangesFromContent` で同一ファイルパスの複数 diff ブロックを 1 件の `FileChange`（単一の `---` / `+++` ヘッダー＋統合した複数ハンク）にまとめ、別ファイルは順序を保って分離する（`add` / `update` の判別、変更のないハンクの除外、`changesFromLocations` の重複排除も行う）。
+
+### そのほかの確認事項（1.5.19〜1.5.26）
+
+- **`read_file` と MCP ツールの出力復元（1.5.19）**: 成功した `read_file` と MCP ツール呼び出しの出力が、ライブと `session/load` リプレイの `tool_call_update` に再び含まれるようになった。
+- **HTTP MCP サーバー対応**: `initialize` の `mcpCapabilities.http: true` を確認。
+- **`session/load` のモデル復元**: `session/load` で以前のモデルが復元されるようになった。一方、承認モードは引き続き `default` に戻るため、Bridge の `AntigravityStore` による復元は維持している。
+- **`session/list` から他アプリの会話を除外（1.5.20）**: デスクトップ版など他アプリの会話が `session/list` に混ざらなくなり、`session/load` / `session/resume` でも `-32002` で事前に拒否される。
+- **未知の `sessionId` エラーを `-32002` に統一（1.5.23）**: `session/prompt`、`session/set_model`、`session/set_mode`、`session/set_config_option` に存在しない `sessionId` を渡したときのエラーコードが `-32602` から `-32002` に統一された。
+- **スラッシュコマンド**: `available_commands_update` に `/teamwork` と `/boost` が追加されていることを確認。
+- **対応待ち項目の再確認（1.5.26）**: `session/rewind`、`session/truncate`、`session/delete`、`session/set_title`、`_antigravity/quota` は `-32601` のまま。費用（USD）、承認選択肢の `allow_always`、APIキーでの `auto`、Orchestrator の実行役設定、swarm 結果・サブエージェント報告の ACP 通知も未対応のまま。
+
 ## 未検証
 
 - Orchestrator のセッションを plan モードにしたとき、計画の文書と `exit_plan_mode` の両方が出るか（Orchestrator は Google ログインが要る）
@@ -445,8 +503,8 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
 ### Bridge
 
 - [antigravity-process.ts](../packages/bridge/src/antigravity-process.ts): `agy acp` の起動、ACP の往復、Bridge メッセージへの変換。`CodexProcess` / `SdkProcess` と同じイベント（`message` / `status` / `exit` / `input_ready`）を出す。
-  - ツール呼び出しは既存の表示に合わせる。コマンド実行は `Bash`、ファイル編集は `FileChange`（`oldText` / `newText` から共通 prefix/suffix を O(N) で分離した上で unified diff を作る）。ツール完了時の `content` に画像ブロック（スクリーンショット等）が含まれる場合は `rawContentBlocks` として渡し、画像表示とギャラリー登録につなげる。
-  - 承認リクエストは、コマンド・ファイル編集・MCP ツールに `availableDecisions: ["accept", "acceptForSession", "decline"]` を付ける（それ以外のツールは `accept` / `decline`）。
+  - ツール呼び出しは既存の表示に合わせる。コマンド実行は `Bash`、ファイル編集は `FileChange`（`oldText` / `newText` から共通 prefix/suffix を O(N) で分離した上で unified diff を作り、同一ファイルに対する複数 diff ブロックは 1 件の `FileChange` に統合する）。ツール完了時の `content` に画像ブロック（スクリーンショット等）が含まれる場合は `rawContentBlocks` として渡し、画像表示とギャラリー登録につなげる。
+  - 承認リクエストは、コマンド・ファイル編集・MCP ツールに `availableDecisions: ["accept", "acceptForSession", "decline"]` を付ける（それ以外のツールは `accept` / `decline`）。`agy` 1.5.25 以降の `_meta.antigravity.autoReview` がある場合は、任意フィールド `autoReview` を `permission_request` と `SessionSummary.pendingPermission` に載せる。
   - 拒否・キャンセル時は `tool_result`（`permissionOutcome: "rejected"`）を出す。`agy` は拒否後に何も言わずターンを終えるため。
   - モードは Claude と同じ `PermissionMode`（`default` / `acceptEdits` / `auto` / `plan`）に対応づける。
   - 新規セッションでモードの指定がなければ、アカウントに `auto` があるとき `auto` で始める（`agy` CLI の既定に合わせる。ACP のセッション自体は `default` で始まる）。アプリの新規セッション画面も、保存済みの選択がなければ `auto` と、アカウントの既定モデルを初期値にする。
@@ -488,11 +546,16 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
     - 設定オブジェクトに `baseModel`、`modelOptions`（系統ごとの `thoughtLevels`）、`thoughtLevel`、`thoughtLevels`、`tier`、`contextUsage`、`agentVersion`
     - `system` の `init` / `supported_commands` に `slashCommandDescriptions`
     - `permissionModes` に `bypassPermissions` が入る
-- 明示エラーを返す操作: フォーク、巻き戻し、メッセージ編集、サンドボックス切替、ゴール、Codex / Claude 用の設定変更。
+  - `antigravity_fork_v1`（agy 1.5.23+）で追加したもの:
+    - 機能宣言 `antigravity_fork_v1`（`agy` 利用可能時）、`AntigravitySettings.supportsFork`（`sessionCapabilities.fork` の有無）
+    - クライアント → Bridge: `fork {sessionId}`（`targetUuid` 省略で末尾フォーク。非空の `targetUuid` は `fork_failed`）
+    - Bridge → クライアント: `system`（`subtype: "session_created"`, `forked: true`, `sourceSessionId`, `antigravity`）
+  - `autoReview`（agy 1.5.25+）: `permission_request` と `SessionSummary.pendingPermission` に任意フィールド `autoReview`（`decision` / `mode` / `reason` / `trigger`）
+- 明示エラーを返す操作: 途中メッセージからのフォーク（`targetUuid` 指定）、巻き戻し、メッセージ編集、サンドボックス切替、ゴール、Codex / Claude 用の設定変更。
 
-### 利用量（2026-11-19 追加、11-27 削除、12-01 復活）
+### 利用量（2026-11-19 追加、11-27 削除、12-01 復活、12-08 `agy usage --json` 移行）
 
-- `agy -p /usage --output-format json` は CLI 自身が答えるコマンドで、モデルを呼ばず会話も作らない（`num_turns: 0`、トークン 0）。`command.data.groups[]` に枠のグループ（`Gemini Models`、`Claude and GPT models`）があり、各 `buckets[]` に `window`（`5h` / `weekly`）、`remaining_fraction`、`reset_time` が入る。
+- `agy usage --json`（agy 1.5.22 以降。非対応の古い `agy` では `agy -p /usage --output-format json` にフォールバック）は CLI 自身が答えるコマンドで、モデルを呼ばず会話も作らない（`num_turns: 0`、トークン 0）。`command.data.groups[]` に枠のグループ（`Gemini Models`、`Claude and GPT models`）があり、各 `buckets[]` に `window`（`5h` / `weekly`）、`remaining_fraction`、`reset_time` が入る。
 - Bridge は `get_usage` の結果に、グループごとの項目（`provider: "antigravity"`、`label` にグループ名）を足す。Claude / Codex の結果を先に返し、Antigravity の値が変わっていれば同じ `usage_result` をもう一度送る。
 - 読むのは、クライアントが利用量を求めたときに前回から 15 分以上たっている場合と、利用者が更新を押したとき（`get_usage.refreshAntigravity`、1 分に 1 回まで）だけ。タイマーでは動かさない。APIキー認証と `SOZORO_ANTIGRAVITY_REQUIRE_API_KEY` の Bridge では実行しない。
 - アプリは設定の利用量カードに全グループを、セッション一覧ヘッダーには Gemini のグループだけを出す。ヘッダーは 3 つ並ぶと名前の代わりにアイコンを使う。
@@ -502,14 +565,15 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
 
 - 2026-11-19 に追加。2026-11-27 に削除（de8fd396）。Google AI Developers Forum #203283（[ToS clarification: read-only agy -p /usage & /credits from ACP clients](https://discuss.ai.google.dev/t/tos-clarification-read-only-agy-p-usage-credits-from-acp-clients-or-native-quota-surface/203283)）の 11-23 の回答で、読み取り専用でもサードパーティから `agy -p` を呼ぶのはコンシューマープランで非サポートとされたため。
 - 2026-12-01 に復活（所有者の決定）。同日、[規約](https://antigravity.google/terms)第6項と [FAQ](https://antigravity.google/docs/faq) が、改変していない CLI のヘッドレスモード（`agy -p`）を別のハーネスから呼ぶことを許可する内容に改まった（上記「最重要: 検証時の認証ルール」の経緯）。
+- 2026-12-08 に `agy usage --json`（agy 1.5.22 で追加された専用サブコマンド、`-p` を使わない）を優先実行し、古い `agy` のみ `-p /usage` にフォールバックする形へ移行した。
 - 未解決の点: 規約と FAQ は `/usage` を名指ししていない。Forum #203283 の 11-23 の回答は訂正されていない（2026-12-01 時点。根拠にしていた FAQ の項目は消えている）。規約や FAQ が再び変わったら見直す。
 - ACP に公式のクォータ取得手段（[antigravity-cli#1793](https://github.com/google-antigravity/antigravity-cli/issues/1793)、[antigravity-cli#1968](https://github.com/google-antigravity/antigravity-cli/issues/1968)）が追加されたら、取得元をそちらに置き換える。追跡は [ccpocket#370](https://github.com/K9i-0/sozoro/issues/370)。
 
 ### 制約
 
-- 再開（`session/load`）するとモデルと承認モードが `agy` の既定に戻るため、Bridge が保存しておいたモデル・承認モード（`bypassPermissions` や plan 前のモードを含む）を設定し直す。Bridge を通さずに使った会話は既定のモデル・モードで再開する。
+- 再開（`session/load`）すると承認モードが `agy` の既定（`default`）に戻る（モデルは `agy` 1.5.26 で復元されるようになったが、古い `agy` との互換のためモデルも含め）、Bridge が保存しておいたモデル・承認モード（`bypassPermissions` や plan 前のモードを含む）を設定し直す。Bridge を通さずに使った会話は既定のモデル・モードで再開する。
 - 最近のセッション一覧で Antigravity の行が混ざるのは（プロバイダー未指定時は）先頭ページだけ。タイトル検索・プロジェクトパス・マルチフォルダプロジェクト（`projectId`）・ピン留めのみ・名前付きのみ・期間の絞り込み、および会話ごとのピン留めに対応する。プロバイダーを Antigravity に絞った一覧はページ送りできる。
-- 送信済みプロンプトの取り消し（停止時の入力の巻き戻し）、巻き戻し、フォーク、メッセージ編集はできない（ACP に手段がない）。
+- 送信済みプロンプトの取り消し（停止時の入力の巻き戻し）、巻き戻し、途中メッセージからのフォーク、メッセージ編集はできない（ACP に手段がない。会話末尾からのフォークは `agy` 1.5.23 以降で対応）。
 - プランの利用枠（5 時間 / 週）は Google ログインのときだけ表示する（下記「利用量」）。APIキーではプランの枠がないので、認証方式・`agy` のバージョン・セッションごとのコンテキスト使用量だけを出す。
 - 費用（USD）は出ない。`agy` が金額を返さない。
 - 再開時に復元した履歴には元の時刻がない（`agy` が返さない）。拒否した編集は「File change failed」と表示される。
@@ -523,7 +587,8 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
 - チャット画面のモデルのチップは「系統 · 思考レベル」を表示し、シートで両方を切り替える（思考レベルを持たないモデルへ切り替えたときは `thoughtLevel` をクリアする）。
 - チャット画面の実行中は、思考ストリーミング中に `ThinkingBubble` をライブ表示し、最下部に現在実行中のツールまたは思考状態のアクティビティバー（`Thinking...` / `Running: ...` / `Editing ...` 等）を出す。結果が `Done` のみの冗長な `Read` 結果行は非表示にする。
 - 上部の使用量バーにトークン（`thought` トークンを含む）、所要時間、コンテキスト使用率を横スクロール可能な形で出す。セッション一覧のカードにもコンテキスト使用率を出す。
-- 承認バーの「常に許可」ボタンは、Antigravity ではセッション内のみ有効であることを示すため「セッション中許可」（`approveSessionMain`）のラベルを使う。
+- 承認バーの「常に許可」ボタンは、Antigravity ではセッション内のみ有効であることを示すため「セッション中許可」（`approveSessionMain`）のラベルを使う。`auto` / `accept-edits` モードからエスカレーションされた承認要求（`autoReview.isEscalated`）では、承認バー・セッションカードの承認欄・展開した承認バブルに理由バッジ（`AutoReviewEscalationBadge`）を出す（通常の `default` モードや plan 承認には出さない）。
+- チャット画面のオーバーフローメニューに、Bridge が `antigravity_fork_v1` を宣言し、当該セッションが `supportsFork != false`・アイドル・キュー空のときだけ「セッションを分岐」を出す（会話末尾からのフォークのみ。過去メッセージ単位のフォークボタンは出さない）。
 - 設定の利用量の欄に、プラン名・認証方式・`agy` のバージョンを出す。
 - 設定の「エージェント」に、新規セッション画面へ Antigravity のタブを出すかどうかの切替がある（既定はオン）。既存の会話の一覧表示には影響しない。タブの順序の設定で Antigravity の位置も並べ替えられる（保存済みのタブ一覧に `antigravity` が位置として入る。Codex / Claude と違い、有効・無効はこの一覧では決まらない）。
 
@@ -535,12 +600,12 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
 
 ## `agy` 側の対応待ち（サポートされたら実装する）
 
-`agy` に手段がなく、Claude / Codex との差として残っているもの。`agy` を更新したら下の「確認方法」で調べ、使えるようになっていたら実装して他のプロバイダーに揃える（2026-11-19、agy 1.5.12 時点）。
+`agy` に手段がなく、Claude / Codex との差として残っているもの。`agy` を更新したら下の「確認方法」で調べ、使えるようになっていたら実装して他のプロバイダーに揃える（2026-12-08、agy 1.5.26 時点で再確認）。
 
 | 機能 | 足りないもの | 確認方法 | 実装するときの入口 |
 |---|---|---|---|
 | 巻き戻し（会話・コード） | 会話を途中まで戻す ACP メソッド。`session/rewind`、`session/truncate` は `-32601` | `initialize` 応答の `sessionCapabilities` に新しい項目が増えていないか。メソッドを直接呼んで `-32601` 以外が返るか | `session.ts` の `Rewind is not supported for Antigravity sessions`、アプリの `supportsRewind` |
-| フォーク | `session/fork` が `-32601` | 同上（`sessionCapabilities.fork`） | `websocket.ts` の `Fork is not supported for Antigravity sessions`、アプリの `supportsFork` |
+| 途中メッセージからのフォーク | 会話末尾からのフォークは agy 1.5.23 の `session/fork` で対応済み。途中の発言を指定して分岐するパラメータが ACP にない | `session/fork` の仕様・パラメータに基準メッセージの指定が増えていないか | `websocket/rewind-fork.ts` の `targetUuid` 拒否分岐、アプリの `supportsFork` |
 | メッセージ編集・再送 | 巻き戻しと同じ（編集は「その発言まで戻して送り直す」ため） | 同上 | アプリの `supportsMessageEdit`、Bridge の `edit_message` |
 | 停止時の入力の取り消し | 送信済みプロンプトを会話から外す手段 | 同上 | `websocket.ts` の `retract` の分岐 |
 | 費用（USD） | `session/prompt` 応答の `usage` に金額がない。`agy -p` の JSON にもない | `usage` に `cost` 相当の項目が増えていないか | `antigravity-process.ts` の `result` に `cost` を足す（アプリの使用量バーは `cost` があれば表示する） |
@@ -551,7 +616,7 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
 | Orchestrator の実行役と思考レベル | ACP に選ぶ項目がない。`settings.json` の `"orchestrator"` が `agy acp` に効くかは未確定 | Google ログインの `session/new` の `configOptions` に、実行役や Orchestrator の思考レベルの項目が増えていないか | 設定オブジェクトと `set_antigravity_settings` に項目を足し、アプリのモデルのシートに出す |
 | サブエージェントの完了と報告 | `invoke_subagent` は起動直後に出力なしで閉じ、会話IDも報告も ACP に載らない。いまは `subagents/*.json` と `messages/*.json` を読んでいる（上の「サブエージェントの報告」） | `invoke_subagent` の `tool_call_update` に会話IDや `rawOutput` が付くか。報告の到着が `session/update` で届くか | `antigravity-subagents.ts` のファイル読みを ACP の値に置き換える |
 | `run_workflow` の子エージェントの名前 | 承認は 1.5.16 から親に届くが（上の「agy 1.5.15 / 1.5.16 での変化」）、誰の呼び出しかは会話ID しか分からない | 親に届く `tool_call` や承認要求に、子の役割名が付くか | `forwardedWorkerName` で名前を付ける |
-| プラン利用枠（5 時間 / 週）の取得元 | ACP にクォータ取得メソッドがない（`_antigravity/quota` は `-32601`）。いまは `agy -p /usage` を読んでいる（上の「利用量」。[antigravity-cli#1793](https://github.com/google-antigravity/antigravity-cli/issues/1793)、[antigravity-cli#1968](https://github.com/google-antigravity/antigravity-cli/issues/1968)。追跡は [ccpocket#370](https://github.com/K9i-0/sozoro/issues/370)） | ACP 拡張または `usage_update` にアカウント残量が増えているか | `websocket.ts` の `antigravityUsage` が呼ぶ `fetchAntigravityUsage` を ACP の値に置き換える |
+| プラン利用枠（5 時間 / 週）の取得元 | ACP にクォータ取得メソッドがない（`_antigravity/quota` は `-32601`）。いまは `agy usage --json`（古い `agy` では `agy -p /usage` へフォールバック）を読んでいる（上の「利用量」。[antigravity-cli#1793](https://github.com/google-antigravity/antigravity-cli/issues/1793)、[antigravity-cli#1968](https://github.com/google-antigravity/antigravity-cli/issues/1968)。追跡は [ccpocket#370](https://github.com/K9i-0/sozoro/issues/370)） | ACP 拡張または `usage_update` にアカウント残量が増えているか | `websocket.ts` の `antigravityUsage` が呼ぶ `fetchAntigravityUsage` を ACP の値に置き換える |
 
 確認には `scripts/antigravity-acp-probe.mjs`（APIキー）を使う。プロンプトを送らない確認（`initialize`、`session/new`、メソッドの有無）は既定プロファイルでもよい。
 
@@ -561,7 +626,8 @@ Swarm と同じく、ACP に手段がない間だけ `agy` のファイルを読
 - **新しいアプリ + 古い Bridge**: 古い Bridge は `antigravity_v1` を宣言しないので、アプリは Antigravity の UI を出さない。`set_antigravity_model` は `_unsupportedActions` に登録してあり、届かない場合は Bridge の更新を案内する。
 - **`antigravity_v2` のない Bridge**（1.109.0）: アプリはカタログを要求せず、新規セッション画面は承認モード 3 種だけ、チャット画面は従来のモデル一覧（`set_antigravity_model`）を出す。`set_antigravity_settings` は更新を案内し、`get_antigravity_catalog` は黙って無視する。
 - **古いアプリ（1.167.0）+ `antigravity_v2` の Bridge**: 質問フォームと plan 承認は Claude 用の画面でそのまま動く（同じ `AskUserQuestion` / `ExitPlanMode`）。`bypassPermissions` は古いアプリが一覧から読み捨てるので出ない。追加した設定の項目は無視される。
-- **古いアプリ + 新しい Bridge**: 古いアプリは Antigravity セッションを作れない。別の端末が作ったセッションは実行中の一覧に出て、古いアプリでは Claude 用の画面で開く。メッセージの形は Claude / Codex と同じなので会話と承認は動き、Claude 専用の操作（巻き戻し、フォーク、設定変更）は Bridge が明示エラーを返す。最近のセッション一覧には、`includeAntigravity` を送るアプリにだけ Antigravity の行を返す（古いアプリが Claude として再開しようとするのを防ぐ）。
+- **古いアプリ + 新しい Bridge**: 古いアプリは Antigravity セッションを作れない。別の端末が作ったセッションは実行中の一覧に出て、古いアプリでは Claude 用の画面で開く。メッセージの形は Claude / Codex と同じなので会話と承認は動き、Claude 専用の操作（巻き戻し、途中メッセージからのフォーク、設定変更）は Bridge が明示エラーを返す。`antigravity_fork_v1`、`supportsFork`、`autoReview` は未知の capability／フィールドとして無視される。最近のセッション一覧には、`includeAntigravity` を送るアプリにだけ Antigravity の行を返す（古いアプリが Claude として再開しようとするのを防ぐ）。
+- **`antigravity_fork_v1` / `autoReview` の互換性**: 新しいアプリ + 古い Bridge（`antigravity_fork_v1` 未宣言）では、アプリは末尾フォークのメニューを出さず、`autoReview` バッジも出さない。新しい Bridge + 古い `agy` では、1.5.22 以前だと `AntigravitySettings.supportsFork: false` となりメニューを隠し（直接 `fork` を送っても `fork_failed`）、1.5.21 以前だとクォータ取得が `agy usage --json` のサブコマンド非対応エラーで `agy -p /usage --output-format json` へフォールバックする。
 - `agy` が未導入、または ACP 非対応のバージョンのときは、`antigravity_v1` を宣言しない（`agy acp --help` で判定）。`npx sozoro-bridge doctor` は、導入されている場合だけ Antigravity CLI を表示する。
 
 ## 検証費用の目安
