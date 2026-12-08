@@ -1,8 +1,11 @@
+import type { ExecFileException } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchAllUsage,
+  fetchAntigravityUsage,
   fetchCodexUsage,
   isGlobalCodexRateLimit,
+  isUnsupportedUsageSubcommandError,
   mapCodexRateLimits,
   parseAntigravityUsage,
 } from "./usage.js";
@@ -75,11 +78,22 @@ describe("isGlobalCodexRateLimit", () => {
   });
 });
 
-const { initializeMock, readMock, stopMock, claudeUsageMock } = vi.hoisted(() => ({
+const {
+  initializeMock,
+  readMock,
+  stopMock,
+  claudeUsageMock,
+  execFileMock,
+} = vi.hoisted(() => ({
   initializeMock: vi.fn(),
   readMock: vi.fn(),
   stopMock: vi.fn(),
   claudeUsageMock: vi.fn(),
+  execFileMock: vi.fn(),
+}));
+
+vi.mock("node:child_process", () => ({
+  execFile: execFileMock,
 }));
 
 vi.mock("./claude-usage.js", () => ({
@@ -269,5 +283,231 @@ describe("parseAntigravityUsage", () => {
   it("returns nothing for a report without groups and rejects non-JSON", () => {
     expect(parseAntigravityUsage('{"status":"SUCCESS"}')).toEqual([]);
     expect(() => parseAntigravityUsage("not json")).toThrow();
+  });
+});
+
+function makeExecError(
+  message: string,
+  extra: Partial<ExecFileException> = {},
+): ExecFileException {
+  return Object.assign(new Error(message), extra);
+}
+
+describe("isUnsupportedUsageSubcommandError", () => {
+  it.each([
+    [
+      "unexpected argument from older agy",
+      makeExecError("Command failed", { code: 2 }),
+      'Error: unexpected argument "usage".\nPrompts are read only from -p/--print.',
+    ],
+    [
+      "unknown command",
+      makeExecError("Command failed", { code: 1 }),
+      'Error: unknown command "usage" for "agy"',
+    ],
+    [
+      "undefined --json flag",
+      makeExecError("Command failed", { code: 2 }),
+      "flags provided but not defined: -json",
+    ],
+    [
+      "root usage dump",
+      makeExecError("Command failed", { code: 2 }),
+      "Usage of agy:\n  --print",
+    ],
+  ])("returns true for %s", (_label, err, stderr) => {
+    expect(isUnsupportedUsageSubcommandError(err, stderr)).toBe(true);
+  });
+
+  it("returns false for spawn errors, timeouts, and runtime failures", () => {
+    expect(
+      isUnsupportedUsageSubcommandError(
+        makeExecError("spawn agy ENOENT", { code: "ENOENT" }),
+        'Error: unexpected argument "usage".',
+      ),
+    ).toBe(false);
+    expect(
+      isUnsupportedUsageSubcommandError(
+        makeExecError("Command timed out", { killed: true, signal: "SIGTERM" }),
+        'Error: unexpected argument "usage".',
+      ),
+    ).toBe(false);
+    expect(
+      isUnsupportedUsageSubcommandError(
+        makeExecError("Command failed", { code: 1 }),
+        "Error: Authentication required",
+      ),
+    ).toBe(false);
+    expect(
+      isUnsupportedUsageSubcommandError(
+        makeExecError("Command failed", { code: 1 }),
+        "dial tcp: i/o timeout",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("fetchAntigravityUsage", () => {
+  const sampleReport = JSON.stringify({
+    status: "SUCCESS",
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                id: "gemini-5h",
+                window: "5h",
+                remaining_fraction: 0.8,
+                reset_time: "2026-12-08T12:00:00Z",
+              },
+              {
+                id: "gemini-weekly",
+                window: "weekly",
+                remaining_fraction: 0.5,
+                reset_time: "2026-12-15T00:00:00Z",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  beforeEach(() => {
+    execFileMock.mockReset();
+  });
+
+  it("uses agy usage --json as the primary command and preserves env and timeout", async () => {
+    execFileMock.mockImplementation((_bin, _args, _opts, cb) => {
+      cb(null, sampleReport, "");
+    });
+
+    const result = await fetchAntigravityUsage("/custom/agy");
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      provider: "antigravity",
+      label: "Gemini Models",
+      sevenDay: { utilization: 50, resetsAt: "2026-12-15T00:00:00Z" },
+    });
+    expect(result[0].fiveHour?.utilization).toBeCloseTo(20, 5);
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(execFileMock).toHaveBeenCalledWith(
+      "/custom/agy",
+      ["usage", "--json"],
+      expect.objectContaining({
+        timeout: 60_000,
+        maxBuffer: 1024 * 1024,
+        env: expect.objectContaining({
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+          BROWSER: "false",
+        }),
+      }),
+      expect.any(Function),
+    );
+  });
+
+  it("falls back to agy -p /usage --output-format json when usage subcommand is unsupported", async () => {
+    execFileMock
+      .mockImplementationOnce((_bin, _args, _opts, cb) => {
+        cb(
+          makeExecError("Command failed: agy usage --json", { code: 2 }),
+          "",
+          'Error: unexpected argument "usage".\nPrompts are read only from -p/--print, -i/--prompt-interactive, or stdin, so this argument would have been ignored.',
+        );
+      })
+      .mockImplementationOnce((_bin, _args, _opts, cb) => {
+        cb(null, sampleReport, "");
+      });
+
+    const result = await fetchAntigravityUsage("agy");
+
+    expect(result).toHaveLength(1);
+    expect(result[0].label).toBe("Gemini Models");
+    expect(execFileMock).toHaveBeenCalledTimes(2);
+    expect(execFileMock).toHaveBeenNthCalledWith(
+      1,
+      "agy",
+      ["usage", "--json"],
+      expect.objectContaining({
+        timeout: 60_000,
+        env: expect.objectContaining({
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+          BROWSER: "false",
+        }),
+      }),
+      expect.any(Function),
+    );
+    expect(execFileMock).toHaveBeenNthCalledWith(
+      2,
+      "agy",
+      ["-p", "/usage", "--output-format", "json"],
+      expect.objectContaining({
+        timeout: 60_000,
+        env: expect.objectContaining({
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+          BROWSER: "false",
+        }),
+      }),
+      expect.any(Function),
+    );
+  });
+
+  it("does not fall back on auth, network, timeout, or ENOENT errors", async () => {
+    const authErr = makeExecError("Command failed", { code: 1 });
+    execFileMock.mockImplementationOnce((_bin, _args, _opts, cb) => {
+      cb(authErr, "", "Not logged in");
+    });
+    await expect(fetchAntigravityUsage()).rejects.toBe(authErr);
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+
+    execFileMock.mockReset();
+    const timeoutErr = makeExecError("Timed out", {
+      killed: true,
+      signal: "SIGTERM",
+    });
+    execFileMock.mockImplementationOnce((_bin, _args, _opts, cb) => {
+      cb(timeoutErr, "", "");
+    });
+    await expect(fetchAntigravityUsage()).rejects.toBe(timeoutErr);
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+
+    execFileMock.mockReset();
+    const enoentErr = makeExecError("spawn agy ENOENT", { code: "ENOENT" });
+    execFileMock.mockImplementationOnce((_bin, _args, _opts, cb) => {
+      cb(enoentErr, "", "");
+    });
+    await expect(fetchAntigravityUsage()).rejects.toBe(enoentErr);
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates JSON parse errors without running fallback", async () => {
+    execFileMock.mockImplementationOnce((_bin, _args, _opts, cb) => {
+      cb(null, "not json", "");
+    });
+
+    await expect(fetchAntigravityUsage()).rejects.toThrow();
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates fallback errors when both primary and fallback fail", async () => {
+    const fallbackErr = makeExecError("fallback failed", { code: 1 });
+    execFileMock
+      .mockImplementationOnce((_bin, _args, _opts, cb) => {
+        cb(
+          makeExecError("Command failed", { code: 2 }),
+          "",
+          'Error: unexpected argument "usage".',
+        );
+      })
+      .mockImplementationOnce((_bin, _args, _opts, cb) => {
+        cb(fallbackErr, "", "Authentication required");
+      });
+
+    await expect(fetchAntigravityUsage()).rejects.toBe(fallbackErr);
+    expect(execFileMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { fetchClaudeUsage, type ClaudeLiveUsageReader } from "./claude-usage.js";
 import { CodexProcess } from "./codex-process.js";
@@ -154,8 +154,8 @@ function antigravityWindow(bucket: unknown): UsageWindow | null {
 }
 
 /**
- * Reads the report of `agy -p /usage --output-format json`: one entry per
- * quota group, each with a five-hour and a weekly window.
+ * Reads the report of `agy usage --json` (and legacy `agy -p /usage --output-format json`):
+ * one entry per quota group, each with a five-hour and a weekly window.
  */
 export function parseAntigravityUsage(raw: string): UsageInfo[] {
   const report = JSON.parse(raw) as {
@@ -189,17 +189,46 @@ export function parseAntigravityUsage(raw: string): UsageInfo[] {
   return usage;
 }
 
+const ANTIGRAVITY_USAGE_PRIMARY_ARGS = ["usage", "--json"] as const;
+const ANTIGRAVITY_USAGE_FALLBACK_ARGS = [
+  "-p",
+  "/usage",
+  "--output-format",
+  "json",
+] as const;
+
+const UNSUPPORTED_USAGE_SUBCOMMAND_PATTERN =
+  /\b(unexpected argument|unknown (?:sub)?command|unrecognized (?:sub)?command|invalid (?:sub)?command|flags? provided but not defined|unknown flag|unrecognized (?:flag|option))\b|usage of agy:/i;
+
 /**
- * Asks the Antigravity CLI for the plan's remaining quota. `/usage` is
- * answered by the CLI itself: no model is called and no conversation is made.
- * It reads the Google login of the default profile, so it is run only when a
- * person asks for a refresh, never on a timer.
+ * Returns true when `agy usage --json` failed because the installed `agy`
+ * version predates the `usage` subcommand (introduced in agy 1.5.22).
+ * Spawn failures (ENOENT/EACCES), timeouts/signals, and runtime errors
+ * (auth, network) return false so we do not double-run the CLI.
  */
-export function fetchAntigravityUsage(bin = "agy"): Promise<UsageInfo[]> {
-  return new Promise((resolve, reject) => {
+export function isUnsupportedUsageSubcommandError(
+  err: ExecFileException,
+  stderr = "",
+  stdout = "",
+): boolean {
+  if (err.killed || err.signal) return false;
+  if (typeof err.code === "string") return false;
+  const output = `${stderr}\n${stdout}\n${err.message ?? ""}`;
+  return UNSUPPORTED_USAGE_SUBCOMMAND_PATTERN.test(output);
+}
+
+type ExecResult =
+  | { ok: true; stdout: string }
+  | { ok: false; err: ExecFileException; stdout: string; stderr: string };
+
+function runAntigravityUsageCommand(
+  bin: string,
+  args: readonly string[],
+): Promise<ExecResult> {
+  return new Promise((resolve) => {
     execFile(
       bin,
-      ["-p", "/usage", "--output-format", "json"],
+      [...args],
       {
         cwd: tmpdir(),
         timeout: 60_000,
@@ -211,19 +240,52 @@ export function fetchAntigravityUsage(bin = "agy"): Promise<UsageInfo[]> {
           BROWSER: "false",
         },
       },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
+        const outStr = stdout ? String(stdout) : "";
+        const errStr = stderr ? String(stderr) : "";
         if (err) {
-          reject(err);
+          resolve({ ok: false, err, stdout: outStr, stderr: errStr });
           return;
         }
-        try {
-          resolve(parseAntigravityUsage(stdout));
-        } catch (parseError) {
-          reject(parseError);
-        }
+        resolve({ ok: true, stdout: outStr });
       },
     );
   });
+}
+
+/**
+ * Asks the Antigravity CLI for the plan's remaining quota. Runs
+ * `agy usage --json` (agy 1.5.22+) first and falls back to
+ * `agy -p /usage --output-format json` on older CLIs that do not support the
+ * `usage` subcommand. Both are answered by the CLI itself: no model is called
+ * and no conversation is made. It reads the Google login of the default
+ * profile, so it is run only when a person asks for a refresh, never on a timer.
+ */
+export async function fetchAntigravityUsage(bin = "agy"): Promise<UsageInfo[]> {
+  const primary = await runAntigravityUsageCommand(
+    bin,
+    ANTIGRAVITY_USAGE_PRIMARY_ARGS,
+  );
+  if (primary.ok) {
+    return parseAntigravityUsage(primary.stdout);
+  }
+  if (
+    !isUnsupportedUsageSubcommandError(
+      primary.err,
+      primary.stderr,
+      primary.stdout,
+    )
+  ) {
+    throw primary.err;
+  }
+  const fallback = await runAntigravityUsageCommand(
+    bin,
+    ANTIGRAVITY_USAGE_FALLBACK_ARGS,
+  );
+  if (!fallback.ok) {
+    throw fallback.err;
+  }
+  return parseAntigravityUsage(fallback.stdout);
 }
 
 // ── Combined ──
