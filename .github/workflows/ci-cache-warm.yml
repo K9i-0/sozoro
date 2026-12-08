@@ -101,6 +101,6 @@ jobs:
         working-directory: apps/mobile
         run: |
           flutter pub get
-          flutter build appbundle --config-only --release
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
           cd android
           ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath >/dev/null
