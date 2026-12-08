@@ -10123,6 +10123,88 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it("includes requested project workspace on claude resume before assignSession finishes", async () => {
+    getSessionHistoryMock.mockResolvedValue([]);
+    let finishAssign!: () => void;
+    const assignPromise = new Promise<void>((res) => {
+      finishAssign = res;
+    });
+    const workspaceStore = {
+      getProject: vi.fn(() => ({
+        id: "project-1",
+        name: "App and API",
+        rootPaths: ["/tmp/project-claude", "/tmp/shared"],
+      })),
+      getAssignment: vi.fn(() => undefined),
+      assignSession: vi.fn(() => assignPromise),
+    };
+    const bridge = new BridgeWebSocketServer({
+      server: httpServer,
+      workspaceStore: workspaceStore as any,
+    });
+    const ws = {
+      readyState: OPEN_STATE,
+      send: vi.fn(),
+    } as any;
+
+    await (bridge as any).handleClientMessage(
+      {
+        type: "resume_session",
+        sessionId: "claude-old-1",
+        projectPath: "/tmp/project-claude",
+        projectId: "project-1",
+        workspaceKind: "project",
+        provider: "claude",
+      },
+      ws,
+    );
+    await vi.waitFor(() => {
+      const sent = ws.send.mock.calls.map((call: unknown[]) =>
+        JSON.parse(call[0] as string),
+      );
+      expect(
+        sent.some(
+          (message: any) =>
+            message.type === "system" && message.subtype === "session_created",
+        ),
+      ).toBe(true);
+    });
+
+    const created = ws.send.mock.calls
+      .map((call: unknown[]) => JSON.parse(call[0] as string))
+      .find(
+        (message: any) =>
+          message.type === "system" && message.subtype === "session_created",
+      );
+    expect(created.workspace).toEqual({
+      kind: "project",
+      projectId: "project-1",
+      projectName: "App and API",
+      rootPaths: ["/tmp/project-claude", "/tmp/shared"],
+    });
+
+    ws.send.mockClear();
+    (bridge as any).sendSessionList(ws);
+    const sessionList = ws.send.mock.calls
+      .map((call: unknown[]) => JSON.parse(call[0] as string))
+      .find((message: any) => message.type === "session_list");
+    expect(sessionList.sessions[0].workspace).toEqual({
+      kind: "project",
+      projectId: "project-1",
+      projectName: "App and API",
+      rootPaths: ["/tmp/project-claude", "/tmp/shared"],
+    });
+
+    finishAssign();
+    await assignPromise;
+    await Promise.resolve();
+    expect((bridge as any).pendingSessionWorkspaces.has(created.sessionId)).toBe(
+      false,
+    );
+
+    bridge.close();
+  });
+
   it("maps set_permission_mode plan to collaborationMode for codex session with restart when active", async () => {
     const workspaceStore = {
       getProject: vi.fn(() => ({

@@ -150,19 +150,30 @@ export async function handleResumeSession(
     });
     return;
   }
+  let resumeWorkspaceAssignmentPromise: Promise<void> | undefined;
   if (
     resolvedResumeWorkspace &&
     !storedAssignment &&
     server.workspaceStore
   ) {
-    void server.workspaceStore.assignSession(
-      provider,
-      msg.sessionId,
-      resolvedResumeWorkspace,
-    ).catch((error) => {
-      console.error("[workspace] Failed to persist resume assignment:", error);
-    });
+    resumeWorkspaceAssignmentPromise = server.workspaceStore
+      .assignSession(provider, msg.sessionId, resolvedResumeWorkspace)
+      .catch((error) => {
+        console.error("[workspace] Failed to persist resume assignment:", error);
+      });
   }
+  const attachPendingResumeWorkspace = (sessionId: string): void => {
+    if (!resolvedResumeWorkspace || storedAssignment) return;
+    server.pendingSessionWorkspaces.set(sessionId, resolvedResumeWorkspace);
+    void resumeWorkspaceAssignmentPromise?.finally(() => {
+      if (
+        server.pendingSessionWorkspaces.get(sessionId) ===
+        resolvedResumeWorkspace
+      ) {
+        server.pendingSessionWorkspaces.delete(sessionId);
+      }
+    });
+  };
   if (provider === "antigravity") {
     const live = server.sessionManager
       .list()
@@ -486,6 +497,7 @@ export async function handleResumeSession(
       }
       sessionCreateMs = Date.now() - createStartedAt;
       const createdSession = server.sessionManager.get(sessionId);
+      attachPendingResumeWorkspace(sessionId);
       const waitUntilReady = (
         createdSession?.process as
           | { waitUntilReady?: () => Promise<void> }
@@ -712,6 +724,7 @@ export async function handleResumeSession(
       });
       sessionCreateMs = Date.now() - createStartedAt;
       const createdSession = server.sessionManager.get(sessionId);
+      attachPendingResumeWorkspace(sessionId);
       const cached = server.sessionManager.getCachedCommands(
         "claude",
         createdSession?.worktreePath ?? resumeProjectPath,
