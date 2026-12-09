@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:ccpocket/features/antigravity_permissions/antigravity_permissions_screen.dart';
 import 'package:ccpocket/features/antigravity_permissions/state/antigravity_permissions_cubit.dart';
 import 'package:ccpocket/features/antigravity_permissions/state/antigravity_permissions_state.dart';
+import 'package:ccpocket/features/antigravity_permissions/widgets/add_rule_dialog.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
@@ -355,6 +356,81 @@ void main() {
         expect(bridge.sent.last['type'], 'update_antigravity_permission');
         expect(bridge.sent.last['action'], 'remove');
         expect(bridge.sent.last['rule'], 'command(git status)');
+      },
+    );
+
+    testWidgets(
+      'wraps long candidate rules and rule input without clipping on narrow screens',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const shortCandidate = 'command(python3 studio/tools/upload_assets.py)';
+        const longCandidate =
+            'command(python3 studio/tools/upload_assets.py --env staging --bucket preview-assets)';
+
+        AddAntigravityRuleResult? result;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            locale: const Locale('ja'),
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    result = await showAddAntigravityRuleDialog(
+                      context,
+                      initialRule: shortCandidate,
+                      candidateRules: const [shortCandidate, longCandidate],
+                    );
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        final longCandidateFinder = find.byKey(
+          const ValueKey('antigravity_candidate_chip_$longCandidate'),
+        );
+        expect(longCandidateFinder, findsOneWidget);
+
+        final candidateText = tester.widget<Text>(
+          find.descendant(of: longCandidateFinder, matching: find.byType(Text)),
+        );
+        expect(candidateText.maxLines, isNull);
+        expect(candidateText.overflow, isNull);
+        expect(candidateText.softWrap, isTrue);
+
+        // Long rule wraps onto multiple lines (taller than single-line height).
+        expect(tester.getSize(longCandidateFinder).height, greaterThan(48));
+
+        // Rule input also supports multi-line wrapping.
+        final ruleField = tester.widget<TextField>(
+          find.byKey(const ValueKey('antigravity_rule_input')),
+        );
+        expect(ruleField.minLines, greaterThanOrEqualTo(2));
+        expect(ruleField.maxLines, greaterThan(1));
+
+        await tester.tap(longCandidateFinder);
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey('antigravity_rule_confirm_button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(result?.rule, longCandidate);
+        expect(result?.list, AntigravityPermissionListType.allow);
       },
     );
   });
