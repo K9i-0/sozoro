@@ -165,9 +165,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/mobile/build/test_cache
-          key: ${{ runner.os }}-flutter-test-${{ env.TOTAL_SHARDS }}-${{ matrix.shard }}-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}-${{ github.sha }}
+          key: ${{ runner.os }}-flutter-test-${{ env.TOTAL_SHARDS }}-${{ matrix.shard }}-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}
           restore-keys: |
-            ${{ runner.os }}-flutter-test-${{ env.TOTAL_SHARDS }}-${{ matrix.shard }}-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}-
+            ${{ runner.os }}-flutter-test-${{ env.TOTAL_SHARDS }}-${{ matrix.shard }}-
       - name: Run Flutter test shard
         shell: bash
         working-directory: apps/mobile
@@ -281,9 +281,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/mobile/build/test_cache
-          key: ${{ runner.os }}-flutter-test-host-io-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}-${{ github.sha }}
+          key: ${{ runner.os }}-flutter-test-host-io-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}
           restore-keys: |
-            ${{ runner.os }}-flutter-test-host-io-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock') }}-
+            ${{ runner.os }}-flutter-test-host-io-
       - name: Run host-dependent Flutter tests on Windows
         shell: pwsh
         working-directory: apps/mobile

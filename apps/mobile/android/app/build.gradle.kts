@@ -52,7 +52,7 @@ if (keystorePropertiesFile.exists()) {
 android {
     namespace = "com.k9i.ccpocket"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "29.0.13846066"
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
