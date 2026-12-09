@@ -14754,4 +14754,120 @@ describe("performance mode delivery", () => {
       expect(JSON.parse(client.send.mock.calls[2][0])).toEqual({ ...assistant, sessionId: "full" });
     } finally { bridge.close(); server.close(); }
   });
+
+  it("validates and forwards Antigravity media attachments while rejecting unsupported providers", async () => {
+    const server = createServer();
+    const bridge = new BridgeWebSocketServer({ server });
+    const internal = bridge as any;
+    const ws = { readyState: 1, send: vi.fn() } as any;
+    internal.wss.clients.add(ws);
+    try {
+      // 1. Claude session rejects media attachments without recording history.
+      await internal.handleClientMessage(
+        { type: "start", projectPath: "/tmp/claude-media", provider: "claude" },
+        ws,
+      );
+      const claudeCreated = ws.send.mock.calls
+        .map((c: unknown[]) => JSON.parse(c[0] as string))
+        .find((m: any) => m.type === "system" && m.subtype === "session_created");
+      const claudeSessionId = claudeCreated.sessionId as string;
+      const claudeSession = internal.sessionManager.get(claudeSessionId);
+      const beforeCount = claudeSession.history.length;
+      ws.send.mockClear();
+
+      await internal.handleClientMessage(
+        {
+          type: "input",
+          sessionId: claudeSessionId,
+          text: "read pdf",
+          clientMessageId: "cm-1",
+          attachments: [
+            { base64: Buffer.from("hello").toString("base64"), mimeType: "application/pdf", name: "doc.pdf" },
+          ],
+        },
+        ws,
+      );
+      const claudeReplies = ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string));
+      expect(claudeReplies.some((m: any) => m.type === "input_rejected" && m.clientMessageId === "cm-1")).toBe(true);
+      expect(claudeReplies.some((m: any) => m.type === "error" && /Antigravity/.test(m.message))).toBe(true);
+      expect(claudeSession.history.length).toBe(beforeCount);
+
+      // 2. Antigravity session with supportsMediaAttachments forwards attachments and stores summaries (no base64).
+      const sendInput = vi.fn().mockReturnValue(true);
+      let supportsMediaAttachments = true;
+      const fakeProc = Object.create(AntigravityProcess.prototype, {
+        isRunning: { get: () => true, configurable: true },
+        isReplaying: { get: () => false, configurable: true },
+        isTurnActive: { get: () => false, configurable: true },
+        isReady: { get: () => true, configurable: true },
+        supportsMediaAttachments: {
+          get: () => supportsMediaAttachments,
+          configurable: true,
+        },
+        flushPendingOutput: { value: vi.fn(), configurable: true },
+        sendInput: { value: sendInput, configurable: true },
+      });
+      const agySession = {
+        id: "agy-media-1",
+        provider: "antigravity",
+        projectPath: "/tmp/agy-media",
+        process: fakeProc,
+        status: "idle",
+        history: [] as any[],
+        historyEntries: [] as any[],
+        historyRevision: 0,
+        lastActivityAt: new Date(),
+      };
+      internal.sessionManager.sessions.set("agy-media-1", agySession);
+      ws.send.mockClear();
+
+      const payloadBase64 = Buffer.from("%PDF-1.4 sample").toString("base64");
+      await internal.handleClientMessage(
+        {
+          type: "input",
+          sessionId: "agy-media-1",
+          text: "summarize",
+          clientMessageId: "cm-2",
+          attachments: [
+            { base64: payloadBase64, mimeType: "application/pdf", name: "report.pdf" },
+          ],
+        },
+        ws,
+      );
+
+      expect(sendInput).toHaveBeenCalledWith(
+        "summarize",
+        undefined,
+        [{ base64: payloadBase64, mimeType: "application/pdf", name: "report.pdf" }],
+      );
+      const userInput = agySession.history.find((m: any) => m.type === "user_input");
+      expect(userInput?.attachments).toEqual([
+        { name: "report.pdf", mimeType: "application/pdf", size: 15 },
+      ]);
+      expect(JSON.stringify(userInput)).not.toContain(payloadBase64);
+
+      // 3. Antigravity session on older agy (supportsMediaAttachments = false) rejects cleanly.
+      supportsMediaAttachments = false;
+      sendInput.mockClear();
+      ws.send.mockClear();
+      await internal.handleClientMessage(
+        {
+          type: "input",
+          sessionId: "agy-media-1",
+          text: "summarize",
+          clientMessageId: "cm-3",
+          attachments: [
+            { base64: payloadBase64, mimeType: "application/pdf", name: "report.pdf" },
+          ],
+        },
+        ws,
+      );
+      expect(sendInput).not.toHaveBeenCalled();
+      const oldAgyReplies = ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string));
+      expect(oldAgyReplies.some((m: any) => m.type === "input_rejected" && /1\.5\.27\+/.test(m.reason))).toBe(true);
+    } finally {
+      bridge.close();
+      server.close();
+    }
+  });
 });

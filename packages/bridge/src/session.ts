@@ -41,6 +41,8 @@ import type {
   ProcessStatus,
   AssistantToolUseContent,
   AutoReviewMetadata,
+  MediaAttachmentInput,
+  MediaAttachmentSummary,
   Provider,
   QueuedInputItem,
   CodexGoal,
@@ -213,6 +215,8 @@ export interface QueuedSessionInput extends QueuedInputItem {
     mimeType: string;
   }>;
   imageRefs?: ImageRef[];
+  attachments?: MediaAttachmentInput[];
+  attachmentSummaries?: MediaAttachmentSummary[];
 }
 
 export function providerLabel(provider: Provider): string {
@@ -2595,7 +2599,7 @@ export class SessionManager {
         session.process.steerInput(input.text, input.images);
       } else if (session.process instanceof AntigravityProcess) {
         // A prompt sent during a turn joins it.
-        if (!session.process.sendInput(input.text, input.images)) {
+        if (!session.process.sendInput(input.text, input.images, input.attachments)) {
           return { ok: false, error: "Antigravity session is not running." };
         }
       } else {
@@ -2753,7 +2757,7 @@ export class SessionManager {
         mentions: queued.mentions,
       });
     } else if (session.process instanceof AntigravityProcess) {
-      session.process.sendInput(queued.text, queued.images);
+      session.process.sendInput(queued.text, queued.images, queued.attachments);
     } else if (queued.images && queued.images.length > 0) {
       session.process.dispatchInputWithImages(queued.text, queued.images);
     } else {
@@ -2772,6 +2776,9 @@ export class SessionManager {
       timestamp: new Date().toISOString(),
       ...(queued.imageCount ? { imageCount: queued.imageCount } : {}),
       ...(queued.imageRefs ? { images: queued.imageRefs } : {}),
+      ...(queued.attachmentSummaries?.length
+        ? { attachments: queued.attachmentSummaries }
+        : {}),
     } as ServerMessage;
   }
 

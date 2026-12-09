@@ -176,6 +176,8 @@ export const ANTIGRAVITY_PROTOCOL_CAPABILITIES = [
   "antigravity_usage_v1",
   // `fork` branches an idle Antigravity session from its current tail (`session/fork`).
   "antigravity_fork_v1",
+  // `input.attachments` sends PDF, audio, and video blocks (`agy` 1.5.27+).
+  "antigravity_media_v1",
 ];
 /**
  * How long a catalog read is reused. Every read opens an empty conversation

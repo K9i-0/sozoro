@@ -3,12 +3,88 @@ import { WebSocket } from "ws";
 import type { QueuedSessionInput } from "../../session.js";
 import { SdkProcess } from "../../sdk-process.js";
 import { CodexProcess } from "../../codex-process.js";
-import { AntigravityProcess } from "../../antigravity-process.js";
-import type { ClientMessage, ServerMessage } from "../../parser.js";
+import {
+  ANTIGRAVITY_MAX_MEDIA_ATTACHMENT_BYTES,
+  ANTIGRAVITY_MAX_MEDIA_ATTACHMENTS,
+  ANTIGRAVITY_MAX_MEDIA_TOTAL_BYTES,
+  AntigravityProcess,
+  isSupportedAntigravityAttachmentMime,
+  sanitizeMediaAttachmentName,
+} from "../../antigravity-process.js";
+import type {
+  ClientMessage,
+  MediaAttachmentInput,
+  MediaAttachmentSummary,
+  ServerMessage,
+} from "../../parser.js";
 import { nextCodexUserTurnUuid } from "../shared.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
 import { interruptAndRetract, editUserMessage } from "../rewind-fork.js";
 import { hasInputConflictSince } from "../session-state.js";
+
+function decodedBase64ByteLength(base64: string): number {
+  const clean = base64.replace(/\s+/g, "");
+  if (!clean) return 0;
+  let padding = 0;
+  if (clean.endsWith("==")) padding = 2;
+  else if (clean.endsWith("=")) padding = 1;
+  return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+}
+
+function validateAndSummarizeMediaAttachments(
+  attachments: MediaAttachmentInput[],
+  session: { provider: string; process: unknown },
+): { summaries: MediaAttachmentSummary[] } | { error: string } {
+  if (!(session.process instanceof AntigravityProcess)) {
+    return {
+      error:
+        "Media attachments (PDF, audio, video) are currently supported only for Antigravity sessions.",
+    };
+  }
+  if (session.process.isReady && !session.process.supportsMediaAttachments) {
+    return {
+      error:
+        "This version of Antigravity CLI does not support PDF, audio, or video attachments (requires agy 1.5.27+).",
+    };
+  }
+  if (attachments.length > ANTIGRAVITY_MAX_MEDIA_ATTACHMENTS) {
+    return {
+      error: `Too many media attachments (maximum ${ANTIGRAVITY_MAX_MEDIA_ATTACHMENTS}).`,
+    };
+  }
+  const summaries: MediaAttachmentSummary[] = [];
+  let totalBytes = 0;
+  for (let i = 0; i < attachments.length; i++) {
+    const att = attachments[i];
+    const mimeType = att.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    if (!isSupportedAntigravityAttachmentMime(mimeType)) {
+      return {
+        error: `Unsupported media attachment type: ${att.mimeType || "(empty)"} (supported: application/pdf, audio/*, video/*).`,
+      };
+    }
+    const size = decodedBase64ByteLength(att.base64);
+    if (size === 0) {
+      return { error: "Media attachment is empty." };
+    }
+    if (size > ANTIGRAVITY_MAX_MEDIA_ATTACHMENT_BYTES) {
+      return {
+        error: `Media attachment exceeds the ${Math.round(ANTIGRAVITY_MAX_MEDIA_ATTACHMENT_BYTES / (1024 * 1024))} MB per-file limit.`,
+      };
+    }
+    totalBytes += size;
+    if (totalBytes > ANTIGRAVITY_MAX_MEDIA_TOTAL_BYTES) {
+      return {
+        error: `Total media attachments size exceeds the ${Math.round(ANTIGRAVITY_MAX_MEDIA_TOTAL_BYTES / (1024 * 1024))} MB limit.`,
+      };
+    }
+    summaries.push({
+      name: sanitizeMediaAttachmentName(att.name, mimeType, i),
+      mimeType,
+      size,
+    });
+  }
+  return { summaries };
+}
 
 export async function handleInput(
   server: BridgeWebSocketServer,
@@ -70,6 +146,29 @@ async function deliverUserInput(
   } else if (msg.imageBase64 && msg.mimeType) {
     // Legacy single-image fallback
     images = [{ base64: msg.imageBase64, mimeType: msg.mimeType }];
+  }
+
+  // Validate non-image media attachments (PDF / audio / video, Antigravity 1.5.27+)
+  const attachments: MediaAttachmentInput[] =
+    msg.attachments && msg.attachments.length > 0 ? msg.attachments : [];
+  let attachmentSummaries: MediaAttachmentSummary[] | undefined;
+  if (attachments.length > 0) {
+    const checked = validateAndSummarizeMediaAttachments(attachments, session);
+    if ("error" in checked) {
+      server.send(ws, {
+        type: "input_rejected",
+        sessionId: session.id,
+        ...(clientMessageId ? { clientMessageId } : {}),
+        reason: checked.error,
+      });
+      server.send(ws, {
+        type: "error",
+        sessionId: session.id,
+        message: checked.error,
+      });
+      return;
+    }
+    attachmentSummaries = checked.summaries;
   }
 
   // Add user_input to in-memory history.
@@ -145,6 +244,9 @@ async function deliverUserInput(
         : {}),
       ...(images.length > 0 ? { imageCount: images.length, images } : {}),
       ...(imageRefs ? { imageRefs } : {}),
+      ...(attachments.length > 0
+        ? { attachments, attachmentSummaries }
+        : {}),
       ...(codexSkills.length > 0 ? { skills: codexSkills } : {}),
       ...(codexMentions.length > 0 ? { mentions: codexMentions } : {}),
     };
@@ -253,6 +355,7 @@ async function deliverUserInput(
     timestamp: new Date().toISOString(),
     ...(images.length > 0 ? { imageCount: images.length } : {}),
     ...(imageRefs ? { images: imageRefs } : {}),
+    ...(attachmentSummaries?.length ? { attachments: attachmentSummaries } : {}),
   } as ServerMessage);
   const acceptedSeq = userEntry?.seq ?? session.historyRevision;
 
@@ -302,6 +405,7 @@ async function deliverUserInput(
     const accepted = session.process.sendInput(
       text,
       inputImages.length > 0 ? inputImages : undefined,
+      attachments.length > 0 ? attachments : undefined,
     );
     if (!accepted) {
       server.send(ws, {

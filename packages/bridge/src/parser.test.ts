@@ -451,6 +451,51 @@ describe("parseClientMessage", () => {
     expect(msg).toEqual({ type: "input", text: "hello" });
   });
 
+  it("parses and validates input.attachments", () => {
+    expect(
+      parseClientMessage(
+        JSON.stringify({
+          type: "input",
+          text: "check this",
+          attachments: [
+            { base64: "JVBERi0=", mimeType: "application/pdf", name: "a.pdf" },
+            { base64: "UklGRg==", mimeType: "audio/wav" },
+          ],
+        }),
+      ),
+    ).toEqual({
+      type: "input",
+      text: "check this",
+      attachments: [
+        { base64: "JVBERi0=", mimeType: "application/pdf", name: "a.pdf" },
+        { base64: "UklGRg==", mimeType: "audio/wav" },
+      ],
+    });
+    expect(
+      parseClientMessage(
+        JSON.stringify({ type: "input", text: "x", attachments: "not-array" }),
+      ),
+    ).toBeNull();
+    expect(
+      parseClientMessage(
+        JSON.stringify({
+          type: "input",
+          text: "x",
+          attachments: [{ base64: "AA==", mimeType: "application/pdf", name: 123 }],
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      parseClientMessage(
+        JSON.stringify({
+          type: "input",
+          text: "x",
+          attachments: [{ mimeType: "audio/wav" }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("accepts input carrying local outbox Bridge identity metadata", () => {
     const msg = parseClientMessage(
       '{"type":"input","text":"hello","_ccpocketOriginBridgeInstanceId":"bridge-a"}',

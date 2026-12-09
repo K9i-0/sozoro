@@ -20,6 +20,7 @@ import type {
   AssistantContent,
   AutoReviewMetadata,
   BackgroundTaskInfo,
+  MediaAttachmentInput,
   PermissionMode,
   ProcessStatus,
   ServerMessage,
@@ -240,6 +241,8 @@ export interface AntigravitySettings {
   agentVersion?: string;
   /** Whether the connected `agy` CLI declared `sessionCapabilities.fork` (1.5.23+). */
   supportsFork?: boolean;
+  /** Whether the connected `agy` CLI declared `promptCapabilities.audio` (PDF/audio/video input, 1.5.27+). */
+  supportsMediaAttachments?: boolean;
 }
 
 /** Result of ACP `session/fork`. */
@@ -263,6 +266,69 @@ export interface AntigravityCatalog {
 
 /** Capabilities every Bridge ACP client declares. */
 export const ACP_CLIENT_INFO = { name: "ccpocket-bridge", version: "1" };
+
+/** Maximum non-image media attachments per prompt and byte limits (agy 1.5.27+). */
+export const ANTIGRAVITY_MAX_MEDIA_ATTACHMENTS = 5;
+export const ANTIGRAVITY_MAX_MEDIA_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const ANTIGRAVITY_MAX_MEDIA_TOTAL_BYTES = 25 * 1024 * 1024;
+
+/** MIME types supported as non-image media prompts by `agy acp` 1.5.27+. */
+export function isSupportedAntigravityAttachmentMime(mimeType: string): boolean {
+  const base = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return (
+    base === "application/pdf" ||
+    base.startsWith("audio/") ||
+    base.startsWith("video/")
+  );
+}
+
+function defaultExtensionForMime(mimeType: string): string {
+  const base = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (base === "application/pdf") return ".pdf";
+  const sub = base.split("/")[1]?.replace(/[^a-z0-9.+-]/g, "") ?? "";
+  if (!sub) return "";
+  if (sub === "mpeg") return base.startsWith("audio/") ? ".mp3" : ".mpeg";
+  if (sub === "quicktime") return ".mov";
+  if (sub === "x-m4v") return ".m4v";
+  if (sub === "x-matroska") return ".mkv";
+  if (sub === "x-msvideo") return ".avi";
+  return `.${sub.replace(/^x-/, "")}`;
+}
+
+export function sanitizeMediaAttachmentName(
+  name: string | undefined,
+  mimeType: string,
+  index: number,
+): string {
+  const raw = (name ?? "").replace(/[/\\]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
+  const base = raw && raw !== "." && raw !== ".." ? raw : `attachment-${index + 1}`;
+  if (extname(base)) return base;
+  return `${base}${defaultExtensionForMime(mimeType)}`;
+}
+
+/** Converts a Bridge media attachment into an ACP 1.5.27+ `session/prompt` content block. */
+export function buildAcpMediaAttachmentBlock(
+  attachment: MediaAttachmentInput,
+  index: number,
+): Record<string, unknown> {
+  const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() || attachment.mimeType;
+  if (mimeType.startsWith("audio/")) {
+    return {
+      type: "audio",
+      data: attachment.base64,
+      mimeType,
+    };
+  }
+  const safeName = sanitizeMediaAttachmentName(attachment.name, mimeType, index);
+  return {
+    type: "resource",
+    resource: {
+      uri: `file:///attachment/${encodeURIComponent(safeName)}`,
+      mimeType,
+      blob: attachment.base64,
+    },
+  };
+}
 
 export interface AntigravityProcessEvents {
   message: [ServerMessage];
@@ -1572,6 +1638,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private initialized = false;
   private _supportsFork = false;
   private _supportsAutoReview = false;
+  private _supportsMediaAttachments = false;
   private _slashCommands: string[] = [];
   private _slashCommandDescriptions: Record<string, string> = {};
   private stopped = false;
@@ -1635,6 +1702,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private queuedInputs: Array<{
     text: string;
     images?: Array<{ base64: string; mimeType: string }>;
+    attachments?: MediaAttachmentInput[];
   }> = [];
 
   private textBuffer = "";
@@ -1797,6 +1865,11 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     return this._supportsAutoReview;
   }
 
+  /** True when the connected `agy` CLI declared `promptCapabilities.audio` (PDF/audio/video input, 1.5.27+). */
+  get supportsMediaAttachments(): boolean {
+    return this._supportsMediaAttachments;
+  }
+
   get additionalDirectories(): string[] {
     return [...this.additionalDirs];
   }
@@ -1807,7 +1880,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       thoughtLevels: [...(this.acpConfig?.thoughtLevels ?? [])],
       ...(this._permissionMode ? { permissionMode: this._permissionMode } : {}),
       ...(this._contextUsage ? { contextUsage: { ...this._contextUsage } } : {}),
-      ...(this.initialized ? { supportsFork: this._supportsFork } : {}),
+      ...(this.initialized
+        ? {
+            supportsFork: this._supportsFork,
+            supportsMediaAttachments: this._supportsMediaAttachments,
+          }
+        : {}),
     };
   }
 
@@ -1926,6 +2004,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this._supportsAutoReview =
       antigravityCapabilities.autoReview === true ||
       isRecord(antigravityCapabilities.autoReview);
+    const promptCapabilities = isRecord(capabilities.promptCapabilities)
+      ? capabilities.promptCapabilities
+      : isRecord(capabilities.prompt_capabilities)
+        ? capabilities.prompt_capabilities
+        : {};
+    this._supportsMediaAttachments = promptCapabilities.audio === true;
     this.initialized = true;
     const additionalDirectories =
       options?.additionalDirectories?.length &&
@@ -1960,6 +2044,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
             sessionId: options.sessionId,
             cwd: projectPath,
             mcpServers: this.sessionMcpServers(),
+            ...this.sessionMcpMeta(),
             ...additionalDirectories,
           },
           LOAD_TIMEOUT_MS,
@@ -1977,6 +2062,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       session = await this.request("session/new", {
         cwd: projectPath,
         mcpServers: this.sessionMcpServers(),
+        ...this.sessionMcpMeta(),
         ...additionalDirectories,
       });
       this._sessionId = stringOr(session.sessionId) || null;
@@ -2039,7 +2125,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
     const queued = this.queuedInputs;
     this.queuedInputs = [];
-    for (const input of queued) this.dispatchPrompt(input.text, input.images);
+    for (const input of queued) {
+      this.dispatchPrompt(input.text, input.images, input.attachments);
+    }
   }
 
   stop(): void {
@@ -2115,23 +2203,37 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   sendInput(
     text: string,
     images?: Array<{ base64: string; mimeType: string }>,
+    attachments?: MediaAttachmentInput[],
   ): boolean {
     if (this.stopped || !this.transport) return false;
     if (!this.ready) {
-      this.queuedInputs.push({ text, ...(images?.length ? { images } : {}) });
+      this.queuedInputs.push({
+        text,
+        ...(images?.length ? { images } : {}),
+        ...(attachments?.length ? { attachments } : {}),
+      });
       return true;
     }
     // Typing a reply instead of using the plan buttons is feedback on the plan.
     if (this.pendingPlan) this.settlePlan("Plan feedback sent", "rejected");
-    this.dispatchPrompt(text, images);
+    this.dispatchPrompt(text, images, attachments);
     return true;
   }
 
   private dispatchPrompt(
     text: string,
     images?: Array<{ base64: string; mimeType: string }>,
+    attachments?: MediaAttachmentInput[],
   ): void {
     if (!this._sessionId) return;
+    if (attachments?.length && !this._supportsMediaAttachments) {
+      this.emitMessage({
+        type: "error",
+        message:
+          "This version of Antigravity CLI does not support PDF, audio, or video attachments (requires agy 1.5.27+).",
+      });
+      return;
+    }
     // Flush any uncommitted output from a prior turn so it stays above the new prompt.
     this.flushAssistant();
     // A prompt sent into a turn the agent started steers it and owns its end.
@@ -2162,6 +2264,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     const prompt: Array<Record<string, unknown>> = [];
     for (const image of images ?? []) {
       prompt.push({ type: "image", data: image.base64, mimeType: image.mimeType });
+    }
+    for (const [index, attachment] of (attachments ?? []).entries()) {
+      prompt.push(buildAcpMediaAttachmentBlock(attachment, index));
     }
     prompt.push({ type: "text", text });
     // A prompt sent while a turn runs steers that turn: Antigravity answers
@@ -2812,6 +2917,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       sessionId: this._sessionId,
       cwd: this.cwd,
       mcpServers: this.sessionMcpServers(),
+      ...this.sessionMcpMeta(),
     });
     const forkedSessionId = stringOr(result.sessionId);
     if (!forkedSessionId) {
@@ -4032,6 +4138,18 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           },
         ]
       : [];
+  }
+
+  /**
+   * Since agy 1.5.26, client-configured MCP servers load lazily by default.
+   * Opt the small 4-tool session-messaging server into eager loading so agents
+   * always see its schemas immediately. Older `agy` ignores unknown `_meta`.
+   */
+  private sessionMcpMeta(): Record<string, unknown> {
+    const server = this.sessionToolServer;
+    return server
+      ? { _meta: { antigravity: { eagerMcpServers: [server.name] } } }
+      : {};
   }
 
   private respond(id: number | string, result: Record<string, unknown>): void {

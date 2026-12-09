@@ -226,6 +226,18 @@ export type RecentProjectFilter = {
   workspaceKind?: "project" | "unassigned";
 };
 
+export interface MediaAttachmentInput {
+  base64: string;
+  mimeType: string;
+  name?: string;
+}
+
+export interface MediaAttachmentSummary {
+  name: string;
+  mimeType: string;
+  size?: number;
+}
+
 export type ClientMessage =
   | {
       type: "client_capabilities";
@@ -286,6 +298,8 @@ export type ClientMessage =
       clientMessageId?: string;
       baseSeq?: number;
       images?: Array<{ base64: string; mimeType: string }>;
+      /** Non-image media attachments (PDF, audio, video) for Antigravity 1.5.27+. */
+      attachments?: MediaAttachmentInput[];
       imageId?: string;
       imageBase64?: string;
       mimeType?: string;
@@ -1538,6 +1552,8 @@ export type ServerMessage =
       imageCount?: number;
       timestamp?: string;
       images?: ImageRef[];
+      /** Metadata for non-image media attachments (PDF, audio, video). */
+      attachments?: MediaAttachmentSummary[];
     }
   | { type: "window_list"; windows: WindowInfo[] }
   | {
@@ -2307,6 +2323,18 @@ export function parseClientMessage(data: string): ClientMessage | null {
             if (
               typeof img?.base64 !== "string" ||
               typeof img?.mimeType !== "string"
+            )
+              return null;
+          }
+        }
+        // Validate media attachments array if provided (PDF / audio / video)
+        if (msg.attachments !== undefined) {
+          if (!Array.isArray(msg.attachments)) return null;
+          for (const att of msg.attachments) {
+            if (
+              typeof att?.base64 !== "string" ||
+              typeof att?.mimeType !== "string" ||
+              (att.name !== undefined && typeof att.name !== "string")
             )
               return null;
           }

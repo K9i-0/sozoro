@@ -326,7 +326,7 @@ export type AppSent =
       type: "input";
       from: "ClientMessage.input";
       always: "text" | "type";
-      sometimes: "baseSeq" | "clientMessageId" | "delivery" | "images" | "mentions" | "sessionId" | "skill" | "skills";
+      sometimes: "attachments" | "baseSeq" | "clientMessageId" | "delivery" | "images" | "mentions" | "sessionId" | "skill" | "skills";
     }
   | {
       type: "install_tool_suggestion";
@@ -1221,7 +1221,7 @@ export type AppRead =
   | {
       type: "user_input";
       required: never;
-      optional: "clientMessageId" | "imageCount" | "images" | "isMeta" | "isSynthetic" | "text" | "timestamp" | "userMessageUuid";
+      optional: "attachments" | "clientMessageId" | "imageCount" | "images" | "isMeta" | "isSynthetic" | "text" | "timestamp" | "userMessageUuid";
     }
   | {
       type: "window_list";

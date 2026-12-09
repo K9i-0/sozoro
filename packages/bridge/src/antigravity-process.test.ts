@@ -3307,4 +3307,148 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
     );
     proc.stop();
   });
+
+  it("opts sessionToolServer into eagerMcpServers on session/new, session/load, and session/fork (agy 1.5.26+)", async () => {
+    const serverSpec = {
+      name: "ccpocket",
+      command: "node",
+      args: ["relay.js"],
+      env: [{ name: "TOKEN", value: "abc" }],
+      toolNames: ["list_sessions", "send_message", "read_session", "reply_later"],
+    };
+
+    const started = await startSession(
+      {
+        initialize: {
+          result: {
+            protocolVersion: 1,
+            agentInfo: { name: "Antigravity ACP Server", version: "1.5.26" },
+            agentCapabilities: {
+              sessionCapabilities: { fork: {}, load: {}, list: {} },
+            },
+          },
+        },
+        "session/fork": {
+          result: {
+            sessionId: "forked-eager-1",
+            models: { availableModels: [], currentModelId: "gemini-4-neon-high" },
+            modes: { availableModes: [], currentModeId: "default" },
+          },
+        },
+        "session/close": { result: {} },
+      },
+      { sessionToolServer: serverSpec },
+    );
+
+    const newReq = started.transport.written.find((m) => m.method === "session/new");
+    expect((newReq?.params as Record<string, unknown>)?._meta).toEqual({
+      antigravity: { eagerMcpServers: ["ccpocket"] },
+    });
+
+    await started.proc.forkSession();
+    const forkReq = started.transport.written.find((m) => m.method === "session/fork");
+    expect((forkReq?.params as Record<string, unknown>)?._meta).toEqual({
+      antigravity: { eagerMcpServers: ["ccpocket"] },
+    });
+    started.proc.stop();
+
+    const loaded = await startSession(
+      {
+        "session/load": {
+          result: {
+            sessionId: "loaded-eager-1",
+            models: { availableModels: [], currentModelId: "gemini-4-neon-high" },
+            modes: { availableModes: [], currentModeId: "default" },
+          },
+        },
+      },
+      { sessionId: "loaded-eager-1", sessionToolServer: serverSpec },
+    );
+    const loadReq = loaded.transport.written.find((m) => m.method === "session/load");
+    expect((loadReq?.params as Record<string, unknown>)?._meta).toEqual({
+      antigravity: { eagerMcpServers: ["ccpocket"] },
+    });
+    loaded.proc.stop();
+  });
+
+  it("detects promptCapabilities.audio and sends PDF, audio, and video prompt blocks (agy 1.5.27+)", async () => {
+    const { proc, transport } = await startSession({
+      initialize: {
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "Antigravity ACP Server", version: "1.5.27" },
+          agentCapabilities: {
+            promptCapabilities: { image: true, audio: true, embeddedContext: true },
+          },
+        },
+      },
+      "session/prompt": { result: { stopReason: "end_turn" } },
+    });
+
+    expect(proc.supportsMediaAttachments).toBe(true);
+    expect(proc.settings.supportsMediaAttachments).toBe(true);
+
+    const accepted = proc.sendInput(
+      "Analyze these files",
+      undefined,
+      [
+        { base64: "JVBERi0xLjQ=", mimeType: "application/pdf", name: "../spec doc.pdf" },
+        { base64: "UklGRg==", mimeType: "audio/wav", name: "voice.wav" },
+        { base64: "AAAAIGZ0eXA=", mimeType: "video/mp4" },
+      ],
+    );
+    expect(accepted).toBe(true);
+
+    const promptReq = transport.written.find((m) => m.method === "session/prompt");
+    expect((promptReq?.params as Record<string, unknown>)?.prompt).toEqual([
+      {
+        type: "resource",
+        resource: {
+          uri: "file:///attachment/.._spec%20doc.pdf",
+          mimeType: "application/pdf",
+          blob: "JVBERi0xLjQ=",
+        },
+      },
+      {
+        type: "audio",
+        data: "UklGRg==",
+        mimeType: "audio/wav",
+      },
+      {
+        type: "resource",
+        resource: {
+          uri: "file:///attachment/attachment-3.mp4",
+          mimeType: "video/mp4",
+          blob: "AAAAIGZ0eXA=",
+        },
+      },
+      { type: "text", text: "Analyze these files" },
+    ]);
+    proc.stop();
+  });
+
+  it("emits an error instead of sending media blocks when agy lacks promptCapabilities.audio", async () => {
+    const { proc, transport, messages } = await startSession({
+      initialize: {
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "Antigravity ACP Server", version: "1.5.26" },
+          agentCapabilities: {
+            promptCapabilities: { image: true, audio: false, embeddedContext: true },
+          },
+        },
+      },
+    });
+
+    expect(proc.supportsMediaAttachments).toBe(false);
+    expect(proc.settings.supportsMediaAttachments).toBe(false);
+
+    proc.sendInput("Check pdf", undefined, [
+      { base64: "JVBERi0xLjQ=", mimeType: "application/pdf", name: "doc.pdf" },
+    ]);
+
+    expect(transport.written.some((m) => m.method === "session/prompt")).toBe(false);
+    expect(messages.some((m) => m.type === "error" && /1\.5\.27\+/.test(m.message))).toBe(true);
+    proc.stop();
+  });
 });
