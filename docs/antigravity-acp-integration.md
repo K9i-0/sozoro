@@ -486,6 +486,36 @@ Bridge の対応:
 - **未知の `sessionId` エラーを `-32002` に統一（1.5.23）**: `session/prompt`、`session/set_model`、`session/set_mode`、`session/set_config_option` に存在しない `sessionId` を渡したときのエラーコードが `-32602` から `-32002` に統一された。
 - **スラッシュコマンド**: `available_commands_update` に `/teamwork` と `/boost` が追加されていることを確認。
 - **対応待ち項目の再確認（1.5.26）**: `session/rewind`、`session/truncate`、`session/delete`、`session/set_title`、`_antigravity/quota` は `-32601` のまま。費用（USD）、承認選択肢の `allow_always`、APIキーでの `auto`、Orchestrator の実行役設定、swarm 結果・サブエージェント報告の ACP 通知も未対応のまま。
+- **クライアント設定 MCP の遅延ロード化（1.5.26）**: `agy acp` へ `mcpServers` で渡すクライアント設定 MCP サーバーのツールは、1.5.26 からデフォルトで `call_mcp_tool` 経由の遅延ロードになった。Bridge は 4 ツールのみのセッション間メッセージングサーバー（`ccpocket`）を即座に見せるため、`session/new` / `session/load` / `session/fork` のパラメータに `_meta: { antigravity: { eagerMcpServers: ["ccpocket"] } }` を付与する（古い `agy` は未知の `_meta` を無視）。また 1.5.26 でクライアント MCP の env / ヘッダー / トークンの会話・フォークへの永続化防止と `mcp_config.json` との名前衝突防止も入った。
+
+## agy 1.5.27 での変化と対応（2026-12-09、agy 1.5.27）
+
+2026-12-09 に `agy` 1.5.27 で ACP を再検証し、マルチモーダル入力（音声・動画・PDF）対応を Bridge とアプリに取り込んだ。
+
+### マルチモーダル入力（PDF・音声・動画、1.5.27）
+
+- `initialize` の `agentCapabilities.promptCapabilities.audio` が `true` になった（`{"image":true,"audio":true,"embeddedContext":true}`）。
+- `session/prompt` で以下が受理されることを実測確認した:
+  - インライン音声ブロック: `{ type: "audio", data: "<base64>", mimeType: "audio/..." }`
+  - 埋め込みメディアリソース: `{ type: "resource", resource: { uri, mimeType: "audio/*" | "video/*" | "application/pdf", blob: "<base64>" } }`
+  - 不正・サイズ超過メディアは送信前に JSON-RPC `-32602` で即時拒否される。
+
+Bridge の対応:
+
+- `agy` 利用可能時に `session_list.protocolCapabilities` へ `antigravity_media_v1` を宣言し、各セッションの `AntigravitySettings` に `supportsMediaAttachments?: boolean`（`promptCapabilities.audio === true` のとき `true`）を載せる。
+- `ClientMessage`（`type: "input"`）に任意フィールド `attachments?: Array<{ base64, mimeType, name? }>` を追加した（既存の `images` は変更しない）。`audio/*` は ACP の `audio` ブロック、`application/pdf` と `video/*` は埋め込み `resource` ブロックへ変換して `session/prompt` に送る。
+- Bridge 側でも最大 5 件・1 ファイル 20 MB・合計 25 MB、および MIME 種別（`application/pdf` / `audio/*` / `video/*`）を検証し、非対応プロバイダー（Claude / Codex）や古い `agy`（1.5.26 以前）では履歴へ記録せず `input_rejected` + `error` を返す。履歴の `user_input` には base64 を含めないメタデータ（`attachments: [{ name, mimeType, size }]`）のみを保持する。
+
+アプリの対応:
+
+- `BridgeService.supportsAntigravityMedia` と `ChatSessionCubit.supportsMediaAttachments`（Antigravity セッション・`antigravity_media_v1`・`supportsMediaAttachments != false`）を追加した。
+- 既存の `file_selector` を使い、添付シート（`ImageAttachmentSheet`）に対応セッション時のみ「PDF・音声・動画を添付」を追加。コンポーザー上部のプレビューチップ（削除可）と送信済み `UserBubble` の添付チップ（PDF / 音声 / 動画アイコン・ファイル名・サイズ）を表示する（`ja` / `en` / `ko` / `zh` 4 言語対応）。
+
+### そのほかの確認事項（1.5.27）
+
+- 長時間会話（64 ステップ超）での `tool call id ... not found in map` / `/compact` 失敗修正、Swarm worker の `<subagents>` 誤継承・ボード未読 `@mention` 読み飛ばし修正、`agy usage` のクラッシュ修正、ディスク残量不足時の通知メモリバッファリングが CLI 側に入った。
+- CLI `--effort` に `none` が追加された（ACP の現行モデル `thought_level` 選択肢には未出現）。
+- 対応待ち項目（`session/rewind` / `truncate` / `delete` / `set_title` / `_antigravity/quota`、費用、`allow_always`、APIキーの `auto`、Orchestrator の実行役設定、サブエージェント報告の ACP 通知）は 1.5.27 でも変化なし。
 
 ## 未検証
 
@@ -600,7 +630,7 @@ Bridge の対応:
 
 ## `agy` 側の対応待ち（サポートされたら実装する）
 
-`agy` に手段がなく、Claude / Codex との差として残っているもの。`agy` を更新したら下の「確認方法」で調べ、使えるようになっていたら実装して他のプロバイダーに揃える（2026-12-08、agy 1.5.26 時点で再確認）。
+`agy` に手段がなく、Claude / Codex との差として残っているもの。`agy` を更新したら下の「確認方法」で調べ、使えるようになっていたら実装して他のプロバイダーに揃える（2026-12-09、agy 1.5.27 時点で再確認）。
 
 | 機能 | 足りないもの | 確認方法 | 実装するときの入口 |
 |---|---|---|---|
@@ -627,7 +657,7 @@ Bridge の対応:
 - **`antigravity_v2` のない Bridge**（1.109.0）: アプリはカタログを要求せず、新規セッション画面は承認モード 3 種だけ、チャット画面は従来のモデル一覧（`set_antigravity_model`）を出す。`set_antigravity_settings` は更新を案内し、`get_antigravity_catalog` は黙って無視する。
 - **古いアプリ（1.167.0）+ `antigravity_v2` の Bridge**: 質問フォームと plan 承認は Claude 用の画面でそのまま動く（同じ `AskUserQuestion` / `ExitPlanMode`）。`bypassPermissions` は古いアプリが一覧から読み捨てるので出ない。追加した設定の項目は無視される。
 - **古いアプリ + 新しい Bridge**: 古いアプリは Antigravity セッションを作れない。別の端末が作ったセッションは実行中の一覧に出て、古いアプリでは Claude 用の画面で開く。メッセージの形は Claude / Codex と同じなので会話と承認は動き、Claude 専用の操作（巻き戻し、途中メッセージからのフォーク、設定変更）は Bridge が明示エラーを返す。`antigravity_fork_v1`、`supportsFork`、`autoReview` は未知の capability／フィールドとして無視される。最近のセッション一覧には、`includeAntigravity` を送るアプリにだけ Antigravity の行を返す（古いアプリが Claude として再開しようとするのを防ぐ）。
-- **`antigravity_fork_v1` / `autoReview` の互換性**: 新しいアプリ + 古い Bridge（`antigravity_fork_v1` 未宣言）では、アプリは末尾フォークのメニューを出さず、`autoReview` バッジも出さない。新しい Bridge + 古い `agy` では、1.5.22 以前だと `AntigravitySettings.supportsFork: false` となりメニューを隠し（直接 `fork` を送っても `fork_failed`）、1.5.21 以前だとクォータ取得が `agy usage --json` のサブコマンド非対応エラーで `agy -p /usage --output-format json` へフォールバックする。
+- **`antigravity_fork_v1` / `autoReview` / `antigravity_media_v1` の互換性**: 新しいアプリ + 古い Bridge（capability 未宣言）では、アプリは末尾フォークメニュー・`autoReview` バッジ・PDF/音声/動画添付行を出さない。新しい Bridge + 古い `agy` では、1.5.26 以前だと `supportsMediaAttachments: false` となり添付行を隠し（直接送っても `input_rejected`）、1.5.22 以前だと `supportsFork: false` となりメニューを隠し（直接 `fork` を送っても `fork_failed`）、1.5.21 以前だとクォータ取得が `agy -p /usage --output-format json` へフォールバックする。古いアプリ + 新しい Bridge では `antigravity_media_v1`、`supportsMediaAttachments`、`user_input.attachments` は未知の項目として無視される。
 - `agy` が未導入、または ACP 非対応のバージョンのときは、`antigravity_v1` を宣言しない（`agy acp --help` で判定）。`npx sozoro-bridge doctor` は、導入されている場合だけ Antigravity CLI を表示する。
 
 ## 検証費用の目安
