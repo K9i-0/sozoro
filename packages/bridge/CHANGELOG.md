@@ -2,6 +2,20 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.134.0] - 2026-12-09
+
+### Added
+
+- Antigravity: added PDF, audio, and video attachment support for Antigravity 1.5.27 sessions (`session_input` media attachments forwarded to ACP multimodal prompts).
+
+### Changed
+
+- Antigravity: opted the session messaging MCP server into eager loading (`eagerMcpServers` on `agy` 1.5.26+) so session messaging tools are available immediately on session start.
+
+### Fixed
+
+- Sessions: attached pending resume workspaces before sending the initial `session_list` snapshot so resumed sessions report their workspace immediately.
+
 ## [1.133.0] - 2026-12-08
 
 ### Added
