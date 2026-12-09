@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.216.0] - 2026-12-09
+
+### Added
+
+- Antigravity: added a permission rules manager to promote Bridge-recorded approval history into shared `~/.gemini/config/config.json` (`allow` / `ask` / `deny`) rules across all tool actions (`command`, `mcp`, `read_file`, `write_file`, `read_url`, `execute_url`, `download_url`), accessible from Settings › Agents, the Antigravity chat permission mode menu, and the session overflow menu.
+
+### Changed
+
+- Bridge compatibility: synced `expectedBridgeVersion` to `1.135.0`.
+
 ## [1.215.0] - 2026-12-09
 
 ### Added
