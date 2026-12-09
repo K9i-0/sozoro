@@ -8,6 +8,60 @@ import '../core/logger.dart';
 import '../l10n/app_localizations.dart';
 import '../models/messages.dart';
 
+const _windowsNotificationAppUserModelId = 'K9i.Sozoro';
+const _windowsNotificationGuid = 'b8b7f4c2-4e7a-4b1a-9f3d-6c2a8e1d9b4f';
+
+InitializationSettings buildNotificationInitializationSettings() {
+  const androidSettings = AndroidInitializationSettings(
+    '@mipmap/launcher_icon',
+  );
+  // Permission is asked for after initialization (see below), not by it:
+  // initialize() would only return once the user has answered, and startup
+  // waits for this method. On macOS the question is a banner that is easy
+  // to miss, and the window stayed black until it was answered.
+  const darwinSettings = DarwinInitializationSettings(
+    requestAlertPermission: false,
+    requestBadgePermission: false,
+    requestSoundPermission: false,
+  );
+  const linuxSettings = LinuxInitializationSettings(
+    defaultActionName: 'Open Sozoro',
+  );
+  const windowsSettings = WindowsInitializationSettings(
+    appName: 'Sozoro',
+    appUserModelId: _windowsNotificationAppUserModelId,
+    guid: _windowsNotificationGuid,
+  );
+  return const InitializationSettings(
+    android: androidSettings,
+    iOS: darwinSettings,
+    macOS: darwinSettings,
+    linux: linuxSettings,
+    windows: windowsSettings,
+  );
+}
+
+NotificationDetails buildNotificationDetails() {
+  const androidDetails = AndroidNotificationDetails(
+    'ccpocket_channel',
+    'Sozoro',
+    channelDescription: 'Claude Code session notifications',
+    importance: Importance.high,
+    priority: Priority.high,
+  );
+  const iosDetails = DarwinNotificationDetails();
+  const macosDetails = DarwinNotificationDetails();
+  const linuxDetails = LinuxNotificationDetails();
+  const windowsDetails = WindowsNotificationDetails();
+  return const NotificationDetails(
+    android: androidDetails,
+    iOS: iosDetails,
+    macOS: macosDetails,
+    linux: linuxDetails,
+    windows: windowsDetails,
+  );
+}
+
 bool shouldUseLocalNotificationFallback({
   required bool isBackground,
   required bool remoteNotificationsReady,
@@ -37,27 +91,7 @@ class NotificationService extends ChangeNotifier {
     if (kIsWeb) return;
     if (_initialized) return;
 
-    const androidSettings = AndroidInitializationSettings(
-      '@mipmap/launcher_icon',
-    );
-    // Permission is asked for after initialization (see below), not by it:
-    // initialize() would only return once the user has answered, and startup
-    // waits for this method. On macOS the question is a banner that is easy
-    // to miss, and the window stayed black until it was answered.
-    const darwinSettings = DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestBadgePermission: false,
-      requestSoundPermission: false,
-    );
-    const linuxSettings = LinuxInitializationSettings(
-      defaultActionName: 'Open Sozoro',
-    );
-    const settings = InitializationSettings(
-      android: androidSettings,
-      iOS: darwinSettings,
-      macOS: darwinSettings,
-      linux: linuxSettings,
-    );
+    final settings = buildNotificationInitializationSettings();
 
     await _plugin.initialize(
       settings: settings,
@@ -170,22 +204,7 @@ class NotificationService extends ChangeNotifier {
   }) async {
     if (!_initialized) return;
 
-    const androidDetails = AndroidNotificationDetails(
-      'ccpocket_channel',
-      'Sozoro',
-      channelDescription: 'Claude Code session notifications',
-      importance: Importance.high,
-      priority: Priority.high,
-    );
-    const iosDetails = DarwinNotificationDetails();
-    const macosDetails = DarwinNotificationDetails();
-    const linuxDetails = LinuxNotificationDetails();
-    const details = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-      macOS: macosDetails,
-      linux: linuxDetails,
-    );
+    final details = buildNotificationDetails();
 
     await _plugin.show(
       id: id,
