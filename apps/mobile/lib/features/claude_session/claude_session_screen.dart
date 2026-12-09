@@ -63,6 +63,7 @@ import '../github/widgets/empty_chat_github_button.dart';
 import '../github/widgets/github_menu_item.dart';
 import '../chat_session/session_handoff.dart';
 import '../../widgets/duo/duo_control_strip.dart';
+import '../antigravity_permissions/antigravity_permissions_screen.dart';
 import '../workspace/widgets/workspace_pane_navigator.dart';
 import 'widgets/rewind_action_sheet.dart';
 import 'widgets/rewind_message_list_sheet.dart' show UserMessageHistorySheet;
@@ -1231,6 +1232,14 @@ class _ChatScreenBody extends HookWidget {
                             renameSessionFromScreen(context, sessionId);
                           case 'fork_session':
                             unawaited(_forkAntigravitySession(context));
+                          case 'antigravity_permissions':
+                            unawaited(
+                              showAntigravityPermissions(
+                                context,
+                                bridge: context.read<BridgeService>(),
+                                sessionId: sessionId,
+                              ),
+                            );
                           case sessionTerminalMenuValue:
                             toggleSessionTerminal(
                               context,
@@ -1307,6 +1316,22 @@ class _ChatScreenBody extends HookWidget {
                             ),
                           if (effectiveProjectPath != null)
                             gitHubSessionMenuItem(context),
+                          if (chatSessionCubit.isAntigravity)
+                            PopupMenuItem(
+                              key: const ValueKey(
+                                'menu_antigravity_permissions',
+                              ),
+                              value: 'antigravity_permissions',
+                              child: ListTile(
+                                leading: const Icon(
+                                  Icons.verified_user_outlined,
+                                  size: 20,
+                                ),
+                                title: Text(l.antigravityPermissionsMenuAction),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
                           if (chatSessionCubit.canTailFork)
                             PopupMenuItem(
                               key: const ValueKey('menu_fork_session'),

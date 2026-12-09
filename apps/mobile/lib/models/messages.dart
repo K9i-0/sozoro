@@ -2012,6 +2012,22 @@ sealed class ServerMessage {
         catalog: AntigravitySettings.fromJsonOrNull(json['catalog']),
         error: json['error'] as String?,
       ),
+      'antigravity_permissions' => AntigravityPermissionsMessage(
+        requestId: json['requestId'] as String?,
+        configPath: json['configPath'] as String?,
+        permissions: AntigravityPermissionLists.fromJsonOrNull(
+          json['permissions'],
+        ),
+        history: json['history'] is List
+            ? [
+                for (final item in json['history'] as List)
+                  if (AntigravityApprovalHistoryItem.fromJsonOrNull(item)
+                      case final parsed?)
+                    parsed,
+              ]
+            : null,
+        error: json['error'] as String?,
+      ),
       'usage_result' => UsageResultMessage(
         providers: (json['providers'] as List)
             .map((p) => UsageInfo.fromJson(p as Map<String, dynamic>))
@@ -5189,6 +5205,181 @@ class AntigravityCatalogMessage implements ServerMessage {
   const AntigravityCatalogMessage({this.requestId, this.catalog, this.error});
 }
 
+/// Permission list buckets inside `~/.gemini/config/config.json`.
+enum AntigravityPermissionListType {
+  allow('allow'),
+  ask('ask'),
+  deny('deny');
+
+  final String wireValue;
+  const AntigravityPermissionListType(this.wireValue);
+
+  static AntigravityPermissionListType fromWire(String? value) =>
+      switch (value) {
+        'ask' => AntigravityPermissionListType.ask,
+        'deny' => AntigravityPermissionListType.deny,
+        _ => AntigravityPermissionListType.allow,
+      };
+}
+
+class AntigravityPermissionLists {
+  final List<String> allow;
+  final List<String> ask;
+  final List<String> deny;
+
+  const AntigravityPermissionLists({
+    this.allow = const [],
+    this.ask = const [],
+    this.deny = const [],
+  });
+
+  List<String> listOf(AntigravityPermissionListType type) => switch (type) {
+    AntigravityPermissionListType.allow => allow,
+    AntigravityPermissionListType.ask => ask,
+    AntigravityPermissionListType.deny => deny,
+  };
+
+  int get totalCount => allow.length + ask.length + deny.length;
+
+  static AntigravityPermissionLists? fromJsonOrNull(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    List<String> strings(dynamic value) => value is List
+        ? [
+            for (final item in value)
+              if (item is String && item.trim().isNotEmpty) item,
+          ]
+        : const [];
+    return AntigravityPermissionLists(
+      allow: strings(map['allow']),
+      ask: strings(map['ask']),
+      deny: strings(map['deny']),
+    );
+  }
+}
+
+class AntigravityPermissionConflict {
+  final AntigravityPermissionListType list;
+  final String rule;
+
+  const AntigravityPermissionConflict({required this.list, required this.rule});
+
+  static AntigravityPermissionConflict? fromJsonOrNull(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final rule = map['rule'];
+    if (rule is! String || rule.trim().isEmpty) return null;
+    return AntigravityPermissionConflict(
+      list: AntigravityPermissionListType.fromWire(map['list'] as String?),
+      rule: rule,
+    );
+  }
+}
+
+class AntigravityApprovalHistoryItem {
+  final String id;
+  final String action;
+  final String suggestedRule;
+  final List<String> candidateRules;
+  final String toolName;
+  final String targetSummary;
+  final String lastRawTarget;
+  final int count;
+  final int firstSeenAt;
+  final int lastSeenAt;
+  final String? lastSessionId;
+  final List<String> sessionIds;
+  final String? lastProjectPath;
+  final String? lastPermissionMode;
+  final String? lastDecision;
+  final PermissionAutoReview? lastAutoReview;
+  final bool alreadyAllowed;
+  final AntigravityPermissionConflict? blockedBy;
+
+  const AntigravityApprovalHistoryItem({
+    required this.id,
+    required this.action,
+    required this.suggestedRule,
+    required this.candidateRules,
+    required this.toolName,
+    required this.targetSummary,
+    required this.lastRawTarget,
+    required this.count,
+    required this.firstSeenAt,
+    required this.lastSeenAt,
+    this.lastSessionId,
+    this.sessionIds = const [],
+    this.lastProjectPath,
+    this.lastPermissionMode,
+    this.lastDecision,
+    this.lastAutoReview,
+    this.alreadyAllowed = false,
+    this.blockedBy,
+  });
+
+  bool matchesSession(String? sessionId) =>
+      sessionId != null &&
+      sessionId.isNotEmpty &&
+      (lastSessionId == sessionId || sessionIds.contains(sessionId));
+
+  static AntigravityApprovalHistoryItem? fromJsonOrNull(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final id = map['id'];
+    final action = map['action'];
+    final suggestedRule = map['suggestedRule'];
+    if (id is! String || action is! String || suggestedRule is! String) {
+      return null;
+    }
+    List<String> strings(dynamic value) => value is List
+        ? [
+            for (final item in value)
+              if (item is String && item.isNotEmpty) item,
+          ]
+        : const [];
+    return AntigravityApprovalHistoryItem(
+      id: id,
+      action: action,
+      suggestedRule: suggestedRule,
+      candidateRules: strings(map['candidateRules']),
+      toolName: map['toolName'] as String? ?? action,
+      targetSummary: map['targetSummary'] as String? ?? suggestedRule,
+      lastRawTarget: map['lastRawTarget'] as String? ?? '',
+      count: (map['count'] as num?)?.toInt() ?? 1,
+      firstSeenAt: (map['firstSeenAt'] as num?)?.toInt() ?? 0,
+      lastSeenAt: (map['lastSeenAt'] as num?)?.toInt() ?? 0,
+      lastSessionId: map['lastSessionId'] as String?,
+      sessionIds: strings(map['sessionIds']),
+      lastProjectPath: map['lastProjectPath'] as String?,
+      lastPermissionMode: map['lastPermissionMode'] as String?,
+      lastDecision: map['lastDecision'] as String?,
+      lastAutoReview: PermissionAutoReview.fromJsonOrNull(
+        map['lastAutoReview'],
+      ),
+      alreadyAllowed: map['alreadyAllowed'] == true,
+      blockedBy: AntigravityPermissionConflict.fromJsonOrNull(map['blockedBy']),
+    );
+  }
+}
+
+/// Shared Antigravity permissions (`~/.gemini/config/config.json`) and
+/// Bridge-recorded approval history.
+class AntigravityPermissionsMessage implements ServerMessage {
+  final String? requestId;
+  final String? configPath;
+  final AntigravityPermissionLists? permissions;
+  final List<AntigravityApprovalHistoryItem>? history;
+  final String? error;
+
+  const AntigravityPermissionsMessage({
+    this.requestId,
+    this.configPath,
+    this.permissions,
+    this.history,
+    this.error,
+  });
+}
+
 class RecordingListMessage implements ServerMessage {
   final List<RecordingInfo> recordings;
   const RecordingListMessage({required this.recordings});
@@ -7175,6 +7366,47 @@ class ClientMessage {
         'type': 'get_antigravity_catalog',
         'requestId': ?requestId,
       });
+
+  /// Reads Antigravity's shared permission rules (`~/.gemini/config/config.json`)
+  /// and Bridge approval history. Needs `antigravity_permissions_v1`.
+  factory ClientMessage.getAntigravityPermissions({
+    String? requestId,
+    String? sessionId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'get_antigravity_permissions',
+    'requestId': ?requestId,
+    'sessionId': ?sessionId,
+  });
+
+  /// Adds or removes a shared Antigravity permission rule.
+  factory ClientMessage.updateAntigravityPermission({
+    String? requestId,
+    required String action,
+    required String list,
+    required String rule,
+    String? sessionId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'update_antigravity_permission',
+    'requestId': ?requestId,
+    'action': action,
+    'list': list,
+    'rule': rule,
+    'sessionId': ?sessionId,
+  });
+
+  /// Dismisses one entry or clears Bridge's Antigravity approval history.
+  factory ClientMessage.dismissAntigravityApprovalHistory({
+    String? requestId,
+    String? id,
+    bool? clearAll,
+    String? sessionId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'dismiss_antigravity_approval_history',
+    'requestId': ?requestId,
+    'id': ?id,
+    'clearAll': ?clearAll,
+    'sessionId': ?sessionId,
+  });
 
   factory ClientMessage.resumeSession(
     String sessionId,

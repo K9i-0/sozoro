@@ -2410,5 +2410,58 @@
       "maxMb": { "type": "int" }
     }
   },
-  "mediaAttachmentUnsupported": "PDF・音声・動画ファイルのみ添付できます"
+  "mediaAttachmentUnsupported": "PDF・音声・動画ファイルのみ添付できます",
+  "antigravityPermissionsTitle": "Antigravity の許可ルール",
+  "antigravityPermissionsSubtitle": "承認履歴から共有の許可・確認・拒否ルールを管理",
+  "antigravityPermissionsMenuAction": "許可ルール",
+  "antigravityPermissionsManageHint": "Auto モード用の永続ルールを管理",
+  "antigravityPermissionsTabHistory": "承認履歴",
+  "antigravityPermissionsTabRules": "登録済みルール",
+  "antigravityPermissionsConfigNote": "~/.gemini/config/config.json（共有設定）に保存され、稼働中のセッションにも即座に反映されます。",
+  "antigravityPermissionsThisSession": "このセッション",
+  "antigravityPermissionsAllSessions": "すべてのセッション",
+  "antigravityPermissionsEmptyHistory": "記録された承認履歴はまだありません。Antigravity で承認が発生するとここに表示されます。",
+  "antigravityPermissionsEmptyRules": "このリストにはまだルールがありません。",
+  "antigravityPermissionsAddAllow": "許可に追加",
+  "antigravityPermissionsAlreadyAllowed": "許可済み",
+  "antigravityPermissionsCount": "{count}回",
+  "@antigravityPermissionsCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "antigravityPermissionsEditAndAdd": "調整して追加",
+  "antigravityPermissionsDismiss": "非表示",
+  "antigravityPermissionsClearHistory": "履歴をクリア",
+  "antigravityPermissionsClearHistoryConfirm": "記録された承認履歴をすべて消去しますか？config.json の登録済みルールは変更されません。",
+  "antigravityPermissionsAddRuleTitle": "許可ルールを追加",
+  "antigravityPermissionsRuleLabel": "ルール",
+  "antigravityPermissionsRuleHint": "例: command(git push), mcp(server/*), read_url(example.com)",
+  "antigravityPermissionsTargetList": "追加先リスト",
+  "antigravityPermissionsListAllow": "許可 (Allow)",
+  "antigravityPermissionsListAsk": "確認 (Ask)",
+  "antigravityPermissionsListDeny": "拒否 (Deny)",
+  "antigravityPermissionsCandidatesLabel": "候補から選ぶ",
+  "antigravityPermissionsAddButton": "追加",
+  "antigravityPermissionsRemoveButton": "削除",
+  "antigravityPermissionsBlockedByAsk": "Ask ルールが優先されます: {rule}",
+  "@antigravityPermissionsBlockedByAsk": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  },
+  "antigravityPermissionsBlockedByDeny": "Deny ルールが優先されます: {rule}",
+  "@antigravityPermissionsBlockedByDeny": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  },
+  "antigravityPermissionsRuleAdded": "{rule} を追加しました",
+  "@antigravityPermissionsRuleAdded": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  },
+  "antigravityPermissionsUnsupportedBody": "アプリから Antigravity の許可ルールを管理するには Bridge を更新してください。",
+  "antigravityPermissionsErrorTitle": "Antigravity の許可ルールを読み込めませんでした"
 }

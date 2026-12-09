@@ -10570,6 +10570,204 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'PDF・音声・動画ファイルのみ添付できます'**
   String get mediaAttachmentUnsupported;
+
+  /// No description provided for @antigravityPermissionsTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'Antigravity の許可ルール'**
+  String get antigravityPermissionsTitle;
+
+  /// No description provided for @antigravityPermissionsSubtitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'承認履歴から共有の許可・確認・拒否ルールを管理'**
+  String get antigravityPermissionsSubtitle;
+
+  /// No description provided for @antigravityPermissionsMenuAction.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可ルール'**
+  String get antigravityPermissionsMenuAction;
+
+  /// No description provided for @antigravityPermissionsManageHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'Auto モード用の永続ルールを管理'**
+  String get antigravityPermissionsManageHint;
+
+  /// No description provided for @antigravityPermissionsTabHistory.
+  ///
+  /// In ja, this message translates to:
+  /// **'承認履歴'**
+  String get antigravityPermissionsTabHistory;
+
+  /// No description provided for @antigravityPermissionsTabRules.
+  ///
+  /// In ja, this message translates to:
+  /// **'登録済みルール'**
+  String get antigravityPermissionsTabRules;
+
+  /// No description provided for @antigravityPermissionsConfigNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'~/.gemini/config/config.json（共有設定）に保存され、稼働中のセッションにも即座に反映されます。'**
+  String get antigravityPermissionsConfigNote;
+
+  /// No description provided for @antigravityPermissionsThisSession.
+  ///
+  /// In ja, this message translates to:
+  /// **'このセッション'**
+  String get antigravityPermissionsThisSession;
+
+  /// No description provided for @antigravityPermissionsAllSessions.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべてのセッション'**
+  String get antigravityPermissionsAllSessions;
+
+  /// No description provided for @antigravityPermissionsEmptyHistory.
+  ///
+  /// In ja, this message translates to:
+  /// **'記録された承認履歴はまだありません。Antigravity で承認が発生するとここに表示されます。'**
+  String get antigravityPermissionsEmptyHistory;
+
+  /// No description provided for @antigravityPermissionsEmptyRules.
+  ///
+  /// In ja, this message translates to:
+  /// **'このリストにはまだルールがありません。'**
+  String get antigravityPermissionsEmptyRules;
+
+  /// No description provided for @antigravityPermissionsAddAllow.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可に追加'**
+  String get antigravityPermissionsAddAllow;
+
+  /// No description provided for @antigravityPermissionsAlreadyAllowed.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可済み'**
+  String get antigravityPermissionsAlreadyAllowed;
+
+  /// No description provided for @antigravityPermissionsCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count}回'**
+  String antigravityPermissionsCount(int count);
+
+  /// No description provided for @antigravityPermissionsEditAndAdd.
+  ///
+  /// In ja, this message translates to:
+  /// **'調整して追加'**
+  String get antigravityPermissionsEditAndAdd;
+
+  /// No description provided for @antigravityPermissionsDismiss.
+  ///
+  /// In ja, this message translates to:
+  /// **'非表示'**
+  String get antigravityPermissionsDismiss;
+
+  /// No description provided for @antigravityPermissionsClearHistory.
+  ///
+  /// In ja, this message translates to:
+  /// **'履歴をクリア'**
+  String get antigravityPermissionsClearHistory;
+
+  /// No description provided for @antigravityPermissionsClearHistoryConfirm.
+  ///
+  /// In ja, this message translates to:
+  /// **'記録された承認履歴をすべて消去しますか？config.json の登録済みルールは変更されません。'**
+  String get antigravityPermissionsClearHistoryConfirm;
+
+  /// No description provided for @antigravityPermissionsAddRuleTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可ルールを追加'**
+  String get antigravityPermissionsAddRuleTitle;
+
+  /// No description provided for @antigravityPermissionsRuleLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'ルール'**
+  String get antigravityPermissionsRuleLabel;
+
+  /// No description provided for @antigravityPermissionsRuleHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: command(git push), mcp(server/*), read_url(example.com)'**
+  String get antigravityPermissionsRuleHint;
+
+  /// No description provided for @antigravityPermissionsTargetList.
+  ///
+  /// In ja, this message translates to:
+  /// **'追加先リスト'**
+  String get antigravityPermissionsTargetList;
+
+  /// No description provided for @antigravityPermissionsListAllow.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可 (Allow)'**
+  String get antigravityPermissionsListAllow;
+
+  /// No description provided for @antigravityPermissionsListAsk.
+  ///
+  /// In ja, this message translates to:
+  /// **'確認 (Ask)'**
+  String get antigravityPermissionsListAsk;
+
+  /// No description provided for @antigravityPermissionsListDeny.
+  ///
+  /// In ja, this message translates to:
+  /// **'拒否 (Deny)'**
+  String get antigravityPermissionsListDeny;
+
+  /// No description provided for @antigravityPermissionsCandidatesLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'候補から選ぶ'**
+  String get antigravityPermissionsCandidatesLabel;
+
+  /// No description provided for @antigravityPermissionsAddButton.
+  ///
+  /// In ja, this message translates to:
+  /// **'追加'**
+  String get antigravityPermissionsAddButton;
+
+  /// No description provided for @antigravityPermissionsRemoveButton.
+  ///
+  /// In ja, this message translates to:
+  /// **'削除'**
+  String get antigravityPermissionsRemoveButton;
+
+  /// No description provided for @antigravityPermissionsBlockedByAsk.
+  ///
+  /// In ja, this message translates to:
+  /// **'Ask ルールが優先されます: {rule}'**
+  String antigravityPermissionsBlockedByAsk(String rule);
+
+  /// No description provided for @antigravityPermissionsBlockedByDeny.
+  ///
+  /// In ja, this message translates to:
+  /// **'Deny ルールが優先されます: {rule}'**
+  String antigravityPermissionsBlockedByDeny(String rule);
+
+  /// No description provided for @antigravityPermissionsRuleAdded.
+  ///
+  /// In ja, this message translates to:
+  /// **'{rule} を追加しました'**
+  String antigravityPermissionsRuleAdded(String rule);
+
+  /// No description provided for @antigravityPermissionsUnsupportedBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'アプリから Antigravity の許可ルールを管理するには Bridge を更新してください。'**
+  String get antigravityPermissionsUnsupportedBody;
+
+  /// No description provided for @antigravityPermissionsErrorTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'Antigravity の許可ルールを読み込めませんでした'**
+  String get antigravityPermissionsErrorTitle;
 }
 
 class _AppLocalizationsDelegate

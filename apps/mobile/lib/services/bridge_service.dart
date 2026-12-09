@@ -230,6 +230,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsAntigravityMedia =>
       _protocolCapabilities.contains('antigravity_media_v1');
 
+  /// The Bridge manages Antigravity shared permission rules and approval history.
+  bool get supportsAntigravityPermissions =>
+      _protocolCapabilities.contains('antigravity_permissions_v1');
+
   /// What a new Antigravity session offers, as last reported by the Bridge.
   AntigravitySettings? get antigravityCatalog => _antigravityCatalog;
   AntigravitySettings? _antigravityCatalog;
@@ -2450,7 +2454,10 @@ class BridgeService implements BridgeServiceBase {
     // sit in the persisted queue.
     if (message.type == 'read_file_for_edit' ||
         message.type == 'write_file' ||
-        message.type == 'list_ai_settings') {
+        message.type == 'list_ai_settings' ||
+        message.type == 'get_antigravity_permissions' ||
+        message.type == 'update_antigravity_permission' ||
+        message.type == 'dismiss_antigravity_approval_history') {
       return;
     }
     // Terminal traffic is live interactive I/O; never replay after a disconnect.
@@ -4444,6 +4451,59 @@ class BridgeService implements BridgeServiceBase {
   String requestAiSettingsList() {
     final requestId = createProjectRequestId('ai-settings');
     send(ClientMessage.listAiSettings(requestId: requestId));
+    return requestId;
+  }
+
+  /// Fetches shared Antigravity permission rules (`~/.gemini/config/config.json`)
+  /// and Bridge approval history; answered by [AntigravityPermissionsMessage].
+  String requestAntigravityPermissions({String? sessionId}) {
+    final requestId = createProjectRequestId('ag-perm');
+    send(
+      ClientMessage.getAntigravityPermissions(
+        requestId: requestId,
+        sessionId: sessionId,
+      ),
+    );
+    return requestId;
+  }
+
+  /// Adds or removes a shared Antigravity permission rule; answered by
+  /// [AntigravityPermissionsMessage].
+  String updateAntigravityPermission({
+    required String action,
+    required AntigravityPermissionListType list,
+    required String rule,
+    String? sessionId,
+  }) {
+    final requestId = createProjectRequestId('ag-perm');
+    send(
+      ClientMessage.updateAntigravityPermission(
+        requestId: requestId,
+        action: action,
+        list: list.wireValue,
+        rule: rule,
+        sessionId: sessionId,
+      ),
+    );
+    return requestId;
+  }
+
+  /// Dismisses one entry or clears Bridge's Antigravity approval history;
+  /// answered by [AntigravityPermissionsMessage].
+  String dismissAntigravityApprovalHistory({
+    String? id,
+    bool? clearAll,
+    String? sessionId,
+  }) {
+    final requestId = createProjectRequestId('ag-perm');
+    send(
+      ClientMessage.dismissAntigravityApprovalHistory(
+        requestId: requestId,
+        id: id,
+        clearAll: clearAll,
+        sessionId: sessionId,
+      ),
+    );
     return requestId;
   }
 

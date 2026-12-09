@@ -141,6 +141,7 @@ abstract final class SettingsEntryIds {
   static const enabledModels = 'enabled_models';
   static const modelPickerStyle = 'model_picker_style';
   static const aiSettingsFiles = 'ai_settings_files';
+  static const antigravityPermissions = 'antigravity_permissions';
   static const autoRenameCodex = 'auto_rename_codex';
   static const extendedCodexEfforts = 'extended_codex_efforts';
   static const showHiddenDirectories = 'show_hidden_directories';
@@ -419,6 +420,12 @@ final List<SettingsEntry> settingsEntries = [
     category: SettingsCategory.agents,
     title: (l) => l.aiSettingsFilesTitle,
     keywords: 'claude codex CLAUDE.md AGENTS.md settings.json config.toml skills hooks edit editor global 設定ファイル グローバル スキル 編集 エディタ',
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.antigravityPermissions,
+    category: SettingsCategory.agents,
+    title: (l) => l.antigravityPermissionsTitle,
+    keywords: 'antigravity agy permissions allow ask deny auto rules config.json 許可 ルール 承認 履歴 自動',
   ),
   SettingsEntry(
     id: SettingsEntryIds.autoRenameCodex,

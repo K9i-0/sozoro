@@ -5749,4 +5749,117 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get mediaAttachmentUnsupported => 'PDF, 오디오, 동영상 파일만 첨부할 수 있습니다';
+
+  @override
+  String get antigravityPermissionsTitle => 'Antigravity 권한 규칙';
+
+  @override
+  String get antigravityPermissionsSubtitle => '승인 기록에서 공유 허용·확인·거부 규칙 관리';
+
+  @override
+  String get antigravityPermissionsMenuAction => '권한 규칙';
+
+  @override
+  String get antigravityPermissionsManageHint => 'Auto 모드용 영구 규칙 관리';
+
+  @override
+  String get antigravityPermissionsTabHistory => '최근 승인';
+
+  @override
+  String get antigravityPermissionsTabRules => '저장된 규칙';
+
+  @override
+  String get antigravityPermissionsConfigNote =>
+      '~/.gemini/config/config.json에 저장되며 실행 중인 세션에도 즉시 반영됩니다.';
+
+  @override
+  String get antigravityPermissionsThisSession => '이 세션';
+
+  @override
+  String get antigravityPermissionsAllSessions => '모든 세션';
+
+  @override
+  String get antigravityPermissionsEmptyHistory =>
+      '아직 기록된 승인 요청이 없습니다. Antigravity에서 승인이 발생하면 여기에 표시됩니다.';
+
+  @override
+  String get antigravityPermissionsEmptyRules => '이 목록에는 아직 규칙이 없습니다.';
+
+  @override
+  String get antigravityPermissionsAddAllow => '허용 추가';
+
+  @override
+  String get antigravityPermissionsAlreadyAllowed => '허용됨';
+
+  @override
+  String antigravityPermissionsCount(int count) {
+    return '$count회';
+  }
+
+  @override
+  String get antigravityPermissionsEditAndAdd => '편집 후 추가';
+
+  @override
+  String get antigravityPermissionsDismiss => '숨기기';
+
+  @override
+  String get antigravityPermissionsClearHistory => '기록 지우기';
+
+  @override
+  String get antigravityPermissionsClearHistoryConfirm =>
+      '기록된 승인 기록을 모두 지울까요? config.json에 저장된 규칙은 변경되지 않습니다.';
+
+  @override
+  String get antigravityPermissionsAddRuleTitle => '권한 규칙 추가';
+
+  @override
+  String get antigravityPermissionsRuleLabel => '규칙';
+
+  @override
+  String get antigravityPermissionsRuleHint =>
+      '예: command(git push), mcp(server/*), read_url(example.com)';
+
+  @override
+  String get antigravityPermissionsTargetList => '목록';
+
+  @override
+  String get antigravityPermissionsListAllow => '허용 (Allow)';
+
+  @override
+  String get antigravityPermissionsListAsk => '확인 (Ask)';
+
+  @override
+  String get antigravityPermissionsListDeny => '거부 (Deny)';
+
+  @override
+  String get antigravityPermissionsCandidatesLabel => '추천 규칙';
+
+  @override
+  String get antigravityPermissionsAddButton => '추가';
+
+  @override
+  String get antigravityPermissionsRemoveButton => '삭제';
+
+  @override
+  String antigravityPermissionsBlockedByAsk(String rule) {
+    return 'Ask 규칙이 우선 적용됩니다: $rule';
+  }
+
+  @override
+  String antigravityPermissionsBlockedByDeny(String rule) {
+    return 'Deny 규칙이 우선 적용됩니다: $rule';
+  }
+
+  @override
+  String antigravityPermissionsRuleAdded(String rule) {
+    return '$rule 추가됨';
+  }
+
+  @override
+  String get antigravityPermissionsUnsupportedBody =>
+      '앱에서 Antigravity 권한 규칙을 관리하려면 Bridge를 업데이트하세요.';
+
+  @override
+  String get antigravityPermissionsErrorTitle =>
+      'Antigravity 권한 규칙을 불러올 수 없습니다';
 }

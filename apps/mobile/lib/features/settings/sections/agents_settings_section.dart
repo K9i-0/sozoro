@@ -9,6 +9,7 @@ import '../../../models/model_picker_style.dart';
 import '../../../models/new_session_tab.dart';
 import '../../../services/bridge_service.dart';
 import '../../ai_settings/ai_settings_files_screen.dart';
+import '../../antigravity_permissions/antigravity_permissions_screen.dart';
 import '../models/settings_catalog.dart';
 import '../state/settings_cubit.dart';
 import '../state/settings_state.dart';
@@ -157,6 +158,20 @@ class AgentsSettingsSection extends StatelessWidget {
                   final bridge = _maybeBridge(context);
                   if (bridge == null) return;
                   showAiSettingsFiles(context, bridge: bridge);
+                },
+              ),
+            ),
+            SettingsItem(
+              id: SettingsEntryIds.antigravityPermissions,
+              child: SettingsNavTile(
+                key: const ValueKey('antigravity_permissions_tile'),
+                icon: Icons.verified_user_outlined,
+                title: Text(l.antigravityPermissionsTitle),
+                subtitle: l.antigravityPermissionsSubtitle,
+                onTap: () {
+                  final bridge = _maybeBridge(context);
+                  if (bridge == null) return;
+                  showAntigravityPermissions(context, bridge: bridge);
                 },
               ),
             ),

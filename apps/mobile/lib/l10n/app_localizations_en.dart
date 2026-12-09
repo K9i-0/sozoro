@@ -5936,4 +5936,119 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mediaAttachmentUnsupported =>
       'Only PDF, audio, and video files can be attached';
+
+  @override
+  String get antigravityPermissionsTitle => 'Antigravity permissions';
+
+  @override
+  String get antigravityPermissionsSubtitle =>
+      'Promote recent approvals to shared allow, ask, and deny rules';
+
+  @override
+  String get antigravityPermissionsMenuAction => 'Permission rules';
+
+  @override
+  String get antigravityPermissionsManageHint =>
+      'Manage shared rules for Auto mode';
+
+  @override
+  String get antigravityPermissionsTabHistory => 'Recent approvals';
+
+  @override
+  String get antigravityPermissionsTabRules => 'Saved rules';
+
+  @override
+  String get antigravityPermissionsConfigNote =>
+      'Saved to ~/.gemini/config/config.json and applied immediately to running sessions.';
+
+  @override
+  String get antigravityPermissionsThisSession => 'This session';
+
+  @override
+  String get antigravityPermissionsAllSessions => 'All sessions';
+
+  @override
+  String get antigravityPermissionsEmptyHistory =>
+      'No approval requests recorded yet. When Antigravity asks for approval, it will appear here.';
+
+  @override
+  String get antigravityPermissionsEmptyRules => 'No rules in this list yet.';
+
+  @override
+  String get antigravityPermissionsAddAllow => 'Allow';
+
+  @override
+  String get antigravityPermissionsAlreadyAllowed => 'Allowed';
+
+  @override
+  String antigravityPermissionsCount(int count) {
+    return '${count}x';
+  }
+
+  @override
+  String get antigravityPermissionsEditAndAdd => 'Customize';
+
+  @override
+  String get antigravityPermissionsDismiss => 'Hide';
+
+  @override
+  String get antigravityPermissionsClearHistory => 'Clear history';
+
+  @override
+  String get antigravityPermissionsClearHistoryConfirm =>
+      'Clear all recorded approval history? Saved rules in config.json will not be changed.';
+
+  @override
+  String get antigravityPermissionsAddRuleTitle => 'Add permission rule';
+
+  @override
+  String get antigravityPermissionsRuleLabel => 'Rule';
+
+  @override
+  String get antigravityPermissionsRuleHint =>
+      'e.g. command(git push), mcp(server/*), read_url(example.com)';
+
+  @override
+  String get antigravityPermissionsTargetList => 'List';
+
+  @override
+  String get antigravityPermissionsListAllow => 'Allow';
+
+  @override
+  String get antigravityPermissionsListAsk => 'Ask';
+
+  @override
+  String get antigravityPermissionsListDeny => 'Deny';
+
+  @override
+  String get antigravityPermissionsCandidatesLabel => 'Suggested rules';
+
+  @override
+  String get antigravityPermissionsAddButton => 'Add';
+
+  @override
+  String get antigravityPermissionsRemoveButton => 'Remove';
+
+  @override
+  String antigravityPermissionsBlockedByAsk(String rule) {
+    return 'Ask rule takes priority: $rule';
+  }
+
+  @override
+  String antigravityPermissionsBlockedByDeny(String rule) {
+    return 'Deny rule takes priority: $rule';
+  }
+
+  @override
+  String antigravityPermissionsRuleAdded(String rule) {
+    return 'Added $rule';
+  }
+
+  @override
+  String get antigravityPermissionsUnsupportedBody =>
+      'Update Bridge to manage Antigravity permission rules from the app.';
+
+  @override
+  String get antigravityPermissionsErrorTitle =>
+      'Could not load Antigravity permissions';
 }

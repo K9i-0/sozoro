@@ -5711,4 +5711,117 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get mediaAttachmentUnsupported => 'PDF・音声・動画ファイルのみ添付できます';
+
+  @override
+  String get antigravityPermissionsTitle => 'Antigravity の許可ルール';
+
+  @override
+  String get antigravityPermissionsSubtitle => '承認履歴から共有の許可・確認・拒否ルールを管理';
+
+  @override
+  String get antigravityPermissionsMenuAction => '許可ルール';
+
+  @override
+  String get antigravityPermissionsManageHint => 'Auto モード用の永続ルールを管理';
+
+  @override
+  String get antigravityPermissionsTabHistory => '承認履歴';
+
+  @override
+  String get antigravityPermissionsTabRules => '登録済みルール';
+
+  @override
+  String get antigravityPermissionsConfigNote =>
+      '~/.gemini/config/config.json（共有設定）に保存され、稼働中のセッションにも即座に反映されます。';
+
+  @override
+  String get antigravityPermissionsThisSession => 'このセッション';
+
+  @override
+  String get antigravityPermissionsAllSessions => 'すべてのセッション';
+
+  @override
+  String get antigravityPermissionsEmptyHistory =>
+      '記録された承認履歴はまだありません。Antigravity で承認が発生するとここに表示されます。';
+
+  @override
+  String get antigravityPermissionsEmptyRules => 'このリストにはまだルールがありません。';
+
+  @override
+  String get antigravityPermissionsAddAllow => '許可に追加';
+
+  @override
+  String get antigravityPermissionsAlreadyAllowed => '許可済み';
+
+  @override
+  String antigravityPermissionsCount(int count) {
+    return '$count回';
+  }
+
+  @override
+  String get antigravityPermissionsEditAndAdd => '調整して追加';
+
+  @override
+  String get antigravityPermissionsDismiss => '非表示';
+
+  @override
+  String get antigravityPermissionsClearHistory => '履歴をクリア';
+
+  @override
+  String get antigravityPermissionsClearHistoryConfirm =>
+      '記録された承認履歴をすべて消去しますか？config.json の登録済みルールは変更されません。';
+
+  @override
+  String get antigravityPermissionsAddRuleTitle => '許可ルールを追加';
+
+  @override
+  String get antigravityPermissionsRuleLabel => 'ルール';
+
+  @override
+  String get antigravityPermissionsRuleHint =>
+      '例: command(git push), mcp(server/*), read_url(example.com)';
+
+  @override
+  String get antigravityPermissionsTargetList => '追加先リスト';
+
+  @override
+  String get antigravityPermissionsListAllow => '許可 (Allow)';
+
+  @override
+  String get antigravityPermissionsListAsk => '確認 (Ask)';
+
+  @override
+  String get antigravityPermissionsListDeny => '拒否 (Deny)';
+
+  @override
+  String get antigravityPermissionsCandidatesLabel => '候補から選ぶ';
+
+  @override
+  String get antigravityPermissionsAddButton => '追加';
+
+  @override
+  String get antigravityPermissionsRemoveButton => '削除';
+
+  @override
+  String antigravityPermissionsBlockedByAsk(String rule) {
+    return 'Ask ルールが優先されます: $rule';
+  }
+
+  @override
+  String antigravityPermissionsBlockedByDeny(String rule) {
+    return 'Deny ルールが優先されます: $rule';
+  }
+
+  @override
+  String antigravityPermissionsRuleAdded(String rule) {
+    return '$rule を追加しました';
+  }
+
+  @override
+  String get antigravityPermissionsUnsupportedBody =>
+      'アプリから Antigravity の許可ルールを管理するには Bridge を更新してください。';
+
+  @override
+  String get antigravityPermissionsErrorTitle =>
+      'Antigravity の許可ルールを読み込めませんでした';
 }

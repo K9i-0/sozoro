@@ -445,6 +445,7 @@ class ServerMessageWidget extends StatelessWidget {
       CodexRecoveryStateMessage() => const SizedBox.shrink(),
       UsageResultMessage() => const SizedBox.shrink(),
       AntigravityCatalogMessage() => const SizedBox.shrink(),
+      AntigravityPermissionsMessage() => const SizedBox.shrink(),
       RecordingListMessage() => const SizedBox.shrink(),
       RecordingContentMessage() => const SizedBox.shrink(),
       MessageImagesResultMessage() => const SizedBox.shrink(),

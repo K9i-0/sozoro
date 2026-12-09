@@ -2176,5 +2176,58 @@
       "maxMb": { "type": "int" }
     }
   },
-  "mediaAttachmentUnsupported": "Only PDF, audio, and video files can be attached"
+  "mediaAttachmentUnsupported": "Only PDF, audio, and video files can be attached",
+  "antigravityPermissionsTitle": "Antigravity permissions",
+  "antigravityPermissionsSubtitle": "Promote recent approvals to shared allow, ask, and deny rules",
+  "antigravityPermissionsMenuAction": "Permission rules",
+  "antigravityPermissionsManageHint": "Manage shared rules for Auto mode",
+  "antigravityPermissionsTabHistory": "Recent approvals",
+  "antigravityPermissionsTabRules": "Saved rules",
+  "antigravityPermissionsConfigNote": "Saved to ~/.gemini/config/config.json and applied immediately to running sessions.",
+  "antigravityPermissionsThisSession": "This session",
+  "antigravityPermissionsAllSessions": "All sessions",
+  "antigravityPermissionsEmptyHistory": "No approval requests recorded yet. When Antigravity asks for approval, it will appear here.",
+  "antigravityPermissionsEmptyRules": "No rules in this list yet.",
+  "antigravityPermissionsAddAllow": "Allow",
+  "antigravityPermissionsAlreadyAllowed": "Allowed",
+  "antigravityPermissionsCount": "{count}x",
+  "@antigravityPermissionsCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "antigravityPermissionsEditAndAdd": "Customize",
+  "antigravityPermissionsDismiss": "Hide",
+  "antigravityPermissionsClearHistory": "Clear history",
+  "antigravityPermissionsClearHistoryConfirm": "Clear all recorded approval history? Saved rules in config.json will not be changed.",
+  "antigravityPermissionsAddRuleTitle": "Add permission rule",
+  "antigravityPermissionsRuleLabel": "Rule",
+  "antigravityPermissionsRuleHint": "e.g. command(git push), mcp(server/*), read_url(example.com)",
+  "antigravityPermissionsTargetList": "List",
+  "antigravityPermissionsListAllow": "Allow",
+  "antigravityPermissionsListAsk": "Ask",
+  "antigravityPermissionsListDeny": "Deny",
+  "antigravityPermissionsCandidatesLabel": "Suggested rules",
+  "antigravityPermissionsAddButton": "Add",
+  "antigravityPermissionsRemoveButton": "Remove",
+  "antigravityPermissionsBlockedByAsk": "Ask rule takes priority: {rule}",
+  "@antigravityPermissionsBlockedByAsk": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  },
+  "antigravityPermissionsBlockedByDeny": "Deny rule takes priority: {rule}",
+  "@antigravityPermissionsBlockedByDeny": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  },
+  "antigravityPermissionsRuleAdded": "Added {rule}",
+  "@antigravityPermissionsRuleAdded": {
+    "placeholders": {
+      "rule": { "type": "String" }
+    }
+  },
+  "antigravityPermissionsUnsupportedBody": "Update Bridge to manage Antigravity permission rules from the app.",
+  "antigravityPermissionsErrorTitle": "Could not load Antigravity permissions"
 }

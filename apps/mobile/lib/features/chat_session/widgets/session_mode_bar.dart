@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../models/model_picker_style.dart';
+import '../../../services/bridge_service.dart';
 import '../../../utils/model_filter.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../widgets/desktop_option_palette.dart';
@@ -19,6 +20,7 @@ import '../../../theme/provider_style.dart';
 import '../../../widgets/claude_settings_panel.dart';
 import '../../../widgets/codex_effort_slider.dart';
 import '../../../widgets/shared_low_fps_clock.dart';
+import '../../antigravity_permissions/antigravity_permissions_screen.dart';
 import '../../settings/state/settings_cubit.dart';
 import '../state/chat_session_state.dart';
 import '../state/chat_session_cubit.dart';
@@ -1607,14 +1609,18 @@ void showPermissionModeMenu(
     );
   }
 
+  final bridge = _maybeBridge(context);
+  final showAntigravityRulesAction = chatCubit.isAntigravity && bridge != null;
+
   if (isDesktopPlatform) {
-    showDesktopOptionPalette<PermissionMode>(
+    const manageRulesSentinel = Object();
+    showDesktopOptionPalette<Object>(
       context: context,
       title: 'Permission',
       current: currentMode,
       options: [
         for (final mode in chatCubit.selectablePermissionModes)
-          PaletteOption(
+          PaletteOption<Object>(
             value: mode,
             key: ValueKey('permission_mode_option_${mode.value}'),
             label: mode.label,
@@ -1622,9 +1628,26 @@ void showPermissionModeMenu(
             description: modeDetails[mode]!.description,
             color: modeDetails[mode]!.color,
           ),
+        if (showAntigravityRulesAction)
+          PaletteOption<Object>(
+            value: manageRulesSentinel,
+            key: const ValueKey('permission_mode_manage_antigravity_rules'),
+            label: l.antigravityPermissionsMenuAction,
+            icon: Icons.verified_user_outlined,
+            description: l.antigravityPermissionsManageHint,
+          ),
       ],
-    ).then((mode) {
-      if (mode != null && context.mounted) apply(mode);
+    ).then((picked) {
+      if (picked == null || !context.mounted) return;
+      if (identical(picked, manageRulesSentinel)) {
+        showAntigravityPermissions(
+          context,
+          bridge: bridge!,
+          sessionId: chatCubit.sessionId,
+        );
+        return;
+      }
+      if (picked is PermissionMode) apply(picked);
     });
     return;
   }
@@ -1678,6 +1701,36 @@ void showPermissionModeMenu(
                     apply(mode);
                   },
                 ),
+              if (showAntigravityRulesAction) ...[
+                const Divider(height: 1),
+                ListTile(
+                  key: const ValueKey(
+                    'permission_mode_manage_antigravity_rules',
+                  ),
+                  leading: Icon(
+                    Icons.verified_user_outlined,
+                    color: sheetCs.primary,
+                  ),
+                  title: Text(l.antigravityPermissionsMenuAction),
+                  subtitle: Text(
+                    l.antigravityPermissionsManageHint,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right,
+                    color: sheetCs.onSurfaceVariant,
+                    size: 20,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    showAntigravityPermissions(
+                      context,
+                      bridge: bridge,
+                      sessionId: chatCubit.sessionId,
+                    );
+                  },
+                ),
+              ],
               const SizedBox(height: 8),
             ],
           ),
@@ -1685,6 +1738,14 @@ void showPermissionModeMenu(
       );
     },
   );
+}
+
+BridgeService? _maybeBridge(BuildContext context) {
+  try {
+    return context.read<BridgeService>();
+  } on ProviderNotFoundException {
+    return null;
+  }
 }
 
 Future<void> _confirmPermissionModeChange(

@@ -5642,4 +5642,116 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mediaAttachmentUnsupported => '仅支持附加 PDF、音频和视频文件';
+
+  @override
+  String get antigravityPermissionsTitle => 'Antigravity 权限规则';
+
+  @override
+  String get antigravityPermissionsSubtitle => '从审批记录管理共享的允许、询问与拒绝规则';
+
+  @override
+  String get antigravityPermissionsMenuAction => '权限规则';
+
+  @override
+  String get antigravityPermissionsManageHint => '管理 Auto 模式的永久规则';
+
+  @override
+  String get antigravityPermissionsTabHistory => '审批记录';
+
+  @override
+  String get antigravityPermissionsTabRules => '已保存规则';
+
+  @override
+  String get antigravityPermissionsConfigNote =>
+      '保存到 ~/.gemini/config/config.json，并会立即生效于运行中的会话。';
+
+  @override
+  String get antigravityPermissionsThisSession => '当前会话';
+
+  @override
+  String get antigravityPermissionsAllSessions => '所有会话';
+
+  @override
+  String get antigravityPermissionsEmptyHistory =>
+      '暂无审批记录。当 Antigravity 请求审批时会显示在这里。';
+
+  @override
+  String get antigravityPermissionsEmptyRules => '此列表中暂无规则。';
+
+  @override
+  String get antigravityPermissionsAddAllow => '允许';
+
+  @override
+  String get antigravityPermissionsAlreadyAllowed => '已允许';
+
+  @override
+  String antigravityPermissionsCount(int count) {
+    return '$count次';
+  }
+
+  @override
+  String get antigravityPermissionsEditAndAdd => '调整并添加';
+
+  @override
+  String get antigravityPermissionsDismiss => '隐藏';
+
+  @override
+  String get antigravityPermissionsClearHistory => '清空记录';
+
+  @override
+  String get antigravityPermissionsClearHistoryConfirm =>
+      '确定清空所有审批记录吗？config.json 中已保存的规则不会被修改。';
+
+  @override
+  String get antigravityPermissionsAddRuleTitle => '添加权限规则';
+
+  @override
+  String get antigravityPermissionsRuleLabel => '规则';
+
+  @override
+  String get antigravityPermissionsRuleHint =>
+      '例如: command(git push), mcp(server/*), read_url(example.com)';
+
+  @override
+  String get antigravityPermissionsTargetList => '目标列表';
+
+  @override
+  String get antigravityPermissionsListAllow => '允许 (Allow)';
+
+  @override
+  String get antigravityPermissionsListAsk => '询问 (Ask)';
+
+  @override
+  String get antigravityPermissionsListDeny => '拒绝 (Deny)';
+
+  @override
+  String get antigravityPermissionsCandidatesLabel => '推荐规则';
+
+  @override
+  String get antigravityPermissionsAddButton => '添加';
+
+  @override
+  String get antigravityPermissionsRemoveButton => '删除';
+
+  @override
+  String antigravityPermissionsBlockedByAsk(String rule) {
+    return 'Ask 规则优先：$rule';
+  }
+
+  @override
+  String antigravityPermissionsBlockedByDeny(String rule) {
+    return 'Deny 规则优先：$rule';
+  }
+
+  @override
+  String antigravityPermissionsRuleAdded(String rule) {
+    return '已添加 $rule';
+  }
+
+  @override
+  String get antigravityPermissionsUnsupportedBody =>
+      '请更新 Bridge 以在应用中管理 Antigravity 权限规则。';
+
+  @override
+  String get antigravityPermissionsErrorTitle => '无法加载 Antigravity 权限规则';
 }
