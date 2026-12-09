@@ -511,6 +511,20 @@ Bridge の対応:
 - `BridgeService.supportsAntigravityMedia` と `ChatSessionCubit.supportsMediaAttachments`（Antigravity セッション・`antigravity_media_v1`・`supportsMediaAttachments != false`）を追加した。
 - 既存の `file_selector` を使い、添付シート（`ImageAttachmentSheet`）に対応セッション時のみ「PDF・音声・動画を添付」を追加。コンポーザー上部のプレビューチップ（削除可）と送信済み `UserBubble` の添付チップ（PDF / 音声 / 動画アイコン・ファイル名・サイズ）を表示する（`ja` / `en` / `ko` / `zh` 4 言語対応）。
 
+### 共有許可ルール管理と承認履歴（2026-12-09、`agy` 1.5.27）
+
+- `agy acp` 1.5.27 でも `session/request_permission` の選択肢は `allow_once` / `reject_once` のみ（`allow_always` 未対応）。
+- 1.5.27 の `agy acp` で許可ルールの実適用先を実測確認した:
+  - `~/.gemini/antigravity-cli/settings.json` の `permissions` は `agy acp` では効かない（CLI の対話 TUI / `-p` のみ）。
+  - `~/.gemini/config/config.json` の `userSettings.globalPermissionGrants.{allow,ask,deny}` は `agy acp`（既定プロファイル・分離 `--gemini-dir` とも）で効き、**稼働中セッションのまま書き換えても即座にホットリロードされる**（再起動不要）。
+  - `~/.gemini/config/projects/<UUID>.json` は ACP の `cwd` だけでは効かなかった。
+- Bridge（[antigravity-permissions.ts](../packages/bridge/src/antigravity-permissions.ts)、[handlers/antigravity-permissions.ts](../packages/bridge/src/websocket/handlers/antigravity-permissions.ts)）:
+  - ユーザー承認が必要になった `session/request_permission` を全アクション種別（`command` / `mcp` / `read_file` / `write_file` / `read_url` / `execute_url` / `download_url`）について `~/.ccpocket/antigravity-approval-history.json` に集約記録する（発生回数・セッション ID・モード・`autoReview`・直近判定・推奨ルール候補・`Ask`/`Deny` 衝突ヒント付き）。
+  - `get_antigravity_permissions` / `update_antigravity_permission` / `dismiss_antigravity_approval_history` で `~/.gemini/config/config.json` の `userSettings.globalPermissionGrants` を未知フィールド保持＋アトミック書き込み（tmp → rename）で更新し、`antigravity_permissions` を返す。`agy` 利用可能時に capability `antigravity_permissions_v1` を宣言する。
+- アプリ（[antigravity_permissions_screen.dart](../apps/mobile/lib/features/antigravity_permissions/antigravity_permissions_screen.dart)）:
+  - 承認履歴（セッション別グループ・ワンタップ Allow 追加・候補切替／自由編集・非表示／クリア）と登録済みルール（`Allow` / `Ask` / `Deny` 切替・検索・手動追加・削除）を管理する画面を追加。
+  - 設定 › エージェント › 「Antigravity の許可ルール」、Antigravity チャットの権限モード選択メニュー（モバイルボトムシート・デスクトップパレット）、Antigravity チャットの右上メニュー（`⋮`）の 3 箇所から開ける。古い Bridge では画面内で更新案内を表示する。
+
 ### そのほかの確認事項（1.5.27）
 
 - 長時間会話（64 ステップ超）での `tool call id ... not found in map` / `/compact` 失敗修正、Swarm worker の `<subagents>` 誤継承・ボード未読 `@mention` 読み飛ばし修正、`agy usage` のクラッシュ修正、ディスク残量不足時の通知メモリバッファリングが CLI 側に入った。
@@ -581,6 +595,10 @@ Bridge の対応:
     - クライアント → Bridge: `fork {sessionId}`（`targetUuid` 省略で末尾フォーク。非空の `targetUuid` は `fork_failed`）
     - Bridge → クライアント: `system`（`subtype: "session_created"`, `forked: true`, `sourceSessionId`, `antigravity`）
   - `autoReview`（agy 1.5.25+）: `permission_request` と `SessionSummary.pendingPermission` に任意フィールド `autoReview`（`decision` / `mode` / `reason` / `trigger`）
+  - `antigravity_permissions_v1`（2026-12-09 追加）:
+    - 機能宣言 `antigravity_permissions_v1`（`agy` 利用可能時）
+    - クライアント → Bridge: `get_antigravity_permissions` / `update_antigravity_permission` / `dismiss_antigravity_approval_history`
+    - Bridge → クライアント: `antigravity_permissions { requestId?, configPath?, permissions?, history?, error? }`
 - 明示エラーを返す操作: 途中メッセージからのフォーク（`targetUuid` 指定）、巻き戻し、メッセージ編集、サンドボックス切替、ゴール、Codex / Claude 用の設定変更。
 
 ### 利用量（2026-11-19 追加、11-27 削除、12-01 復活、12-08 `agy usage --json` 移行）
