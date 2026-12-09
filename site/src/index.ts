@@ -1,3 +1,4 @@
+import { CANONICAL_ORIGIN, LEGACY_HOST } from './hosts.js';
 import { parseLatestRelease } from './release.js';
 
 const SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
@@ -43,9 +44,6 @@ function redirectResponse(
   }
   return new Response(null, { status, headers });
 }
-
-export const CANONICAL_ORIGIN = 'https://sozoro.k9i.app';
-export const LEGACY_HOST = 'ccpocket.k9i.app';
 
 // Paths that shipped clients fetch without a browser. They keep being served
 // on the legacy host exactly as before, so nothing depends on a client

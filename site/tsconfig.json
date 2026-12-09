@@ -9,7 +9,7 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "resolveJsonModule": true,
-    "types": ["node", "./worker-configuration.d.ts"]
+    "types": ["node", "./.cloudflare/types/index.d.ts"]
   },
-  "include": ["src/index.ts", "src/release.ts", "src/data/**/*.ts", "worker-configuration.d.ts"]
+  "include": ["src/hosts.ts", "src/index.ts", "src/release.ts", "src/data/**/*.ts", ".cloudflare/types/index.d.ts"]
 }

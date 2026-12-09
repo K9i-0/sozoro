@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import worker, { CANONICAL_ORIGIN, LEGACY_HOST } from '../src/index.js';
+import { CANONICAL_ORIGIN, LEGACY_HOST } from '../src/hosts.js';
+import worker from '../src/index.js';
 import { parseLatestRelease, validateDmgUrl } from '../src/release.js';
 
 const VALID_DMG_URL =
