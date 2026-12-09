@@ -9,22 +9,23 @@
   "scripts": {
     "prepare:assets": "node scripts/prepare-assets.mjs",
     "build": "node scripts/prepare-assets.mjs && astro build",
-    "build:worker": "cf-wrangler build",
+    "build:worker": "vite build --config vite.worker.config.ts",
     "cf-types": "cf workers types",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "dev:astro": "node scripts/prepare-assets.mjs && astro dev",
-    "dev": "npm run build && cf-wrangler dev",
+    "dev": "npm run build && vite --config vite.worker.config.ts",
     "deploy:dry": "npm run build && npm run build:worker && cf deploy --prebuilt --dry-run",
     "deploy": "npm run build && npm run build:worker && cf deploy --prebuilt",
     "verify": "npm run build && npm run cf-types && npm run typecheck && npm test && npm run build:worker && cf deploy --prebuilt --dry-run"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.1",
     "@types/node": "^22.15.0",
     "astro": "^7.4.13",
     "cf": "^1.0.0",
     "typescript": "^5.8.3",
-    "vitest": "^3.2.4",
-    "wrangler": "^4.169.0"
+    "vite": "^8.4.2",
+    "vitest": "^3.2.4"
   }
 }
