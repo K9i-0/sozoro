@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.135.0] - 2026-12-09
+
+### Added
+
+- Antigravity: added shared permission rule management (`~/.gemini/config/config.json`'s `userSettings.globalPermissionGrants.{allow,ask,deny}`) and Bridge-side approval history (`~/.ccpocket/antigravity-approval-history.json`) across all tool actions (`command`, `mcp`, `read_file`, `write_file`, `read_url`, `execute_url`, `download_url`), advertised via `antigravity_permissions_v1` (`get_antigravity_permissions`, `update_antigravity_permission`, `dismiss_antigravity_approval_history`).
+
 ## [1.134.0] - 2026-12-09
 
 ### Added
