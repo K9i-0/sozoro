@@ -969,24 +969,18 @@ class _ChatScreenBody extends HookWidget {
         }
       },
       child: CallbackShortcuts(
-        bindings: <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.escape): () {
+        bindings: buildSessionScreenShortcuts(
+          onEscape: () {
             Navigator.of(context).maybePop();
           },
-          // Cmd+Shift+P: cycle permission mode
-          const SingleActivator(
-            LogicalKeyboardKey.keyP,
-            meta: true,
-            shift: true,
-          ): () {
+          onPermissionMode: () {
             final cubit = context.read<ChatSessionCubit>();
             showPermissionModeMenu(context, cubit);
           },
-          // Cmd+Enter: approve pending tool use
-          const SingleActivator(LogicalKeyboardKey.enter, meta: true): () {
+          onApproveToolUse: () {
             if (pendingToolUseId != null) approveToolUse();
           },
-        },
+        ),
         child: Focus(
           autofocus: true,
           child: ListenableBuilder(

@@ -1057,7 +1057,10 @@ class _InputTextFieldState extends State<_InputTextField>
     }
     if (!isDesktopPlatform) return KeyEventResult.ignored;
 
-    if (!isImeComposing) {
+    if (isMacOSPlatform && !isImeComposing) {
+      // Emacs-style text-editing bindings are standard on macOS where app
+      // shortcuts use Cmd. On Windows/Linux, Ctrl+K belongs to quick search
+      // and must bubble up to WorkspaceShellScreen.
       if (_isControlStyleTextShortcut(
         event,
         key: LogicalKeyboardKey.keyK,
@@ -1108,7 +1111,12 @@ class _InputTextFieldState extends State<_InputTextField>
       return KeyEventResult.handled;
     }
 
-    if (event.logicalKey != LogicalKeyboardKey.enter) {
+    if (event.logicalKey != LogicalKeyboardKey.enter &&
+        event.logicalKey != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    if (isModifier || HardwareKeyboard.instance.isAltPressed) {
+      // Let Cmd+Enter / Ctrl+Enter bubble up to session approval shortcuts.
       return KeyEventResult.ignored;
     }
     // IME変換中はEnterを無視（変換確定に使われるため）

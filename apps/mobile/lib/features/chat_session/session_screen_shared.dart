@@ -17,6 +17,7 @@ import '../../services/draft_service.dart';
 import '../../services/notification_service.dart';
 import '../../utils/diff_parser.dart';
 import '../../utils/network_endpoint.dart';
+import '../../utils/platform_helper.dart';
 import '../../utils/terminal_launcher.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../settings/state/settings_cubit.dart';
@@ -65,7 +66,45 @@ WorkspacePaneChrome resolveSessionPaneChrome(
     isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
     isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
     slot: WorkspacePaneSlot.center,
+    isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
   );
+}
+
+Map<ShortcutActivator, VoidCallback> buildSessionScreenShortcuts({
+  required VoidCallback onEscape,
+  required VoidCallback onPermissionMode,
+  required VoidCallback onApproveToolUse,
+  bool? useMetaModifier,
+  bool? isMacOS,
+}) {
+  final macOS = isMacOS ?? isMacOSPlatform;
+  final usesMeta = useMetaModifier ?? (macOS || isIOSPlatform);
+  return <ShortcutActivator, VoidCallback>{
+    const SingleActivator(LogicalKeyboardKey.escape): onEscape,
+    // macOS handles Cmd+Shift+P via native NSMenu (AppMenuBridge.swift), and
+    // Windows/Linux handle Ctrl+Shift+P in WorkspaceShellScreen. Keep the local
+    // Cmd+Shift+P binding only off macOS (for iPad hardware keyboards).
+    if (!macOS)
+      const SingleActivator(
+        LogicalKeyboardKey.keyP,
+        meta: true,
+        shift: true,
+        includeRepeats: false,
+      ): onPermissionMode,
+    // Cmd+Enter (macOS/iPad) or Ctrl+Enter (Windows/Linux): approve pending tool use.
+    SingleActivator(
+      LogicalKeyboardKey.enter,
+      meta: usesMeta,
+      control: !usesMeta,
+      includeRepeats: false,
+    ): onApproveToolUse,
+    SingleActivator(
+      LogicalKeyboardKey.numpadEnter,
+      meta: usesMeta,
+      control: !usesMeta,
+      includeRepeats: false,
+    ): onApproveToolUse,
+  };
 }
 
 enum SessionGitBadgeTone { dirty, remote }

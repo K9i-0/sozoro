@@ -857,7 +857,9 @@ void main() {
       expect(sent, isFalse);
     });
 
-    testWidgets('Ctrl+K deletes from cursor to end of line', (tester) async {
+    testWidgets('Ctrl+K deletes from cursor to end of line on macOS', (
+      tester,
+    ) async {
       await tester.pumpWidget(buildSubject());
       await tester.tap(find.byKey(const ValueKey('message_input')));
       inputController.value = const TextEditingValue(
@@ -871,9 +873,9 @@ void main() {
 
       expect(inputController.text, 'first li\nsecond line');
       expect(inputController.selection.baseOffset, 8);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets('Ctrl+K deletes selected text', (tester) async {
+    testWidgets('Ctrl+K deletes selected text on macOS', (tester) async {
       await tester.pumpWidget(buildSubject());
       await tester.tap(find.byKey(const ValueKey('message_input')));
       inputController.value = const TextEditingValue(
@@ -887,9 +889,76 @@ void main() {
 
       expect(inputController.text, 'delete  text');
       expect(inputController.selection.baseOffset, 7);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets('Ctrl+D deletes next character', (tester) async {
+    testWidgets(
+      'Ctrl+K bubbles to ancestor quick search on Linux/Windows',
+      (tester) async {
+        var searchOpened = false;
+        inputController.value = const TextEditingValue(
+          text: 'keep this text',
+          selection: TextSelection.collapsed(offset: 4),
+        );
+        await tester.pumpWidget(
+          CallbackShortcuts(
+            bindings: {
+              const SingleActivator(
+                LogicalKeyboardKey.keyK,
+                control: true,
+              ): () =>
+                  searchOpened = true,
+            },
+            child: buildSubject(),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('message_input')));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+
+        expect(searchOpened, isTrue);
+        expect(inputController.text, 'keep this text');
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets(
+      'Ctrl+Enter bubbles up instead of sending message on Linux/Windows',
+      (tester) async {
+        var sent = false;
+        var approved = false;
+        await tester.pumpWidget(
+          CallbackShortcuts(
+            bindings: {
+              const SingleActivator(
+                LogicalKeyboardKey.enter,
+                control: true,
+              ): () =>
+                  approved = true,
+            },
+            child: buildSubject(hasInputText: true, onSend: () => sent = true),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('message_input')));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+
+        expect(sent, isFalse);
+        expect(approved, isTrue);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets('Ctrl+D deletes next character on macOS', (tester) async {
       await tester.pumpWidget(buildSubject());
       await tester.tap(find.byKey(const ValueKey('message_input')));
       inputController.value = const TextEditingValue(
@@ -903,9 +972,9 @@ void main() {
 
       expect(inputController.text, 'ac');
       expect(inputController.selection.baseOffset, 1);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets('Ctrl+D deletes the whole next grapheme cluster', (
+    testWidgets('Ctrl+D deletes the whole next grapheme cluster on macOS', (
       tester,
     ) async {
       await tester.pumpWidget(buildSubject());
@@ -934,7 +1003,7 @@ void main() {
       await pressCtrlD();
       expect(inputController.text, 'abc');
       expect(inputController.selection.baseOffset, 2);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('Ctrl+V probes image paste without consuming paste shortcut', (
       tester,

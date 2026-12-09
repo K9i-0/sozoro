@@ -18,6 +18,7 @@ import '../services/shared_state_sync.dart';
 import '../theme/app_theme.dart';
 import '../theme/provider_style.dart';
 import '../utils/model_filter.dart';
+import '../utils/platform_helper.dart';
 import '../utils/project_usage.dart';
 import 'antigravity_model_options_panel.dart';
 import 'workspace_pane_chrome.dart';
@@ -1684,9 +1685,15 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       }
     }
 
-    // Cmd+Enter: start session
-    if (event.logicalKey == LogicalKeyboardKey.enter &&
-        HardwareKeyboard.instance.isMetaPressed) {
+    // Cmd+Enter (macOS/iOS) or Ctrl+Enter (Windows/Linux): start session
+    final isEnterKey =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    final usesMeta = isMacOSPlatform || isIOSPlatform;
+    final isPrimaryModifier = usesMeta
+        ? HardwareKeyboard.instance.isMetaPressed
+        : HardwareKeyboard.instance.isControlPressed;
+    if (isEnterKey && isPrimaryModifier) {
       if (_hasPath) _start();
       return KeyEventResult.handled;
     }
