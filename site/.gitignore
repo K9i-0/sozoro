@@ -1,5 +1,4 @@
-# wrangler files
-.wrangler
+# Cloudflare local files
 .dev.vars*
 !.dev.vars.example
 .env*
