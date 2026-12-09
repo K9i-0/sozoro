@@ -5785,13 +5785,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get antigravityPermissionsTargetList => '追加先リスト';
 
   @override
-  String get antigravityPermissionsListAllow => '許可 (Allow)';
+  String get antigravityPermissionsListAllow => '許可';
 
   @override
-  String get antigravityPermissionsListAsk => '確認 (Ask)';
+  String get antigravityPermissionsListAsk => '確認';
 
   @override
-  String get antigravityPermissionsListDeny => '拒否 (Deny)';
+  String get antigravityPermissionsListDeny => '拒否';
 
   @override
   String get antigravityPermissionsCandidatesLabel => '候補から選ぶ';

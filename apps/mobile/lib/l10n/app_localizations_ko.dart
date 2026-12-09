@@ -5823,13 +5823,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get antigravityPermissionsTargetList => '목록';
 
   @override
-  String get antigravityPermissionsListAllow => '허용 (Allow)';
+  String get antigravityPermissionsListAllow => '허용';
 
   @override
-  String get antigravityPermissionsListAsk => '확인 (Ask)';
+  String get antigravityPermissionsListAsk => '확인';
 
   @override
-  String get antigravityPermissionsListDeny => '거부 (Deny)';
+  String get antigravityPermissionsListDeny => '거부';
 
   @override
   String get antigravityPermissionsCandidatesLabel => '추천 규칙';

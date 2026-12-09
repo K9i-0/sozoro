@@ -122,9 +122,7 @@ class _SavedRulesTabState extends State<SavedRulesTab> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
           child: Text(
-            widget.configPath?.isNotEmpty == true
-                ? '${l.antigravityPermissionsConfigNote}\n${widget.configPath}'
-                : l.antigravityPermissionsConfigNote,
+            l.antigravityPermissionsConfigNote,
             style: theme.textTheme.bodySmall?.copyWith(
               color: cs.onSurfaceVariant,
             ),

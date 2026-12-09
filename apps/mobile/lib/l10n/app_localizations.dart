@@ -10706,19 +10706,19 @@ abstract class AppLocalizations {
   /// No description provided for @antigravityPermissionsListAllow.
   ///
   /// In ja, this message translates to:
-  /// **'許可 (Allow)'**
+  /// **'許可'**
   String get antigravityPermissionsListAllow;
 
   /// No description provided for @antigravityPermissionsListAsk.
   ///
   /// In ja, this message translates to:
-  /// **'確認 (Ask)'**
+  /// **'確認'**
   String get antigravityPermissionsListAsk;
 
   /// No description provided for @antigravityPermissionsListDeny.
   ///
   /// In ja, this message translates to:
-  /// **'拒否 (Deny)'**
+  /// **'拒否'**
   String get antigravityPermissionsListDeny;
 
   /// No description provided for @antigravityPermissionsCandidatesLabel.

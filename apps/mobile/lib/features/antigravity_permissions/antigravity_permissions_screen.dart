@@ -135,7 +135,11 @@ class AntigravityPermissionsScreen extends StatelessWidget {
                 tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                 icon: const Icon(Icons.close),
               ),
-              title: Text(l.antigravityPermissionsTitle),
+              title: Text(
+                l.antigravityPermissionsTitle,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
               actions: [
                 IconButton(
                   key: const ValueKey('antigravity_permissions_add_button'),

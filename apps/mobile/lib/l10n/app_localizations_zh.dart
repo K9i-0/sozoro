@@ -5716,13 +5716,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get antigravityPermissionsTargetList => '目标列表';
 
   @override
-  String get antigravityPermissionsListAllow => '允许 (Allow)';
+  String get antigravityPermissionsListAllow => '允许';
 
   @override
-  String get antigravityPermissionsListAsk => '询问 (Ask)';
+  String get antigravityPermissionsListAsk => '询问';
 
   @override
-  String get antigravityPermissionsListDeny => '拒绝 (Deny)';
+  String get antigravityPermissionsListDeny => '拒绝';
 
   @override
   String get antigravityPermissionsCandidatesLabel => '推荐规则';

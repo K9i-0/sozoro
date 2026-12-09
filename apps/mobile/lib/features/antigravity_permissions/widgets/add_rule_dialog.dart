@@ -124,6 +124,7 @@ class _AddAntigravityRuleDialogState extends State<_AddAntigravityRuleDialog> {
                     for (final candidate in widget.candidateRules)
                       ChoiceChip(
                         key: ValueKey('antigravity_candidate_chip_$candidate'),
+                        checkmarkColor: theme.colorScheme.primary,
                         label: Text(
                           candidate,
                           style: codeSettings.style(fontSize: 12),
