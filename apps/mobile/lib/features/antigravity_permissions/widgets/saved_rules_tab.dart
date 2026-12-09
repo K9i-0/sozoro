@@ -108,7 +108,7 @@ class _SavedRulesTabState extends State<SavedRulesTab> {
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton.tonalIcon(
+              FilledButton.icon(
                 key: const ValueKey('antigravity_saved_rules_add_button'),
                 onPressed: widget.mutating
                     ? null

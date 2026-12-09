@@ -300,7 +300,7 @@ class _ApprovalHistoryCard extends StatelessWidget {
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   )
                 else
-                  FilledButton.tonalIcon(
+                  FilledButton.icon(
                     key: ValueKey(
                       'antigravity_history_allow_button_${item.id}',
                     ),
