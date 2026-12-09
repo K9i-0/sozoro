@@ -6,12 +6,16 @@ on:
     paths:
       - '.mise.toml'
       - 'apps/mobile/pubspec.lock'
+      - 'apps/mobile/macos/Runner.xcodeproj/project.pbxproj'
+      - 'apps/mobile/macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+      - 'apps/mobile/ios/Runner.xcodeproj/project.pbxproj'
       - 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
       - 'apps/mobile/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved'
       - 'apps/mobile/android/gradle/**'
       - 'apps/mobile/android/build.gradle*'
       - 'apps/mobile/android/app/build.gradle*'
       - 'apps/mobile/android/settings.gradle*'
+      - 'scripts/release/strip-unused-plugins.mjs'
       - '.github/workflows/ci-cache-warm.yml'
   schedule:
     # Touch caches twice a week so GitHub Actions' 7-day unused cache TTL does not evict them.
@@ -26,9 +30,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  warm-apple:
-    # Populates the main-branch macOS arm64 Flutter SDK, Pub cache, and iOS
-    # SwiftPM SourcePackages caches so macOS/iOS tag releases can restore them.
+  warm-macos:
+    # Populates the main-branch macOS arm64 Flutter SDK, Pub cache, and macOS
+    # SwiftPM + native asset hooks + Xcode CAS compilation caches.
     runs-on: macos-26
     timeout-minutes: 25
     steps:
@@ -46,28 +50,87 @@ jobs:
       - run: flutter pub get
         working-directory: apps/mobile
 
-      - name: Cache iOS SwiftPM SourcePackages
-        id: ios-spm-cache
+      - name: Cache macOS build artifacts
+        id: macos-build-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/mobile/build/ios/SourcePackages
-          key: ios-spm-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            apps/mobile/build/macos/SourcePackages
+            apps/mobile/.dart_tool/hooks_runner
+            ${{ runner.temp }}/xcode-cas-macos
+          key: macos-build-v1-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/macos/Runner.xcodeproj/project.pbxproj', 'scripts/release/strip-unused-plugins.mjs') }}
 
-      - name: Populate iOS SwiftPM SourcePackages
-        if: steps.ios-spm-cache.outputs.cache-hit != 'true'
+      - name: Strip unused plugins and warm macOS build cache
+        if: steps.macos-build-cache.outputs.cache-hit != 'true'
+        env:
+          FLUTTER_XCODE_EXCLUDED_ARCHS: x86_64
+        run: |
+          node scripts/release/strip-unused-plugins.mjs \
+            --app-dir apps/mobile \
+            --platform macos \
+            --out-dir "$RUNNER_TEMP/stripped-macos-plugins" \
+            --plugins firebase_core,firebase_messaging,purchases_flutter
+          cd apps/mobile
+          flutter pub get
+          cat >> macos/Flutter/Flutter-Release.xcconfig <<'EOF'
+
+          COMPILER_INDEX_STORE_ENABLE = NO
+          COMPILATION_CACHE_ENABLE_CACHING = YES
+          COMPILATION_CACHE_CAS_PATH = ${{ runner.temp }}/xcode-cas-macos
+          EOF
+          flutter build macos --release
+
+  warm-ios:
+    # Populates the main-branch iOS SwiftPM + native asset hooks + Xcode 27 CAS
+    # compilation cache. Runs after warm-macos so both Apple jobs share the
+    # same warmed Flutter SDK and Pub cache without racing to save it.
+    needs: warm-macos
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read Flutter version from .mise.toml
+        id: mise
+        run: echo "flutter_version=$(grep 'flutter' .mise.toml | sed 's/.*= *\"//' | sed 's/\"//')" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ steps.mise.outputs.flutter_version }}
+          cache: true
+
+      - run: flutter pub get
+        working-directory: apps/mobile
+
+      - name: Cache iOS build artifacts
+        id: ios-build-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/mobile/build/ios/SourcePackages
+            apps/mobile/.dart_tool/hooks_runner
+            ${{ runner.temp }}/xcode-cas-ios
+          key: ios-build-v1-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/mobile/ios/Runner.xcodeproj/project.pbxproj') }}
+
+      - name: Warm iOS archive build cache
+        if: steps.ios-build-cache.outputs.cache-hit != 'true'
         working-directory: apps/mobile
         run: |
-          flutter build ios --config-only --release --no-codesign
-          xcodebuild -resolvePackageDependencies \
-            -project ios/Runner.xcodeproj \
-            -scheme Runner \
-            -clonedSourcePackagesDirPath build/ios/SourcePackages
+          cat >> ios/Flutter/Release.xcconfig <<'EOF'
 
-  warm-android-gradle:
-    # Populates the main-branch Gradle dependency cache so Android tag releases
-    # do not start from an empty Gradle home.
+          COMPILER_INDEX_STORE_ENABLE = NO
+          COMPILATION_CACHE_ENABLE_CACHING = YES
+          COMPILATION_CACHE_CAS_PATH = ${{ runner.temp }}/xcode-cas-ios
+          EOF
+          flutter build ipa --release --no-codesign
+
+  warm-android:
+    # Populates the main-branch Android Gradle caches (dependencies + build-cache-1),
+    # media_kit libmpv jars, and Flutter native asset hooks cache.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -85,32 +148,27 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Read Gradle version
-        id: gradle_ver
-        run: echo "version=$(sed -nE 's/.*gradle-([0-9.]+)-(all|bin)\.zip.*/\1/p' apps/mobile/android/gradle/wrapper/gradle-wrapper.properties)" >> "$GITHUB_OUTPUT"
+      - run: flutter pub get
+        working-directory: apps/mobile
 
-      - uses: gradle/gradle-build-action@ac2d340dc04d9e1113182899e983b5400c17cda1 # v3.5.0
-        with:
-          gradle-version: ${{ steps.gradle_ver.outputs.version }}
-          cache-disabled: true
-
-      - name: Cache Android Gradle home
-        id: gradle-cache
+      - name: Cache Android build artifacts
+        id: android-build-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: android-gradle-${{ hashFiles('apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/android/**/*.gradle*', 'apps/mobile/pubspec.lock') }}
+            apps/mobile/build/media_kit_libs_android_video
+            apps/mobile/.dart_tool/hooks_runner
+          key: android-build-v1-${{ hashFiles('apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/android/**/*.gradle*', 'apps/mobile/pubspec.lock', '.mise.toml') }}
           restore-keys: |
-            android-gradle-
+            android-build-v1-
 
-      - name: Populate Android Gradle dependencies
-        if: steps.gradle-cache.outputs.cache-hit != 'true'
+      - name: Warm Android appbundle build cache
+        if: steps.android-build-cache.outputs.cache-hit != 'true'
         working-directory: apps/mobile
         run: |
           yes | "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          flutter pub get
-          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
-          cd android
-          gradle --no-daemon :app:dependencies --configuration releaseRuntimeClasspath >/dev/null
+          flutter build appbundle --release
+          pkill -f 'org.gradle.launcher.daemon.bootstrap.GradleDaemon' || true
+          find ~/.gradle/caches -name '*.lock' -delete || true

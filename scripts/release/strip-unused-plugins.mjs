@@ -121,6 +121,49 @@ function quoteYamlString(value) {
   return JSON.stringify(value);
 }
 
+const UNUSED_APPLE_SPM_PINS = new Set([
+  'abseil-cpp-binary',
+  'app-check',
+  'firebase-ios-sdk',
+  'google-ads-on-device-conversion-ios-sdk',
+  'googleappmeasurement',
+  'googledatatransport',
+  'googleutilities',
+  'grpc-binary',
+  'gtm-session-fetcher',
+  'interop-ios-for-google-sdks',
+  'leveldb',
+  'nanopb',
+  'promises',
+  'purchases-hybrid-common',
+  'purchases-ios-spm',
+]);
+
+/**
+ * Prunes Firebase/RevenueCat SwiftPM pins from Package.resolved files so
+ * `xcodebuild -resolvePackageDependencies` does not clone/download ~1.1 GB
+ * of unused repositories and binary artifacts before building macOS.
+ */
+export function pruneUnusedSpmResolved(resolvedPath, pinsToRemove = UNUSED_APPLE_SPM_PINS) {
+  if (!fs.existsSync(resolvedPath)) {
+    return { updated: false, removedCount: 0 };
+  }
+  const data = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'));
+  if (!Array.isArray(data.pins)) {
+    return { updated: false, removedCount: 0 };
+  }
+  const before = data.pins.length;
+  data.pins = data.pins.filter(
+    (pin) => !pinsToRemove.has(String(pin.identity || '').toLowerCase()),
+  );
+  const removedCount = before - data.pins.length;
+  if (removedCount === 0) {
+    return { updated: false, removedCount: 0 };
+  }
+  fs.writeFileSync(resolvedPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  return { updated: true, removedCount };
+}
+
 export function stripUnusedPlugins({
   appDir,
   platform,
@@ -203,7 +246,34 @@ export function stripUnusedPlugins({
   const overridesPath = path.join(resolvedAppDir, 'pubspec_overrides.yaml');
   fs.writeFileSync(overridesPath, overrideLines.join('\n'), 'utf8');
 
-  return { overridesPath, stripped: overrideEntries };
+  let removedSpmPins = 0;
+  if (platform === 'macos') {
+    const resolvedCandidates = [
+      path.join(
+        resolvedAppDir,
+        'macos',
+        'Runner.xcodeproj',
+        'project.xcworkspace',
+        'xcshareddata',
+        'swiftpm',
+        'Package.resolved',
+      ),
+      path.join(
+        resolvedAppDir,
+        'macos',
+        'Runner.xcworkspace',
+        'xcshareddata',
+        'swiftpm',
+        'Package.resolved',
+      ),
+    ];
+    for (const candidate of resolvedCandidates) {
+      const { removedCount } = pruneUnusedSpmResolved(candidate);
+      removedSpmPins += removedCount;
+    }
+  }
+
+  return { overridesPath, stripped: overrideEntries, removedSpmPins };
 }
 
 function parseCliArgs(argv) {
@@ -240,7 +310,11 @@ function parseCliArgs(argv) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = parseCliArgs(process.argv.slice(2));
   const result = stripUnusedPlugins(options);
+  const spmNote =
+    result.removedSpmPins > 0
+      ? ` (pruned ${result.removedSpmPins} unused SwiftPM pins)`
+      : '';
   console.log(
-    `Stripped ${options.platform} platform from ${result.stripped.map((e) => e.name).join(', ')} -> ${result.overridesPath}`,
+    `Stripped ${options.platform} platform from ${result.stripped.map((e) => e.name).join(', ')} -> ${result.overridesPath}${spmNote}`,
   );
 }

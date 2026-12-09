@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   extractDependencyOverridesBody,
+  pruneUnusedSpmResolved,
   stripPlatformFromPubspec,
   stripUnusedPlugins,
 } from './strip-unused-plugins.mjs';
@@ -140,6 +141,37 @@ test('stripUnusedPlugins copies resolved packages and writes pubspec_overrides.y
     assert.doesNotMatch(copiedPubspec, /macos:/);
     assert.doesNotMatch(copiedPubspec, /resolution:\s*workspace/);
     assert.match(copiedPubspec, /ios:/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('pruneUnusedSpmResolved removes Firebase and RevenueCat pins while keeping Sparkle and CwlCatchException', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-spm-test.'));
+  try {
+    const resolvedPath = path.join(root, 'Package.resolved');
+    fs.writeFileSync(
+      resolvedPath,
+      JSON.stringify({
+        pins: [
+          { identity: 'firebase-ios-sdk', state: { version: '13.2.0' } },
+          { identity: 'grpc-binary', state: { version: '1.83.1' } },
+          { identity: 'purchases-ios-spm', state: { version: '5.106.0' } },
+          { identity: 'cwlcatchexception', state: { version: '2.2.1' } },
+          { identity: 'sparkle', state: { version: '2.9.6' } },
+        ],
+        version: 2,
+      }),
+    );
+
+    const { updated, removedCount } = pruneUnusedSpmResolved(resolvedPath);
+    assert.equal(updated, true);
+    assert.equal(removedCount, 3);
+
+    const remaining = JSON.parse(fs.readFileSync(resolvedPath, 'utf8')).pins.map(
+      (p) => p.identity,
+    );
+    assert.deepEqual(remaining, ['cwlcatchexception', 'sparkle']);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

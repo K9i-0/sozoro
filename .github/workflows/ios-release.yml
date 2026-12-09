@@ -52,13 +52,16 @@ jobs:
         run: echo "${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}" | base64 -d > apps/mobile/ios/Runner/GoogleService-Info.plist
       - run: flutter pub get
         working-directory: apps/mobile
-      - name: Restore iOS SwiftPM SourcePackages cache
+      - name: Restore iOS build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/mobile/build/ios/SourcePackages
-          key: ios-spm-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            apps/mobile/build/ios/SourcePackages
+            apps/mobile/.dart_tool/hooks_runner
+            ${{ runner.temp }}/xcode-cas-ios
+          key: ios-build-v1-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/mobile/ios/Runner.xcodeproj/project.pbxproj') }}
           restore-keys: |
-            ios-spm-
+            ios-build-v1-
       - name: Fetch signing files
         run: |
           app-store-connect fetch-signing-files "$BUNDLE_ID" \
@@ -74,7 +77,12 @@ jobs:
       - name: Build iOS release
         working-directory: apps/mobile
         run: |
-          printf '\nCOMPILER_INDEX_STORE_ENABLE = NO\n' >> ios/Flutter/Release.xcconfig
+          cat >> ios/Flutter/Release.xcconfig <<'EOF'
+
+          COMPILER_INDEX_STORE_ENABLE = NO
+          COMPILATION_CACHE_ENABLE_CACHING = YES
+          COMPILATION_CACHE_CAS_PATH = ${{ runner.temp }}/xcode-cas-ios
+          EOF
           flutter build ipa --release \
             --export-options-plist="$HOME/export_options.plist" \
             --dart-define=REVENUECAT_PUBLIC_KEY="${REVENUECAT_PUBLIC_KEY}"
