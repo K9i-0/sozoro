@@ -2544,6 +2544,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       isAdaptiveWorkspace: false,
       isLeftPaneVisible: true,
       slot: WorkspacePaneSlot.center,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
     final body = _buildBodyContent(
       context: context,
@@ -2914,6 +2915,7 @@ class _SessionListScreenState extends State<SessionListScreen>
         isAdaptiveWorkspace: false,
         isLeftPaneVisible: true,
         slot: WorkspacePaneSlot.center,
+        isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
       );
 
       return NestedScrollView(

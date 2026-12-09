@@ -168,6 +168,7 @@ class _GitHubScreenState extends State<GitHubScreen>
       isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
       isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
       slot: WorkspacePaneSlot.right,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
     final currentKind = _currentItemKind;
     final isActionsTab = _currentTab == _GitHubTab.actions;

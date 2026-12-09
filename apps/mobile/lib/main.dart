@@ -73,6 +73,7 @@ import 'theme/legacy_material_bridge.dart';
 import 'theme/provider_style.dart';
 import 'utils/platform_helper.dart';
 import 'widgets/duo/duo_control_strip.dart';
+import 'widgets/workspace_pane_chrome.dart';
 import 'widgets/release_error_widget.dart';
 
 /// Top-level handler for FCM background messages.
@@ -729,9 +730,11 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
               final bridged = LegacyMaterialBridge(
                 child: child ?? const SizedBox.shrink(),
               );
-              final app = _AppDesktopShortcutsHost(
-                appRouter: _appRouter,
-                child: bridged,
+              final app = MacOSWindowChromeHost(
+                child: _AppDesktopShortcutsHost(
+                  appRouter: _appRouter,
+                  child: bridged,
+                ),
               );
               final host = DuoStripHost(key: _duoStripHostKey, child: app);
               if (settings.textScale == 1.0) {

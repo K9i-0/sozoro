@@ -2952,6 +2952,7 @@ class WorkspaceLandingScreen extends StatelessWidget {
           isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
           isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
           slot: WorkspacePaneSlot.center,
+          isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
         );
 
         return Scaffold(

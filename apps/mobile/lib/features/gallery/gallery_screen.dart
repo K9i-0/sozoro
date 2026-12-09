@@ -51,6 +51,7 @@ class GalleryScreen extends HookWidget {
       slot: embedded && sessionId == null
           ? WorkspacePaneSlot.center
           : WorkspacePaneSlot.right,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
 
     useEffect(() {

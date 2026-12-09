@@ -19,6 +19,113 @@ const kWorkspacePaneVerticalPadding = 10.0;
 const kWorkspacePaneActionGap = 4.0;
 const _windowChromeChannelName = 'ccpocket/window_chrome';
 
+/// Publishes native macOS window state (such as fullscreen mode, where
+/// traffic-light controls auto-hide and headers no longer need leading/top
+/// clearance) to widgets down the tree.
+class MacOSWindowChromeScope extends InheritedNotifier<ValueListenable<bool>> {
+  const MacOSWindowChromeScope({
+    super.key,
+    required ValueListenable<bool> isFullScreenListenable,
+    required super.child,
+  }) : super(notifier: isFullScreenListenable);
+
+  static bool isFullScreenOf(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<MacOSWindowChromeScope>()
+            ?.notifier
+            ?.value ??
+        false;
+  }
+}
+
+/// Bridges native macOS fullscreen notifications over `ccpocket/window_chrome`
+/// into [MacOSWindowChromeScope].
+class MacOSWindowChromeHost extends StatefulWidget {
+  const MacOSWindowChromeHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<MacOSWindowChromeHost> createState() => _MacOSWindowChromeHostState();
+}
+
+class _MacOSWindowChromeHostState extends State<MacOSWindowChromeHost> {
+  static const _channel = MethodChannel(_windowChromeChannelName);
+  final ValueNotifier<bool> _isFullScreen = ValueNotifier<bool>(false);
+  bool _listening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncChannelBinding();
+  }
+
+  @override
+  void didUpdateWidget(covariant MacOSWindowChromeHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncChannelBinding();
+  }
+
+  void _syncChannelBinding() {
+    final shouldListen =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+    if (shouldListen == _listening) return;
+    _listening = shouldListen;
+    if (shouldListen) {
+      _channel.setMethodCallHandler(_handleMethodCall);
+      unawaited(_fetchInitialState());
+    } else {
+      _channel.setMethodCallHandler(null);
+      _isFullScreen.value = false;
+    }
+  }
+
+  Future<void> _fetchInitialState() async {
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'getWindowChromeState',
+      );
+      if (!mounted || !_listening) return;
+      final isFullScreen = result?['isFullScreen'];
+      if (isFullScreen is bool) {
+        _isFullScreen.value = isFullScreen;
+      }
+    } on MissingPluginException {
+      // Non-macOS runners and widget tests without a mock handler.
+    } catch (_) {
+      // Fall back to windowed chrome insets.
+    }
+  }
+
+  Future<void> _handleMethodCall(MethodCall call) async {
+    if (call.method != 'windowChromeStateChanged') return;
+    final args = call.arguments;
+    if (args is Map) {
+      final isFullScreen = args['isFullScreen'];
+      if (isFullScreen is bool && mounted) {
+        _isFullScreen.value = isFullScreen;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_listening) {
+      _channel.setMethodCallHandler(null);
+    }
+    _isFullScreen.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MacOSWindowChromeScope(
+      isFullScreenListenable: _isFullScreen,
+      child: widget.child,
+    );
+  }
+}
+
 /// Publishes collapsed-sidebar expansion controls to center-pane headers
 /// wrapped by [WorkspacePaneChrome.wrapAppBar].
 class WorkspaceSidebarChromeScope extends InheritedWidget {
@@ -50,7 +157,9 @@ BoxConstraints? macOSModalBottomSheetConstraints(
   BuildContext context, {
   double? maxHeight,
 }) {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+  if (kIsWeb ||
+      defaultTargetPlatform != TargetPlatform.macOS ||
+      MacOSWindowChromeScope.isFullScreenOf(context)) {
     return maxHeight == null ? null : BoxConstraints(maxHeight: maxHeight);
   }
 
@@ -89,7 +198,10 @@ class MacOSWindowDragHandle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!enabled || kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+    if (!enabled ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.macOS ||
+        MacOSWindowChromeScope.isFullScreenOf(context)) {
       return child;
     }
 
@@ -272,17 +384,18 @@ WorkspacePaneChrome resolveWorkspacePaneChrome({
   required bool isAdaptiveWorkspace,
   required bool isLeftPaneVisible,
   required WorkspacePaneSlot slot,
+  bool isFullScreen = false,
 }) {
   final useMacOSAdaptiveChrome =
       platform == TargetPlatform.macOS && isAdaptiveWorkspace;
 
   if (!useMacOSAdaptiveChrome) {
     if (platform == TargetPlatform.macOS && !isAdaptiveWorkspace) {
-      return const WorkspacePaneChrome(
+      return WorkspacePaneChrome(
         useMacOSAdaptiveChrome: false,
         ownsWindowControls: false,
         toolbarHeight: kToolbarHeight,
-        topInset: kWorkspaceMacOSSinglePaneTopInset,
+        topInset: isFullScreen ? 0 : kWorkspaceMacOSSinglePaneTopInset,
       );
     }
     return const WorkspacePaneChrome(
@@ -292,11 +405,13 @@ WorkspacePaneChrome resolveWorkspacePaneChrome({
     );
   }
 
-  final ownsWindowControls = switch (slot) {
-    WorkspacePaneSlot.left => isLeftPaneVisible,
-    WorkspacePaneSlot.center => !isLeftPaneVisible,
-    WorkspacePaneSlot.right => false,
-  };
+  final ownsWindowControls =
+      !isFullScreen &&
+      switch (slot) {
+        WorkspacePaneSlot.left => isLeftPaneVisible,
+        WorkspacePaneSlot.center => !isLeftPaneVisible,
+        WorkspacePaneSlot.right => false,
+      };
 
   return WorkspacePaneChrome(
     useMacOSAdaptiveChrome: true,
@@ -311,5 +426,6 @@ WorkspacePaneChrome resolveStandalonePaneChrome(BuildContext context) {
     isAdaptiveWorkspace: false,
     isLeftPaneVisible: false,
     slot: WorkspacePaneSlot.center,
+    isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
   );
 }

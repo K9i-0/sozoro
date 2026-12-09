@@ -340,6 +340,7 @@ class _GitScreenBodyState extends State<_GitScreenBody> {
       isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
       isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
       slot: WorkspacePaneSlot.right,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
 
     final focusMode = _focusMode && state.files.isNotEmpty;

@@ -246,6 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
       isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
       slot: WorkspacePaneSlot.center,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
     final l = AppLocalizations.of(context);
     final leading = widget.onBack == null

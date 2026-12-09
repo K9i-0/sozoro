@@ -181,6 +181,7 @@ class _LocalBridgeViewState extends State<LocalBridgeView> {
       isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
       isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
       slot: WorkspacePaneSlot.center,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
     void close() => widget.onClose != null
         ? widget.onClose!()

@@ -314,6 +314,7 @@ class SettingsCategoryPage extends StatelessWidget {
       isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
       isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
       slot: WorkspacePaneSlot.center,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
     final leading = IconButton(
       onPressed: () => Navigator.of(context).maybePop(),

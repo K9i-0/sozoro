@@ -30,22 +30,26 @@ class MainFlutterWindow: NSWindow {
       name: "ccpocket/window_chrome",
       binaryMessenger: messenger)
     chromeChannel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "beginWindowDrag" else {
-        result(FlutterMethodNotImplemented)
-        return
-      }
       guard let self else {
         result(nil)
         return
       }
-      guard let event = NSApp.currentEvent else {
+      switch call.method {
+      case "beginWindowDrag":
+        guard let event = NSApp.currentEvent else {
+          result(nil)
+          return
+        }
+        self.performDrag(with: event)
         result(nil)
-        return
+      case "getWindowChromeState":
+        result(["isFullScreen": self.styleMask.contains(.fullScreen)])
+      default:
+        result(FlutterMethodNotImplemented)
       }
-      self.performDrag(with: event)
-      result(nil)
     }
     windowChromeChannel = chromeChannel
+    observeFullScreenNotifications()
 
     let pasteBridgeChannel = FlutterMethodChannel(
       name: "ccpocket/native_paste_bridge",
@@ -101,6 +105,56 @@ class MainFlutterWindow: NSWindow {
     self.registerForDraggedTypes(MacClipboardImageHelper.draggedPasteboardTypes)
 
     super.awakeFromNib()
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  private func observeFullScreenNotifications() {
+    let center = NotificationCenter.default
+    center.addObserver(
+      self,
+      selector: #selector(handleWillEnterFullScreen),
+      name: NSWindow.willEnterFullScreenNotification,
+      object: self)
+    center.addObserver(
+      self,
+      selector: #selector(handleDidEnterFullScreen),
+      name: NSWindow.didEnterFullScreenNotification,
+      object: self)
+    center.addObserver(
+      self,
+      selector: #selector(handleWillExitFullScreen),
+      name: NSWindow.willExitFullScreenNotification,
+      object: self)
+    center.addObserver(
+      self,
+      selector: #selector(handleDidExitFullScreen),
+      name: NSWindow.didExitFullScreenNotification,
+      object: self)
+  }
+
+  @objc private func handleWillEnterFullScreen(_ notification: Notification) {
+    notifyFullScreenState(true)
+  }
+
+  @objc private func handleDidEnterFullScreen(_ notification: Notification) {
+    notifyFullScreenState(true)
+  }
+
+  @objc private func handleWillExitFullScreen(_ notification: Notification) {
+    notifyFullScreenState(false)
+  }
+
+  @objc private func handleDidExitFullScreen(_ notification: Notification) {
+    notifyFullScreenState(false)
+  }
+
+  private func notifyFullScreenState(_ isFullScreen: Bool) {
+    windowChromeChannel?.invokeMethod(
+      "windowChromeStateChanged",
+      arguments: ["isFullScreen": isFullScreen])
   }
 
   func installMenuBarIfNeeded() {

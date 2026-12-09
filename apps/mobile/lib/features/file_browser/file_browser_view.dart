@@ -101,6 +101,7 @@ class _FileBrowserViewState extends State<FileBrowserView> {
       isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
       isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
       slot: WorkspacePaneSlot.center,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
     return BlocBuilder<FileBrowserCubit, FileBrowserState>(
       builder: (context, state) {

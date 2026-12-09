@@ -168,6 +168,7 @@ class SessionListPaneHeader extends StatelessWidget {
       isAdaptiveWorkspace: true,
       isLeftPaneVisible: true,
       slot: WorkspacePaneSlot.left,
+      isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
     return LayoutBuilder(
       builder: (context, constraints) {

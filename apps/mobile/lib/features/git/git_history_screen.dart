@@ -33,6 +33,7 @@ WorkspacePaneChrome _paneChrome(BuildContext context) {
     isAdaptiveWorkspace: shell != null && !shell.isSinglePane,
     isLeftPaneVisible: shell?.isLeftPaneVisible ?? false,
     slot: WorkspacePaneSlot.right,
+    isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
   );
 }
 
