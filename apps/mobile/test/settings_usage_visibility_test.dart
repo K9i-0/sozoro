@@ -2496,6 +2496,7 @@ void main() {
         'enabled_models',
         'model_picker_style',
         'ai_settings_files',
+        'antigravity_permissions',
         'auto_rename_codex',
         'extended_codex_efforts',
         'show_hidden_directories',
