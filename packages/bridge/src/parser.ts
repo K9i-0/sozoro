@@ -2,6 +2,11 @@ import type {
   AntigravityCatalog,
   AntigravitySettings,
 } from "./antigravity-process.js";
+import type {
+  AntigravityApprovalHistoryView,
+  AntigravityPermissionList,
+  AntigravityPermissionLists,
+} from "./antigravity-permissions.js";
 import type { AssistantImageRef } from "./markdown-images.js";
 import type { CodexRecoveryState } from "./codex-recovery.js";
 import type { GoalNotification } from "./goal-notifications.js";
@@ -367,6 +372,29 @@ export type ClientMessage =
       /** Models, thinking levels, modes and plan a new Antigravity session gets. */
       type: "get_antigravity_catalog";
       requestId?: string;
+    }
+  | {
+      /** Shared Antigravity permission rules and Bridge approval history. */
+      type: "get_antigravity_permissions";
+      requestId?: string;
+      sessionId?: string;
+    }
+  | {
+      /** Adds or removes a rule in `~/.gemini/config/config.json`. */
+      type: "update_antigravity_permission";
+      requestId?: string;
+      action: "add" | "remove";
+      list: AntigravityPermissionList;
+      rule: string;
+      sessionId?: string;
+    }
+  | {
+      /** Dismisses one or all entries from Bridge approval history. */
+      type: "dismiss_antigravity_approval_history";
+      requestId?: string;
+      id?: string;
+      clearAll?: boolean;
+      sessionId?: string;
     }
   | {
       type: "set_claude_settings";
@@ -1604,6 +1632,14 @@ export type ServerMessage =
       catalog?: AntigravityCatalog;
       error?: string;
     }
+  | {
+      type: "antigravity_permissions";
+      requestId?: string;
+      configPath?: string;
+      permissions?: AntigravityPermissionLists;
+      history?: AntigravityApprovalHistoryView[];
+      error?: string;
+    }
   | { type: "message_images_result"; messageUuid: string; images: ImageRef[] }
   | {
       type: "prompt_history_backup_result";
@@ -2470,6 +2506,31 @@ export function parseClientMessage(data: string): ClientMessage | null {
         break;
       case "get_antigravity_catalog":
         if (msg.requestId !== undefined && typeof msg.requestId !== "string")
+          return null;
+        break;
+      case "get_antigravity_permissions":
+        if (msg.requestId !== undefined && typeof msg.requestId !== "string")
+          return null;
+        if (msg.sessionId !== undefined && typeof msg.sessionId !== "string")
+          return null;
+        break;
+      case "update_antigravity_permission":
+        if (msg.requestId !== undefined && typeof msg.requestId !== "string")
+          return null;
+        if (msg.action !== "add" && msg.action !== "remove") return null;
+        if (msg.list !== "allow" && msg.list !== "ask" && msg.list !== "deny")
+          return null;
+        if (typeof msg.rule !== "string" || msg.rule.trim() === "") return null;
+        if (msg.sessionId !== undefined && typeof msg.sessionId !== "string")
+          return null;
+        break;
+      case "dismiss_antigravity_approval_history":
+        if (msg.requestId !== undefined && typeof msg.requestId !== "string")
+          return null;
+        if (!isOptionalNonEmptyString(msg.id)) return null;
+        if (!isOptionalBoolean(msg.clearAll)) return null;
+        if (msg.id === undefined && msg.clearAll !== true) return null;
+        if (msg.sessionId !== undefined && typeof msg.sessionId !== "string")
           return null;
         break;
       case "set_claude_settings":

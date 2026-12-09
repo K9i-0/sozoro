@@ -32,6 +32,10 @@ import {
 } from "./antigravity-process.js";
 import { AntigravityStore } from "./antigravity-store.js";
 import {
+  AntigravityApprovalHistoryStore,
+  AntigravityConfigPermissionsStore,
+} from "./antigravity-permissions.js";
+import {
   antigravityRecentSessions,
   fetchAntigravityCatalog,
   listAntigravitySessions,
@@ -216,6 +220,11 @@ import {
   handlePushUnregister,
 } from "./websocket/handlers/push.js";
 import {
+  handleGetAntigravityPermissions,
+  handleUpdateAntigravityPermission,
+  handleDismissAntigravityApprovalHistory,
+} from "./websocket/handlers/antigravity-permissions.js";
+import {
   handleGetDebugBundle,
   handleGetUsage,
   handleListRecordings,
@@ -389,6 +398,10 @@ export interface BridgeServerOptions {
   antigravityConfig?: AntigravityConfig;
   /** Where names and models of Antigravity conversations are kept. */
   antigravityStore?: AntigravityStore;
+  /** Shared Antigravity permissions (`~/.gemini/config/config.json`). Tests replace it. */
+  antigravityPermissionsStore?: AntigravityConfigPermissionsStore;
+  /** Bridge-side Antigravity approval history. Tests replace it to avoid `~/.ccpocket`. */
+  antigravityApprovalHistoryStore?: AntigravityApprovalHistoryStore;
   /** Pinned sessions and projects. Tests replace it to avoid `~/.ccpocket`. */
   pinStore?: PinStore;
   /** Shared settings. Tests replace it to avoid `~/.ccpocket`. */
@@ -491,6 +504,8 @@ export class BridgeWebSocketServer {
   readonly pinStore: PinStore;
   readonly sharedStateStore: SharedStateStore;
   readonly antigravityStore: AntigravityStore;
+  readonly antigravityPermissionsStore: AntigravityConfigPermissionsStore;
+  readonly antigravityApprovalHistoryStore: AntigravityApprovalHistoryStore;
   readonly terminalManager: TerminalManager<WebSocket>;
   antigravityUsageCache: { at: number; usage: UsageInfo[] } | undefined;
   private antigravityUsageRead: Promise<UsageInfo[]> | undefined;
@@ -777,6 +792,18 @@ export class BridgeWebSocketServer {
     void this.antigravityStore.init().catch((err) => {
       console.error("[ws] Failed to initialize Antigravity store:", err);
     });
+    this.antigravityPermissionsStore =
+      options.antigravityPermissionsStore ??
+      new AntigravityConfigPermissionsStore();
+    this.antigravityApprovalHistoryStore =
+      options.antigravityApprovalHistoryStore ??
+      new AntigravityApprovalHistoryStore();
+    void this.antigravityApprovalHistoryStore.init().catch((err) => {
+      console.error(
+        "[ws] Failed to initialize Antigravity approval history store:",
+        err,
+      );
+    });
     void this.debugTraceStore.init().catch((err) => {
       console.error("[ws] Failed to initialize debug trace store:", err);
     });
@@ -847,6 +874,20 @@ export class BridgeWebSocketServer {
     this.sessionManager.setAntigravityPermissionGrantsHandler(
       (claudeSessionId, grants) => {
         void this.antigravityStore.setPermissionGrants(claudeSessionId, grants);
+      },
+    );
+    this.sessionManager.setAntigravityPermissionHistoryHandlers(
+      (sessionId, projectPath, event) => {
+        this.antigravityApprovalHistoryStore.recordRequest(event, {
+          sessionId,
+          projectPath,
+        });
+      },
+      (toolUseId, decision) => {
+        void this.antigravityApprovalHistoryStore.recordDecision(
+          toolUseId,
+          decision,
+        );
       },
     );
 
@@ -1548,6 +1589,18 @@ export class BridgeWebSocketServer {
 
       case "get_antigravity_catalog":
         await handleGetAntigravityCatalog(this, msg, ws);
+        break;
+
+      case "get_antigravity_permissions":
+        await handleGetAntigravityPermissions(this, msg, ws);
+        break;
+
+      case "update_antigravity_permission":
+        await handleUpdateAntigravityPermission(this, msg, ws);
+        break;
+
+      case "dismiss_antigravity_approval_history":
+        await handleDismissAntigravityApprovalHistory(this, msg, ws);
         break;
 
       case "set_codex_model":

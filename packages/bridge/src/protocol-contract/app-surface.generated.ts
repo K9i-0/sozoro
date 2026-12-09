@@ -83,6 +83,12 @@ export type AppSent =
       sometimes: "itemId";
     }
   | {
+      type: "dismiss_antigravity_approval_history";
+      from: "ClientMessage.dismissAntigravityApprovalHistory";
+      always: "type";
+      sometimes: "clearAll" | "id" | "requestId" | "sessionId";
+    }
+  | {
       type: "edit_message";
       from: "ClientMessage.editMessage";
       always: "sessionId" | "targetUuid" | "text" | "type";
@@ -105,6 +111,12 @@ export type AppSent =
       from: "ClientMessage.getAntigravityCatalog";
       always: "type";
       sometimes: "requestId";
+    }
+  | {
+      type: "get_antigravity_permissions";
+      from: "ClientMessage.getAntigravityPermissions";
+      always: "type";
+      sometimes: "requestId" | "sessionId";
     }
   | {
       type: "get_debug_bundle";
@@ -707,6 +719,12 @@ export type AppSent =
       sometimes: "sessionId";
     }
   | {
+      type: "update_antigravity_permission";
+      from: "ClientMessage.updateAntigravityPermission";
+      always: "action" | "list" | "rule" | "type";
+      sometimes: "requestId" | "sessionId";
+    }
+  | {
       type: "update_project";
       from: "ClientMessage.updateProject";
       always: "name" | "projectId" | "rootPaths" | "type";
@@ -742,6 +760,11 @@ export type AppRead =
       type: "antigravity_catalog";
       required: never;
       optional: "catalog" | "error" | "requestId";
+    }
+  | {
+      type: "antigravity_permissions";
+      required: never;
+      optional: "configPath" | "error" | "history" | "permissions" | "requestId";
     }
   | {
       type: "archive_result";

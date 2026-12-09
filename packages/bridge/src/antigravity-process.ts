@@ -30,6 +30,11 @@ import type {
   AntigravityPermissionGrants,
 } from "./antigravity-store.js";
 import {
+  extractAntigravityCommandGrantKey,
+  type AntigravityPermissionRequestedEvent,
+} from "./antigravity-permissions.js";
+export { extractAntigravityCommandGrantKey } from "./antigravity-permissions.js";
+import {
   ANTIGRAVITY_DEFAULT_PROFILE,
   SWARM_TOOL_NAMES,
   type SwarmMember,
@@ -342,6 +347,12 @@ export interface AntigravityProcessEvents {
   compaction: [AntigravityCompactionRecord];
   /** Session-scoped "always allow" grants updated for persistence across resumes. */
   permission_grants: [AntigravityPermissionGrants];
+  /** User-facing permission prompt emitted (for Bridge approval history). */
+  permission_requested: [AntigravityPermissionRequestedEvent];
+  /** User decision on a pending permission prompt. */
+  permission_decided: [
+    { toolUseId: string; decision: "approved" | "approved_for_session" | "rejected" },
+  ];
 }
 
 export interface AcpTransportEvents {
@@ -462,168 +473,6 @@ interface SwarmWorker {
   /** When this worker last sent a live ACP turn update on this connection. */
   lastLiveActivityAt?: number;
   lastTool?: string;
-}
-
-/**
- * Shell metacharacters/expansions that disable prefix generalization so an
- * approval cannot silently cover chained, piped, or substituted commands.
- */
-const UNSAFE_PREFIX_SHELL_SYNTAX =
-  /&&|\|\||[;|&<>`\n\r]|\$\(|\$[A-Za-z_{?*@#!-]|\{[^{}]*,[^{}]*\}/;
-
-/** Wrapper or interpreter binaries that execute arbitrary payloads. */
-const WRAPPER_BINARIES = new Set([
-  "env",
-  "sudo",
-  "doas",
-  "su",
-  "timeout",
-  "xargs",
-  "eval",
-  "exec",
-  "nohup",
-  "nice",
-  "fish",
-  "dash",
-  "pwsh",
-  "cmd",
-  "python",
-  "python3",
-  "ruby",
-  "perl",
-  "php",
-  "osascript",
-]);
-
-/** Shell/runtime binaries that may only generalize when given an explicit script path. */
-const SCRIPT_RUNNERS = new Set(["bash", "sh", "zsh", "node"]);
-
-/** Destructive or arbitrary I/O commands kept at exact-match granularity. */
-const EXACT_ONLY_BINARIES = new Set([
-  "rm",
-  "rmdir",
-  "mv",
-  "cp",
-  "chmod",
-  "chown",
-  "chgrp",
-  "dd",
-  "mkfs",
-  "kill",
-  "pkill",
-  "killall",
-  "curl",
-  "wget",
-  "ssh",
-  "scp",
-  "rsync",
-  "open",
-  "launchctl",
-  "systemctl",
-]);
-
-/** Binaries whose subcommands have a nested action word (e.g. `gh run view`). */
-const THREE_TOKEN_SUBCOMMAND_GROUPS: Record<string, Set<string>> = {
-  gh: new Set([
-    "run",
-    "pr",
-    "issue",
-    "release",
-    "workflow",
-    "repo",
-    "cache",
-    "secret",
-    "variable",
-  ]),
-  npm: new Set(["run", "run-script"]),
-  pnpm: new Set(["run"]),
-  yarn: new Set(["run"]),
-  mise: new Set(["exec", "run"]),
-};
-
-function tokenizeSimpleCommand(command: string): string[] | null {
-  const tokens: string[] = [];
-  let current = "";
-  let quote: "'" | '"' | null = null;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (quote) {
-      if (ch === "\\" && quote === '"' && i + 1 < command.length) {
-        current += command[++i];
-      } else if (ch === quote) {
-        quote = null;
-      } else {
-        current += ch;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (current.length > 0) {
-        tokens.push(current);
-        current = "";
-      }
-      continue;
-    }
-    current += ch;
-  }
-  if (quote !== null) return null;
-  if (current.length > 0) tokens.push(current);
-  return tokens;
-}
-
-/**
- * Derives the session grant key for a shell command, matching `agy` CLI's
- * prefix generalization for safe single commands (e.g. `git push`, `dart format`,
- * `gh run view`, `node scripts/release/monitor.mjs`) and falling back to an
- * exact match whenever shell composition, wrappers, or destructive commands are
- * present.
- */
-export function extractAntigravityCommandGrantKey(rawCommand: string): string {
-  const trimmed = rawCommand.trim();
-  if (!trimmed) return "";
-  const exact = `exact:${trimmed}`;
-  if (UNSAFE_PREFIX_SHELL_SYNTAX.test(trimmed)) return exact;
-
-  const tokens = tokenizeSimpleCommand(trimmed);
-  if (!tokens || tokens.length < 2) return exact;
-
-  const first = tokens[0];
-  // Inline env assignments (`FOO=bar cmd`) stay exact-match.
-  if (first.includes("=")) return exact;
-  const bin = basename(first);
-  if (WRAPPER_BINARIES.has(bin) || EXACT_ONLY_BINARIES.has(bin)) return exact;
-
-  if (SCRIPT_RUNNERS.has(bin)) {
-    const script = tokens[1];
-    // Inline `-c` / `-e` flags stay exact-match; explicit script paths generalize.
-    if (!script || script.startsWith("-")) return exact;
-    return `prefix:${first} ${script}`;
-  }
-
-  // `git -C <dir> <subcmd> ...` keeps the target directory in the prefix.
-  if (bin === "git" && tokens[1] === "-C") {
-    const dir = tokens[2];
-    const subcmd = tokens[3];
-    if (!dir || !subcmd || subcmd.startsWith("-")) return exact;
-    return `prefix:${first} -C ${dir} ${subcmd}`;
-  }
-
-  const second = tokens[1];
-  if (!second || second.startsWith("-")) return exact;
-
-  const nested = THREE_TOKEN_SUBCOMMAND_GROUPS[bin];
-  if (nested?.has(second)) {
-    const third = tokens[2];
-    if (third && !third.startsWith("-")) {
-      return `prefix:${first} ${second} ${third}`;
-    }
-  }
-
-  return `prefix:${first} ${second}`;
 }
 
 interface ToolCallState {
@@ -3965,6 +3814,42 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       this.toolCalls.get(toolUseId)?.autoReview ??
       (worker ? this.workerAutoReview.get(toolUseId) : undefined);
 
+    const mcpSlash = mcp ? mcp.key.indexOf("/") : -1;
+    const mcpServer = mcp && mcpSlash > 0 ? mcp.key.slice(0, mcpSlash) : undefined;
+    const mcpTool = mcp && mcpSlash > 0 ? mcp.key.slice(mcpSlash + 1) : undefined;
+    const rawContentPath = Array.isArray(toolCall.content)
+      ? toolCall.content
+          .filter(isRecord)
+          .map((item) => stringOr(item.path))
+          .find((p) => p.length > 0)
+      : undefined;
+    const filePath =
+      kind === "edit"
+        ? rawContentPath ||
+          firstLocation(toolCall) ||
+          firstString(rawInput, ["Path", "TargetFile", "AbsolutePath", "path", "file_path"]) ||
+          undefined
+        : kind === "read"
+          ? firstString(rawInput, ["Path", "AbsolutePath", "path", "file_path"]) ||
+            firstLocation(toolCall) ||
+            undefined
+          : undefined;
+    const url =
+      firstString(rawInput, ["Url", "url", "URL", "TargetUrl"]) || undefined;
+    const rawToolName = stringOr(toolCall.name) || undefined;
+    const permissionEvent: AntigravityPermissionRequestedEvent = {
+      toolUseId,
+      toolKind: kind,
+      toolName,
+      ...(rawToolName ? { rawToolName } : {}),
+      ...(kind === "execute" && !mcp && command ? { command } : {}),
+      ...(mcpServer && mcpTool ? { mcpServer, mcpTool } : {}),
+      ...(filePath ? { filePath } : {}),
+      ...(url ? { url } : {}),
+      ...(this.permissionMode ? { permissionMode: this.permissionMode } : {}),
+      ...(autoReview ? { autoReview: cloneAutoReviewMetadata(autoReview) } : {}),
+    };
+
     if (worker) {
       // The worker's own tool calls are not shown, so nothing has introduced
       // this one yet.
@@ -3999,6 +3884,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           ...(autoReview ? { autoReview: cloneAutoReviewMetadata(autoReview) } : {}),
         });
         this.setStatus("waiting_approval");
+        this.emit("permission_requested", permissionEvent);
         this.emitMessage({
           type: "permission_request",
           toolUseId,
@@ -4026,6 +3912,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     // Status first: the session summary broadcast with the request must
     // already say "waiting_approval", or clients drop the approval again.
     this.setStatus("waiting_approval");
+    this.emit("permission_requested", permissionEvent);
     this.emitMessage({
       type: "permission_request",
       toolUseId,
@@ -4078,6 +3965,10 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       this.emitToolResult(pending.toolUseId, "Approved", outcome);
     }
     this.resumeRunningIfSettled();
+    this.emit("permission_decided", {
+      toolUseId: pending.toolUseId,
+      decision: outcome,
+    });
     if (outcome === "rejected" && !pending.worker) this.armSelfTurnEnd();
     return true;
   }

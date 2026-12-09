@@ -36,6 +36,7 @@ import type {
   AntigravityCompactionRecord,
   AntigravityPermissionGrants,
 } from "./antigravity-store.js";
+import type { AntigravityPermissionRequestedEvent } from "./antigravity-permissions.js";
 import type {
   ServerMessage,
   ProcessStatus,
@@ -550,6 +551,19 @@ export class SessionManager {
   private onAntigravityPermissionGrants:
     | ((claudeSessionId: string, grants: AntigravityPermissionGrants) => void)
     | null = null;
+  private onAntigravityPermissionRequested:
+    | ((
+        sessionId: string,
+        projectPath: string,
+        event: AntigravityPermissionRequestedEvent,
+      ) => void)
+    | null = null;
+  private onAntigravityPermissionDecided:
+    | ((
+        toolUseId: string,
+        decision: "approved" | "approved_for_session" | "rejected",
+      ) => void)
+    | null = null;
   private readonly idleSessionTtlMs: number;
   private idleEvictionTimer: ReturnType<typeof setInterval>;
   /** Null unless session messaging is enabled (docs/session-messaging.md). */
@@ -610,6 +624,26 @@ export class SessionManager {
       | null,
   ): void {
     this.onAntigravityPermissionGrants = handler;
+  }
+
+  /** Receives Antigravity user-facing permission requests and decisions for approval history. */
+  setAntigravityPermissionHistoryHandlers(
+    onRequested:
+      | ((
+          sessionId: string,
+          projectPath: string,
+          event: AntigravityPermissionRequestedEvent,
+        ) => void)
+      | null,
+    onDecided:
+      | ((
+          toolUseId: string,
+          decision: "approved" | "approved_for_session" | "rejected",
+        ) => void)
+      | null,
+  ): void {
+    this.onAntigravityPermissionRequested = onRequested;
+    this.onAntigravityPermissionDecided = onDecided;
   }
 
   constructor(
@@ -1206,6 +1240,18 @@ export class SessionManager {
         if (providerSessionId) {
           this.onAntigravityPermissionGrants?.(providerSessionId, grants);
         }
+      });
+      proc.on("permission_requested", (event) => {
+        if (this.sessions.get(id) !== session) return;
+        this.onAntigravityPermissionRequested?.(
+          session.id,
+          session.projectPath,
+          event,
+        );
+      });
+      proc.on("permission_decided", ({ toolUseId, decision }) => {
+        if (this.sessions.get(id) !== session) return;
+        this.onAntigravityPermissionDecided?.(toolUseId, decision);
       });
     }
 

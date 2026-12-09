@@ -2529,8 +2529,49 @@ describe("parseClientMessage field contracts", () => {
     "get_prompt_history_backup_info",
     "list_projects",
     "get_antigravity_catalog",
+    "get_antigravity_permissions",
   ])("%s needs no fields", (type) => {
     expectContract({ type }, { accept: [{ requestId: "r1" }] });
+  });
+
+  it("validates Antigravity permission management messages", () => {
+    expectContract(
+      {
+        type: "update_antigravity_permission",
+        action: "add",
+        list: "allow",
+        rule: "command(git push)",
+      },
+      {
+        accept: [
+          { action: "remove", list: "deny", requestId: "r1", sessionId: "s1" },
+          { list: "ask" },
+        ],
+        reject: [
+          { action: "edit" },
+          { list: "other" },
+          { rule: "" },
+          { rule: "   " },
+          { requestId: 42 },
+          { sessionId: 99 },
+        ],
+      },
+    );
+    expectContract(
+      {
+        type: "dismiss_antigravity_approval_history",
+        id: "command:command(git push)",
+      },
+      {
+        accept: [{ id: undefined, clearAll: true, requestId: "r2", sessionId: "s1" }],
+        reject: [
+          { id: undefined, clearAll: false },
+          { id: "" },
+          { clearAll: "yes" },
+          { requestId: 123 },
+        ],
+      },
+    );
   });
 
   it("get_history_delta", () => {

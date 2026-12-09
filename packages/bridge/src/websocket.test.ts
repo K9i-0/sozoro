@@ -18,6 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PinStore } from "./pin-store.js";
 import { SharedStateStore } from "./shared-state-store.js";
 import { AntigravityStore } from "./antigravity-store.js";
+import {
+  AntigravityApprovalHistoryStore,
+  AntigravityConfigPermissionsStore,
+} from "./antigravity-permissions.js";
 import { resolvePlatformPath } from "./path-utils.js";
 import { MediaStore } from "./media-store.js";
 import { ImageStore } from "./image-store.js";
@@ -162,6 +166,7 @@ vi.mock("./session.js", () => ({
     setAssistantImageResolver(): void {}
     setAntigravityCompactionHandler(): void {}
     setAntigravityPermissionGrantsHandler(): void {}
+    setAntigravityPermissionHistoryHandlers(): void {}
     hasPendingMessages(): boolean {
       return false;
     }
@@ -1440,6 +1445,94 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         });
         expect(fetchAntigravityCatalog).toHaveBeenCalledTimes(1);
         restarted.close();
+        rmSync(dir, { recursive: true, force: true });
+      });
+
+      it("manages Antigravity shared permissions and Bridge approval history over WebSocket", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "ccpocket-ag-perms-ws-"));
+        const configPath = join(dir, "config.json");
+        const permissionsStore = new AntigravityConfigPermissionsStore(configPath);
+        const historyStore = new AntigravityApprovalHistoryStore(dir);
+        await historyStore.init();
+        historyStore.recordRequest(
+          {
+            toolUseId: "tu-1",
+            toolKind: "execute",
+            toolName: "Bash",
+            command: "gh run list --limit 5",
+            permissionMode: "auto",
+          },
+          { sessionId: "s-1", projectPath: "/repo" },
+        );
+
+        const bridge = new BridgeWebSocketServer({
+          server: httpServer,
+          detectAntigravity: async () => true,
+          antigravityStore: new AntigravityStore(dir),
+          antigravityPermissionsStore: permissionsStore,
+          antigravityApprovalHistoryStore: historyStore,
+        });
+        await (bridge as any).refreshAntigravityAvailability();
+        expect(catalogOf(bridge).protocolCapabilities).toContain(
+          "antigravity_permissions_v1",
+        );
+
+        const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        await (bridge as any).handleClientMessage(
+          {
+            type: "get_antigravity_permissions",
+            requestId: "ag-perm-1",
+            sessionId: "s-1",
+          },
+          ws,
+        );
+        const first = JSON.parse(ws.send.mock.calls.at(-1)[0]);
+        expect(first).toMatchObject({
+          type: "antigravity_permissions",
+          requestId: "ag-perm-1",
+          configPath,
+          permissions: { allow: [], ask: [], deny: [] },
+        });
+        expect(first.history).toHaveLength(1);
+        expect(first.history[0].suggestedRule).toBe("command(gh run list)");
+        expect(first.history[0].alreadyAllowed).toBe(false);
+
+        await (bridge as any).handleClientMessage(
+          {
+            type: "update_antigravity_permission",
+            requestId: "ag-perm-2",
+            action: "add",
+            list: "allow",
+            rule: "command(gh run list)",
+            sessionId: "s-1",
+          },
+          ws,
+        );
+        const second = JSON.parse(ws.send.mock.calls.at(-1)[0]);
+        expect(second).toMatchObject({
+          type: "antigravity_permissions",
+          requestId: "ag-perm-2",
+          permissions: { allow: ["command(gh run list)"], ask: [], deny: [] },
+        });
+        expect(second.history[0].alreadyAllowed).toBe(true);
+
+        await (bridge as any).handleClientMessage(
+          {
+            type: "dismiss_antigravity_approval_history",
+            requestId: "ag-perm-3",
+            id: second.history[0].id,
+            sessionId: "s-1",
+          },
+          ws,
+        );
+        const third = JSON.parse(ws.send.mock.calls.at(-1)[0]);
+        expect(third).toMatchObject({
+          type: "antigravity_permissions",
+          requestId: "ag-perm-3",
+        });
+        expect(third.history).toEqual([]);
+
+        bridge.close();
         rmSync(dir, { recursive: true, force: true });
       });
 
