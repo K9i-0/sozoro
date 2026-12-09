@@ -5733,4 +5733,20 @@ class AppLocalizationsKo extends AppLocalizations {
   String autoReviewTriggerRule(String rule) {
     return '일치 규칙: $rule';
   }
+
+  @override
+  String get attachMediaFile => 'PDF·오디오·동영상 첨부';
+
+  @override
+  String mediaAttachmentLimitReached(int max) {
+    return '최대 $max개의 미디어 파일을 첨부할 수 있습니다';
+  }
+
+  @override
+  String mediaAttachmentTooLarge(int maxMb) {
+    return '각 파일은 ${maxMb}MB 이하여야 합니다';
+  }
+
+  @override
+  String get mediaAttachmentUnsupported => 'PDF, 오디오, 동영상 파일만 첨부할 수 있습니다';
 }

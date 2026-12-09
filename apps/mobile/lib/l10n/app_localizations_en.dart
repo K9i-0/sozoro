@@ -5919,4 +5919,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String autoReviewTriggerRule(String rule) {
     return 'Matched rule: $rule';
   }
+
+  @override
+  String get attachMediaFile => 'Attach PDF, audio, or video';
+
+  @override
+  String mediaAttachmentLimitReached(int max) {
+    return 'Up to $max media files can be attached';
+  }
+
+  @override
+  String mediaAttachmentTooLarge(int maxMb) {
+    return 'Each file must be $maxMb MB or smaller';
+  }
+
+  @override
+  String get mediaAttachmentUnsupported =>
+      'Only PDF, audio, and video files can be attached';
 }

@@ -341,6 +341,7 @@ class ChatMessageHandler {
         :final isMeta,
         :final imageCount,
         :final imageUrls,
+        :final attachments,
         :final timestamp,
       ):
         // Skip synthetic and meta messages (e.g. plan approval, Task agent
@@ -366,6 +367,7 @@ class ChatMessageHandler {
             UserChatEntry(
               text,
               clientMessageId: clientMessageId,
+              attachments: attachments,
               status: MessageStatus.sent,
             ),
           ],
@@ -761,6 +763,7 @@ class ChatMessageHandler {
             messageUuid: m.userMessageUuid,
             imageCount: m.imageCount,
             imageUrls: m.imageUrls,
+            attachments: m.attachments,
             timestamp: ts,
           ),
         );

@@ -153,6 +153,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       state.status == ProcessStatus.idle &&
       state.queuedInput == null;
 
+  /// Non-image media attachments (PDF, audio, video) for Antigravity 1.5.27+.
+  bool get supportsMediaAttachments =>
+      isAntigravity &&
+      _bridge.supportsAntigravityMedia &&
+      state.antigravitySettings?.supportsMediaAttachments != false;
+
   /// The sandbox chip (Claude restarts the session to toggle it).
   bool get supportsSandboxToggle => isClaude;
 
@@ -1980,10 +1986,13 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   Future<bool> sendMessage(
     String text, {
     List<({Uint8List bytes, String mimeType})>? images,
+    List<({Uint8List bytes, String mimeType, String name})>? attachments,
     Iterable<String>? mentionablePaths,
     InputDelivery? delivery,
   }) async {
-    if (text.trim().isEmpty && (images == null || images.isEmpty)) {
+    if (text.trim().isEmpty &&
+        (images == null || images.isEmpty) &&
+        (attachments == null || attachments.isEmpty)) {
       return false;
     }
     text = toNativeSkillTriggers(text);
@@ -2045,6 +2054,15 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         sessionId: sessionId,
         clientMessageId: clientMessageId,
         imageBytesList: images?.map((i) => i.bytes).toList(),
+        attachments: attachments
+            ?.map(
+              (a) => MediaAttachmentSummary(
+                name: a.name,
+                mimeType: a.mimeType,
+                size: a.bytes.length,
+              ),
+            )
+            .toList(),
         status: isOffline ? MessageStatus.queued : MessageStatus.sending,
         messageUuid: isCodex ? _nextOptimisticCodexUserTurnUuid() : null,
       );
@@ -2075,6 +2093,20 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           .toList();
     }
 
+    // Encode non-image media attachments (PDF, audio, video) for Antigravity 1.5.27+
+    List<Map<String, String>>? attachmentPayloads;
+    if (attachments != null && attachments.isNotEmpty) {
+      attachmentPayloads = attachments
+          .map(
+            (a) => {
+              'base64': base64Encode(a.bytes),
+              'mimeType': a.mimeType,
+              'name': a.name,
+            },
+          )
+          .toList();
+    }
+
     final deliveryPendingItem = usesQueue && !isOffline
         ? QueuedInputItem(
             itemId: '$deliveryPendingQueuedInputPrefix$clientMessageId',
@@ -2102,6 +2134,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           clientMessageId: clientMessageId,
           baseSeq: baseSeq,
           images: imagePayloads,
+          attachments: attachmentPayloads,
           skill: structuredMentions.skills.isNotEmpty
               ? structuredMentions.skills.first
               : null,

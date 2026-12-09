@@ -2065,5 +2065,9 @@
   "autoReviewTriggerDefaultFallback": "이 모드에서는 수동 승인이 필요합니다",
   "autoReviewTriggerOutsideWorkspace": "워크스페이스 외부에 접근합니다",
   "autoReviewTriggerHighRisk": "위험할 수 있는 작업으로 감지되었습니다",
-  "autoReviewTriggerRule": "일치 규칙: {rule}"
+  "autoReviewTriggerRule": "일치 규칙: {rule}",
+  "attachMediaFile": "PDF·오디오·동영상 첨부",
+  "mediaAttachmentLimitReached": "최대 {max}개의 미디어 파일을 첨부할 수 있습니다",
+  "mediaAttachmentTooLarge": "각 파일은 {maxMb}MB 이하여야 합니다",
+  "mediaAttachmentUnsupported": "PDF, 오디오, 동영상 파일만 첨부할 수 있습니다"
 }

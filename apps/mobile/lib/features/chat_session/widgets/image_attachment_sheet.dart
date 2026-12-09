@@ -13,6 +13,7 @@ class ImageAttachmentSheet extends StatelessWidget {
     required this.onGallery,
     required this.onClipboard,
     required this.onSketch,
+    this.onPickMediaFile,
     this.onNativeImage,
   });
 
@@ -20,6 +21,7 @@ class ImageAttachmentSheet extends StatelessWidget {
   final VoidCallback onGallery;
   final VoidCallback onClipboard;
   final VoidCallback onSketch;
+  final VoidCallback? onPickMediaFile;
   final void Function(Uint8List bytes, String mimeType)? onNativeImage;
 
   @override
@@ -52,6 +54,15 @@ class ImageAttachmentSheet extends StatelessWidget {
                 label: l.drawSketch,
                 onPressed: onSketch,
               ),
+              if (onPickMediaFile != null) ...[
+                const SizedBox(height: 10),
+                IOSAttachmentActionButton(
+                  key: const ValueKey('attach_media_file'),
+                  icon: CupertinoIcons.doc_on_doc,
+                  label: l.attachMediaFile,
+                  onPressed: onPickMediaFile!,
+                ),
+              ],
             ],
           ),
         ),
@@ -83,6 +94,13 @@ class ImageAttachmentSheet extends StatelessWidget {
             title: Text(l.drawSketch),
             onTap: onSketch,
           ),
+          if (onPickMediaFile != null)
+            ListTile(
+              key: const ValueKey('attach_media_file'),
+              leading: const Icon(Icons.attach_file),
+              title: Text(l.attachMediaFile),
+              onTap: onPickMediaFile,
+            ),
         ],
       ),
     );

@@ -5626,4 +5626,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String autoReviewTriggerRule(String rule) {
     return '匹配规则：$rule';
   }
+
+  @override
+  String get attachMediaFile => '附加 PDF、音频或视频';
+
+  @override
+  String mediaAttachmentLimitReached(int max) {
+    return '最多可附加 $max 个媒体文件';
+  }
+
+  @override
+  String mediaAttachmentTooLarge(int maxMb) {
+    return '单个文件不能超过 $maxMb MB';
+  }
+
+  @override
+  String get mediaAttachmentUnsupported => '仅支持附加 PDF、音频和视频文件';
 }

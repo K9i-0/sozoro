@@ -226,6 +226,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsAntigravityFork =>
       _protocolCapabilities.contains('antigravity_fork_v1');
 
+  /// The Bridge accepts PDF, audio, and video prompt attachments (`agy` 1.5.27+).
+  bool get supportsAntigravityMedia =>
+      _protocolCapabilities.contains('antigravity_media_v1');
+
   /// What a new Antigravity session offers, as last reported by the Bridge.
   AntigravitySettings? get antigravityCatalog => _antigravityCatalog;
   AntigravitySettings? _antigravityCatalog;

@@ -2396,5 +2396,19 @@
     "placeholders": {
       "rule": { "type": "String" }
     }
-  }
+  },
+  "attachMediaFile": "PDF・音声・動画を添付",
+  "mediaAttachmentLimitReached": "添付できるファイルは最大{max}件です",
+  "@mediaAttachmentLimitReached": {
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "mediaAttachmentTooLarge": "1ファイルあたり{maxMb}MB以下にしてください",
+  "@mediaAttachmentTooLarge": {
+    "placeholders": {
+      "maxMb": { "type": "int" }
+    }
+  },
+  "mediaAttachmentUnsupported": "PDF・音声・動画ファイルのみ添付できます"
 }

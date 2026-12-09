@@ -2162,5 +2162,19 @@
     "placeholders": {
       "rule": { "type": "String" }
     }
-  }
+  },
+  "attachMediaFile": "Attach PDF, audio, or video",
+  "mediaAttachmentLimitReached": "Up to {max} media files can be attached",
+  "@mediaAttachmentLimitReached": {
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "mediaAttachmentTooLarge": "Each file must be {maxMb} MB or smaller",
+  "@mediaAttachmentTooLarge": {
+    "placeholders": {
+      "maxMb": { "type": "int" }
+    }
+  },
+  "mediaAttachmentUnsupported": "Only PDF, audio, and video files can be attached"
 }

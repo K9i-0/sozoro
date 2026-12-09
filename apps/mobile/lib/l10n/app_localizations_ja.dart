@@ -5695,4 +5695,20 @@ class AppLocalizationsJa extends AppLocalizations {
   String autoReviewTriggerRule(String rule) {
     return 'ルール一致: $rule';
   }
+
+  @override
+  String get attachMediaFile => 'PDF・音声・動画を添付';
+
+  @override
+  String mediaAttachmentLimitReached(int max) {
+    return '添付できるファイルは最大$max件です';
+  }
+
+  @override
+  String mediaAttachmentTooLarge(int maxMb) {
+    return '1ファイルあたり${maxMb}MB以下にしてください';
+  }
+
+  @override
+  String get mediaAttachmentUnsupported => 'PDF・音声・動画ファイルのみ添付できます';
 }

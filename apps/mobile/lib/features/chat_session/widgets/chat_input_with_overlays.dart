@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../../../utils/media_file_types.dart';
 
 import '../../github/state/github_selection_state.dart';
 import '../../github/widgets/github_selection_cards.dart';
@@ -167,6 +170,8 @@ class ChatInputWithOverlays extends HookWidget {
     final attachedImages = useState<List<({Uint8List bytes, String mimeType})>>(
       [],
     );
+    final attachedMediaFiles =
+        useState<List<({Uint8List bytes, String mimeType, String name})>>([]);
     final attachedSketchDocuments = useState<Map<int, String>>({});
     final activeSessionId = useRef(sessionId);
     activeSessionId.value = sessionId;
@@ -177,6 +182,7 @@ class ChatInputWithOverlays extends HookWidget {
       final draftService = context.read<DraftService>();
       final imageDrafts = draftService.getImageDraft(sessionId);
       attachedImages.value = imageDrafts ?? [];
+      attachedMediaFiles.value = [];
       attachedSketchDocuments.value = draftService.getSketchDocuments(
         sessionId,
       );
@@ -904,6 +910,7 @@ class ChatInputWithOverlays extends HookWidget {
       final text = inputSnapshot.trim();
       if (text.isEmpty &&
           attachedImages.value.isEmpty &&
+          attachedMediaFiles.value.isEmpty &&
           attachedDiffSelection.value == null &&
           feedbackEntries.isEmpty &&
           githubItems.isEmpty) {
@@ -915,6 +922,7 @@ class ChatInputWithOverlays extends HookWidget {
       final cubit = context.read<ChatSessionCubit>();
       final draftService = context.read<DraftService>();
       final images = List.of(attachedImages.value);
+      final mediaFiles = List.of(attachedMediaFiles.value);
       final imageDraftRevision = draftService.imageDraftRevision(sessionId);
       final selection = attachedDiffSelection.value;
 
@@ -972,11 +980,14 @@ class ChatInputWithOverlays extends HookWidget {
           attachmentIndices: prepared.indices,
         );
         final messageToSend = finalText.isEmpty
-            ? 'What is in this image?'
+            ? (prepared.images.isNotEmpty
+                  ? 'What is in this image?'
+                  : 'Please check the attached file.')
             : finalText;
         final accepted = await cubit.sendMessage(
           messageToSend,
           images: prepared.images.isEmpty ? null : prepared.images,
+          attachments: mediaFiles.isEmpty ? null : mediaFiles,
           mentionablePaths: projectFiles,
           delivery: delivery ?? busyDelivery,
         );
@@ -1020,6 +1031,16 @@ class ChatInputWithOverlays extends HookWidget {
           attachedImages.value = remainingImages;
           attachedSketchDocuments.value = remainingSketchDocuments;
           saveAttachments();
+        }
+
+        if (mediaFiles.isNotEmpty) {
+          attachedMediaFiles.value = attachedMediaFiles.value
+              .where(
+                (item) => !mediaFiles.any(
+                  (sent) => identical(sent.bytes, item.bytes),
+                ),
+              )
+              .toList();
         }
 
         if (selection != null &&
@@ -1208,7 +1229,93 @@ class ChatInputWithOverlays extends HookWidget {
       return hasClipboardImage();
     }
 
+    Future<void> pickMediaFiles() async {
+      const maxFiles = 5;
+      const maxFileBytes = 20 * 1024 * 1024;
+      const maxTotalBytes = 25 * 1024 * 1024;
+      final l = AppLocalizations.of(context);
+      final remaining = maxFiles - attachedMediaFiles.value.length;
+      if (remaining <= 0) {
+        AppToast.of(context).show(l.mediaAttachmentLimitReached(maxFiles));
+        return;
+      }
+
+      const allowedExtensions = <String>[
+        'pdf',
+        'wav',
+        'mp3',
+        'm4a',
+        'aac',
+        'flac',
+        'ogg',
+        'opus',
+        'aif',
+        'aiff',
+        'aifc',
+        'mp4',
+        'mov',
+        'm4v',
+        'webm',
+        'mkv',
+        'avi',
+        'mpg',
+        'mpeg',
+      ];
+      final picked = await openFiles(
+        acceptedTypeGroups: const [
+          XTypeGroup(label: 'PDF, Audio, Video', extensions: allowedExtensions),
+        ],
+      );
+      if (picked.isEmpty || !context.mounted) return;
+
+      var currentTotal = attachedMediaFiles.value.fold<int>(
+        0,
+        (sum, item) => sum + item.bytes.length,
+      );
+      final added = <({Uint8List bytes, String mimeType, String name})>[];
+      var sawUnsupported = false;
+      var sawTooLarge = false;
+
+      for (final file in picked.take(remaining)) {
+        final name = file.name.isNotEmpty
+            ? file.name
+            : file.path.replaceAll('\\', '/').split('/').last;
+        final ext = mediaFileExtensionForPath(name);
+        final String? mimeType = ext == 'pdf'
+            ? 'application/pdf'
+            : (ext == null ? null : mediaFileTypesByExtension[ext]?.mimeType);
+        if (mimeType == null) {
+          sawUnsupported = true;
+          continue;
+        }
+        final bytes = await file.readAsBytes();
+        if (!context.mounted) return;
+        if (bytes.isEmpty ||
+            bytes.length > maxFileBytes ||
+            currentTotal + bytes.length > maxTotalBytes) {
+          sawTooLarge = true;
+          continue;
+        }
+        currentTotal += bytes.length;
+        added.add((bytes: bytes, mimeType: mimeType, name: name));
+      }
+
+      if (added.isNotEmpty) {
+        attachedMediaFiles.value = [...attachedMediaFiles.value, ...added];
+      }
+      if (sawTooLarge) {
+        AppToast.of(context).show(l.mediaAttachmentTooLarge(20));
+      } else if (sawUnsupported) {
+        AppToast.of(context).show(l.mediaAttachmentUnsupported);
+      } else if (picked.length > remaining) {
+        AppToast.of(context).show(l.mediaAttachmentLimitReached(maxFiles));
+      }
+    }
+
     Future<void> showAttachOptions() async {
+      final canAttachMedia = context
+          .read<ChatSessionCubit>()
+          .supportsMediaAttachments;
       await showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
@@ -1232,6 +1339,12 @@ class ChatInputWithOverlays extends HookWidget {
             Navigator.pop(sheetContext);
             openSketch();
           },
+          onPickMediaFile: canAttachMedia
+              ? () {
+                  Navigator.pop(sheetContext);
+                  pickMediaFiles();
+                }
+              : null,
         ),
       );
     }
@@ -1268,6 +1381,7 @@ class ChatInputWithOverlays extends HookWidget {
       final composerEmpty =
           inputController.text.trim().isEmpty &&
           attachedImages.value.isEmpty &&
+          attachedMediaFiles.value.isEmpty &&
           attachedDiffSelection.value == null;
       context.read<ChatSessionCubit>().interrupt(retract: composerEmpty);
     }
@@ -1443,6 +1557,15 @@ class ChatInputWithOverlays extends HookWidget {
                             : () =>
                                   onOpenGitScreen!(attachedDiffSelection.value),
                       ),
+                      if (attachedMediaFiles.value.isNotEmpty)
+                        _AttachedMediaPreviewBar(
+                          files: attachedMediaFiles.value,
+                          onRemove: (index) {
+                            attachedMediaFiles.value = [
+                              ...attachedMediaFiles.value,
+                            ]..removeAt(index);
+                          },
+                        ),
                       ChatInputBar(
                         inputController: inputController,
                         status: status,
@@ -1451,6 +1574,7 @@ class ChatInputWithOverlays extends HookWidget {
                             !isSending.value &&
                             (hasInputText.value ||
                                 attachedImages.value.isNotEmpty ||
+                                attachedMediaFiles.value.isNotEmpty ||
                                 attachedDiffSelection.value != null ||
                                 feedbackEntries.isNotEmpty ||
                                 githubItems.isNotEmpty),
@@ -1935,6 +2059,86 @@ class _TextOffsetEdit {
 ///
 /// The sheet is at most 70% of the screen, plus the keyboard's height while
 /// it is up, so the rows stay visible during a search.
+class _AttachedMediaPreviewBar extends StatelessWidget {
+  final List<({Uint8List bytes, String mimeType, String name})> files;
+  final ValueChanged<int> onRemove;
+
+  const _AttachedMediaPreviewBar({required this.files, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: SizedBox(
+        key: const ValueKey('attached_media_chips'),
+        height: 36,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: files.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 6),
+          itemBuilder: (context, index) {
+            final item = files[index];
+            final lowerMime = item.mimeType.toLowerCase();
+            final icon = lowerMime.startsWith('application/pdf')
+                ? Icons.picture_as_pdf_outlined
+                : lowerMime.startsWith('audio/')
+                ? Icons.audiotrack_outlined
+                : Icons.videocam_outlined;
+            final bytes = item.bytes.length;
+            final sizeLabel = bytes < 1024
+                ? '${bytes}B'
+                : bytes < 1024 * 1024
+                ? '${(bytes / 1024).toStringAsFixed(0)}KB'
+                : '${(bytes / (1024 * 1024)).toStringAsFixed(1)}MB';
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: cs.outlineVariant),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: cs.primary),
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    sizeLabel,
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    key: ValueKey('remove_media_attachment_$index'),
+                    onTap: () => onRemove(index),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Icon(
+                      Icons.close,
+                      size: 15,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class _PromptHistorySheetFrame extends StatelessWidget {
   const _PromptHistorySheetFrame({required this.child});
 

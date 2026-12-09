@@ -135,6 +135,7 @@ class ChatEntryWidget extends StatelessWidget {
                   onEditMessage != null &&
                       user.messageUuid != null &&
                       user.imageCount == 0 &&
+                      user.attachments.isEmpty &&
                       user.status == MessageStatus.sent
                   ? (text) => onEditMessage!(user, text)
                   : null,
@@ -146,6 +147,7 @@ class ChatEntryWidget extends StatelessWidget {
               httpBaseUrl: httpBaseUrl,
               imageBytesList: user.imageBytesList,
               imageCount: user.imageCount,
+              attachments: user.attachments,
               documentId: documentId,
               documentOrder: documentOrder,
             ),

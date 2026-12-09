@@ -428,6 +428,10 @@ class AntigravitySettings {
   /// `null` on older Bridges or before initialization completes.
   final bool? supportsFork;
 
+  /// Whether the `agy` CLI for this session advertises `promptCapabilities.audio`
+  /// (PDF, audio, and video prompt input in `agy` 1.5.27+).
+  final bool? supportsMediaAttachments;
+
   const AntigravitySettings({
     this.model,
     this.models = const [],
@@ -442,6 +446,7 @@ class AntigravitySettings {
     this.contextUsage,
     this.agentVersion,
     this.supportsFork,
+    this.supportsMediaAttachments,
   });
 
   static AntigravitySettings? fromJsonOrNull(Object? json) {
@@ -478,6 +483,9 @@ class AntigravitySettings {
       agentVersion: text(json['agentVersion']),
       supportsFork: json['supportsFork'] is bool
           ? json['supportsFork'] as bool
+          : null,
+      supportsMediaAttachments: json['supportsMediaAttachments'] is bool
+          ? json['supportsMediaAttachments'] as bool
           : null,
     );
   }
@@ -1967,6 +1975,10 @@ sealed class ServerMessage {
                 .whereType<String>()
                 .toList() ??
             const [],
+        attachments: [
+          for (final item in json['attachments'] as List? ?? const [])
+            ?MediaAttachmentSummary.fromJsonOrNull(item),
+        ],
       ),
       'rewind_preview' => RewindPreviewMessage(
         canRewind: json['canRewind'] as bool? ?? false,
@@ -4904,6 +4916,41 @@ class ToolUseSummaryMessage implements ServerMessage {
   });
 }
 
+/// Metadata for a non-image media attachment (PDF, audio, video) sent with a user prompt.
+class MediaAttachmentSummary {
+  final String name;
+  final String mimeType;
+  final int? size;
+
+  const MediaAttachmentSummary({
+    required this.name,
+    required this.mimeType,
+    this.size,
+  });
+
+  bool get isPdf => mimeType.toLowerCase().startsWith('application/pdf');
+  bool get isAudio => mimeType.toLowerCase().startsWith('audio/');
+  bool get isVideo => mimeType.toLowerCase().startsWith('video/');
+
+  static MediaAttachmentSummary? fromJsonOrNull(Object? raw) {
+    if (raw is! Map) return null;
+    final name = raw['name'];
+    final mimeType = raw['mimeType'];
+    if (name is! String ||
+        name.isEmpty ||
+        mimeType is! String ||
+        mimeType.isEmpty) {
+      return null;
+    }
+    final size = raw['size'];
+    return MediaAttachmentSummary(
+      name: name,
+      mimeType: mimeType,
+      size: size is int ? size : null,
+    );
+  }
+}
+
 /// User text input message (emitted from history replay).
 ///
 /// Bridge sends this when restoring in-memory history so that Flutter can
@@ -4928,6 +4975,9 @@ class UserInputMessage implements ServerMessage {
 
   /// Image URLs (relative, e.g. "/images/{id}") from the bridge image store.
   final List<String> imageUrls;
+
+  /// Non-image media attachments (PDF, audio, video) metadata.
+  final List<MediaAttachmentSummary> attachments;
   const UserInputMessage({
     required this.text,
     this.clientMessageId,
@@ -4937,6 +4987,7 @@ class UserInputMessage implements ServerMessage {
     this.imageCount = 0,
     this.timestamp,
     this.imageUrls = const [],
+    this.attachments = const [],
   });
 }
 
@@ -6699,6 +6750,7 @@ class ClientMessage {
     String? clientMessageId,
     int? baseSeq,
     List<Map<String, String>>? images,
+    List<Map<String, String>>? attachments,
     Map<String, String>? skill,
     List<Map<String, String>>? skills,
     List<Map<String, String>>? mentions,
@@ -6711,6 +6763,8 @@ class ClientMessage {
       'clientMessageId': ?clientMessageId,
       'baseSeq': ?baseSeq,
       if (images != null && images.isNotEmpty) 'images': images,
+      if (attachments != null && attachments.isNotEmpty)
+        'attachments': attachments,
       'skill': ?skill,
       if (skills != null && skills.isNotEmpty) 'skills': skills,
       if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
@@ -8087,6 +8141,7 @@ class UserChatEntry implements ChatEntry {
   final String? clientMessageId;
   final List<Uint8List> imageBytesList;
   final List<String> imageUrls;
+  final List<MediaAttachmentSummary> attachments;
   MessageStatus status;
 
   /// Number of images attached to this user message (from history restoration).
@@ -8103,11 +8158,13 @@ class UserChatEntry implements ChatEntry {
     this.clientMessageId,
     List<Uint8List>? imageBytesList,
     List<String>? imageUrls,
+    List<MediaAttachmentSummary>? attachments,
     this.imageCount = 0,
     this.status = MessageStatus.sending,
     this.messageUuid,
   }) : imageBytesList = imageBytesList ?? const [],
        imageUrls = imageUrls ?? const [],
+       attachments = attachments ?? const [],
        timestamp = timestamp ?? DateTime.now();
 }
 

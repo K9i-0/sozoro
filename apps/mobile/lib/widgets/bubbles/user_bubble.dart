@@ -41,6 +41,9 @@ class UserBubble extends StatefulWidget {
 
   /// Number of images attached (from history restoration when actual data is unavailable).
   final int imageCount;
+
+  /// Non-image media attachments (PDF, audio, video) metadata.
+  final List<MediaAttachmentSummary> attachments;
   final String? documentId;
   final int documentOrder;
 
@@ -56,6 +59,7 @@ class UserBubble extends StatefulWidget {
     this.httpBaseUrl,
     this.imageBytesList = const [],
     this.imageCount = 0,
+    this.attachments = const [],
     this.documentId,
     this.documentOrder = 0,
   });
@@ -217,6 +221,7 @@ class _UserBubbleState extends State<UserBubble> {
           imageBytesList: widget.imageBytesList,
           imageUrls: widget.imageUrls,
           httpBaseUrl: widget.httpBaseUrl,
+          attachments: widget.attachments,
           onCopy: _copyText,
           actionsButtonKey: actionsButtonKey,
           selectableTextKey: _selectableTextKey,
@@ -433,6 +438,7 @@ class _StandardBubble extends StatelessWidget {
   final List<Uint8List> imageBytesList;
   final List<String> imageUrls;
   final String? httpBaseUrl;
+  final List<MediaAttachmentSummary> attachments;
   final VoidCallback onCopy;
   final GlobalKey<_UserMessageActionsButtonState> actionsButtonKey;
   final GlobalKey selectableTextKey;
@@ -451,6 +457,7 @@ class _StandardBubble extends StatelessWidget {
     required this.imageBytesList,
     required this.imageUrls,
     required this.httpBaseUrl,
+    required this.attachments,
     required this.onCopy,
     required this.actionsButtonKey,
     required this.selectableTextKey,
@@ -548,6 +555,24 @@ class _StandardBubble extends StatelessWidget {
                                             ),
                                   ),
                                 ),
+                          ],
+                        ),
+                      ),
+                    if (attachments.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: displayText.isNotEmpty ? 8 : 0,
+                        ),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            for (final att in attachments)
+                              _MediaAttachmentChip(
+                                attachment: att,
+                                textColor: appColors.userBubbleText,
+                              ),
                           ],
                         ),
                       ),
@@ -671,6 +696,71 @@ class _CommandBubble extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _MediaAttachmentChip extends StatelessWidget {
+  final MediaAttachmentSummary attachment;
+  final Color textColor;
+
+  const _MediaAttachmentChip({
+    required this.attachment,
+    required this.textColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = attachment.isPdf
+        ? Icons.picture_as_pdf_outlined
+        : attachment.isAudio
+        ? Icons.audiotrack_outlined
+        : Icons.videocam_outlined;
+    final sizeLabel = _formatBytes(attachment.size);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: textColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: textColor.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: textColor),
+          const SizedBox(width: 5),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(
+              attachment.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: textColor,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          if (sizeLabel != null) ...[
+            const SizedBox(width: 5),
+            Text(
+              sizeLabel,
+              style: TextStyle(
+                color: textColor.withValues(alpha: 0.72),
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String? _formatBytes(int? bytes) {
+    if (bytes == null || bytes <= 0) return null;
+    if (bytes < 1024) return '${bytes}B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)}KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)}MB';
   }
 }
 

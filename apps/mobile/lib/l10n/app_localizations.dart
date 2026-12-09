@@ -10546,6 +10546,30 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'ルール一致: {rule}'**
   String autoReviewTriggerRule(String rule);
+
+  /// No description provided for @attachMediaFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'PDF・音声・動画を添付'**
+  String get attachMediaFile;
+
+  /// No description provided for @mediaAttachmentLimitReached.
+  ///
+  /// In ja, this message translates to:
+  /// **'添付できるファイルは最大{max}件です'**
+  String mediaAttachmentLimitReached(int max);
+
+  /// No description provided for @mediaAttachmentTooLarge.
+  ///
+  /// In ja, this message translates to:
+  /// **'1ファイルあたり{maxMb}MB以下にしてください'**
+  String mediaAttachmentTooLarge(int maxMb);
+
+  /// No description provided for @mediaAttachmentUnsupported.
+  ///
+  /// In ja, this message translates to:
+  /// **'PDF・音声・動画ファイルのみ添付できます'**
+  String get mediaAttachmentUnsupported;
 }
 
 class _AppLocalizationsDelegate

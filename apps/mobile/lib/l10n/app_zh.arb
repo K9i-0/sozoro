@@ -2205,5 +2205,9 @@
   "autoReviewTriggerDefaultFallback": "此模式下需要手动批准",
   "autoReviewTriggerOutsideWorkspace": "访问工作区以外的资源",
   "autoReviewTriggerHighRisk": "被标记为存在潜在风险的操作",
-  "autoReviewTriggerRule": "匹配规则：{rule}"
+  "autoReviewTriggerRule": "匹配规则：{rule}",
+  "attachMediaFile": "附加 PDF、音频或视频",
+  "mediaAttachmentLimitReached": "最多可附加 {max} 个媒体文件",
+  "mediaAttachmentTooLarge": "单个文件不能超过 {maxMb} MB",
+  "mediaAttachmentUnsupported": "仅支持附加 PDF、音频和视频文件"
 }
