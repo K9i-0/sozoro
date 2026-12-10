@@ -35,6 +35,17 @@ void main() {
     ),
   ).position;
 
+  bool feedbackFocused(WidgetTester tester) => tester
+      .state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(feedbackKey),
+          matching: find.byType(EditableText),
+        ),
+      )
+      .widget
+      .focusNode
+      .hasFocus;
+
   /// A plan approval too tall for the window, with selected feedback text.
   Future<TextEditingController> pumpFocusedFeedback(PatrolTester $) async {
     $.tester.view.physicalSize = const Size(900, 300);
@@ -52,24 +63,9 @@ void main() {
     await pumpN($.tester);
 
     expect(overlayPosition($.tester).maxScrollExtent, greaterThan(0));
-    expect(
-      $.tester.widget<TextField>(find.byKey(feedbackKey)).focusNode?.hasFocus ??
-          FocusManager.instance.primaryFocus?.context != null,
-      isTrue,
-    );
+    expect(feedbackFocused($.tester), isTrue);
     return controller;
   }
-
-  bool feedbackFocused(WidgetTester tester) => tester
-      .state<EditableTextState>(
-        find.descendant(
-          of: find.byKey(feedbackKey),
-          matching: find.byType(EditableText),
-        ),
-      )
-      .widget
-      .focusNode
-      .hasFocus;
 
   group('approval overlay scrolling on desktop', () {
     patrolWidgetTest(
