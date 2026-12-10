@@ -83,9 +83,9 @@ private final class ImagePasteView: UIView {
     ImagePasteReader.read(itemProviders) { [weak self] payload in
       guard let self else { return }
       self.isLoading = false
-      if payload is FlutterError {
+      if let error = payload as? FlutterError {
         self.isUserInteractionEnabled = true
-        self.channel.invokeMethod("error", arguments: nil)
+        self.channel.invokeMethod("error", arguments: error.code)
       } else {
         self.channel.invokeMethod("image", arguments: payload)
       }
@@ -111,13 +111,23 @@ enum ImagePasteReader {
     ("public.png", "image/png"),
     ("public.jpeg", "image/jpeg"),
   ]
+  /// Same limit as the legacy clipboard read and Android.
+  static let maxBytes = 20 * 1024 * 1024
 
   static func read(_ providers: [NSItemProvider], completion: @escaping (Any) -> Void) {
     for provider in providers {
       for (type, mimeType) in formats where provider.hasItemConformingToTypeIdentifier(type) {
         provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
           DispatchQueue.main.async {
-            if let data, !data.isEmpty, error == nil {
+            if let data, data.count > maxBytes, error == nil {
+              completion(
+                FlutterError(
+                  code: "image_load_failed",
+                  message: "Clipboard image exceeds size limit",
+                  details: nil
+                )
+              )
+            } else if let data, !data.isEmpty, error == nil {
               completion(["bytes": FlutterStandardTypedData(bytes: data), "mimeType": mimeType])
             } else {
               completion(FlutterError(code: "image_read_failed", message: nil, details: nil))

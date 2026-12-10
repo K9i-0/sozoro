@@ -163,7 +163,7 @@ class _IOSImagePasteButtonState extends State<IOSImagePasteButton> {
           _showError();
         }
       case 'error':
-        _showError();
+        _showError(code: call.arguments);
       default:
         throw MissingPluginException(
           'Unknown image paste event: ${call.method}',
@@ -171,9 +171,15 @@ class _IOSImagePasteButtonState extends State<IOSImagePasteButton> {
     }
   }
 
-  void _showError() {
-    AppToast.of(context)
-        .show(AppLocalizations.of(context).failedToReadClipboard);
+  void _showError({Object? code}) {
+    final l = AppLocalizations.of(context);
+    // The native reader reports an image over the size limit with the same
+    // code as the legacy clipboard read.
+    AppToast.of(context).show(
+      code == 'image_load_failed'
+          ? l.failedToLoadImage
+          : l.failedToReadClipboard,
+    );
   }
 
   @override

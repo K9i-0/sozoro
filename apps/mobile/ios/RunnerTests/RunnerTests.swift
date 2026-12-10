@@ -91,6 +91,38 @@ final class RunnerTests: XCTestCase {
     wait(for: [retried], timeout: 3)
   }
 
+  func testOversizedImageIsReportedInsteadOfDelivered() {
+    let reported = expectation(description: "oversized image reported")
+    let messenger = PasteTestMessenger()
+    let platformView = makeView(messenger)
+    let oversized = Data(count: 20 * 1024 * 1024 + 1)
+    messenger.onMessage = { _, call in
+      XCTAssertEqual(call.method, "error")
+      XCTAssertEqual(call.arguments as? String, "image_load_failed")
+      reported.fulfill()
+    }
+    platformView.view().paste(itemProviders: [
+      NSItemProvider(item: oversized as NSData, typeIdentifier: "public.png")
+    ])
+    wait(for: [reported], timeout: 10)
+    XCTAssertTrue(platformView.view().isUserInteractionEnabled)
+  }
+
+  func testImageAtSizeLimitIsDelivered() {
+    let delivered = expectation(description: "image delivered")
+    let messenger = PasteTestMessenger()
+    let platformView = makeView(messenger)
+    messenger.onMessage = { _, call in
+      XCTAssertEqual(call.method, "image")
+      delivered.fulfill()
+    }
+    platformView.view().paste(itemProviders: [
+      NSItemProvider(
+        item: Data(count: 20 * 1024 * 1024) as NSData, typeIdentifier: "public.png")
+    ])
+    wait(for: [delivered], timeout: 10)
+  }
+
   func testTextOnlyProviderDoesNotDeliverImage() {
     let messenger = PasteTestMessenger()
     let platformView = makeView(messenger)

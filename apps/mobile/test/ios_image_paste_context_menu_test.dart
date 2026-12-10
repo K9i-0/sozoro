@@ -116,4 +116,15 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
     expect(received, isEmpty);
   });
+
+  testWidgets('an image over the size limit is reported as a load failure', (
+    tester,
+  ) async {
+    await openMenu(tester);
+    result.completeError(PlatformException(code: 'image_load_failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Failed to load image'), findsOneWidget);
+    expect(find.text('Failed to read clipboard'), findsNothing);
+    expect(received, isEmpty);
+  });
 }

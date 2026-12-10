@@ -68,10 +68,14 @@ class _IOSImagePasteContextMenuState extends State<IOSImagePasteContextMenu> {
     } on MissingPluginException {
       // Native code is absent on an older installed runner/OTA update.
       if (mounted) setState(() => _useFallback = true);
-    } on PlatformException {
+    } on PlatformException catch (e) {
       if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-      AppToast.of(context)
-          .show(AppLocalizations.of(context).failedToReadClipboard);
+      final l = AppLocalizations.of(context);
+      AppToast.of(context).show(
+        e.code == 'image_load_failed'
+            ? l.failedToLoadImage
+            : l.failedToReadClipboard,
+      );
       _hideToolbar();
     }
   }

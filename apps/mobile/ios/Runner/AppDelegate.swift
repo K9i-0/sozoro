@@ -102,7 +102,7 @@ import Photos
     }
   }
 
-  private static let maxClipboardImageBytes = 20 * 1024 * 1024
+  private static let maxClipboardImageBytes = ImagePasteReader.maxBytes
   private static let supportedClipboardImageTypes: [(uti: String, mimeType: String)] = [
     ("com.compuserve.gif", "image/gif"),
     ("org.webmproject.webp", "image/webp"),

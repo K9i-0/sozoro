@@ -158,6 +158,18 @@ void main() {
     },
   );
 
+  iosTest('an image over the size limit is reported as a load failure', (
+    tester,
+  ) async {
+    await pumpButton(tester);
+    await nativeEvent('error', 'image_load_failed');
+    await tester.pump();
+    expect(find.text('Failed to load image'), findsOneWidget);
+    expect(find.text('Failed to read clipboard'), findsNothing);
+    expect(received, isEmpty);
+    expect(legacyPastes, 0);
+  });
+
   iosTest('native failure permits retry without direct clipboard fallback', (
     tester,
   ) async {
