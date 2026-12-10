@@ -571,10 +571,15 @@ export class SessionMessenger {
           `Held for ${label}${as}: other sessions have started ${box.agentTurns} turns there, which is the limit. It is delivered after its user writes in that session or sends it from the inbox.`,
         );
       } else {
-        if (kind === "message") awaited += 1;
         const state = this.host.get(target.sessionId);
+        // Whether a reply comes back by itself is open until it is delivered:
+        // a message that joins a running turn gets none.
         lines.push(
-          `Queued for ${label}${as} (${state ? peerStatus(state.status) : "busy"}); it is delivered when that session is free.`,
+          `Queued for ${label}${as} (${state ? peerStatus(state.status) : "busy"}); it is delivered when that session is free.${
+            kind === "message"
+              ? " Its reply arrives here as a new message, unless the message joins a turn that session is already running: then it replies with send_message only if it sees the need. Do not wait or poll for it: carry on with other work or end your turn."
+              : ""
+          }`,
         );
       }
     }
