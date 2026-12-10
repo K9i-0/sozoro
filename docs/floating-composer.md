@@ -65,6 +65,20 @@ mind when changing it:
   - Tapping the chat area closes it. Taps on inner buttons and links still win.
   - Swiping the composer down closes it.
 
+### Short windows
+
+A phone in landscape with the keyboard up leaves the layout about 50 pt (a
+folded Pixel 9 Pro Fold: 994.5 x 443.1 dp, 260.9 for the keyboard, the rest for
+the status bar and the app bar). The composer is about 112 pt tall, so its
+column used to overflow there. `_FloatingComposerFrame` now always wraps the
+composer in a `SingleChildScrollView`: the text field stays in view and nothing
+overflows. With room to spare the scroll view has no extent and takes no drags.
+It is always in the tree, so a keyboard that opens does not rebuild the field.
+
+The tool row with the send button is out of view in that pose until the
+keyboard closes. Making room for it (hiding the app bar on short windows) is
+not done.
+
 ## Frosted glass
 
 `_FloatingComposerFrame` draws a `BackdropFilter` blur and a gradient tint. The

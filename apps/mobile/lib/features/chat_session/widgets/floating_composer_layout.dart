@@ -420,7 +420,17 @@ class _FloatingComposerFrame extends StatelessWidget {
       child: FrostedComposer(
         enabled: true,
         fillOpacity: useBlur ? style.fillOpacity : 1.0,
-        child: child,
+        // On a short window (a phone in landscape with the keyboard up
+        // leaves about 50pt) the composer is taller than the layout. It
+        // scrolls then instead of overflowing. The scroll view is always
+        // here, so the composer keeps its place in the tree and its focus;
+        // with room to spare it has no extent and takes no drags.
+        child: SingleChildScrollView(
+          primary: false,
+          physics: const ClampingScrollPhysics(),
+          clipBehavior: Clip.none,
+          child: child,
+        ),
       ),
     );
     final showShadow = useBlur || !flattenNonBlurredChromeShadows;

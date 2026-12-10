@@ -364,6 +364,28 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
+    testWidgets('scrolls a composer taller than the room above the keyboard', (
+      tester,
+    ) async {
+      // A folded phone in landscape with the keyboard up: 994.5 x 443.1dp,
+      // 260.9 for the keyboard, and the app bar above leave about 52dp.
+      await tester.binding.setSurfaceSize(const Size(994.5, 52.1));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await pumpLayout(tester);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      // Focusing the field keeps it and the keyboard: nothing is rebuilt.
+      await tester.tap(find.byKey(_fieldKey), warnIfMissed: false);
+      await tester.pump();
+      final field = tester.state(find.byKey(_fieldKey));
+      await tester.binding.setSurfaceSize(_viewSize);
+      await tester.pump();
+      expect(tester.state(find.byKey(_fieldKey)), same(field));
+      expect(rectOf(tester, _composerKey).bottom, 600);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('lays out without a composer', (tester) async {
       await pumpLayout(tester, withComposer: false);
       keyboard.value = _floatingAt(300);
@@ -449,10 +471,17 @@ class _ComposerState extends State<_Composer> {
   Widget build(BuildContext context) {
     FloatingComposerScope.maybeOf(context)
         ?.onCompletionVisibilityChanged(widget.completionVisible);
-    return SizedBox(
-      key: _composerKey,
-      height: 100,
-      child: TextField(key: _fieldKey, controller: _controller),
+    // A Column, as the session screens pass: it overflows instead of
+    // shrinking when the layout is shorter than its children.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          key: _composerKey,
+          height: 100,
+          child: TextField(key: _fieldKey, controller: _controller),
+        ),
+      ],
     );
   }
 }
