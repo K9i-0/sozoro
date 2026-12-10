@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../utils/platform_helper.dart';
 import 'chat_message_list.dart' show isEditableTextFocused;
 import 'floating_composer_layout.dart';
 
@@ -92,7 +93,8 @@ class _BottomOverlayLayoutState extends State<BottomOverlayLayout> {
                       child: GestureDetector(
                         behavior: HitTestBehavior.translucent,
                         onVerticalDragStart: (_) {
-                          if (isEditableTextFocused()) {
+                          // Only to dismiss the keyboard, as in the chat list.
+                          if (!isDesktopPlatform && isEditableTextFocused()) {
                             FocusScope.of(context).unfocus();
                           }
                         },

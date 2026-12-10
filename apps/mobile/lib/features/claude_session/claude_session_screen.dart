@@ -28,6 +28,7 @@ import '../../utils/composer_tokens.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/diff_parser.dart';
+import '../../utils/platform_helper.dart';
 import '../chat_session/widgets/session_terminal_menu_item.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../session_link/widgets/session_unavailable_view.dart';
@@ -1398,9 +1399,12 @@ class _ChatScreenBody extends HookWidget {
                           ? null
                           : NotificationListener<ScrollNotification>(
                               onNotification: (notification) {
+                                // Scrolling dismisses the keyboard; a desktop has none,
+                                // and would only lose the field's focus.
                                 if (notification is UserScrollNotification &&
                                     notification.direction !=
                                         ScrollDirection.idle &&
+                                    !isDesktopPlatform &&
                                     isEditableTextFocused()) {
                                   FocusScope.of(context).unfocus();
                                 }

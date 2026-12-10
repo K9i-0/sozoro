@@ -29,6 +29,7 @@ import '../../services/notification_service.dart';
 import '../../widgets/session_name_title.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../../utils/diff_parser.dart';
+import '../../utils/platform_helper.dart';
 import '../settings/state/settings_cubit.dart';
 import '../../widgets/new_session_sheet.dart'
     show permissionModeFromRaw, sandboxModeFromRaw;
@@ -1437,9 +1438,12 @@ class _CodexChatBody extends HookWidget {
                           ? null
                           : NotificationListener<ScrollNotification>(
                               onNotification: (notification) {
+                                // Scrolling dismisses the keyboard; a desktop has none,
+                                // and would only lose the field's focus.
                                 if (notification is UserScrollNotification &&
                                     notification.direction !=
                                         ScrollDirection.idle &&
+                                    !isDesktopPlatform &&
                                     isEditableTextFocused()) {
                                   FocusScope.of(context).unfocus();
                                 }
