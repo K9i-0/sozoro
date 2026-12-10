@@ -27,16 +27,25 @@ import 'chat_screen/helpers/chat_test_helpers.dart' show MockBridgeService;
 class _Bridge extends MockBridgeService {
   _Bridge({required this.messaging});
   bool messaging;
+  bool anyProject = false;
 
   @override
   bool get supportsSessionMessaging => messaging;
+
+  @override
+  bool get supportsSessionMessagingAnyProject => anyProject;
 }
 
-SessionInfo _session(String id, {String? name, String provider = 'claude'}) {
+SessionInfo _session(
+  String id, {
+  String? name,
+  String provider = 'claude',
+  String projectPath = '/work/app',
+}) {
   return SessionInfo.fromJson({
     'id': id,
     'provider': provider,
-    'projectPath': '/work/app',
+    'projectPath': projectPath,
     'status': 'idle',
     'createdAt': '2026-12-01T00:00:00.000Z',
     'lastActivityAt': '2026-12-01T00:00:00.000Z',
@@ -277,6 +286,36 @@ void main() {
       await tester.pump();
 
       expect(find.text('@Render'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'offers sessions of other projects only when the Bridge delivers to them',
+    (tester) async {
+      final (input: _, :bridge, :sessionListController) = await pumpComposer(
+        tester,
+        messaging: true,
+        initialProjectPath: '/work/app',
+        sessions: const [],
+      );
+      final sessions = [
+        _session('me'),
+        _session('aa11', name: 'Render', provider: 'codex'),
+        _session('bb22', name: 'Elsewhere', projectPath: '/work/other'),
+      ];
+      sessionListController.add(sessions);
+      await tester.enterText(find.byKey(const ValueKey('message_input')), '@');
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('@Render'), findsOneWidget);
+      expect(find.text('@Elsewhere'), findsNothing);
+
+      bridge.anyProject = true;
+      sessionListController.add([...sessions]);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('@Render'), findsOneWidget);
+      expect(find.text('@Elsewhere'), findsOneWidget);
     },
   );
 
