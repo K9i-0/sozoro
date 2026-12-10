@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:ccpocket/features/chat_session/state/chat_session_cubit.dart';
 import 'package:ccpocket/features/chat_session/state/chat_session_state.dart';
@@ -4447,6 +4448,110 @@ void main() {
         ]);
       },
     );
+
+    test(
+      'retrying a rejected message resends its images and attachments',
+      () async {
+        final cubit = createCubit('s1');
+        addTearDown(cubit.close);
+        await Future.microtask(() {});
+
+        final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
+        final pdf = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 5, 6]);
+        await cubit.sendMessage(
+          'look at these',
+          images: [(bytes: png, mimeType: 'image/png')],
+          attachments: [
+            (bytes: pdf, mimeType: 'application/pdf', name: 'spec.pdf'),
+          ],
+        );
+        final original = jsonDecode(
+          mockBridge.sentMessages.single.toJson(),
+        ) as Map<String, dynamic>;
+        final sent = cubit.state.entries.whereType<UserChatEntry>().single;
+
+        mockBridge.emitMessage(
+          InputRejectedMessage(
+            sessionId: 's1',
+            clientMessageId: sent.clientMessageId,
+            reason: 'conflict',
+          ),
+          sessionId: 's1',
+        );
+        await Future.microtask(() {});
+
+        final failed = cubit.state.entries.whereType<UserChatEntry>().single;
+        expect(failed.status, MessageStatus.failed);
+        expect(failed.imageBytesList, [png]);
+        expect(failed.attachments.map((a) => a.name), ['spec.pdf']);
+
+        mockBridge.sentMessages.clear();
+        expect(await cubit.retryMessage(failed), isTrue);
+
+        final retried = jsonDecode(
+          mockBridge.sentMessages.single.toJson(),
+        ) as Map<String, dynamic>;
+        expect(retried['text'], 'look at these');
+        expect(retried['clientMessageId'], isNot(original['clientMessageId']));
+        expect(retried['images'], original['images']);
+        expect(retried['images'], [
+          {'base64': base64Encode(png), 'mimeType': 'image/png'},
+        ]);
+        expect(retried['attachments'], original['attachments']);
+        final retriedEntry = cubit.state.entries
+            .whereType<UserChatEntry>()
+            .single;
+        expect(retriedEntry.status, MessageStatus.sending);
+        expect(retriedEntry.imageBytesList, [png]);
+        expect(retriedEntry.attachments.map((a) => a.name), ['spec.pdf']);
+
+        // A second rejection and retry still carries the media.
+        mockBridge.emitMessage(
+          InputRejectedMessage(
+            sessionId: 's1',
+            clientMessageId: retriedEntry.clientMessageId,
+          ),
+          sessionId: 's1',
+        );
+        await Future.microtask(() {});
+        mockBridge.sentMessages.clear();
+        await cubit.retryMessage(
+          cubit.state.entries.whereType<UserChatEntry>().single,
+        );
+        final again = jsonDecode(
+          mockBridge.sentMessages.single.toJson(),
+        ) as Map<String, dynamic>;
+        expect(again['images'], original['images']);
+        expect(again['attachments'], original['attachments']);
+      },
+    );
+
+    test('an acknowledged message keeps its attachment summary', () async {
+      final cubit = createCubit('s1');
+      addTearDown(cubit.close);
+      await Future.microtask(() {});
+
+      await cubit.sendMessage(
+        'read this',
+        attachments: [
+          (
+            bytes: Uint8List.fromList([0x25, 0x50, 0x44, 0x46]),
+            mimeType: 'application/pdf',
+            name: 'spec.pdf',
+          ),
+        ],
+      );
+      final sent = cubit.state.entries.whereType<UserChatEntry>().single;
+      mockBridge.emitMessage(
+        InputAckMessage(sessionId: 's1', clientMessageId: sent.clientMessageId),
+        sessionId: 's1',
+      );
+      await Future.microtask(() {});
+
+      final acked = cubit.state.entries.whereType<UserChatEntry>().single;
+      expect(acked.status, MessageStatus.sent);
+      expect(acked.attachments.map((a) => a.name), ['spec.pdf']);
+    });
 
     test(
       'input_rejected with clientMessageId fails only the matching message',

@@ -70,6 +70,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// stay above these entries.
   final Set<String> _unackedLocalUserMessageIds = {};
 
+  /// Images and attachments of local messages the Bridge has not accepted
+  /// yet, by client message ID, so that a retry can send them again. The
+  /// entry itself keeps no MIME types and only a summary of each attachment.
+  final Map<String, _InputMedia> _unacceptedInputMedia = {};
+
   /// Number of entries prepended from past_history, so that [replaceEntries]
   /// can preserve them while replacing in-memory history entries.
   int _pastEntryCount = 0;
@@ -1003,17 +1008,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       }
       if (targetIndex != -1) {
         final entry = entries[targetIndex] as UserChatEntry;
-        final updatedEntry = UserChatEntry(
-          entry.text,
-          sessionId: entry.sessionId,
-          clientMessageId: entry.clientMessageId,
-          imageBytesList: entry.imageBytesList,
-          imageUrls: entry.imageUrls,
-          imageCount: entry.imageCount,
-          status: targetStatus,
-          messageUuid: entry.messageUuid,
-          timestamp: entry.timestamp,
-        );
+        final updatedEntry = entry.copyWith(status: targetStatus);
         entries = [...entries];
         entries[targetIndex] = updatedEntry;
         didModifyEntries = true;
@@ -1030,17 +1025,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
                 ? e.clientMessageId == clientMessageId
                 : e.status == MessageStatus.sending)) {
           changed = true;
-          return UserChatEntry(
-            e.text,
-            sessionId: e.sessionId,
-            clientMessageId: e.clientMessageId,
-            imageBytesList: e.imageBytesList,
-            imageUrls: e.imageUrls,
-            imageCount: e.imageCount,
-            status: MessageStatus.failed,
-            messageUuid: e.messageUuid,
-            timestamp: e.timestamp,
-          );
+          return e.copyWith(status: MessageStatus.failed);
         }
         return e;
       }).toList();
@@ -1071,16 +1056,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         final entry = entries[matchIndex] as UserChatEntry;
         if (entry.messageUuid != uuid || entry.status != MessageStatus.sent) {
           entries = [...entries];
-          entries[matchIndex] = UserChatEntry(
-            entry.text,
-            sessionId: entry.sessionId,
-            clientMessageId: entry.clientMessageId,
-            imageBytesList: entry.imageBytesList,
-            imageUrls: entry.imageUrls,
-            imageCount: entry.imageCount,
+          entries[matchIndex] = entry.copyWith(
             status: MessageStatus.sent,
             messageUuid: uuid,
-            timestamp: entry.timestamp,
           );
           didModifyEntries = true;
         }
@@ -1240,6 +1218,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             UserInputMessage(:final clientMessageId)
         when clientMessageId != null) {
       _unackedLocalUserMessageIds.remove(clientMessageId);
+      if (originalMsg is! InputRejectedMessage) {
+        _unacceptedInputMedia.remove(clientMessageId);
+      }
     }
     if (originalMsg is HistoryMessage) {
       for (final entry in nextEntries) {
@@ -1882,6 +1863,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         imageBytesList: imageBytes,
         imageUrls: imageUrls,
         imageCount: imageCount,
+        attachments: existing.attachments.isNotEmpty
+            ? existing.attachments
+            : incoming.attachments,
         status: status,
         messageUuid: messageUuid,
         timestamp: existing.timestamp,
@@ -2073,6 +2057,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       if (!isOffline && isAntigravity) {
         _unackedLocalUserMessageIds.add(clientMessageId);
       }
+      if ((images?.isNotEmpty ?? false) || (attachments?.isNotEmpty ?? false)) {
+        _unacceptedInputMedia[clientMessageId] = (
+          images: images ?? const [],
+          attachments: attachments ?? const [],
+        );
+      }
       emit(state.copyWith(entries: [...state.entries, entry]));
     } else if (shouldUseOfflineQueuePanel) {
       emit(
@@ -2089,27 +2079,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       );
     }
 
-    // Encode images as Base64 for WebSocket transmission
-    List<Map<String, String>>? imagePayloads;
-    if (images != null && images.isNotEmpty) {
-      imagePayloads = images
-          .map((i) => {'base64': base64Encode(i.bytes), 'mimeType': i.mimeType})
-          .toList();
-    }
-
-    // Encode non-image media attachments (PDF, audio, video) for Antigravity 1.5.27+
-    List<Map<String, String>>? attachmentPayloads;
-    if (attachments != null && attachments.isNotEmpty) {
-      attachmentPayloads = attachments
-          .map(
-            (a) => {
-              'base64': base64Encode(a.bytes),
-              'mimeType': a.mimeType,
-              'name': a.name,
-            },
-          )
-          .toList();
-    }
+    final imagePayloads = _imagePayloads(images);
+    final attachmentPayloads = _attachmentPayloads(attachments);
 
     final deliveryPendingItem = usesQueue && !isOffline
         ? QueuedInputItem(
@@ -3109,25 +3080,33 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     _bridge.requestSessionHistory(sessionId);
   }
 
-  /// Retry a failed user message.
+  /// Retry a failed user message, with the images and attachments it was
+  /// first sent with.
   Future<bool> retryMessage(UserChatEntry entry) async {
+    final media = _unacceptedInputMedia[entry.clientMessageId];
+    if (media == null &&
+        (entry.imageBytesList.isNotEmpty || entry.attachments.isNotEmpty)) {
+      // Never resend only the text of a message that shows media.
+      logger.warning(
+        '[session:$sessionId] Cannot retry a message whose media is gone',
+      );
+      return false;
+    }
     final clientMessageId = generateUuidV4();
+    if (media != null) {
+      _unacceptedInputMedia.remove(entry.clientMessageId);
+      _unacceptedInputMedia[clientMessageId] = media;
+    }
     final retrySessionId = entry.sessionId ?? sessionId;
     final isOffline = !_bridge.isConnected;
     emit(
       state.copyWith(
         entries: state.entries.map((e) {
           if (identical(e, entry)) {
-            return UserChatEntry(
-              entry.text,
+            return entry.copyWith(
               sessionId: retrySessionId,
               clientMessageId: clientMessageId,
-              imageBytesList: entry.imageBytesList,
-              imageUrls: entry.imageUrls,
-              imageCount: entry.imageCount,
               status: isOffline ? MessageStatus.queued : MessageStatus.sending,
-              messageUuid: entry.messageUuid,
-              timestamp: entry.timestamp,
             );
           }
           return e;
@@ -3151,6 +3130,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           baseSeq: isOffline
               ? _bridge.cachedSessionHistorySeq(retrySessionId)
               : null,
+          images: media == null ? null : _imagePayloads(media.images),
+          attachments: media == null
+              ? null
+              : _attachmentPayloads(media.attachments),
           skill: structuredMentions.skills.isNotEmpty
               ? structuredMentions.skills.first
               : null,
@@ -3172,16 +3155,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
                   current.clientMessageId != clientMessageId) {
                 return current;
               }
-              return UserChatEntry(
-                current.text,
+              return current.copyWith(
                 sessionId: retrySessionId,
                 clientMessageId: clientMessageId,
-                imageBytesList: current.imageBytesList,
-                imageUrls: current.imageUrls,
-                imageCount: current.imageCount,
                 status: MessageStatus.failed,
-                messageUuid: current.messageUuid,
-                timestamp: current.timestamp,
               );
             }).toList(),
           ),
@@ -3289,6 +3266,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     _deliveryPendingTimers.clear();
     _deliveryPendingInputs.clear();
+    _unacceptedInputMedia.clear();
     _bridge.releaseSessionHistory(sessionId);
     _subscription?.cancel();
     _sessionContextSubscription?.cancel();
@@ -3335,4 +3313,31 @@ class _SessionSettingsHelper {
       // SharedPreferences may not be available in test environments.
     }
   }
+}
+
+typedef _InputMedia = ({
+  List<({Uint8List bytes, String mimeType})> images,
+  List<({Uint8List bytes, String mimeType, String name})> attachments,
+});
+
+/// Images encoded as Base64 for WebSocket transmission.
+List<Map<String, String>>? _imagePayloads(
+  List<({Uint8List bytes, String mimeType})>? images,
+) {
+  if (images == null || images.isEmpty) return null;
+  return [
+    for (final i in images)
+      {'base64': base64Encode(i.bytes), 'mimeType': i.mimeType},
+  ];
+}
+
+/// Non-image media (PDF, audio, video) for Antigravity 1.5.27+.
+List<Map<String, String>>? _attachmentPayloads(
+  List<({Uint8List bytes, String mimeType, String name})>? attachments,
+) {
+  if (attachments == null || attachments.isEmpty) return null;
+  return [
+    for (final a in attachments)
+      {'base64': base64Encode(a.bytes), 'mimeType': a.mimeType, 'name': a.name},
+  ];
 }

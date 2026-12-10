@@ -8398,6 +8398,30 @@ class UserChatEntry implements ChatEntry {
        imageUrls = imageUrls ?? const [],
        attachments = attachments ?? const [],
        timestamp = timestamp ?? DateTime.now();
+
+  /// A copy with the given fields replaced. Everything else, including the
+  /// images and attachments, carries over.
+  UserChatEntry copyWith({
+    String? text,
+    String? sessionId,
+    String? clientMessageId,
+    List<Uint8List>? imageBytesList,
+    List<String>? imageUrls,
+    int? imageCount,
+    MessageStatus? status,
+    String? messageUuid,
+  }) => UserChatEntry(
+    text ?? this.text,
+    timestamp: timestamp,
+    sessionId: sessionId ?? this.sessionId,
+    clientMessageId: clientMessageId ?? this.clientMessageId,
+    imageBytesList: imageBytesList ?? this.imageBytesList,
+    imageUrls: imageUrls ?? this.imageUrls,
+    attachments: attachments,
+    imageCount: imageCount ?? this.imageCount,
+    status: status ?? this.status,
+    messageUuid: messageUuid ?? this.messageUuid,
+  );
 }
 
 /// A resolved AskUserQuestion shown with tool styling rather than as a prompt.
