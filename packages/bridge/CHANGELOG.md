@@ -2,6 +2,25 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.137.0] - 2026-12-11
+
+### Added
+
+- Session messaging: `steer_session_messages { sessionId, itemId? }` sends the waiting messages of a session right away, on the user's request: into the running turn when the session is working, as a new turn when it is idle. It resets the count of agent-started turns. When the session cannot take them (waiting for approval, usage limit, handoff) the request fails with `session_message_steer_failed` and the messages stay in the inbox.
+
+### Changed
+
+- Session messaging: a message for a working session goes into its running turn whatever its kind (`message`, `notice`, `reply`, `failure`), instead of waiting for the turn to end. Before, only notices (`expect_reply: false`) did. A `message` that joins a running turn gets no automatic reply: its footer tells the receiver to answer with `send_message` if a reply is needed, that answer arrives as a `reply`, and the sender gets no failure report if the receiver stops without answering.
+- Session messaging: messages that waited (approval, compaction) go into the turn as soon as the session works again, and the user's queued input for the next turn no longer holds them back.
+- Session messaging: the result of `send_message` for a queued message no longer promises a reply: it says that none comes back by itself when the message joins a running turn.
+- Session messaging: a session can send another message to a session that has not answered the previous one yet.
+- Session messaging: the limit of agent-started turns between two user inputs is 24 (was 8), and a session can have 50 messages waiting (was 20).
+
+### Fixed
+
+- Session messaging: when a session stopped while the user's "send now" was waiting for the agent and the agent had not taken the messages, their senders were not told. They get the same failure report as for messages left in the inbox.
+- Session messaging: a "send now" that fell back to starting a turn could push the count of agent-started turns over the limit.
+
 ## [1.136.0] - 2026-12-10
 
 ### Added
