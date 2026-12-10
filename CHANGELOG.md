@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.217.0] - 2026-12-10
+
+### Added
+
+- Session messaging: the `@` completions offer the running sessions of other projects too (needs Bridge 1.136.0 or later). Sessions of the current project come first, and the others show their project name. Mentioning a session of another project is what lets the agent message it; before that the agent cannot see it.
+
+### Changed
+
+- Session messaging: the setting's description on macOS explains how a session of another project joins.
+- Bridge compatibility: synced `expectedBridgeVersion` to `1.136.0`.
+
+### Fixed
+
+- The workspace splits into two panes from 840px, so unfolded foldables get the two-pane layout.
+- The chat composer scrolls on short windows instead of overflowing.
+- Android: orientation locks are released properly after leaving fullscreen video.
+- Windows / Linux: Ctrl+Enter approves a request, and the shortcut no longer collides with Ctrl+K.
+- Windows: local notifications are configured, so they are delivered.
+- macOS: the header no longer leaves room for the window buttons in fullscreen.
+- Antigravity: long candidate rules wrap in the permission dialog.
+
 ## [1.216.0] - 2026-12-09
 
 ### Added
