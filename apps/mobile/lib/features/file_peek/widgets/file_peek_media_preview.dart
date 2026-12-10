@@ -16,6 +16,7 @@ import '../../../theme/app_theme.dart';
 import 'file_peek_media_controls.dart';
 import 'file_peek_video_controls.dart';
 import '../playback/local_media_snapshot.dart';
+import '../../../services/preferred_orientations.dart';
 import '../playback/background_media_handler.dart';
 
 String? resolveFilePeekMediaUrl(String? httpBaseUrl, String? mediaUrl) {
@@ -124,8 +125,10 @@ Future<void> applyFilePeekVideoFullscreenOrientation({
   final targetPlatform = platform ?? defaultTargetPlatform;
   if (!_usesMobileVideoFullscreen(targetPlatform, isWeb: isWeb)) return;
   try {
-    await SystemChrome.setPreferredOrientations(
+    await applyPreferredOrientations(
       filePeekVideoFullscreenOrientations(aspectRatio),
+      platform: targetPlatform,
+      isWeb: isWeb,
     );
   } catch (exception, stacktrace) {
     debugPrint(exception.toString());
@@ -147,8 +150,10 @@ Future<void> enterFilePeekVideoFullscreen({
           SystemUiMode.immersiveSticky,
           overlays: const [],
         ),
-        SystemChrome.setPreferredOrientations(
+        applyPreferredOrientations(
           filePeekVideoFullscreenOrientations(aspectRatio),
+          platform: targetPlatform,
+          isWeb: isWeb,
         ),
       ]);
     } catch (exception, stacktrace) {
@@ -170,7 +175,7 @@ Future<void> exitFilePeekVideoFullscreen({
     try {
       await Future.wait([
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
-        SystemChrome.setPreferredOrientations(const []),
+        clearPreferredOrientations(platform: targetPlatform, isWeb: isWeb),
       ]);
     } catch (exception, stacktrace) {
       debugPrint(exception.toString());

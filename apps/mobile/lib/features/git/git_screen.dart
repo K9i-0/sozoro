@@ -35,6 +35,7 @@ import 'widgets/diff_error_state.dart';
 import 'widgets/git_project_header.dart';
 import 'widgets/git_file_list_sheet.dart';
 import '../../widgets/duo/duo_control_strip.dart';
+import '../../services/preferred_orientations.dart';
 import '../workspace/widgets/workspace_pane_navigator.dart';
 
 /// Dedicated screen for viewing unified diffs.
@@ -323,7 +324,7 @@ class _GitScreenBodyState extends State<_GitScreenBody> {
   @override
   void dispose() {
     if (_orientationLockedForFocus) {
-      unawaited(SystemChrome.setPreferredOrientations(const []));
+      unawaited(clearPreferredOrientations());
     }
     super.dispose();
   }
@@ -517,7 +518,7 @@ class _GitScreenBodyState extends State<_GitScreenBody> {
     if (!focusEnabled || !_shouldAutoLandscapeFocus(context)) {
       if (_orientationLockedForFocus) {
         _orientationLockedForFocus = false;
-        await SystemChrome.setPreferredOrientations(const []);
+        await clearPreferredOrientations();
       }
       return;
     }
