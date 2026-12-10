@@ -218,9 +218,7 @@ void main() {
     expect(nonEditableFocus.hasFocus, isTrue);
   });
 
-  testWidgets('dragging the overlay still dismisses editable text focus', (
-    tester,
-  ) async {
+  Future<FocusNode> pumpFocusedFieldAboveOverlay(WidgetTester tester) async {
     final inputFocus = FocusNode();
     addTearDown(inputFocus.dispose);
 
@@ -228,7 +226,9 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: BottomOverlayLayout(
-            content: TextField(focusNode: inputFocus),
+            // Leave tap-outside alone so only the layout's drag handling
+            // decides the focus.
+            content: TextField(focusNode: inputFocus, onTapOutside: (_) {}),
             overlay: const ColoredBox(
               key: ValueKey('bottom_overlay'),
               color: Colors.transparent,
@@ -249,9 +249,27 @@ void main() {
       const Offset(0, 40),
     );
     await tester.pump();
+    return inputFocus;
+  }
 
-    expect(inputFocus.hasFocus, isFalse);
-  });
+  testWidgets(
+    'dragging the overlay still dismisses editable text focus on mobile',
+    (tester) async {
+      final inputFocus = await pumpFocusedFieldAboveOverlay(tester);
+      expect(inputFocus.hasFocus, isFalse);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets('dragging the overlay keeps editable text focus on desktop', (
+    tester,
+  ) async {
+    final inputFocus = await pumpFocusedFieldAboveOverlay(tester);
+    expect(inputFocus.hasFocus, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 }
 
 class _BuildCounter extends StatelessWidget {
