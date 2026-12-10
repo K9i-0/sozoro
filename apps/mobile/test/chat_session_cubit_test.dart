@@ -1889,6 +1889,102 @@ void main() {
     });
 
     test(
+      'retrying a restored input that was rejected resends its media',
+      () async {
+        const images = [
+          {'base64': 'iVBORwECAwQ=', 'mimeType': 'image/png'},
+        ];
+        const attachments = [
+          {
+            'base64': 'JVBERgUG',
+            'mimeType': 'application/pdf',
+            'name': 'a.pdf',
+          },
+        ];
+        mockBridge.pendingInputMessages.add(
+          ClientMessage.input(
+            'queued with media',
+            sessionId: 's1',
+            clientMessageId: 'cm-restored-media',
+            images: images,
+            attachments: attachments,
+          ),
+        );
+        final cubit = createCubit('s1');
+        addTearDown(cubit.close);
+        await Future<void>.delayed(Duration.zero);
+
+        mockBridge.emitMessage(
+          const InputRejectedMessage(
+            sessionId: 's1',
+            clientMessageId: 'cm-restored-media',
+            reason: 'conflict',
+          ),
+          sessionId: 's1',
+        );
+        await Future.microtask(() {});
+        final failed = cubit.state.entries.whereType<UserChatEntry>().single;
+        expect(failed.status, MessageStatus.failed);
+
+        mockBridge.sentMessages.clear();
+        expect(await cubit.retryMessage(failed), isTrue);
+        final retried = jsonDecode(
+          mockBridge.sentMessages.single.toJson(),
+        ) as Map<String, dynamic>;
+        expect(retried['text'], 'queued with media');
+        expect(retried['images'], images);
+        expect(retried['attachments'], attachments);
+      },
+    );
+
+    test(
+      'a failed message whose media is gone is not resent as text',
+      () async {
+        final cubit = createCubit('s1');
+        addTearDown(cubit.close);
+        await Future.microtask(() {});
+
+        await cubit.sendMessage(
+          'with image',
+          images: [
+            (
+              bytes: Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+              mimeType: 'image/png',
+            ),
+          ],
+        );
+        final sent = cubit.state.entries.whereType<UserChatEntry>().single;
+        // Accepted, so the media is released; a late rejection has none left.
+        mockBridge.emitMessage(
+          InputAckMessage(
+            sessionId: 's1',
+            clientMessageId: sent.clientMessageId,
+          ),
+          sessionId: 's1',
+        );
+        await Future.microtask(() {});
+        mockBridge.emitMessage(
+          InputRejectedMessage(
+            sessionId: 's1',
+            clientMessageId: sent.clientMessageId,
+          ),
+          sessionId: 's1',
+        );
+        await Future.microtask(() {});
+        final failed = cubit.state.entries.whereType<UserChatEntry>().single;
+        expect(failed.status, MessageStatus.failed);
+
+        mockBridge.sentMessages.clear();
+        expect(await cubit.retryMessage(failed), isFalse);
+        expect(mockBridge.sentMessages, isEmpty);
+        expect(
+          cubit.state.entries.whereType<UserChatEntry>().single.status,
+          MessageStatus.failed,
+        );
+      },
+    );
+
+    test(
       'restores attempted input without marking it safe to resend',
       () async {
         mockBridge.pendingInputMessages.add(

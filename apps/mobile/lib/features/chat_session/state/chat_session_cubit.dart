@@ -70,9 +70,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// stay above these entries.
   final Set<String> _unackedLocalUserMessageIds = {};
 
-  /// Images and attachments of local messages the Bridge has not accepted
-  /// yet, by client message ID, so that a retry can send them again. The
-  /// entry itself keeps no MIME types and only a summary of each attachment.
+  /// Image and attachment payloads of local messages the Bridge has not
+  /// accepted yet, by client message ID, so that a retry can send them again.
+  /// The entry itself keeps no MIME types and only a summary of each
+  /// attachment. These are the lists the outbox message already holds.
   final Map<String, _InputMedia> _unacceptedInputMedia = {};
 
   /// Number of entries prepended from past_history, so that [replaceEntries]
@@ -573,6 +574,15 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           imageCount: imageCount,
         );
       } else {
+        final attachments = _storedPayloads(json['attachments']);
+        if (clientMessageId != null &&
+            (imageCount > 0 || attachments != null)) {
+          // Kept for a retry: a rejected message leaves the outbox.
+          _unacceptedInputMedia[clientMessageId] = (
+            images: _storedPayloads(images),
+            attachments: attachments,
+          );
+        }
         entries.add(
           UserChatEntry(
             text,
@@ -2057,12 +2067,6 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       if (!isOffline && isAntigravity) {
         _unackedLocalUserMessageIds.add(clientMessageId);
       }
-      if ((images?.isNotEmpty ?? false) || (attachments?.isNotEmpty ?? false)) {
-        _unacceptedInputMedia[clientMessageId] = (
-          images: images ?? const [],
-          attachments: attachments ?? const [],
-        );
-      }
       emit(state.copyWith(entries: [...state.entries, entry]));
     } else if (shouldUseOfflineQueuePanel) {
       emit(
@@ -2081,6 +2085,13 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
     final imagePayloads = _imagePayloads(images);
     final attachmentPayloads = _attachmentPayloads(attachments);
+    if (shouldAddLocalEntry &&
+        (imagePayloads != null || attachmentPayloads != null)) {
+      _unacceptedInputMedia[clientMessageId] = (
+        images: imagePayloads,
+        attachments: attachmentPayloads,
+      );
+    }
 
     final deliveryPendingItem = usesQueue && !isOffline
         ? QueuedInputItem(
@@ -2126,6 +2137,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       );
       _deliveryPendingInputs.remove(clientMessageId);
       _unackedLocalUserMessageIds.remove(clientMessageId);
+      _unacceptedInputMedia.remove(clientMessageId);
       if (deliveryPendingItem != null) {
         _bridge.clearDeliveryPendingInput(
           sessionId,
@@ -3085,7 +3097,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   Future<bool> retryMessage(UserChatEntry entry) async {
     final media = _unacceptedInputMedia[entry.clientMessageId];
     if (media == null &&
-        (entry.imageBytesList.isNotEmpty || entry.attachments.isNotEmpty)) {
+        (entry.imageBytesList.isNotEmpty ||
+            entry.imageCount > 0 ||
+            entry.attachments.isNotEmpty)) {
       // Never resend only the text of a message that shows media.
       logger.warning(
         '[session:$sessionId] Cannot retry a message whose media is gone',
@@ -3130,10 +3144,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           baseSeq: isOffline
               ? _bridge.cachedSessionHistorySeq(retrySessionId)
               : null,
-          images: media == null ? null : _imagePayloads(media.images),
-          attachments: media == null
-              ? null
-              : _attachmentPayloads(media.attachments),
+          images: media?.images,
+          attachments: media?.attachments,
           skill: structuredMentions.skills.isNotEmpty
               ? structuredMentions.skills.first
               : null,
@@ -3316,9 +3328,22 @@ class _SessionSettingsHelper {
 }
 
 typedef _InputMedia = ({
-  List<({Uint8List bytes, String mimeType})> images,
-  List<({Uint8List bytes, String mimeType, String name})> attachments,
+  List<Map<String, String>>? images,
+  List<Map<String, String>>? attachments,
 });
+
+/// The image or attachment payloads of a stored input message.
+List<Map<String, String>>? _storedPayloads(Object? raw) {
+  if (raw is! List || raw.isEmpty) return null;
+  return [
+    for (final item in raw)
+      if (item is Map)
+        {
+          for (final MapEntry(:key, :value) in item.entries)
+            if (key is String && value is String) key: value,
+        },
+  ];
+}
 
 /// Images encoded as Base64 for WebSocket transmission.
 List<Map<String, String>>? _imagePayloads(
