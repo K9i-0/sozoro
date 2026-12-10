@@ -2,6 +2,16 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.136.0] - 2026-12-10
+
+### Added
+
+- Session messaging: a session of another project can be messaged once the user mentions it. When the user writes `@name` (or `@name (id)`) in a session, that session and the named one can list, message and read each other until one of them stops. Sessions of one project see each other as before. Only the user's own input is read: a mention inside a message from another session, or inside a prompt the Bridge wrote, opens nothing. Advertised via `session_messaging_any_project_v1`.
+
+### Changed
+
+- Session messaging: `list_sessions` shows each session's project roots and lists the sessions of the caller's project first. The candidates in an unknown or ambiguous recipient error name the project too, and the results tell the agent how a session of another project becomes addressable.
+
 ## [1.135.0] - 2026-12-09
 
 ### Added
