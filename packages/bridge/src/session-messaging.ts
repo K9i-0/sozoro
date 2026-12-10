@@ -190,6 +190,9 @@ export function formatSessionMessage(
 
 // ---- Mailboxes ----
 
+const OTHER_PROJECTS_HINT =
+  "A session of another project can be addressed after the user names it with @name in this conversation.";
+
 function sharesProject(a: SessionRef | undefined, b: SessionRef): boolean {
   const roots = a?.projectRoots ?? [];
   return (b.projectRoots ?? []).some((root) => roots.includes(root));
@@ -221,7 +224,8 @@ export interface SessionRef extends SessionPeer {
   status: SessionRefStatus;
   /**
    * Workspace roots of the session. Sessions that share one are in the same
-   * project: they are listed first, but any running session can be addressed.
+   * project and can always address each other. A session of another project
+   * can be addressed once the user has mentioned it.
    */
   projectRoots?: string[];
   model?: string;
@@ -324,6 +328,11 @@ export const READ_SESSION_MAX_LENGTH = 8_000;
 
 export class SessionMessenger {
   private readonly mailboxes = new Map<string, Mailbox>();
+  /**
+   * Sessions of different projects that may address each other, both ways:
+   * the user named one of them with `@name` in the other.
+   */
+  private readonly links = new Map<string, Set<string>>();
   private readonly maxAgentTurns: number;
   private readonly maxInbox: number;
   private readonly onInboxChanged?: (sessionId: string) => void;
@@ -439,10 +448,10 @@ export class SessionMessenger {
   listSessions(sessionId: string): SessionToolResult {
     if (!this.host.get(sessionId)) return notRunning();
     const self = this.host.get(sessionId);
-    const peers = sameProjectFirst(self, this.host.peers(sessionId));
+    const peers = sameProjectFirst(self, this.visiblePeers(sessionId));
     if (peers.length === 0) {
       return {
-        text: "No other agent session is running.",
+        text: `No other agent session is running in this project. ${OTHER_PROJECTS_HINT}`,
       };
     }
     const lines = peers.map((peer) => {
@@ -468,7 +477,7 @@ export class SessionMessenger {
       }${last ? `\n  last: ${last}` : ""}`;
     });
     return {
-      text: `${peers.length} other session(s), of any project, those of this session's project first:\n${lines.join("\n")}\n\nSend with send_message, using the id or the name as "to".`,
+      text: `${peers.length} other session(s):\n${lines.join("\n")}\n\nSend with send_message, using the id or the name as "to". ${OTHER_PROJECTS_HINT}`,
     };
   }
 
@@ -602,10 +611,22 @@ export class SessionMessenger {
     if (active) active.interrupted = true;
   }
 
-  /** The user wrote in the session: agent-started turns are counted afresh. */
-  onUserInput(sessionId: string): void {
+  /**
+   * The user wrote in the session: agent-started turns are counted afresh,
+   * and the sessions of other projects named in `text` with `@name` (or
+   * `@name (id)`) can be addressed from now on. Only the user's own input
+   * comes here, so a message from another session cannot open a project.
+   */
+  onUserInput(sessionId: string, text?: string): void {
     const box = this.mailboxes.get(sessionId);
     if (box) box.agentTurns = 0;
+    if (!text?.includes("@")) return;
+    // Prompts the Bridge writes (a handoff quotes the earlier conversation,
+    // agent text included) are not the user naming a session.
+    if (text.trimStart().startsWith("[ccpocket")) return;
+    for (const peer of this.mentionedPeers(sessionId, text)) {
+      this.link(sessionId, peer.sessionId);
+    }
   }
 
   /** The session can take input again for another reason (limit reset, …). */
@@ -621,6 +642,10 @@ export class SessionMessenger {
         (item) => item.from.sessionId !== peer.sessionId,
       );
     }
+    for (const other of this.links.get(peer.sessionId) ?? []) {
+      this.links.get(other)?.delete(peer.sessionId);
+    }
+    this.links.delete(peer.sessionId);
     const box = this.mailboxes.get(peer.sessionId);
     if (!box) return;
     this.mailboxes.delete(peer.sessionId);
@@ -766,18 +791,85 @@ export class SessionMessenger {
     this.onInboxChanged?.(sessionId);
   }
 
+  /** The sessions of the same project, and those the user opened to it. */
+  private visiblePeers(sessionId: string): SessionRef[] {
+    const self = this.host.get(sessionId);
+    const linked = this.links.get(sessionId);
+    return this.host
+      .peers(sessionId)
+      .filter(
+        (peer) => sharesProject(self, peer) || linked?.has(peer.sessionId),
+      );
+  }
+
+  private link(a: string, b: string): void {
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+    ]) {
+      let set = this.links.get(from);
+      if (!set) this.links.set(from, (set = new Set()));
+      set.add(to);
+    }
+  }
+
+  /**
+   * The running sessions the text names after an `@`. A longer name is
+   * matched before a shorter one it starts with, and `@name (id)` names
+   * that session only.
+   */
+  private mentionedPeers(sessionId: string, text: string): SessionRef[] {
+    const lower = text.toLowerCase();
+    const names = new Map<string, SessionRef[]>();
+    for (const peer of this.host.peers(sessionId)) {
+      for (const name of new Set([
+        peer.name.toLowerCase(),
+        sessionMessageName(peer.name).toLowerCase(),
+      ])) {
+        if (name) names.set(name, [...(names.get(name) ?? []), peer]);
+      }
+    }
+    const found = new Map<string, SessionRef>();
+    const taken: Array<[number, number]> = [];
+    const byLength = [...names.keys()].sort((x, y) => y.length - x.length);
+    for (const name of byLength) {
+      const needle = `@${name}`;
+      for (
+        let at = lower.indexOf(needle);
+        at !== -1;
+        at = lower.indexOf(needle, at + 1)
+      ) {
+        const end = at + needle.length;
+        if (taken.some(([from, to]) => at < to && end > from)) continue;
+        // "@Render" is not a mention of "Render" inside "@Renderer". Other
+        // scripts run on without a space ("@ネタに聞いて"), so only these count.
+        if (/[a-z0-9_]/.test(lower.charAt(end))) continue;
+        taken.push([at, end]);
+        const id = text.slice(end).match(/^\s*\(([A-Za-z0-9-]+)\)/)?.[1];
+        const peers = names.get(name) ?? [];
+        const exact = peers.filter((peer) => peer.sessionId === id);
+        for (const peer of exact.length > 0 ? exact : peers) {
+          found.set(peer.sessionId, peer);
+        }
+      }
+    }
+    return [...found.values()];
+  }
+
   private resolveTargets(
     fromId: string,
     to: string,
     param = "to",
   ): { targets: SessionRef[] } | { error: string } {
-    const peers = this.host.peers(fromId);
+    const peers = this.visiblePeers(fromId);
     const wanted = to.trim().replace(/^@/, "");
     if (!wanted) {
       return { error: `Give the session id or name as "${param}".` };
     }
     if (peers.length === 0) {
-      return { error: "No other agent session is running." };
+      return {
+        error: `No other agent session is running in this project. ${OTHER_PROJECTS_HINT}`,
+      };
     }
     if (wanted === fromId) {
       return { error: "That is this session. Pick another one." };
@@ -806,7 +898,7 @@ export class SessionMessenger {
       error:
         byName.length > 1
           ? `Several sessions are named "${wanted}". Use the id: ${candidates}`
-          : `No running session "${wanted}". Available: ${candidates}`,
+          : `No session "${wanted}" that you can address. Available: ${candidates}. ${OTHER_PROJECTS_HINT}`,
     };
   }
 

@@ -1434,7 +1434,9 @@ export class SessionManager {
     const session = this.sessions.get(sessionId);
     if (!session) return undefined;
     const entry = this.appendHistoryToSession(session, msg);
-    if (msg.type === "user_input") this.messenger?.onUserInput(sessionId);
+    if (msg.type === "user_input") {
+      this.messenger?.onUserInput(sessionId, msg.text);
+    }
     this.markPendingCodexUserEcho(session, msg);
     return entry;
   }
@@ -1534,8 +1536,8 @@ export class SessionManager {
 
   /**
    * Workspace roots of a session; sessions sharing one are in one project.
-   * Messaging is not limited to a project: the roots only label and order
-   * the sessions an agent is shown.
+   * Those can always message each other; a session of another project only
+   * after the user mentioned it.
    */
   setSessionProjectRoots(
     resolver: ((session: SessionInfo) => string[]) | null,
@@ -2664,7 +2666,10 @@ export class SessionManager {
     // still makes it non-retractable.
     const hadTurnOutput = session.turnOutputSinceUserInput;
     this.appendHistoryToSession(session, userMsg);
-    this.messenger?.onUserInput(session.id);
+    this.messenger?.onUserInput(
+      session.id,
+      userMsg.type === "user_input" ? userMsg.text : undefined,
+    );
     session.turnOutputSinceUserInput = hadTurnOutput;
     this.markPendingCodexUserEcho(session, userMsg);
     this.onMessage(session.id, userMsg);
@@ -2791,7 +2796,10 @@ export class SessionManager {
 
     const userMsg = this.buildQueuedUserInputMessage(queued);
     this.appendHistoryToSession(session, userMsg);
-    this.messenger?.onUserInput(session.id);
+    this.messenger?.onUserInput(
+      session.id,
+      userMsg.type === "user_input" ? userMsg.text : undefined,
+    );
     this.markPendingCodexUserEcho(session, userMsg);
     this.onMessage(session.id, userMsg);
 

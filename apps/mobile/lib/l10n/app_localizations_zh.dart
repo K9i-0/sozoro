@@ -4527,7 +4527,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get localBridgeSettingSessionMessagingDesc =>
-      '让正在运行的各会话的代理互相发送消息，不限于同一项目。来自其他会话的请求可能会在你未操作的会话中开始一个回合。启用后新开始的会话可以使用。关闭需要重新启动';
+      '让同一项目中各会话的代理互相发送消息。用 @ 提及其他项目的会话后，该会话也会加入。来自其他会话的请求可能会在你未操作的会话中开始一个回合。启用后新开始的会话可以使用。关闭需要重新启动';
 
   @override
   String get localBridgeSettingAntigravityApiKey => 'Antigravity API 密钥';

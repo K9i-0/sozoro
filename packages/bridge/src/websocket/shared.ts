@@ -167,9 +167,9 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
 /** Advertised only while session messaging is turned on. */
 export const SESSION_MESSAGING_CAPABILITY = "session_messaging_v1";
 /**
- * Advertised with it: a session can message any running session, not only
- * those of its own project. Clients offer the other projects' sessions as
- * mentions only when they see this.
+ * Advertised with it: a session of another project can be messaged once the
+ * user mentions it (`@name`) in the session. Clients offer the other
+ * projects' sessions as mentions only when they see this.
  */
 export const SESSION_MESSAGING_ANY_PROJECT_CAPABILITY =
   "session_messaging_any_project_v1";

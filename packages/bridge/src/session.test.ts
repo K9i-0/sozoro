@@ -1270,9 +1270,17 @@ describe("SessionManager codex path", () => {
       const listed = messenger.listSessions(claudeId).text ?? "";
       expect(listed).toContain(`id ${codexId}; codex`);
       expect(listed).toContain("project: /tmp/shared (the same as this session)");
-      // A session of another project is listed too, after those of this one.
-      expect(listed).toContain(`id ${otherId}; claude, idle)\n  project: /tmp/elsewhere\n`);
-      expect(listed.indexOf(codexId)).toBeLessThan(listed.indexOf(otherId));
+      // A session of another project stays out until the user mentions it.
+      expect(listed).not.toContain(otherId);
+      expect(messenger.readSession(claudeId, otherId).isError).toBe(true);
+      manager.appendHistory(claudeId, {
+        type: "user_input",
+        text: `Ask @claude-${otherId} about the build`,
+        timestamp: new Date().toISOString(),
+      } as ServerMessage);
+      const opened = messenger.listSessions(claudeId).text ?? "";
+      expect(opened).toContain(`id ${otherId}; claude, idle)\n  project: /tmp/elsewhere\n`);
+      expect(opened.indexOf(codexId)).toBeLessThan(opened.indexOf(otherId));
       expect(messenger.readSession(claudeId, otherId).isError).not.toBe(true);
 
       // The Claude session is in a turn when it calls the tool.

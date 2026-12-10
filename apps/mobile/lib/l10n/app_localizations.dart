@@ -8492,7 +8492,7 @@ abstract class AppLocalizations {
   /// No description provided for @localBridgeSettingSessionMessagingDesc.
   ///
   /// In ja, this message translates to:
-  /// **'動いているセッションのエージェント同士が、プロジェクトをまたいでメッセージを送り合えるようにします。別のセッションからの依頼で、操作していないセッションのターンが始まることがあります。有効にした後に始めたセッションから使えます。無効にするには再起動が必要です'**
+  /// **'同じプロジェクトのセッションのエージェント同士が、メッセージを送り合えるようにします。別のプロジェクトのセッションは、@ でメンションすると相手に加わります。別のセッションからの依頼で、操作していないセッションのターンが始まることがあります。有効にした後に始めたセッションから使えます。無効にするには再起動が必要です'**
   String get localBridgeSettingSessionMessagingDesc;
 
   /// No description provided for @localBridgeSettingAntigravityApiKey.

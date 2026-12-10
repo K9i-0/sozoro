@@ -6,7 +6,9 @@ import '../widgets/slash_command_sheet.dart';
 
 /// `@` completions for the other running agent sessions, for naming one in
 /// a prompt. Sessions of the same project as [currentSessionId] come first;
-/// the others show their project in the description.
+/// the others show their project in the description. Mentioning a session
+/// of another project is what lets the agent address it: the Bridge reads
+/// the `@name` in the prompt.
 ///
 /// With [anyProject] false (a Bridge that only delivers within a project),
 /// only the sessions of the same project are offered.

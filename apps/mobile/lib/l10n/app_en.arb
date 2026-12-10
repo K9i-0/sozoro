@@ -1800,7 +1800,7 @@
   "localBridgeSettingCodexAssistReasoningEffort": "Codex assist reasoning effort",
   "localBridgeSettingNotifyGoalTurnCompleted": "Notify intermediate Goal turns",
   "localBridgeSettingSessionMessaging": "Session messaging (experimental)",
-  "localBridgeSettingSessionMessagingDesc": "Lets the agents of the running sessions message each other, across projects. A request from another session can start a turn in a session you are not using. Sessions started after you turn it on can use it. Turning it off needs a restart",
+  "localBridgeSettingSessionMessagingDesc": "Lets the agents of sessions in one project message each other. A session of another project joins when you mention it with @. A request from another session can start a turn in a session you are not using. Sessions started after you turn it on can use it. Turning it off needs a restart",
   "localBridgeSettingAntigravityApiKey": "Antigravity API key",
   "localBridgeCodexModePrivate": "Not shared",
   "localBridgeCodexModeManaged": "Started by the Bridge",

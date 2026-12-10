@@ -4614,7 +4614,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get localBridgeSettingSessionMessagingDesc =>
-      '실행 중인 세션의 에이전트끼리 프로젝트에 관계없이 메시지를 주고받을 수 있게 합니다. 다른 세션의 요청으로 사용 중이 아닌 세션의 턴이 시작될 수 있습니다. 켠 뒤에 시작한 세션부터 사용할 수 있습니다. 끄려면 재시작이 필요합니다';
+      '같은 프로젝트의 세션 에이전트끼리 메시지를 주고받을 수 있게 합니다. 다른 프로젝트의 세션은 @로 멘션하면 대상에 추가됩니다. 다른 세션의 요청으로 사용 중이 아닌 세션의 턴이 시작될 수 있습니다. 켠 뒤에 시작한 세션부터 사용할 수 있습니다. 끄려면 재시작이 필요합니다';
 
   @override
   String get localBridgeSettingAntigravityApiKey => 'Antigravity API 키';

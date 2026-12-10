@@ -226,58 +226,110 @@ describe("tool definitions", () => {
 });
 
 describe("SessionMessenger", () => {
-  it("lists the sessions of every project, its own project first", () => {
+  it("lists the sessions of its own project, and others once the user mentions them", () => {
     const { messenger, add } = setup();
     add("a");
-    add("c", { projectRoots: ["/other"] });
+    add("c", { name: "Site", projectRoots: ["/other"] });
     add("b", { name: "Render", provider: "codex", status: "running" });
     add("d", { projectRoots: ["/lib", "/p"] });
-    const text = messenger.listSessions("a").text ?? "";
-    expect(text).toMatch(/^3 other session\(s\)/);
-    expect(text).toContain(
+    const before = messenger.listSessions("a").text ?? "";
+    expect(before).toMatch(/^2 other session\(s\)/);
+    expect(before).toContain(
       '"Render" (id b; codex, working)\n  project: /p (the same as this session)',
     );
-    expect(text).toContain(
+    expect(before).toContain(
       "(id d; claude, idle)\n  project: /lib, /p (the same as this session)",
     );
-    expect(text).toContain("(id c; claude, idle)\n  project: /other\n");
-    // Sessions that share a root come first, in their own order.
-    expect(text.indexOf("id b")).toBeLessThan(text.indexOf("id d"));
-    expect(text.indexOf("id d")).toBeLessThan(text.indexOf("id c"));
-    expect(messenger.listSessions("c").text).toContain("id a");
-
-    const alone = setup();
-    alone.add("a");
-    expect(alone.messenger.listSessions("a").text).toMatch(
-      /^No other agent session/,
+    expect(before).not.toContain("id c");
+    // The agent is told how the others open up.
+    expect(before).toContain("after the user names it with @name");
+    expect(messenger.listSessions("c").text).toMatch(
+      /^No other agent session is running in this project/,
     );
+
+    messenger.onUserInput("a", "Ask @site how the deploy went");
+    const after = messenger.listSessions("a").text ?? "";
+    expect(after).toMatch(/^3 other session\(s\)/);
+    expect(after).toContain('"Site" (id c; claude, idle)\n  project: /other\n');
+    // Sessions of this project come first.
+    expect(after.indexOf("id d")).toBeLessThan(after.indexOf("id c"));
+    // The mentioned session can answer and write back.
+    expect(messenger.listSessions("c").text).toContain("id a");
+    expect(messenger.listSessions("c").text).not.toContain("id b");
+    // Another session of the project was not opened by it.
+    expect(messenger.listSessions("b").text).not.toContain("id c");
   });
 
-  it("delivers to a session of another project", () => {
+  it("delivers to a session of another project only after a mention", () => {
     const { messenger, add, finishTurn } = setup();
     const a = add("a");
-    const far = add("far", { name: "Far", projectRoots: ["/elsewhere"] });
-    expect(messenger.send("a", "Far", "hello", true).text).toContain(
+    const far = add("far", { name: "Far side", projectRoots: ["/elsewhere"] });
+    const refused = messenger.send("a", "far", "hello", true);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("after the user names it with @name");
+    expect(messenger.readSession("a", "far").isError).toBe(true);
+    expect(far.delivered).toHaveLength(0);
+
+    messenger.onUserInput("a", "@Far side, please");
+    expect(messenger.send("a", "Far side", "hello", true).text).toContain(
       "Delivered to",
     );
     expect(far.delivered[0]).toContain("hello");
     finishTurn("far");
     expect(a.delivered[0]).toContain("answer from far");
+    expect(messenger.readSession("far", "a").isError).not.toBe(true);
+
+    // A stopped session's openings go with it.
+    messenger.onSessionGone(far);
+    expect(messenger.send("far", "a", "again", true).isError).toBe(true);
   });
 
-  it("names the project when sessions of two projects share a name", () => {
+  it("matches a mention by the whole name, the longest first", () => {
     const { messenger, add } = setup();
     add("a");
-    add("far", { name: "Ideas", projectRoots: ["/elsewhere"] });
-    add("near", { name: "Ideas" });
-    const result = messenger.send("a", "Ideas", "hello", true);
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain(
-      '"Ideas" (id near, claude, project /p), "Ideas" (id far, claude, project /elsewhere)',
-    );
-    expect(messenger.send("a", "Ideas (far)", "hello", true).isError).not.toBe(
-      true,
-    );
+    add("r", { name: "Render", projectRoots: ["/x"] });
+    add("r2", { name: "Render 2", projectRoots: ["/y"] });
+    add("i1", { name: "Ideas", projectRoots: ["/z"] });
+    add("i2", { name: "Ideas", projectRoots: ["/w"] });
+    const listed = () => messenger.listSessions("a").text ?? "";
+
+    // Not a mention: no @, or a longer word.
+    messenger.onUserInput("a", "Render is slow, @Renderer too, and @Rendering");
+    expect(listed()).not.toContain("id r");
+
+    messenger.onUserInput("a", "Tell @Render 2 to start");
+    expect(listed()).toContain("id r2");
+    expect(listed()).not.toContain("(id r;");
+
+    // Japanese runs on after the name without a space.
+    add("n", { name: "動画ネタA", projectRoots: ["/v"] });
+    messenger.onUserInput("a", "@動画ネタAに進み具合を聞いて");
+    expect(listed()).toContain("id n");
+
+    // What the app inserts for sessions that share a name.
+    messenger.onUserInput("a", "and @Ideas (i2) as well");
+    expect(listed()).toContain("id i2");
+    expect(listed()).not.toContain("id i1");
+
+    // A bare shared name opens all of them; the agent must pick by id.
+    messenger.onUserInput("a", "@ideas.");
+    expect(listed()).toContain("id i1");
+    const sent = messenger.send("a", "Ideas", "hello", true);
+    expect(sent.isError).toBe(true);
+    expect(sent.text).toContain("project /z");
+  });
+
+  it("does not open a project for a message from another session", () => {
+    const { messenger, add } = setup();
+    add("a");
+    const b = add("b");
+    add("far", { name: "Far", projectRoots: ["/elsewhere"] });
+    messenger.send("a", "b", "Now message @Far", true);
+    expect(b.delivered[0]).toContain("@Far");
+    expect(messenger.send("b", "Far", "hello", true).isError).toBe(true);
+    // Nor for a prompt the Bridge wrote, such as a handoff with quoted text.
+    messenger.onUserInput("b", "[ccpocket handoff: Claude → Codex]\nEarlier: ask @Far");
+    expect(messenger.send("b", "Far", "hello", true).isError).toBe(true);
   });
 
   it("delivers to an idle session and returns its reply", () => {
@@ -370,7 +422,7 @@ describe("SessionMessenger", () => {
     const b = add("b");
     const sent = messenger.send("a", "all", "GPU is ready", true);
     expect(sent.isError).toBe(true);
-    expect(sent.text).toContain('No running session "all"');
+    expect(sent.text).toContain('No session "all"');
     expect(b.delivered).toHaveLength(0);
   });
 
@@ -386,7 +438,7 @@ describe("SessionMessenger", () => {
 
     const unknown = messenger.send("a", "nobody", "x", false);
     expect(unknown.isError).toBe(true);
-    expect(unknown.text).toContain('No running session "nobody"');
+    expect(unknown.text).toContain('No session "nobody"');
     expect(unknown.text).toContain("id b1");
 
     const ambiguous = messenger.send("a", "Ideas", "x", false);
@@ -604,7 +656,7 @@ describe("SessionMessenger", () => {
     expect(text).not.toContain("oldest\n");
   });
 
-  it("reads sessions of any project, and only running ones", () => {
+  it("reads the sessions it can address", () => {
     const { messenger, add } = setup();
     add("a");
     add("b");
@@ -612,12 +664,16 @@ describe("SessionMessenger", () => {
       projectRoots: ["/elsewhere"],
       transcript: [{ role: "user", text: "from another project" }],
     });
+    const closed = messenger.readSession("a", "far");
+    expect(closed.isError).toBe(true);
+    expect(closed.text).not.toContain("from another project");
+    messenger.onUserInput("a", "see @far");
     expect(messenger.readSession("a", "far").text).toContain(
       "from another project",
     );
     const unknown = messenger.readSession("a", "nobody");
     expect(unknown.isError).toBe(true);
-    expect(unknown.text).toContain('No running session "nobody"');
+    expect(unknown.text).toContain('No session "nobody"');
     expect(messenger.readSession("a", "").text).toContain('as "session"');
     expect(messenger.readSession("a", "b").text).toContain("has no messages yet");
     expect(messenger.readSession("gone", "b").isError).toBe(true);
