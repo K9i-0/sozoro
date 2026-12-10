@@ -1,0 +1,12 @@
+cur	W_deliverNowAwait
+cur	W_failure
+cur	W_hardOwed
+cur	W_held
+cur	W_link
+cur	W_softOwed
+cur	W_steered
+m1	S11_noResteerOnReject
+m2	S1_noDuplicate
+m2	S2_conserved
+m3	S10_failureOnStop
+m4	S3_noSilentDrop

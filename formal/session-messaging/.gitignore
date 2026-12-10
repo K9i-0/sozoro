@@ -1,0 +1,6 @@
+# Checker output and caches.
+quint/out/
+quint/_apalache-out/
+quint/repro/.cache/
+**/.vite/
+**/.vite-cache/

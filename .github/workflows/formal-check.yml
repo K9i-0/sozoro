@@ -4,15 +4,17 @@ on:
     paths:
       - formal/**
       - packages/bridge/src/sdk-process.ts
+      - packages/bridge/src/session-messaging.ts
       - .github/workflows/formal-check.yml
   push:
     branches: [main]
     paths:
       - formal/**
       - packages/bridge/src/sdk-process.ts
+      - packages/bridge/src/session-messaging.ts
       - .github/workflows/formal-check.yml
 jobs:
-  permission-flow:
+  models:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,3 +27,6 @@ jobs:
         run: npm ci
       - name: Check the permission-flow model against SdkProcess
         run: bash formal/permission-flow/quint/check.sh
+      - name: Check the session-messaging model against SessionMessenger
+        if: ${{ !cancelled() }}
+        run: bash formal/session-messaging/quint/check.sh

@@ -1,0 +1,4 @@
+# instance	property	expected	note
+cur_l	L1_fair	ok	
+cur_l	L2_fair	ok	
+cur_l	L1_userFairOnly	violation	sanity: without a fair environment nothing has to move

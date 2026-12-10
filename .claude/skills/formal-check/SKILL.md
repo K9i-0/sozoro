@@ -1,10 +1,25 @@
 ---
 name: formal-check
-description: Claude 用プロセス（sdk-process.ts）の権限承認・状態・入力キュー・権限モードの動作を変えるとき、または Quint モデルの検査が失敗したときに使う。
+description: Claude 用プロセス（sdk-process.ts）の権限承認・状態・入力キュー・権限モード、またはセッション間メッセージ（session-messaging.ts）の配送・ステア・返信の動作を変えるとき、または Quint モデルの検査が失敗したときに使う。
 allowed-tools: Bash(bash formal/:*), Read, Glob, Grep, Edit
 ---
 
-# 権限承認フローの Quint モデル
+# Quint モデル（権限承認フロー・セッション間メッセージ）
+
+モデルは2つある。手順と失敗の読み方は共通で、下は権限承認フローを例に書いてある。セッション間メッセージでは次のように読み替える。
+
+| | 権限承認フロー | セッション間メッセージ |
+|---|---|---|
+| 対象 | `sdk-process.ts` の `SdkProcess` | `session-messaging.ts` の `SessionMessenger` |
+| モデル | `formal/permission-flow/quint/permflow.qnt` | [formal/session-messaging/quint/sessmsg.qnt](../../../formal/session-messaging/quint/sessmsg.qnt) |
+| 性質と前提 | `formal/permission-flow/README.md` | [formal/session-messaging/README.md](../../../formal/session-messaging/README.md) |
+| 検査 | `formal/permission-flow/quint/{check,full}.sh` | `formal/session-messaging/quint/{check,full}.sh` |
+| 既定のインスタンス | `cur_U` | `cur` |
+| 通常のテスト | `sdk-process.test.ts` | `session-messaging.test.ts` |
+
+セッション間メッセージで `full.sh` まで流すのは、配送・ステア・返信の貸し借り（`active`・`owed`）・停止時の扱い・回数の上限を変えたとき。文面、`list_sessions`・`read_session`、名前の解決だけの変更は単体テストで足りる。2つの `full.sh` も同時には走らせない。
+
+## 権限承認フロー
 
 `packages/bridge/src/sdk-process.ts` の `SdkProcess` のうち、権限承認、`status`、入力キュー、権限モード変更を [permflow.qnt](../../../formal/permission-flow/quint/permflow.qnt) にモデル化している。性質の一覧と前提は [README](../../../formal/permission-flow/README.md) にある。
 
@@ -35,9 +50,9 @@ bash formal/permission-flow/quint/full.sh    # 全探索と活性。約12分、J
 |---|---|---|
 | `a property that should hold is violated` | モデルの変更で性質が破れた | 表示された再現コマンドに `--verbosity 3` を付けて反例を読む。各状態の `last` が直前のイベント |
 | `listed in expected-violations.tsv but no violation found` | 既知の違反が消えた | 意図した修正なら `UPDATE=1` で一覧を更新する |
-| `model and SdkProcess disagree` | モデルと実装の動作が違う | 表示された「実装=… モデル=…」の行で、どのイベントのあと何がずれたかを見る。意図した側に合わせる |
+| `model and SdkProcess disagree` / `model and SessionMessenger disagree` | モデルと実装の動作が違う | 表示された「実装=… モデル=…」の行で、どのイベントのあと何がずれたかを見る。意図した側に合わせる |
 | `the replay lost its sensitivity` | 退行モデルのトレースが全部実装と一致した | 再生テスト（`repro/replay.test.ts`）が状態を比べなくなっている |
 
 ## 範囲外
 
-Codex・Antigravity のプロセス、WebSocket 層、アプリはモデルにない。SDK のふるまいは `ENV_*` の仮定として切り替えていて、実際の SDK がどう動くかは検査では決まらない。
+Codex・Antigravity のプロセス、`SessionManager`（`session.ts`）、WebSocket 層、アプリはモデルにない。SDK のふるまいは `ENV_*` の仮定として切り替えていて、実際の SDK がどう動くかは検査では決まらない。
