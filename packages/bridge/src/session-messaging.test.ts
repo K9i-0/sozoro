@@ -306,17 +306,28 @@ describe("SessionMessenger", () => {
     messenger.onUserInput("a", "@動画ネタAに進み具合を聞いて");
     expect(listed()).toContain("id n");
 
-    // What the app inserts for sessions that share a name.
-    messenger.onUserInput("a", "and @Ideas (i2) as well");
-    expect(listed()).toContain("id i2");
-    expect(listed()).not.toContain("id i1");
-
-    // A bare shared name opens all of them; the agent must pick by id.
+    // A bare name shared by sessions it cannot address yet opens all of
+    // them; the agent must pick by id.
     messenger.onUserInput("a", "@ideas.");
     expect(listed()).toContain("id i1");
+    expect(listed()).toContain("id i2");
     const sent = messenger.send("a", "Ideas", "hello", true);
     expect(sent.isError).toBe(true);
     expect(sent.text).toContain("project /z");
+  });
+
+  it("takes a bare name for the session it can already address", () => {
+    const { messenger, add } = setup();
+    add("a");
+    const near = add("near", { name: "Ideas" });
+    add("far", { name: "Ideas", projectRoots: ["/elsewhere"] });
+    messenger.onUserInput("a", "Ask @Ideas");
+    expect(messenger.listSessions("a").text).not.toContain("id far");
+    expect(messenger.send("a", "Ideas", "hello", true).isError).not.toBe(true);
+    expect(near.delivered).toHaveLength(1);
+    // The id says which one.
+    messenger.onUserInput("a", "and @Ideas (far)");
+    expect(messenger.listSessions("a").text).toContain("id far");
   });
 
   it("does not open a project for a message from another session", () => {

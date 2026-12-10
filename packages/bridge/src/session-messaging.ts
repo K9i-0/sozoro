@@ -829,6 +829,9 @@ export class SessionMessenger {
         if (name) names.set(name, [...(names.get(name) ?? []), peer]);
       }
     }
+    const visible = new Set(
+      this.visiblePeers(sessionId).map((peer) => peer.sessionId),
+    );
     const found = new Map<string, SessionRef>();
     const taken: Array<[number, number]> = [];
     const byLength = [...names.keys()].sort((x, y) => y.length - x.length);
@@ -848,6 +851,14 @@ export class SessionMessenger {
         const id = text.slice(end).match(/^\s*\(([A-Za-z0-9-]+)\)/)?.[1];
         const peers = names.get(name) ?? [];
         const exact = peers.filter((peer) => peer.sessionId === id);
+        // A bare name that a session it can already address has means that
+        // session, not one of another project with the same name.
+        if (
+          exact.length === 0 &&
+          peers.some((peer) => visible.has(peer.sessionId))
+        ) {
+          continue;
+        }
         for (const peer of exact.length > 0 ? exact : peers) {
           found.set(peer.sessionId, peer);
         }

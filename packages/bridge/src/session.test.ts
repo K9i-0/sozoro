@@ -1529,6 +1529,17 @@ describe("SessionManager codex path", () => {
       expect(target.dispatchInput).toHaveBeenCalledTimes(1);
     });
 
+    it("does not open another project for a mention inside a delivered message", () => {
+      const { messenger, claudeId, codexId, otherId, codex } = setup();
+      const sent = messenger.send(
+        claudeId, codexId, `Pass this on to @claude-${otherId}`, true,
+      );
+      expect(sent.text).toContain("Delivered to");
+      expect(codex.sendInputStructured).toHaveBeenCalledTimes(1);
+      expect(messenger.listSessions(codexId).text).not.toContain(otherId);
+      expect(messenger.send(codexId, otherId, "hello", true).isError).toBe(true);
+    });
+
     it("does not offer a session whose process has ended", () => {
       const { messenger, claudeId, codexId, codex } = setup();
       codex.isRunning = false;
