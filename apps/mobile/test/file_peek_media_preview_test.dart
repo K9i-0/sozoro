@@ -646,11 +646,24 @@ void main() {
           ],
         ]);
 
+        platformCalls.clear();
         await tester.tap(
           find.byKey(const ValueKey('file_peek_video_fullscreen_button')).last,
         );
         await tester.pump();
         await tester.pump();
+
+        // Android releases through USER first; a direct release is dropped on
+        // a foldable's inner display.
+        expect(orientationCalls(), [
+          [
+            'DeviceOrientation.portraitUp',
+            'DeviceOrientation.landscapeLeft',
+            'DeviceOrientation.landscapeRight',
+          ],
+          <Object?>[],
+        ]);
+
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
       },
