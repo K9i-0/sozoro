@@ -7,8 +7,15 @@ drawn as frosted glass over the chat in every mode.
 
 Flutter reports `viewInsets.bottom == 0` for iPad floating keyboards. The engine
 (`FlutterKeyboardInsetManager`) only insets docked keyboards, and it ignores
-the frame notifications sent while the keyboard is dragged. Dart cannot find a
+the frame notifications sent while the keyboard is dragged. This is by design,
+not a bug: the class comment says floating keyboards are ignored so that they
+hover over the Flutter content without resizing the layout. Dart cannot find a
 floating keyboard on its own.
+
+The class lived in `FlutterKeyboardInsetManager.mm` on Flutter 3.47.9, the SDK
+in use when this was built (2026-11-06). Since 3.50 it is in
+[`KeyboardInsetManager.swift`](https://github.com/flutter/flutter/blob/7ba05ddf9b7af365a5d690bd7c42718d74a17a75/engine/src/flutter/shell/platform/darwin/ios/framework/Source/KeyboardInsetManager.swift#L45-L49),
+with the same behavior.
 
 `AppDelegate.swift` registers `FloatingKeyboardTracker` on the event channel
 `ccpocket/floating_keyboard`. On the first listen, it adds an invisible view to
@@ -19,9 +26,11 @@ iPad mini). Each event is `{x, y, w, h, viewW, viewH}` in the Flutter view's
 logical points.
 
 `FloatingKeyboardService` (Dart) publishes a frame only while it is floating:
-it is taller than 40 pt and does not span the bottom edge of the view. If the
-keyboard is hidden, only the bottom safe-area strip is left, and a docked
-keyboard spans the full width at the bottom. Neither counts as floating.
+it is taller than 40 pt, and it either stops short of the bottom edge of the
+view or is narrower than the view
+(`height > 40 && (bottom < viewH - 1 || width < viewW - 1)`). If the keyboard is
+hidden, only the bottom safe-area strip is left, and a docked keyboard spans the
+full width at the bottom. Neither counts as floating.
 
 ### Compatibility
 

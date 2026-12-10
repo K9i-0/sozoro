@@ -92,28 +92,59 @@ tests confirm the action retains its supplied title and `.paste` identifier;
 presentation-time title handling has not been established. Actual native item
 selection, image delivery, and alert suppression still require the device check.
 
-## iOS 27 keyboard paste suggestions (2026-09-22)
+## iOS 27 keyboard paste suggestions (2026-09-22, updated 2026-12-10)
 
 The keyboard's image paste suggestion is a separate entry point from our custom
-long-press menu. The installed Flutter 3.47.4 iOS embedder only enables `paste:`
-when the clipboard has strings, and its `paste:` implementation inserts strings
-only. Adding a Dart `contentInsertionConfiguration` callback alone does not
-supply the missing iOS engine implementation.
+long-press menu. It is still unsupported: text pastes from the suggestion, an
+image does not. Tracked in
+[#255](https://github.com/K9i-0/sozoro/issues/255).
 
-Upstream [Flutter PR #192896](https://github.com/flutter/flutter/pull/192896),
-created 2026-09-16, explicitly addresses the unresponsive "Paste from Photos"
-keyboard suggestion. It enables accepted non-text clipboard types and forwards
-image data through the existing `contentInsertionConfiguration` API. As checked
-on 2026-09-22 it is open, non-draft, and requires review; no stable release date
-is established. The broader tracking issue is
-[#132577](https://github.com/flutter/flutter/issues/132577).
+The Flutter iOS embedder only enables `paste:` when the clipboard has strings,
+and its `paste:` implementation inserts strings only. This was found on Flutter
+3.47.4 and is unchanged in 3.50.2, the SDK this repository uses
+([`canPerformAction:withSender:`](https://github.com/flutter/flutter/blob/7ba05ddf9b7af365a5d690bd7c42718d74a17a75/engine/src/flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.mm#L1418-L1422),
+[`paste:`](https://github.com/flutter/flutter/blob/7ba05ddf9b7af365a5d690bd7c42718d74a17a75/engine/src/flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.mm#L1447-L1452)).
+Adding a Dart `contentInsertionConfiguration` callback alone does not supply the
+missing iOS engine implementation.
 
-Defer an app-specific interception of Flutter's native responder while this
-upstream fix is under review. After it reaches the selected Flutter SDK, add
-`ContentInsertionConfiguration` to the composer, restrict accepted MIME types,
-and route `onContentInserted` bytes through the existing attachment/session/
-five-image-limit checks. An SDK upgrade alone will not wire that callback.
-Verify the actual keyboard suggestion on iOS 27, alongside ordinary text paste,
-long-press image paste, permission behavior, and large-image performance. The PR
-currently transports bytes as JSON numbers; upstream #188977 / #189335 track
-that performance concern. No application behavior was changed for this finding.
+### Upstream status
+
+[Flutter PR #192896](https://github.com/flutter/flutter/pull/192896) (created
+2026-09-16) set out to enable accepted non-text clipboard types and forward
+image data through the existing `contentInsertionConfiguration` API. We deferred
+an app-specific fix while it was under review.
+
+**It was closed without merging on 2026-12-04.** The reviewers could not match
+the code to the claims in its description: the long-press menu claim was not in
+the diff, and in their manual test the change worked on an iPad but not on an
+iPhone. They did not reject the feature, and invited a resubmission with
+verified claims and before/after recordings. As checked on 2026-12-10:
+
+- No successor PR was found.
+- The tracking issue
+  [#132577](https://github.com/flutter/flutter/issues/132577) is open and has
+  not been updated since 2026-09-16.
+- Why the patch failed on an iPhone is not explained in the PR.
+
+So no upstream fix is on the way, and a Flutter SDK upgrade will not change this
+behavior.
+
+### Options
+
+No direction has been chosen. No application behavior was changed for this
+finding.
+
+- **Wait for a new upstream PR.** Once one reaches the selected Flutter SDK, add
+  `ContentInsertionConfiguration` to the composer, restrict accepted MIME types,
+  and route `onContentInserted` bytes through the existing attachment/session/
+  five-image-limit checks. An SDK upgrade alone will not wire that callback.
+  #192896 transported bytes as JSON numbers; upstream #188977 / #189335 track
+  that performance concern.
+- **Intercept in the app.** This means overriding `paste:` and
+  `canPerformAction:withSender:` on Flutter's native text input responder. The
+  long-press path deliberately avoids engine patches and swizzling (see above),
+  so this would be a change of policy.
+
+Either way, verify the actual keyboard suggestion on iOS 27 on both an iPhone
+and an iPad, alongside ordinary text paste, long-press image paste, permission
+behavior, and large-image performance.
