@@ -62,7 +62,12 @@ final class ImagePasteMenu: NSObject, UIEditMenuInteractionDelegate {
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
     let id = requestId
-    return Self.menu(title: imageTitle, suggestedActions: suggestedActions) { [weak self] in
+    // Flutter's text input offers `paste:` exactly when the pasteboard has
+    // strings. `hasStrings` reads metadata only and raises no paste alert.
+    return Self.menu(
+      title: imageTitle, suggestedActions: suggestedActions,
+      textPasteShown: UIPasteboard.general.hasStrings
+    ) { [weak self] in
       guard let self, let id, self.requestId == id, !self.isLoading else { return }
       self.isLoading = true
       // Capture providers synchronously inside the genuine .paste menu action.
@@ -76,11 +81,18 @@ final class ImagePasteMenu: NSObject, UIEditMenuInteractionDelegate {
   }
 
   static func menu(
-    title: String, suggestedActions: [UIMenuElement], onPaste: @escaping () -> Void
+    title: String, suggestedActions: [UIMenuElement], textPasteShown: Bool,
+    onPaste: @escaping () -> Void
   ) -> UIMenu {
     let paste = UIAction(title: title, image: nil, identifier: .paste) { _ in onPaste() }
+    // UIKit shows its own "Paste" title for a `.paste` action and ignores ours.
+    // When its text Paste item is also in the menu, the two would look the
+    // same, so the image action goes one level down, under a menu that does
+    // show our title. The action itself stays a tapped `.paste` action.
+    let item: UIMenuElement =
+      textPasteShown ? UIMenu(title: title, children: [paste]) : paste
     // Keep UIKit's standard text actions and suggestions intact.
-    return UIMenu(children: [paste] + suggestedActions)
+    return UIMenu(children: [item] + suggestedActions)
   }
 
   func editMenuInteraction(

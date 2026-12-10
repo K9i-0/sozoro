@@ -15,9 +15,11 @@ There are two native paste paths:
   visually unified while preserving direct taps across the full row with no
   synthetic action or enlarged invisible hit target. A tap attaches immediately
   without an intermediate sheet.
-- Long-press **Paste Image** uses a native `UIEditMenuInteraction` action with
-  `UIAction.Identifier.paste`. Tapping that item attaches immediately, with no
-  intermediate sheet. UIKit's suggested text actions remain in the menu.
+- Long-press image paste uses a native `UIEditMenuInteraction` action with
+  `UIAction.Identifier.paste`. Tapping it attaches immediately, with no
+  intermediate sheet. UIKit's suggested text actions remain in the menu. How
+  the item is titled depends on the clipboard; see
+  [Menu title](#menu-title-2026-12-10).
 
 Flutter's custom system-menu items currently use an unclassified `UIAction`
 (`identifier: nil`), which does not identify the callback as a secure paste.
@@ -75,7 +77,8 @@ iOS Settings. Copy a screenshot in another app, then open the chat attachment
 menu and tap the embedded system **Paste** button once.
 Expect one image attachment, a closed sheet, and no permission alert. Repeat
 through long-press **Paste Image**: lift the finger after opening the menu, then
-tap the item. Expect immediate attachment with no extra sheet. With only text
+tap the item, and then **Paste** in the list it opens if the clipboard also
+holds a string. Expect immediate attachment with no extra sheet. With only text
 on the clipboard, the image paste
 control should be disabled while normal text paste still works.
 
@@ -88,9 +91,9 @@ the cross-app permission behavior still needs the device check above.
 
 On the iOS 27 simulator, the direct menu appeared without an intermediate sheet,
 but displayed **Paste** rather than the requested **Paste Image** title. Native
-tests confirm the action retains its supplied title and `.paste` identifier;
-presentation-time title handling has not been established. Actual native item
-selection, image delivery, and alert suppression still require the device check.
+tests confirm the action retains its supplied title and `.paste` identifier.
+The cause and the resulting menu layout are in
+[Menu title](#menu-title-2026-12-10).
 
 ### Device result (2026-12-10)
 
@@ -104,19 +107,97 @@ querying the app and SpringBoard 1.5 seconds after each tap.
 - **Long-press menu**: the `.paste` action attached one image with no
   intermediate sheet. No permission alert appeared.
 - The long-press item is titled **Paste** on a device too, not **Paste Image**.
-  UIKit's own text paste action is in the same menu, so the menu shows two
-  identical **Paste** items side by side. The image one was on the left.
+  UIKit's own text paste action is in the same menu, so the menu showed two
+  identical **Paste** items side by side. The image one was on the left. This
+  was changed later the same day; see [Menu title](#menu-title-2026-12-10).
 - The app's page in iOS Settings had no **Paste from Other Apps** row.
 
 Not checked:
 
-- A control: the same clipboard read through the old direct path, to confirm
-  that it does raise the alert on this device. Without it, the result shows
-  only that these two paths raise no alert.
+- A control for the attachment menu's `UIPasteControl`. The long-press menu got
+  one later; see [Menu title](#menu-title-2026-12-10).
 - A finger tap, sliding to the item, or selecting it with a hardware keyboard.
 - A clipboard that holds only an image. Safari's image copy also carries the
   URL as a string.
 - An iPhone.
+
+## Menu title (2026-12-10)
+
+UIKit displays its own title and icon for a `UIAction` whose identifier is
+`.paste`, and ignores the ones the app supplies. The object keeps our title,
+which is why the native test passed while the menu said **Paste**. This is
+observed behavior on iOS / iPadOS 27.2, not a documented rule: the UIKit
+headers and the Apple pages we could read say nothing about it. Each row below
+is the same action with one thing changed, long-pressed with an image and a
+string on the clipboard. The UI language was Japanese, so the titles are quoted
+as shown, with our title 画像をペースト ("Paste Image").
+
+| Image action | Shown as | Seen on |
+| --- | --- | --- |
+| `.paste`, our title | ペースト, next to the text ペースト | simulator, iPad |
+| `.paste`, our title and an image | ペースト, no image | simulator |
+| No identifier, our title | 画像をペースト | simulator, iPad |
+| `.pasteAndGo`, our title | ペーストして開く | simulator |
+| `.paste` inside a `UIMenu` with our title | 画像をペースト, which opens a list with one ペースト row | simulator, iPad |
+
+On the simulator, moving the `.paste` action after the suggested actions left
+two ペースト items, and removing the `paste:` command from the suggested actions
+left one.
+
+So the title cannot be kept on a `.paste` action, and the identifier cannot be
+dropped (see the control below).
+
+**What the menu does now.** The duplicate only appears when the clipboard also
+has a string, because Flutter's input view offers text `paste:` exactly when
+`UIPasteboard.hasStrings` is true. Safari's image copy is such a case: it puts
+the image URL on the clipboard as well. `ImagePasteMenu` checks `hasStrings`
+(metadata only, no alert) when it builds the menu:
+
+- String present: the first item is a submenu titled **Paste Image**. Tapping it
+  opens a list with the `.paste` action, shown as **Paste** under a
+  **Paste Image** header. The image costs two taps. The text **Paste** item is
+  untouched.
+- No string: the `.paste` action stays at the top level as the only **Paste**
+  item, one tap as before.
+
+Rejected:
+
+- An icon on the action: UIKit drops it along with the title.
+- Dropping or changing the identifier: no identifier raises the permission
+  alert (control below), and the other paste identifiers carry titles with a
+  different meaning.
+- Reordering: both items are still called **Paste**.
+- Removing UIKit's text **Paste** from the suggested actions: the string on the
+  clipboard could no longer be pasted from this menu.
+- Replacing the text item with our own retitled command: it changes the text
+  paste path, which is Flutter's, for no gain over the submenu.
+
+### Device result with a control
+
+Same iPad mini (A20 Pro), iPadOS 27.2.1, profile builds of the change above
+plus a launch argument that switched the menu layout (not committed). The image
+was copied in Safari. Taps were synthesized by XCUITest; alerts were read from
+the app and SpringBoard 1.5 seconds after each tap.
+
+| Layout | Result |
+| --- | --- |
+| No identifier, same provider read (control) | SpringBoard alert: 「“Sozoro”に“Safari”からペーストしようとしています。よろしいですか?」. Dismissed with ペーストを許可しない. |
+| `.paste` at the top level (previous layout) | One image attached, no alert. |
+| `.paste` inside the **Paste Image** submenu (current) | One image attached, no alert. |
+| UIKit's text **Paste**, same menu | The URL was inserted, no alert. |
+
+The control shows that this device does raise the alert for an unclassified
+action, that the check detects it, and that the `.paste` identifier is what
+avoids it, including one level down in a submenu. The build without the launch
+argument was then installed and the submenu path checked once more: one image
+attached, no alert.
+
+On the simulator, tapping outside the open submenu closed it, and the next
+long-press showed the menu again.
+
+Not checked: a finger tap, sliding to the item, a hardware keyboard, an iPhone,
+an English UI, and an image-only clipboard on a device (the simulator showed
+the single top-level ペースト and attached the image).
 
 ## iOS 27 keyboard paste suggestions (2026-09-22, updated 2026-12-10)
 

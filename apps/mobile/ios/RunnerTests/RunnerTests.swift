@@ -136,11 +136,34 @@ final class RunnerTests: XCTestCase {
   func testImageMenuUsesPasteIdentifierAndKeepsSuggestedTextActions() {
     let copy = UICommand(title: "Copy", action: #selector(UIResponderStandardEditActions.copy(_:)))
     let suggested = UIMenu(title: "Text", options: .displayInline, children: [copy])
-    let menu = ImagePasteMenu.menu(title: "画像をペースト", suggestedActions: [suggested]) {}
+    let menu = ImagePasteMenu.menu(
+      title: "画像をペースト", suggestedActions: [suggested], textPasteShown: false
+    ) {}
     let paste = menu.children.first as? UIAction
     XCTAssertEqual(paste?.identifier, .paste)
     XCTAssertEqual(paste?.title, "画像をペースト")
     XCTAssertTrue(menu.children[1] === suggested)
+  }
+
+  /// UIKit titles every `.paste` action "Paste". Next to its own text Paste
+  /// item, the image action must sit under a menu that carries our title.
+  func testImageMenuNestsPasteActionUnderTitledMenuWhenTextPasteIsShown() {
+    let copy = UICommand(title: "Copy", action: #selector(UIResponderStandardEditActions.copy(_:)))
+    let suggested = UIMenu(title: "Text", options: .displayInline, children: [copy])
+    var pasted = 0
+    let menu = ImagePasteMenu.menu(
+      title: "画像をペースト", suggestedActions: [suggested], textPasteShown: true
+    ) { pasted += 1 }
+    XCTAssertNil(menu.children.first as? UIAction)
+    let parent = menu.children.first as? UIMenu
+    XCTAssertEqual(parent?.title, "画像をペースト")
+    XCTAssertFalse(parent?.options.contains(.displayInline) ?? true)
+    XCTAssertEqual(parent?.children.count, 1)
+    let paste = parent?.children.first as? UIAction
+    XCTAssertEqual(paste?.identifier, .paste)
+    XCTAssertTrue(menu.children[1] === suggested)
+    paste?.performWithSender(nil, target: nil)
+    XCTAssertEqual(pasted, 1)
   }
 }
 
