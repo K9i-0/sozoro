@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.218.0] - 2026-12-11
+
+### Added
+
+- Session messaging: the inbox of waiting messages has a "send now" action, on the bar, in the sheet's header and on each message (needs Bridge 1.137.0 or later). It puts the messages into the running turn, or starts a turn with them when the session is idle.
+
+### Changed
+
+- Bridge compatibility: synced `expectedBridgeVersion` to `1.137.0`. With that Bridge, messages from other sessions reach a working session in its running turn instead of waiting for the turn to end.
+
+### Fixed
+
+- Retrying a failed message sends its images and attachments again, also for a message restored after the session view was reopened. Before, the retry sent only the text.
+- The composer's slash button opens command completion.
+- iOS: the 20 MB limit applies to images pasted through the system paste control and the edit menu too.
+- iOS: when the clipboard holds both an image and text, the edit menu shows "Paste Image" apart from "Paste".
+- Desktop: the plan feedback or answer field keeps its focus while the approval overlay scrolls.
+
 ## [1.217.0] - 2026-12-10
 
 ### Added
