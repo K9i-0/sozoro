@@ -118,6 +118,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// message (docs/session-messaging.md).
   bool get supportsSessionMessaging => _bridge.supportsSessionMessaging;
 
+  /// Whether the sessions of other projects can be named too.
+  bool get supportsSessionMessagingAnyProject =>
+      _bridge.supportsSessionMessagingAnyProject;
+
   /// Whether the user chooses between steering and queueing a message sent
   /// while a turn runs.
   bool get supportsInputDeliveryChoice =>

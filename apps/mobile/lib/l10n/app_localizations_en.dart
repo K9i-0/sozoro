@@ -4757,7 +4757,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get localBridgeSettingSessionMessagingDesc =>
-      'Lets the agents of sessions in one project message each other. A request from another session can start a turn in a session you are not using. Sessions started after you turn it on can use it. Turning it off needs a restart';
+      'Lets the agents of the running sessions message each other, across projects. A request from another session can start a turn in a session you are not using. Sessions started after you turn it on can use it. Turning it off needs a restart';
 
   @override
   String get localBridgeSettingAntigravityApiKey => 'Antigravity API key';

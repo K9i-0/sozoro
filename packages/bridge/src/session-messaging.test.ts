@@ -16,7 +16,6 @@ import {
 } from "./session-messaging.js";
 
 interface FakeSession extends SessionRef {
-  project: string;
   free: boolean;
   delivered: string[];
   reply: SessionReplyOutcome;
@@ -35,9 +34,7 @@ function setup(options?: { maxAgentTurns?: number; maxInbox?: number }) {
     peers: (id) => {
       const self = sessions.get(id);
       return self
-        ? [...sessions.values()].filter(
-            (other) => other !== self && other.project === self.project,
-          )
+        ? [...sessions.values()].filter((other) => other !== self)
         : [];
     },
     canDeliver: (id) => sessions.get(id)?.free === true,
@@ -71,7 +68,7 @@ function setup(options?: { maxAgentTurns?: number; maxInbox?: number }) {
       name: id,
       provider: "claude",
       status: "idle",
-      project: "/p",
+      projectRoots: ["/p"],
       free: true,
       delivered: [],
       reply: { kind: "text", text: `answer from ${id}` },
@@ -229,15 +226,58 @@ describe("tool definitions", () => {
 });
 
 describe("SessionMessenger", () => {
-  it("lists only the sessions of the same project", () => {
+  it("lists the sessions of every project, its own project first", () => {
     const { messenger, add } = setup();
     add("a");
+    add("c", { projectRoots: ["/other"] });
     add("b", { name: "Render", provider: "codex", status: "running" });
-    add("c", { project: "/other" });
-    const result = messenger.listSessions("a");
-    expect(result.text).toContain('"Render" (id b; codex, working)');
-    expect(result.text).not.toContain("id c");
-    expect(messenger.listSessions("c").text).toMatch(/^No other agent session/);
+    add("d", { projectRoots: ["/lib", "/p"] });
+    const text = messenger.listSessions("a").text ?? "";
+    expect(text).toMatch(/^3 other session\(s\)/);
+    expect(text).toContain(
+      '"Render" (id b; codex, working)\n  project: /p (the same as this session)',
+    );
+    expect(text).toContain(
+      "(id d; claude, idle)\n  project: /lib, /p (the same as this session)",
+    );
+    expect(text).toContain("(id c; claude, idle)\n  project: /other\n");
+    // Sessions that share a root come first, in their own order.
+    expect(text.indexOf("id b")).toBeLessThan(text.indexOf("id d"));
+    expect(text.indexOf("id d")).toBeLessThan(text.indexOf("id c"));
+    expect(messenger.listSessions("c").text).toContain("id a");
+
+    const alone = setup();
+    alone.add("a");
+    expect(alone.messenger.listSessions("a").text).toMatch(
+      /^No other agent session/,
+    );
+  });
+
+  it("delivers to a session of another project", () => {
+    const { messenger, add, finishTurn } = setup();
+    const a = add("a");
+    const far = add("far", { name: "Far", projectRoots: ["/elsewhere"] });
+    expect(messenger.send("a", "Far", "hello", true).text).toContain(
+      "Delivered to",
+    );
+    expect(far.delivered[0]).toContain("hello");
+    finishTurn("far");
+    expect(a.delivered[0]).toContain("answer from far");
+  });
+
+  it("names the project when sessions of two projects share a name", () => {
+    const { messenger, add } = setup();
+    add("a");
+    add("far", { name: "Ideas", projectRoots: ["/elsewhere"] });
+    add("near", { name: "Ideas" });
+    const result = messenger.send("a", "Ideas", "hello", true);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      '"Ideas" (id near, claude, project /p), "Ideas" (id far, claude, project /elsewhere)',
+    );
+    expect(messenger.send("a", "Ideas (far)", "hello", true).isError).not.toBe(
+      true,
+    );
   });
 
   it("delivers to an idle session and returns its reply", () => {
@@ -330,7 +370,7 @@ describe("SessionMessenger", () => {
     const b = add("b");
     const sent = messenger.send("a", "all", "GPU is ready", true);
     expect(sent.isError).toBe(true);
-    expect(sent.text).toContain('No session "all"');
+    expect(sent.text).toContain('No running session "all"');
     expect(b.delivered).toHaveLength(0);
   });
 
@@ -346,7 +386,7 @@ describe("SessionMessenger", () => {
 
     const unknown = messenger.send("a", "nobody", "x", false);
     expect(unknown.isError).toBe(true);
-    expect(unknown.text).toContain('No session "nobody"');
+    expect(unknown.text).toContain('No running session "nobody"');
     expect(unknown.text).toContain("id b1");
 
     const ambiguous = messenger.send("a", "Ideas", "x", false);
@@ -564,14 +604,20 @@ describe("SessionMessenger", () => {
     expect(text).not.toContain("oldest\n");
   });
 
-  it("reads only sessions of the same project", () => {
+  it("reads sessions of any project, and only running ones", () => {
     const { messenger, add } = setup();
     add("a");
     add("b");
-    add("far", { project: "/elsewhere", transcript: [{ role: "user", text: "secret" }] });
-    const other = messenger.readSession("a", "far");
-    expect(other.isError).toBe(true);
-    expect(other.text).not.toContain("secret");
+    add("far", {
+      projectRoots: ["/elsewhere"],
+      transcript: [{ role: "user", text: "from another project" }],
+    });
+    expect(messenger.readSession("a", "far").text).toContain(
+      "from another project",
+    );
+    const unknown = messenger.readSession("a", "nobody");
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('No running session "nobody"');
     expect(messenger.readSession("a", "").text).toContain('as "session"');
     expect(messenger.readSession("a", "b").text).toContain("has no messages yet");
     expect(messenger.readSession("gone", "b").isError).toBe(true);

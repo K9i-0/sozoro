@@ -315,8 +315,9 @@ class ChatInputWithOverlays extends HookWidget {
         .where((c) => c.category == SlashCommandCategory.plugin)
         .toList();
     final pluginTokens = pluginEntities.map((c) => c.command).toSet();
-    // Other sessions of this project, when the Bridge lets agents message
-    // each other. Shown above plugins and files after `@`.
+    // Other running sessions, when the Bridge lets agents message each
+    // other (only those of this project on a Bridge that limits it to one).
+    // Shown above plugins and files after `@`.
     // Always subscribe to ActiveSessionsCubit so reconnecting / receiving the
     // first `session_list` with `session_messaging_v1` immediately updates
     // candidates, while still rebuilding only when the set of names changes.
@@ -327,6 +328,7 @@ class ChatInputWithOverlays extends HookWidget {
               currentSessionId: sessionId,
               currentProjectPath: historyProjectPath,
               currentWorkspace: workspace,
+              anyProject: chatCubit.supportsSessionMessagingAnyProject,
             ).map((c) => c.command).join('\u0001')
           : '',
     );
@@ -339,6 +341,7 @@ class ChatInputWithOverlays extends HookWidget {
             currentSessionId: sessionId,
             currentProjectPath: historyProjectPath,
             currentWorkspace: workspace,
+            anyProject: chatCubit.supportsSessionMessagingAnyProject,
           );
     final composerTokenConfig = ComposerTokenConfig(
       provider: provider,

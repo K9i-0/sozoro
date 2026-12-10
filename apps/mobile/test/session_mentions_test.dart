@@ -24,13 +24,68 @@ SessionInfo _session(
   });
 }
 
-List<String> _commands(List<SessionInfo> sessions, {String current = 'me'}) =>
-    sessionMentionCandidates(
-      sessions: sessions,
-      currentSessionId: current,
-    ).map((c) => c.command).toList();
+List<String> _commands(
+  List<SessionInfo> sessions, {
+  String current = 'me',
+  bool anyProject = false,
+}) => sessionMentionCandidates(
+  sessions: sessions,
+  currentSessionId: current,
+  anyProject: anyProject,
+).map((c) => c.command).toList();
 
 void main() {
+  test('offers the sessions of every project, the same project first', () {
+    final candidates = sessionMentionCandidates(
+      sessions: [
+        _session('me'),
+        _session('cc33', projectPath: '/work/other', name: 'Elsewhere'),
+        _session(
+          'dd44',
+          provider: 'codex',
+          projectPath: '/work/site/',
+          name: 'Site',
+          lastMessage: 'Deployed',
+        ),
+        _session('aa11', name: 'Render'),
+      ],
+      currentSessionId: 'me',
+    );
+    expect(candidates.map((c) => c.command), [
+      '@Render',
+      '@Elsewhere',
+      '@Site',
+    ]);
+    expect(candidates[0].description, 'Claude');
+    // A session of another project says which one.
+    expect(candidates[1].description, 'Claude · other');
+    expect(candidates[2].description, 'Codex · site · Deployed');
+  });
+
+  test('offers every session when the current project is unknown', () {
+    expect(
+      _commands(
+        [_session('aa11', name: 'Render')],
+        current: 'pending',
+        anyProject: true,
+      ),
+      ['@Render'],
+    );
+  });
+
+  test('tells sessions of two projects with one name apart by id', () {
+    expect(
+      _commands([
+        _session('me'),
+        _session('aa11', name: 'Ideas'),
+        _session('bb22', projectPath: '/work/other', name: 'Ideas'),
+      ], anyProject: true),
+      ['@Ideas (aa11)', '@Ideas (bb22)'],
+    );
+  });
+
+  // The rest is a Bridge without `session_messaging_any_project_v1`, which
+  // only delivers within a project.
   test('offers the other sessions of the same project', () {
     final candidates = sessionMentionCandidates(
       sessions: [
@@ -45,6 +100,7 @@ void main() {
         _session('cc33', projectPath: '/work/other', name: 'Elsewhere'),
       ],
       currentSessionId: 'me',
+      anyProject: false,
     );
     expect(candidates.map((c) => c.command), [
       '@Render',
@@ -93,6 +149,7 @@ void main() {
         ],
         currentSessionId: 'new-session',
         currentProjectPath: '/work/app',
+        anyProject: false,
       );
       expect(candidates.map((c) => c.command), ['@Render']);
     },
@@ -112,6 +169,7 @@ void main() {
         projectName: 'App + Lib',
         rootPaths: ['/work/app', '/lib'],
       ),
+      anyProject: false,
     );
     expect(candidates.map((c) => c.command), ['@Library']);
   });
@@ -124,6 +182,7 @@ void main() {
       ],
       currentSessionId: 'me',
       currentProjectPath: '/work/app',
+      anyProject: false,
     );
     expect(candidates.map((c) => c.command), ['@Library']);
   });

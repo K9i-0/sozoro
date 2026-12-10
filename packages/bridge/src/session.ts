@@ -1532,7 +1532,11 @@ export class SessionManager {
     return this.messenger;
   }
 
-  /** Workspace roots of a session; sessions sharing one are in one project. */
+  /**
+   * Workspace roots of a session; sessions sharing one are in one project.
+   * Messaging is not limited to a project: the roots only label and order
+   * the sessions an agent is shown.
+   */
   setSessionProjectRoots(
     resolver: ((session: SessionInfo) => string[]) | null,
   ): void {
@@ -1557,14 +1561,8 @@ export class SessionManager {
       peers: (sessionId) => {
         const self = this.sessions.get(sessionId);
         if (!self) return [];
-        const roots = new Set(this.projectRootsOf(self));
         return Array.from(this.sessions.values())
-          .filter(
-            (other) =>
-              other !== self &&
-              this.isMessagingPeer(other) &&
-              this.projectRootsOf(other).some((root) => roots.has(root)),
-          )
+          .filter((other) => other !== self && this.isMessagingPeer(other))
           .map((other) => this.sessionRef(other));
       },
       canDeliver: (sessionId) => {
@@ -1648,6 +1646,7 @@ export class SessionManager {
     return {
       ...sessionPeer(session),
       status: session.status,
+      projectRoots: this.projectRootsOf(session),
       ...(summary.model ? { model: summary.model } : {}),
       ...(summary.lastMessage ? { lastMessage: summary.lastMessage } : {}),
     };

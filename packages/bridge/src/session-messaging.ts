@@ -190,6 +190,26 @@ export function formatSessionMessage(
 
 // ---- Mailboxes ----
 
+function sharesProject(a: SessionRef | undefined, b: SessionRef): boolean {
+  const roots = a?.projectRoots ?? [];
+  return (b.projectRoots ?? []).some((root) => roots.includes(root));
+}
+
+/** Keeps the order within each group. */
+function sameProjectFirst(
+  self: SessionRef | undefined,
+  peers: SessionRef[],
+): SessionRef[] {
+  return [
+    ...peers.filter((peer) => sharesProject(self, peer)),
+    ...peers.filter((peer) => !sharesProject(self, peer)),
+  ];
+}
+
+function projectLabel(ref: SessionRef): string {
+  return (ref.projectRoots ?? []).join(", ");
+}
+
 export type SessionRefStatus =
   | "starting"
   | "idle"
@@ -199,6 +219,11 @@ export type SessionRefStatus =
 
 export interface SessionRef extends SessionPeer {
   status: SessionRefStatus;
+  /**
+   * Workspace roots of the session. Sessions that share one are in the same
+   * project: they are listed first, but any running session can be addressed.
+   */
+  projectRoots?: string[];
   model?: string;
   lastMessage?: string;
 }
@@ -220,7 +245,7 @@ export type SessionReplyOutcome =
 /** The Bridge side the mailboxes act on. */
 export interface SessionMessengerHost {
   get(sessionId: string): SessionRef | undefined;
-  /** The other running sessions of the same project. */
+  /** The other running sessions, of any project. */
   peers(sessionId: string): SessionRef[];
   /** Whether a prompt sent right now would start a turn of its own. */
   canDeliver(sessionId: string): boolean;
@@ -413,10 +438,11 @@ export class SessionMessenger {
 
   listSessions(sessionId: string): SessionToolResult {
     if (!this.host.get(sessionId)) return notRunning();
-    const peers = this.host.peers(sessionId);
+    const self = this.host.get(sessionId);
+    const peers = sameProjectFirst(self, this.host.peers(sessionId));
     if (peers.length === 0) {
       return {
-        text: "No other agent session is running in this project.",
+        text: "No other agent session is running.",
       };
     }
     const lines = peers.map((peer) => {
@@ -434,10 +460,15 @@ export class SessionMessenger {
           : []),
       ].join(", ");
       const last = peer.lastMessage?.trim();
-      return `- "${sessionMessageName(peer.name)}" (id ${peer.sessionId}; ${details})${last ? `\n  last: ${last}` : ""}`;
+      const project = projectLabel(peer);
+      return `- "${sessionMessageName(peer.name)}" (id ${peer.sessionId}; ${details})${
+        project
+          ? `\n  project: ${project}${sharesProject(self, peer) ? " (the same as this session)" : ""}`
+          : ""
+      }${last ? `\n  last: ${last}` : ""}`;
     });
     return {
-      text: `${peers.length} other session(s) in this project:\n${lines.join("\n")}\n\nSend with send_message, using the id or the name as "to".`,
+      text: `${peers.length} other session(s), of any project, those of this session's project first:\n${lines.join("\n")}\n\nSend with send_message, using the id or the name as "to".`,
     };
   }
 
@@ -746,7 +777,7 @@ export class SessionMessenger {
       return { error: `Give the session id or name as "${param}".` };
     }
     if (peers.length === 0) {
-      return { error: "No other agent session is running in this project." };
+      return { error: "No other agent session is running." };
     }
     if (wanted === fromId) {
       return { error: "That is this session. Pick another one." };
@@ -764,17 +795,18 @@ export class SessionMessenger {
         sessionMessageName(peer.name).toLowerCase() === lower,
     );
     if (byName.length === 1) return { targets: byName };
-    const candidates = (byName.length > 1 ? byName : peers)
-      .map(
-        (peer) =>
-          `"${sessionMessageName(peer.name)}" (id ${peer.sessionId}, ${peer.provider})`,
-      )
+    const self = this.host.get(fromId);
+    const candidates = sameProjectFirst(self, byName.length > 1 ? byName : peers)
+      .map((peer) => {
+        const project = projectLabel(peer);
+        return `"${sessionMessageName(peer.name)}" (id ${peer.sessionId}, ${peer.provider}${project ? `, project ${project}` : ""})`;
+      })
       .join(", ");
     return {
       error:
         byName.length > 1
           ? `Several sessions are named "${wanted}". Use the id: ${candidates}`
-          : `No session "${wanted}" in this project. Available: ${candidates}`,
+          : `No running session "${wanted}". Available: ${candidates}`,
     };
   }
 

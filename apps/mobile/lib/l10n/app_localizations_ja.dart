@@ -4578,7 +4578,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get localBridgeSettingSessionMessagingDesc =>
-      '同じプロジェクトのセッションのエージェント同士が、メッセージを送り合えるようにします。別のセッションからの依頼で、操作していないセッションのターンが始まることがあります。有効にした後に始めたセッションから使えます。無効にするには再起動が必要です';
+      '動いているセッションのエージェント同士が、プロジェクトをまたいでメッセージを送り合えるようにします。別のセッションからの依頼で、操作していないセッションのターンが始まることがあります。有効にした後に始めたセッションから使えます。無効にするには再起動が必要です';
 
   @override
   String get localBridgeSettingAntigravityApiKey => 'AntigravityのAPIキー';

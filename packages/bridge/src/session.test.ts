@@ -1266,10 +1266,14 @@ describe("SessionManager codex path", () => {
     });
 
     it("starts a turn in the other session and returns its reply", async () => {
-      const { manager, messenger, claudeId, codexId, claude, codex, forwarded } = setup();
-      const listed = messenger.listSessions(claudeId).text;
+      const { manager, messenger, claudeId, codexId, otherId, claude, codex, forwarded } = setup();
+      const listed = messenger.listSessions(claudeId).text ?? "";
       expect(listed).toContain(`id ${codexId}; codex`);
-      expect(listed).not.toContain("elsewhere");
+      expect(listed).toContain("project: /tmp/shared (the same as this session)");
+      // A session of another project is listed too, after those of this one.
+      expect(listed).toContain(`id ${otherId}; claude, idle)\n  project: /tmp/elsewhere\n`);
+      expect(listed.indexOf(codexId)).toBeLessThan(listed.indexOf(otherId));
+      expect(messenger.readSession(claudeId, otherId).isError).not.toBe(true);
 
       // The Claude session is in a turn when it calls the tool.
       claude.isTurnActive = true;
@@ -1520,7 +1524,7 @@ describe("SessionManager codex path", () => {
     it("does not offer a session whose process has ended", () => {
       const { messenger, claudeId, codexId, codex } = setup();
       codex.isRunning = false;
-      expect(messenger.listSessions(claudeId).text).toMatch(/^No other agent session/);
+      expect(messenger.listSessions(claudeId).text).not.toContain(codexId);
       expect(messenger.send(claudeId, codexId, "x", true).isError).toBe(true);
     });
 

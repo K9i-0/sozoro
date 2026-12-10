@@ -23,6 +23,32 @@ describe("session messaging default", () => {
     }
   }
 
+  it("advertises both capabilities only while it is on", () => {
+    const capabilities = (value: string): string[] => {
+      process.env.BRIDGE_SESSION_MESSAGING = value;
+      const bridge = new BridgeWebSocketServer({
+        server: createServer(),
+        allowedDirs: ["/tmp"],
+      });
+      try {
+        return (
+          bridge as unknown as { protocolCapabilities(): string[] }
+        ).protocolCapabilities();
+      } finally {
+        bridge.close();
+      }
+    };
+    expect(capabilities("1")).toEqual(
+      expect.arrayContaining([
+        "session_messaging_v1",
+        "session_messaging_any_project_v1",
+      ]),
+    );
+    const off = capabilities("0");
+    expect(off).not.toContain("session_messaging_v1");
+    expect(off).not.toContain("session_messaging_any_project_v1");
+  });
+
   it("is on unless BRIDGE_SESSION_MESSAGING turns it off", () => {
     expect(startedWith(undefined)).toBe(true);
     expect(startedWith("1")).toBe(true);

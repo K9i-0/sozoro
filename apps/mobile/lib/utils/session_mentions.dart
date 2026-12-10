@@ -4,8 +4,12 @@ import '../models/messages.dart';
 import '../theme/provider_style.dart';
 import '../widgets/slash_command_sheet.dart';
 
-/// `@` completions for the other agent sessions running in the same project
-/// as [currentSessionId], for naming one in a prompt.
+/// `@` completions for the other running agent sessions, for naming one in
+/// a prompt. Sessions of the same project as [currentSessionId] come first;
+/// the others show their project in the description.
+///
+/// With [anyProject] false (a Bridge that only delivers within a project),
+/// only the sessions of the same project are offered.
 ///
 /// A mention is plain text: the agent reads it and addresses the session
 /// with its own `send_message` tool, which resolves names and ids on the
@@ -20,6 +24,7 @@ List<SlashCommand> sessionMentionCandidates({
   required String currentSessionId,
   String? currentProjectPath,
   SessionWorkspaceInfo? currentWorkspace,
+  bool anyProject = true,
 }) {
   SessionInfo? current;
   for (final session in sessions) {
@@ -31,12 +36,16 @@ List<SlashCommand> sessionMentionCandidates({
           projectPath: currentProjectPath,
           workspace: currentWorkspace,
         ).toSet();
-  if (roots.isEmpty) return const [];
-  final peers = [
+  if (roots.isEmpty && !anyProject) return const [];
+  final others = [
     for (final session in sessions)
-      if (session.id != currentSessionId &&
-          _projectRoots(session).any(roots.contains))
-        session,
+      if (session.id != currentSessionId) session,
+  ];
+  bool sameProject(SessionInfo session) =>
+      _projectRoots(session).any(roots.contains);
+  final peers = [
+    ...others.where(sameProject),
+    if (anyProject) ...others.where((session) => !sameProject(session)),
   ];
   if (peers.isEmpty) return const [];
 
@@ -55,6 +64,7 @@ List<SlashCommand> sessionMentionCandidates({
             : '@${sessionMentionLabel(peer)}',
         description: [
           providerFromRaw(peer.provider).label,
+          if (!sameProject(peer)) _projectName(peer),
           if (peer.lastMessage.trim().isNotEmpty)
             peer.lastMessage.trim().replaceAll('\n', ' '),
         ].join(' · '),
@@ -82,6 +92,17 @@ List<SlashCommand> filterSessionMentions(
     for (final candidate in candidates)
       if (candidate.command.toLowerCase().contains(q)) candidate,
   ];
+}
+
+/// Short name of the project a session of another project runs in.
+String _projectName(SessionInfo session) {
+  final name = session.workspace?.projectName?.trim() ?? '';
+  if (name.isNotEmpty) return name;
+  final segments = [
+    for (final segment in session.projectPath.split(RegExp(r'[/\\]')))
+      if (segment.isNotEmpty) segment,
+  ];
+  return segments.isEmpty ? session.projectPath : segments.last;
 }
 
 List<String> _projectRoots(SessionInfo session) {

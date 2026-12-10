@@ -463,6 +463,11 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsSessionMessaging =>
       _protocolCapabilities.contains('session_messaging_v1');
 
+  /// Whether a session can message the sessions of other projects too. An
+  /// older Bridge only delivers within a project.
+  bool get supportsSessionMessagingAnyProject =>
+      _protocolCapabilities.contains('session_messaging_any_project_v1');
+
   /// Bridge stores shared state (`get_shared_state` and friends).
   bool get supportsSharedState =>
       _protocolCapabilities.contains('shared_state_v1');

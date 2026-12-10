@@ -2020,7 +2020,7 @@
   "localBridgeSettingCodexAssistReasoningEffort": "Codexアシストの推論強度",
   "localBridgeSettingNotifyGoalTurnCompleted": "Goalの途中のターンも通知",
   "localBridgeSettingSessionMessaging": "セッション間メッセージ（実験的）",
-  "localBridgeSettingSessionMessagingDesc": "同じプロジェクトのセッションのエージェント同士が、メッセージを送り合えるようにします。別のセッションからの依頼で、操作していないセッションのターンが始まることがあります。有効にした後に始めたセッションから使えます。無効にするには再起動が必要です",
+  "localBridgeSettingSessionMessagingDesc": "動いているセッションのエージェント同士が、プロジェクトをまたいでメッセージを送り合えるようにします。別のセッションからの依頼で、操作していないセッションのターンが始まることがあります。有効にした後に始めたセッションから使えます。無効にするには再起動が必要です",
   "localBridgeSettingAntigravityApiKey": "AntigravityのAPIキー",
   "localBridgeCodexModePrivate": "共有しない",
   "localBridgeCodexModeManaged": "Bridgeが起動する",
