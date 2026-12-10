@@ -43,7 +43,7 @@ Screenshots on the simulator, 2026-11-02:
   without horizontal padding (867), but the right-most pane receives the 84pt
   inset and its content ignores it: the empty state is centered on 951, not
   867, and actions can sit under the status cluster.
-- `workspaceMultiPaneBreakpoint = 862`. 867 stays multi-pane, but only just:
+- The split threshold was 862 at the time (840 since 2026-12-10). 867 stays multi-pane, but only just:
   left 260 + center min 360 leaves ~245 for the tool pane.
 
 ## Reference behaviour

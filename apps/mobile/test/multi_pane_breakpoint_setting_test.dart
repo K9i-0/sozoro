@@ -11,13 +11,25 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('SettingsCubit multi-pane breakpoint', () {
-    test('defaults to the three-pane width and persists changes', () async {
+    test('defaults to the expanded width and persists changes', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final cubit = SettingsCubit(prefs);
 
-      expect(cubit.state.multiPaneBreakpoint, 862);
-      expect(kWorkspaceDefaultMultiPaneBreakpoint, kWorkspaceThreePaneMinWidth);
+      expect(cubit.state.multiPaneBreakpoint, 840);
+      expect(kWorkspaceThreePaneMinWidth, 862);
+      // Unfolded foldables (841.1dp and 851.7dp wide) must split by default.
+      expect(kWorkspaceDefaultMultiPaneBreakpoint, lessThanOrEqualTo(841));
+      expect(
+        kWorkspaceDefaultMultiPaneBreakpoint,
+        lessThanOrEqualTo(kWorkspaceThreePaneMinWidth),
+      );
+      expect(
+        normalizeWorkspaceMultiPaneBreakpoint(
+          kWorkspaceDefaultMultiPaneBreakpoint,
+        ),
+        kWorkspaceDefaultMultiPaneBreakpoint,
+      );
 
       cubit.setMultiPaneBreakpoint(768);
       expect(cubit.state.multiPaneBreakpoint, 768);
@@ -92,8 +104,8 @@ void main() {
     testWidgets('shows the current window width against the threshold', (
       tester,
     ) async {
-      await pumpTile(tester, value: 862);
-      expect(find.text('862pt'), findsOneWidget);
+      await pumpTile(tester, value: 840);
+      expect(find.text('840pt'), findsOneWidget);
       expect(find.text('現在の幅 773pt · 1画面表示'), findsOneWidget);
       final reset = tester.widget<TextButton>(
         find.byKey(const ValueKey('multi_pane_breakpoint_reset')),
@@ -104,7 +116,7 @@ void main() {
     testWidgets('commits the dragged value only when the drag ends', (
       tester,
     ) async {
-      final changes = await pumpTile(tester, value: 862);
+      final changes = await pumpTile(tester, value: 840);
       final slider = find.byKey(const ValueKey('multi_pane_breakpoint_slider'));
       final gesture = await tester.startGesture(tester.getCenter(slider));
       await gesture.moveBy(const Offset(-200, 0));
@@ -113,7 +125,7 @@ void main() {
       await gesture.up();
       await tester.pump();
       expect(changes, hasLength(1));
-      expect(changes.single, lessThan(862));
+      expect(changes.single, lessThan(840));
       expect(find.text('現在の幅 773pt · 分割表示'), findsOneWidget);
 
       await tester.tap(
@@ -121,7 +133,7 @@ void main() {
       );
       await tester.pump();
       expect(changes.last, kWorkspaceDefaultMultiPaneBreakpoint);
-      expect(find.text('862pt'), findsOneWidget);
+      expect(find.text('840pt'), findsOneWidget);
     });
 
     testWidgets('matches the threshold to the current window width', (

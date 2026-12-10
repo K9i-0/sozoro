@@ -33,7 +33,13 @@ const double kWorkspaceThreePaneMinWidth =
     2 * kWorkspacePaneDividerWidth;
 
 /// Default usable width at which the workspace splits into panes.
-const double kWorkspaceDefaultMultiPaneBreakpoint = kWorkspaceThreePaneMinWidth;
+///
+/// 840 is the lower bound of Android's "expanded" window width class, and it
+/// is what unfolded foldables need: the inner display of a Pixel 9 Pro Fold is
+/// 851.7dp wide in portrait and that of a Pixel Fold 841.1dp, both below
+/// [kWorkspaceThreePaneMinWidth]. From here up to that width, an open tool
+/// pane covers the list.
+const double kWorkspaceDefaultMultiPaneBreakpoint = 840;
 
 /// Lowest user-selectable split threshold. Keeps list + center at their
 /// minimum widths (621) with some headroom.

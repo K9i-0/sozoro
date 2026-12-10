@@ -1749,7 +1749,7 @@ void main() {
       final controller = tester
           .widget<ChatMessageList>(find.byType(ChatMessageList))
           .scrollController;
-      for (final width in [861.0, 862.0, 430.0, 1400.0]) {
+      for (final width in [839.0, 840.0, 861.0, 862.0, 430.0, 1400.0]) {
         await tester.binding.setSurfaceSize(Size(width, 900));
         await _pumpUi(tester);
         expect(tester.state(find.byType(CodexSessionScreen)), same(screen));
@@ -2146,10 +2146,10 @@ void main() {
     },
   );
 
-  testWidgets('adaptive home retains its shell between 861px and 862px', (
+  testWidgets('adaptive home retains its shell between 839px and 840px', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(861, 900));
+    await tester.binding.setSurfaceSize(const Size(839, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final bridge = _MockBridgeService();
     await tester.pumpWidget(
@@ -2195,12 +2195,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(position.pixels, closeTo(300, 1), reason: 'before resize');
     await _pumpUi(tester);
-    await tester.binding.setSurfaceSize(const Size(862, 900));
+    await tester.binding.setSurfaceSize(const Size(840, 900));
     await _pumpUi(tester);
     expect(find.byType(WorkspaceShellScreen), findsOneWidget);
     expect(shell.isSinglePane, isFalse);
     expect(tester.state(find.byType(SessionListScreen)), same(list));
-    await tester.binding.setSurfaceSize(const Size(861, 900));
+    await tester.binding.setSurfaceSize(const Size(839, 900));
     await _pumpUi(tester);
     expect(find.byType(WorkspaceShellScreen), findsOneWidget);
     expect(tester.state(find.byType(WorkspaceShellScreen)), same(shell));
@@ -2210,6 +2210,52 @@ void main() {
     expect(position.pixels, closeTo(300, 1));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'default threshold splits an unfolded foldable, tools cover list',
+    (tester) async {
+      // Pixel Fold inner display: 841.1dp wide. Below the three-pane width
+      // (862), so an open tool takes the place of the list.
+      await tester.binding.setSurfaceSize(const Size(841.1, 701));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bridge = _MockBridgeService();
+      final shellKey = GlobalKey<WorkspaceShellScreenState>();
+      await tester.pumpWidget(
+        _buildWorkspaceApp(
+          bridge: bridge,
+          settingsCubit: await _createSettingsCubit(bridge),
+          draftService: DraftService(await SharedPreferences.getInstance()),
+          revenueCatService: _FakeRevenueCatService(),
+          supportBannerService: await _createSupportBannerService(),
+          debugRecentSessions: [_recentSession('one')],
+          shellKey: shellKey,
+        ),
+      );
+      await _pumpUi(tester);
+      final shell = shellKey.currentState!;
+      expect(shell.isSinglePane, isFalse);
+      expect(shell.isLeftPaneVisible, isTrue);
+      expect(tester.getSize(find.byType(SessionListScreen)).width, 260);
+
+      shell.openGitPane(projectPath: '/tmp/project');
+      await _pumpUi(tester);
+      expect(shell.isSinglePane, isFalse);
+      expect(shell.isLeftPaneVisible, isFalse);
+
+      shell.closeToolPane();
+      await _pumpUi(tester);
+      expect(shell.isLeftPaneVisible, isTrue);
+
+      // The Pixel 9 Pro Fold in portrait (851.7dp) behaves the same; at 862 all
+      // three panes fit.
+      await tester.binding.setSurfaceSize(const Size(862, 900));
+      await _pumpUi(tester);
+      shell.openGitPane(projectPath: '/tmp/project');
+      await _pumpUi(tester);
+      expect(shell.isLeftPaneVisible, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('862px keeps sessions while tools open, close and resize', (
     tester,

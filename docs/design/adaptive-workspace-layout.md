@@ -57,17 +57,22 @@ root and the current tool page. Both Navigators remain siblings in the same
 Stack, with stable keys, across all widths. Center overlays add a page above the
 conversation; they do not replace its subtree.
 
-Below **862 logical pixels of usable width**, the panes occupy the full window;
-the last navigation intent or pane interaction chooses the foreground. At and above 862, the list
-and center are visible together, with an optional right tool pane. Minimum usable
+Below **840 logical pixels of usable width**, the panes occupy the full window;
+the last navigation intent or pane interaction chooses the foreground. At and above 840, the list
+and center are visible together, with an optional right tool pane. From 862 up,
+list, center and tool fit side by side. Minimum usable
 widths are 260 for the list, 360 for the center, and 240 for the tool, plus dividers.
 The user's preferred tool width is retained when temporary window constraints
 clamp its displayed width.
 
 The split threshold is a user setting (Settings → Appearance → Split view width,
-`settings_multi_pane_breakpoint`), 640–1200 in steps of 2. The default stays at
-862, the width where list, center and tool fit together; resetting removes the
-stored override. A lower threshold exists for narrow windows such as iPad mini
+`settings_multi_pane_breakpoint`), 640–1200 in steps of 2. The default is 840,
+the lower bound of Android's expanded window width class; resetting removes the
+stored override. It was 862 (the width where list, center and tool fit
+together) until 2026-12-10, when an emulator audit showed that unfolded
+foldables stayed single-pane: the inner display is 851.7dp wide on a Pixel 9 Pro
+Fold in portrait and 841.1dp on a Pixel Fold. Users without a stored override
+moved to 840 with that change, on every platform. A lower threshold exists for narrow windows such as iPad mini
 (A20 Pro, 1158×756pt) landscape Split View, which leaves 773pt for the app.
 Between the threshold and 862, list and center are shown side by side, and an
 open tool pane covers the list (center and tool remain, center ≥ 360). The
@@ -147,7 +152,7 @@ navigation state.
 Regression coverage includes:
 
 - Real conversation Cubit/controller identity, unsent text, selection, attachments,
-  focus and settings overlays across 430 / 861 / 862 / 1400 pixel widths.
+  focus and settings overlays across 430 / 839 / 840 / 861 / 862 / 1400 pixel widths.
 - Claude and Codex pending resolution, live-ID stop, creation failure and tool
   retention across compact/expanded transitions.
 - Native swipe completion/cancellation, resizing during a gesture, wide-created
@@ -155,7 +160,7 @@ Regression coverage includes:
 - Direct routes, cold entry, root overlays and revealing the same live ID without
   duplicating or replacing the conversation.
 - First-frame message anchoring during width reflow and streamed updates.
-- Session-list scroll position across 861 / 862, safe-area-aware pane sizing,
+- Session-list scroll position across 839 / 840, safe-area-aware pane sizing,
   and tool pop paint order while composer focus is restored.
 
 Validation on 2026-09-22: the complete Flutter suite passed (1,856 tests, four
