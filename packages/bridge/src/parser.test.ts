@@ -1419,6 +1419,26 @@ describe("parseClientMessage", () => {
     });
   });
 
+  it("parses steer_session_messages message with and without itemId", () => {
+    expect(
+      parseClientMessage('{"type":"steer_session_messages","sessionId":"s1"}'),
+    ).toEqual({ type: "steer_session_messages", sessionId: "s1" });
+    expect(
+      parseClientMessage(
+        '{"type":"steer_session_messages","sessionId":"s1","itemId":"m1"}',
+      ),
+    ).toEqual({
+      type: "steer_session_messages",
+      sessionId: "s1",
+      itemId: "m1",
+    });
+    expect(
+      parseClientMessage(
+        '{"type":"steer_session_messages","sessionId":"s1","itemId":123}',
+      ),
+    ).toBeNull();
+  });
+
   it("returns null for unknown type", () => {
     expect(parseClientMessage('{"type":"unknown_type"}')).toBeNull();
   });

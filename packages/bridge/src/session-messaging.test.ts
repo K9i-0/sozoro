@@ -540,25 +540,30 @@ describe("SessionMessenger", () => {
     expect(b.delivered).toHaveLength(1);
   });
 
-  it("takes one message per pair until it is answered", () => {
+  it("allows follow-up messages from the same sender without blocking", () => {
     const { messenger, add, finishTurn } = setup();
     const a = add("a", { free: false });
     add("c", { free: false });
     const b = add("b");
     expect(messenger.send("a", "b", "first", true).isError).toBeUndefined();
+    expect(b.delivered).toHaveLength(1);
 
-    // While b works on it, and while a later one would only wait.
+    // While b works on the first message (not steerable here), a can still send
+    // follow-ups without being blocked.
     const again = messenger.send("a", "b", "second", true);
-    expect(again.isError).toBe(true);
-    expect(again.text).toContain("has not answered your earlier message");
-    expect(messenger.inbox("b")).toHaveLength(0);
-    // A notice needs no answer, and another sender is another pair.
+    expect(again.isError).toBeUndefined();
+    expect(again.text).toContain("Queued for");
+    expect(messenger.inbox("b")).toHaveLength(1);
+
     expect(messenger.send("a", "b", "fyi", false).isError).toBeUndefined();
     expect(messenger.send("c", "b", "from c", true).isError).toBeUndefined();
 
-    finishTurn("b"); // answers a; the notice is read next
+    finishTurn("b"); // answers a's first; a's second starts next
+    expect(b.delivered).toHaveLength(2);
+    expect(b.delivered[1]).toContain("second");
+    finishTurn("b"); // answers a's second; fyi starts next
     finishTurn("b"); // then c's message
-    expect(b.delivered).toHaveLength(3);
+    expect(b.delivered).toHaveLength(4);
     a.free = true;
     expect(messenger.send("a", "b", "third", true).isError).toBeUndefined();
   });
@@ -817,17 +822,61 @@ describe("SessionMessenger", () => {
     expect(b.delivered).toHaveLength(0);
   });
 
-  it("never steers a message that wants a reply", () => {
-    const { messenger, add, finishTurn } = setup();
-    add("a");
-    const b = add("b", { free: false, status: "running", steerable: true });
-    expect(messenger.send("a", "b", "a question", true).text).toContain(
-      "Queued for",
-    );
-    expect(b.steered).toHaveLength(0);
-    expect(messenger.inbox("b")).toHaveLength(1);
+  it("steers a message into the running turn without automatic reply", () => {
+    const { messenger, sessions, add, finishTurn } = setup();
+    const a = add("a", { name: "Planner" });
+    const b = add("b", {
+      name: "Render",
+      free: false,
+      status: "running",
+      steerable: true,
+    });
+    const sent = messenger.send("a", "b", "a question", true);
+    expect(sent.isError).toBeUndefined();
+    expect(sent.text).toContain('Delivered to "Render", which is working');
+    expect(sent.text).toContain("will not be returned automatically");
+    expect(sent.text).not.toContain("Each reply arrives here");
+    expect(b.steered).toHaveLength(1);
+    expect(b.steered[0]).toMatch(/^\[ccpocket message from "Planner" /);
+    expect(b.steered[0]).toContain("into your running turn");
+    expect(b.steered[0]).toContain('call send_message with "a" as "to"');
+    expect(messenger.inbox("b")).toHaveLength(0);
+    // Not listed as an explicit reply_later postponement.
+    expect(messenger.listSessions("a").text).not.toContain("postponed");
+
+    // When the turn finishes, nothing is auto-returned.
     finishTurn("b");
+    expect(a.delivered).toHaveLength(0);
+
+    // If b later replies with send_message, it arrives as a reply (no loop).
+    const replyRes = messenger.send("b", "a", "here is the answer", true);
+    expect(replyRes.isError).toBeUndefined();
+    expect(a.delivered).toHaveLength(1);
+    expect(a.delivered[0]).toMatch(/^\[ccpocket reply from "Render" /);
+
+    // If b instead stops without replying to a steered message, no failure is sent.
+    a.free = true;
+    b.free = false;
+    b.status = "running";
+    b.steerable = true;
+    messenger.send("a", "b", "another steered ask", true);
+    sessions.delete("b");
+    messenger.onSessionGone({ sessionId: "b", name: "Render", provider: b.provider });
+    expect(a.delivered).toHaveLength(1);
+  });
+
+  it("steers replies and failures into a running turn", () => {
+    const { messenger, add, finishTurn } = setup();
+    const a = add("a", { free: false, status: "running", steerable: true });
+    const b = add("b");
+    messenger.send("a", "b", "check it", true);
     expect(b.delivered).toHaveLength(1);
+    // b finishes while a is still working: the reply is steered into a's turn.
+    finishTurn("b");
+    expect(a.steered).toHaveLength(1);
+    expect(a.steered[0]).toMatch(/^\[ccpocket reply from "b" /);
+    expect(a.steered[0]).toContain("answer from b");
+    expect(messenger.inbox("a")).toHaveLength(0);
   });
 
   it("queues a notice the session cannot take into its turn", () => {
@@ -839,24 +888,26 @@ describe("SessionMessenger", () => {
     expect(messenger.inbox("b")).toHaveLength(1);
   });
 
-  it("does not steer a notice past what its sender still has waiting", () => {
-    const { messenger, add, finishTurn } = setup();
+  it("steers waiting messages together in order when the session becomes steerable", () => {
+    const { messenger, add } = setup();
     add("a");
     const b = add("b", { free: false, status: "waiting_approval" });
     messenger.send("a", "b", "first", false);
-    // The session works again; the earlier notice still waits for its turn.
+    expect(messenger.inbox("b")).toHaveLength(1);
+    // The session works again; a new message steers both in order.
     b.status = "running";
     b.steerable = true;
-    expect(messenger.send("a", "b", "second", false).text).toContain("Queued for");
-    expect(b.steered).toHaveLength(0);
-    b.steerable = false;
-    finishTurn("b");
-    expect(b.delivered[0].indexOf("first")).toBeLessThan(
-      b.delivered[0].indexOf("second"),
+    expect(messenger.send("a", "b", "second", false).text).toContain(
+      "which is working",
     );
+    expect(b.steered).toHaveLength(1);
+    expect(b.steered[0].indexOf("first")).toBeLessThan(
+      b.steered[0].indexOf("second"),
+    );
+    expect(messenger.inbox("b")).toHaveLength(0);
   });
 
-  it("counts steered notices towards the limit of agent-started turns", () => {
+  it("counts steered messages towards the limit of agent-started turns", () => {
     const { messenger, add } = setup({ maxAgentTurns: 2 });
     add("a");
     const b = add("b", { free: false, status: "running", steerable: true });
@@ -866,15 +917,75 @@ describe("SessionMessenger", () => {
     expect(b.steered).toHaveLength(2);
     expect(third.text).toContain("Held for");
     expect(messenger.inboxState("b")?.heldByLimit).toBe(true);
-    // The user writes: the count starts again. The held notice still goes
-    // first, so the next one waits behind it; another sender's is steered.
+    // The user writes: the count resets, so held and new messages steer in order.
     messenger.onUserInput("b");
     messenger.send("a", "b", "four", false);
-    expect(b.steered).toHaveLength(2);
-    expect(messenger.inbox("b")).toHaveLength(2);
-    add("c");
-    messenger.send("c", "b", "from c", false);
     expect(b.steered).toHaveLength(3);
+    expect(b.steered[2]).toContain("three");
+    expect(b.steered[2]).toContain("four");
+    expect(messenger.inbox("b")).toHaveLength(0);
+  });
+
+  it("lets the user steer or deliver waiting messages immediately", async () => {
+    const { messenger, add } = setup({ maxAgentTurns: 1 });
+    add("a", { name: "Planner" });
+    const b = add("b", { free: false, status: "running", steerable: true });
+    // Fill limit so subsequent messages stay in inbox.
+    messenger.send("a", "b", "one", false);
+    messenger.send("a", "b", "two", true);
+    messenger.send("a", "b", "three", false);
+    expect(messenger.inbox("b")).toHaveLength(2);
+    expect(messenger.inboxState("b")?.heldByLimit).toBe(true);
+
+    // Steer a single waiting item by id.
+    const firstId = messenger.inbox("b")[0].id;
+    const single = await messenger.deliverNow("b", firstId);
+    expect(single).toEqual({ ok: true });
+    expect(b.steered).toHaveLength(2);
+    expect(b.steered[1]).toContain("two");
+    expect(b.steered[1]).toContain("into your running turn");
+    expect(messenger.inbox("b")).toHaveLength(1);
+    expect(messenger.inboxState("b")?.heldByLimit).toBe(false);
+
+    // Steer the remaining item with no itemId.
+    const all = await messenger.deliverNow("b");
+    expect(all).toEqual({ ok: true });
+    expect(b.steered).toHaveLength(3);
+    expect(b.steered[2]).toContain("three");
+    expect(messenger.inbox("b")).toHaveLength(0);
+
+    // When idle and held by limit, deliverNow resets the limit and starts a turn.
+    b.free = true;
+    b.status = "idle";
+    b.steerable = false;
+    messenger.send("a", "b", "turn1", false); // hits limit 1
+    b.free = true;
+    b.status = "idle";
+    messenger.send("a", "b", "held-while-idle", true);
+    expect(messenger.inboxState("b")?.heldByLimit).toBe(true);
+    const idleResult = await messenger.deliverNow("b");
+    expect(idleResult).toEqual({ ok: true });
+    expect(b.delivered).toHaveLength(2);
+    expect(b.delivered[1]).toContain("held-while-idle");
+    expect(messenger.inbox("b")).toHaveLength(0);
+
+    // Missing item returns an error.
+    expect(await messenger.deliverNow("b", "missing")).toEqual({
+      ok: false,
+      error: "Waiting message not found.",
+    });
+  });
+
+  it("restores waiting messages if user-initiated steer fails", async () => {
+    const { messenger, add } = setup();
+    add("a");
+    add("b", { free: false, status: "waiting_approval", steerable: false });
+    messenger.send("a", "b", "wait", true);
+    expect(messenger.inbox("b")).toHaveLength(1);
+
+    const failed = await messenger.deliverNow("b");
+    expect(failed.ok).toBe(false);
+    expect(messenger.inbox("b")).toHaveLength(1);
   });
 
   it("delivers a refused steer as a turn of its own", () => {

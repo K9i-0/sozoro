@@ -692,6 +692,39 @@ export async function handleSteerQueuedInput(
   server.broadcastSessionList();
 }
 
+export async function handleSteerSessionMessages(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "steer_session_messages" }>,
+  ws: WebSocket,
+): Promise<void> {
+  const session = server.resolveSession(msg.sessionId);
+  if (!session) {
+    server.send(ws, {
+      type: "error",
+      sessionId: msg.sessionId,
+      message: "No active session.",
+    });
+    return;
+  }
+  const result = await server.sessionManager.steerSessionMessages(
+    session.id,
+    msg.itemId,
+  );
+  if (!result.ok) {
+    server.send(ws, {
+      type: "error",
+      sessionId: msg.sessionId,
+      message: result.error,
+      errorCode:
+        result.error === "Waiting message not found."
+          ? "session_message_not_found"
+          : "session_message_steer_failed",
+    });
+    return;
+  }
+  server.broadcastSessionList();
+}
+
 export async function handleInterrupt(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "interrupt" }>,

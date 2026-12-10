@@ -295,6 +295,7 @@ import {
   handleUpdateQueuedInput,
   handleCancelQueuedInput,
   handleSteerQueuedInput,
+  handleSteerSessionMessages,
   handleInterrupt,
   handleEditMessage,
 } from "./websocket/handlers/session-input.js";
@@ -1563,6 +1564,10 @@ export class BridgeWebSocketServer {
         }
         break;
       }
+
+      case "steer_session_messages":
+        await handleSteerSessionMessages(this, msg, ws);
+        break;
 
       case "steer_queued_input":
         await handleSteerQueuedInput(this, msg, ws);

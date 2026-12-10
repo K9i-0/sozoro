@@ -330,6 +330,8 @@ export type ClientMessage =
   | { type: "cancel_queued_input"; sessionId: string; itemId: string }
   /** Drop messages from other sessions that wait for this one (all, or one). */
   | { type: "discard_session_messages"; sessionId: string; itemId?: string }
+  /** Steer (or immediately deliver when idle) waiting messages from other sessions. */
+  | { type: "steer_session_messages"; sessionId: string; itemId?: string }
   | {
       type: "push_register";
       token: string;
@@ -2441,6 +2443,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
           return null;
         break;
       case "discard_session_messages":
+      case "steer_session_messages":
         if (
           typeof msg.sessionId !== "string" ||
           (msg.itemId !== undefined && typeof msg.itemId !== "string")

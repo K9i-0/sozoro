@@ -177,6 +177,7 @@ export function formatSessionMessage(
   kind: SessionMessageKind,
   from: SessionPeer,
   body: string,
+  options?: { steered?: boolean },
 ): string {
   // A quoted block must not read as one of its own: the app splits on these.
   const trimmed = body.trim().replace(/^\[ccpocket/gm, "[ ccpocket");
@@ -185,7 +186,11 @@ export function formatSessionMessage(
       ? `${trimmed.slice(0, SESSION_MESSAGE_MAX_LENGTH)}\n… (cut by ccpocket: the message was longer than ${SESSION_MESSAGE_MAX_LENGTH} characters)`
       : trimmed;
   const header = `[ccpocket ${kind} from "${sessionMessageName(from.name)}" (${from.provider}, session ${from.sessionId})]`;
-  return `${header}\n${text}\n${FOOTERS[kind]}`;
+  const footer =
+    kind === "message" && options?.steered
+      ? `[ccpocket: sent by another agent session, not by the user, into your running turn. Your final message of this turn will not be sent back automatically; if a reply is needed, call send_message with "${from.sessionId}" as "to".]`
+      : FOOTERS[kind];
+  return `${header}\n${text}\n${footer}`;
 }
 
 // ---- Mailboxes ----
@@ -264,6 +269,14 @@ export interface SessionMessengerHost {
    * refuse it afterwards (its turn just ended): `onRejected` is called then.
    */
   steer(sessionId: string, text: string, onRejected: () => void): boolean;
+  /**
+   * User-initiated steer of waiting session messages into the running turn.
+   * Awaits provider acceptance so errors can be reported to the user.
+   */
+  steerNow?: (
+    sessionId: string,
+    text: string,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   replySince(sessionId: string, seq: number): SessionReplyOutcome;
   /** The latest `limit` messages with text, oldest first. */
   recent(sessionId: string, limit: number): SessionTranscriptEntry[];
@@ -277,17 +290,28 @@ interface Envelope {
   createdAt: string;
 }
 
+interface OwedReply {
+  envelope: Envelope;
+  /**
+   * True for explicit `reply_later` promises (reported in list_sessions and
+   * failed if the session stops). False for steered `message` deliveries where
+   * a reply is optional: if the session does answer with `send_message`, it is
+   * still tagged as `reply` so it does not start a loop.
+   */
+  notifyOnStop: boolean;
+}
+
 interface Mailbox {
   inbox: Envelope[];
   /** The message whose reply the running turn owes. */
   active?: { envelope: Envelope; deliveredSeq: number; interrupted?: boolean };
   /**
-   * Messages whose reply this session postponed with `reply_later`. Its next
-   * message to the sender is the reply.
+   * Messages whose reply may come from a later `send_message` (explicitly
+   * postponed with `reply_later`, or steered into a running turn).
    */
-  owed: Envelope[];
+  owed: OwedReply[];
   /**
-   * Turns started by other sessions, and notices put into running turns,
+   * Turns started by other sessions, and messages steered into running turns,
    * since the user last wrote here.
    */
   agentTurns: number;
@@ -319,8 +343,8 @@ export interface SessionMessengerOptions {
   onInboxChanged?: (sessionId: string) => void;
 }
 
-export const DEFAULT_MAX_AGENT_TURNS = 8;
-export const DEFAULT_MAX_INBOX = 20;
+export const DEFAULT_MAX_AGENT_TURNS = 24;
+export const DEFAULT_MAX_INBOX = 50;
 /** What `read_session` returns: the latest messages, each one cut. */
 export const READ_SESSION_MAX_ENTRIES = 12;
 export const READ_SESSION_ENTRY_MAX_LENGTH = 1_500;
@@ -387,7 +411,7 @@ export class SessionMessenger {
     const box = this.mailboxes.get(sessionId);
     const active = box?.active;
     if (!box || !active) {
-      const waiting = box?.owed[0];
+      const waiting = box?.owed.find((item) => item.notifyOnStop)?.envelope;
       return waiting
         ? {
             text: `Your reply to "${sessionMessageName(waiting.from.name)}" is already postponed. Send it with send_message, with "${waiting.from.sessionId}" as "to".`,
@@ -398,7 +422,7 @@ export class SessionMessenger {
           };
     }
     box.active = undefined;
-    box.owed.push(active.envelope);
+    box.owed.push({ envelope: active.envelope, notifyOnStop: true });
     const sender = active.envelope.from;
     return {
       text: `Your reply to "${sessionMessageName(sender.name)}" is postponed: nothing goes back to it when this turn ends. When you have the answer, call send_message with "${sender.sessionId}" as "to"; that message is delivered as your reply. It is told if this session stops first.`,
@@ -461,10 +485,10 @@ export class SessionMessenger {
         ...(peer.model ? [peer.model] : []),
         peerStatus(peer.status),
         ...(waiting > 0 ? [`${waiting} message(s) waiting`] : []),
-        ...(this.owes(peer.sessionId, sessionId)
+        ...(this.hasPostponedReply(peer.sessionId, sessionId)
           ? ["postponed its reply to you"]
           : []),
-        ...(this.owes(sessionId, peer.sessionId)
+        ...(this.hasPostponedReply(sessionId, peer.sessionId)
           ? ["waits for the reply you postponed"]
           : []),
       ].join(", ");
@@ -501,74 +525,53 @@ export class SessionMessenger {
     for (const target of resolved.targets) {
       const box = this.mailbox(target.sessionId);
       const label = `"${sessionMessageName(target.name)}"`;
-      // A postponed reply is what the sender's next message to it is.
-      const postponed = this.owes(fromId, target.sessionId);
-      const kind: SessionMessageKind = postponed
+      // A postponed reply (or a reply to a steered message) is what the
+      // sender's next message to it is.
+      const owed = this.owes(fromId, target.sessionId);
+      const postponed = this.hasPostponedReply(fromId, target.sessionId);
+      const kind: SessionMessageKind = owed
         ? "reply"
         : expectReply
           ? "message"
           : "notice";
-      // One open question per pair: a second one before the answer would
-      // let a runaway sender start turn after turn over there.
-      if (
-        kind === "message" &&
-        (box.active?.envelope.from.sessionId === fromId ||
-          box.inbox.some(
-            (item) => item.kind === "message" && item.from.sessionId === fromId,
-          ))
-      ) {
-        lines.push(
-          `Not sent to ${label}: it has not answered your earlier message yet. Its reply arrives here when it has; do not send again meanwhile.`,
-        );
-        continue;
-      }
       // The reply was owed, so it has its place like any other reply.
-      if (!postponed && box.inbox.length >= this.maxInbox) {
+      if (!owed && box.inbox.length >= this.maxInbox) {
         lines.push(
           `Not sent to ${label}: it already has ${box.inbox.length} messages waiting.`,
         );
         continue;
       }
       accepted += 1;
-      if (kind === "message") awaited += 1;
-      if (postponed) {
+      if (owed) {
         const own = this.mailbox(fromId);
         own.owed = own.owed.filter(
-          (item) => item.from.sessionId !== target.sessionId,
+          (item) => item.envelope.from.sessionId !== target.sessionId,
         );
       }
       const as = postponed ? " as the reply you postponed" : "";
       const envelope = this.envelope(kind, peerOf(from), body);
-      // A notice asks for nothing back, so it may join the turn the session
-      // is in. Anything that is owed a reply needs a turn of its own.
-      // Not past what the same sender still has waiting there: its messages
-      // are read in the order it sent them.
-      if (
-        kind === "notice" &&
-        box.agentTurns < this.maxAgentTurns &&
-        !box.inbox.some((item) => item.from.sessionId === fromId) &&
-        this.host.steer(
-          target.sessionId,
-          formatSessionMessage(kind, envelope.from, envelope.body),
-          () => this.onSteerRejected(target.sessionId, envelope),
-        )
-      ) {
-        box.agentTurns += 1;
-        lines.push(
-          `Delivered to ${label}, which is working: it reads it without waiting for its turn to end.`,
-        );
-        continue;
-      }
       box.inbox.push(envelope);
-      this.onInboxChanged?.(target.sessionId);
-      this.tryDeliver(target.sessionId);
+      const delivery = this.tryDeliver(target.sessionId);
+      if (delivery === "none") {
+        this.onInboxChanged?.(target.sessionId);
+      }
       if (!box.inbox.includes(envelope)) {
-        lines.push(`Delivered to ${label}${as}; it is reading it now.`);
+        if (delivery === "steered") {
+          lines.push(
+            kind === "message"
+              ? `Delivered to ${label}${as}, which is working: it reads it in its current turn without waiting. Because it was already working, its final message will not be returned automatically; it can reply with send_message if needed.`
+              : `Delivered to ${label}${as}, which is working: it reads it without waiting for its turn to end.`,
+          );
+        } else {
+          if (kind === "message") awaited += 1;
+          lines.push(`Delivered to ${label}${as}; it is reading it now.`);
+        }
       } else if (box.agentTurns >= this.maxAgentTurns) {
         lines.push(
-          `Held for ${label}${as}: other sessions have started ${box.agentTurns} turns there, which is the limit. It is delivered after its user writes in that session.`,
+          `Held for ${label}${as}: other sessions have started ${box.agentTurns} turns there, which is the limit. It is delivered after its user writes in that session or sends it from the inbox.`,
         );
       } else {
+        if (kind === "message") awaited += 1;
         const state = this.host.get(target.sessionId);
         lines.push(
           `Queued for ${label}${as} (${state ? peerStatus(state.status) : "busy"}); it is delivered when that session is free.`,
@@ -639,7 +642,7 @@ export class SessionMessenger {
     // Nobody is left to read the replies that were postponed for it.
     for (const other of this.mailboxes.values()) {
       other.owed = other.owed.filter(
-        (item) => item.from.sessionId !== peer.sessionId,
+        (item) => item.envelope.from.sessionId !== peer.sessionId,
       );
     }
     for (const other of this.links.get(peer.sessionId) ?? []) {
@@ -650,7 +653,9 @@ export class SessionMessenger {
     if (!box) return;
     this.mailboxes.delete(peer.sessionId);
     const owed = [
-      ...box.owed,
+      ...box.owed
+        .filter((item) => item.notifyOnStop)
+        .map((item) => item.envelope),
       ...(box.active ? [box.active.envelope] : []),
       ...box.inbox.filter((item) => item.kind === "message"),
     ];
@@ -708,22 +713,132 @@ export class SessionMessenger {
     return dropped.length;
   }
 
-  /** The agent did not take a steered notice: it waits like any other. */
-  private onSteerRejected(sessionId: string, envelope: Envelope): void {
+  /**
+   * User-initiated immediate delivery of waiting messages (one or all).
+   * Resets the agent-turn limit, steers into a running turn when busy, or
+   * starts a turn right away when idle.
+   */
+  async deliverNow(
+    sessionId: string,
+    itemId?: string,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.host.get(sessionId)) {
+      return { ok: false, error: "No active session." };
+    }
+    const box = this.mailboxes.get(sessionId);
+    if (!box || box.inbox.length === 0) {
+      return { ok: false, error: "Waiting message not found." };
+    }
+    const selected = itemId
+      ? box.inbox.filter((item) => item.id === itemId)
+      : [...box.inbox];
+    if (selected.length === 0) {
+      return { ok: false, error: "Waiting message not found." };
+    }
+
+    // Explicit user action resets the unattended-turn counter.
+    box.agentTurns = 0;
+
+    if (!box.active && this.host.canDeliver(sessionId)) {
+      if (this.deliverBatchAsNewTurn(sessionId, box, selected, itemId !== undefined)) {
+        return { ok: true };
+      }
+    }
+
+    // Remove selected items synchronously before awaiting so duplicate taps
+    // or a concurrent turn-end cannot deliver them twice.
+    const selectedSet = new Set(selected);
+    box.inbox = box.inbox.filter((item) => !selectedSet.has(item));
+    const text = selected
+      .map((item) =>
+        formatSessionMessage(item.kind, item.from, item.body, {
+          steered: item.kind === "message",
+        }),
+      )
+      .join("\n\n");
+    const softOwed: OwedReply[] = selected
+      .filter((item) => item.kind === "message")
+      .map((envelope) => ({ envelope, notifyOnStop: false }));
+
+    let steerResult: { ok: true } | { ok: false; error: string };
+    if (this.host.steerNow) {
+      steerResult = await this.host.steerNow(sessionId, text);
+    } else {
+      const accepted = this.host.steer(sessionId, text, () =>
+        this.onSteerRejected(sessionId, selected, softOwed),
+      );
+      steerResult = accepted
+        ? { ok: true }
+        : { ok: false, error: "Session cannot take steered input right now." };
+    }
+
+    if (this.mailboxes.get(sessionId) !== box || !this.host.get(sessionId)) {
+      return steerResult;
+    }
+
+    if (steerResult.ok) {
+      box.owed.push(...softOwed);
+      this.onInboxChanged?.(sessionId);
+      return { ok: true };
+    }
+
+    // Steer failed (for example, the turn ended while steering): restore the
+    // messages and deliver immediately if the session became idle meanwhile.
+    box.inbox.unshift(...selected);
+    if (!box.active && this.host.canDeliver(sessionId)) {
+      if (this.deliverBatchAsNewTurn(sessionId, box, selected, itemId !== undefined)) {
+        return { ok: true };
+      }
+    }
+    this.onInboxChanged?.(sessionId);
+    return steerResult;
+  }
+
+  /** The agent did not take steered messages: they wait like any other. */
+  private onSteerRejected(
+    sessionId: string,
+    batch: Envelope[],
+    softOwed: OwedReply[],
+  ): void {
     if (!this.host.get(sessionId)) return;
     const box = this.mailbox(sessionId);
     box.agentTurns = Math.max(0, box.agentTurns - 1);
-    box.inbox.push(envelope);
-    this.onInboxChanged?.(sessionId);
-    this.tryDeliver(sessionId);
+    if (softOwed.length > 0) {
+      const rejected = new Set(softOwed);
+      box.owed = box.owed.filter((item) => !rejected.has(item));
+    }
+    box.inbox.unshift(...batch);
+    // Only fall back to starting a new turn if the session is now idle; do not
+    // immediately retry steering into a turn that just refused it.
+    const delivered =
+      box.agentTurns < this.maxAgentTurns &&
+      !box.active &&
+      this.host.canDeliver(sessionId) &&
+      this.deliverBatchAsNewTurn(sessionId, box, box.inbox, false);
+    if (!delivered) {
+      this.onInboxChanged?.(sessionId);
+    }
   }
 
-  /** Whether `debtorId` postponed its reply to a message from `senderId`. */
+  /** Whether `debtorId` has an open reply (postponed or steered) to `senderId`. */
   private owes(debtorId: string, senderId: string): boolean {
     return (
       this.mailboxes
         .get(debtorId)
-        ?.owed.some((item) => item.from.sessionId === senderId) ?? false
+        ?.owed.some((item) => item.envelope.from.sessionId === senderId) ??
+      false
+    );
+  }
+
+  /** Whether `debtorId` explicitly postponed its reply to `senderId` with `reply_later`. */
+  private hasPostponedReply(debtorId: string, senderId: string): boolean {
+    return (
+      this.mailboxes
+        .get(debtorId)
+        ?.owed.some(
+          (item) =>
+            item.notifyOnStop && item.envelope.from.sessionId === senderId,
+        ) ?? false
     );
   }
 
@@ -754,41 +869,84 @@ export class SessionMessenger {
   ): void {
     // Nobody to tell once the waiting session has stopped too.
     if (!this.host.get(toSessionId)) return;
-    this.mailbox(toSessionId).inbox.push(this.envelope(kind, from, body));
-    this.onInboxChanged?.(toSessionId);
-    this.tryDeliver(toSessionId);
+    const box = this.mailbox(toSessionId);
+    box.inbox.push(this.envelope(kind, from, body));
+    const delivery = this.tryDeliver(toSessionId);
+    if (delivery === "none") {
+      this.onInboxChanged?.(toSessionId);
+    }
   }
 
-  private tryDeliver(sessionId: string): void {
-    const box = this.mailboxes.get(sessionId);
-    if (!box || box.inbox.length === 0 || box.active) return;
-    if (box.agentTurns >= this.maxAgentTurns) return;
-    if (!this.host.canDeliver(sessionId)) return;
-
-    // One message that wants a reply per turn: the turn's final text is its
-    // reply, so two senders cannot share a turn. Others are read together.
-    const first = box.inbox[0];
-    let count = 1;
-    if (first.kind !== "message") {
-      while (
-        count < box.inbox.length &&
-        box.inbox[count].kind !== "message"
-      ) {
-        count += 1;
+  private deliverBatchAsNewTurn(
+    sessionId: string,
+    box: Mailbox,
+    selected: Envelope[],
+    singleItem: boolean,
+  ): boolean {
+    let batch: Envelope[];
+    if (singleItem) {
+      batch = [selected[0]];
+    } else {
+      const first = selected[0];
+      let count = 1;
+      if (first.kind !== "message") {
+        while (count < selected.length && selected[count].kind !== "message") {
+          count += 1;
+        }
       }
+      batch = selected.slice(0, count);
     }
-    const batch = box.inbox.slice(0, count);
     const text = batch
       .map((item) => formatSessionMessage(item.kind, item.from, item.body))
       .join("\n\n");
     const seq = this.host.deliver(sessionId, text);
-    if (seq === undefined) return;
-    box.inbox = box.inbox.slice(count);
+    if (seq === undefined) return false;
+    const deliveredSet = new Set(batch);
+    box.inbox = box.inbox.filter((item) => !deliveredSet.has(item));
     box.agentTurns += 1;
-    if (first.kind === "message") {
-      box.active = { envelope: first, deliveredSeq: seq };
+    if (batch[0].kind === "message") {
+      box.active = { envelope: batch[0], deliveredSeq: seq };
     }
     this.onInboxChanged?.(sessionId);
+    return true;
+  }
+
+  private tryDeliver(sessionId: string): "delivered" | "steered" | "none" {
+    const box = this.mailboxes.get(sessionId);
+    if (!box || box.inbox.length === 0) return "none";
+    if (box.agentTurns >= this.maxAgentTurns) return "none";
+
+    if (!box.active && this.host.canDeliver(sessionId)) {
+      if (this.deliverBatchAsNewTurn(sessionId, box, box.inbox, false)) {
+        return "delivered";
+      }
+    }
+
+    // By default, steer waiting messages into a running turn rather than
+    // making them wait in the inbox until the turn ends.
+    const batch = [...box.inbox];
+    const text = batch
+      .map((item) =>
+        formatSessionMessage(item.kind, item.from, item.body, {
+          steered: item.kind === "message",
+        }),
+      )
+      .join("\n\n");
+    const softOwed: OwedReply[] = batch
+      .filter((item) => item.kind === "message")
+      .map((envelope) => ({ envelope, notifyOnStop: false }));
+    if (
+      this.host.steer(sessionId, text, () =>
+        this.onSteerRejected(sessionId, batch, softOwed),
+      )
+    ) {
+      box.inbox = [];
+      box.agentTurns += 1;
+      box.owed.push(...softOwed);
+      this.onInboxChanged?.(sessionId);
+      return "steered";
+    }
+    return "none";
   }
 
   /** The sessions of the same project, and those the user opened to it. */

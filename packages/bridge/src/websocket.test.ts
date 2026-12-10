@@ -13583,6 +13583,75 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it("steers waiting session messages via steer_session_messages and reports errors", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const manager = (bridge as any).sessionManager;
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    (bridge as any).wss.clients.add(ws);
+
+    (bridge as any).handleClientMessage(
+      { type: "start", projectPath: "/tmp/project-sm", provider: "claude" },
+      ws,
+    );
+    await Promise.resolve();
+    const created = ws.send.mock.calls
+      .map((c: unknown[]) => JSON.parse(c[0] as string))
+      .find((m: any) => m.type === "system" && m.subtype === "session_created");
+    const sessionId = created.sessionId as string;
+
+    manager.steerSessionMessages = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, error: "Waiting message not found." })
+      .mockResolvedValueOnce({ ok: false, error: "Session is waiting for approval." });
+
+    ws.send.mockClear();
+    await (bridge as any).handleClientMessage(
+      { type: "steer_session_messages", sessionId, itemId: "m1" },
+      ws,
+    );
+    expect(manager.steerSessionMessages).toHaveBeenCalledWith(sessionId, "m1");
+    expect(
+      ws.send.mock.calls
+        .map((c: unknown[]) => JSON.parse(c[0] as string))
+        .some((m: any) => m.type === "session_list"),
+    ).toBe(true);
+
+    // Asking to steer a missing message reports session_message_not_found.
+    ws.send.mockClear();
+    await (bridge as any).handleClientMessage(
+      { type: "steer_session_messages", sessionId, itemId: "missing" },
+      ws,
+    );
+    expect(
+      ws.send.mock.calls
+        .map((c: unknown[]) => JSON.parse(c[0] as string))
+        .find((m: any) => m.type === "error"),
+    ).toMatchObject({
+      type: "error",
+      sessionId,
+      errorCode: "session_message_not_found",
+    });
+
+    // Other steer failures report session_message_steer_failed.
+    ws.send.mockClear();
+    await (bridge as any).handleClientMessage(
+      { type: "steer_session_messages", sessionId },
+      ws,
+    );
+    expect(
+      ws.send.mock.calls
+        .map((c: unknown[]) => JSON.parse(c[0] as string))
+        .find((m: any) => m.type === "error"),
+    ).toMatchObject({
+      type: "error",
+      sessionId,
+      errorCode: "session_message_steer_failed",
+    });
+
+    bridge.close();
+  });
+
   it("changes Claude model, effort and fast mode mid-session", async () => {
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;

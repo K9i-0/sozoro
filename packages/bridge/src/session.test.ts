@@ -1311,18 +1311,14 @@ describe("SessionManager codex path", () => {
       codex.isWaitingForInput = true;
       codex.emit("input_ready");
 
-      // The result is recorded asynchronously (goal lookup); the reply is
-      // read once it is in the history. It then waits for the Claude turn.
-      await vi.waitFor(() => expect(messenger.inbox(claudeId)).toHaveLength(1));
+      // The result is recorded asynchronously (goal lookup); once it lands,
+      // the reply is steered directly into Claude's running turn.
+      await vi.waitFor(() => expect(claude.steerInput).toHaveBeenCalledTimes(1));
       expect(claude.dispatchInput).not.toHaveBeenCalled();
-      claude.isTurnActive = false;
-      claude.emit("status", "idle");
-      claude.emit("input_ready");
-      expect(claude.dispatchInput).toHaveBeenCalledTimes(1);
-      expect(claude.dispatchInput.mock.calls[0][0]).toContain(
+      expect(claude.steerInput.mock.calls[0][0]).toContain(
         `(codex, session ${codexId})]\nSaved to out/title.png`,
       );
-      expect(claude.dispatchInput.mock.calls[0][0]).toMatch(/^\[ccpocket reply from /);
+      expect(claude.steerInput.mock.calls[0][0]).toMatch(/^\[ccpocket reply from /);
 
       // The other session can read the exchange without starting a turn.
       const read = messenger.readSession(claudeId, codexId).text;
@@ -1331,15 +1327,16 @@ describe("SessionManager codex path", () => {
       expect(codex.sendInputStructured).toHaveBeenCalledTimes(1);
     });
 
-    it("leaves a session alone while its user has input queued", () => {
+    it("delivers user's queued input before waiting agent messages on idle", () => {
       const { manager, messenger, claudeId, codexId, claude, codex } = setup();
       codex.isWaitingForInput = false;
-      codex.emit("status", "running");
+      codex.emit("status", "waiting_approval");
       manager.queueInput(codexId, {
         itemId: "q1", text: "user first", createdAt: new Date().toISOString(),
       });
       messenger.send(claudeId, codexId, "agent second", false);
       expect(claude.dispatchInput).not.toHaveBeenCalled();
+      expect(messenger.inbox(codexId)).toHaveLength(1);
 
       codex.emit("status", "idle");
       codex.isWaitingForInput = true;
@@ -1356,7 +1353,7 @@ describe("SessionManager codex path", () => {
       expect(codex.sendInputStructured.mock.calls[1][0]).toContain("agent second");
     });
 
-    it("steers a notice into the running turn and records it as a prompt", () => {
+    it("steers notices and messages into the running turn and records them as prompts", () => {
       const { manager, messenger, claudeId, codexId, claude, forwarded } = setup();
       claude.isTurnActive = true;
       claude.emit("status", "running");
@@ -1375,10 +1372,12 @@ describe("SessionManager codex path", () => {
       expect(manager.retractableUserInput(claudeId)).toBeNull();
       expect(messenger.inbox(claudeId)).toHaveLength(0);
 
-      // A question still waits for a turn of its own.
-      messenger.send(codexId, claudeId, "And a question", true);
-      expect(claude.steerInput).toHaveBeenCalledTimes(1);
-      expect(messenger.inbox(claudeId)).toHaveLength(1);
+      // A message also steers into the running turn with the steered footer.
+      const question = messenger.send(codexId, claudeId, "And a question", true);
+      expect(question.text).toContain("in its current turn without waiting");
+      expect(claude.steerInput).toHaveBeenCalledTimes(2);
+      expect(claude.steerInput.mock.calls[1][0]).toContain("into your running turn");
+      expect(messenger.inbox(claudeId)).toHaveLength(0);
     });
 
     it("starts no turn while a steer is still on its way into Claude", () => {
@@ -1407,20 +1406,27 @@ describe("SessionManager codex path", () => {
       expect(read).toMatch(/\[the agent\]\nold answer$/);
     });
 
-    it("does not steer while the session waits for its user", () => {
+    it("does not steer while waiting for approval or user input is in flight, then steers once running", async () => {
       const { manager, messenger, claudeId, codexId, claude } = setup();
       claude.isTurnActive = true;
       claude.emit("status", "waiting_approval");
       messenger.send(codexId, claudeId, "one", false);
-      claude.emit("status", "running");
-      manager.queueInput(claudeId, {
-        itemId: "q1", text: "user first", createdAt: new Date().toISOString(),
-      });
-      messenger.send(codexId, claudeId, "two", false);
-      manager.beginUserInput(claudeId);
-      messenger.send(codexId, claudeId, "three", false);
       expect(claude.steerInput).not.toHaveBeenCalled();
-      expect(messenger.inbox(claudeId)).toHaveLength(3);
+      expect(messenger.inbox(claudeId)).toHaveLength(1);
+
+      manager.beginUserInput(claudeId);
+      claude.emit("status", "running");
+      await Promise.resolve();
+      messenger.send(codexId, claudeId, "two", false);
+      expect(claude.steerInput).not.toHaveBeenCalled();
+      expect(messenger.inbox(claudeId)).toHaveLength(2);
+
+      // Once user input finishes sending, queued messages steer into the running turn.
+      manager.endUserInput(claudeId);
+      expect(claude.steerInput).toHaveBeenCalledTimes(1);
+      expect(claude.steerInput.mock.calls[0][0]).toContain("one");
+      expect(claude.steerInput.mock.calls[0][0]).toContain("two");
+      expect(messenger.inbox(claudeId)).toHaveLength(0);
     });
 
     it("queues a notice that Codex refuses to steer", async () => {
@@ -1604,12 +1610,12 @@ describe("SessionManager codex path", () => {
       expect(manager.retractableUserInput(claudeId)?.text).toBe("mine");
     });
 
-    it("lists waiting messages in the session summary and lets the user drop them", () => {
+    it("lists waiting messages in the session summary and lets the user drop or steer them", async () => {
       const { manager, messenger, claudeId, codexId, claude, codex } = setup();
       const updated: string[] = [];
       (manager as any).onSessionUpdated = (id: string) => updated.push(id);
       codex.isWaitingForInput = false;
-      codex.emit("status", "running");
+      codex.emit("status", "waiting_approval");
       expect(manager.summary(codexId)?.sessionInbox).toBeUndefined();
 
       claude.isTurnActive = true;
@@ -1630,6 +1636,52 @@ describe("SessionManager codex path", () => {
       claude.isTurnActive = false;
       claude.emit("input_ready");
       expect(claude.dispatchInput.mock.calls[0][0]).toContain("discarded your message");
+    });
+
+    it("lets the user steer waiting session messages into a running turn or start a turn when idle", async () => {
+      codexInstances.length = 0;
+      sdkInstances.length = 0;
+      const forwarded: Array<{ id: string; message: ServerMessage }> = [];
+      const manager = new SessionManager((id, message) =>
+        forwarded.push({ id, message }),
+      );
+      const messenger = manager.enableSessionMessaging({ maxAgentTurns: 1 });
+      const claudeId = manager.create("/tmp/shared");
+      const codexId = manager.create(
+        "/tmp/shared", undefined, undefined, undefined, "codex",
+      );
+      const claude = sdkInstances[0] as any;
+      const codex = codexInstances[0] as any;
+      claude.emit("status", "idle");
+      codex.emit("status", "idle");
+      codex.isWaitingForInput = false;
+      codex.emit("status", "running");
+
+      // First message steers automatically and hits maxAgentTurns=1.
+      messenger.send(claudeId, codexId, "first", false);
+      await vi.waitFor(() => expect(codex.steerInputStructured).toHaveBeenCalledTimes(1));
+      // Second and third wait in the inbox due to the limit.
+      messenger.send(claudeId, codexId, "second", true);
+      messenger.send(claudeId, codexId, "third", false);
+      expect(messenger.inbox(codexId)).toHaveLength(2);
+      expect(manager.summary(codexId)?.sessionInbox?.heldByLimit).toBe(true);
+
+      // User steers one message immediately: limit resets and it joins the turn.
+      const secondId = messenger.inbox(codexId)[0].id;
+      const single = await manager.steerSessionMessages(codexId, secondId);
+      expect(single).toEqual({ ok: true });
+      expect(codex.steerInputStructured).toHaveBeenCalledTimes(2);
+      expect(codex.steerInputStructured.mock.calls[1][0]).toContain("second");
+      expect(codex.steerInputStructured.mock.calls[1][0]).toContain("into your running turn");
+      expect(messenger.inbox(codexId)).toHaveLength(1);
+      expect(manager.summary(codexId)?.sessionInbox?.heldByLimit).toBe(false);
+
+      // User steers the rest.
+      const rest = await manager.steerSessionMessages(codexId);
+      expect(rest).toEqual({ ok: true });
+      expect(codex.steerInputStructured).toHaveBeenCalledTimes(3);
+      expect(codex.steerInputStructured.mock.calls[2][0]).toContain("third");
+      expect(messenger.inbox(codexId)).toHaveLength(0);
     });
 
     it("tells a waiting sender when the other session is destroyed", () => {

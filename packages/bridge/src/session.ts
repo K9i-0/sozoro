@@ -1208,7 +1208,8 @@ export class SessionManager {
     });
 
     proc.on("status", (status) => {
-      const wasStarting = session.status === "starting";
+      const prevStatus = session.status;
+      const wasStarting = prevStatus === "starting";
       session.status = status;
       if (status === "idle") {
         this.evictStaleIdleSessions();
@@ -1218,6 +1219,16 @@ export class SessionManager {
             if (this.sessions.get(id) === session) this.messenger?.poke(id);
           });
         }
+      } else if (
+        status === "running" &&
+        prevStatus !== "running" &&
+        this.messenger
+      ) {
+        // Steer waiting messages once the session resumes working (for example
+        // after approval or compaction).
+        queueMicrotask(() => {
+          if (this.sessions.get(id) === session) this.messenger?.poke(id);
+        });
       }
     });
 
@@ -1581,6 +1592,11 @@ export class SessionManager {
         if (!session || !this.canSteerAgentInput(session)) return false;
         return this.steerAgentInput(session, text, onRejected);
       },
+      steerNow: async (sessionId, text) => {
+        const session = this.sessions.get(sessionId);
+        if (!session) return { ok: false, error: "No active session." };
+        return this.steerAgentInputNow(session, text);
+      },
       replySince: (sessionId, seq) => {
         const session = this.sessions.get(sessionId);
         return session ? replyOutcomeSince(session, seq) : { kind: "empty" };
@@ -1695,14 +1711,29 @@ export class SessionManager {
     return false;
   }
 
+  /** User-initiated immediate steer or delivery of waiting session messages. */
+  async steerSessionMessages(
+    id: string,
+    itemId?: string,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.messenger) {
+      return { ok: false, error: "Session messaging is disabled." };
+    }
+    if (!this.sessions.has(id)) {
+      return { ok: false, error: "No active session." };
+    }
+    return this.messenger.deliverNow(id, itemId);
+  }
+
   /**
    * Whether input from another session may join the running turn. Not while
-   * the session waits for its user (approval, queued or arriving input), and
-   * not while it compacts, is limited or is handed off.
+   * the session waits for approval, has user input arriving right now,
+   * compacts, is usage-limited, or is handed off. A user's queued input for
+   * the next turn does not block steering into the current turn.
    */
   private canSteerAgentInput(session: SessionInfo): boolean {
     if (!this.isSessionPublished(session.id)) return false;
-    if (session.status !== "running" || session.queuedInput) return false;
+    if (session.status !== "running") return false;
     if (this.userInputsInFlight.has(session.id)) return false;
     if (this.isUsageLimited(session.id)) return false;
     if (this.sessionDeliveryBlocked?.(session.id)) return false;
@@ -1722,6 +1753,24 @@ export class SessionManager {
     return false;
   }
 
+  private recordSteeredAgentInput(session: SessionInfo, text: string): void {
+    if (this.sessions.get(session.id) !== session) return;
+    const userMsg = {
+      type: "user_input",
+      text,
+      ...(session.process instanceof CodexProcess
+        ? { userMessageUuid: nextCodexUserTurnUuid(session) }
+        : {}),
+      timestamp: new Date().toISOString(),
+    } as ServerMessage;
+    session.lastActivityAt = new Date();
+    const hadTurnOutput = session.turnOutputSinceUserInput;
+    this.appendHistoryToSession(session, userMsg);
+    session.turnOutputSinceUserInput = hadTurnOutput;
+    this.markPendingCodexUserEcho(session, userMsg);
+    this.onMessage(session.id, userMsg);
+  }
+
   /**
    * Put `text` into the running turn and record it as a prompt. It is no
    * input of the user: the count of agent-started turns is left alone. Once
@@ -1733,35 +1782,19 @@ export class SessionManager {
     text: string,
     onRejected: () => void,
   ): boolean {
-    const record = () => {
-      if (this.sessions.get(session.id) !== session) return;
-      const userMsg = {
-        type: "user_input",
-        text,
-        ...(session.process instanceof CodexProcess
-          ? { userMessageUuid: nextCodexUserTurnUuid(session) }
-          : {}),
-        timestamp: new Date().toISOString(),
-      } as ServerMessage;
-      session.lastActivityAt = new Date();
-      const hadTurnOutput = session.turnOutputSinceUserInput;
-      this.appendHistoryToSession(session, userMsg);
-      session.turnOutputSinceUserInput = hadTurnOutput;
-      this.markPendingCodexUserEcho(session, userMsg);
-      this.onMessage(session.id, userMsg);
-    };
+    const record = () => this.recordSteeredAgentInput(session, text);
     if (session.process instanceof CodexProcess) {
       // Codex answers the steer; a turn that just ended refuses it.
       session.process
         .steerInputStructured(text, { unattended: true })
         .then(record, (err) => {
           console.warn(
-            `[session] Steered notice refused for ${session.id}; it waits in the inbox: ${err instanceof Error ? err.message : err}`,
+            `[session] Steered message refused for ${session.id}; it waits in the inbox: ${err instanceof Error ? err.message : err}`,
           );
           onRejected();
         })
         .catch((err) => {
-          console.warn(`[session] Steered notice not recorded for ${session.id}: ${err}`);
+          console.warn(`[session] Steered message not recorded for ${session.id}: ${err}`);
         });
       return true;
     }
@@ -1777,6 +1810,61 @@ export class SessionManager {
     }
     record();
     return true;
+  }
+
+  /** User-initiated steer of waiting session messages into the running turn. */
+  private async steerAgentInputNow(
+    session: SessionInfo,
+    text: string,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.isSessionPublished(session.id)) {
+      return { ok: false, error: "No active session." };
+    }
+    if (this.isUsageLimited(session.id)) {
+      return {
+        ok: false,
+        error: "Message is waiting for the usage limit to reset.",
+      };
+    }
+    if (this.sessionDeliveryBlocked?.(session.id)) {
+      return { ok: false, error: "Session is busy with a handoff." };
+    }
+    if (session.status === "waiting_approval") {
+      return { ok: false, error: "Session is waiting for approval." };
+    }
+    if (session.status !== "running") {
+      return { ok: false, error: "Session is not running a turn." };
+    }
+    try {
+      if (session.process instanceof CodexProcess) {
+        await session.process.steerInputStructured(text, { unattended: true });
+      } else if (session.process instanceof SdkProcess) {
+        if (!session.process.isTurnActive) {
+          return { ok: false, error: "Session is not running a turn." };
+        }
+        session.process.steerInput(text);
+      } else if (session.process instanceof AntigravityProcess) {
+        if (
+          !session.process.isRunning ||
+          session.process.isReplaying ||
+          !session.process.isTurnActive
+        ) {
+          return { ok: false, error: "Session is not running a turn." };
+        }
+        if (!session.process.sendInput(text)) {
+          return { ok: false, error: "Antigravity session is not running." };
+        }
+      } else {
+        return { ok: false, error: "No active session process." };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+    this.recordSteeredAgentInput(session, text);
+    return { ok: true };
   }
 
   /** Record `text` as a prompt and start a turn with it. */
