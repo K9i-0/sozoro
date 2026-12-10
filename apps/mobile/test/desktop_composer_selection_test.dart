@@ -348,6 +348,37 @@ void main() {
       },
     );
 
+    for (final focused in [false, true]) {
+      patrolWidgetTest('slash button opens command completion '
+          '${focused ? 'with' : 'without'} focus', ($) async {
+        await $.pumpWidget(await buildTestChatScreen(bridge: bridge));
+        await pumpN($.tester);
+        await emitAndPump($.tester, bridge, [
+          const StatusMessage(status: ProcessStatus.idle),
+        ]);
+        await pumpN($.tester);
+
+        if (focused) {
+          await $.tester.tap(find.byKey(const ValueKey('message_input')));
+          await pumpN($.tester);
+        }
+
+        await $.tester.tap(find.byKey(const ValueKey('slash_command_button')));
+        await pumpN($.tester);
+
+        final ctrl = inputController($.tester);
+        expect(ctrl.text, '/');
+        expect(ctrl.selection, const TextSelection.collapsed(offset: 1));
+        expect(
+          find.descendant(
+            of: find.byType(SlashCommandOverlay),
+            matching: find.text('/compact'),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
     patrolWidgetTest(
       'moving cursor inside existing /skill does not open overlay and range selection hides it',
       ($) async {

@@ -604,9 +604,11 @@ class ChatInputWithOverlays extends HookWidget {
     }
 
     void insertSlashPrefix() {
-      inputController.text = '/';
-      inputController.selection = TextSelection.fromPosition(
-        const TextPosition(offset: 1),
+      // One update: setting the text first would notify with no cursor, and
+      // the listener would close completion before the cursor arrives.
+      inputController.value = const TextEditingValue(
+        text: '/',
+        selection: TextSelection.collapsed(offset: 1),
       );
     }
 
