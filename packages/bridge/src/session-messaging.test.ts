@@ -87,7 +87,7 @@ function setup(options?: { maxAgentTurns?: number; maxInbox?: number }) {
     session.status = "idle";
     messenger.onTurnEnd(id);
   };
-  return { messenger, sessions, add, finishTurn };
+  return { messenger, sessions, add, finishTurn, host };
 }
 
 describe("message text", () => {
@@ -986,6 +986,58 @@ describe("SessionMessenger", () => {
     const failed = await messenger.deliverNow("b");
     expect(failed.ok).toBe(false);
     expect(messenger.inbox("b")).toHaveLength(1);
+  });
+
+  it("tells the sender when the session stops during a failed user steer", async () => {
+    const { messenger, sessions, add, host } = setup({ maxAgentTurns: 1 });
+    const a = add("a");
+    const b = add("b", { free: false, status: "running", steerable: true });
+    messenger.send("a", "b", "fills the limit", false);
+    messenger.send("a", "b", "question", true);
+    expect(messenger.inbox("b")).toHaveLength(1);
+
+    let finish!: (result: { ok: false; error: string }) => void;
+    host.steerNow = () => new Promise((resolve) => (finish = resolve));
+    const pending = messenger.deliverNow("b");
+    // The message is out of the inbox while the agent decides, so the stop
+    // finds nothing to report.
+    sessions.delete("b");
+    messenger.onSessionGone(b);
+    expect(a.delivered).toHaveLength(0);
+
+    finish({ ok: false, error: "turn ended" });
+    expect((await pending).ok).toBe(false);
+    expect(a.delivered).toHaveLength(1);
+    expect(a.delivered[0]).toContain("[ccpocket failure from");
+    expect(a.delivered[0]).toContain("the session stopped");
+  });
+
+  it("does not count turns started during a failed user steer against it", async () => {
+    const { messenger, add, finishTurn, host } = setup({ maxAgentTurns: 2 });
+    add("a");
+    const b = add("b", { free: false, status: "waiting_approval" });
+    messenger.send("a", "b", "first", false);
+    let finish!: (result: { ok: false; error: string }) => void;
+    host.steerNow = () => new Promise((resolve) => (finish = resolve));
+    const pending = messenger.deliverNow("b");
+    // Meanwhile the session is free again and other messages use up the limit.
+    b.free = true;
+    b.status = "idle";
+    messenger.send("a", "b", "second", false);
+    b.steerable = true;
+    messenger.send("a", "b", "third", false);
+    b.steerable = false;
+    finishTurn("b");
+
+    finish({ ok: false, error: "waiting for approval" });
+    expect(await pending).toEqual({ ok: true });
+    expect(b.delivered).toHaveLength(2);
+    expect(b.delivered[1]).toContain("first");
+    expect(messenger.inboxState("b")).toBeUndefined();
+    // One turn since the user's action, not three.
+    b.steerable = true;
+    messenger.send("a", "b", "fourth", false);
+    expect(b.steered).toHaveLength(2);
   });
 
   it("delivers a refused steer as a turn of its own", () => {

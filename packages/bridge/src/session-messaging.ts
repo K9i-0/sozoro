@@ -659,8 +659,12 @@ export class SessionMessenger {
       ...(box.active ? [box.active.envelope] : []),
       ...box.inbox.filter((item) => item.kind === "message"),
     ];
-    // One report per sender, however many of its messages were open.
-    for (const senderId of new Set(owed.map((item) => item.from.sessionId))) {
+    this.reportStopped(peer, owed);
+  }
+
+  /** One report per sender, however many of its messages were open. */
+  private reportStopped(peer: SessionPeer, open: Envelope[]): void {
+    for (const senderId of new Set(open.map((item) => item.from.sessionId))) {
       this.enqueueSystem(
         senderId,
         peer,
@@ -722,7 +726,8 @@ export class SessionMessenger {
     sessionId: string,
     itemId?: string,
   ): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (!this.host.get(sessionId)) {
+    const self = this.host.get(sessionId);
+    if (!self) {
       return { ok: false, error: "No active session." };
     }
     const box = this.mailboxes.get(sessionId);
@@ -773,6 +778,15 @@ export class SessionMessenger {
     }
 
     if (this.mailboxes.get(sessionId) !== box || !this.host.get(sessionId)) {
+      // The session stopped meanwhile. Messages it did not take were still
+      // waiting, and `onSessionGone` could not see them: they were out of
+      // the inbox. Their senders are told like those of the inbox.
+      if (!steerResult.ok) {
+        this.reportStopped(
+          peerOf(self),
+          selected.filter((item) => item.kind === "message"),
+        );
+      }
       return steerResult;
     }
 
@@ -786,6 +800,9 @@ export class SessionMessenger {
     // messages and deliver immediately if the session became idle meanwhile.
     box.inbox.unshift(...selected);
     if (!box.active && this.host.canDeliver(sessionId)) {
+      // Still the user's action: turns that other sessions started while the
+      // steer was pending do not count against it.
+      box.agentTurns = 0;
       if (this.deliverBatchAsNewTurn(sessionId, box, selected, itemId !== undefined)) {
         return { ok: true };
       }
