@@ -92,6 +92,32 @@ tests confirm the action retains its supplied title and `.paste` identifier;
 presentation-time title handling has not been established. Actual native item
 selection, image delivery, and alert suppression still require the device check.
 
+### Device result (2026-12-10)
+
+Checked on an iPad mini (A20 Pro) running iPadOS 27.2.1, with a profile build of
+`60aef889`. The image was copied in Safari (long-press an image, **Copy**). Taps
+were synthesized by XCUITest, not made by a finger. Alerts were checked by
+querying the app and SpringBoard 1.5 seconds after each tap.
+
+- **Attachment menu**: one tap on the embedded **Paste** control closed the
+  sheet and attached one image. No permission alert appeared.
+- **Long-press menu**: the `.paste` action attached one image with no
+  intermediate sheet. No permission alert appeared.
+- The long-press item is titled **Paste** on a device too, not **Paste Image**.
+  UIKit's own text paste action is in the same menu, so the menu shows two
+  identical **Paste** items side by side. The image one was on the left.
+- The app's page in iOS Settings had no **Paste from Other Apps** row.
+
+Not checked:
+
+- A control: the same clipboard read through the old direct path, to confirm
+  that it does raise the alert on this device. Without it, the result shows
+  only that these two paths raise no alert.
+- A finger tap, sliding to the item, or selecting it with a hardware keyboard.
+- A clipboard that holds only an image. Safari's image copy also carries the
+  URL as a string.
+- An iPhone.
+
 ## iOS 27 keyboard paste suggestions (2026-09-22, updated 2026-12-10)
 
 The keyboard's image paste suggestion is a separate entry point from our custom
