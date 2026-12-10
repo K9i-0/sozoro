@@ -198,4 +198,45 @@ void main() {
       'sessionId': 'me',
     });
   });
+
+  testWidgets('steers everything from the bar', (tester) async {
+    await pump(tester, [
+      _session('me', inbox: [_item('1', 'message', 'Ideas A', 'x')]),
+    ]);
+    await tester.tap(
+      find.byKey(const ValueKey('session_inbox_steer_all_button')),
+    );
+    expect(sent().single, {
+      'type': 'steer_session_messages',
+      'sessionId': 'me',
+    });
+  });
+
+  testWidgets('steers one or all messages from the sheet', (tester) async {
+    await pump(tester, [
+      _session(
+        'me',
+        inbox: [
+          _item('1', 'message', 'Ideas A', 'Scene 1 is ready'),
+          _item('2', 'reply', 'Render', 'Saved to out.png'),
+        ],
+      ),
+    ]);
+    await tester.tap(find.byKey(const ValueKey('session_inbox_open_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('session_inbox_item_steer_0')));
+    expect(sent().last, {
+      'type': 'steer_session_messages',
+      'sessionId': 'me',
+      'itemId': '1',
+    });
+
+    await tester.tap(
+      find.byKey(const ValueKey('session_inbox_sheet_steer_all')),
+    );
+    await tester.pumpAndSettle();
+    expect(sent().last, {'type': 'steer_session_messages', 'sessionId': 'me'});
+    expect(find.text('Waiting messages'), findsNothing);
+  });
 }

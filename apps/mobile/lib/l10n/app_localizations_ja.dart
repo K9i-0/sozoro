@@ -4299,6 +4299,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sessionInboxDiscardAll => 'すべて破棄';
 
   @override
+  String get sessionInboxSteer => '今すぐ差し込む';
+
+  @override
+  String get sessionInboxSteerAll => 'すべて今すぐ送信';
+
+  @override
   String sessionInboxBadge(int count) {
     return '受信 $count';
   }

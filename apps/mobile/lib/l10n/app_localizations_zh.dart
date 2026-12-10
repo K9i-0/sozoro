@@ -4251,6 +4251,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionInboxDiscardAll => '全部丢弃';
 
   @override
+  String get sessionInboxSteer => '立即插入发送';
+
+  @override
+  String get sessionInboxSteerAll => '全部立即发送';
+
+  @override
   String sessionInboxBadge(int count) {
     return '收件 $count';
   }

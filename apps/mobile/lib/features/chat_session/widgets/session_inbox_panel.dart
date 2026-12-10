@@ -31,13 +31,18 @@ class SessionInboxPanel extends StatelessWidget {
         itemId: itemId,
       ),
     );
+    void steer([String? itemId]) => context.read<BridgeService>().send(
+      ClientMessage.steerSessionMessages(sessionId: sessionId, itemId: itemId),
+    );
     return SessionInboxBar(
       inbox: inbox,
       onOpen: () => showSessionInboxSheet(
         context,
         sessionId: sessionId,
+        onSteer: steer,
         onDiscard: discard,
       ),
+      onSteerAll: steer,
       onDiscardAll: discard,
     );
   }
@@ -49,11 +54,13 @@ class SessionInboxBar extends StatelessWidget {
     super.key,
     required this.inbox,
     required this.onOpen,
+    required this.onSteerAll,
     required this.onDiscardAll,
   });
 
   final SessionInbox inbox;
   final VoidCallback onOpen;
+  final VoidCallback onSteerAll;
   final VoidCallback onDiscardAll;
 
   @override
@@ -98,6 +105,12 @@ class SessionInboxBar extends StatelessWidget {
                 ),
               ),
               IconButton(
+                key: const ValueKey('session_inbox_steer_all_button'),
+                tooltip: l.sessionInboxSteerAll,
+                icon: const Icon(Icons.subdirectory_arrow_left, size: 20),
+                onPressed: onSteerAll,
+              ),
+              IconButton(
                 key: const ValueKey('session_inbox_open_button'),
                 tooltip: l.sessionInboxOpen,
                 icon: const Icon(Icons.expand_less, size: 20),
@@ -117,11 +130,12 @@ class SessionInboxBar extends StatelessWidget {
   }
 }
 
-/// The waiting messages, each with its sender and a way to drop it. Follows
-/// the session list, so it empties as messages are delivered or dropped.
+/// The waiting messages, each with its sender and ways to send or drop it.
+/// Follows the session list, so it empties as messages are delivered or dropped.
 Future<void> showSessionInboxSheet(
   BuildContext context, {
   required String sessionId,
+  required void Function([String? itemId]) onSteer,
   required void Function([String? itemId]) onDiscard,
 }) {
   final sessions = context.read<ActiveSessionsCubit?>();
@@ -136,6 +150,11 @@ Future<void> showSessionInboxSheet(
         }
         return SessionInboxList(
           items: inbox?.items ?? const [],
+          onSteer: (id) => onSteer(id),
+          onSteerAll: () {
+            onSteer();
+            Navigator.pop(sheetContext);
+          },
           onDiscard: (id) => onDiscard(id),
           onDiscardAll: () {
             onDiscard();
@@ -157,11 +176,15 @@ class SessionInboxList extends StatelessWidget {
   const SessionInboxList({
     super.key,
     required this.items,
+    required this.onSteer,
+    required this.onSteerAll,
     required this.onDiscard,
     required this.onDiscardAll,
   });
 
   final List<SessionInboxItem> items;
+  final void Function(String itemId) onSteer;
+  final VoidCallback onSteerAll;
   final void Function(String itemId) onDiscard;
   final VoidCallback onDiscardAll;
 
@@ -194,12 +217,18 @@ class SessionInboxList extends StatelessWidget {
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
-                if (items.isNotEmpty)
+                if (items.isNotEmpty) ...[
+                  TextButton(
+                    key: const ValueKey('session_inbox_sheet_steer_all'),
+                    onPressed: onSteerAll,
+                    child: Text(l.sessionInboxSteerAll),
+                  ),
                   TextButton(
                     key: const ValueKey('session_inbox_sheet_discard_all'),
                     onPressed: onDiscardAll,
                     child: Text(l.sessionInboxDiscardAll),
                   ),
+                ],
               ],
             ),
           ),
@@ -228,11 +257,25 @@ class SessionInboxList extends StatelessWidget {
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: IconButton(
-                      key: ValueKey('session_inbox_item_discard_$index'),
-                      tooltip: l.sessionInboxDiscard,
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => onDiscard(item.id),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          key: ValueKey('session_inbox_item_steer_$index'),
+                          tooltip: l.sessionInboxSteer,
+                          icon: const Icon(
+                            Icons.subdirectory_arrow_left,
+                            size: 20,
+                          ),
+                          onPressed: () => onSteer(item.id),
+                        ),
+                        IconButton(
+                          key: ValueKey('session_inbox_item_discard_$index'),
+                          tooltip: l.sessionInboxDiscard,
+                          icon: const Icon(Icons.close, size: 20),
+                          onPressed: () => onDiscard(item.id),
+                        ),
+                      ],
                     ),
                   ),
               ],

@@ -1770,6 +1770,8 @@
   "sessionInboxSheetTitle": "等待中的消息",
   "sessionInboxDiscard": "丢弃",
   "sessionInboxDiscardAll": "全部丢弃",
+  "sessionInboxSteer": "立即插入发送",
+  "sessionInboxSteerAll": "全部立即发送",
   "sessionInboxBadge": "收件 {count}",
   "localBridgeTitle": "这台 Mac 的 Bridge",
   "localBridgeSettingsSubtitle": "状态、配对与设置",

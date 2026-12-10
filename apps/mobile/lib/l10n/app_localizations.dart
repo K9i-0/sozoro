@@ -7982,6 +7982,18 @@ abstract class AppLocalizations {
   /// **'すべて破棄'**
   String get sessionInboxDiscardAll;
 
+  /// No description provided for @sessionInboxSteer.
+  ///
+  /// In ja, this message translates to:
+  /// **'今すぐ差し込む'**
+  String get sessionInboxSteer;
+
+  /// No description provided for @sessionInboxSteerAll.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべて今すぐ送信'**
+  String get sessionInboxSteerAll;
+
   /// No description provided for @sessionInboxBadge.
   ///
   /// In ja, this message translates to:

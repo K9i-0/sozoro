@@ -653,6 +653,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "steer_session_messages";
+      from: "ClientMessage.steerSessionMessages";
+      always: "sessionId" | "type";
+      sometimes: "itemId";
+    }
+  | {
       type: "stop_session";
       from: "ClientMessage.stopSession";
       always: "sessionId" | "type";

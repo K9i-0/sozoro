@@ -1909,6 +1909,8 @@
   "sessionInboxSheetTitle": "待機中のメッセージ",
   "sessionInboxDiscard": "破棄",
   "sessionInboxDiscardAll": "すべて破棄",
+  "sessionInboxSteer": "今すぐ差し込む",
+  "sessionInboxSteerAll": "すべて今すぐ送信",
   "sessionInboxBadge": "受信 {count}",
   "@sessionInboxBadge": {
     "placeholders": {

@@ -33,6 +33,20 @@ void main() {
     expect(message.body, 'Which scenes are ready?');
   });
 
+  test('reads a message steered into a running turn', () {
+    const steered =
+        '[ccpocket message from "Video ideas" (codex, session ab12cd34)]\n'
+        'Which scenes are ready?\n'
+        '[ccpocket: sent by another agent session, not by the user, into your '
+        'running turn. Your final message of this turn will not be sent back '
+        'automatically; if a reply is needed, call send_message with "ab12cd34" '
+        'as "to".]';
+    final message = SessionMessage.parseAll(steered)!.single;
+    expect(message.kind, SessionMessageKind.message);
+    expect(message.senderName, 'Video ideas');
+    expect(message.body, 'Which scenes are ready?');
+  });
+
   test('keeps empty lines inside the body', () {
     final message = SessionMessage.parseAll(_reply)!.single;
     expect(message.kind, SessionMessageKind.reply);

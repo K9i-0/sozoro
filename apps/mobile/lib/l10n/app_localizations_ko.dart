@@ -4332,6 +4332,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sessionInboxDiscardAll => '모두 삭제';
 
   @override
+  String get sessionInboxSteer => '지금 끼워넣기';
+
+  @override
+  String get sessionInboxSteerAll => '모두 지금 보내기';
+
+  @override
   String sessionInboxBadge(int count) {
     return '수신 $count';
   }

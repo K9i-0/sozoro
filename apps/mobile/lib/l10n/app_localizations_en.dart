@@ -4457,6 +4457,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionInboxDiscardAll => 'Discard all';
 
   @override
+  String get sessionInboxSteer => 'Steer now';
+
+  @override
+  String get sessionInboxSteerAll => 'Send all now';
+
+  @override
   String sessionInboxBadge(int count) {
     return 'Inbox $count';
   }

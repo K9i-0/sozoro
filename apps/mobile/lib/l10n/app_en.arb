@@ -1716,6 +1716,8 @@
   "sessionInboxSheetTitle": "Waiting messages",
   "sessionInboxDiscard": "Discard",
   "sessionInboxDiscardAll": "Discard all",
+  "sessionInboxSteer": "Steer now",
+  "sessionInboxSteerAll": "Send all now",
   "sessionInboxBadge": "Inbox {count}",
   "localBridgeTitle": "Bridge on this Mac",
   "localBridgeSettingsSubtitle": "Status, pairing and settings",

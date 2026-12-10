@@ -7004,6 +7004,19 @@ class ClientMessage {
     });
   }
 
+  /// Steer (or immediately deliver when idle) waiting messages from other
+  /// sessions for [sessionId]: one ([itemId]) or all of them.
+  factory ClientMessage.steerSessionMessages({
+    required String sessionId,
+    String? itemId,
+  }) {
+    return ClientMessage._(<String, dynamic>{
+      'type': 'steer_session_messages',
+      'sessionId': sessionId,
+      'itemId': ?itemId,
+    });
+  }
+
   factory ClientMessage.cancelQueuedInput({
     required String sessionId,
     required String itemId,

@@ -183,6 +183,7 @@ const _unsupportedActions = <String, UnsupportedAction>{
   'read_file': UnsupportedAction.showUpdateHint,
   'steer_queued_input': UnsupportedAction.showUpdateHint,
   'discard_session_messages': UnsupportedAction.showUpdateHint,
+  'steer_session_messages': UnsupportedAction.showUpdateHint,
   'set_codex_model': UnsupportedAction.showUpdateHint,
   'set_codex_speed': UnsupportedAction.showUpdateHint,
   'set_claude_settings': UnsupportedAction.showUpdateHint,
