@@ -36,7 +36,8 @@ $SHELL -lic "printf '%s' <marker>; /usr/bin/env -0; printf '%s' <marker>"
   in a terminal opened from the Bridge.
 - stdin is closed and stderr is dropped. Only the bytes between the two
   random markers are read, so output from rc files does not matter.
-- Timeout: 3 seconds, then `SIGKILL`.
+- Timeout: 3 seconds, then `SIGKILL`. Output that is complete by then is still
+  used: an rc file can leave a background process holding stdout open.
 
 The result is the session's environment, with the exceptions below. It is
 never written back into the Bridge's `process.env`.
@@ -117,6 +118,12 @@ synchronous too. No protocol message changed.
   the Bridge itself ran on 24), and each started its `dart mcp-server`.
 - The Codex metadata probe of the same Bridge kept the stale `PATH`, as
   intended.
+- With the Bridge attached to a terminal (the capture run inside a pty, as the
+  foreground process and as a background job of an interactive shell), zsh
+  and bash both returned the environment in 10 to 120 ms and the calling
+  process was not stopped by job control.
+- fish is accepted but was not run: it is not installed on the development
+  Mac.
 - With an rc file holding only `eval "$(mise activate zsh)"`, the same stale
   `PATH` resolves `dart` and Node 22 as well: the shim directory is not
   required for the session start case.

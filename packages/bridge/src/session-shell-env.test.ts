@@ -1,6 +1,6 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSessionEnvResolver,
@@ -145,6 +145,16 @@ describe("createSessionEnvResolver", () => {
     expect(r.capture).toHaveBeenCalledTimes(2);
   });
 
+  it("uses a complete environment even when the shell was killed at the timeout", () => {
+    const r = resolverWith({
+      capture: () => ({
+        stdout: shellOutput({ PATH: "/fresh/bin" }),
+        error: "spawnSync /bin/zsh ETIMEDOUT",
+      }),
+    });
+    expect(r.resolve("/p").PATH).toBe("/fresh/bin");
+  });
+
   it("falls back when the output holds no environment or the capture throws", () => {
     const empty = resolverWith({ capture: () => ({ stdout: Buffer.from("oops") }) });
     expect(empty.resolve("/p")).toBe(empty.env);
@@ -193,13 +203,14 @@ describe("resolveBridgeCommand", () => {
     dir = undefined;
   });
 
-  it("finds a bare command on the given PATH and leaves paths alone", () => {
+  // Executable bits and the session environment are POSIX-only here.
+  it.skipIf(process.platform === "win32")("finds a bare command on the given PATH and leaves paths alone", () => {
     dir = mkdtempSync(join(tmpdir(), "bridge-cmd-"));
     const bin = join(dir, "agy");
     writeFileSync(bin, "#!/bin/sh\n");
     chmodSync(bin, 0o755);
     writeFileSync(join(dir, "plain"), "");
-    const env = { PATH: `/nonexistent:${dir}` };
+    const env = { PATH: ["/nonexistent", dir].join(delimiter) };
     expect(resolveBridgeCommand("agy", env)).toBe(bin);
     expect(resolveBridgeCommand("plain", env)).toBe("plain");
     expect(resolveBridgeCommand("missing", env)).toBe("missing");

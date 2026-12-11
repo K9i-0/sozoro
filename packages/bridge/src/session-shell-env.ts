@@ -50,9 +50,9 @@ const SLOW_MS = 500;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 export interface ShellCapture {
-  /** Bytes the shell wrote to stdout, or null when it could not be run. */
+  /** Bytes the shell wrote to stdout, or null when there are none. */
   stdout: Buffer | null;
-  /** Why there is no usable output, for the log. */
+  /** What went wrong, for the log. The output may still be complete. */
   error?: string;
 }
 
@@ -71,7 +71,7 @@ export interface SessionShellEnvDeps {
   warn: (message: string) => void;
 }
 
-function captureWithShell(
+export function captureWithShell(
   shell: string,
   script: string,
   cwd: string,
@@ -86,7 +86,12 @@ function captureWithShell(
     killSignal: "SIGKILL",
     maxBuffer: MAX_OUTPUT_BYTES,
   });
-  if (result.error) return { stdout: null, error: result.error.message };
+  // On a timeout the shell may already have printed the environment: an rc
+  // file can leave a background process holding stdout open. The output is
+  // kept, and the caller uses it when both markers are there.
+  if (result.error) {
+    return { stdout: result.stdout ?? null, error: result.error.message };
+  }
   return { stdout: result.stdout };
 }
 
