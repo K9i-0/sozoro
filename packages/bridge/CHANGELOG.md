@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.138.0] - 2026-12-11
+
+### Added
+
+- Sessions start with the environment your login shell (zsh, bash or fish) gives in the project directory, read again at each session start. A tool upgraded after the Bridge started, or a version the project pins (mise, nvm, direnv), reaches new Claude, Codex and Antigravity sessions and the MCP servers they start, without restarting the Bridge. Before, sessions kept the environment of the moment the Bridge started, so an upgrade that removed a versioned install path left them without the tool. On by default on macOS and Linux; `BRIDGE_SESSION_SHELL_ENV=0` turns it off. Details in `docs/session-shell-env.md`.
+
+### Changed
+
+- With the session environment, Bridge settings (`BRIDGE_*`, `SOZORO_*`, `CCPOCKET_*`) and agent credentials and provider switches (`ANTHROPIC_*`, `CLAUDE_*`, `OPENAI_*`, `CODEX_*`, `GEMINI_*`, `ANTIGRAVITY_*`, `AWS_REGION`) keep the values the Bridge started with; changing them still needs a Bridge restart. The `codex` and `agy` commands are still looked up on the Bridge's own `PATH`.
+- Codex sessions on a shared app-server (`BRIDGE_CODEX_APP_SERVER_MODE=managed` or `external`) and the Bridge's own probes (model lists, usage, session listing) keep the Bridge environment.
+
 ## [1.137.0] - 2026-12-11
 
 ### Added
