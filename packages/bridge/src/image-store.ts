@@ -25,8 +25,11 @@ interface StoredThumbnail {
   buffer: Buffer;
 }
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+// 360° panoramas from image models are often 10-30 MB.
+const MAX_FILE_SIZE = 32 * 1024 * 1024; // 32MB
 const MAX_ENTRIES = 100;
+// Keeps a run of large images from holding gigabytes in memory.
+const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 const THUMBNAIL_MAX_DIMENSION = 768;
 const THUMBNAIL_MIME_TYPE = "image/webp";
 
@@ -164,9 +167,23 @@ export class ImageStore {
     return null;
   }
 
-  /** Evict least-recently-used entries if store exceeds MAX_ENTRIES. */
+  private totalBytes(): number {
+    let total = 0;
+    for (const image of this.store.values()) {
+      total += image.buffer.length + (image.thumbnail?.buffer.length ?? 0);
+    }
+    return total;
+  }
+
+  /**
+   * Evict least-recently-used entries while the store exceeds MAX_ENTRIES or
+   * MAX_TOTAL_BYTES. The newest entry is always kept.
+   */
   private evictLRU(): void {
-    while (this.store.size > MAX_ENTRIES) {
+    while (
+      this.store.size > MAX_ENTRIES ||
+      (this.store.size > 1 && this.totalBytes() > MAX_TOTAL_BYTES)
+    ) {
       let oldestId: string | null = null;
       let oldestTime = Infinity;
       for (const [key, val] of this.store) {
@@ -201,7 +218,7 @@ export class ImageStore {
 
       const buffer = Buffer.from(base64Data, "base64");
       if (buffer.length > MAX_FILE_SIZE) {
-        console.warn(`[image-store] Skipping base64 image (>10MB)`);
+        console.warn(`[image-store] Skipping base64 image (>32MB)`);
         return null;
       }
 
@@ -221,7 +238,7 @@ export class ImageStore {
       try {
         const resolvedPath = await this.resolveReadablePath(filePath, projectPath);
         if (!resolvedPath) {
-          console.warn(`[image-store] Skipping ${filePath} (not file or >10MB)`);
+          console.warn(`[image-store] Skipping ${filePath} (not file or >32MB)`);
           continue;
         }
         const ext = extname(resolvedPath).toLowerCase();

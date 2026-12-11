@@ -2804,6 +2804,13 @@ describe("parseClientMessage field contracts", () => {
     },
   );
 
+  it("read_file accepts a boolean largeImageUrl", () => {
+    expectContract(
+      { type: "read_file", projectPath: "/p", filePath: "a.jpg", largeImageUrl: true },
+      { reject: [{ largeImageUrl: "yes" }, { largeImageUrl: 1 }] },
+    );
+  });
+
   it("prepare_file_download", () => {
     expectContract(
       {

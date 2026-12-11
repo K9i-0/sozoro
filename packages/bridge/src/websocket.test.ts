@@ -8233,6 +8233,58 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     }
   });
 
+  it.each([
+    ["small.jpg", 32, true, "inline"],
+    ["large.jpg", 5 * 1024 * 1024 + 1, true, "url"],
+    ["large-old-app.jpg", 5 * 1024 * 1024 + 1, undefined, "error"],
+    ["large.svg", 5 * 1024 * 1024 + 1, true, "error"],
+  ] as const)(
+    "serves %s for read_file (largeImageUrl: %s) as %s",
+    async (filePath, size, largeImageUrl, expected) => {
+      const projectPath = mkdtempSync(resolve(tmpdir(), "ccpocket-large-image-"));
+      writeFileSync(resolve(projectPath, filePath), Buffer.alloc(size));
+      const mediaStore = new MediaStore();
+      const register = vi.spyOn(mediaStore, "register");
+      const bridge = new BridgeWebSocketServer({
+        server: httpServer,
+        allowedDirs: [projectPath],
+        mediaStore,
+      });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+
+      try {
+        await (bridge as any).handleClientMessage({
+          type: "read_file", projectPath, filePath, requestId: "image-1",
+          largeImageUrl,
+        }, ws);
+        await expect.poll(() => ws.send.mock.calls.length).toBeGreaterThan(0);
+        const response = JSON.parse(ws.send.mock.calls[0][0]);
+        expect(response).toMatchObject({
+          type: "file_content", filePath, requestId: "image-1",
+          kind: "image", content: "", sizeBytes: size,
+        });
+        if (expected === "inline") {
+          expect(response.base64).toBe(Buffer.alloc(size).toString("base64"));
+          expect(response.mediaUrl).toBeUndefined();
+          expect(register).not.toHaveBeenCalled();
+        } else if (expected === "url") {
+          expect(response.error).toBeUndefined();
+          expect(response.base64).toBeUndefined();
+          expect(response.mimeType).toBe("image/jpeg");
+          expect(response.mediaUrl).toMatch(/^\/api\/media\/[a-f0-9]{48}$/);
+          expect(register).toHaveBeenCalledOnce();
+        } else {
+          expect(response.error).toMatch(/too large/);
+          expect(response.mediaUrl).toBeUndefined();
+          expect(register).not.toHaveBeenCalled();
+        }
+      } finally {
+        bridge.close();
+        rmSync(projectPath, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("rejects GLB preview symlinks outside the allowed directory", async () => {
     const root = mkdtempSync(resolve(tmpdir(), "ccpocket-glb-policy-"));
     const projectPath = resolve(root, "project");

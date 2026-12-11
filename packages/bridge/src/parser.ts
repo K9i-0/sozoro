@@ -559,6 +559,12 @@ export type ClientMessage =
       filePath: string;
       maxLines?: number;
       requestId?: string;
+      /**
+       * Set by apps that can load an image from `mediaUrl`: an image over the
+       * inline base64 limit is served over HTTP instead of being rejected.
+       * Older Bridges ignore it and keep returning the size error.
+       */
+      largeImageUrl?: boolean;
     }
   | {
       type: "read_model_file";
@@ -2841,6 +2847,11 @@ export function parseClientMessage(data: string): ClientMessage | null {
       case "read_model_file":
         if (typeof msg.projectPath !== "string") return null;
         if (typeof msg.filePath !== "string") return null;
+        if (
+          msg.type === "read_file" &&
+          msg.largeImageUrl !== undefined &&
+          typeof msg.largeImageUrl !== "boolean"
+        ) return null;
         break;
       case "read_file_for_edit":
         if (

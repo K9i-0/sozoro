@@ -714,6 +714,12 @@ export const MAX_IMAGE_SIZE = (() => {
   return Number.isFinite(mb) && mb > 0 ? mb * 1024 * 1024 : 5 * 1024 * 1024; // default 5 MB
 })();
 
+/**
+ * Largest image File Peek serves over HTTP (`mediaUrl`) when the app asks for
+ * it with `largeImageUrl`. 360° panoramas are commonly 10-30 MB.
+ */
+export const MAX_IMAGE_URL_SIZE = 64 * 1024 * 1024;
+
 export function mimeTypeForExt(ext: string): string {
   const map: Record<string, string> = {
     ".png": "image/png",

@@ -18,6 +18,7 @@ import {
   FILE_PEEK_MEDIA_TYPES,
   FILE_PEEK_IMAGE_EXTENSIONS,
   MAX_IMAGE_SIZE,
+  MAX_IMAGE_URL_SIZE,
   mimeTypeForExt,
 } from "../shared.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
@@ -281,6 +282,29 @@ export async function handleReadFile(
       if (FILE_PEEK_IMAGE_EXTENSIONS.has(ext)) {
         const mimeType = mimeTypeForExt(ext);
         if (resolvedFileStat.size > MAX_IMAGE_SIZE) {
+          if (
+            msg.type === "read_file" &&
+            msg.largeImageUrl === true &&
+            server.mediaStore &&
+            mimeType !== "image/svg+xml" &&
+            resolvedFileStat.size <= MAX_IMAGE_URL_SIZE
+          ) {
+            const ref = await server.mediaStore.register(
+              canonicalPath,
+              mimeType,
+              resolvedFileStat.size,
+            );
+            server.send(ws, {
+              type: "file_content",
+              ...responseMetadata,
+              kind: "image",
+              content: "",
+              mimeType: ref.mimeType,
+              sizeBytes: ref.sizeBytes,
+              mediaUrl: ref.url,
+            });
+            return;
+          }
           server.send(ws, {
             type: "file_content",
             ...responseMetadata,
