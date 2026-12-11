@@ -2244,5 +2244,7 @@
   "antigravityPermissionsBlockedByDeny": "Deny 规则优先：{rule}",
   "antigravityPermissionsRuleAdded": "已添加 {rule}",
   "antigravityPermissionsUnsupportedBody": "请更新 Bridge 以在应用中管理 Antigravity 权限规则。",
-  "antigravityPermissionsErrorTitle": "无法加载 Antigravity 权限规则"
+  "antigravityPermissionsErrorTitle": "无法加载 Antigravity 权限规则",
+  "panoramaShow360": "以 360° 全景查看",
+  "panoramaShowFlat": "以普通图片查看"
 }

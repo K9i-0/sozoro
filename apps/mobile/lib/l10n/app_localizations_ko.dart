@@ -5868,4 +5868,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get antigravityPermissionsErrorTitle =>
       'Antigravity 권한 규칙을 불러올 수 없습니다';
+
+  @override
+  String get panoramaShow360 => '360° 파노라마로 보기';
+
+  @override
+  String get panoramaShowFlat => '일반 이미지로 보기';
 }

@@ -2231,5 +2231,13 @@
     }
   },
   "antigravityPermissionsUnsupportedBody": "Update Bridge to manage Antigravity permission rules from the app.",
-  "antigravityPermissionsErrorTitle": "Could not load Antigravity permissions"
+  "antigravityPermissionsErrorTitle": "Could not load Antigravity permissions",
+  "panoramaShow360": "View as 360° panorama",
+  "@panoramaShow360": {
+    "description": "Tooltip for the button that shows an image as a 360° equirectangular panorama"
+  },
+  "panoramaShowFlat": "View as flat image",
+  "@panoramaShowFlat": {
+    "description": "Tooltip for the button that returns a 360° panorama to the regular image view"
+  }
 }

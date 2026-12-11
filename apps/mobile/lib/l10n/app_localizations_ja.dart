@@ -5830,4 +5830,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get antigravityPermissionsErrorTitle =>
       'Antigravity の許可ルールを読み込めませんでした';
+
+  @override
+  String get panoramaShow360 => '360°パノラマで見る';
+
+  @override
+  String get panoramaShowFlat => '通常の画像で見る';
 }

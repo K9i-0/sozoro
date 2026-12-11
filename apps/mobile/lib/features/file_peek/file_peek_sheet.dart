@@ -30,6 +30,7 @@ import 'glb_preview_data.dart';
 import 'widgets/finder_reveal_button.dart';
 import '../../widgets/google_search_text_selection.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
+import '../../widgets/panorama/panorama_image_view.dart';
 import '../../widgets/zoomable_image_viewer.dart';
 import '../../widgets/app_toast.dart';
 
@@ -720,11 +721,18 @@ class FilePeekMarkdown extends StatelessWidget {
 class FilePeekImage extends StatelessWidget {
   final FileContentMessage result;
   const FilePeekImage({super.key, required this.result});
+
+  // Decode once per message so rebuilds keep the same MemoryImage and do not
+  // decode the image again.
+  static final _decoded = Expando<Uint8List>();
+
   Uint8List? _imageBytes() {
+    final cached = _decoded[result];
+    if (cached != null) return cached;
     final base64 = result.base64;
     if (base64 == null || base64.isEmpty) return null;
     try {
-      return base64Decode(base64);
+      return _decoded[result] = base64Decode(base64);
     } catch (_) {
       return null;
     }
@@ -901,27 +909,31 @@ class _FilePeekImagePreview extends StatelessWidget {
 
   const _FilePeekImagePreview({required this.bytes, required this.isSvg});
 
+  static final _providers = Expando<MemoryImage>();
+
   @override
   Widget build(BuildContext context) {
+    final Widget content;
+    if (isSvg) {
+      content = ZoomableImageViewer(
+        child: SvgPicture.memory(bytes, fit: BoxFit.contain),
+      );
+    } else {
+      final provider = _providers[bytes] ??= MemoryImage(bytes);
+      content = PanoramaImageView(
+        image: provider,
+        flatChild: Image(
+          image: provider,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) =>
+              const Icon(Icons.broken_image, color: Colors.white54, size: 48),
+        ),
+      );
+    }
     return GestureDetector(
       key: const ValueKey('file_peek_image_preview'),
       behavior: HitTestBehavior.opaque,
-      child: ColoredBox(
-        color: Colors.black,
-        child: ZoomableImageViewer(
-          child: isSvg
-              ? SvgPicture.memory(bytes, fit: BoxFit.contain)
-              : Image.memory(
-                  bytes,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.broken_image,
-                    color: Colors.white54,
-                    size: 48,
-                  ),
-                ),
-        ),
-      ),
+      child: ColoredBox(color: Colors.black, child: content),
     );
   }
 }

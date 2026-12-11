@@ -5760,4 +5760,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get antigravityPermissionsErrorTitle => '无法加载 Antigravity 权限规则';
+
+  @override
+  String get panoramaShow360 => '以 360° 全景查看';
+
+  @override
+  String get panoramaShowFlat => '以普通图片查看';
 }

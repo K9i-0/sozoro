@@ -10780,6 +10780,18 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'Antigravity の許可ルールを読み込めませんでした'**
   String get antigravityPermissionsErrorTitle;
+
+  /// No description provided for @panoramaShow360.
+  ///
+  /// In ja, this message translates to:
+  /// **'360°パノラマで見る'**
+  String get panoramaShow360;
+
+  /// No description provided for @panoramaShowFlat.
+  ///
+  /// In ja, this message translates to:
+  /// **'通常の画像で見る'**
+  String get panoramaShowFlat;
 }
 
 class _AppLocalizationsDelegate

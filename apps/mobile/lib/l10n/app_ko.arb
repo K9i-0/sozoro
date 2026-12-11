@@ -2104,5 +2104,7 @@
   "antigravityPermissionsBlockedByDeny": "Deny 규칙이 우선 적용됩니다: {rule}",
   "antigravityPermissionsRuleAdded": "{rule} 추가됨",
   "antigravityPermissionsUnsupportedBody": "앱에서 Antigravity 권한 규칙을 관리하려면 Bridge를 업데이트하세요.",
-  "antigravityPermissionsErrorTitle": "Antigravity 권한 규칙을 불러올 수 없습니다"
+  "antigravityPermissionsErrorTitle": "Antigravity 권한 규칙을 불러올 수 없습니다",
+  "panoramaShow360": "360° 파노라마로 보기",
+  "panoramaShowFlat": "일반 이미지로 보기"
 }

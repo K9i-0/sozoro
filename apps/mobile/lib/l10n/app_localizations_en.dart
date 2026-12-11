@@ -6057,4 +6057,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get antigravityPermissionsErrorTitle =>
       'Could not load Antigravity permissions';
+
+  @override
+  String get panoramaShow360 => 'View as 360° panorama';
+
+  @override
+  String get panoramaShowFlat => 'View as flat image';
 }

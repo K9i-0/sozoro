@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../widgets/cached_network_image.dart';
-import '../../../widgets/zoomable_image_viewer.dart';
+import '../../../services/cached_network_image_provider.dart';
+import '../../../widgets/panorama/panorama_image_view.dart';
 import '../generated_image_preview_item.dart';
 
 const _cacheMaxAge = Duration(days: 7);
@@ -26,15 +27,30 @@ class GeneratedImagePreviewPage extends StatelessWidget {
     return Semantics(
       image: true,
       label: item.prompt,
-      child: ZoomableImageViewer(
+      child: PanoramaImageView(
         key: ValueKey('generated_image_page_${item.id}'),
+        image: _imageProvider(item),
         onTap: onTap,
         onSwipePrevious: onSwipePrevious,
         onSwipeNext: onSwipeNext,
-        child: _GeneratedImage(item: item),
+        flatChild: _GeneratedImage(item: item),
       ),
     );
   }
+}
+
+final _memoryProviders = Expando<MemoryImage>();
+
+/// Same provider the flat [_GeneratedImage] resolves, so the panorama view
+/// reuses its decoded image.
+ImageProvider _imageProvider(GeneratedImagePreviewItem item) {
+  final bytes = item.bytes;
+  if (bytes != null) return _memoryProviders[bytes] ??= MemoryImage(bytes);
+  return CachedNetworkImageProvider(
+    item.url!,
+    cacheKey: item.cacheKey,
+    cacheMaxAge: _cacheMaxAge,
+  );
 }
 
 class _GeneratedImage extends StatelessWidget {
@@ -46,8 +62,8 @@ class _GeneratedImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final bytes = item.bytes;
     if (bytes != null) {
-      return Image.memory(
-        bytes,
+      return Image(
+        image: _imageProvider(item),
         fit: BoxFit.contain,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => const _ImageLoadFailure(),

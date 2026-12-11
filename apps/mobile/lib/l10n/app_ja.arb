@@ -2465,5 +2465,7 @@
     }
   },
   "antigravityPermissionsUnsupportedBody": "アプリから Antigravity の許可ルールを管理するには Bridge を更新してください。",
-  "antigravityPermissionsErrorTitle": "Antigravity の許可ルールを読み込めませんでした"
+  "antigravityPermissionsErrorTitle": "Antigravity の許可ルールを読み込めませんでした",
+  "panoramaShow360": "360°パノラマで見る",
+  "panoramaShowFlat": "通常の画像で見る"
 }
