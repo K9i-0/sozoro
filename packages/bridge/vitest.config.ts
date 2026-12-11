@@ -6,7 +6,9 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     // Session messaging is on by default and gives every session extra tools.
     // The suites are written without it; the ones that cover it turn it on.
-    env: { BRIDGE_SESSION_MESSAGING: "0" },
+    // Reading the session environment starts the developer's login shell; the
+    // suites run on the test process environment instead.
+    env: { BRIDGE_SESSION_MESSAGING: "0", BRIDGE_SESSION_SHELL_ENV: "0" },
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

@@ -16,6 +16,10 @@ import { extractMarkdownImages } from "./markdown-images.js";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
 import { SESSION_TOOL_SERVER_NAME } from "./session-messaging.js";
 import type { SessionToolServerSpec } from "./session-tool-relay.js";
+import {
+  resolveBridgeCommand,
+  type SessionEnvResolver,
+} from "./session-shell-env.js";
 import type {
   AssistantContent,
   AutoReviewMetadata,
@@ -363,7 +367,8 @@ export interface AcpTransportEvents {
 
 /** Line-delimited JSON-RPC channel to an ACP agent. */
 export abstract class AcpTransport extends EventEmitter<AcpTransportEvents> {
-  abstract start(cwd: string): void;
+  /** [env]: the session environment; omitted, the child gets the Bridge's. */
+  abstract start(cwd: string, env?: NodeJS.ProcessEnv): void;
   abstract write(message: Record<string, unknown>): void;
   abstract stop(): void;
 }
@@ -381,7 +386,10 @@ export function buildAntigravitySpawnSpec(
   delete env.GEMINI_API_KEY;
   deleteBrandEnv("ANTIGRAVITY_API_KEY", env);
   return {
-    command: config.bin,
+    // With a session environment the lookup of `agy` would follow that
+    // environment's PATH; the CLI stays the one on the Bridge's PATH.
+    command:
+      baseEnv === process.env ? config.bin : resolveBridgeCommand(config.bin),
     args: config.apiKey
       ? ["acp", "--app-data-dir", ANTIGRAVITY_API_KEY_PROFILE]
       : ["acp"],
@@ -397,8 +405,8 @@ export class StdioAcpTransport extends AcpTransport {
     super();
   }
 
-  start(cwd: string): void {
-    const spec = buildAntigravitySpawnSpec(cwd, this.config);
+  start(cwd: string, env?: NodeJS.ProcessEnv): void {
+    const spec = buildAntigravitySpawnSpec(cwd, this.config, env);
     const child = spawn(spec.command, spec.args, {
       cwd: spec.cwd,
       env: spec.env,
@@ -1461,6 +1469,12 @@ export function elicitationContentFromAnswer(
 
 export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private transport: AcpTransport | null = null;
+  /**
+   * Set for agent sessions: the environment each launch gets, read from the
+   * user's shell in the project directory. Unset for probes, which run on the
+   * Bridge environment.
+   */
+  sessionEnvResolver: SessionEnvResolver | null = null;
   private readonly config: AntigravityConfig;
   private readonly createTransport: (config: AntigravityConfig) => AcpTransport;
   private readonly isImageFile: (path: string) => boolean;
@@ -1802,7 +1816,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       );
     });
     transport.on("exit", (code) => this.handleExit(code));
-    transport.start(projectPath);
+    const sessionEnv = this.sessionEnvResolver?.(projectPath);
+    if (sessionEnv && sessionEnv !== process.env) {
+      transport.start(projectPath, sessionEnv);
+    } else {
+      transport.start(projectPath);
+    }
 
     void this.bootstrap(projectPath, options).catch((err: unknown) => {
       if (this.stopped) return;

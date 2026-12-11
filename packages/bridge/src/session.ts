@@ -74,6 +74,7 @@ import {
 } from "./session-messaging.js";
 import { nextCodexUserTurnUuid } from "./websocket/shared.js";
 import { SessionToolRelay } from "./session-tool-relay.js";
+import { resolveSessionEnv } from "./session-shell-env.js";
 import type { WorktreeStore } from "./worktree-store.js";
 import {
   buildAutoRenameTranscript,
@@ -698,6 +699,8 @@ export class SessionManager {
         : effectiveProvider === "antigravity"
           ? new AntigravityProcess()
           : new SdkProcess();
+    // Probes build their own processes and stay on the Bridge environment.
+    proc.sessionEnvResolver = resolveSessionEnv;
     const messageDelivery: ProcessMessageDeliveryState = {
       deferred: creationOptions?.deferProcessMessages === true,
       discarded: false,

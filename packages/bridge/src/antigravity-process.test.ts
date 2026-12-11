@@ -597,6 +597,19 @@ describe("Antigravity helpers", () => {
     expect(keyed.env).toEqual({ PATH: "/bin" });
   });
 
+  it("scrubs the keys from a session environment and keeps a configured CLI path", () => {
+    const sessionEnv = { PATH: "/project/bin", GEMINI_API_KEY: "from-rc" };
+    const spec = buildAntigravitySpawnSpec(
+      "/p",
+      { ...LOGIN, bin: "/opt/agy/bin/agy" },
+      sessionEnv,
+    );
+    expect(spec.command).toBe("/opt/agy/bin/agy");
+    expect(spec.env).toEqual({ PATH: "/project/bin" });
+    // Without a session environment the command is left for spawn to look up.
+    expect(buildAntigravitySpawnSpec("/p", LOGIN).command).toBe("agy");
+  });
+
   it("reads the configuration from the environment", () => {
     expect(resolveAntigravityConfig({})).toEqual({ bin: "agy", requireApiKey: false });
     expect(

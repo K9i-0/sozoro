@@ -24,6 +24,7 @@ import {
   isClaudeVertexModeEnabled,
 } from "./claude-provider.js";
 import { projectNarrationBlocks } from "./claude-narration.js";
+import type { SessionEnvResolver } from "./session-shell-env.js";
 import {
   cleanClaudeCompactSummary,
   normalizeClaudeCompactMetadata,
@@ -1084,6 +1085,12 @@ interface SDKUserMsg {
 }
 
 export class SdkProcess extends EventEmitter<SdkProcessEvents> {
+  /**
+   * Set for agent sessions: the environment each launch gets, read from the
+   * user's shell in the project directory. Unset for probes, which run on the
+   * Bridge environment.
+   */
+  sessionEnvResolver: SessionEnvResolver | null = null;
   private queryInstance: Query | null = null;
   private _status: ProcessStatus = "idle";
   private _sessionId: string | null = null;
@@ -1325,10 +1332,14 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     }, 3000);
 
     const thinkingOptions = buildThinkingOptions(options?.model);
+    const sessionEnv = this.sessionEnvResolver?.(projectPath);
     this.queryInstance = query({
       prompt: this.createUserMessageStream(),
       options: {
         cwd: projectPath,
+        // The SDK replaces the CLI's whole environment with this one, so it
+        // is passed only when the shell gave one.
+        ...(sessionEnv && sessionEnv !== process.env ? { env: sessionEnv } : {}),
         // Without this the SDK sends an empty system prompt, so the session
         // misses the Claude Code instructions the `claude` CLI runs with.
         systemPrompt: { type: "preset", preset: "claude_code" },

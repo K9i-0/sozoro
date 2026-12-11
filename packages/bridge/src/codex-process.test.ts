@@ -2199,6 +2199,20 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
+  it("gives the app-server the session environment but finds codex on the Bridge PATH", () => {
+    const inherited = buildCodexSpawnSpec("/repo", "darwin");
+    expect(inherited.command).toBe("codex");
+    expect(inherited.options.env).toBe(process.env);
+
+    const sessionEnv = { PATH: "/project/pinned/bin" };
+    const spec = buildCodexSpawnSpec("/repo", "darwin", sessionEnv);
+    expect(spec.options.env).toBe(sessionEnv);
+    // Either the absolute path found on the Bridge PATH, or the bare name
+    // when codex is not installed here; never a lookup on the session PATH.
+    expect(spec.command === "codex" || spec.command.endsWith("/codex")).toBe(true);
+    expect(spec.command.startsWith("/project/pinned/bin")).toBe(false);
+  });
+
   it("builds a normalized Windows spawn spec", () => {
     expect(buildCodexSpawnSpec("\\\\?\\D:\\Users\\alice\\repo", "win32")).toEqual(
       {

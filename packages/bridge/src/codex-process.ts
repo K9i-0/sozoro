@@ -18,6 +18,7 @@ import {
   buildCodexSpawnSpec,
   type CodexTransport,
 } from "./codex-transport.js";
+import type { SessionEnvResolver } from "./session-shell-env.js";
 import { compactCodexHistoryItem } from "./codex-history.js";
 import { codexThreadToSessionHistory } from "./sessions-index.js";
 import { codexCliJoinTarget } from "./codex-app-server-config.js";
@@ -337,6 +338,12 @@ function codexAppServerStartError(
 
 export class CodexProcess extends EventEmitter<CodexProcessEvents> {
   private transport: CodexTransport | null = null;
+  /**
+   * Set for agent sessions: the environment each launch gets, read from the
+   * user's shell in the project directory. Unset for probes, which run on the
+   * Bridge environment.
+   */
+  sessionEnvResolver: SessionEnvResolver | null = null;
   private stoppedTransport: Promise<void> | null = null;
   private reloadingProject = false;
   private launchOptions: CodexStartOptions | undefined;
@@ -1367,7 +1374,12 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       this.emit("exit", code);
     });
 
-    transport.start(projectPath);
+    const sessionEnv = this.sessionEnvResolver?.(projectPath);
+    if (sessionEnv && sessionEnv !== process.env) {
+      transport.start(projectPath, sessionEnv);
+    } else {
+      transport.start(projectPath);
+    }
   }
 
   interrupt(): void {

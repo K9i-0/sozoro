@@ -105,6 +105,7 @@ Flutter App ←WebSocket→ websocket.ts ←→ session.ts ─┤
 | `BRIDGE_ALLOWED_DIRS` | `$HOME` | 許可するプロジェクトディレクトリ (カンマ区切り) |
 | `BRIDGE_READONLY_DIRS` | 未設定 | ファイルのプレビュー・ダウンロード・Finder表示だけを許可する追加ディレクトリ (カンマ区切り、例: `/tmp,/private/tmp`)。プロジェクト・アップロード先・Git操作には使えない |
 | `BRIDGE_DISABLE_TERMINAL` | (なし) | `1` でリモートターミナルを無効化（既定は有効）。詳細は [design/terminal.md](design/terminal.md) |
+| `BRIDGE_SESSION_SHELL_ENV` | (なし) | `0` でセッション開始時のログインシェル環境の取り直しを無効化（既定は有効、macOS / Linux）。詳細は [session-shell-env.md](session-shell-env.md) |
 | `BRIDGE_TERMINAL_MAX_SESSIONS` | `8` | 同時に開けるターミナル数 |
 | `BRIDGE_TERMINAL_IDLE_TTL_MINUTES` | `60` | どのクライアントも接続していないターミナルを終了するまでの分数 |
 | `BRIDGE_RECORDING` | (なし) | セッション録画を有効化 (設定時に有効化) |
