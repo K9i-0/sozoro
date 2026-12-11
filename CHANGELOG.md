@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.218.1] - 2026-12-11
+
+### Changed
+
+- Build with Flutter 3.50.3.
+
 ## [1.218.0] - 2026-12-11
 
 ### Added
