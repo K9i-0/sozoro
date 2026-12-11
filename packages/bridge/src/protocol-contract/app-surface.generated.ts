@@ -452,7 +452,7 @@ export type AppSent =
       type: "read_file";
       from: "ClientMessage.readFile";
       always: "filePath" | "projectPath" | "type";
-      sometimes: "maxLines" | "requestId";
+      sometimes: "largeImageUrl" | "maxLines" | "requestId";
     }
   | {
       type: "read_file_for_edit";
