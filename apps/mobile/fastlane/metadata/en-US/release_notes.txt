@@ -1,6 +1,14 @@
-• Terminal: added a built-in terminal that runs on the Bridge machine, opened from a session's menu (requires Bridge 1.132.0 or later). It starts in the session's project, keeps its tabs across session switches and reconnects, and adds a mobile key bar (Esc, Tab, Ctrl, Alt, ^C, ^D, arrows, symbols, paste, and Copy when text is selected). On wide screens, it opens as a resizable pane under the chat (⌘J).
-• Session list: session cards now show a terminal icon while a terminal is running in that session's directory (requires Bridge 1.132.0 or later).
-• Settings: added a "Frosted glass effect" toggle under Appearance to turn backdrop blur on floating chat bars on or off.
-• Sketch: remembers the selected drawing tool, color, and stroke width across sessions.
-• Performance: reduced GPU, CPU, and battery usage during chat scrolling, Markdown streaming, and in the background by pausing idle work and connections, while keeping active background media playback working smoothly.
-• Background resume: returning to the app after a short time in the background now keeps the session list and open panels in place instead of briefly flashing the machine picker or full-screen loading skeleton, and avoids flashing reconnect banners when reconnecting quickly.
+• Session messaging: sessions can message running sessions in other projects. The @ completions list them with their project name, and mentioning one lets the agent reach it (Bridge 1.136.0 or later).
+• Session messaging: the inbox of waiting messages has a "send now" action that puts them into the running turn, or starts a turn when the session is idle (Bridge 1.137.0 or later).
+• Antigravity: added a permission rules manager to turn approval history into allow / ask / deny rules, available from Settings › Agents, the permission mode menu, and the session menu.
+• Antigravity: PDF, audio, and video attachments (Antigravity 1.5.27 or later).
+• Antigravity: fork an idle session from its current end, and see why auto mode asked for approval in the approval bar.
+• Session transcript: File Peek and the same rich display as the main chat.
+• Chat: the default display mode is now Recommended.
+• Retrying a failed message sends its images and attachments again, not just the text.
+• The composer's slash button opens command completion.
+• Pasting an image: the 20 MB limit also applies to the system paste control and edit menu, and the edit menu shows "Paste Image" apart from "Paste" when the clipboard holds both.
+• iPad: the workspace splits into two panes from 840px wide, and the composer scrolls instead of overflowing on short windows.
+• Media: the fullscreen image viewer and video player follow the media's aspect ratio and screen orientation.
+• Links such as https://…, www.… and localhost:3000/ are no longer mistaken for file paths.
+• Returning from the background is more reliable.

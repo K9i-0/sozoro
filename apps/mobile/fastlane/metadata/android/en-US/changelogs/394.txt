@@ -1,0 +1,8 @@
+• Sessions can message sessions in other projects, and send waiting messages now (Bridge 1.137.0+)
+• Antigravity: permission rules manager, PDF/audio/video attachments, session fork
+• Session transcript: File Peek and rich display
+• Retrying a message resends its images and attachments
+• Slash button opens command completion
+• Unfolded foldables get two panes
+• Fullscreen media follows aspect ratio and orientation
+• Fixed links read as file paths and orientation locks after fullscreen video
