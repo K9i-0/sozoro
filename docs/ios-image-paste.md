@@ -208,7 +208,8 @@ image does not. Tracked in
 
 The Flutter iOS embedder only enables `paste:` when the clipboard has strings,
 and its `paste:` implementation inserts strings only. This was found on Flutter
-3.47.4 and is unchanged in 3.50.2, the SDK this repository uses
+3.47.4 and is unchanged in 3.50.2; the 3.50.3 hotfix, the SDK this repository
+now uses, lists no text-input change
 ([`canPerformAction:withSender:`](https://github.com/flutter/flutter/blob/7ba05ddf9b7af365a5d690bd7c42718d74a17a75/engine/src/flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.mm#L1418-L1422),
 [`paste:`](https://github.com/flutter/flutter/blob/7ba05ddf9b7af365a5d690bd7c42718d74a17a75/engine/src/flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.mm#L1447-L1452)).
 Adding a Dart `contentInsertionConfiguration` callback alone does not supply the
