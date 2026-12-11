@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.218.2] - 2026-12-11
+
+### Fixed
+
+- macOS: the Bridge on this Mac no longer stays down when it is restarted right after a Bridge release. When the newest Bridge cannot be downloaded yet, the app starts the version installed before and moves to the newest on the next restart.
+
 ## [1.218.1] - 2026-12-11
 
 ### Changed
