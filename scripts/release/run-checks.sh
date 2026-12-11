@@ -3,6 +3,15 @@
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
+
+# Run with the toolchain pinned in .mise.toml, as the release workflows do.
+# A long-lived parent process can hand down a PATH that still points at a
+# Flutter install an upgrade has since removed, or at an older one.
+if [[ -z "${RELEASE_CHECKS_IN_MISE:-}" ]] && command -v mise >/dev/null 2>&1; then
+  script_path="$repo_root/scripts/release/run-checks.sh"
+  cd "$repo_root"
+  RELEASE_CHECKS_IN_MISE=1 exec mise exec -- bash "$script_path" "$@"
+fi
 log_dir=$(mktemp -d "${TMPDIR:-/tmp}/ccpocket-release-checks.XXXXXX")
 started_at=$SECONDS
 
