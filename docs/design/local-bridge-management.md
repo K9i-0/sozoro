@@ -77,7 +77,15 @@ phase of the Runner target, re-signed by `macos-release.yml`).
     not count towards safe mode. The second try is for the minutes after a
     release: npm resolves `@1` to the new version from fresh registry data but
     installs from its cached full package data, which does not list that
-    version yet (`ETARGET`); `--prefer-online` revalidates the cache;
+    version yet (`ETARGET`); `--prefer-online` revalidates the cache. When
+    both fail but an earlier start left a 1.x install in `<npm cache>/_npx`,
+    the launcher runs the newest of those instead and reports `started` with
+    `installFailed: true`; the next start tries the newest release again.
+    This covers the registry CDN caching a 404 for the new tarball for up to
+    5 minutes after a release (seen with Bridge 1.138.0): retrying cannot
+    help then, and the Bridge would stay down. npm 11 checks a range spec in
+    the npx cache for updates on every run and keeps the old install when the
+    update fails; npm 10 runs the old install without checking;
   - after 4 starts within 45 seconds sets `CCPOCKET_BRIDGE_SAFE_MODE=1`: the
     Bridge ignores the saved settings and reports `safeMode`, so settings that
     prevent startup (unbindable host or port) can be fixed from the app;

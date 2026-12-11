@@ -120,6 +120,54 @@ func installBridge(preferOnline: Bool) -> Bool {
   return process.terminationStatus == 0
 }
 
+/// The newest 1.x Bridge an earlier start installed, for when the newest
+/// release cannot be installed. npx keeps each install in a folder under
+/// `<npm cache>/_npx` and leaves it in place when updating it fails.
+func installedBridgeBin() -> String? {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+  // Single quotes wrap the script for zsh, so it uses only double quotes.
+  let findNewest = """
+    const fs = require("fs"), path = require("path");
+    const root = path.join(process.argv[1], "_npx");
+    let best;
+    for (const name of fs.existsSync(root) ? fs.readdirSync(root) : []) {
+      const modules = path.join(root, name, "node_modules");
+      const bin = path.join(modules, ".bin", "sozoro-bridge");
+      try {
+        const manifest = path.join(modules, "sozoro-bridge", "package.json");
+        const v = JSON.parse(fs.readFileSync(manifest, "utf8")).version.split(".").map(Number);
+        if (v[0] !== 1 || !fs.existsSync(bin)) continue;
+        if (!best || v[1] > best.v[1] || (v[1] === best.v[1] && v[2] > best.v[2])) best = { v, bin };
+      } catch {}
+    }
+    if (!best) process.exit(1);
+    console.log(best.bin);
+    """
+  process.arguments = ["-lic", "node -e '\(findNewest)' \"$(npm config get cache)\""]
+  let pipe = Pipe()
+  process.standardOutput = pipe
+  process.standardError = FileHandle.nullDevice
+  process.standardInput = FileHandle.nullDevice
+  do { try process.run() } catch { return nil }
+  let timeout = DispatchWorkItem { process.terminate() }
+  DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: timeout)
+  let data = pipe.fileHandleForReading.readDataToEndOfFile()
+  process.waitUntilExit()
+  timeout.cancel()
+  guard process.terminationStatus == 0 else { return nil }
+  // Shell startup files may print before the path: take the last line.
+  return String(data: data, encoding: .utf8)?
+    .split(whereSeparator: \.isNewline)
+    .map { String($0) }
+    .last { $0.hasPrefix("/") }
+}
+
+/// Quote for zsh: the path ends up in the `-c` command.
+func shellQuoted(_ value: String) -> String {
+  "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+}
+
 /// Record this start and tell whether the Bridge keeps exiting right away.
 func recordStartAndDetectCrashLoop() -> Bool {
   let now = Date().timeIntervalSince1970
@@ -170,13 +218,26 @@ guard isSupported(version) else {
 redirectOutput()
 // Right after a release npm can resolve the new version from the registry and
 // then miss it in its cached package data: the second try refreshes that.
-guard installBridge(preferOnline: false) || installBridge(preferOnline: true) else {
-  // Not a Bridge crash: it must not count towards safe mode.
-  waitAndExit("install_failed", ["nodeVersion": version])
+var command = bridgeCommand
+var installFailed = false
+if !(installBridge(preferOnline: false) || installBridge(preferOnline: true)) {
+  // The registry can also keep answering 404 for a few minutes after a
+  // release (its CDN caches the miss): run the Bridge installed before rather
+  // than stay down until then. The next start tries the newest again.
+  guard let bin = installedBridgeBin() else {
+    // Not a Bridge crash: it must not count towards safe mode.
+    waitAndExit("install_failed", ["nodeVersion": version])
+  }
+  print("[launcher] Could not install the newest Bridge; starting the one installed before")
+  fflush(stdout)
+  command = "exec \(shellQuoted(bin))"
+  installFailed = true
 }
 
 let safeMode = recordStartAndDetectCrashLoop()
-writeStatus("started", ["nodeVersion": version, "safeMode": safeMode, "port": port])
+writeStatus(
+  "started",
+  ["nodeVersion": version, "safeMode": safeMode, "port": port, "installFailed": installFailed])
 
 setenv("CCPOCKET_BRIDGE_SUPERVISED", "1", 1)
 if safeMode {
@@ -187,7 +248,7 @@ if safeMode {
   unsetenv("CCPOCKET_BRIDGE_SAFE_MODE")
 }
 
-let arguments = ["zsh", "-lic", bridgeCommand]
+let arguments = ["zsh", "-lic", command]
 var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
 execv("/bin/zsh", &argv)
 // Only reached when exec failed.
