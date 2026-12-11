@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.219.0] - 2026-12-12
+
+### Added
+
+- 360° panorama view for images in File Peek and the chat image viewer. 2:1 equirectangular images open in it automatically; other ratios (for example 16:9 panoramas from image models) switch with the 360° button. Drag to look around, pinch or scroll to change the field of view, double tap to face forward again. The overlay shows yaw, pitch and FOV, using the same directions as `ffmpeg v360=e:flat`.
+
+### Changed
+
+- File Peek opens images over 5 MB (up to 64 MB) with Bridge 1.139.0 or later. Older Bridges still show the size error.
+
 ## [1.218.2] - 2026-12-11
 
 ### Fixed
