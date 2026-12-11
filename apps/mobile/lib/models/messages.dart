@@ -7500,17 +7500,21 @@ class ClientMessage {
     'requestId': ?requestId,
   });
 
+  /// [largeImageUrl] asks the Bridge to return images over its inline size
+  /// limit as a `mediaUrl` instead of an error. Older Bridges ignore it.
   factory ClientMessage.readFile(
     String projectPath,
     String filePath, {
     int? maxLines,
     String? requestId,
+    bool? largeImageUrl,
   }) => ClientMessage._(<String, dynamic>{
     'type': 'read_file',
     'projectPath': projectPath,
     'filePath': filePath,
     'maxLines': ?maxLines,
     'requestId': ?requestId,
+    'largeImageUrl': ?largeImageUrl,
   });
 
   factory ClientMessage.revealFileLocal({

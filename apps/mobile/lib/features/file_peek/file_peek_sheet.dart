@@ -371,6 +371,7 @@ class FilePeekContentState extends State<FilePeekContent> {
               widget.projectPath,
               widget.filePath,
               requestId: widget.bridge.projectRequestIdForWire(_requestId),
+              largeImageUrl: true,
             ),
     );
   }
@@ -606,7 +607,13 @@ class FilePeekContentState extends State<FilePeekContent> {
                   onRetry: _loadFile,
                 )
               : _result?.kind == 'image'
-              ? FilePeekImage(result: _result!)
+              ? FilePeekImage(
+                  result: _result!,
+                  imageUrl: resolveFilePeekMediaUrl(
+                    widget.bridge.httpBaseUrl,
+                    _result?.mediaUrl,
+                  ),
+                )
               : isModel
               ? FilePeekModelPreview(
                   modelUrl: resolveFilePeekMediaUrl(
@@ -720,7 +727,10 @@ class FilePeekMarkdown extends StatelessWidget {
 
 class FilePeekImage extends StatelessWidget {
   final FileContentMessage result;
-  const FilePeekImage({super.key, required this.result});
+
+  /// Set when the Bridge served a large image over HTTP instead of base64.
+  final String? imageUrl;
+  const FilePeekImage({super.key, required this.result, this.imageUrl});
 
   // Decode once per message so rebuilds keep the same MemoryImage and do not
   // decode the image again.
@@ -741,6 +751,10 @@ class FilePeekImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appColors = Theme.of(context).extension<AppColors>()!;
+    final url = imageUrl;
+    if (url != null && (result.base64 == null || result.base64!.isEmpty)) {
+      return _FilePeekImagePreview.network(url: url);
+    }
     final bytes = _imageBytes();
     if (bytes == null) {
       return Center(
@@ -904,27 +918,48 @@ String _formatFileSize(int bytes) {
 }
 
 class _FilePeekImagePreview extends StatelessWidget {
-  final Uint8List bytes;
+  final Uint8List? bytes;
+  final String? url;
   final bool isSvg;
 
-  const _FilePeekImagePreview({required this.bytes, required this.isSvg});
+  const _FilePeekImagePreview({
+    required Uint8List this.bytes,
+    required this.isSvg,
+  }) : url = null;
+
+  const _FilePeekImagePreview.network({required String this.url})
+    : bytes = null,
+      isSvg = false;
 
   static final _providers = Expando<MemoryImage>();
+
+  ImageProvider _provider() {
+    final bytes = this.bytes;
+    if (bytes != null) return _providers[bytes] ??= MemoryImage(bytes);
+    // Media URLs are short-lived and unique per request, so keep them out of
+    // the disk cache.
+    return NetworkImage(url!);
+  }
 
   @override
   Widget build(BuildContext context) {
     final Widget content;
     if (isSvg) {
       content = ZoomableImageViewer(
-        child: SvgPicture.memory(bytes, fit: BoxFit.contain),
+        child: SvgPicture.memory(bytes!, fit: BoxFit.contain),
       );
     } else {
-      final provider = _providers[bytes] ??= MemoryImage(bytes);
+      final provider = _provider();
       content = PanoramaImageView(
         image: provider,
         flatChild: Image(
           image: provider,
           fit: BoxFit.contain,
+          loadingBuilder: (context, child, progress) => progress == null
+              ? child
+              : const Center(
+                  child: CircularProgressIndicator(color: Colors.white),
+                ),
           errorBuilder: (_, _, _) =>
               const Icon(Icons.broken_image, color: Colors.white54, size: 48),
         ),

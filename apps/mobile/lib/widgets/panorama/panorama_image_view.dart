@@ -297,14 +297,17 @@ class _PanoramaViewportState extends State<_PanoramaViewport> {
   }
 
   void _handleScaleUpdate(ScaleUpdateDetails details) {
-    var camera = widget.camera.dragBy(
-      details.focalPointDelta.dx,
-      details.focalPointDelta.dy,
-      _height,
-    );
-    if (details.pointerCount >= 2 || details.scale != 1) {
-      camera = camera.zoomFrom(_startVFov, details.scale);
-    }
+    // A two-finger pinch only zooms: its focal point drifts while pinching,
+    // and turning the view with it makes the direction slip.
+    final camera = details.pointerCount >= 2
+        ? widget.camera.zoomFrom(_startVFov, details.scale)
+        : widget.camera
+              .dragBy(
+                details.focalPointDelta.dx,
+                details.focalPointDelta.dy,
+                _height,
+              )
+              .zoomFrom(_startVFov, details.scale);
     widget.onCameraChanged(camera);
   }
 
