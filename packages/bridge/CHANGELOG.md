@@ -2,6 +2,16 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.139.0] - 2026-12-12
+
+### Added
+
+- File Peek: `read_file` takes an optional `largeImageUrl: true`. With it, an image over the 5 MB inline limit (up to 64 MB, not SVG) comes back as a `mediaUrl` served over HTTP instead of the "Image too large" error, so 360° panoramas open. Apps that do not send the flag keep getting the error, and older Bridges ignore it. Details in `docs/panorama-preview.md`.
+
+### Changed
+
+- Images found in agent output (`![label](path)` and image paths) are read up to 32 MB (was 10 MB). The image store now also drops the least recently used images once they total over 256 MB, besides the 100-image cap.
+
 ## [1.138.0] - 2026-12-11
 
 ### Added
