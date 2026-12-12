@@ -1180,6 +1180,11 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   private completedToolUseIds = new Set<string>();
   /** Last cumulative query cost reported by a result (SDK total_cost_usd). */
   private lastCumulativeCostUsd: number | null = null;
+  /**
+   * A resumed session's total_cost_usd starts at the earlier turns' spend.
+   * True until that starting total is known.
+   */
+  private costBaselinePending = false;
   /** Live background tasks from the SDK's background_tasks_changed level. */
   private _backgroundTasks: BackgroundTaskInfo[] = [];
   get backgroundTasks(): BackgroundTaskInfo[] {
@@ -1337,6 +1342,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     this.pendingRecapCommand = false;
     this.setBackgroundTasks([]);
     this.lastCumulativeCostUsd = null;
+    this.costBaselinePending = Boolean(options?.sessionId || options?.continueMode);
     this.launchStartedAt = Date.now();
     if (options?.initialInput) {
       this.pendingInputQueue.push({ text: options.initialInput });
@@ -1461,6 +1467,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
       ...(options?.fastMode ? { fastMode: true } : {}),
       ...(options?.ultracode ? { ultracode: true } : {}),
     };
+    if (this.costBaselinePending) this.seedCostBaseline(this.queryInstance);
     if (options?.fastMode) {
       this.queryInstance
         .applyFlagSettings({ fastMode: true })
@@ -2495,12 +2502,42 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
    * show and sum cost per result. Report the spend since the previous result;
    * a smaller total means the CLI reset it (e.g. /clear).
    */
+  /**
+   * Read the resumed session's starting total so the first result reports
+   * only its own spend. Uses the SDK's experimental usage call, which answers
+   * before the first turn.
+   */
+  private seedCostBaseline(query: Query): void {
+    const read = query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+    if (typeof read !== "function") return;
+    Promise.resolve()
+      .then(() => read.call(query, { skipBehaviors: true }))
+      .then((usage) => {
+        if (this.queryInstance !== query || !this.costBaselinePending) return;
+        const total = usage?.session?.total_cost_usd;
+        if (typeof total !== "number" || !Number.isFinite(total) || total < 0) return;
+        this.lastCumulativeCostUsd = total > 0 ? total : null;
+        this.costBaselinePending = false;
+      })
+      .catch((err) => {
+        console.log(`[sdk-process] Resume cost baseline unavailable: ${err instanceof Error ? err.message : String(err)}`);
+      });
+  }
+
   private withPerTurnCost<T extends Extract<ServerMessage, { type: "result" }>>(
     msg: T,
   ): T {
     if (typeof msg.cost !== "number") return msg;
     const cumulative = msg.cost;
     if (!Number.isFinite(cumulative) || cumulative <= 0) return msg;
+    if (this.costBaselinePending) {
+      // The starting total is unknown: this total includes earlier turns,
+      // so report no cost for this result and measure from here on.
+      this.costBaselinePending = false;
+      this.lastCumulativeCostUsd = cumulative;
+      const { cost: _total, ...withoutCost } = msg;
+      return withoutCost as T;
+    }
     const previous = this.lastCumulativeCostUsd;
     this.lastCumulativeCostUsd = cumulative;
     const perTurn =

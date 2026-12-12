@@ -3232,6 +3232,57 @@ describe("Claude result cost", () => {
         .map((m) => (m as { cost?: number }).cost),
     ).toEqual([1.8774, 0.2409, 0.05]);
   });
+
+  async function runResumed(usage?: () => Promise<unknown>) {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
+    const proc = new SdkProcess();
+    const messages: ServerMessage[] = [];
+    const exits: Array<number | null> = [];
+    proc.on("message", (m) => messages.push(m));
+    proc.on("exit", (c) => exits.push(c));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const result = (total: number) => ({
+      type: "result",
+      subtype: "success",
+      result: "Done",
+      total_cost_usd: total,
+      duration_ms: 1,
+      session_id: "resumed",
+    });
+    mockSdkQuery.mockReturnValueOnce({
+      async *[Symbol.asyncIterator]() {
+        await released;
+        yield { type: "system", subtype: "init", session_id: "resumed", model: "m", apiKeySource: "user" };
+        yield result(4.02);
+        yield result(4.05);
+      },
+      close: vi.fn(),
+      supportedCommands: vi.fn().mockResolvedValue([]),
+      ...(usage ? { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: usage } : {}),
+    });
+    proc.start(process.cwd(), { sessionId: "resumed" });
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    await vi.waitFor(() => expect(exits).toEqual([0]), { timeout: 2000 });
+    return messages
+      .filter((m) => m.type === "result")
+      .map((m) => (m as { cost?: number }).cost);
+  }
+
+  it("measures a resumed session's first turn from its starting total", async () => {
+    const usage = vi.fn().mockResolvedValue({ session: { total_cost_usd: 4 } });
+    const costs = await runResumed(usage);
+    expect(usage).toHaveBeenCalledWith({ skipBehaviors: true });
+    expect(costs.map((c) => (c === undefined ? c : Math.round(c * 100) / 100)))
+      .toEqual([0.02, 0.03]);
+  });
+
+  it("omits the first resumed result's cost when the starting total is unknown", async () => {
+    const costs = await runResumed(vi.fn().mockRejectedValue(new Error("unsupported")));
+    expect(costs[0]).toBeUndefined();
+    expect(Math.round(costs[1]! * 100) / 100).toBe(0.03);
+  });
 });
 
 describe("Claude per-turn init", () => {
