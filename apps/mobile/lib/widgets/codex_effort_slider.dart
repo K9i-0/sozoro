@@ -573,6 +573,10 @@ class CodexEffortSlider extends StatelessWidget {
     final offerPersistent =
         showPersistent && efforts.contains(ReasoningEffort.persistent);
     final wideTrack = ultra || offerPersistent;
+    const thumbRadius = 16.0;
+    const overlayRadius = 24.0;
+    // Align both ends of the painted pill with the outer edges of the thumb.
+    const inset = overlayRadius - thumbRadius;
     final cs = Theme.of(context).colorScheme;
     if (persistent) {
       final regular = efforts
@@ -626,34 +630,49 @@ class CodexEffortSlider extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                if (ultra)
-                  const Positioned.fill(
-                    left: 8,
-                    right: 20,
-                    child: CustomPaint(
-                      painter: _EffortTrack(persistent: false),
+                if (wideTrack)
+                  Positioned.fill(
+                    left: inset,
+                    right: inset,
+                    child: Center(
+                      child: SizedBox(
+                        key: ValueKey('${sliderKey}_track'),
+                        width: double.infinity,
+                        height: 26,
+                        child: ultra
+                            ? const CustomPaint(
+                                painter: _EffortTrack(persistent: false),
+                              )
+                            : DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  color: cs.surfaceContainerHighest,
+                                  shape: const StadiumBorder(),
+                                ),
+                              ),
+                      ),
                     ),
                   ),
                 SliderTheme(
                   data: SliderTheme.of(context).copyWith(
-                    trackHeight: ultra
-                        ? 1
-                        : offerPersistent
-                        ? 26
-                        : 7,
+                    // Rounded discrete tracks inset the stops by half their
+                    // height. Paint the pill separately so the drag range stays fixed.
+                    trackHeight: wideTrack ? 0 : 7,
                     thumbShape: RoundSliderThumbShape(
-                      enabledThumbRadius: wideTrack ? 16 : 10,
+                      enabledThumbRadius: wideTrack ? thumbRadius : 10,
                       elevation: wideTrack ? 0 : 1,
                     ),
+                    overlayShape: wideTrack
+                        ? const RoundSliderOverlayShape(
+                            overlayRadius: overlayRadius,
+                          )
+                        : null,
                     trackShape: wideTrack
                         ? const RoundedRectSliderTrackShape()
                         : null,
-                    activeTrackColor: ultra
+                    activeTrackColor: wideTrack
                         ? Colors.transparent
-                        : offerPersistent
-                        ? const Color(0xff455989)
                         : cs.primary,
-                    inactiveTrackColor: ultra
+                    inactiveTrackColor: wideTrack
                         ? Colors.transparent
                         : cs.surfaceContainerHighest,
                     thumbColor: wideTrack ? Colors.white : cs.primary,

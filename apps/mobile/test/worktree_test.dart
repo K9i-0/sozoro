@@ -1500,10 +1500,15 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(find.text('Extra High'), findsOneWidget);
+      final track = find.byKey(
+        const ValueKey('dialog_codex_effort_slider_track'),
+      );
+      final regularBounds = tester.getRect(track);
       final sliderRect = tester.getRect(slider);
       await tester.tapAt(Offset(sliderRect.right - 8, sliderRect.center.dy));
       await tester.pumpAndSettle();
 
+      expect(tester.getRect(track), regularBounds);
       expect(
         tester
             .widget<Text>(
