@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.221.0] - 2026-12-12
+
+### Added
+
+- With Bridge 1.141.0, stop a Claude turn while background agents keep working, or stop background tasks while the current turn continues.
+- Clear the read-only folder list in local Bridge settings to disable the default directories.
+
+### Fixed
+
+- Show the plan Claude presented at each approval request, even after later revisions.
+- Align Claude's Always Allow option with the permission rules suggested by the SDK.
+
 ## [1.220.1] - 2026-12-12
 
 ### Fixed
