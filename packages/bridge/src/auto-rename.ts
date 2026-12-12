@@ -212,6 +212,7 @@ async function runCodexAutoRename(
     const cli = resolveCodexAutoRenameCommand(
       [
         "exec",
+        "--ephemeral",
         "--skip-git-repo-check",
         "-m",
         getCodexAssistModel(),

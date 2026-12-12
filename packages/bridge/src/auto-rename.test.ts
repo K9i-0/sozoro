@@ -214,6 +214,7 @@ describe("auto rename", () => {
       "codex",
       [
         "exec",
+        "--ephemeral",
         "--skip-git-repo-check",
         "-m",
         "gpt-5.6-luna",

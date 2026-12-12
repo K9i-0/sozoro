@@ -3332,7 +3332,10 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       }
 
       case "thread/name/updated": {
-        // Name change notification — handled by session manager
+        if (params.threadId === this._threadId && typeof params.threadName === "string" &&
+            params.threadName.trim()) {
+          this.emit("thread_name", params.threadName.trim());
+        }
         break;
       }
 

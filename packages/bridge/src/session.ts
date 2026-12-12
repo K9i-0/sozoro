@@ -179,10 +179,10 @@ export interface SessionInfo {
   codexOrderedHistoryEntries?: HistoryEntry[];
   /** Bridge history revision covered by codexOrderedHistoryEntries. */
   codexOrderedHistoryRevision?: number;
-  /** Whether to generate a session name after the first completed turn. */
+  /** Whether to generate a session name after the first assistant response. */
   autoRename?: boolean;
-  /** Prevents automatic rename from running more than once. */
-  autoRenameAttempted?: boolean;
+  autoRenameAttempts?: number;
+  autoRenamePending?: boolean;
   /**
    * `name` is the title Claude gave the session, not a name the user chose.
    * Such a name is shown but never saved as the session's custom title.
@@ -1193,6 +1193,7 @@ export class SessionManager {
           this.scheduleAutoRename(session);
           this.scheduleClaudeTitleLookup(session, [0, 5_000]);
         } else if (msg.type === "assistant") {
+          this.scheduleAutoRename(session);
           // Claude writes its title a few seconds after the first prompt,
           // without announcing it.
           this.scheduleClaudeTitleLookup(session, [1_000, 4_000, 15_000]);
@@ -1317,6 +1318,13 @@ export class SessionManager {
       });
     }
 
+    if (proc instanceof CodexProcess) {
+      proc.on("thread_name", (name: string) => {
+        if (this.sessions.get(id) !== session || session.name === name) return;
+        this.renameSession(id, name);
+        this.onSessionUpdated?.(id);
+      });
+    }
     proc.on("usage_limit", (retryAt?: number) => {
       if (this.sessions.get(id) !== session) return;
       session.usageLimitRevision = (session.usageLimitRevision ?? 0) + 1;
@@ -2594,23 +2602,25 @@ export class SessionManager {
     return true;
   }
 
-  private scheduleAutoRename(session: SessionInfo): void {
+  private scheduleAutoRename(session: SessionInfo, delayMs = 0): void {
     if (!this.shouldAutoRename(session)) return;
-    session.autoRenameAttempted = true;
+    session.autoRenamePending = true;
+    session.autoRenameAttempts = (session.autoRenameAttempts ?? 0) + 1;
     setTimeout(() => {
       void this.autoRenameSession(session).catch((err) => {
-        console.warn(
-          `[session] Failed to auto-rename session ${session.id}:`,
-          err,
-        );
+        console.warn(`[session] Failed to auto-rename session ${session.id}:`, err);
+      }).finally(() => {
+        session.autoRenamePending = false;
+        if (this.sessions.get(session.id) === session && this.shouldAutoRename(session)) {
+          this.scheduleAutoRename(session, 5_000);
+        }
       });
-    }, 0);
+    }, delayMs).unref?.();
   }
 
   private shouldAutoRename(session: SessionInfo): boolean {
-    if (!session.autoRename || session.autoRenameAttempted || session.name) {
-      return false;
-    }
+    if (!session.autoRename || session.autoRenamePending || session.name ||
+        (session.autoRenameAttempts ?? 0) >= 2) return false;
     if (this.isInternalAutoRenameSession(session)) return false;
     return buildAutoRenameTranscript(session.history) !== null;
   }
@@ -2627,7 +2637,7 @@ export class SessionManager {
   }
 
   private async autoRenameSession(session: SessionInfo): Promise<void> {
-    if (session.name) return;
+    if (!session.autoRename || session.name || this.sessions.get(session.id) !== session) return;
     const transcript = buildAutoRenameTranscript(session.history);
     if (!transcript) return;
 
@@ -2636,12 +2646,12 @@ export class SessionManager {
       projectPath: session.worktreePath ?? session.projectPath,
       transcript,
     });
-    if (!name || session.name) return;
+    if (!name || !session.autoRename || session.name) return;
     // The CLI can take a while; skip if the session was destroyed meanwhile.
     if (this.sessions.get(session.id) !== session) return;
 
     const persisted = await this.persistSessionName(session, name);
-    if (!persisted || session.name) return;
+    if (!persisted || !session.autoRename || session.name) return;
     session.name = name;
     this.onSessionUpdated?.(session.id);
   }
@@ -3515,7 +3525,7 @@ export class SessionManager {
     if (!session) return false;
     session.name = name ?? undefined;
     session.nameIsClaudeTitle = false;
-    session.autoRenameAttempted = true;
+    session.autoRename = false;
     // A session whose name was cleared goes back to Claude's own title.
     if (!session.name) this.scheduleClaudeTitleLookup(session, [0]);
     return true;

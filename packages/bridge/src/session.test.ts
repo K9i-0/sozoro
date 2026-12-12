@@ -3188,6 +3188,22 @@ describe("SessionManager Claude session title", () => {
     },
   };
 
+  it("starts Codex naming before turn completion and retries only once", async () => {
+    const manager = new SessionManager(() => {});
+    const id = manager.create("/tmp/title", { autoRename: true }, undefined, undefined, "codex");
+    const proc = codexInstances.at(-1)!;
+    const generate = vi.spyOn(manager as any, "autoRenameSession").mockResolvedValue(undefined);
+    manager.appendHistory(id, { type: "user_input", text: "hello" });
+    proc.emit("message", assistantMessage);
+    proc.emit("message", assistantMessage);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(generate).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(generate).toHaveBeenCalledTimes(2);
+    proc.emit("thread_name", "Official title");
+    expect(manager.get(id)?.name).toBe("Official title");
+  });
+
   function startClaudeSession() {
     const onSessionUpdated = vi.fn();
     const manager = new SessionManager(
