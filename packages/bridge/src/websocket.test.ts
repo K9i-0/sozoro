@@ -8992,6 +8992,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       projectPath: "/tmp/project-codex",
       resumeRequestId: "link-request-codex",
     });
+    expect(createSpy.mock.calls[0]?.[5].approvalPolicy).toBeUndefined();
+    expect(createSpy.mock.calls[0]?.[5].sandboxMode).toBeUndefined();
     expect(createSpy.mock.calls[0]?.[6]).toEqual({
       deferProcessMessages: true,
     });
