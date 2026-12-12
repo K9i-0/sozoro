@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.220.0] - 2026-12-12
+
+### Added
+
+- Enable Persistent mode in Agent settings to show an infinity button on supported Codex models. Tap it to start long-running work, then drag left to return to Ultra or a lower effort. Persistent can use substantially more tokens and is off by default.
+- Choose Newest first or Pinned first in recent sessions and temporarily show only pinned sessions.
+
+### Changed
+
+- Workspace network access starts off for new Codex sessions. If you enabled it in a previous version, select it again after updating the app and Bridge.
+
+### Fixed
+
+- Removed unsupported None and Minimal effort options for GPT-6.3 Astra.
+
 ## [1.219.0] - 2026-12-12
 
 ### Added
