@@ -578,6 +578,39 @@ void main() {
     },
   );
 
+  testWidgets('watch conditions and intervals stay separate on a phone', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_chat(cubit));
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(_key('bot_chat_menu'));
+    await tap(find.text('見張り (0)'));
+    await tap(_key('bot_watch_add'));
+    await tap(_key('bot_watch_check'));
+    await tap(find.text('CI の実行状況').last);
+    await tap(find.text('一度だけ確認').last);
+    await tap(find.text('条件が成立したとき').last);
+    final hint = find.text('失敗した実行があるとき');
+    expect(
+      tester.getBottomLeft(hint).dy,
+      lessThan(tester.getTopLeft(find.text('間隔（分）')).dy),
+    );
+    await tap(_key('bot_watch_check'));
+    await tap(find.text('ディスク空き容量').last);
+    expect(hint, findsNothing);
+    expect(find.text('空き容量が下回ったら通知（GiB）'), findsOneWidget);
+    await tester.ensureVisible(_key('bot_watch_propose'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_watch_propose').hitTestable(), findsOneWidget);
+    expect(cubit.commands, isEmpty);
+  });
+
   testWidgets(
     'watch proposal shows reviewed command and submits only with explicit approval',
     (tester) async {

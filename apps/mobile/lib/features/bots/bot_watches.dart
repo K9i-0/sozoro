@@ -438,6 +438,7 @@ class _WatchEditorState extends State<_WatchEditor> {
                 hintText: _check(l, _checkKey),
               ),
             ),
+            const SizedBox(height: 16),
             if (projects.isEmpty)
               Text(l.botNoProjects)
             else
@@ -452,6 +453,7 @@ class _WatchEditorState extends State<_WatchEditor> {
                 ],
                 onChanged: (value) => setState(() => _project = value),
               ),
+            const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               key: const ValueKey('bot_watch_check'),
               initialValue: _checkKey,
@@ -475,11 +477,18 @@ class _WatchEditorState extends State<_WatchEditor> {
                 }
               }),
             ),
+            const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               key: ValueKey(('bot_watch_mode', _checkKey)),
               initialValue: _modeKey,
               isExpanded: true,
-              decoration: InputDecoration(labelText: l.botWatchMode),
+              decoration: InputDecoration(
+                labelText: l.botWatchMode,
+                helperText: condition && _checkKey != 'disk'
+                    ? _condition(l, _checkKey)
+                    : null,
+                helperMaxLines: 3,
+              ),
               items: [
                 for (final key in [
                   'once',
@@ -490,20 +499,23 @@ class _WatchEditorState extends State<_WatchEditor> {
               ],
               onChanged: (value) => setState(() => _modeKey = value!),
             ),
-            if (condition && _checkKey == 'disk')
+            if (condition && _checkKey == 'disk') ...[
+              const SizedBox(height: 16),
               TextField(
                 controller: _threshold,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(labelText: l.botWatchFloor),
-              )
-            else if (condition)
-              Text(_condition(l, _checkKey)),
-            if (_modeKey != 'once')
+              ),
+            ],
+            if (_modeKey != 'once') ...[
+              const SizedBox(height: 16),
               TextField(
                 controller: _interval,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(labelText: l.botWatchInterval),
               ),
+            ],
+            const SizedBox(height: 8),
             ListTile(
               key: const ValueKey('bot_watch_at'),
               contentPadding: EdgeInsets.zero,
