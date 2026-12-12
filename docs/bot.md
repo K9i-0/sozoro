@@ -144,7 +144,7 @@ Bridge はユーザー入力、音声、他セッションからの連絡、見�
 ### 起動から報告まで
 
 1. **受け付ける。** Bridge は依頼 ID、起動元の `botId`、操作内容、状態を起動前に一度だけ登録する。複数端末から同時に届いても、起動するのは最初の1回だけ。同じ ID・同じ内容には現在の状態を返し、同じ ID で内容が異なれば拒否する。上限の判定には起動中の予約も含める。
-2. **起動先を検証する。** [通常の開始処理](../packages/bridge/src/websocket/handlers/session-start.ts)から、プロジェクトの解決、全ルートの許可判定、権限設定、作成を、WebSocket への応答と分ける。クライアントが切断しても受理済みの依頼は進める。プロバイダーは agy と Codex に限定し、Claude や省略時の暗黙の選択を拒否する。権限モードは Bridge が決め、既定は承認ありとする。
+2. **起動先を検証する。** [通常の開始処理](../packages/bridge/src/websocket/handlers/session-start.ts)から、プロジェクトの解決、全ルートの許可判定、権限設定、作成を、WebSocket への応答と分ける。クライアントが切断しても受理済みの依頼は進める。プロバイダーは agy と Codex に限定し、Claude や省略時の暗黙の選択を拒否する。worker の権限モードは、同じプロバイダーでユーザーが最後に作成したセッションの設定（Bridge に同期済みの `session_start_defaults.<provider>`）を使う。Full access も引き継ぐ。未同期・不正な値の場合は Default に戻す。bot 自身の権限は変更しない。
 3. **作業場所を確保する。** `useWorktree` / `worktreeBranch` を使う。[通常の SessionManager.create](../packages/bridge/src/session.ts) は作成失敗時に元のディレクトリで続行する。別 worktree を指定した worker はここで失敗を返し、元の場所に依頼文を送らない。
 4. **最初の依頼を一度だけ届ける。** 通常の `start.initialPrompt` はユーザー入力の経路を通るため使わない。worker の起動時に初回ターンを予約し、入力可能になったら返信が要る `message` として渡す。別の入力に先を越されても実行中のターンに差し込まない。[既存の配送処理](../packages/bridge/src/session-messaging.ts)では差し込んだ依頼に自動返信が付かないため。
 5. **結果を結び付ける。** worker は通常の一覧に起動元付きで出す。ターンの最後の発言を `reply`、中断・エラー・本文なしを `failure` として元の依頼に反映する。`reply_later` のときは保留と表示する。既存の実行中セッションへの追加送信では、自動返信がない場合も「送信済み」と「報告あり」を区別する。

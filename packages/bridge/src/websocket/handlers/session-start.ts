@@ -359,6 +359,35 @@ function createFromStart(
   }
 }
 
+// Only read the permission choice from Flutter's sessionStartDefaultsToJson.
+// The approved operation owns the workspace and worktree selection.
+function workerPermissions(
+  server: BridgeWebSocketServer,
+  provider: "codex" | "antigravity",
+): Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
+  const saved = server.sharedStateStore.get(`session_start_defaults.${provider}`);
+  const defaults = saved && typeof saved === "object" && !Array.isArray(saved)
+    && saved.provider === provider ? saved : undefined;
+  if (provider === "codex") {
+    const mode = defaults?.codexPermissionsMode;
+    return {
+      codexPermissionsMode: typeof mode === "string"
+        ? normalizeCodexPermissionsMode(mode) ?? "default"
+        : "default",
+    };
+  }
+  const mode = defaults?.permissionMode;
+  switch (mode) {
+    case "auto":
+    case "acceptEdits":
+    case "bypassPermissions":
+    case "plan":
+      return { permissionMode: mode };
+    default:
+      return { permissionMode: "default" };
+  }
+}
+
 /** Only called after reserving an approved operation, with no user-input path. */
 export function createBotWorker(
   server: BridgeWebSocketServer,
@@ -370,7 +399,7 @@ export function createBotWorker(
   }
   const msg: StartMessage = {
     type: "start", projectId: folder ? undefined : action.projectId, projectPath: folder ?? ".",
-    provider: action.provider, permissionMode: "default", codexPermissionsMode: "default",
+    provider: action.provider, ...workerPermissions(server, action.provider),
     useWorktree: action.useWorktree, networkAccessEnabled: false,
   };
   const resolved = resolveStart(server, msg, () => {});
