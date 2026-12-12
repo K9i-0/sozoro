@@ -58,12 +58,23 @@ background subagent that runs `sleep 25` in a background shell):
   background agents are still live. A result whose text is shown nowhere else
   stays visible. Codex chats are unchanged, because goal mode runs
   consecutive turns on purpose.
-- **Stop.** Between turns, `interrupt` on a Claude session with background
-  tasks calls the SDK's `stopTask` for each task. During a turn it interrupts
-  only the turn: the Bridge declares `perTaskStopAffordance`, so the CLI
-  spares running background agents and workflows (without it the CLI kills
-  them on interrupt). They stay in the background set and are stopped from
-  the chat screen's background bar, which shows a stop button between turns.
+- **Stop.** The Bridge declares `perTaskStopAffordance`, so interrupting a
+  turn ends only the turn and the CLI spares running background agents and
+  workflows (without it the CLI kills them on interrupt). They stay in the
+  background set. The client says what a Stop is for with the optional
+  `interrupt.target`:
+  - `"turn"` (the input bar's stop button, desktop Stop Generation):
+    interrupts the running turn. Between turns it does nothing, so a Stop
+    that lands just after the turn ended no longer stops the background
+    tasks.
+  - `"background_tasks"` (the chat screen's background bar): calls the SDK's
+    `stopTask` for each task, and leaves a running turn alone.
+  - Absent (older apps): between turns with background tasks, `stopTask` for
+    each; otherwise the turn is interrupted.
+
+  The Bridge advertises `interrupt_target_v1`. With it, the background bar
+  shows its stop button during a turn too; without it (an older Bridge
+  ignores `target` and would interrupt the turn), only between turns.
 
 ## Codex
 
@@ -94,8 +105,10 @@ list in the chat screen's background bar. Completion pushes are not held.
 - The session list adds `backgroundAgentCount`, which counts the agents among
   `backgroundTaskCount`. Agent task types are `local_agent`, `remote_agent`,
   `local_workflow` and `codex_agent`.
-- No new client message. Older Bridges ignore an idle `interrupt`, and older
-  apps keep showing such sessions as Ready.
+- No new client message. `interrupt` gains the optional `target` field
+  (`interrupt_target_v1`); older Bridges ignore it and decide from the turn
+  state. Older Bridges ignore an idle `interrupt`, and older apps keep
+  showing such sessions as Ready.
 
 ## Card display
 

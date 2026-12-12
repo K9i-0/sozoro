@@ -350,7 +350,7 @@ export type AppSent =
       type: "interrupt";
       from: "ClientMessage.interrupt";
       always: "type";
-      sometimes: "retract" | "sessionId";
+      sometimes: "retract" | "sessionId" | "target";
     }
   | {
       type: "list_ai_settings";

@@ -38,7 +38,7 @@ Claude / Codex で同じ体験にそろえる。基準は Codex App。
 
 ## プロトコル
 
-- `interrupt { sessionId, retract: true }`: 停止に加えて取り消しを依頼する。古い Bridge は `retract` を無視して通常の中断だけを行う。
+- `interrupt { sessionId, retract: true }`: 停止に加えて取り消しを依頼する。古い Bridge は `retract` を無視して通常の中断だけを行う。入力欄の停止ボタンは `target: "turn"` も送り、ターンの外では Claude のバックグラウンドタスクを止めない（[background-work-status.md](background-work-status.md) の Stop）。
   - 停止は送信直後、Bridge でターンが始まる前にタップされることがある。その状態で中断しても何も起きず、ターンはそのまま走ってしまう。そこで、取り消せるプロンプトがある場合は、ターン開始を最大3秒待ってから中断する。
   - 中断後、ターン終了を最大15秒待つ。そのうえでまだ出力がない（`retractableUserInput`）ことを確認してから巻き戻す。
 - `input_retracted { sessionId, text }`: 取り消した本文。アプリはこれを入力欄に戻す。

@@ -28,7 +28,11 @@ abstract class BridgeServiceBase {
     bool includeHidden = false,
   });
   void requestSessionList();
-  void interrupt(String sessionId, {bool retract = false});
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  });
 
   /// Stream of file paths from the project.
   Stream<List<String>> get fileList;

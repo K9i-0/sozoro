@@ -98,7 +98,11 @@ class MockBridgeService extends BridgeService {
   }) => false;
 
   @override
-  void interrupt(String sessionId, {bool retract = false}) {
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  }) {
     interruptCalls.add((sessionId: sessionId, retract: retract));
   }
 

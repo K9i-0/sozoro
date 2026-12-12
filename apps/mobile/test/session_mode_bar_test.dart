@@ -113,7 +113,11 @@ class _MockBridgeService extends BridgeService {
   }
 
   @override
-  void interrupt(String sessionId, {bool retract = false}) {}
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  }) {}
 
   @override
   void stopSession(String sessionId) {}

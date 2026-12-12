@@ -198,7 +198,11 @@ class _MockBridgeService extends BridgeService {
   void requestFileList(String projectPath) {}
 
   @override
-  void interrupt(String sessionId, {bool retract = false}) {}
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  }) {}
 
   @override
   void send(ClientMessage message) {

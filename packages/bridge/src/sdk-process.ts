@@ -1579,7 +1579,18 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     }
   }
 
-  private stopBackgroundTasks(): void {
+  /**
+   * Interrupt the running turn, never the background tasks: between turns
+   * with tasks running this does nothing.
+   */
+  interruptTurn(): void {
+    if (this.queryInstance && !this.isTurnActive && this._backgroundTasks.length > 0) {
+      return;
+    }
+    this.interrupt();
+  }
+
+  stopBackgroundTasks(): void {
     const query = this.queryInstance;
     if (!query) return;
     for (const task of this._backgroundTasks) {

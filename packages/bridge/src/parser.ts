@@ -660,6 +660,12 @@ export type ClientMessage =
        * Bridges ignore the field and perform a plain interrupt.
        */
       retract?: boolean;
+      /**
+       * What Stop is aimed at. "turn" never stops Claude background tasks;
+       * "background_tasks" stops them even while a turn runs. Absent: the
+       * Bridge decides from the turn state (old apps).
+       */
+      target?: "turn" | "background_tasks";
     }
   | {
       /** Rewind to just before a user message and resend it edited. */
@@ -3000,6 +3006,12 @@ export function parseClientMessage(data: string): ClientMessage | null {
         break;
       case "interrupt":
         if (msg.retract !== undefined && typeof msg.retract !== "boolean")
+          return null;
+        if (
+          msg.target !== undefined &&
+          msg.target !== "turn" &&
+          msg.target !== "background_tasks"
+        )
           return null;
         break;
       case "edit_message":

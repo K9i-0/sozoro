@@ -157,7 +157,11 @@ class _TestBridgeService extends BridgeService {
   void requestUsage({bool refreshAntigravity = false}) {}
 
   @override
-  void interrupt(String sessionId, {bool retract = false}) {
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  }) {
     interruptedSessionIds.add(sessionId);
   }
 

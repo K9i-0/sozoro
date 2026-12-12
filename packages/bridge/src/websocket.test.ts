@@ -268,6 +268,8 @@ vi.mock("./session.js", () => ({
         answer: vi.fn(),
         installToolSuggestion: vi.fn(async () => {}),
         interrupt: vi.fn(),
+        interruptTurn: vi.fn(),
+        stopBackgroundTasks: vi.fn(),
         getPendingPermission: vi.fn(() => undefined),
       };
       this.sessions.set(id, {
@@ -13959,6 +13961,53 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(session.process.dispatchInput).toHaveBeenCalledWith("legacy");
       expect(session.process.interrupt).toHaveBeenCalled();
       expect(session.queuedInput).toBeUndefined();
+      bridge.close();
+    });
+  });
+
+  describe("interrupt target", () => {
+    const startClaude = async (bridge: any, ws: any) => {
+      bridge.handleClientMessage(
+        { type: "start", projectPath: "/tmp/interrupt-target", provider: "claude" },
+        ws,
+      );
+      await Promise.resolve();
+      const created = ws.send.mock.calls
+        .map((c: unknown[]) => JSON.parse(c[0] as string))
+        .find((m: any) => m.type === "system" && m.subtype === "session_created");
+      return bridge.sessionManager.get(created.sessionId as string);
+    };
+
+    it("stops only background tasks, even while a turn runs", async () => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const session = await startClaude(bridge, ws);
+      session.status = "running";
+
+      await (bridge as any).handleClientMessage(
+        { type: "interrupt", sessionId: session.id, target: "background_tasks" },
+        ws,
+      );
+
+      expect(session.process.stopBackgroundTasks).toHaveBeenCalledOnce();
+      expect(session.process.interrupt).not.toHaveBeenCalled();
+      expect(session.process.interruptTurn).not.toHaveBeenCalled();
+      bridge.close();
+    });
+
+    it("interrupts only the turn for target turn", async () => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const session = await startClaude(bridge, ws);
+
+      await (bridge as any).handleClientMessage(
+        { type: "interrupt", sessionId: session.id, target: "turn" },
+        ws,
+      );
+
+      expect(session.process.interruptTurn).toHaveBeenCalledOnce();
+      expect(session.process.interrupt).not.toHaveBeenCalled();
+      expect(session.process.stopBackgroundTasks).not.toHaveBeenCalled();
       bridge.close();
     });
   });

@@ -19,7 +19,11 @@ import type {
 } from "../../parser.js";
 import { nextCodexUserTurnUuid } from "../shared.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
-import { interruptAndRetract, editUserMessage } from "../rewind-fork.js";
+import {
+  interruptAndRetract,
+  interruptSession,
+  editUserMessage,
+} from "../rewind-fork.js";
 import { hasInputConflictSince } from "../session-state.js";
 
 function decodedBase64ByteLength(base64: string): number {
@@ -739,16 +743,22 @@ export async function handleInterrupt(
     });
     return;
   }
+  if (msg.target === "background_tasks" && session.provider === "claude") {
+    // Background tasks only: the running turn, if any, continues.
+    (session.process as SdkProcess).stopBackgroundTasks();
+    return;
+  }
   server.sessionManager.noteUserInterrupt?.(session.id);
+  const turnOnly = msg.target === "turn";
   if (msg.retract === true) {
-    interruptAndRetract(server, ws, session).catch((err) => {
+    interruptAndRetract(server, ws, session, { turnOnly }).catch((err) => {
       console.warn(
         `[ws] Failed to retract interrupted prompt: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
     return;
   }
-  session.process.interrupt();
+  interruptSession(session, turnOnly);
 }
 
 export async function handleEditMessage(

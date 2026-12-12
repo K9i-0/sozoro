@@ -35,8 +35,10 @@ export async function interruptAndRetract(
   server: BridgeWebSocketServer,
   ws: WebSocket,
   session: SessionInfo,
+  options: { turnOnly?: boolean } = {},
 ): Promise<void> {
   const sessionId = session.id;
+  const interrupt = () => interruptSession(session, options.turnOnly);
   if (session.process instanceof AntigravityProcess) {
     // Antigravity cannot drop a turn from its conversation, so the prompt
     // stays in history and only the turn is cancelled.
@@ -52,12 +54,12 @@ export async function interruptAndRetract(
       !candidate ||
       !(await waitForSessionRunning(session, RETRACT_START_TIMEOUT_MS))
     ) {
-      session.process.interrupt();
+      interrupt();
       return;
     }
     candidate = server.sessionManager.retractableUserInput(sessionId);
   }
-  session.process.interrupt();
+  interrupt();
   if (!candidate) return;
 
   if (!(await waitForSessionIdle(session, RETRACT_IDLE_TIMEOUT_MS))) {
@@ -75,6 +77,18 @@ export async function interruptAndRetract(
     sessionId,
     text: latest.text,
   });
+}
+
+/**
+ * Interrupt [session]. With [turnOnly], a Claude session between turns keeps
+ * its background tasks instead of stopping them.
+ */
+export function interruptSession(session: SessionInfo, turnOnly = false): void {
+  if (turnOnly && session.provider === "claude") {
+    (session.process as SdkProcess).interruptTurn();
+    return;
+  }
+  session.process.interrupt();
 }
 
 /**

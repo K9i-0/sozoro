@@ -693,7 +693,11 @@ class MockBridgeService extends BridgeService {
   }
 
   @override
-  void interrupt(String sessionId, {bool retract = false}) {
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  }) {
     // Simulate interrupt: stop running and go idle
     _scheduleMessage(
       const Duration(milliseconds: 200),

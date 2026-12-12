@@ -178,6 +178,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Stopping background tasks between turns (Claude shells and agents).
   bool get supportsBackgroundTaskStop => isClaude;
 
+  /// Stopping them while a turn runs too: the Bridge honours
+  /// `interrupt.target`, so the turn is left alone.
+  bool get supportsBackgroundTaskStopMidTurn =>
+      isClaude && _bridge.supportsInterruptTarget;
+
   /// Changing the permission mode applies to the live session, without the
   /// restart confirmation Claude and Codex show.
   bool get appliesPermissionModeLive => isAntigravity;
@@ -2507,8 +2512,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   ///
   /// With [retract], the Bridge also removes the prompt when the agent has
   /// shown no output for it yet and returns its text via [retractedInputs].
-  void interrupt({bool retract = false}) {
-    _bridge.interrupt(sessionId, retract: retract);
+  void interrupt({bool retract = false, InterruptTarget? target}) {
+    _bridge.interrupt(sessionId, retract: retract, target: target);
   }
 
   /// Change permission mode for Claude and Antigravity sessions.

@@ -41,7 +41,8 @@ void main() {
       ],
     });
     var current = handler.handle(snapshot, isBackground: false).slashCommands;
-    current = handler.handle(init, isBackground: false).slashCommands ?? current;
+    current =
+        handler.handle(init, isBackground: false).slashCommands ?? current;
     expect(
       current!.firstWhere((c) => c.command == '/deploy').description,
       'Ship it (project)',

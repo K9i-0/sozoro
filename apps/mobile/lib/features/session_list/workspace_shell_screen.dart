@@ -1190,7 +1190,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     final bridge = context.read<BridgeService>();
     final liveInfo = _activeSessionInfo(bridge.sessions);
     if (liveInfo != null && liveInfo.status == 'idle') return;
-    bridge.interrupt(sessionId);
+    bridge.interrupt(sessionId, target: InterruptTarget.turn);
   }
 
   void _handlePermissionMode() {

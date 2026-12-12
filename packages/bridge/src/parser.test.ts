@@ -1420,6 +1420,17 @@ describe("parseClientMessage", () => {
     expect(msg).toEqual({ type: "interrupt" });
   });
 
+  it("parses an interrupt target and rejects unknown ones", () => {
+    expect(
+      parseClientMessage('{"type":"interrupt","target":"background_tasks"}'),
+    ).toEqual({ type: "interrupt", target: "background_tasks" });
+    expect(parseClientMessage('{"type":"interrupt","target":"turn"}')).toEqual({
+      type: "interrupt",
+      target: "turn",
+    });
+    expect(parseClientMessage('{"type":"interrupt","target":"all"}')).toBeNull();
+  });
+
   it("parses steer_queued_input message", () => {
     const msg = parseClientMessage(
       '{"type":"steer_queued_input","sessionId":"s1","itemId":"q1"}',

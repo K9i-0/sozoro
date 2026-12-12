@@ -70,7 +70,11 @@ class _RecordingBridgeService extends BridgeService {
   void send(ClientMessage message) => sentMessages.add(message);
 
   @override
-  void interrupt(String sessionId, {bool retract = false}) {}
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  }) {}
 
   @override
   void requestSessionList() {}

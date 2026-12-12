@@ -27,16 +27,22 @@ class SessionBackgroundTasksBar extends StatelessWidget {
       (cubit) => cubit.state.backgroundTasks,
     );
     if (tasks.isEmpty) return const SizedBox.shrink();
-    // Between Claude turns, interrupting stops the background tasks. While a
-    // turn runs, the input bar's stop button interrupts the turn instead.
+    // The interrupt targets the background tasks. An older Bridge ignores
+    // the target and interrupts the turn instead, so there the button is
+    // offered only between turns.
     final canStop = context.select<ChatSessionCubit, bool>(
       (cubit) =>
           cubit.supportsBackgroundTaskStop &&
-          cubit.state.status == ProcessStatus.idle,
+          (cubit.state.status == ProcessStatus.idle ||
+              cubit.supportsBackgroundTaskStopMidTurn),
     );
     return BackgroundTasksBar(
       tasks: tasks,
-      onStop: canStop ? context.read<ChatSessionCubit>().interrupt : null,
+      onStop: canStop
+          ? () => context.read<ChatSessionCubit>().interrupt(
+              target: InterruptTarget.backgroundTasks,
+            )
+          : null,
       onTap: () => _showLiveSheet(context),
     );
   }

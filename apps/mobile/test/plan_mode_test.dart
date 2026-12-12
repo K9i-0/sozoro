@@ -26,6 +26,18 @@ void main() {
       final json = jsonDecode(msg.toJson()) as Map<String, dynamic>;
       expect(json['retract'], isTrue);
     });
+
+    test('sends the target only when given', () {
+      Map<String, dynamic> json(InterruptTarget? target) =>
+          jsonDecode(ClientMessage.interrupt(target: target).toJson())
+              as Map<String, dynamic>;
+      expect(json(null).containsKey('target'), isFalse);
+      expect(json(InterruptTarget.turn)['target'], 'turn');
+      expect(
+        json(InterruptTarget.backgroundTasks)['target'],
+        'background_tasks',
+      );
+    });
   });
 
   group('Plan mode detection via ToolUseContent', () {

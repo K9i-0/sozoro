@@ -479,6 +479,11 @@ class BridgeService implements BridgeServiceBase {
   /// Bridge understands the remote terminal protocol (`terminal_*`).
   bool get supportsTerminal => _protocolCapabilities.contains('terminal_v1');
 
+  /// Bridge honours `interrupt.target`, so Claude background tasks can be
+  /// stopped while a turn runs.
+  bool get supportsInterruptTarget =>
+      _protocolCapabilities.contains('interrupt_target_v1');
+
   String? projectRequestIdForWire(String requestId) =>
       supportsProjectRequestCorrelation ? requestId : null;
 
@@ -5035,8 +5040,18 @@ class BridgeService implements BridgeServiceBase {
   }
 
   @override
-  void interrupt(String sessionId, {bool retract = false}) {
-    send(ClientMessage.interrupt(sessionId: sessionId, retract: retract));
+  void interrupt(
+    String sessionId, {
+    bool retract = false,
+    InterruptTarget? target,
+  }) {
+    send(
+      ClientMessage.interrupt(
+        sessionId: sessionId,
+        retract: retract,
+        target: target,
+      ),
+    );
   }
 
   void registerPushToken({

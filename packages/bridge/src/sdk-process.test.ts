@@ -3440,6 +3440,25 @@ describe("Claude background tasks", () => {
     expect(interrupt).not.toHaveBeenCalled();
   });
 
+  it("keeps background tasks when only the turn is interrupted", () => {
+    const proc = new SdkProcess();
+    const internal = proc as any;
+    const interrupt = vi.fn(() => Promise.resolve());
+    const stopTask = vi.fn(() => Promise.resolve());
+    internal.queryInstance = { interrupt, stopTask };
+    internal._status = "idle";
+    internal._backgroundTasks = [{ taskId: "a1", taskType: "local_agent" }];
+
+    proc.interruptTurn();
+    expect(stopTask).not.toHaveBeenCalled();
+    expect(interrupt).not.toHaveBeenCalled();
+
+    internal._status = "running";
+    proc.interruptTurn();
+    expect(interrupt).toHaveBeenCalledOnce();
+    expect(stopTask).not.toHaveBeenCalled();
+  });
+
   it("interrupts the running turn even with background tasks", () => {
     const proc = new SdkProcess();
     const internal = proc as any;

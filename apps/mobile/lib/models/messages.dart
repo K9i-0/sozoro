@@ -6801,6 +6801,19 @@ class SessionInfo {
 
 // ---- Client messages ----
 
+/// What a Stop is aimed at. Old Bridges ignore it and decide from the turn
+/// state.
+enum InterruptTarget {
+  /// The running turn only; Claude background tasks keep running.
+  turn('turn'),
+
+  /// Claude background tasks only; a running turn continues.
+  backgroundTasks('background_tasks');
+
+  const InterruptTarget(this.wireValue);
+  final String wireValue;
+}
+
 class ClientMessage {
   final Map<String, dynamic> _json;
   final String? originBridgeInstanceId;
@@ -7689,12 +7702,16 @@ class ClientMessage {
 
   /// [retract] asks the Bridge to also remove the prompt when the agent has
   /// shown no output for it yet. Older Bridges ignore it.
-  factory ClientMessage.interrupt({String? sessionId, bool retract = false}) =>
-      ClientMessage._(<String, dynamic>{
-        'type': 'interrupt',
-        'sessionId': ?sessionId,
-        if (retract) 'retract': true,
-      });
+  factory ClientMessage.interrupt({
+    String? sessionId,
+    bool retract = false,
+    InterruptTarget? target,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'interrupt',
+    'sessionId': ?sessionId,
+    if (retract) 'retract': true,
+    if (target != null) 'target': target.wireValue,
+  });
 
   factory ClientMessage.listProjectHistory() =>
       ClientMessage._({'type': 'list_project_history'});
