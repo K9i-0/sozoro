@@ -265,8 +265,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.byKey(const ValueKey('session_mode_bar_button')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('codex_effort_slider_persistent')),
+    await tester.tapAt(
+      tester.getCenter(
+        find.byKey(const ValueKey('codex_effort_slider_persistent')),
+      ),
     );
     await tester.pumpAndSettle();
     expect(_decode(bridge.sentMessages.last)['modelReasoningEffort'], 'high');
@@ -276,39 +278,45 @@ void main() {
     );
   });
 
-  testWidgets('Persistent locks effort and restores Light after reopening', (
-    tester,
-  ) async {
-    bridge.availableCodexModels = const ['gpt-6.3-astra'];
-    bridge.availableCodexReasoningEfforts = const {
-      'gpt-6.3-astra': ['low', 'medium', 'high', 'persistent'],
-    };
-    cubit.setCodexModel('gpt-6.3-astra', reasoningEffort: ReasoningEffort.low);
-    await tester.pumpWidget(_wrap(cubit, showCodexPersistent: true));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('6.3 Astra Light'));
-    await tester.pumpAndSettle();
-    final toggle = find.byKey(const ValueKey('codex_effort_slider_persistent'));
-    final slider = find.byKey(const ValueKey('codex_effort_slider'));
-    expect(tester.widget<Slider>(slider).divisions, 2);
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(
-      _decode(bridge.sentMessages.last)['modelReasoningEffort'],
-      'persistent',
-    );
-    expect(slider, findsNothing);
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('6.3 Astra Persistent'));
-    await tester.pumpAndSettle();
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(_decode(bridge.sentMessages.last)['modelReasoningEffort'], 'low');
-    expect(tester.widget<Slider>(slider).onChanged, isNotNull);
-  });
+  testWidgets(
+    'Persistent remains adjustable and restores Light after reopening',
+    (tester) async {
+      bridge.availableCodexModels = const ['gpt-6.3-astra'];
+      bridge.availableCodexReasoningEfforts = const {
+        'gpt-6.3-astra': ['low', 'medium', 'high', 'persistent'],
+      };
+      cubit.setCodexModel(
+        'gpt-6.3-astra',
+        reasoningEffort: ReasoningEffort.low,
+      );
+      await tester.pumpWidget(_wrap(cubit, showCodexPersistent: true));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('6.3 Astra Light'));
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(
+        const ValueKey('codex_effort_slider_persistent'),
+      );
+      final slider = find.byKey(const ValueKey('codex_effort_slider'));
+      expect(tester.widget<Slider>(slider).divisions, 2);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        _decode(bridge.sentMessages.last)['modelReasoningEffort'],
+        'persistent',
+      );
+      expect(tester.widget<Slider>(slider).divisions, 3);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('6.3 Astra Persistent'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(toggle));
+      await tester.pumpAndSettle();
+      expect(_decode(bridge.sentMessages.last)['modelReasoningEffort'], 'low');
+      expect(tester.widget<Slider>(slider).onChanged, isNotNull);
+    },
+  );
 
   testWidgets('extended Codex Effort slider can select Ultra', (tester) async {
     bridge.availableCodexModels = const ['gpt-5.6-sol'];

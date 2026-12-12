@@ -1495,20 +1495,25 @@ void main() {
       await tester.ensureVisible(toggle);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(slider, findsNothing);
       expect(find.text('Persistent'), findsOneWidget);
+      final active = tester.getRect(slider);
+      await tester.dragFrom(
+        tester.getCenter(toggle),
+        Offset(-active.width * 0.32, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ultra'), findsOneWidget);
+      final regularBounds = tester.getRect(slider);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(find.text('Extra High'), findsOneWidget);
-      final track = find.byKey(
-        const ValueKey('dialog_codex_effort_slider_track'),
-      );
-      final regularBounds = tester.getRect(track);
+      await tester.dragFrom(tester.getCenter(toggle), Offset(-active.width, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('None'), findsOneWidget);
       final sliderRect = tester.getRect(slider);
       await tester.tapAt(Offset(sliderRect.right - 8, sliderRect.center.dy));
       await tester.pumpAndSettle();
 
-      expect(tester.getRect(track), regularBounds);
+      expect(tester.getRect(slider), regularBounds);
       expect(
         tester
             .widget<Text>(

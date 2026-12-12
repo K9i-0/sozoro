@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -104,7 +102,6 @@ String codexSpeedUnavailableMessage(CodexSpeed speed) =>
 class CodexSettingsPanel extends StatelessWidget {
   final String modelLabel;
   final String effortLabel;
-  final bool stackedEffort;
   final CodexSpeed speed;
   final bool supportsFast;
   final List<CodexSpeed>? availableSpeeds;
@@ -135,7 +132,6 @@ class CodexSettingsPanel extends StatelessWidget {
     super.key,
     required this.modelLabel,
     required this.effortLabel,
-    this.stackedEffort = false,
     this.speed = CodexSpeed.standard,
     this.supportsFast = false,
     this.availableSpeeds,
@@ -176,7 +172,6 @@ class CodexSettingsPanel extends StatelessWidget {
           _CodexSettingsHeader(
             modelLabel: modelLabel,
             effortLabel: effortLabel,
-            stackedEffort: stackedEffort,
             speed: displaySpeed,
             availableSpeeds: speeds,
             onSpeedChanged: onSpeedChanged,
@@ -246,7 +241,6 @@ class CodexSettingsPanel extends StatelessWidget {
 class _CodexSettingsHeader extends StatelessWidget {
   final String modelLabel;
   final String effortLabel;
-  final bool stackedEffort;
   final CodexSpeed speed;
   final List<CodexSpeed> availableSpeeds;
   final ValueChanged<CodexSpeed>? onSpeedChanged;
@@ -264,7 +258,6 @@ class _CodexSettingsHeader extends StatelessWidget {
   const _CodexSettingsHeader({
     required this.modelLabel,
     required this.effortLabel,
-    required this.stackedEffort,
     required this.speed,
     required this.availableSpeeds,
     required this.onSpeedChanged,
@@ -286,68 +279,25 @@ class _CodexSettingsHeader extends StatelessWidget {
     final onModelTap = this.onModelTap;
     final onModelTapWithContext = this.onModelTapWithContext;
     final canTapModel = onModelTap != null || onModelTapWithContext != null;
-    final stacked = stackedEffort && !showAdvanced;
     final modelText = Text(
       '$modelLabel${speed != CodexSpeed.standard && speed != CodexSpeed.fast ? ' · ${speed.label}' : ''}',
       key: ValueKey(modelLabelKey),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: stacked
-          ? TextStyle(color: cs.onSurfaceVariant, fontSize: 13)
-          : const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
     );
-    final accent = stacked
-        ? codexEffortAccent(context, effortLabel) ??
-              (cs.brightness == Brightness.dark
-                  ? const Color(0xff93ceff)
-                  : const Color(0xff1465a0))
-        : null;
     final effortText = Text(
       effortLabel,
       key: ValueKey(effortLabelKey),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: accent ?? cs.onSurfaceVariant,
-        fontSize: accent == null ? 12 : 16,
-        fontWeight: accent == null ? FontWeight.w400 : FontWeight.w600,
+        color: cs.onSurfaceVariant,
+        fontSize: 12,
+        fontWeight: FontWeight.w400,
       ),
     );
 
-    final modelButton = !canTapModel
-        ? modelText
-        : Builder(
-            builder: (buttonContext) => InkWell(
-              key: ValueKey('${modelLabelKey}_button'),
-              borderRadius: BorderRadius.circular(8),
-              onTap: () {
-                HapticFeedback.selectionClick();
-                if (onModelTapWithContext != null) {
-                  onModelTapWithContext(buttonContext);
-                } else {
-                  onModelTap?.call();
-                }
-              },
-              child: Padding(
-                padding: stacked
-                    ? const EdgeInsets.symmetric(vertical: 4)
-                    : const EdgeInsets.fromLTRB(6, 8, 2, 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(child: modelText),
-                    Icon(
-                      stacked
-                          ? Icons.chevron_right_rounded
-                          : Icons.arrow_drop_down_rounded,
-                      size: stacked ? 16 : 20,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
       child: Row(
@@ -363,31 +313,54 @@ class _CodexSettingsHeader extends StatelessWidget {
             const SizedBox(width: 4),
           ] else
             const SizedBox(width: 8),
-          if (stacked)
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [effortText, modelButton],
-              ),
-            )
-          else
-            Expanded(
-              child: Row(
-                children: [
-                  Flexible(child: modelButton),
-                  SizedBox(width: !canTapModel ? 8 : 4),
-                  Semantics(
-                    label: 'Effort',
-                    value: effortLabel,
-                    excludeSemantics: true,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 112),
-                      child: effortText,
-                    ),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: !canTapModel
+                      ? modelText
+                      : Builder(
+                          builder: (buttonContext) => InkWell(
+                            key: ValueKey('${modelLabelKey}_button'),
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              if (onModelTapWithContext != null) {
+                                onModelTapWithContext(buttonContext);
+                              } else {
+                                onModelTap?.call();
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(6, 8, 2, 8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(child: modelText),
+                                  Icon(
+                                    Icons.arrow_drop_down_rounded,
+                                    size: 20,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+                SizedBox(width: !canTapModel ? 8 : 4),
+                Semantics(
+                  label: 'Effort',
+                  value: effortLabel,
+                  excludeSemantics: true,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 112),
+                    child: effortText,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
+          ),
           const SizedBox(width: 2),
           Semantics(
             toggled: showAdvanced,
@@ -437,6 +410,7 @@ class SettingsLevelSlider<T> extends StatelessWidget {
   final T value;
   final String Function(T) labelOf;
   final ValueChanged<T> onChanged;
+  final ValueChanged<T>? onChangeEnd;
   final String sliderKey;
 
   const SettingsLevelSlider({
@@ -444,6 +418,7 @@ class SettingsLevelSlider<T> extends StatelessWidget {
     required this.levels,
     required this.value,
     required this.labelOf,
+    this.onChangeEnd,
     required this.onChanged,
     required this.sliderKey,
   });
@@ -477,6 +452,9 @@ class SettingsLevelSlider<T> extends StatelessWidget {
             max: (levels.length - 1).toDouble(),
             divisions: levels.length > 1 ? levels.length - 1 : null,
             label: labelOf(levels[sliderIndex]),
+            onChangeEnd: onChangeEnd == null
+                ? null
+                : (raw) => onChangeEnd!(levels[raw.round()]),
             onChanged: levels.length < 2
                 ? null
                 : (raw) {
@@ -490,56 +468,6 @@ class SettingsLevelSlider<T> extends StatelessWidget {
       ),
     );
   }
-}
-
-Color? codexEffortAccent(BuildContext context, String label) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  return switch (label) {
-    'Persistent' => dark ? const Color(0xffc79aff) : const Color(0xff733bb1),
-    'Ultra' => dark ? const Color(0xffaa69ff) : const Color(0xff6531cb),
-    _ => null,
-  };
-}
-
-class _EffortTrack extends CustomPainter {
-  final bool persistent;
-  const _EffortTrack({required this.persistent});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: size.width,
-      height: 26,
-    );
-    final gradient = LinearGradient(
-      colors: persistent
-          ? const [Color(0xff362061), Color(0xff7750a4), Color(0xff38205c)]
-          : const [Color(0xff3564fc), Color(0xff9860ff), Color(0xff7755ff)],
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(13)),
-      Paint()..shader = gradient.createShader(rect),
-    );
-    // A fixed pattern keeps the stars still across rebuilds and slider drags.
-    final random = math.Random(63);
-    final paint = Paint();
-    final count = size.width / (persistent ? 6 : 13);
-    for (var i = 0; i < count; i++) {
-      final point = Offset(
-        10 + random.nextDouble() * (size.width - 20),
-        rect.top + 4 + random.nextDouble() * 18,
-      );
-      paint.color = Colors.white.withValues(
-        alpha: .3 + random.nextDouble() * .5,
-      );
-      canvas.drawCircle(point, .55 + random.nextDouble() * 1.1, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_EffortTrack oldDelegate) =>
-      persistent != oldDelegate.persistent;
 }
 
 class CodexEffortSlider extends StatelessWidget {
@@ -569,169 +497,129 @@ class CodexEffortSlider extends StatelessWidget {
       includeExtended: includeExtended,
     );
     final persistent = value == ReasoningEffort.persistent;
-    final ultra = value == ReasoningEffort.ultra;
     final offerPersistent =
         showPersistent && efforts.contains(ReasoningEffort.persistent);
-    final wideTrack = ultra || offerPersistent;
-    const thumbRadius = 16.0;
-    const overlayRadius = 24.0;
-    // Align both ends of the painted pill with the outer edges of the thumb.
-    const inset = overlayRadius - thumbRadius;
     final cs = Theme.of(context).colorScheme;
-    if (persistent) {
-      final regular = efforts
-          .where((e) => e != ReasoningEffort.persistent)
-          .toList();
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-        child: Semantics(
-          button: true,
-          toggled: true,
-          label: 'Persistent',
-          child: InkWell(
-            key: ValueKey('${sliderKey}_persistent'),
-            borderRadius: BorderRadius.circular(24),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onChanged(preferredCodexEffort(regular, current: previousEffort));
-            },
-            child: const SizedBox(
-              height: 48,
-              child: CustomPaint(
-                painter: _EffortTrack(persistent: true),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: CircleAvatar(
-                    radius: 16,
-                    backgroundColor: Colors.white,
-                    child: Icon(
-                      Icons.all_inclusive_rounded,
-                      color: Color(0xff562795),
-                      size: 21,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+
+    void toggle() {
+      HapticFeedback.selectionClick();
+      onChanged(
+        persistent
+            ? preferredCodexEffort(
+                efforts.where((e) => e != ReasoningEffort.persistent).toList(),
+                current: previousEffort,
+              )
+            : ReasoningEffort.persistent,
       );
     }
-    final selectedIndex = quickEfforts.indexOf(value);
-    final sliderIndex = selectedIndex < 0
-        ? quickEfforts.length - 1
-        : selectedIndex;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (wideTrack)
-                  Positioned.fill(
-                    left: inset,
-                    right: inset,
-                    child: Center(
-                      child: SizedBox(
-                        key: ValueKey('${sliderKey}_track'),
-                        width: double.infinity,
-                        height: 26,
-                        child: ultra
-                            ? const CustomPaint(
-                                painter: _EffortTrack(persistent: false),
-                              )
-                            : DecoratedBox(
-                                decoration: ShapeDecoration(
-                                  color: cs.surfaceContainerHighest,
-                                  shape: const StadiumBorder(),
-                                ),
-                              ),
-                      ),
-                    ),
+    if (persistent) {
+      return _PersistentEffortSlider(
+        efforts: quickEfforts,
+        sliderKey: sliderKey,
+        onChanged: onChanged,
+        onToggle: toggle,
+      );
+    }
+    final slider = SettingsLevelSlider<ReasoningEffort>(
+      levels: quickEfforts,
+      value: value,
+      labelOf: (effort) => effort.label,
+      onChanged: onChanged,
+      sliderKey: sliderKey,
+    );
+    if (!offerPersistent) return slider;
+    return Row(
+      children: [
+        Expanded(child: slider),
+        Padding(
+          padding: const EdgeInsets.only(right: 12, bottom: 8),
+          child: IconButton(
+            key: ValueKey('${sliderKey}_persistent'),
+            tooltip: 'Persistent',
+            style: IconButton.styleFrom(
+              foregroundColor: cs.onSurfaceVariant,
+              backgroundColor: cs.surfaceContainerHighest,
+            ),
+            icon: const Icon(Icons.all_inclusive_rounded),
+            onPressed: toggle,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Only the active mode has a final Persistent stop. Keep this scale stable
+/// throughout a drag, then commit the selected lower level on release.
+class _PersistentEffortSlider extends StatefulWidget {
+  final List<ReasoningEffort> efforts;
+  final String sliderKey;
+  final ValueChanged<ReasoningEffort> onChanged;
+  final VoidCallback onToggle;
+
+  const _PersistentEffortSlider({
+    required this.efforts,
+    required this.sliderKey,
+    required this.onChanged,
+    required this.onToggle,
+  });
+
+  @override
+  State<_PersistentEffortSlider> createState() =>
+      _PersistentEffortSliderState();
+}
+
+class _PersistentEffortSliderState extends State<_PersistentEffortSlider> {
+  ReasoningEffort _preview = ReasoningEffort.persistent;
+  bool _moved = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final levels = [...widget.efforts, ReasoningEffort.persistent];
+    return Stack(
+      children: [
+        SettingsLevelSlider<ReasoningEffort>(
+          levels: levels,
+          value: _preview,
+          labelOf: (effort) => effort.label,
+          sliderKey: widget.sliderKey,
+          onChanged: (next) {
+            _moved = true;
+            setState(() => _preview = next);
+          },
+          onChangeEnd: (next) {
+            if (next != ReasoningEffort.persistent) {
+              widget.onChanged(next);
+            } else if (!_moved) {
+              widget.onToggle();
+            }
+            _moved = false;
+            setState(() => _preview = ReasoningEffort.persistent);
+          },
+        ),
+        if (_preview == ReasoningEffort.persistent)
+          PositionedDirectional(
+            end: 12,
+            top: 0,
+            bottom: 8,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  key: ValueKey('${widget.sliderKey}_persistent'),
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: cs.primary,
                   ),
-                SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    // Rounded discrete tracks inset the stops by half their
-                    // height. Paint the pill separately so the drag range stays fixed.
-                    trackHeight: wideTrack ? 0 : 7,
-                    thumbShape: RoundSliderThumbShape(
-                      enabledThumbRadius: wideTrack ? thumbRadius : 10,
-                      elevation: wideTrack ? 0 : 1,
-                    ),
-                    overlayShape: wideTrack
-                        ? const RoundSliderOverlayShape(
-                            overlayRadius: overlayRadius,
-                          )
-                        : null,
-                    trackShape: wideTrack
-                        ? const RoundedRectSliderTrackShape()
-                        : null,
-                    activeTrackColor: wideTrack
-                        ? Colors.transparent
-                        : cs.primary,
-                    inactiveTrackColor: wideTrack
-                        ? Colors.transparent
-                        : cs.surfaceContainerHighest,
-                    thumbColor: wideTrack ? Colors.white : cs.primary,
-                    overlayColor: cs.primary.withValues(alpha: 0.12),
-                    tickMarkShape: ultra
-                        ? SliderTickMarkShape.noTickMark
-                        : const RoundSliderTickMarkShape(tickMarkRadius: 2),
-                    activeTickMarkColor: cs.onPrimary.withValues(alpha: 0.45),
-                    inactiveTickMarkColor: cs.onSurfaceVariant.withValues(
-                      alpha: 0.45,
-                    ),
-                  ),
-                  child: Semantics(
-                    label: 'Effort',
-                    value: value.label,
-                    child: Slider(
-                      key: ValueKey(sliderKey),
-                      value: sliderIndex.toDouble(),
-                      min: 0,
-                      max: (quickEfforts.length - 1).toDouble(),
-                      divisions: quickEfforts.length > 1
-                          ? quickEfforts.length - 1
-                          : null,
-                      label: quickEfforts[sliderIndex].label,
-                      onChanged: quickEfforts.length < 2
-                          ? null
-                          : (raw) {
-                              final next = quickEfforts[raw.round()];
-                              if (next == value) return;
-                              HapticFeedback.selectionClick();
-                              onChanged(next);
-                            },
-                    ),
-                  ),
+                  child: Icon(Icons.all_inclusive_rounded, color: cs.onPrimary),
                 ),
-              ],
+              ),
             ),
           ),
-          if (offerPersistent)
-            IconButton.filledTonal(
-              key: ValueKey('${sliderKey}_persistent'),
-              tooltip: 'Persistent',
-              isSelected: false,
-              style: IconButton.styleFrom(
-                minimumSize: const Size.square(32),
-                padding: const EdgeInsets.all(5),
-                iconSize: 21,
-                backgroundColor: Colors.white,
-                foregroundColor: const Color(0xff626266),
-                side: BorderSide(color: cs.outlineVariant),
-              ),
-              icon: const Icon(Icons.all_inclusive_rounded),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                onChanged(ReasoningEffort.persistent);
-              },
-            ),
-        ],
-      ),
+      ],
     );
   }
 }

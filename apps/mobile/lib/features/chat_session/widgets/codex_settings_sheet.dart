@@ -127,11 +127,6 @@ class _CodexSettingsSheetState extends State<CodexSettingsSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             CodexSettingsPanel(
-              stackedEffort:
-                  (widget.showPersistent &&
-                      _efforts.contains(ReasoningEffort.persistent)) ||
-                  _effort == ReasoningEffort.persistent ||
-                  _effort == ReasoningEffort.ultra,
               modelLabel: codexModelDisplayName(_model),
               effortLabel: _effort.label,
               speed: _speed,

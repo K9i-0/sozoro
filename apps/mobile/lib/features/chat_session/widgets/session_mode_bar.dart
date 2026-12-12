@@ -1821,7 +1821,6 @@ class _ModeBarProviderMark extends StatelessWidget {
 class _ModeBarModelLabel extends StatelessWidget {
   final Provider provider;
   final String label;
-  final TextSpan? richLabel;
   final double maxWidth;
 
   /// Marks such as fast mode, between the tool's mark and the name.
@@ -1830,7 +1829,6 @@ class _ModeBarModelLabel extends StatelessWidget {
   const _ModeBarModelLabel({
     required this.provider,
     required this.label,
-    this.richLabel,
     this.maxWidth = 130,
     this.indicators = const [],
   });
@@ -1846,8 +1844,8 @@ class _ModeBarModelLabel extends StatelessWidget {
           ...indicators,
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Text.rich(
-              richLabel ?? TextSpan(text: label),
+            child: Text(
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -2023,26 +2021,11 @@ class CodexModelChip extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final label = codexModelDisplayName(model);
     final suffix = reasoningEffort == null ? '' : ' ${reasoningEffort!.label}';
-    final accent = codexEffortAccent(context, reasoningEffort?.label ?? '');
-    final tier = speed != CodexSpeed.standard && speed != CodexSpeed.fast
-        ? ' · ${speed.label}'
-        : '';
 
     return _ModeBarModelLabel(
       provider: Provider.codex,
-      label: '$label$suffix$tier',
-      richLabel: accent == null
-          ? null
-          : TextSpan(
-              text: label,
-              children: [
-                TextSpan(
-                  text: suffix,
-                  style: TextStyle(color: accent),
-                ),
-                if (tier.isNotEmpty) TextSpan(text: tier),
-              ],
-            ),
+      label:
+          '$label$suffix${speed != CodexSpeed.standard && speed != CodexSpeed.fast ? ' · ${speed.label}' : ''}',
       indicators: [
         if (speed != CodexSpeed.standard) ...[
           Icon(Icons.bolt, size: 13, color: cs.primary),

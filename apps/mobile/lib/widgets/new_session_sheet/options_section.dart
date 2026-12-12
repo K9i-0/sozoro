@@ -914,11 +914,6 @@ class _CodexSettingsSwitcherState extends State<_CodexSettingsSwitcher> {
         : widget.reasoningEfforts.first;
 
     return CodexSettingsPanel(
-      stackedEffort:
-          (widget.showPersistent &&
-              widget.reasoningEfforts.contains(ReasoningEffort.persistent)) ||
-          effectiveEffort == ReasoningEffort.persistent ||
-          effectiveEffort == ReasoningEffort.ultra,
       modelLabel: codexModelDisplayName(
         widget.selectedModel ?? widget.models.firstOrNull ?? 'gpt-5.5',
       ),
