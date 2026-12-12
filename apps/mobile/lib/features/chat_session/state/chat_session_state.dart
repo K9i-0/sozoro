@@ -120,3 +120,26 @@ abstract class ApprovalState with _$ApprovalState {
     required Map<String, dynamic> input,
   }) = ApprovalAskUser;
 }
+
+/// A non-blocking Codex RPC stays actionable in its original chat entry.
+/// Keep the overlay as a fallback when that entry is outside the history window.
+extension CodexQuestionPresentation on ChatSessionState {
+  String? get inlineQuestionId {
+    if (approval case ApprovalAskUser(:final input, :final toolUseId)
+        when input['isBlocking'] == false) {
+      for (final entry in entries.reversed) {
+        if (entry
+            case ServerChatEntry(
+              message: PermissionRequestMessage(
+                toolName: 'AskUserQuestion',
+                toolUseId: final id,
+              ),
+            )
+            when id == toolUseId) {
+          return id;
+        }
+      }
+    }
+    return null;
+  }
+}

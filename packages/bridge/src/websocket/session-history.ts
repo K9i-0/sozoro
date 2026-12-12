@@ -469,7 +469,7 @@ export function sessionHistoryAssistantContent(
   const items: AssistantContent[] = [];
   for (const item of content) {
     if (item.type === "text" && typeof item.text === "string") {
-      items.push({ type: "text", text: item.text });
+      items.push({ type: "text", text: item.text, ...(item.asyncInput ? { asyncInput: item.asyncInput } : {}) });
     } else if (
       item.type === "thinking" &&
       typeof item.thinking === "string"

@@ -116,3 +116,27 @@ with profile and reasoning overrides), existing blocking/non-blocking question
 lifecycle tests, 10 Flutter pending-input state tests, TypeScript checking,
 and an isolated 0.163.0 ephemeral
 `thread/start` smoke test. No model turn or production Bridge restart is needed.
+
+## Sozoro with codex-cli 0.177.3
+
+Checked the installed app-server types (including experimental types) and
+read-only thread/turns/list with full items. Default mode can produce
+request_user_input_async. All five such items in the reported thread were
+agentMessage with delivery=async, questions and their Markdown rendering
+already in text. There is no pending request ID. Bridge carries optional
+asyncInput on the text block for live and restored messages. Older clients
+still see one Markdown copy. The app posts quoted answers as ordinary input
+(steer during a turn), so no approval state is created. A later user message
+quoting the first question is a display hint for answered cards only. Codex
+does not provide an answer ID here. The separate requestUserInput RPC still
+uses answer and server resolution. Only explicit isBlocking=false moves its
+active form into chat. Missing flags and tool approvals stay blocking.
+
+When all permission fields are absent, omit the permission overrides on
+thread/resume and use its resolved settings. Do not infer elevated access
+from another session or a new-session default.
+
+thread/name/set and thread/name/updated expose persistence and changes.
+getConversationSummary returns a preview, not a title generator. Until a
+generator is exposed, opt-in naming uses an ephemeral Codex helper on first
+assistant output with one bounded retry. Manual naming stops further attempts.

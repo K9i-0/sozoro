@@ -241,7 +241,7 @@ describe("CodexProcess (app-server)", () => {
       type: "subAgentActivity", id: "b", kind: "started", agentThreadId: "child", agentPath: "/worker",
     } });
     expect(messages.filter(m => m.type === "assistant").map(m => m.message.content[0])).toMatchObject([
-      { text: "Choose\n\nWhich?\n- A\n- B" },
+      { text: "Choose\n\nWhich?\n- A\n- B", asyncInput: { intro: "Choose" } },
       { name: "SubAgent", input: { tool: "started", receiverThreadIds: ["child"] } },
     ]);
     expect(messages.at(-1)).toMatchObject({ type: "tool_result", toolUseId: "b" });

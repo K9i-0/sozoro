@@ -53,18 +53,26 @@ function compactValue(value: unknown, depth: number): unknown {
     .map(([key, entry]) => [key, compactValue(entry, depth + 1)]));
 }
 
-// Async questions are display data, not a blocking requestUserInput RPC.
-// Keep the same readable fallback in live messages and restored history.
-export function codexAgentMessageText(item: Record<string, unknown>, text: string): string {
-  if (!Array.isArray(item.questions)) return text;
-  const sections = [text];
-  for (const question of item.questions) {
-    if (typeof question?.title !== "string" || !question.title.trim()) continue;
-    const options = Array.isArray(question.options)
-      ? question.options.filter((option: unknown) => typeof option === "string") : [];
-    sections.push([question.title, ...options.map((option: string) => `- ${option}`)].join("\n"));
-  }
-  return sections.filter(Boolean).join("\n\n");
+// Async questions are agent messages, not pending server requests. Keep
+// one plain text representation for older clients and read-only transcripts.
+export function codexAgentContent(item: Record<string, unknown>, text: string) {
+  const questions = (Array.isArray(item.questions) ? item.questions : []).flatMap((q, index) => {
+    if (typeof q?.title !== "string" || !q.title.trim()) return [];
+    const options: string[] = Array.isArray(q.options)
+      ? q.options.filter((o: unknown) => typeof o === "string" && o.trim()) : [];
+    return [{ id: String(index), question: q.title as string, options: options.map(label => ({ label })) }];
+  });
+  if (!questions.length) return { type: "text" as const, text };
+  const fallback = questions.map(q =>
+    [q.question, ...q.options.map(o => `- ${o.label}`)].join("\n"),
+  ).join("\n\n");
+  const body = text.trimEnd();
+  const intro = body.endsWith(fallback) ? body.slice(0, -fallback.length).trimEnd() : body;
+  return {
+    type: "text" as const,
+    text: [intro, fallback].filter(Boolean).join("\n\n"),
+    asyncInput: { intro, questions },
+  };
 }
 
 export function codexActivity(item: Record<string, unknown>) {

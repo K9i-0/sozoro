@@ -77,14 +77,14 @@ describe("codexThreadToSessionHistory", () => {
       startedAt: 1, completedAt: 10,
       items: [
         { type: "userMessage", startedAtMs: 1500, content: [{ type: "text", text: "hi" }] },
-        { type: "agentMessage", completedAtMs: 2001, text: "", questions: [{ title: "Why?", options: null }] },
+        { type: "agentMessage", completedAtMs: 2001, text: "Why?", questions: [{ title: "Why?", options: null }] },
         { type: "sleep", id: "s", durationMs: 1234 },
         { type: "imageView", id: "i", path: "/tmp/image.png" },
       ],
     }] });
     expect(history[0].timestamp).toBe("1970-01-01T00:00:01.500Z");
     expect(history[1]).toMatchObject({
-      timestamp: "1970-01-01T00:00:02.001Z", content: [{ text: "Why?" }],
+      timestamp: "1970-01-01T00:00:02.001Z", content: [{ text: "Why?", asyncInput: { questions: [{ question: "Why?" }] } }],
     });
     expect(history[2].content).toMatchObject([{ name: "Sleep", input: { durationMs: 1234 } }]);
     expect(history[4].content).toMatchObject([{ name: "ViewImage", input: { path: "/tmp/image.png" } }]);

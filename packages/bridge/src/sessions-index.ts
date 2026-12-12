@@ -1,4 +1,4 @@
-import { codexActivity, codexAgentMessageText } from "./codex-history.js";
+import { codexActivity, codexAgentContent } from "./codex-history.js";
 import {
   cleanClaudeCompactSummary,
   normalizeClaudeCompactMetadata,
@@ -2983,6 +2983,7 @@ export async function getCodexSessionIndexMetadata(
 // ---- Session history from JSONL files ----
 
 export type SessionHistoryContentItem = {
+  asyncInput?: Record<string, unknown>;
   type: string;
   text?: string;
   thinking?: string;
@@ -3209,7 +3210,7 @@ export function codexThreadToSessionHistory(
           appendTextMessage(
             messages,
             "assistant",
-            codexAgentMessageText(item, stringValue(item.text) ?? ""),
+            codexAgentContent(item, stringValue(item.text) ?? ""),
             itemTimestamp,
             itemId,
           );
@@ -3434,10 +3435,11 @@ function parseObjectLike(value: unknown): Record<string, unknown> {
 function appendTextMessage(
   messages: SessionHistoryMessage[],
   role: "user" | "assistant",
-  text: string,
+  value: string | ReturnType<typeof codexAgentContent>,
   timestamp?: string,
   uuid?: string,
 ): boolean {
+  const text = typeof value === "string" ? value : value.text;
   const normalized = text.trim();
   if (!normalized) return false;
 
@@ -3458,7 +3460,7 @@ function appendTextMessage(
   messages.push({
     role,
     ...(uuid ? { uuid } : {}),
-    content: [{ type: "text", text }],
+    content: [typeof value === "string" ? { type: "text", text } : value],
     ...(timestamp ? { timestamp } : {}),
   });
   return true;

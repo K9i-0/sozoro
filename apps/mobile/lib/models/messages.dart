@@ -18,7 +18,12 @@ bool isCodexAutoReviewApprovalsReviewer(String? value) {
 sealed class AssistantContent {
   factory AssistantContent.fromJson(Map<String, dynamic> json) {
     return switch (json['type'] as String) {
-      'text' => TextContent(text: json['text'] as String),
+      'text' => TextContent(
+        text: json['text'] as String,
+        asyncInput: json['asyncInput'] is Map<String, dynamic>
+            ? json['asyncInput'] as Map<String, dynamic>
+            : null,
+      ),
       'tool_use' => ToolUseContent(
         id: json['id'] as String,
         name: json['name'] as String,
@@ -34,7 +39,8 @@ sealed class AssistantContent {
 
 class TextContent implements AssistantContent {
   final String text;
-  const TextContent({required this.text});
+  final Map<String, dynamic>? asyncInput;
+  const TextContent({required this.text, this.asyncInput});
 }
 
 class ToolUseContent implements AssistantContent {

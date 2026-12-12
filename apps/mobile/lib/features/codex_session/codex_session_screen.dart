@@ -745,7 +745,9 @@ class _CodexChatBody extends HookWidget {
             projectPath: cubit.state.projectPath,
             worktreePath: cubit.state.worktreePath,
             status: cubit.state.status,
-            approval: cubit.state.approval,
+            approval: cubit.state.inlineQuestionId == null
+                ? cubit.state.approval
+                : const ApprovalState.none(),
             inPlanMode: cubit.state.inPlanMode,
             queuedInput: cubit.state.queuedInput,
             goal: cubit.state.goal,

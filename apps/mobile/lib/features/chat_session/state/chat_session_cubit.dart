@@ -1986,6 +1986,28 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     return command == '/goal' || command.startsWith('/goal ');
   }
 
+  /// Codex async agent messages have no outstanding RPC. Quote the questions
+  /// so even a later turn can associate the answers with their prompts.
+  Future<bool> answerAsyncQuestions(
+    List<Map<String, dynamic>> questions,
+    String result,
+  ) {
+    final answers = questions.length == 1
+        ? {questions.first['id']: result}
+        : (jsonDecode(result) as Map)['answers'] as Map;
+    final text = [
+      for (final q in questions)
+        if (answers[q['id']] != null)
+          '> ${q['question']}\n\n${answers[q['id']]}',
+    ].join('\n\n');
+    return sendMessage(
+      text,
+      delivery: supportsInputDelivery && state.status == ProcessStatus.running
+          ? InputDelivery.steer
+          : null,
+    );
+  }
+
   Future<bool> sendMessage(
     String text, {
     List<({Uint8List bytes, String mimeType})>? images,

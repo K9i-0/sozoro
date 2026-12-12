@@ -20,7 +20,7 @@ import {
   type CodexTransport,
 } from "./codex-transport.js";
 import type { SessionEnvResolver } from "./session-shell-env.js";
-import { codexActivity, codexAgentMessageText, compactCodexHistoryItem } from "./codex-history.js";
+import { codexActivity, codexAgentContent, compactCodexHistoryItem } from "./codex-history.js";
 import { codexThreadToSessionHistory } from "./sessions-index.js";
 import { codexCliJoinTarget } from "./codex-app-server-config.js";
 import {
@@ -81,6 +81,7 @@ export interface CodexProcessEvents {
   status: [ProcessStatus];
   exit: [number | null];
   input_ready: [];
+  thread_name: [name: string];
   usage_limit: [retryAt?: number];
 }
 
@@ -4020,7 +4021,8 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         const pendingText = usedUnknownPendingText
           ? (unknownPendingText ?? "")
           : (directPendingText ?? "");
-        const text = codexAgentMessageText(item, hasCompletedText ? completedText : pendingText);
+        const content = codexAgentContent(item, hasCompletedText ? completedText : pendingText);
+        const { text } = content;
         this.pendingAgentTextByItemId.delete(itemId);
         if (usedUnknownPendingText || matchedUnknownPendingText) {
           this.pendingAgentTextByItemId.delete(UNKNOWN_AGENT_ITEM_ID);
@@ -4048,7 +4050,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
           message: {
             id: itemId,
             role: "assistant",
-            content: [{ type: "text", text }],
+            content: [content],
             model: this.getMessageModel(),
           },
         });
@@ -5405,7 +5407,7 @@ function formatFileChangesWithDiff(changes: unknown): string {
 }
 
 function extractAgentText(item: Record<string, unknown>): string {
-  return codexAgentMessageText(item, extractAgentBody(item));
+  return codexAgentContent(item, extractAgentBody(item)).text;
 }
 
 function extractAgentBody(item: Record<string, unknown>): string {

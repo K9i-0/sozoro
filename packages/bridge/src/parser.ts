@@ -44,6 +44,7 @@ export type { PerformanceFilter } from "./performance-mode.js";
 // ---- Assistant message content types (used by ServerMessage and session.ts) ----
 
 export interface AssistantTextContent {
+  asyncInput?: Record<string, unknown>;
   type: "text";
   text: string;
 }

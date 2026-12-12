@@ -2213,7 +2213,7 @@ export class SessionManager {
       const blocks: SessionHistoryContentItem[] = msg.message.content.map(
         (block) =>
           block.type === "text"
-            ? { type: "text", text: block.text }
+            ? { ...block }
             : block.type === "thinking"
               ? { type: "thinking", thinking: block.thinking }
               : {
