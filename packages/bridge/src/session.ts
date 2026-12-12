@@ -909,6 +909,27 @@ export class SessionManager {
           });
         }
 
+        // Claude sends a names-only init every turn; keep the descriptions
+        // from supportedCommands() so the app's command list does not lose them.
+        if (
+          effectiveProvider === "claude" &&
+          msg.type === "system" &&
+          msg.subtype === "init" &&
+          msg.slashCommands &&
+          !msg.skillMetadata
+        ) {
+          const names = new Set(msg.slashCommands);
+          const metadata = this.commandCache
+            .get(this.commandCacheKey(effectiveProvider, effectiveCwd))
+            ?.skillMetadata?.filter(
+              (entry) => typeof entry.name === "string" && names.has(entry.name),
+            )
+            .map(({ shortDescription: _short, ...entry }) => entry);
+          if (metadata && metadata.length > 0) {
+            msg = { ...msg, skillMetadata: metadata } as ServerMessage;
+          }
+        }
+
         if (effectiveProvider === "claude") {
           // Capture Claude session_id from result events
           if (msg.type === "result" && "sessionId" in msg && msg.sessionId) {

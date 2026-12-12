@@ -532,6 +532,46 @@ describe("SessionManager codex path", () => {
     ).toEqual(["claude-command"]);
   });
 
+  it("keeps Claude command descriptions on the names-only init", () => {
+    const sent: ServerMessage[] = [];
+    const manager = new SessionManager((_id, msg) => sent.push(msg));
+    manager.create("/tmp/claude-commands", undefined, undefined, undefined, "claude");
+
+    sdkInstances[0].emit("message", {
+      type: "system",
+      subtype: "supported_commands",
+      slashCommands: ["compact", "deploy"],
+      skills: ["deploy"],
+      skillMetadata: [{
+        name: "deploy",
+        path: "",
+        description: "Ship it (project)",
+        shortDescription: "Ship it (project)",
+        enabled: true,
+        scope: "project",
+      }],
+    } satisfies ServerMessage);
+    sdkInstances[0].emit("message", {
+      type: "system",
+      subtype: "init",
+      sessionId: "s1",
+      model: "m",
+      slashCommands: ["compact", "deploy"],
+      skills: [],
+    } satisfies ServerMessage);
+
+    const init = sent.find(
+      (m) => m.type === "system" && m.subtype === "init",
+    ) as Extract<ServerMessage, { type: "system" }> | undefined;
+    expect(init?.skillMetadata).toEqual([{
+      name: "deploy",
+      path: "",
+      description: "Ship it (project)",
+      enabled: true,
+      scope: "project",
+    }]);
+  });
+
   it("keys completion caches by the effective worktree cwd", () => {
     const manager = new SessionManager(() => {});
     manager.create(
