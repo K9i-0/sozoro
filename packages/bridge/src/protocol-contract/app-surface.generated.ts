@@ -530,7 +530,7 @@ export type AppSent =
       type: "resume_session";
       from: "ClientMessage.resumeSession";
       always: "projectPath" | "sessionId" | "type";
-      sometimes: "additionalWritableRoots" | "approvalPolicy" | "approvalsReviewer" | "claudeFastMode" | "claudeUltracode" | "codexPermissionsMode" | "effort" | "executionMode" | "fallbackModel" | "forkSession" | "maxBudgetUsd" | "maxTurns" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "persistSession" | "planMode" | "profile" | "projectId" | "projectName" | "provider" | "resumeRequestId" | "sandboxMode" | "serviceTier" | "webSearchMode" | "workspaceKind";
+      sometimes: "additionalWritableRoots" | "approvalPolicy" | "approvalsReviewer" | "claudeFastMode" | "claudeUltracode" | "codexPermissionsMode" | "effort" | "executionMode" | "fallbackModel" | "forkSession" | "maxBudgetUsd" | "maxTurns" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "persistSession" | "planMode" | "profile" | "projectId" | "projectName" | "provider" | "resumeRequestId" | "sandboxMode" | "serviceTier" | "webSearchMode" | "workspaceKind" | "workspaceNetworkOptIn";
     }
   | {
       type: "reveal_file";
@@ -644,7 +644,7 @@ export type AppSent =
       type: "start";
       from: "ClientMessage.start";
       always: "projectPath" | "type";
-      sometimes: "additionalWritableRoots" | "approvalPolicy" | "approvalsReviewer" | "autoRename" | "claudeFastMode" | "claudeUltracode" | "codexPermissionsMode" | "continue" | "effort" | "executionMode" | "existingWorktreePath" | "fallbackModel" | "forkSession" | "initialPrompt" | "maxBudgetUsd" | "maxTurns" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "persistSession" | "planMode" | "profile" | "projectId" | "projectName" | "provider" | "requestId" | "sandboxMode" | "serviceTier" | "sessionId" | "useWorktree" | "webSearchMode" | "workspaceKind" | "worktreeBranch";
+      sometimes: "additionalWritableRoots" | "approvalPolicy" | "approvalsReviewer" | "autoRename" | "claudeFastMode" | "claudeUltracode" | "codexPermissionsMode" | "continue" | "effort" | "executionMode" | "existingWorktreePath" | "fallbackModel" | "forkSession" | "initialPrompt" | "maxBudgetUsd" | "maxTurns" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "persistSession" | "planMode" | "profile" | "projectId" | "projectName" | "provider" | "requestId" | "sandboxMode" | "serviceTier" | "sessionId" | "useWorktree" | "webSearchMode" | "workspaceKind" | "workspaceNetworkOptIn" | "worktreeBranch";
     }
   | {
       type: "steer_queued_input";

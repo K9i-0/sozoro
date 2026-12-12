@@ -285,6 +285,8 @@ export type ClientMessage =
       modelReasoningEffort?: string;
       serviceTier?: string;
       networkAccessEnabled?: boolean;
+      /** Wire-only consent marker consumed by parseClientMessage. */
+      workspaceNetworkOptIn?: boolean;
       webSearchMode?: string;
       additionalWritableRoots?: string[];
       projectId?: string;
@@ -522,6 +524,8 @@ export type ClientMessage =
       modelReasoningEffort?: string;
       serviceTier?: string;
       networkAccessEnabled?: boolean;
+      /** Wire-only consent marker consumed by parseClientMessage. */
+      workspaceNetworkOptIn?: boolean;
       webSearchMode?: string;
       additionalWritableRoots?: string[];
       projectId?: string;
