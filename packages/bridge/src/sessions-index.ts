@@ -10,6 +10,7 @@ import {
   writeFile,
   appendFile,
   stat,
+  access,
   open,
   type FileHandle,
 } from "node:fs/promises";
@@ -985,8 +986,30 @@ async function parseClaudeJsonlFileFast(
   return chunks?.entry ?? null;
 }
 
-async function hydrateClaudeIndexedEntry(
+/**
+ * The transcript an index entry points at: fullPath, else the copy in the
+ * project directory (fullPath goes stale when a project moves). null when
+ * neither exists, so the entry has nothing to open.
+ */
+async function resolveClaudeIndexedTranscript(
   dirPath: string,
+  entry: RawSessionEntry,
+): Promise<string | null> {
+  const candidates = [
+    ...(entry.fullPath ? [entry.fullPath] : []),
+    join(dirPath, `${entry.sessionId}.jsonl`),
+  ];
+  for (const candidate of candidates) {
+    try {
+      await access(candidate);
+      return candidate;
+    } catch { /* try the next one */ }
+  }
+  return null;
+}
+
+async function hydrateClaudeIndexedEntry(
+  transcriptPath: string,
   entry: RawSessionEntry,
 ): Promise<SessionIndexEntry | null> {
   if (isAutoRenamePromptText(entry.firstPrompt ?? "")) return null;
@@ -1017,8 +1040,7 @@ async function hydrateClaudeIndexedEntry(
 
   if (!needsJsonlRepair) return base;
 
-  const fallbackPath = entry.fullPath || join(dirPath, `${entry.sessionId}.jsonl`);
-  const parsedChunks = await parseClaudeJsonlChunksFast(entry.sessionId, fallbackPath);
+  const parsedChunks = await parseClaudeJsonlChunksFast(entry.sessionId, transcriptPath);
   if (!parsedChunks?.entry) return base;
   const parsed = parsedChunks.entry;
   if (isAutoRenamePromptText(parsed.firstPrompt)) return null;
@@ -1350,20 +1372,23 @@ export async function getAllRecentSessions(
             // does not read the same transcript again.
             indexedIds.add(entry.sessionId);
 
+            // The index outlives deleted transcripts; such entries cannot
+            // be opened or resumed.
+            const transcriptPath = await resolveClaudeIndexedTranscript(dirPath, entry);
+            if (!transcriptPath) continue;
+
             let name: string | undefined;
             if (includeOnlyNamedClaude) {
               // Sozoro/SDK renames only append a JSONL custom-title line, so
               // the index customTitle alone misses renamed sessions.
-              const jsonlTitle = await getClaudeJsonlCustomTitle(
-                entry.fullPath || join(dirPath, `${entry.sessionId}.jsonl`),
-              );
+              const jsonlTitle = await getClaudeJsonlCustomTitle(transcriptPath);
               // Only an absent JSONL title falls back to the index. A cleared
               // title ("") must not resurrect a stale index customTitle.
               name = jsonlTitle !== undefined ? jsonlTitle : entry.customTitle;
               if (!name) continue;
             }
 
-            const hydrated = await hydrateClaudeIndexedEntry(dirPath, entry);
+            const hydrated = await hydrateClaudeIndexedEntry(transcriptPath, entry);
             if (hydrated) {
               // fullPath can be stale (moved projects); keep the directory
               // copy too. Missing files are a no-match for content search.

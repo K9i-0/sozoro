@@ -8,6 +8,8 @@ import {
   rmSync,
   statSync,
   utimesSync,
+  readFileSync,
+  existsSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -30,6 +32,18 @@ import {
   getClaudeSessionName,
 } from "./sessions-index.js";
 import { buildAutoRenamePrompt } from "./auto-rename.js";
+
+
+/** Index entries count only when their transcript exists; create empty ones. */
+function touchIndexedTranscripts(projectDir: string): void {
+  const index = JSON.parse(
+    readFileSync(join(projectDir, "sessions-index.json"), "utf-8"),
+  ) as { entries: Array<{ sessionId: string; fullPath?: string }> };
+  for (const entry of index.entries) {
+    const path = entry.fullPath ?? join(projectDir, `${entry.sessionId}.jsonl`);
+    if (!existsSync(path)) writeFileSync(path, "");
+  }
+}
 
 describe("pathToSlug", () => {
   it("converts a path to Claude directory slug", () => {
@@ -2736,6 +2750,7 @@ describe("claude namedOnly optimization", () => {
       }),
     );
 
+    touchIndexedTranscripts(projectDir);
     const result = await getAllRecentSessions({
       provider: "claude",
       namedOnly: true,
@@ -2783,6 +2798,7 @@ describe("claude namedOnly optimization", () => {
       }),
     );
 
+    touchIndexedTranscripts(projectDir);
     const result = await getAllRecentSessions({
       provider: "claude",
       sessionId: "target-s2",
@@ -2833,6 +2849,7 @@ describe("claude namedOnly optimization", () => {
       }),
     );
 
+    touchIndexedTranscripts(projectDir);
     const result = await getAllRecentSessions({
       provider: "claude",
       limit: 200,
@@ -4159,6 +4176,7 @@ describe("pinned recent sessions", () => {
         })),
       }),
     );
+    touchIndexedTranscripts(projectDir);
   }
 
   it("returns a pinned Claude session beyond the first page", async () => {

@@ -161,3 +161,29 @@ describe("Claude metadata beyond the 8KB tail", () => {
     expect((await scanJsonlDir(home.dir()))[0].modified).toBe(T2);
   });
 });
+
+describe("Claude sessions-index entries", () => {
+  const home = useTempHome();
+
+  it("drops entries whose transcript was deleted and finds moved ones", async () => {
+    const entry = (sessionId: string, fullPath: string) => ({
+      sessionId, fullPath, firstPrompt: `${sessionId} prompt`,
+      created: "2026-12-01T00:00:00.000Z", modified: "2026-12-01T00:00:00.000Z",
+      gitBranch: "main", projectPath: PROJECT, isSidechain: false,
+    });
+    writeFileSync(join(home.dir(), "sessions-index.json"), JSON.stringify({
+      version: 1,
+      entries: [
+        entry("alive", join(home.dir(), "alive.jsonl")),
+        entry("moved", "/nonexistent/old-project/moved.jsonl"),
+        entry("ghost", join(home.dir(), "ghost.jsonl")),
+      ],
+    }));
+    for (const sid of ["alive", "moved"]) {
+      writeFileSync(join(home.dir(), `${sid}.jsonl`), userLine(sid, `${sid} prompt`, "2026-12-01T00:00:00.000Z") + "\n");
+    }
+
+    const recent = await getAllRecentSessions({ provider: "claude" } as never);
+    expect(recent.sessions.map((s) => s.sessionId).sort()).toEqual(["alive", "moved"]);
+  });
+});
