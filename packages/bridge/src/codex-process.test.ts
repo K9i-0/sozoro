@@ -181,6 +181,72 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
+  it.each([true, false])("sends workspace and search config on start and resume (network=%s)", async (network) => {
+    const proc = new CodexProcess("linux");
+    const request = vi.spyOn(proc as any, "request").mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === "config/read") {
+        return { config: { sandbox_workspace_write: { writable_roots: ["/tmp/configured"] } } };
+      }
+      return { thread: { id: "thread-settings" } };
+    });
+    try {
+      proc.start("/tmp/project", {
+        ...(network ? {} : { threadId: "thread-settings" }),
+        sandboxMode: "workspace-write", networkAccessEnabled: network,
+        additionalWritableRoots: ["/tmp/extra"], webSearchMode: "disabled",
+      });
+      await proc.waitUntilReady();
+      const params = request.mock.calls.find(([method]) =>
+        method === (network ? "thread/start" : "thread/resume"))?.[1];
+      expect(params).toMatchObject({ config: {
+        web_search: "disabled",
+        sandbox_workspace_write: {
+          network_access: network, writable_roots: ["/tmp/configured", "/tmp/extra"],
+        },
+      } });
+      expect(params).not.toHaveProperty("sandboxPolicy");
+      expect(params).not.toHaveProperty("webSearchMode");
+    } finally {
+      proc.stop();
+    }
+  });
+
+  it("rejects a running thread that retained network access after disabling it", async () => {
+    const proc = new CodexProcess("linux");
+    vi.spyOn(proc as any, "request").mockResolvedValue({
+      thread: { id: "running" }, sandbox: { type: "workspaceWrite", networkAccess: true },
+    });
+    try {
+      proc.start("/tmp/project", {
+        threadId: "running", sandboxMode: "workspace-write", networkAccessEnabled: false,
+      });
+      await expect(proc.waitUntilReady()).rejects.toThrow("retained network access");
+    } finally {
+      proc.stop();
+    }
+  });
+
+  it("includes async choices alongside streamed text and reports completed activity", () => {
+    const proc = new CodexProcess("linux");
+    const messages: any[] = [];
+    proc.on("message", (message) => messages.push(message));
+    const notify = (method: string, params: unknown) => (proc as any).handleNotification(method, params);
+    notify("turn/started", { turn: { id: "t" } });
+    notify("item/agentMessage/delta", { itemId: "a", delta: "Choose" });
+    notify("item/completed", { item: {
+      type: "agentMessage", id: "a", delivery: "async", text: "",
+      questions: [{ title: "Which?", options: ["A", "B"] }],
+    } });
+    notify("item/completed", { item: {
+      type: "subAgentActivity", id: "b", kind: "started", agentThreadId: "child", agentPath: "/worker",
+    } });
+    expect(messages.filter(m => m.type === "assistant").map(m => m.message.content[0])).toMatchObject([
+      { text: "Choose\n\nWhich?\n- A\n- B" },
+      { name: "SubAgent", input: { tool: "started", receiverThreadIds: ["child"] } },
+    ]);
+    expect(messages.at(-1)).toMatchObject({ type: "tool_result", toolUseId: "b" });
+  });
+
   it.each([false, true])("preserves inherited Ultrafast settings before input (resume=%s)", async (resume) => {
     const proc = new CodexProcess("linux");
     const requests: Array<{ method: string; params: any }> = [];
@@ -2357,10 +2423,10 @@ describe("CodexProcess (app-server)", () => {
       .mockResolvedValueOnce({ data: [{ id: "turn1", items: [], status: "completed", startedAt: 1 }], nextCursor: "turn-page2" })
       .mockResolvedValueOnce({ data: [{ id: "turn2", items: [], status: "completed" }], nextCursor: null })
       .mockResolvedValueOnce({ data: [{ turnId: "turn1", item: first }], nextCursor: "item-page2" })
-      .mockResolvedValueOnce({ data: [{ turnId: "turn1", item: second }, { turnId: "turn2", item: first }], nextCursor: null });
+      .mockResolvedValueOnce({ data: [{ turnId: "turn1", item: second, completedAtMs: 2001 }, { turnId: "turn2", item: first }], nextCursor: null });
     await expect(proc.readThread("thr_read")).resolves.toEqual({
       id: "thr_read", turns: [
-        { id: "turn1", items: [first, second], itemsView: "full", status: "completed", startedAt: 1 },
+        { id: "turn1", items: [first, { ...second, completedAtMs: 2001 }], itemsView: "full", status: "completed", startedAt: 1 },
         { id: "turn2", items: [first], itemsView: "full", status: "completed" },
       ],
     });

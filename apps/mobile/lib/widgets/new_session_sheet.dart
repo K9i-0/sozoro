@@ -332,7 +332,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   var _codexSandboxMode = SandboxMode.on; // Codex default = ON
   ReasoningEffort _modelReasoningEffort = ReasoningEffort.high;
   CodexSpeed _codexSpeed = CodexSpeed.standard;
-  bool _networkAccessEnabled = true;
+  bool _networkAccessEnabled = false;
   WebSearchMode? _webSearchMode;
   bool _codexApprovalPolicyTouched = false;
   bool _codexAutoReviewTouched = false;

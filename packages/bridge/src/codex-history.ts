@@ -52,3 +52,39 @@ function compactValue(value: unknown, depth: number): unknown {
   return Object.fromEntries(Object.entries(record)
     .map(([key, entry]) => [key, compactValue(entry, depth + 1)]));
 }
+
+// Async questions are display data, not a blocking requestUserInput RPC.
+// Keep the same readable fallback in live messages and restored history.
+export function codexAgentMessageText(item: Record<string, unknown>, text: string): string {
+  if (!Array.isArray(item.questions)) return text;
+  const sections = [text];
+  for (const question of item.questions) {
+    if (typeof question?.title !== "string" || !question.title.trim()) continue;
+    const options = Array.isArray(question.options)
+      ? question.options.filter((option: unknown) => typeof option === "string") : [];
+    sections.push([question.title, ...options.map((option: string) => `- ${option}`)].join("\n"));
+  }
+  return sections.filter(Boolean).join("\n\n");
+}
+
+export function codexActivity(item: Record<string, unknown>) {
+  switch (item.type) {
+    case "subAgentActivity":
+      return {
+        name: "SubAgent",
+        input: {
+          tool: item.kind, agentPath: item.agentPath,
+          receiverThreadIds: [item.agentThreadId],
+          ...(item.model ? { model: item.model } : {}),
+          ...(item.reasoningEffort ? { reasoningEffort: item.reasoningEffort } : {}),
+        },
+        content: `${item.agentPath ?? item.agentThreadId}: ${item.kind}`,
+      };
+    case "sleep":
+      return { name: "Sleep", input: { durationMs: item.durationMs }, content: `${item.durationMs} ms` };
+    case "imageView":
+      return { name: "ViewImage", input: { path: item.path }, content: String(item.path) };
+    default:
+      return undefined;
+  }
+}

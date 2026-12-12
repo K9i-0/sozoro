@@ -5,6 +5,18 @@ import {
   parseClientMessage,
 } from "./parser.js";
 
+it.each(["start", "resume_session"])("requires explicit workspace network opt-in for %s", (type) => {
+  const parse = (workspaceNetworkOptIn?: unknown, networkAccessEnabled = true) =>
+    parseClientMessage(JSON.stringify({
+      type, projectPath: "/tmp/project", sessionId: "thread", provider: "codex",
+      networkAccessEnabled, workspaceNetworkOptIn,
+    }));
+  expect(parse()).not.toHaveProperty("networkAccessEnabled");
+  expect(parse(true)).toMatchObject({ networkAccessEnabled: true });
+  expect(parse(undefined, false)).toMatchObject({ networkAccessEnabled: false });
+  expect(parse("true")).toBeNull();
+});
+
 // ---- normalizeToolResultContent ----
 
 describe("normalizeToolResultContent", () => {

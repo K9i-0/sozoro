@@ -1,3 +1,4 @@
+import { codexActivity, codexAgentMessageText } from "./codex-history.js";
 import {
   cleanClaudeCompactSummary,
   normalizeClaudeCompactMetadata,
@@ -2912,6 +2913,11 @@ export function isCodexUserTurnUuid(uuid: string | undefined): uuid is string {
   return typeof uuid === "string" && /^codex:user-turn:\d+$/.test(uuid);
 }
 
+function millisecondsToIsoTimestamp(value: unknown): string | undefined {
+  if (typeof value !== "number") return undefined;
+  return new Date(value).toJSON() ?? undefined;
+}
+
 function numberToIsoTimestamp(value: unknown): string | undefined {
   return typeof value === "number" && Number.isFinite(value)
     ? new Date(value * 1000).toISOString()
@@ -3049,7 +3055,15 @@ export function codexThreadToSessionHistory(
       if (!item || typeof item.type !== "string") continue;
       const rawItemId = stringValue(item.id);
       const itemId = rawItemId ?? `codex-item-${messages.length}`;
-      const itemTimestamp = turnCompletedAt ?? turnStartedAt;
+      const itemStartedAt = millisecondsToIsoTimestamp(item.startedAtMs);
+      const itemTimestamp = millisecondsToIsoTimestamp(item.completedAtMs)
+        ?? itemStartedAt ?? turnCompletedAt ?? turnStartedAt;
+      const activity = codexActivity(item);
+      if (activity) {
+        appendToolUseMessage(messages, itemId, activity.name, activity.input);
+        appendCodexOfficialToolResult(messages, itemId, activity.name, activity.content, itemTimestamp);
+        continue;
+      }
 
       switch (item.type) {
         case "userMessage": {
@@ -3071,7 +3085,7 @@ export function codexThreadToSessionHistory(
             ...(imageCount > 0 ? { imageCount } : {}),
             ...(imagePaths.length > 0 ? { imagePaths } : {}),
             ...(imageBase64.length > 0 ? { imageBase64 } : {}),
-            ...(turnStartedAt ? { timestamp: turnStartedAt } : {}),
+            ...((itemStartedAt ?? turnStartedAt) ? { timestamp: itemStartedAt ?? turnStartedAt } : {}),
           });
           break;
         }
@@ -3080,7 +3094,7 @@ export function codexThreadToSessionHistory(
           appendTextMessage(
             messages,
             "assistant",
-            stringValue(item.text) ?? "",
+            codexAgentMessageText(item, stringValue(item.text) ?? ""),
             itemTimestamp,
             itemId,
           );

@@ -58,6 +58,24 @@ describe("pathToSlug", () => {
 });
 
 describe("codexThreadToSessionHistory", () => {
+  it("restores paginated item timestamps, activities and async questions", () => {
+    const history = codexThreadToSessionHistory({ turns: [{
+      startedAt: 1, completedAt: 10,
+      items: [
+        { type: "userMessage", startedAtMs: 1500, content: [{ type: "text", text: "hi" }] },
+        { type: "agentMessage", completedAtMs: 2001, text: "", questions: [{ title: "Why?", options: null }] },
+        { type: "sleep", id: "s", durationMs: 1234 },
+        { type: "imageView", id: "i", path: "/tmp/image.png" },
+      ],
+    }] });
+    expect(history[0].timestamp).toBe("1970-01-01T00:00:01.500Z");
+    expect(history[1]).toMatchObject({
+      timestamp: "1970-01-01T00:00:02.001Z", content: [{ text: "Why?" }],
+    });
+    expect(history[2].content).toMatchObject([{ name: "Sleep", input: { durationMs: 1234 } }]);
+    expect(history[4].content).toMatchObject([{ name: "ViewImage", input: { path: "/tmp/image.png" } }]);
+  });
+
   it("keeps context compaction items as markers", () => {
     const history = codexThreadToSessionHistory({
       turns: [

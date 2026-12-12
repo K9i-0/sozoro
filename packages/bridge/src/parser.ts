@@ -2109,6 +2109,7 @@ function hasValidSessionOptions(msg: Record<string, unknown>): boolean {
     isOptionalNonEmptyString(msg.modelReasoningEffort) &&
     isOptionalNonEmptyString(msg.serviceTier) &&
     isOptionalBoolean(msg.networkAccessEnabled) &&
+    isOptionalBoolean(msg.workspaceNetworkOptIn) &&
     isOptionalEnum(msg.permissionMode, PERMISSION_MODES) &&
     isOptionalEnum(msg.executionMode, EXECUTION_MODES) &&
     isOptionalEnum(msg.approvalPolicy, APPROVAL_POLICIES) &&
@@ -3566,6 +3567,14 @@ export function parseClientMessage(data: string): ClientMessage | null {
         return null;
     }
 
+    // Older clients always sent true by default. Never convert that into
+    // a new workspace network grant on upgrade.
+    if (msg.type === "start" || msg.type === "resume_session") {
+      if (msg.networkAccessEnabled === true && msg.workspaceNetworkOptIn !== true) {
+        delete msg.networkAccessEnabled;
+      }
+      delete msg.workspaceNetworkOptIn;
+    }
     return msg as unknown as ClientMessage;
   } catch {
     return null;

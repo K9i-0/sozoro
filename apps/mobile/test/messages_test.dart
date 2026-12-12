@@ -821,6 +821,7 @@ void main() {
       expect(json['profile'], 'ccpocket');
       expect(json['modelReasoningEffort'], 'high');
       expect(json['networkAccessEnabled'], true);
+      expect(json['workspaceNetworkOptIn'], true);
       expect(json['webSearchMode'], 'live');
       expect(json['additionalWritableRoots'], ['/tmp/shared']);
       expect(json['autoRename'], true);

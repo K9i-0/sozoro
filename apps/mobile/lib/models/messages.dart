@@ -6924,6 +6924,7 @@ class ClientMessage {
       'modelReasoningEffort': ?modelReasoningEffort,
       'serviceTier': ?serviceTier,
       'networkAccessEnabled': ?networkAccessEnabled,
+      if (networkAccessEnabled == true) 'workspaceNetworkOptIn': true,
       'webSearchMode': ?webSearchMode,
       if (additionalWritableRoots != null && additionalWritableRoots.isNotEmpty)
         'additionalWritableRoots': additionalWritableRoots,
@@ -7477,6 +7478,7 @@ class ClientMessage {
       'modelReasoningEffort': ?modelReasoningEffort,
       'serviceTier': ?serviceTier,
       'networkAccessEnabled': ?networkAccessEnabled,
+      if (networkAccessEnabled == true) 'workspaceNetworkOptIn': true,
       'webSearchMode': ?webSearchMode,
       'resumeRequestId': ?resumeRequestId,
       if (additionalWritableRoots != null && additionalWritableRoots.isNotEmpty)

@@ -451,6 +451,14 @@ void main() {
       expect(restored.codexAutoReviewEnabled, isFalse);
       expect(restored.codexSpeed, CodexSpeed.fast);
       expect(restored.webSearchMode, WebSearchMode.live);
+      expect(restored.networkAccessEnabled, isTrue);
+      final legacy = Map<String, dynamic>.from(json)
+        ..remove('workspaceNetworkAccess')
+        ..['networkAccessEnabled'] = true;
+      expect(
+        sessionStartDefaultsFromJson(legacy)?.networkAccessEnabled,
+        isNull,
+      );
     });
 
     test('serializes and restores codex auto review default', () {
