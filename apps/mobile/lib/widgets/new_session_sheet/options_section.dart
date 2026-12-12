@@ -16,6 +16,7 @@ class NewSessionOptionsSection extends StatelessWidget {
   final AppColors appColors;
   final Provider provider;
   final bool showExtendedCodexEfforts;
+  final bool showCodexPersistent;
   final ModelPickerStyle modelPickerStyle;
   final PermissionMode claudePermissionMode;
   final ValueChanged<PermissionMode> onClaudePermissionModeChanged;
@@ -103,6 +104,7 @@ class NewSessionOptionsSection extends StatelessWidget {
     required this.appColors,
     required this.provider,
     required this.showExtendedCodexEfforts,
+    required this.showCodexPersistent,
     required this.modelPickerStyle,
     required this.claudePermissionMode,
     required this.onClaudePermissionModeChanged,
@@ -667,6 +669,7 @@ class NewSessionOptionsSection extends StatelessWidget {
               reasoningEffort: modelReasoningEffort,
               onReasoningEffortChanged: onModelReasoningEffortChanged,
               showExtendedEfforts: showExtendedCodexEfforts,
+              showPersistent: showCodexPersistent,
               modelPickerStyle: modelPickerStyle,
               speed: codexSpeed,
               availableSpeeds: codexAvailableSpeeds,
@@ -848,6 +851,7 @@ class _CodexSettingsSwitcher extends StatefulWidget {
   final ReasoningEffort reasoningEffort;
   final ValueChanged<ReasoningEffort> onReasoningEffortChanged;
   final bool showExtendedEfforts;
+  final bool showPersistent;
   final ModelPickerStyle modelPickerStyle;
   final CodexSpeed speed;
   final List<CodexSpeed> availableSpeeds;
@@ -862,6 +866,7 @@ class _CodexSettingsSwitcher extends StatefulWidget {
     required this.reasoningEffort,
     required this.onReasoningEffortChanged,
     required this.showExtendedEfforts,
+    this.showPersistent = false,
     this.modelPickerStyle = ModelPickerStyle.bottomSheet,
     required this.speed,
     required this.availableSpeeds,
@@ -874,6 +879,16 @@ class _CodexSettingsSwitcher extends StatefulWidget {
 
 class _CodexSettingsSwitcherState extends State<_CodexSettingsSwitcher> {
   bool _showAdvanced = false;
+
+  ReasoningEffort? _previousEffort;
+
+  void _selectEffort(ReasoningEffort effort) {
+    if (effort == ReasoningEffort.persistent &&
+        widget.reasoningEffort != effort) {
+      _previousEffort = widget.reasoningEffort;
+    }
+    widget.onReasoningEffortChanged(effort);
+  }
 
   void _openModelPicker(BuildContext anchorContext) {
     final activeModel = widget.selectedModel ?? widget.models.firstOrNull;
@@ -899,6 +914,11 @@ class _CodexSettingsSwitcherState extends State<_CodexSettingsSwitcher> {
         : widget.reasoningEfforts.first;
 
     return CodexSettingsPanel(
+      stackedEffort:
+          (widget.showPersistent &&
+              widget.reasoningEfforts.contains(ReasoningEffort.persistent)) ||
+          effectiveEffort == ReasoningEffort.persistent ||
+          effectiveEffort == ReasoningEffort.ultra,
       modelLabel: codexModelDisplayName(
         widget.selectedModel ?? widget.models.firstOrNull ?? 'gpt-5.5',
       ),
@@ -921,9 +941,11 @@ class _CodexSettingsSwitcherState extends State<_CodexSettingsSwitcher> {
         key: const ValueKey('dialog_codex_effort_control'),
         efforts: widget.reasoningEfforts,
         value: effectiveEffort,
-        onChanged: widget.onReasoningEffortChanged,
+        onChanged: _selectEffort,
+        previousEffort: _previousEffort,
         sliderKey: 'dialog_codex_effort_slider',
         includeExtended: widget.showExtendedEfforts,
+        showPersistent: widget.showPersistent,
       ),
       advancedChild: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
@@ -933,9 +955,16 @@ class _CodexSettingsSwitcherState extends State<_CodexSettingsSwitcher> {
             models: widget.models,
             selectedModel: widget.selectedModel,
             onModelChanged: widget.onModelChanged,
-            reasoningEfforts: widget.reasoningEfforts,
+            reasoningEfforts: widget.reasoningEfforts
+                .where(
+                  (e) =>
+                      widget.showPersistent ||
+                      e != ReasoningEffort.persistent ||
+                      e == effectiveEffort,
+                )
+                .toList(),
             reasoningEffort: effectiveEffort,
-            onReasoningEffortChanged: widget.onReasoningEffortChanged,
+            onReasoningEffortChanged: _selectEffort,
             speed: widget.speed,
             availableSpeeds: widget.availableSpeeds,
             onSpeedChanged: widget.onSpeedChanged,

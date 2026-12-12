@@ -4854,7 +4854,7 @@ export function normalizeCodexReasoningEffortForModel(
   value: CodexStartOptions["modelReasoningEffort"],
 ): CodexStartOptions["modelReasoningEffort"] {
   if (
-    sanitizeCodexModel(model) === "gpt-6-astra" &&
+    ["gpt-6-astra", "gpt-6.3-astra"].includes(sanitizeCodexModel(model) ?? "") &&
     (value === "none" || value === "minimal")
   ) {
     return "low";

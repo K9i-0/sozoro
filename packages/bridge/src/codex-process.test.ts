@@ -347,6 +347,7 @@ describe("CodexProcess (app-server)", () => {
   });
 
   it("normalizes unsupported GPT-6 Astra reasoning efforts to low", () => {
+    expect(normalizeCodexReasoningEffortForModel("gpt-6.3-astra", "none")).toBe("low");
     expect(
       normalizeCodexReasoningEffortForModel("gpt-6-astra", "none"),
     ).toBe("low");
@@ -3029,13 +3030,14 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
-  it("sends reasoning effort on turn/start in default mode", async () => {
+  it.each(["high", "persistent"])("sends %s effort on thread and turn start", async (effort) => {
     const proc = new CodexProcess("linux");
 
     proc.start("/tmp/project-default-effort", {
+      model: "gpt-6.3-astra",
       sandboxMode: "workspace-write",
       approvalPolicy: "on-request",
-      modelReasoningEffort: "high",
+      modelReasoningEffort: effort,
     });
 
     const child = fakeChildren[0];
@@ -3052,7 +3054,7 @@ describe("CodexProcess (app-server)", () => {
     const startReq = nextOutgoingRequest(child);
     expect(startReq.params).toMatchObject({
       config: {
-        model_reasoning_effort: "high",
+        model_reasoning_effort: effort,
       },
     });
     child.stdout.emit(
@@ -3061,7 +3063,7 @@ describe("CodexProcess (app-server)", () => {
         id: startReq.id,
         result: {
           thread: { id: "thr_default_effort" },
-          reasoningEffort: "high",
+          reasoningEffort: effort,
         },
       })}\n`,
     );
@@ -3074,12 +3076,12 @@ describe("CodexProcess (app-server)", () => {
     const turnReq = nextOutgoingRequest(child);
     expect(turnReq.method).toBe("turn/start");
     expect(turnReq.params).toMatchObject({
-      effort: "high",
+      effort,
       collaborationMode: {
         mode: "default",
         settings: {
-          model: "gpt-5.5",
-          reasoning_effort: "high",
+          model: "gpt-6.3-astra",
+          reasoning_effort: effort,
         },
       },
     });

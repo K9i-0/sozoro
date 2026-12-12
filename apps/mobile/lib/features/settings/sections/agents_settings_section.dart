@@ -203,6 +203,17 @@ class AgentsSettingsSection extends StatelessWidget {
                     onChanged: cubit.setShowExtendedCodexEfforts,
                   ),
                 ),
+                SettingsItem(
+                  id: SettingsEntryIds.codexPersistent,
+                  child: SettingsSwitchTile(
+                    key: const ValueKey('show_codex_persistent_toggle'),
+                    icon: Icons.all_inclusive_rounded,
+                    title: l.showCodexPersistent,
+                    subtitle: l.showCodexPersistentSubtitle,
+                    value: state.showCodexPersistent,
+                    onChanged: cubit.setShowCodexPersistent,
+                  ),
+                ),
               ],
             ],
           ),

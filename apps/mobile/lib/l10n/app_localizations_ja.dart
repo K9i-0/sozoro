@@ -2605,6 +2605,13 @@ class AppLocalizationsJa extends AppLocalizations {
       '最初のエージェント応答後に Codex セッションへ自動で名前を付ける';
 
   @override
+  String get showCodexPersistent => 'Persistent モード';
+
+  @override
+  String get showCodexPersistentSubtitle =>
+      '対応モデルのスライダー横に ∞ を表示します。長時間の作業を自律的に続けるため、使用量が大幅に増えることがあります。';
+
+  @override
   String get showExtendedCodexEfforts => 'Effortスライダーに Max / Ultra を表示';
 
   @override

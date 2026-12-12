@@ -82,6 +82,7 @@ class SettingsCubit extends Cubit<SettingsState> {
   static const _keyShowAntigravityTab = 'settings_show_antigravity_tab';
   static const _keyShowExtendedCodexEfforts =
       'settings_show_extended_codex_efforts';
+  static const _keyShowCodexPersistent = 'settings_show_codex_persistent';
   static const _keyDefaultInputDelivery = 'settings_default_input_delivery';
   static const _keySkillTriggerStyle = 'settings_skill_trigger_style';
   static const _keyModelPickerStyle = 'settings_model_picker_style';
@@ -274,6 +275,7 @@ class SettingsCubit extends Cubit<SettingsState> {
         prefs.getBool(_keyAutoRenameCodexSessions) ?? true;
     final showExtendedCodexEfforts =
         prefs.getBool(_keyShowExtendedCodexEfforts) ?? false;
+    final showCodexPersistent = prefs.getBool(_keyShowCodexPersistent) ?? false;
     final defaultInputDelivery =
         InputDelivery.fromValue(prefs.getString(_keyDefaultInputDelivery)) ??
         InputDelivery.queue;
@@ -374,6 +376,7 @@ class SettingsCubit extends Cubit<SettingsState> {
       usageSummarySmart: usageSummarySmart,
       autoRenameCodexSessions: autoRenameCodexSessions,
       showExtendedCodexEfforts: showExtendedCodexEfforts,
+      showCodexPersistent: showCodexPersistent,
       // Antigravity used to be offered only next to both other agents. A
       // setting saved with a single agent keeps it off unless it was chosen.
       showAntigravityTab:
@@ -822,6 +825,11 @@ class SettingsCubit extends Cubit<SettingsState> {
   void setShowExtendedCodexEfforts(bool enabled) {
     _prefs.setBool(_keyShowExtendedCodexEfforts, enabled);
     emit(state.copyWith(showExtendedCodexEfforts: enabled));
+  }
+
+  void setShowCodexPersistent(bool enabled) {
+    _prefs.setBool(_keyShowCodexPersistent, enabled);
+    emit(state.copyWith(showCodexPersistent: enabled));
   }
 
   void toggleUsageDisplayMode() {

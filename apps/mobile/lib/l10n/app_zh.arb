@@ -1068,6 +1068,8 @@
   "prioritizePinnedRunningSessionsSubtitle": "将置顶的会话以及置顶项目的会话排在运行中会话列表的最前面。关闭后，置顶不会改变排列顺序。",
   "autoRenameCodexSessions": "自动 Rename (Codex)",
   "autoRenameCodexSessionsSubtitle": "在首次智能体回复后自动为 Codex 会话命名",
+  "showCodexPersistent": "Persistent 模式",
+  "showCodexPersistentSubtitle": "在支持的模型滑块旁显示 ∞。Codex 可持续工作数小时，可能会消耗大量额外用量。",
   "showExtendedCodexEfforts": "在 Effort 滑块中显示 Max / Ultra",
   "showExtendedCodexEffortsSubtitle": "当所选 Codex 模型支持时，在滑块中添加 Max 和 Ultra",
   "newSessionTabCodex": "Codex",

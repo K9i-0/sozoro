@@ -1071,6 +1071,8 @@
   "prioritizePinnedRunningSessionsSubtitle": "ピン留めしたセッションと、ピン留めしたプロジェクトのセッションを実行中セッションの先頭に並べます。オフにすると、ピン留めしても並び順は変わりません。",
   "autoRenameCodexSessions": "自動Rename (Codex)",
   "autoRenameCodexSessionsSubtitle": "最初のエージェント応答後に Codex セッションへ自動で名前を付ける",
+  "showCodexPersistent": "Persistent モード",
+  "showCodexPersistentSubtitle": "対応モデルのスライダー横に ∞ を表示します。長時間の作業を自律的に続けるため、使用量が大幅に増えることがあります。",
   "showExtendedCodexEfforts": "Effortスライダーに Max / Ultra を表示",
   "showExtendedCodexEffortsSubtitle": "選択した Codex モデルが対応している場合、スライダーに Max と Ultra を追加します",
   "newSessionTabCodex": "Codex",

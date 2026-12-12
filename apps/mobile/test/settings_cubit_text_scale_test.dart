@@ -134,6 +134,8 @@ void main() {
       expect(cubit.state.showExtendedCodexEfforts, isFalse);
 
       cubit.setShowExtendedCodexEfforts(true);
+      expect(cubit.state.showCodexPersistent, isFalse);
+      cubit.setShowCodexPersistent(true);
 
       expect(cubit.state.showExtendedCodexEfforts, isTrue);
       expect(prefs.getBool('settings_show_extended_codex_efforts'), isTrue);
@@ -142,6 +144,7 @@ void main() {
 
       final restored = SettingsCubit(prefs);
       expect(restored.state.showExtendedCodexEfforts, isTrue);
+      expect(restored.state.showCodexPersistent, isTrue);
 
       await restored.close();
     });

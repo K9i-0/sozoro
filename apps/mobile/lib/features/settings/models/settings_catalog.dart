@@ -143,6 +143,7 @@ abstract final class SettingsEntryIds {
   static const aiSettingsFiles = 'ai_settings_files';
   static const antigravityPermissions = 'antigravity_permissions';
   static const autoRenameCodex = 'auto_rename_codex';
+  static const codexPersistent = 'codex_persistent';
   static const extendedCodexEfforts = 'extended_codex_efforts';
   static const showHiddenDirectories = 'show_hidden_directories';
   static const showBridgeName = 'show_bridge_name';
@@ -439,6 +440,13 @@ final List<SettingsEntry> settingsEntries = [
     category: SettingsCategory.agents,
     title: (l) => l.showExtendedCodexEfforts,
     keywords: 'codex effort reasoning 推論',
+    visibleWhen: (v) => v.codexEnabled,
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.codexPersistent,
+    category: SettingsCategory.agents,
+    title: (l) => l.showCodexPersistent,
+    keywords: 'codex persistent infinity ∞ 長時間',
     visibleWhen: (v) => v.codexEnabled,
   ),
   SettingsEntry(

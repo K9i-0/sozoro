@@ -57,6 +57,7 @@ Future<NewSessionParams?> showNewSessionSheet({
   bool multiProjectOnly = false,
   List<NewSessionTab> visibleTabs = defaultNewSessionTabs,
   bool showExtendedCodexEfforts = false,
+  bool showCodexPersistent = false,
   bool showHiddenDirectories = false,
   ModelPickerStyle modelPickerStyle = ModelPickerStyle.bottomSheet,
   Set<String> enabledClaudeModels = const {},
@@ -82,6 +83,7 @@ Future<NewSessionParams?> showNewSessionSheet({
       multiProjectOnly: multiProjectOnly,
       visibleTabs: visibleTabs,
       showExtendedCodexEfforts: showExtendedCodexEfforts,
+      showCodexPersistent: showCodexPersistent,
       showHiddenDirectories: showHiddenDirectories,
       modelPickerStyle: modelPickerStyle,
       enabledClaudeModels: enabledClaudeModels,
@@ -119,6 +121,7 @@ class _NewSessionSheetContent extends StatefulWidget {
   final bool multiProjectOnly;
   final List<NewSessionTab> visibleTabs;
   final bool showExtendedCodexEfforts;
+  final bool showCodexPersistent;
   final bool showHiddenDirectories;
   final ModelPickerStyle modelPickerStyle;
   final Set<String> enabledClaudeModels;
@@ -136,6 +139,7 @@ class _NewSessionSheetContent extends StatefulWidget {
     this.multiProjectOnly = false,
     this.visibleTabs = defaultNewSessionTabs,
     this.showExtendedCodexEfforts = false,
+    this.showCodexPersistent = false,
     this.showHiddenDirectories = false,
     this.modelPickerStyle = ModelPickerStyle.bottomSheet,
     this.enabledClaudeModels = const {},
@@ -685,6 +689,12 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       _selectedModel ?? _codexModelList.firstOrNull,
       _codexModelReasoningEfforts,
     );
+    if (!widget.showCodexPersistent &&
+        _modelReasoningEffort == ReasoningEffort.persistent) {
+      _modelReasoningEffort = preferredCodexEffort(
+        efforts.where((e) => e != ReasoningEffort.persistent).toList(),
+      );
+    }
     if (efforts.isNotEmpty && !efforts.contains(_modelReasoningEffort)) {
       _modelReasoningEffort = preferredCodexEffort(
         efforts,
@@ -1460,6 +1470,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
             appColors: appColors,
             provider: pageProvider,
             showExtendedCodexEfforts: widget.showExtendedCodexEfforts,
+            showCodexPersistent: widget.showCodexPersistent,
             modelPickerStyle: widget.modelPickerStyle,
             claudePermissionMode: _claudePermissionMode,
             onClaudePermissionModeChanged: (value) {

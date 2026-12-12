@@ -164,6 +164,7 @@ abstract class SettingsState with _$SettingsState {
 
     /// Whether Max and Ultra appear in Codex Effort sliders when supported.
     @Default(false) bool showExtendedCodexEfforts,
+    @Default(false) bool showCodexPersistent,
 
     /// Offer Antigravity in the new-session sheet when the Bridge has it.
     @Default(true) bool showAntigravityTab,

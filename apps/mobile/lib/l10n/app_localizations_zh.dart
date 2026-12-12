@@ -2573,6 +2573,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autoRenameCodexSessionsSubtitle => '在首次智能体回复后自动为 Codex 会话命名';
 
   @override
+  String get showCodexPersistent => 'Persistent 模式';
+
+  @override
+  String get showCodexPersistentSubtitle =>
+      '在支持的模型滑块旁显示 ∞。Codex 可持续工作数小时，可能会消耗大量额外用量。';
+
+  @override
   String get showExtendedCodexEfforts => '在 Effort 滑块中显示 Max / Ultra';
 
   @override

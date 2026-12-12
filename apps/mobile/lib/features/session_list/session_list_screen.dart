@@ -1363,6 +1363,7 @@ class _SessionListScreenState extends State<SessionListScreen>
             bridge.supportsAntigravity && settings.showAntigravityTab,
       ),
       showExtendedCodexEfforts: settings.showExtendedCodexEfforts,
+      showCodexPersistent: settings.showCodexPersistent,
       showHiddenDirectories: settings.showHiddenDirectories,
       modelPickerStyle: settings.modelPickerStyle,
       enabledClaudeModels: settings.enabledClaudeModels,
@@ -1650,7 +1651,17 @@ class _SessionListScreenState extends State<SessionListScreen>
     RecentSession session,
   ) async {
     final provider = providerFromRaw(session.provider);
-    final codexModels = context.read<BridgeService>().codexModels;
+    final bridge = context.read<BridgeService>();
+    final codexModels = bridge.codexModels;
+    final model =
+        normalizeCodexModelForAvailableList(session.codexModel, codexModels) ??
+        session.codexModel;
+    final effort = reasoningEffortFromRaw(session.codexModelReasoningEffort);
+    final allowPersistent =
+        context.read<SettingsCubit>().state.showCodexPersistent &&
+        model == session.codexModel &&
+        (bridge.codexModelReasoningEfforts[model]?.contains('persistent') ??
+            false);
     final existingWorktreePath = session.resumeCwd;
     final hasExistingWorktree =
         existingWorktreePath != null && existingWorktreePath.isNotEmpty;
@@ -1723,18 +1734,14 @@ class _SessionListScreenState extends State<SessionListScreen>
       useWorktree: hasExistingWorktree,
       worktreeBranch: session.gitBranch.isNotEmpty ? session.gitBranch : null,
       existingWorktreePath: hasExistingWorktree ? existingWorktreePath : null,
-      model:
-          normalizeCodexModelForAvailableList(
-            session.codexModel,
-            codexModels,
-          ) ??
-          session.codexModel,
+      model: model,
       sandboxMode: provider == Provider.codex
           ? sandboxModeFromRaw(session.codexSandboxMode)
           : sandboxModeFromRaw(sessionSettings?['sandboxMode'] as String?),
-      modelReasoningEffort: reasoningEffortFromRaw(
-        session.codexModelReasoningEffort,
-      ),
+      modelReasoningEffort:
+          effort == ReasoningEffort.persistent && !allowPersistent
+          ? null
+          : effort,
       codexSpeed: codexSpeedFromRaw(session.codexServiceTier),
       networkAccessEnabled: session.codexNetworkAccessEnabled,
       webSearchMode: webSearchModeFromRaw(session.codexWebSearchMode),

@@ -4892,6 +4892,18 @@ abstract class AppLocalizations {
   /// **'最初のエージェント応答後に Codex セッションへ自動で名前を付ける'**
   String get autoRenameCodexSessionsSubtitle;
 
+  /// No description provided for @showCodexPersistent.
+  ///
+  /// In ja, this message translates to:
+  /// **'Persistent モード'**
+  String get showCodexPersistent;
+
+  /// No description provided for @showCodexPersistentSubtitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'対応モデルのスライダー横に ∞ を表示します。長時間の作業を自律的に続けるため、使用量が大幅に増えることがあります。'**
+  String get showCodexPersistentSubtitle;
+
   /// No description provided for @showExtendedCodexEfforts.
   ///
   /// In ja, this message translates to:

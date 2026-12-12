@@ -404,7 +404,9 @@ Map<String, dynamic> sessionStartDefaultsToJson(NewSessionParams params) {
     // session-specific and intentionally NOT persisted.
     'model': params.model,
     'sandboxMode': params.sandboxMode?.value,
-    'modelReasoningEffort': params.modelReasoningEffort?.value,
+    // Long-running work must not become a default for unrelated sessions.
+    if (params.modelReasoningEffort != ReasoningEffort.persistent)
+      'modelReasoningEffort': params.modelReasoningEffort?.value,
     'serviceTier': params.codexSpeed.value,
     'workspaceNetworkAccess': params.networkAccessEnabled,
     'webSearchMode': params.webSearchMode?.value,

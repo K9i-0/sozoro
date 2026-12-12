@@ -637,7 +637,10 @@ String? sanitizeCodexModelName(String? model) {
 }
 
 bool codexSupportsReasoningEffort(String? model, ReasoningEffort effort) =>
-    sanitizeCodexModelName(model) != 'gpt-6-astra' ||
+    !const {
+      'gpt-6-astra',
+      'gpt-6.3-astra',
+    }.contains(sanitizeCodexModelName(model)) ||
     (effort != ReasoningEffort.none && effort != ReasoningEffort.minimal);
 
 bool codexSupportsNoneReasoningEffort(String? model) =>
@@ -936,7 +939,18 @@ final class ReasoningEffort {
   static const max = ReasoningEffort._('max', 'Max');
   static const ultra = ReasoningEffort._('ultra', 'Ultra');
 
-  static const values = [none, minimal, low, medium, high, xhigh, max, ultra];
+  static const persistent = ReasoningEffort._('persistent', 'Persistent');
+  static const values = [
+    none,
+    minimal,
+    low,
+    medium,
+    high,
+    xhigh,
+    max,
+    ultra,
+    persistent,
+  ];
 
   final String value;
   final String label;

@@ -61,6 +61,7 @@ _selectModeBarSettings(BuildContext context) {
 class SessionModeBar extends StatelessWidget {
   final Future<void> Function()? onBeforeRestart;
   final bool showExtendedCodexEfforts;
+  final bool showCodexPersistent;
   final ModelPickerStyle? modelPickerStyle;
   final Set<String>? enabledClaudeModels;
   final Set<String>? enabledCodexModels;
@@ -70,6 +71,7 @@ class SessionModeBar extends StatelessWidget {
     super.key,
     this.onBeforeRestart,
     this.showExtendedCodexEfforts = false,
+    this.showCodexPersistent = false,
     this.modelPickerStyle,
     this.enabledClaudeModels,
     this.enabledCodexModels,
@@ -172,6 +174,7 @@ class SessionModeBar extends StatelessWidget {
           context,
           chatCubit,
           showExtendedEfforts: showExtendedCodexEfforts,
+          showPersistent: showCodexPersistent,
           modelPickerStyle: effectivePickerStyle,
           enabledModels: effectiveCodexModels,
           onBeforeRestart: onBeforeRestart,
@@ -631,12 +634,15 @@ List<ReasoningEffort> _codexReasoningEffortsForModel(
 ReasoningEffort _effectiveCodexReasoningEffort(
   ReasoningEffort? current,
   List<ReasoningEffort> efforts,
-) => preferredCodexEffort(efforts, current: current);
+) => current == ReasoningEffort.persistent
+    ? ReasoningEffort.persistent
+    : preferredCodexEffort(efforts, current: current);
 
 void showCodexModelMenu(
   BuildContext context,
   ChatSessionCubit chatCubit, {
   bool showExtendedEfforts = false,
+  bool showPersistent = false,
   ModelPickerStyle modelPickerStyle = ModelPickerStyle.bottomSheet,
   Set<String> enabledModels = const {},
   Future<void> Function()? onBeforeRestart,
@@ -647,6 +653,8 @@ void showCodexModelMenu(
   final currentModel = _currentCodexModel(chatCubit);
   final currentEfforts = _codexReasoningEffortsForModel(context, currentModel);
   final modelEfforts = {
+    // Keep the live thread editable even while the catalog is unavailable.
+    currentModel: currentEfforts,
     for (final model in allModels)
       model: _codexReasoningEffortsForModel(context, model),
   };
@@ -679,6 +687,8 @@ void showCodexModelMenu(
             ),
             initialSpeed: state.codexSpeed,
             showExtendedEfforts: showExtendedEfforts,
+            showPersistent: showPersistent,
+            previousEffort: chatCubit.effortBeforePersistent,
             modelPickerStyle: modelPickerStyle,
             onModelChanged: (model, effort) =>
                 chatCubit.setCodexModel(model, reasoningEffort: effort),
@@ -1811,6 +1821,7 @@ class _ModeBarProviderMark extends StatelessWidget {
 class _ModeBarModelLabel extends StatelessWidget {
   final Provider provider;
   final String label;
+  final TextSpan? richLabel;
   final double maxWidth;
 
   /// Marks such as fast mode, between the tool's mark and the name.
@@ -1819,6 +1830,7 @@ class _ModeBarModelLabel extends StatelessWidget {
   const _ModeBarModelLabel({
     required this.provider,
     required this.label,
+    this.richLabel,
     this.maxWidth = 130,
     this.indicators = const [],
   });
@@ -1834,8 +1846,8 @@ class _ModeBarModelLabel extends StatelessWidget {
           ...indicators,
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Text(
-              label,
+            child: Text.rich(
+              richLabel ?? TextSpan(text: label),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -2011,11 +2023,26 @@ class CodexModelChip extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final label = codexModelDisplayName(model);
     final suffix = reasoningEffort == null ? '' : ' ${reasoningEffort!.label}';
+    final accent = codexEffortAccent(context, reasoningEffort?.label ?? '');
+    final tier = speed != CodexSpeed.standard && speed != CodexSpeed.fast
+        ? ' · ${speed.label}'
+        : '';
 
     return _ModeBarModelLabel(
       provider: Provider.codex,
-      label:
-          '$label$suffix${speed != CodexSpeed.standard && speed != CodexSpeed.fast ? ' · ${speed.label}' : ''}',
+      label: '$label$suffix$tier',
+      richLabel: accent == null
+          ? null
+          : TextSpan(
+              text: label,
+              children: [
+                TextSpan(
+                  text: suffix,
+                  style: TextStyle(color: accent),
+                ),
+                if (tier.isNotEmpty) TextSpan(text: tier),
+              ],
+            ),
       indicators: [
         if (speed != CodexSpeed.standard) ...[
           Icon(Icons.bolt, size: 13, color: cs.primary),

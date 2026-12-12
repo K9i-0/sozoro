@@ -1004,6 +1004,8 @@
   "prioritizePinnedRunningSessionsSubtitle": "Move pinned sessions and sessions of pinned projects to the top of the running sessions list. When off, pinning does not change their order.",
   "autoRenameCodexSessions": "Auto Rename (Codex)",
   "autoRenameCodexSessionsSubtitle": "Name Codex sessions automatically after the first agent response",
+  "showCodexPersistent": "Persistent mode",
+  "showCodexPersistentSubtitle": "Show ∞ next to the slider on supported models. Codex can work for hours and may use substantially more tokens.",
   "showExtendedCodexEfforts": "Max / Ultra in Effort slider",
   "showExtendedCodexEffortsSubtitle": "Show Max and Ultra on the slider when supported by the selected Codex model",
   "newSessionTabCodex": "Codex",

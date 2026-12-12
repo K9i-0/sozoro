@@ -2620,6 +2620,13 @@ class AppLocalizationsKo extends AppLocalizations {
       '첫 에이전트 응답 후 Codex 세션 이름을 자동으로 지정합니다';
 
   @override
+  String get showCodexPersistent => 'Persistent 모드';
+
+  @override
+  String get showCodexPersistentSubtitle =>
+      '지원 모델의 슬라이더 옆에 ∞를 표시합니다. Codex가 몇 시간 동안 작업하며 토큰 사용량이 크게 늘어날 수 있습니다.';
+
+  @override
   String get showExtendedCodexEfforts => 'Effort 슬라이더에 Max / Ultra 표시';
 
   @override

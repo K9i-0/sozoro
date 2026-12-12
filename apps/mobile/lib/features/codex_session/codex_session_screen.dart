@@ -1536,6 +1536,11 @@ class _CodexChatBody extends HookWidget {
                                             .state
                                             .showExtendedCodexEfforts,
                                       ),
+                                  showCodexPersistent: context
+                                      .select<SettingsCubit, bool>(
+                                        (cubit) =>
+                                            cubit.state.showCodexPersistent,
+                                      ),
                                   onBeforeRestart: () async {
                                     draftService.saveDraft(
                                       sessionId,

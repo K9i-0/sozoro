@@ -942,6 +942,8 @@
   "prioritizePinnedRunningSessionsSubtitle": "고정한 세션과 고정한 프로젝트의 세션을 실행 중 세션 목록의 맨 위에 표시합니다. 끄면 고정해도 순서가 바뀌지 않습니다.",
   "autoRenameCodexSessions": "자동 Rename (Codex)",
   "autoRenameCodexSessionsSubtitle": "첫 에이전트 응답 후 Codex 세션 이름을 자동으로 지정합니다",
+  "showCodexPersistent": "Persistent 모드",
+  "showCodexPersistentSubtitle": "지원 모델의 슬라이더 옆에 ∞를 표시합니다. Codex가 몇 시간 동안 작업하며 토큰 사용량이 크게 늘어날 수 있습니다.",
   "showExtendedCodexEfforts": "Effort 슬라이더에 Max / Ultra 표시",
   "showExtendedCodexEffortsSubtitle": "선택한 Codex 모델이 지원하는 경우 슬라이더에 Max와 Ultra를 추가합니다",
   "newSessionTabCodex": "Codex",

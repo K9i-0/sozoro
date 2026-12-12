@@ -36,7 +36,7 @@ class _BridgeWithCodexModels extends BridgeService {
 
   @override
   Map<String, List<String>> get codexModelReasoningEfforts => const {
-    'gpt-5.6-sol': ['xhigh', 'ultra'],
+    'gpt-5.6-sol': ['xhigh', 'ultra', 'persistent'],
     'gpt-5.4-mini': ['low', 'medium'],
   };
 
@@ -1469,6 +1469,7 @@ void main() {
                   bridge: bridge,
                   recentProjects: [(path: '/test/proj', name: 'proj')],
                   showExtendedCodexEfforts: true,
+                  showCodexPersistent: true,
                   initialParams: NewSessionParams(
                     projectPath: '/test/proj',
                     provider: Provider.codex,
@@ -1488,6 +1489,17 @@ void main() {
       await tester.pumpAndSettle();
 
       final slider = find.byKey(const ValueKey('dialog_codex_effort_slider'));
+      final toggle = find.byKey(
+        const ValueKey('dialog_codex_effort_slider_persistent'),
+      );
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(slider, findsNothing);
+      expect(find.text('Persistent'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text('Extra High'), findsOneWidget);
       final sliderRect = tester.getRect(slider);
       await tester.tapAt(Offset(sliderRect.right - 8, sliderRect.center.dy));
       await tester.pumpAndSettle();

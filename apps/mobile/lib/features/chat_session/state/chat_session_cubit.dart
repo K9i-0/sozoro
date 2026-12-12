@@ -2835,6 +2835,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     );
   }
 
+  ReasoningEffort? _effortBeforePersistent;
+  ReasoningEffort? get effortBeforePersistent => _effortBeforePersistent;
+
   void setCodexModel(String model, {ReasoningEffort? reasoningEffort}) {
     if (!isCodex) return;
     final normalizedModel = sanitizeCodexModelName(model);
@@ -2845,6 +2848,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       '[session:$sessionId] setCodexModel=$normalizedModel '
       'reasoning=${nextReasoningEffort?.value}',
     );
+    if (nextReasoningEffort == ReasoningEffort.persistent &&
+        state.codexModelReasoningEffort != ReasoningEffort.persistent) {
+      _effortBeforePersistent = state.codexModelReasoningEffort;
+    }
     // A model may reject the current speed. Apply only Bridge-confirmed settings.
     _bridge.send(
       ClientMessage.setCodexModel(

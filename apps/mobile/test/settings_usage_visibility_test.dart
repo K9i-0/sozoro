@@ -2499,6 +2499,7 @@ void main() {
         'antigravity_permissions',
         'auto_rename_codex',
         'extended_codex_efforts',
+        'codex_persistent',
         'show_hidden_directories',
         'show_bridge_name',
         'prioritize_pinned_running_sessions',

@@ -2700,6 +2700,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Name Codex sessions automatically after the first agent response';
 
   @override
+  String get showCodexPersistent => 'Persistent mode';
+
+  @override
+  String get showCodexPersistentSubtitle =>
+      'Show ∞ next to the slider on supported models. Codex can work for hours and may use substantially more tokens.';
+
+  @override
   String get showExtendedCodexEfforts => 'Max / Ultra in Effort slider';
 
   @override
