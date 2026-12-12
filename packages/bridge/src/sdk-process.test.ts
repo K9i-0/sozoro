@@ -2378,6 +2378,41 @@ describe("SdkProcess Claude authentication", () => {
     ).toBeLessThan(resultIndex);
   });
 
+  it("counts a typed-error turn's cost on its own failed result", async () => {
+    const { messages } = await runSdkMessages([
+      { type: "system", subtype: "init", session_id: "ede-cost", model: "m", apiKeySource: "user" },
+      {
+        type: "assistant",
+        session_id: "ede-cost",
+        uuid: "assistant-error",
+        error: "max_output_tokens",
+        message: { role: "assistant", content: [{ type: "text", text: "Partial" }] },
+      },
+      {
+        type: "result",
+        subtype: "error_during_execution",
+        errors: ["[ede_diagnostic] result_type=assistant stop_reason=max_tokens"],
+        total_cost_usd: 0.02,
+        duration_ms: 100,
+        session_id: "ede-cost",
+      },
+      {
+        type: "result",
+        subtype: "success",
+        result: "Done",
+        total_cost_usd: 0.05,
+        duration_ms: 100,
+        session_id: "ede-cost",
+      },
+    ]);
+
+    expect(
+      messages
+        .filter((m) => m.type === "result")
+        .map((m) => [(m as { subtype: string }).subtype, (m as { cost?: number }).cost]),
+    ).toEqual([["error", 0.02], ["success", 0.03]]);
+  });
+
   it("reports a success result flagged is_error as a failed turn", async () => {
     const { messages } = await runSdkMessages([
       {

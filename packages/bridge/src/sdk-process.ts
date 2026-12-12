@@ -2214,6 +2214,22 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
 
       // Convert SDK message to ServerMessages
       const convertedMsgs = sdkMessageToServerMessages(message);
+      if (message.type === "result" && convertedMsgs.length === 0 && this.pendingAssistantError) {
+        // An error result with only internal diagnostics, after a typed
+        // assistant error: the turn still needs one failed result to end it
+        // (app, push, auto-rename). The typed error supplies its text below.
+        const raw = message as Record<string, unknown>;
+        convertedMsgs.push({
+          type: "result",
+          subtype: "error",
+          error: "Unknown error",
+          cost: raw.total_cost_usd as number,
+          duration: raw.duration_ms as number,
+          sessionId: message.session_id,
+          stopReason: raw.stop_reason as string | undefined,
+          ...extractTokenUsage(raw.usage),
+        });
+      }
       if (message.type === "assistant" && this.pendingAssistantError === null) {
         this.pendingAssistantError = claudeAssistantErrorMessage(
           (message as Record<string, unknown>).error,
@@ -2283,29 +2299,6 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         if (serverMsg) {
           this.emitMessage(serverMsg);
         }
-      }
-      if (message.type === "result" && convertedMsgs.length === 0 && this.pendingAssistantError) {
-        // An EDE-only error result after a typed assistant error: the turn
-        // still needs one failed result to end it (push, auto-rename, app).
-        const typedError = this.pendingAssistantError;
-        this.flushPendingAssistantError();
-        const raw = message as Record<string, unknown>;
-        this.emitMessage({
-          type: "result",
-          subtype: "error",
-          error: typedError.type === "error" ? typedError.message : "Unknown error",
-          sessionId: message.session_id,
-          stopReason: raw.stop_reason as string | undefined,
-          ...extractTokenUsage(raw.usage),
-          ...(this.toolCallsSinceLastResult > 0
-            ? { toolCalls: this.toolCallsSinceLastResult }
-            : {}),
-          ...(this.fileEditsSinceLastResult > 0
-            ? { fileEdits: this.fileEditsSinceLastResult }
-            : {}),
-        });
-        this.toolCallsSinceLastResult = 0;
-        this.fileEditsSinceLastResult = 0;
       }
       // Extract session ID and model from system/init
       if (message.type === "system" && "subtype" in message && (message as Record<string, unknown>).subtype === "init") {
