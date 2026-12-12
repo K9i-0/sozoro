@@ -2,6 +2,22 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.143.0] - 2026-12-13
+
+### Added
+
+- Bots can remember their role, your preferences and facts learned from assigned projects. You can review and remove individual memories in the app.
+- Choose a model and a supported reasoning level for each Codex or Antigravity bot. Changes take effect on the next request or call. Returning to provider defaults keeps the existing conversation.
+- Assign individual folders alongside registered projects and preview Codex Pets before choosing an icon.
+
+### Changed
+
+- Bots are enabled by default on the Bridge. An explicit `BRIDGE_BOTS=0` still disables them. Each device controls whether it shows bots, and unused bot services stay idle.
+
+### Fixed
+
+- Match each session to a single assignment that covers all its folders. Prefer an assigned folder for a single-folder session without an explicit project, so replies and project memories stay with the right assignment.
+
 ## [1.142.0] - 2026-12-12
 
 ### Added
