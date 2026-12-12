@@ -117,6 +117,8 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
 
   void openOverlay(
     WorkspaceCenterOverlay overlay, {
+    String? botId,
+    String? botOperationId,
     SettingsCategory? settingsInitialCategory,
     bool focusSupport = false,
     bool focusConnection = false,
@@ -125,6 +127,8 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
   }) => emit(
     state.copyWith(
       overlay: overlay,
+      botId: botId,
+      botOperationId: botOperationId,
       overlayEntry: state.overlayEntry + 1,
       settingsInitialCategory: settingsInitialCategory,
       settingsFocusSupport: focusSupport,

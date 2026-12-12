@@ -1,4 +1,5 @@
 import '../../widgets/shortcut_tooltip.dart';
+import '../bots/bot_calls.dart';
 import '../chat_session/widgets/lite_mode_controls.dart';
 import '../explore/explore_screen.dart';
 import '../file_browser/file_browser_reference.dart';
@@ -7,6 +8,7 @@ import 'dart:async';
 
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:auto_route/auto_route.dart';
@@ -1095,6 +1097,7 @@ class _CodexChatBody extends HookWidget {
                     inPlanMode: inPlanMode,
                   ),
                   actions: [
+                    SessionCallButton(sessionId: sessionId),
                     if (effectiveProjectPath != null)
                       ShortcutTooltip(
                         message: 'Explore',

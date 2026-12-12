@@ -1,0 +1,356 @@
+import 'dart:async';
+
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../l10n/app_localizations.dart';
+import 'bot_models.dart';
+import 'bot_ui.dart';
+import 'state/bot_cubit.dart';
+
+class BotAvatar extends StatefulWidget {
+  const BotAvatar({
+    super.key,
+    this.bot,
+    this.preview,
+    this.size = 48,
+    this.plain = false,
+  });
+  final BotProfile? bot;
+  final BotArtwork? preview;
+  final double size;
+  final bool plain;
+
+  @override
+  State<BotAvatar> createState() => _BotAvatarState();
+}
+
+class _BotAvatarState extends State<BotAvatar> {
+  Future<BotArtwork>? _art;
+  int _jump = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    final bot = widget.bot;
+    _art = bot?.icon == null ? null : context.read<BotCubit>().artwork(bot!);
+  }
+
+  @override
+  void didUpdateWidget(BotAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bot?.icon != widget.bot?.icon ||
+        oldWidget.bot?.id != widget.bot?.id) {
+      _load();
+    }
+    if (oldWidget.bot?.busy == true &&
+        widget.bot?.busy == false &&
+        widget.bot?.error == null) {
+      _jump++;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bot = widget.bot;
+    final colors = Theme.of(context).colorScheme;
+    final l = AppLocalizations.of(context);
+    final error = bot?.error != null;
+    final waiting = bot?.waiting ?? false;
+    final busy = bot?.busy ?? false;
+    final size = widget.size;
+    final ring = !widget.plain && bot?.unread != null;
+    final hue = (bot?.id ?? '').codeUnits.fold<int>(
+      12,
+      (n, c) => (n * 31 + c) % 360,
+    );
+    final tint = HSLColor.fromAHSL(
+      1,
+      hue.toDouble(),
+      .53,
+      Theme.of(context).brightness == Brightness.dark ? .73 : .36,
+    ).toColor();
+    final state = bot == null ? '' : botStatus(l, bot);
+    return Semantics(
+      image: true,
+      label: bot == null
+          ? null
+          : [bot.name, state, if (bot.calling) l.botConnected].join(', '),
+      child: SizedBox.square(
+        dimension: size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: ring
+                      ? Border.all(color: colors.primary, width: 2)
+                      : null,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(ring ? 4 : 1),
+                  child: ClipOval(
+                    child: ColoredBox(
+                      color: Color.alphaBlend(
+                        tint.withValues(alpha: .14),
+                        colors.surface,
+                      ),
+                      child: FutureBuilder<BotArtwork>(
+                        key: ValueKey((bot?.id, bot?.icon)),
+                        future: _art,
+                        builder: (context, snapshot) {
+                          final image = widget.preview ?? snapshot.data;
+                          if (image == null) {
+                            return Icon(
+                              Icons.smart_toy_outlined,
+                              color: tint,
+                              size: size * .54,
+                            );
+                          }
+                          if (!image.animated) {
+                            return Image.memory(image.bytes, fit: BoxFit.cover);
+                          }
+                          return _PetSprite(
+                            art: image,
+                            row: widget.plain
+                                ? 0
+                                : error
+                                ? 5
+                                : waiting
+                                ? 6
+                                : busy
+                                ? 7
+                                : 0,
+                            jump: _jump,
+                            still: widget.plain,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (!widget.plain && (error || waiting || busy))
+              Positioned(
+                right: -1,
+                bottom: -1,
+                child: _Mark(
+                  color: error
+                      ? colors.error
+                      : waiting
+                      ? colors.tertiary
+                      : colors.primary,
+                  icon: error
+                      ? Icons.priority_high_rounded
+                      : waiting
+                      ? Icons.more_horiz_rounded
+                      : Icons.bolt_rounded,
+                ),
+              ),
+            if (!widget.plain && bot?.calling == true)
+              Positioned(
+                left: -1,
+                bottom: -1,
+                child: _Mark(color: colors.primary, icon: Icons.call_rounded),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Mark extends StatelessWidget {
+  const _Mark({required this.color, required this.icon});
+  final Color color;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: color,
+      border: Border.all(
+        color: Theme.of(context).colorScheme.surface,
+        width: 2,
+      ),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(3),
+      child: Icon(
+        icon,
+        size: 12,
+        color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+            ? Colors.white
+            : Colors.black,
+      ),
+    ),
+  );
+}
+
+/// Both Pets layouts have the same first nine rows. Draw only valid cells.
+class _PetSprite extends StatefulWidget {
+  const _PetSprite({
+    required this.art,
+    required this.row,
+    required this.jump,
+    required this.still,
+  });
+  final BotArtwork art;
+  final int row, jump;
+  final bool still;
+  @override
+  State<_PetSprite> createState() => _PetSpriteState();
+}
+
+class _PetSpriteState extends State<_PetSprite> with WidgetsBindingObserver {
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _check();
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  static const _durations = {
+    0: [280, 110, 110, 140, 140, 320],
+    4: [140, 140, 140, 140, 280],
+    5: [140, 140, 140, 140, 140, 140, 140, 240],
+    6: [150, 150, 150, 150, 150, 260],
+    7: [120, 120, 120, 120, 120, 220],
+  };
+  int _frame = 0;
+  bool _jumping = false;
+  Timer? _timer;
+  bool _enabled = false;
+  final _positions = <ScrollPosition>[];
+
+  int get _row => _jumping ? 4 : widget.row;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _enabled =
+        !widget.still &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.valuesOf(context).enabled;
+    for (final position in _positions) {
+      position.removeListener(_check);
+    }
+    _positions.clear();
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        final position = (element.state as ScrollableState).position;
+        _positions.add(position);
+        position.addListener(_check);
+      }
+      return true;
+    });
+    _reset();
+  }
+
+  @override
+  void didUpdateWidget(_PetSprite oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.jump != oldWidget.jump ||
+        oldWidget.row != widget.row ||
+        widget.art != oldWidget.art) {
+      _jumping = _enabled && widget.row == 0 && widget.jump != oldWidget.jump;
+      _reset();
+    }
+  }
+
+  void _reset() {
+    _timer?.cancel();
+    _timer = null;
+    _frame = 0;
+    if (!_enabled) {
+      _jumping = false;
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  void _check() {
+    if (!mounted || !_foreground || !_enabled || _timer != null) return;
+    final box = context.findRenderObject();
+    if (box == null || !box.attached) return;
+    for (
+      var ancestor = box.parent;
+      ancestor != null;
+      ancestor = ancestor.parent
+    ) {
+      if (ancestor is! RenderAbstractViewport) continue;
+      final rect = MatrixUtils.transformRect(
+        box.getTransformTo(ancestor),
+        box.paintBounds,
+      );
+      if (!rect.overlaps(ancestor.paintBounds)) return;
+    }
+    _timer = Timer(Duration(milliseconds: _durations[_row]![_frame]), () {
+      _timer = null;
+      if (!mounted || !_enabled) return;
+      setState(() {
+        _frame = (_frame + 1) % _durations[_row]!.length;
+        if (_frame == 0) _jumping = false;
+      });
+      _check();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    for (final position in _positions) {
+      position.removeListener(_check);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, constraints) {
+      final cell = constraints.maxHeight;
+      final width = cell * 192 / 208;
+      return ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: 0,
+          maxWidth: double.infinity,
+          minHeight: 0,
+          maxHeight: double.infinity,
+          child: Transform.translate(
+            offset: Offset((cell - width) / 2 - _frame * width, -_row * cell),
+            child: Image.memory(
+              widget.art.bytes,
+              width: width * 8,
+              fit: BoxFit.fitWidth,
+              gaplessPlayback: true,
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}

@@ -127,6 +127,7 @@ abstract final class SettingsEntryIds {
   static const frostedGlass = 'frosted_glass';
   static const textDensity = 'text_density';
   static const multiPaneBreakpoint = 'multi_pane_breakpoint';
+  static const botDisplay = 'bot_display';
   static const codeFont = 'code_font';
   static const indentSize = 'indent_size';
   static const voiceInput = 'voice_input';
@@ -324,6 +325,12 @@ final List<SettingsEntry> settingsEntries = [
     category: SettingsCategory.appearance,
     title: (l) => l.textDensity,
     keywords: 'text scale font size 文字 サイズ 拡大',
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.botDisplay,
+    category: SettingsCategory.appearance,
+    title: (l) => l.botDisplay,
+    keywords: 'bots assistant stories tabs 秘書 ボット ストーリー タブ',
   ),
   SettingsEntry(
     id: SettingsEntryIds.multiPaneBreakpoint,

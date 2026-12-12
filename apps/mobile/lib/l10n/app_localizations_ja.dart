@@ -5849,4 +5849,450 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get panoramaShowFlat => '通常の画像で見る';
+
+  @override
+  String get botDisplay => 'Bot の表示方法';
+
+  @override
+  String get botBridge => 'Bot を有効にする';
+
+  @override
+  String get botBridgeDetail => '担当プロジェクトの相談・委任・見張りを許可します。各端末の表示は別に設定します。';
+
+  @override
+  String get botHidden => '非表示';
+
+  @override
+  String get botStories => 'ストーリー型';
+
+  @override
+  String get botTabs => 'ボトムタブ型';
+
+  @override
+  String get botFirst => 'Bots を左に表示';
+
+  @override
+  String get botPaneHint => 'マルチペインではストーリー型で表示します。';
+
+  @override
+  String get botHiddenHint => 'この端末の入口と報告通知を隠します。見張りと worker の承認通知は継続します。';
+
+  @override
+  String get botNotEnabled => '接続先の Bridge で Bot を有効にすると使えます。';
+
+  @override
+  String get botSessions => 'セッション';
+
+  @override
+  String get botAll => 'すべて';
+
+  @override
+  String get botCreate => 'Bot を作成';
+
+  @override
+  String get botEdit => 'Bot を編集';
+
+  @override
+  String get botIntro => 'プロジェクトを選ぶと、進捗の相談や作業の依頼ができます。';
+
+  @override
+  String get botName => '名前';
+
+  @override
+  String get botProvider => 'プロバイダー';
+
+  @override
+  String get botDefault => '既定';
+
+  @override
+  String get botRole => '役割';
+
+  @override
+  String get botRoleHint => '例　実装とレビューの状況を整理する';
+
+  @override
+  String get botMemory => '記憶';
+
+  @override
+  String get botMemoryHint => '次の相談にも引き継ぐ好みや決定事項';
+
+  @override
+  String get botProjects => '担当プロジェクト';
+
+  @override
+  String get botNoProjects => '担当なし。参照・委任できるセッションはありません。';
+
+  @override
+  String get botProjectHint => '通常のセッション一覧でプロジェクトを作成できます。';
+
+  @override
+  String get botScopeChange => '担当を変更すると進行中の相談と通話を終了し、次回から新しい会話で相談します。履歴は残ります。';
+
+  @override
+  String get botIcon => 'アイコンを変更';
+
+  @override
+  String get botHostPet => 'Bridge の Codex Pets';
+
+  @override
+  String get botPetFile => 'Pets のシートを選択';
+
+  @override
+  String get botPhoto => '静止画を選択';
+
+  @override
+  String get botPetHint => '透過 PNG / WebP、1536 × 1872 または 1536 × 2288、6 MB まで';
+
+  @override
+  String get botNoPet => 'Bridge に Pets が見つかりません。';
+
+  @override
+  String get botInvalidIcon => '画像の形式、サイズ、透過設定を確認してください。';
+
+  @override
+  String get botReady => '待機中';
+
+  @override
+  String get botBusy => '作業中';
+
+  @override
+  String get botWaiting => '確認待ち';
+
+  @override
+  String get botError => 'エラー';
+
+  @override
+  String get botUnread => '未読の報告';
+
+  @override
+  String get botWorkers => '担当 worker';
+
+  @override
+  String get botRemoved => '削除済みの Bot';
+
+  @override
+  String get botOrigin => '起動元の依頼を開く';
+
+  @override
+  String get botAsk => '進捗を聞く、作業を頼む…';
+
+  @override
+  String get botReset => '会話を作り直す';
+
+  @override
+  String get botResetHint => 'チャット履歴と未実行の提案を消します。役割・記憶、実行済みの依頼、見張りは残ります。';
+
+  @override
+  String get botDelete => 'Bot を削除';
+
+  @override
+  String get botDeleteHint =>
+      'この Bot、通話、見張りを停止し、Bridge の会話・記憶・アイコンを削除します。worker と worktree は残ります。';
+
+  @override
+  String get botPending => '進行中の依頼';
+
+  @override
+  String get botSource => '参照元';
+
+  @override
+  String get botLastChecked => '最終確認';
+
+  @override
+  String get botStopped => 'このセッションは停止済みです。';
+
+  @override
+  String get botRequest => '作業を依頼';
+
+  @override
+  String get botNewWorker => 'worker を起動';
+
+  @override
+  String get botToSession => '既存のセッション';
+
+  @override
+  String get botSend => '返信を依頼';
+
+  @override
+  String get botQueue => '次のターンに依頼';
+
+  @override
+  String get botSupplement => '今すぐ補足（自動返信なし）';
+
+  @override
+  String get botSupplementHint => '実行中のターンに届けます。元の依頼の返信待ちは続きます。';
+
+  @override
+  String get botStopWorker => 'worker を停止';
+
+  @override
+  String get botDestination => '宛先';
+
+  @override
+  String get botWorktree => '別の worktree で実行';
+
+  @override
+  String get botPrompt => '依頼文';
+
+  @override
+  String get botApprove => 'この内容で依頼';
+
+  @override
+  String get botViewOriginal => '原文を見る';
+
+  @override
+  String get botViewRequest => '依頼を見る';
+
+  @override
+  String get botViewReport => '報告を見る';
+
+  @override
+  String get botOpenWorker => 'worker を開く';
+
+  @override
+  String get botApproval => '承認待ち';
+
+  @override
+  String get botStarting => '起動中';
+
+  @override
+  String get botQueued => '送信待ち';
+
+  @override
+  String get botSent => '返信待ち';
+
+  @override
+  String get botDeferred => '返信保留中';
+
+  @override
+  String get botReply => '返信あり';
+
+  @override
+  String get botDelivered => '送信済み・自動返信なし';
+
+  @override
+  String get botDone => '実行済み';
+
+  @override
+  String get botCancelled => '取り消し済み';
+
+  @override
+  String get botExpired => '期限切れ';
+
+  @override
+  String get botUnknown => '要確認';
+
+  @override
+  String get botFailed => '失敗';
+
+  @override
+  String get botNoTargets => '依頼できるセッションがありません。';
+
+  @override
+  String get botClaudeShare => 'このターンで Claude の会話を共有';
+
+  @override
+  String get botClaudeHint => '選択した Claude の会話を次の Codex Bot に共有します。';
+
+  @override
+  String get botShare => '共有する';
+
+  @override
+  String get botCall => '通話';
+
+  @override
+  String get botCallTargets => '相談するセッション';
+
+  @override
+  String get botCallChoose => '通話する Codex Bot';
+
+  @override
+  String get botNoCaller => '選んだセッションすべてを担当する Codex Bot が必要です。';
+
+  @override
+  String get botConnected => '通話中';
+
+  @override
+  String get botConnecting => '接続中…';
+
+  @override
+  String get botMute => 'ミュート';
+
+  @override
+  String get botUnmute => 'ミュート解除';
+
+  @override
+  String get botHangup => '通話を終了';
+
+  @override
+  String get botRemoveHint => '外したセッションの新しい共有は止まります。共有済みの内容は通話に残ります。';
+
+  @override
+  String get botMicError => 'マイクを使えません。端末の権限を確認してください。';
+
+  @override
+  String get botCallError => '通話に接続できませんでした。チャットで続けられます。';
+
+  @override
+  String get botVoice => '通話記録';
+
+  @override
+  String get botWatches => '見張り';
+
+  @override
+  String get botNewWatch => '見張りを追加';
+
+  @override
+  String get botEditWatch => '見張りを編集';
+
+  @override
+  String get botWatchHint => 'この Bot が決まった時刻に確認し、必要なときだけ報告します。';
+
+  @override
+  String get botWatchApprove => 'この内容で承認';
+
+  @override
+  String get botWatchCheck => '確認する内容';
+
+  @override
+  String get botWatchAt => '初回の日時';
+
+  @override
+  String get botWatchNext => '次回';
+
+  @override
+  String get botWatchLast => '前回';
+
+  @override
+  String get botWatchInterval => '間隔（分）';
+
+  @override
+  String get botWatchFloor => '空き容量が下回ったら通知（GiB）';
+
+  @override
+  String get botWatchMode => '報告するタイミング';
+
+  @override
+  String get botWatchActive => '有効';
+
+  @override
+  String get botWatchPaused => '一時停止中';
+
+  @override
+  String get botWatchPause => '一時停止';
+
+  @override
+  String get botWatchResume => '再開';
+
+  @override
+  String get botWatchRemove => '見張りを削除';
+
+  @override
+  String get botWatchChange => '出力が変わったとき';
+
+  @override
+  String get botWatchOnce => '一度だけ確認';
+
+  @override
+  String get botWatchCondition => '条件が成立したとき';
+
+  @override
+  String get botWatchMissed => '未実行';
+
+  @override
+  String get botWatchRebook => '再予約';
+
+  @override
+  String get botWatchPending => '報告待ち';
+
+  @override
+  String get botWatchOutput => 'Bot に渡す出力';
+
+  @override
+  String get botWatchIssues => '未完了の Issue';
+
+  @override
+  String get botWatchPulls => '未完了の PR';
+
+  @override
+  String get botWatchChecks => 'CI の実行状況';
+
+  @override
+  String get botWatchDisk => 'ディスク空き容量';
+
+  @override
+  String get botWatchTrees => 'worktree 一覧';
+
+  @override
+  String get botWatchVersion => 'Codex のバージョン';
+
+  @override
+  String get botWatchHasItems => '1件以上あるとき';
+
+  @override
+  String get botWatchHasFailure => '失敗した実行があるとき';
+
+  @override
+  String get botWatchHasTrees => '複数の worktree があるとき';
+
+  @override
+  String get botWatchInvalid => '1年以内の未来の日時、5〜43,200分の間隔、条件を確認してください。';
+
+  @override
+  String get botWatchFailed => '確認に失敗しました。Bridge のコマンドと認証を確認してください。';
+
+  @override
+  String get botDisconnected => 'Bridge に接続し直してください。';
+
+  @override
+  String get botUpdate => 'この操作には Bridge の更新が必要です。';
+
+  @override
+  String get botConflict => '別の端末で変更されました。最新の内容を確認してください。';
+
+  @override
+  String get botNotAllowed => '担当または対象が変わりました。最新の状態を確認してください。';
+
+  @override
+  String get botLimit => '同時に起動できる worker の上限です。進行中の依頼を確認してください。';
+
+  @override
+  String get botInputError => '入力内容と長さを確認してください。';
+
+  @override
+  String get botBusyError => '処理中です。完了後にもう一度お試しください。';
+
+  @override
+  String get botRefused => '補足を届けられませんでした。別のターンは開始していません。';
+
+  @override
+  String get botInterrupted => '処理が中断されました。';
+
+  @override
+  String get botTimeout => '応答がありません。再送前に依頼の状態を確認してください。';
+
+  @override
+  String get botUnavailable => '処理できませんでした。接続と対象の状態を確認してください。';
+
+  @override
+  String get botTooMany => '対象を減らしてもう一度お試しください。';
+
+  @override
+  String get botWorktreeError => 'worktree を作成できません。許可された場所を確認してください。';
+
+  @override
+  String get botModelError =>
+      'Bot から回答を取得できませんでした。プロバイダーの認証・モデル・利用上限を確認してください。';
+
+  @override
+  String get botLatest => '最新のメッセージへ';
+
+  @override
+  String get botSupplementTitle => '補足';
+
+  @override
+  String get botWorkLocation => '作業場所';
+
+  @override
+  String get botOpenApproval => '承認画面を開く';
 }

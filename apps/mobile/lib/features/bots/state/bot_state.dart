@@ -1,0 +1,59 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+import '../bot_models.dart';
+
+part 'bot_state.freezed.dart';
+
+@freezed
+abstract class BotState with _$BotState {
+  const BotState._();
+
+  const factory BotState({
+    @Default(BotDisplay.hidden) BotDisplay display,
+    @Default(false) bool botsFirst,
+    @Default(false) bool botsSelected,
+    @Default(false) bool supported,
+    @Default(false) bool canCall,
+    @Default(false) bool canWatch,
+    @Default(false) bool loaded,
+    @Default(<BotProfile>[]) List<BotProfile> bots,
+    @Default(<BotProject>[]) List<BotProject> projects,
+    @Default(<String, BotThread>{}) Map<String, BotThread> threads,
+    BotCallState? activeCall,
+    String? error,
+    String? callError,
+  }) = _BotState;
+
+  bool get visible => supported && display != BotDisplay.hidden;
+  // The first list after a reconnect or a display change is a snapshot.
+  // Only newly arrived reports are eligible for local notifications.
+  Iterable<BotProfile> newReportsSince(BotState before) sync* {
+    if (!visible || !loaded || !before.visible || !before.loaded) return;
+    for (final profile in bots) {
+      final previous = before.bot(profile.id);
+      if (previous != null &&
+          profile.unread != null &&
+          previous.unread != profile.unread) {
+        yield profile;
+      }
+    }
+  }
+
+  BotProfile? bot(String id) => bots.where((b) => b.id == id).firstOrNull;
+  bool showTabs(bool embedded) =>
+      visible && !embedded && display == BotDisplay.tabs;
+  List<BotProject> assigned(BotProfile bot) =>
+      projects.where((p) => bot.projectIds.contains(p.id)).toList();
+}
+
+@freezed
+abstract class BotCallState with _$BotCallState {
+  const factory BotCallState({
+    required String botId,
+    required String id,
+    @Default(<String>[]) List<String> targets,
+    @Default(false) bool muted,
+    @Default(false) bool connected,
+    @Default(false) bool changing,
+  }) = _BotCallState;
+}

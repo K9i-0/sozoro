@@ -6076,4 +6076,470 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get panoramaShowFlat => 'View as flat image';
+
+  @override
+  String get botDisplay => 'Bot display';
+
+  @override
+  String get botBridge => 'Enable bots';
+
+  @override
+  String get botBridgeDetail =>
+      'Allow consultation, delegation and watches for assigned projects. Choose visibility on each device.';
+
+  @override
+  String get botHidden => 'Hidden';
+
+  @override
+  String get botStories => 'Stories';
+
+  @override
+  String get botTabs => 'Bottom tabs';
+
+  @override
+  String get botFirst => 'Show Bots on the left';
+
+  @override
+  String get botPaneHint => 'Multi-pane layouts use stories.';
+
+  @override
+  String get botHiddenHint =>
+      'Hide bot entries and reports on this device. Watches and worker approvals continue.';
+
+  @override
+  String get botNotEnabled =>
+      'Enable bots on the connected Bridge to get started.';
+
+  @override
+  String get botSessions => 'Sessions';
+
+  @override
+  String get botAll => 'All bots';
+
+  @override
+  String get botCreate => 'Create bot';
+
+  @override
+  String get botEdit => 'Edit bot';
+
+  @override
+  String get botIntro => 'Choose projects to check progress and delegate work.';
+
+  @override
+  String get botName => 'Name';
+
+  @override
+  String get botProvider => 'Provider';
+
+  @override
+  String get botDefault => 'Default';
+
+  @override
+  String get botRole => 'Role';
+
+  @override
+  String get botRoleHint => 'Summarize implementation and review progress';
+
+  @override
+  String get botMemory => 'Memory';
+
+  @override
+  String get botMemoryHint => 'Preferences and decisions to remember';
+
+  @override
+  String get botProjects => 'Assigned projects';
+
+  @override
+  String get botNoProjects =>
+      'No projects assigned. No sessions can be read or contacted.';
+
+  @override
+  String get botProjectHint => 'Create projects from the sessions list.';
+
+  @override
+  String get botScopeChange =>
+      'Changing assignments ends any active chat turn or call and starts a fresh context. History is kept.';
+
+  @override
+  String get botIcon => 'Change icon';
+
+  @override
+  String get botHostPet => 'Codex Pets on Bridge';
+
+  @override
+  String get botPetFile => 'Choose a Pets sheet';
+
+  @override
+  String get botPhoto => 'Choose an image';
+
+  @override
+  String get botPetHint =>
+      'Transparent PNG or WebP, 1536 × 1872 or 1536 × 2288, up to 6 MB';
+
+  @override
+  String get botNoPet => 'No Pets found on this Bridge.';
+
+  @override
+  String get botInvalidIcon =>
+      'Check the image format, dimensions and transparency.';
+
+  @override
+  String get botReady => 'Ready';
+
+  @override
+  String get botBusy => 'Working';
+
+  @override
+  String get botWaiting => 'Review needed';
+
+  @override
+  String get botError => 'Error';
+
+  @override
+  String get botUnread => 'Unread report';
+
+  @override
+  String get botWorkers => 'Workers';
+
+  @override
+  String get botRemoved => 'Deleted bot';
+
+  @override
+  String get botOrigin => 'Open original request';
+
+  @override
+  String get botAsk => 'Ask about progress or delegate work…';
+
+  @override
+  String get botReset => 'Reset chat';
+
+  @override
+  String get botResetHint =>
+      'Clear the chat and expire proposals. Keep the role, memory, prior requests and watches.';
+
+  @override
+  String get botDelete => 'Delete bot';
+
+  @override
+  String get botDeleteHint =>
+      'Stop this bot, calls and watches and delete its chat, memory and icon on Bridge. Workers and worktrees remain.';
+
+  @override
+  String get botPending => 'Pending requests';
+
+  @override
+  String get botSource => 'Source';
+
+  @override
+  String get botLastChecked => 'Last checked';
+
+  @override
+  String get botStopped => 'This session is no longer active.';
+
+  @override
+  String get botRequest => 'Delegate work';
+
+  @override
+  String get botNewWorker => 'Start a worker';
+
+  @override
+  String get botToSession => 'Existing session';
+
+  @override
+  String get botSend => 'Request a reply';
+
+  @override
+  String get botQueue => 'Request on next turn';
+
+  @override
+  String get botSupplement => 'Add now (no auto-reply)';
+
+  @override
+  String get botSupplementHint =>
+      'Send into the current turn. The original reply stays pending.';
+
+  @override
+  String get botStopWorker => 'Stop worker';
+
+  @override
+  String get botDestination => 'Destination';
+
+  @override
+  String get botWorktree => 'Use a separate worktree';
+
+  @override
+  String get botPrompt => 'Instructions';
+
+  @override
+  String get botApprove => 'Confirm request';
+
+  @override
+  String get botViewOriginal => 'View original';
+
+  @override
+  String get botViewRequest => 'View request';
+
+  @override
+  String get botViewReport => 'View report';
+
+  @override
+  String get botOpenWorker => 'Open worker';
+
+  @override
+  String get botApproval => 'Awaiting approval';
+
+  @override
+  String get botStarting => 'Starting';
+
+  @override
+  String get botQueued => 'Queued';
+
+  @override
+  String get botSent => 'Awaiting reply';
+
+  @override
+  String get botDeferred => 'Reply deferred';
+
+  @override
+  String get botReply => 'Reply received';
+
+  @override
+  String get botDelivered => 'Sent without auto-reply';
+
+  @override
+  String get botDone => 'Executed';
+
+  @override
+  String get botCancelled => 'Cancelled';
+
+  @override
+  String get botExpired => 'Expired';
+
+  @override
+  String get botUnknown => 'Check status';
+
+  @override
+  String get botFailed => 'Failed';
+
+  @override
+  String get botNoTargets => 'No sessions available for requests.';
+
+  @override
+  String get botClaudeShare => 'Share a Claude chat for this turn';
+
+  @override
+  String get botClaudeHint =>
+      'Share the selected Claude conversations with this Codex bot.';
+
+  @override
+  String get botShare => 'Share';
+
+  @override
+  String get botCall => 'Call';
+
+  @override
+  String get botCallTargets => 'Sessions to discuss';
+
+  @override
+  String get botCallChoose => 'Choose a Codex bot';
+
+  @override
+  String get botNoCaller => 'Assign all selected sessions to one Codex bot.';
+
+  @override
+  String get botConnected => 'In call';
+
+  @override
+  String get botConnecting => 'Connecting…';
+
+  @override
+  String get botMute => 'Mute';
+
+  @override
+  String get botUnmute => 'Unmute';
+
+  @override
+  String get botHangup => 'End call';
+
+  @override
+  String get botRemoveHint =>
+      'Removing a session stops new sharing. Previously shared content stays in the call.';
+
+  @override
+  String get botMicError => 'Microphone unavailable. Check device permissions.';
+
+  @override
+  String get botCallError =>
+      'Couldn’t connect the call. You can continue in chat.';
+
+  @override
+  String get botVoice => 'Call transcript';
+
+  @override
+  String get botWatches => 'Watches';
+
+  @override
+  String get botNewWatch => 'Add watch';
+
+  @override
+  String get botEditWatch => 'Edit watch';
+
+  @override
+  String get botWatchHint =>
+      'This bot runs approved checks on schedule and reports when needed.';
+
+  @override
+  String get botWatchApprove => 'Approve this check';
+
+  @override
+  String get botWatchCheck => 'Check';
+
+  @override
+  String get botWatchAt => 'First run';
+
+  @override
+  String get botWatchNext => 'Next';
+
+  @override
+  String get botWatchLast => 'Last';
+
+  @override
+  String get botWatchInterval => 'Interval (minutes)';
+
+  @override
+  String get botWatchFloor => 'Notify when free space drops below (GiB)';
+
+  @override
+  String get botWatchMode => 'When to report';
+
+  @override
+  String get botWatchActive => 'Active';
+
+  @override
+  String get botWatchPaused => 'Paused';
+
+  @override
+  String get botWatchPause => 'Pause';
+
+  @override
+  String get botWatchResume => 'Resume';
+
+  @override
+  String get botWatchRemove => 'Remove watch';
+
+  @override
+  String get botWatchChange => 'When the output changes';
+
+  @override
+  String get botWatchOnce => 'Once';
+
+  @override
+  String get botWatchCondition => 'When a condition becomes true';
+
+  @override
+  String get botWatchMissed => 'Missed';
+
+  @override
+  String get botWatchRebook => 'Reschedule';
+
+  @override
+  String get botWatchPending => 'Report pending';
+
+  @override
+  String get botWatchOutput => 'Sent to the bot';
+
+  @override
+  String get botWatchIssues => 'Open issues';
+
+  @override
+  String get botWatchPulls => 'Open pull requests';
+
+  @override
+  String get botWatchChecks => 'CI runs';
+
+  @override
+  String get botWatchDisk => 'Free disk space';
+
+  @override
+  String get botWatchTrees => 'Worktrees';
+
+  @override
+  String get botWatchVersion => 'Codex version';
+
+  @override
+  String get botWatchHasItems => 'At least one open item';
+
+  @override
+  String get botWatchHasFailure => 'A run failed';
+
+  @override
+  String get botWatchHasTrees => 'More than one worktree';
+
+  @override
+  String get botWatchInvalid =>
+      'Choose a future date within a year, an interval of 5–43,200 minutes and a valid condition.';
+
+  @override
+  String get botWatchFailed =>
+      'Check failed. Verify the command and sign-in on Bridge.';
+
+  @override
+  String get botDisconnected => 'Reconnect to Bridge.';
+
+  @override
+  String get botUpdate => 'Update Bridge to use this action.';
+
+  @override
+  String get botConflict =>
+      'Changed on another device. Review the latest version.';
+
+  @override
+  String get botNotAllowed =>
+      'Assignments or targets changed. Review the current state.';
+
+  @override
+  String get botLimit => 'Worker limit reached. Review pending requests.';
+
+  @override
+  String get botInputError => 'Check your input and its length.';
+
+  @override
+  String get botBusyError => 'Busy. Try again after the current operation.';
+
+  @override
+  String get botRefused =>
+      'The extra message couldn’t be delivered. No new turn was started.';
+
+  @override
+  String get botInterrupted => 'Interrupted.';
+
+  @override
+  String get botTimeout => 'No response. Check the request before retrying.';
+
+  @override
+  String get botUnavailable =>
+      'Couldn’t complete this action. Check your connection and the target.';
+
+  @override
+  String get botTooMany => 'Select fewer sessions and try again.';
+
+  @override
+  String get botWorktreeError =>
+      'Couldn’t create a worktree. Check allowed paths.';
+
+  @override
+  String get botModelError =>
+      'No answer from the bot. Check the provider, sign-in, model and usage limits.';
+
+  @override
+  String get botLatest => 'Latest messages';
+
+  @override
+  String get botSupplementTitle => 'Follow-up';
+
+  @override
+  String get botWorkLocation => 'Working directory';
+
+  @override
+  String get botOpenApproval => 'Review approval';
 }

@@ -5887,4 +5887,451 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get panoramaShowFlat => '일반 이미지로 보기';
+
+  @override
+  String get botDisplay => 'Bot 표시 방법';
+
+  @override
+  String get botBridge => 'Bot 활성화';
+
+  @override
+  String get botBridgeDetail => '담당 프로젝트의 상담, 위임, 모니터링을 허용합니다. 표시는 기기별로 설정합니다.';
+
+  @override
+  String get botHidden => '숨기기';
+
+  @override
+  String get botStories => '스토리';
+
+  @override
+  String get botTabs => '하단 탭';
+
+  @override
+  String get botFirst => 'Bots를 왼쪽에 표시';
+
+  @override
+  String get botPaneHint => '멀티 패널에서는 스토리로 표시합니다.';
+
+  @override
+  String get botHiddenHint => '이 기기에서 Bot과 보고 알림을 숨깁니다. 모니터링과 작업 승인 알림은 계속됩니다.';
+
+  @override
+  String get botNotEnabled => '연결된 Bridge에서 Bot을 활성화하세요.';
+
+  @override
+  String get botSessions => '세션';
+
+  @override
+  String get botAll => '전체';
+
+  @override
+  String get botCreate => 'Bot 만들기';
+
+  @override
+  String get botEdit => 'Bot 편집';
+
+  @override
+  String get botIntro => '프로젝트를 선택하고 진행 상황을 확인하거나 작업을 맡기세요.';
+
+  @override
+  String get botName => '이름';
+
+  @override
+  String get botProvider => '제공자';
+
+  @override
+  String get botDefault => '기본값';
+
+  @override
+  String get botRole => '역할';
+
+  @override
+  String get botRoleHint => '예　구현 및 검토 진행 상황 정리';
+
+  @override
+  String get botMemory => '기억';
+
+  @override
+  String get botMemoryHint => '다음 대화에도 기억할 설정이나 결정 사항';
+
+  @override
+  String get botProjects => '담당 프로젝트';
+
+  @override
+  String get botNoProjects => '담당 없음. 참조하거나 의뢰할 수 있는 세션이 없습니다.';
+
+  @override
+  String get botProjectHint => '세션 목록에서 프로젝트를 만들 수 있습니다.';
+
+  @override
+  String get botScopeChange =>
+      '담당 변경 시 진행 중인 상담과 통화를 종료하고 새 대화로 시작합니다. 기록은 유지됩니다.';
+
+  @override
+  String get botIcon => '아이콘 변경';
+
+  @override
+  String get botHostPet => 'Bridge의 Codex Pets';
+
+  @override
+  String get botPetFile => 'Pets 시트 선택';
+
+  @override
+  String get botPhoto => '이미지 선택';
+
+  @override
+  String get botPetHint =>
+      '투명 PNG 또는 WebP, 1536 × 1872 또는 1536 × 2288, 최대 6 MB';
+
+  @override
+  String get botNoPet => 'Bridge에서 Pets를 찾을 수 없습니다.';
+
+  @override
+  String get botInvalidIcon => '이미지 형식, 크기, 투명도를 확인하세요.';
+
+  @override
+  String get botReady => '대기 중';
+
+  @override
+  String get botBusy => '작업 중';
+
+  @override
+  String get botWaiting => '확인 대기';
+
+  @override
+  String get botError => '오류';
+
+  @override
+  String get botUnread => '읽지 않은 보고';
+
+  @override
+  String get botWorkers => '담당 작업 세션';
+
+  @override
+  String get botRemoved => '삭제된 Bot';
+
+  @override
+  String get botOrigin => '원래 요청 열기';
+
+  @override
+  String get botAsk => '진행 상황을 묻거나 작업을 맡기세요…';
+
+  @override
+  String get botReset => '대화 초기화';
+
+  @override
+  String get botResetHint => '대화 기록과 미실행 제안을 지웁니다. 역할, 기억, 기존 요청, 모니터링은 유지됩니다.';
+
+  @override
+  String get botDelete => 'Bot 삭제';
+
+  @override
+  String get botDeleteHint =>
+      'Bot과 통화, 모니터링을 중지하고 Bridge의 대화, 기억 및 아이콘을 삭제합니다. 작업 세션과 worktree는 유지됩니다.';
+
+  @override
+  String get botPending => '진행 중인 요청';
+
+  @override
+  String get botSource => '출처';
+
+  @override
+  String get botLastChecked => '마지막 확인';
+
+  @override
+  String get botStopped => '이 세션은 종료되었습니다.';
+
+  @override
+  String get botRequest => '작업 맡기기';
+
+  @override
+  String get botNewWorker => '작업 세션 시작';
+
+  @override
+  String get botToSession => '기존 세션';
+
+  @override
+  String get botSend => '답변 요청';
+
+  @override
+  String get botQueue => '다음 턴에 요청';
+
+  @override
+  String get botSupplement => '지금 보충하기(자동 답변 없음)';
+
+  @override
+  String get botSupplementHint => '현재 턴에 전달합니다. 원래 요청은 계속 답변을 기다립니다.';
+
+  @override
+  String get botStopWorker => '작업 세션 중지';
+
+  @override
+  String get botDestination => '대상';
+
+  @override
+  String get botWorktree => '별도 worktree에서 실행';
+
+  @override
+  String get botPrompt => '요청 내용';
+
+  @override
+  String get botApprove => '이대로 요청';
+
+  @override
+  String get botViewOriginal => '원문 보기';
+
+  @override
+  String get botViewRequest => '요청 보기';
+
+  @override
+  String get botViewReport => '보고 보기';
+
+  @override
+  String get botOpenWorker => '작업 세션 열기';
+
+  @override
+  String get botApproval => '승인 대기';
+
+  @override
+  String get botStarting => '시작 중';
+
+  @override
+  String get botQueued => '전송 대기';
+
+  @override
+  String get botSent => '답변 대기';
+
+  @override
+  String get botDeferred => '답변 보류';
+
+  @override
+  String get botReply => '답변 도착';
+
+  @override
+  String get botDelivered => '전송됨 · 자동 답변 없음';
+
+  @override
+  String get botDone => '실행됨';
+
+  @override
+  String get botCancelled => '취소됨';
+
+  @override
+  String get botExpired => '만료됨';
+
+  @override
+  String get botUnknown => '확인 필요';
+
+  @override
+  String get botFailed => '실패';
+
+  @override
+  String get botNoTargets => '요청할 수 있는 세션이 없습니다.';
+
+  @override
+  String get botClaudeShare => '이번 턴에 Claude 대화 공유';
+
+  @override
+  String get botClaudeHint => '선택한 Claude 대화를 다음 Codex Bot에 공유합니다.';
+
+  @override
+  String get botShare => '공유';
+
+  @override
+  String get botCall => '통화';
+
+  @override
+  String get botCallTargets => '상담할 세션';
+
+  @override
+  String get botCallChoose => '통화할 Codex Bot';
+
+  @override
+  String get botNoCaller => '선택한 모든 세션을 담당하는 Codex Bot이 필요합니다.';
+
+  @override
+  String get botConnected => '통화 중';
+
+  @override
+  String get botConnecting => '연결 중…';
+
+  @override
+  String get botMute => '음소거';
+
+  @override
+  String get botUnmute => '음소거 해제';
+
+  @override
+  String get botHangup => '통화 종료';
+
+  @override
+  String get botRemoveHint => '해제한 세션의 추가 공유가 중지됩니다. 이미 공유한 내용은 통화에 남습니다.';
+
+  @override
+  String get botMicError => '마이크 권한을 확인하세요.';
+
+  @override
+  String get botCallError => '통화 연결에 실패했습니다. 채팅으로 계속할 수 있습니다.';
+
+  @override
+  String get botVoice => '통화 기록';
+
+  @override
+  String get botWatches => '모니터링';
+
+  @override
+  String get botNewWatch => '모니터링 추가';
+
+  @override
+  String get botEditWatch => '모니터링 편집';
+
+  @override
+  String get botWatchHint => '이 Bot이 지정된 시간에 확인하고 필요할 때만 보고합니다.';
+
+  @override
+  String get botWatchApprove => '이대로 승인';
+
+  @override
+  String get botWatchCheck => '확인할 내용';
+
+  @override
+  String get botWatchAt => '첫 실행';
+
+  @override
+  String get botWatchNext => '다음';
+
+  @override
+  String get botWatchLast => '마지막';
+
+  @override
+  String get botWatchInterval => '간격(분)';
+
+  @override
+  String get botWatchFloor => '남은 공간이 기준 미만이면 알림(GiB)';
+
+  @override
+  String get botWatchMode => '보고 시점';
+
+  @override
+  String get botWatchActive => '활성';
+
+  @override
+  String get botWatchPaused => '일시 중지됨';
+
+  @override
+  String get botWatchPause => '일시 중지';
+
+  @override
+  String get botWatchResume => '재개';
+
+  @override
+  String get botWatchRemove => '모니터링 삭제';
+
+  @override
+  String get botWatchChange => '출력이 바뀔 때';
+
+  @override
+  String get botWatchOnce => '한 번만';
+
+  @override
+  String get botWatchCondition => '조건이 충족될 때';
+
+  @override
+  String get botWatchMissed => '미실행';
+
+  @override
+  String get botWatchRebook => '다시 예약';
+
+  @override
+  String get botWatchPending => '보고 대기';
+
+  @override
+  String get botWatchOutput => 'Bot에 전달할 출력';
+
+  @override
+  String get botWatchIssues => '열린 이슈';
+
+  @override
+  String get botWatchPulls => '열린 PR';
+
+  @override
+  String get botWatchChecks => 'CI 실행 상태';
+
+  @override
+  String get botWatchDisk => '남은 디스크 공간';
+
+  @override
+  String get botWatchTrees => 'worktree 목록';
+
+  @override
+  String get botWatchVersion => 'Codex 버전';
+
+  @override
+  String get botWatchHasItems => '하나 이상 있을 때';
+
+  @override
+  String get botWatchHasFailure => '실패한 실행이 있을 때';
+
+  @override
+  String get botWatchHasTrees => 'worktree가 여러 개일 때';
+
+  @override
+  String get botWatchInvalid => '1년 이내의 미래 시간, 5~43,200분 간격 및 조건을 확인하세요.';
+
+  @override
+  String get botWatchFailed => '확인에 실패했습니다. Bridge의 명령과 인증을 확인하세요.';
+
+  @override
+  String get botDisconnected => 'Bridge에 다시 연결하세요.';
+
+  @override
+  String get botUpdate => '이 작업을 사용하려면 Bridge를 업데이트하세요.';
+
+  @override
+  String get botConflict => '다른 기기에서 변경되었습니다. 최신 내용을 확인하세요.';
+
+  @override
+  String get botNotAllowed => '담당 또는 대상이 변경되었습니다. 최신 상태를 확인하세요.';
+
+  @override
+  String get botLimit => '작업 세션 수가 한도에 도달했습니다. 진행 중인 요청을 확인하세요.';
+
+  @override
+  String get botInputError => '내용과 길이를 확인하세요.';
+
+  @override
+  String get botBusyError => '작업이 끝난 후 다시 시도하세요.';
+
+  @override
+  String get botRefused => '보충 내용을 전달할 수 없습니다. 새 턴을 시작하지 않았습니다.';
+
+  @override
+  String get botInterrupted => '작업이 중단되었습니다.';
+
+  @override
+  String get botTimeout => '응답이 없습니다. 다시 보내기 전에 상태를 확인하세요.';
+
+  @override
+  String get botUnavailable => '처리하지 못했습니다. 연결과 대상 상태를 확인하세요.';
+
+  @override
+  String get botTooMany => '세션 수를 줄여 다시 시도하세요.';
+
+  @override
+  String get botWorktreeError => 'worktree를 만들 수 없습니다. 허용 경로를 확인하세요.';
+
+  @override
+  String get botModelError => 'Bot의 응답이 없습니다. 인증, 모델 및 사용 한도를 확인하세요.';
+
+  @override
+  String get botLatest => '최신 메시지로';
+
+  @override
+  String get botSupplementTitle => '보충';
+
+  @override
+  String get botWorkLocation => '작업 폴더';
+
+  @override
+  String get botOpenApproval => '승인 화면 열기';
 }

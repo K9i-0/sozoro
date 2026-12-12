@@ -12,6 +12,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/app_constants.dart';
+import '../bots/bot_chat.dart';
+import '../bots/bot_list.dart';
+import '../bots/state/bot_cubit.dart';
 import '../../features/chat_session/state/chat_session_cubit.dart';
 import '../../features/chat_session/widgets/session_mode_bar.dart';
 import '../../features/claude_session/claude_session_screen.dart';
@@ -326,6 +329,7 @@ class WorkspaceShellScreen extends StatefulWidget {
 
 class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   final WorkspaceNavigationCubit _navigation = WorkspaceNavigationCubit();
+  BotCubit? _bots;
   final Map<String, _WorkspaceToolPaneSnapshot> _toolPaneSnapshots = {};
   final Map<String, _WorkspaceToolPaneBindings> _toolPaneBindings = {};
 
@@ -558,6 +562,11 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   void initState() {
     super.initState();
     WorkspaceShellScreen._activeShell = this;
+    _bots = context.read<BotCubit?>();
+    _bots?.onOpen = openBots;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bots?.consumeLink();
+    });
     if (widget.initialSession case final initial?) {
       _navigation.selectSession(initial);
     }
@@ -837,6 +846,16 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     if (_centerOverlay != WorkspaceCenterOverlay.localBridge) {
       _navigation.openOverlay(WorkspaceCenterOverlay.localBridge);
     }
+  }
+
+  void openBots(String? id, {String? operation}) {
+    if (!mounted || _bots?.state.visible != true) return;
+    closeFileBrowser();
+    _navigation.openOverlay(
+      WorkspaceCenterOverlay.bots,
+      botId: id,
+      botOperationId: operation,
+    );
   }
 
   void popCenterOverlay({int? entry}) => _navigation.closeOverlay(entry: entry);
@@ -1903,6 +1922,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   void dispose() {
     if (identical(WorkspaceShellScreen._activeShell, this)) {
       WorkspaceShellScreen._activeShell = null;
+      _bots?.onOpen = null;
     }
     _browserCompletion?.complete();
     _browserCompletion = null;
@@ -2838,6 +2858,16 @@ class _WorkspaceContentHost extends StatelessWidget {
           embedded: true,
           onBack: () => shell?.popCenterOverlay(entry: overlayEntry),
           onClose: () => shell?.popCenterOverlay(entry: overlayEntry),
+        );
+      case WorkspaceCenterOverlay.bots:
+        final id = shell?._state.botId;
+        void back() => shell?.popCenterOverlay(entry: overlayEntry);
+        if (id == null) return BotsScreen(onBack: back);
+        return BotChatScreen(
+          key: ValueKey(('bot_chat', id, overlayEntry)),
+          id: id,
+          focusOperation: shell?._state.botOperationId,
+          onBack: back,
         );
       case WorkspaceCenterOverlay.localBridge:
         return LocalBridgeScreen(

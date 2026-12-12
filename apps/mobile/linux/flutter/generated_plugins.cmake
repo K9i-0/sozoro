@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   app_links_linux
   file_selector_linux
   flutter_secure_storage_linux
+  flutter_webrtc
   media_kit_libs_linux
   url_launcher_linux
   media_kit_video

@@ -12,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/app_constants.dart';
+import '../bots/bot_list.dart';
+import '../bots/state/bot_cubit.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/network_endpoint.dart';
 import '../../utils/platform_helper.dart';
@@ -2577,8 +2579,18 @@ class _SessionListScreenState extends State<SessionListScreen>
 
     final hasStrip = DuoStripScope.hasStrip(context);
     final shell = WorkspaceShellScreen.maybeOf(context);
+    final bots = context.select<BotCubit?, (bool, bool, bool)>(
+      (c) => (
+        c?.state.showTabs(widget.embedded) ?? false,
+        c?.state.botsSelected ?? false,
+        c?.state.botsFirst ?? false,
+      ),
+    );
+    final botsActive = bots.$1 && bots.$2;
     final showNewSession =
-        showConnectedUI && MediaQuery.of(context).viewInsets.bottom == 0;
+        !botsActive &&
+        showConnectedUI &&
+        MediaQuery.of(context).viewInsets.bottom == 0;
 
     // With an iPhone Duo strip, a connected list puts search and New there;
     // settings and disconnect live in the bridge menu of the title.
@@ -2697,7 +2709,21 @@ class _SessionListScreenState extends State<SessionListScreen>
                   ],
                 ),
               ),
-        body: body,
+        body: bots.$1
+            ? IndexedStack(
+                index: botsActive ? 1 : 0,
+                children: [
+                  TickerMode(enabled: !botsActive, child: body),
+                  TickerMode(
+                    enabled: botsActive,
+                    child: BotsScreen(onSettings: _openSettings),
+                  ),
+                ],
+              )
+            : body,
+        bottomNavigationBar: bots.$1
+            ? BotTabs(botsFirst: bots.$3, selected: botsActive)
+            : null,
         floatingActionButtonLocation: widget.embedded
             ? FloatingActionButtonLocation.startFloat
             : FloatingActionButtonLocation.endFloat,
@@ -2771,6 +2797,7 @@ class _SessionListScreenState extends State<SessionListScreen>
             onRefresh: () async => _refresh(),
             child: HomeContent(
               key: _homeContentKey,
+              embedded: widget.embedded,
               connectionState: displayConnectionState,
               showReconnectBanner: !_headerShowsStatus(context),
               bridgeVersion: bridge.bridgeVersion,

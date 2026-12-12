@@ -10816,6 +10816,894 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'通常の画像で見る'**
   String get panoramaShowFlat;
+
+  /// No description provided for @botDisplay.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot の表示方法'**
+  String get botDisplay;
+
+  /// No description provided for @botBridge.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot を有効にする'**
+  String get botBridge;
+
+  /// No description provided for @botBridgeDetail.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当プロジェクトの相談・委任・見張りを許可します。各端末の表示は別に設定します。'**
+  String get botBridgeDetail;
+
+  /// No description provided for @botHidden.
+  ///
+  /// In ja, this message translates to:
+  /// **'非表示'**
+  String get botHidden;
+
+  /// No description provided for @botStories.
+  ///
+  /// In ja, this message translates to:
+  /// **'ストーリー型'**
+  String get botStories;
+
+  /// No description provided for @botTabs.
+  ///
+  /// In ja, this message translates to:
+  /// **'ボトムタブ型'**
+  String get botTabs;
+
+  /// No description provided for @botFirst.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bots を左に表示'**
+  String get botFirst;
+
+  /// No description provided for @botPaneHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'マルチペインではストーリー型で表示します。'**
+  String get botPaneHint;
+
+  /// No description provided for @botHiddenHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'この端末の入口と報告通知を隠します。見張りと worker の承認通知は継続します。'**
+  String get botHiddenHint;
+
+  /// No description provided for @botNotEnabled.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続先の Bridge で Bot を有効にすると使えます。'**
+  String get botNotEnabled;
+
+  /// No description provided for @botSessions.
+  ///
+  /// In ja, this message translates to:
+  /// **'セッション'**
+  String get botSessions;
+
+  /// No description provided for @botAll.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべて'**
+  String get botAll;
+
+  /// No description provided for @botCreate.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot を作成'**
+  String get botCreate;
+
+  /// No description provided for @botEdit.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot を編集'**
+  String get botEdit;
+
+  /// No description provided for @botIntro.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを選ぶと、進捗の相談や作業の依頼ができます。'**
+  String get botIntro;
+
+  /// No description provided for @botName.
+  ///
+  /// In ja, this message translates to:
+  /// **'名前'**
+  String get botName;
+
+  /// No description provided for @botProvider.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロバイダー'**
+  String get botProvider;
+
+  /// No description provided for @botDefault.
+  ///
+  /// In ja, this message translates to:
+  /// **'既定'**
+  String get botDefault;
+
+  /// No description provided for @botRole.
+  ///
+  /// In ja, this message translates to:
+  /// **'役割'**
+  String get botRole;
+
+  /// No description provided for @botRoleHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例　実装とレビューの状況を整理する'**
+  String get botRoleHint;
+
+  /// No description provided for @botMemory.
+  ///
+  /// In ja, this message translates to:
+  /// **'記憶'**
+  String get botMemory;
+
+  /// No description provided for @botMemoryHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'次の相談にも引き継ぐ好みや決定事項'**
+  String get botMemoryHint;
+
+  /// No description provided for @botProjects.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当プロジェクト'**
+  String get botProjects;
+
+  /// No description provided for @botNoProjects.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当なし。参照・委任できるセッションはありません。'**
+  String get botNoProjects;
+
+  /// No description provided for @botProjectHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'通常のセッション一覧でプロジェクトを作成できます。'**
+  String get botProjectHint;
+
+  /// No description provided for @botScopeChange.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当を変更すると進行中の相談と通話を終了し、次回から新しい会話で相談します。履歴は残ります。'**
+  String get botScopeChange;
+
+  /// No description provided for @botIcon.
+  ///
+  /// In ja, this message translates to:
+  /// **'アイコンを変更'**
+  String get botIcon;
+
+  /// No description provided for @botHostPet.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridge の Codex Pets'**
+  String get botHostPet;
+
+  /// No description provided for @botPetFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'Pets のシートを選択'**
+  String get botPetFile;
+
+  /// No description provided for @botPhoto.
+  ///
+  /// In ja, this message translates to:
+  /// **'静止画を選択'**
+  String get botPhoto;
+
+  /// No description provided for @botPetHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'透過 PNG / WebP、1536 × 1872 または 1536 × 2288、6 MB まで'**
+  String get botPetHint;
+
+  /// No description provided for @botNoPet.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridge に Pets が見つかりません。'**
+  String get botNoPet;
+
+  /// No description provided for @botInvalidIcon.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像の形式、サイズ、透過設定を確認してください。'**
+  String get botInvalidIcon;
+
+  /// No description provided for @botReady.
+  ///
+  /// In ja, this message translates to:
+  /// **'待機中'**
+  String get botReady;
+
+  /// No description provided for @botBusy.
+  ///
+  /// In ja, this message translates to:
+  /// **'作業中'**
+  String get botBusy;
+
+  /// No description provided for @botWaiting.
+  ///
+  /// In ja, this message translates to:
+  /// **'確認待ち'**
+  String get botWaiting;
+
+  /// No description provided for @botError.
+  ///
+  /// In ja, this message translates to:
+  /// **'エラー'**
+  String get botError;
+
+  /// No description provided for @botUnread.
+  ///
+  /// In ja, this message translates to:
+  /// **'未読の報告'**
+  String get botUnread;
+
+  /// No description provided for @botWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当 worker'**
+  String get botWorkers;
+
+  /// No description provided for @botRemoved.
+  ///
+  /// In ja, this message translates to:
+  /// **'削除済みの Bot'**
+  String get botRemoved;
+
+  /// No description provided for @botOrigin.
+  ///
+  /// In ja, this message translates to:
+  /// **'起動元の依頼を開く'**
+  String get botOrigin;
+
+  /// No description provided for @botAsk.
+  ///
+  /// In ja, this message translates to:
+  /// **'進捗を聞く、作業を頼む…'**
+  String get botAsk;
+
+  /// No description provided for @botReset.
+  ///
+  /// In ja, this message translates to:
+  /// **'会話を作り直す'**
+  String get botReset;
+
+  /// No description provided for @botResetHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'チャット履歴と未実行の提案を消します。役割・記憶、実行済みの依頼、見張りは残ります。'**
+  String get botResetHint;
+
+  /// No description provided for @botDelete.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot を削除'**
+  String get botDelete;
+
+  /// No description provided for @botDeleteHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Bot、通話、見張りを停止し、Bridge の会話・記憶・アイコンを削除します。worker と worktree は残ります。'**
+  String get botDeleteHint;
+
+  /// No description provided for @botPending.
+  ///
+  /// In ja, this message translates to:
+  /// **'進行中の依頼'**
+  String get botPending;
+
+  /// No description provided for @botSource.
+  ///
+  /// In ja, this message translates to:
+  /// **'参照元'**
+  String get botSource;
+
+  /// No description provided for @botLastChecked.
+  ///
+  /// In ja, this message translates to:
+  /// **'最終確認'**
+  String get botLastChecked;
+
+  /// No description provided for @botStopped.
+  ///
+  /// In ja, this message translates to:
+  /// **'このセッションは停止済みです。'**
+  String get botStopped;
+
+  /// No description provided for @botRequest.
+  ///
+  /// In ja, this message translates to:
+  /// **'作業を依頼'**
+  String get botRequest;
+
+  /// No description provided for @botNewWorker.
+  ///
+  /// In ja, this message translates to:
+  /// **'worker を起動'**
+  String get botNewWorker;
+
+  /// No description provided for @botToSession.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存のセッション'**
+  String get botToSession;
+
+  /// No description provided for @botSend.
+  ///
+  /// In ja, this message translates to:
+  /// **'返信を依頼'**
+  String get botSend;
+
+  /// No description provided for @botQueue.
+  ///
+  /// In ja, this message translates to:
+  /// **'次のターンに依頼'**
+  String get botQueue;
+
+  /// No description provided for @botSupplement.
+  ///
+  /// In ja, this message translates to:
+  /// **'今すぐ補足（自動返信なし）'**
+  String get botSupplement;
+
+  /// No description provided for @botSupplementHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'実行中のターンに届けます。元の依頼の返信待ちは続きます。'**
+  String get botSupplementHint;
+
+  /// No description provided for @botStopWorker.
+  ///
+  /// In ja, this message translates to:
+  /// **'worker を停止'**
+  String get botStopWorker;
+
+  /// No description provided for @botDestination.
+  ///
+  /// In ja, this message translates to:
+  /// **'宛先'**
+  String get botDestination;
+
+  /// No description provided for @botWorktree.
+  ///
+  /// In ja, this message translates to:
+  /// **'別の worktree で実行'**
+  String get botWorktree;
+
+  /// No description provided for @botPrompt.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼文'**
+  String get botPrompt;
+
+  /// No description provided for @botApprove.
+  ///
+  /// In ja, this message translates to:
+  /// **'この内容で依頼'**
+  String get botApprove;
+
+  /// No description provided for @botViewOriginal.
+  ///
+  /// In ja, this message translates to:
+  /// **'原文を見る'**
+  String get botViewOriginal;
+
+  /// No description provided for @botViewRequest.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼を見る'**
+  String get botViewRequest;
+
+  /// No description provided for @botViewReport.
+  ///
+  /// In ja, this message translates to:
+  /// **'報告を見る'**
+  String get botViewReport;
+
+  /// No description provided for @botOpenWorker.
+  ///
+  /// In ja, this message translates to:
+  /// **'worker を開く'**
+  String get botOpenWorker;
+
+  /// No description provided for @botApproval.
+  ///
+  /// In ja, this message translates to:
+  /// **'承認待ち'**
+  String get botApproval;
+
+  /// No description provided for @botStarting.
+  ///
+  /// In ja, this message translates to:
+  /// **'起動中'**
+  String get botStarting;
+
+  /// No description provided for @botQueued.
+  ///
+  /// In ja, this message translates to:
+  /// **'送信待ち'**
+  String get botQueued;
+
+  /// No description provided for @botSent.
+  ///
+  /// In ja, this message translates to:
+  /// **'返信待ち'**
+  String get botSent;
+
+  /// No description provided for @botDeferred.
+  ///
+  /// In ja, this message translates to:
+  /// **'返信保留中'**
+  String get botDeferred;
+
+  /// No description provided for @botReply.
+  ///
+  /// In ja, this message translates to:
+  /// **'返信あり'**
+  String get botReply;
+
+  /// No description provided for @botDelivered.
+  ///
+  /// In ja, this message translates to:
+  /// **'送信済み・自動返信なし'**
+  String get botDelivered;
+
+  /// No description provided for @botDone.
+  ///
+  /// In ja, this message translates to:
+  /// **'実行済み'**
+  String get botDone;
+
+  /// No description provided for @botCancelled.
+  ///
+  /// In ja, this message translates to:
+  /// **'取り消し済み'**
+  String get botCancelled;
+
+  /// No description provided for @botExpired.
+  ///
+  /// In ja, this message translates to:
+  /// **'期限切れ'**
+  String get botExpired;
+
+  /// No description provided for @botUnknown.
+  ///
+  /// In ja, this message translates to:
+  /// **'要確認'**
+  String get botUnknown;
+
+  /// No description provided for @botFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'失敗'**
+  String get botFailed;
+
+  /// No description provided for @botNoTargets.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼できるセッションがありません。'**
+  String get botNoTargets;
+
+  /// No description provided for @botClaudeShare.
+  ///
+  /// In ja, this message translates to:
+  /// **'このターンで Claude の会話を共有'**
+  String get botClaudeShare;
+
+  /// No description provided for @botClaudeHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'選択した Claude の会話を次の Codex Bot に共有します。'**
+  String get botClaudeHint;
+
+  /// No description provided for @botShare.
+  ///
+  /// In ja, this message translates to:
+  /// **'共有する'**
+  String get botShare;
+
+  /// No description provided for @botCall.
+  ///
+  /// In ja, this message translates to:
+  /// **'通話'**
+  String get botCall;
+
+  /// No description provided for @botCallTargets.
+  ///
+  /// In ja, this message translates to:
+  /// **'相談するセッション'**
+  String get botCallTargets;
+
+  /// No description provided for @botCallChoose.
+  ///
+  /// In ja, this message translates to:
+  /// **'通話する Codex Bot'**
+  String get botCallChoose;
+
+  /// No description provided for @botNoCaller.
+  ///
+  /// In ja, this message translates to:
+  /// **'選んだセッションすべてを担当する Codex Bot が必要です。'**
+  String get botNoCaller;
+
+  /// No description provided for @botConnected.
+  ///
+  /// In ja, this message translates to:
+  /// **'通話中'**
+  String get botConnected;
+
+  /// No description provided for @botConnecting.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続中…'**
+  String get botConnecting;
+
+  /// No description provided for @botMute.
+  ///
+  /// In ja, this message translates to:
+  /// **'ミュート'**
+  String get botMute;
+
+  /// No description provided for @botUnmute.
+  ///
+  /// In ja, this message translates to:
+  /// **'ミュート解除'**
+  String get botUnmute;
+
+  /// No description provided for @botHangup.
+  ///
+  /// In ja, this message translates to:
+  /// **'通話を終了'**
+  String get botHangup;
+
+  /// No description provided for @botRemoveHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'外したセッションの新しい共有は止まります。共有済みの内容は通話に残ります。'**
+  String get botRemoveHint;
+
+  /// No description provided for @botMicError.
+  ///
+  /// In ja, this message translates to:
+  /// **'マイクを使えません。端末の権限を確認してください。'**
+  String get botMicError;
+
+  /// No description provided for @botCallError.
+  ///
+  /// In ja, this message translates to:
+  /// **'通話に接続できませんでした。チャットで続けられます。'**
+  String get botCallError;
+
+  /// No description provided for @botVoice.
+  ///
+  /// In ja, this message translates to:
+  /// **'通話記録'**
+  String get botVoice;
+
+  /// No description provided for @botWatches.
+  ///
+  /// In ja, this message translates to:
+  /// **'見張り'**
+  String get botWatches;
+
+  /// No description provided for @botNewWatch.
+  ///
+  /// In ja, this message translates to:
+  /// **'見張りを追加'**
+  String get botNewWatch;
+
+  /// No description provided for @botEditWatch.
+  ///
+  /// In ja, this message translates to:
+  /// **'見張りを編集'**
+  String get botEditWatch;
+
+  /// No description provided for @botWatchHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Bot が決まった時刻に確認し、必要なときだけ報告します。'**
+  String get botWatchHint;
+
+  /// No description provided for @botWatchApprove.
+  ///
+  /// In ja, this message translates to:
+  /// **'この内容で承認'**
+  String get botWatchApprove;
+
+  /// No description provided for @botWatchCheck.
+  ///
+  /// In ja, this message translates to:
+  /// **'確認する内容'**
+  String get botWatchCheck;
+
+  /// No description provided for @botWatchAt.
+  ///
+  /// In ja, this message translates to:
+  /// **'初回の日時'**
+  String get botWatchAt;
+
+  /// No description provided for @botWatchNext.
+  ///
+  /// In ja, this message translates to:
+  /// **'次回'**
+  String get botWatchNext;
+
+  /// No description provided for @botWatchLast.
+  ///
+  /// In ja, this message translates to:
+  /// **'前回'**
+  String get botWatchLast;
+
+  /// No description provided for @botWatchInterval.
+  ///
+  /// In ja, this message translates to:
+  /// **'間隔（分）'**
+  String get botWatchInterval;
+
+  /// No description provided for @botWatchFloor.
+  ///
+  /// In ja, this message translates to:
+  /// **'空き容量が下回ったら通知（GiB）'**
+  String get botWatchFloor;
+
+  /// No description provided for @botWatchMode.
+  ///
+  /// In ja, this message translates to:
+  /// **'報告するタイミング'**
+  String get botWatchMode;
+
+  /// No description provided for @botWatchActive.
+  ///
+  /// In ja, this message translates to:
+  /// **'有効'**
+  String get botWatchActive;
+
+  /// No description provided for @botWatchPaused.
+  ///
+  /// In ja, this message translates to:
+  /// **'一時停止中'**
+  String get botWatchPaused;
+
+  /// No description provided for @botWatchPause.
+  ///
+  /// In ja, this message translates to:
+  /// **'一時停止'**
+  String get botWatchPause;
+
+  /// No description provided for @botWatchResume.
+  ///
+  /// In ja, this message translates to:
+  /// **'再開'**
+  String get botWatchResume;
+
+  /// No description provided for @botWatchRemove.
+  ///
+  /// In ja, this message translates to:
+  /// **'見張りを削除'**
+  String get botWatchRemove;
+
+  /// No description provided for @botWatchChange.
+  ///
+  /// In ja, this message translates to:
+  /// **'出力が変わったとき'**
+  String get botWatchChange;
+
+  /// No description provided for @botWatchOnce.
+  ///
+  /// In ja, this message translates to:
+  /// **'一度だけ確認'**
+  String get botWatchOnce;
+
+  /// No description provided for @botWatchCondition.
+  ///
+  /// In ja, this message translates to:
+  /// **'条件が成立したとき'**
+  String get botWatchCondition;
+
+  /// No description provided for @botWatchMissed.
+  ///
+  /// In ja, this message translates to:
+  /// **'未実行'**
+  String get botWatchMissed;
+
+  /// No description provided for @botWatchRebook.
+  ///
+  /// In ja, this message translates to:
+  /// **'再予約'**
+  String get botWatchRebook;
+
+  /// No description provided for @botWatchPending.
+  ///
+  /// In ja, this message translates to:
+  /// **'報告待ち'**
+  String get botWatchPending;
+
+  /// No description provided for @botWatchOutput.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot に渡す出力'**
+  String get botWatchOutput;
+
+  /// No description provided for @botWatchIssues.
+  ///
+  /// In ja, this message translates to:
+  /// **'未完了の Issue'**
+  String get botWatchIssues;
+
+  /// No description provided for @botWatchPulls.
+  ///
+  /// In ja, this message translates to:
+  /// **'未完了の PR'**
+  String get botWatchPulls;
+
+  /// No description provided for @botWatchChecks.
+  ///
+  /// In ja, this message translates to:
+  /// **'CI の実行状況'**
+  String get botWatchChecks;
+
+  /// No description provided for @botWatchDisk.
+  ///
+  /// In ja, this message translates to:
+  /// **'ディスク空き容量'**
+  String get botWatchDisk;
+
+  /// No description provided for @botWatchTrees.
+  ///
+  /// In ja, this message translates to:
+  /// **'worktree 一覧'**
+  String get botWatchTrees;
+
+  /// No description provided for @botWatchVersion.
+  ///
+  /// In ja, this message translates to:
+  /// **'Codex のバージョン'**
+  String get botWatchVersion;
+
+  /// No description provided for @botWatchHasItems.
+  ///
+  /// In ja, this message translates to:
+  /// **'1件以上あるとき'**
+  String get botWatchHasItems;
+
+  /// No description provided for @botWatchHasFailure.
+  ///
+  /// In ja, this message translates to:
+  /// **'失敗した実行があるとき'**
+  String get botWatchHasFailure;
+
+  /// No description provided for @botWatchHasTrees.
+  ///
+  /// In ja, this message translates to:
+  /// **'複数の worktree があるとき'**
+  String get botWatchHasTrees;
+
+  /// No description provided for @botWatchInvalid.
+  ///
+  /// In ja, this message translates to:
+  /// **'1年以内の未来の日時、5〜43,200分の間隔、条件を確認してください。'**
+  String get botWatchInvalid;
+
+  /// No description provided for @botWatchFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'確認に失敗しました。Bridge のコマンドと認証を確認してください。'**
+  String get botWatchFailed;
+
+  /// No description provided for @botDisconnected.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridge に接続し直してください。'**
+  String get botDisconnected;
+
+  /// No description provided for @botUpdate.
+  ///
+  /// In ja, this message translates to:
+  /// **'この操作には Bridge の更新が必要です。'**
+  String get botUpdate;
+
+  /// No description provided for @botConflict.
+  ///
+  /// In ja, this message translates to:
+  /// **'別の端末で変更されました。最新の内容を確認してください。'**
+  String get botConflict;
+
+  /// No description provided for @botNotAllowed.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当または対象が変わりました。最新の状態を確認してください。'**
+  String get botNotAllowed;
+
+  /// No description provided for @botLimit.
+  ///
+  /// In ja, this message translates to:
+  /// **'同時に起動できる worker の上限です。進行中の依頼を確認してください。'**
+  String get botLimit;
+
+  /// No description provided for @botInputError.
+  ///
+  /// In ja, this message translates to:
+  /// **'入力内容と長さを確認してください。'**
+  String get botInputError;
+
+  /// No description provided for @botBusyError.
+  ///
+  /// In ja, this message translates to:
+  /// **'処理中です。完了後にもう一度お試しください。'**
+  String get botBusyError;
+
+  /// No description provided for @botRefused.
+  ///
+  /// In ja, this message translates to:
+  /// **'補足を届けられませんでした。別のターンは開始していません。'**
+  String get botRefused;
+
+  /// No description provided for @botInterrupted.
+  ///
+  /// In ja, this message translates to:
+  /// **'処理が中断されました。'**
+  String get botInterrupted;
+
+  /// No description provided for @botTimeout.
+  ///
+  /// In ja, this message translates to:
+  /// **'応答がありません。再送前に依頼の状態を確認してください。'**
+  String get botTimeout;
+
+  /// No description provided for @botUnavailable.
+  ///
+  /// In ja, this message translates to:
+  /// **'処理できませんでした。接続と対象の状態を確認してください。'**
+  String get botUnavailable;
+
+  /// No description provided for @botTooMany.
+  ///
+  /// In ja, this message translates to:
+  /// **'対象を減らしてもう一度お試しください。'**
+  String get botTooMany;
+
+  /// No description provided for @botWorktreeError.
+  ///
+  /// In ja, this message translates to:
+  /// **'worktree を作成できません。許可された場所を確認してください。'**
+  String get botWorktreeError;
+
+  /// No description provided for @botModelError.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot から回答を取得できませんでした。プロバイダーの認証・モデル・利用上限を確認してください。'**
+  String get botModelError;
+
+  /// No description provided for @botLatest.
+  ///
+  /// In ja, this message translates to:
+  /// **'最新のメッセージへ'**
+  String get botLatest;
+
+  /// No description provided for @botSupplementTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'補足'**
+  String get botSupplementTitle;
+
+  /// No description provided for @botWorkLocation.
+  ///
+  /// In ja, this message translates to:
+  /// **'作業場所'**
+  String get botWorkLocation;
+
+  /// No description provided for @botOpenApproval.
+  ///
+  /// In ja, this message translates to:
+  /// **'承認画面を開く'**
+  String get botOpenApproval;
 }
 
 class _AppLocalizationsDelegate

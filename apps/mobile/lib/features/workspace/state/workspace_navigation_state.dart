@@ -13,6 +13,7 @@ enum WorkspaceCenterOverlay {
   globalGallery,
   setupGuide,
   localBridge,
+  bots,
 }
 
 /// Logical navigation has no window dimensions. Entry identities survive
@@ -30,6 +31,8 @@ abstract class WorkspaceNavigationState with _$WorkspaceNavigationState {
     @Default(false) bool terminalInFront,
     @Default(WorkspaceCenterOverlay.none) WorkspaceCenterOverlay overlay,
     @Default(0) int overlayEntry,
+    String? botId,
+    String? botOperationId,
     SettingsCategory? settingsInitialCategory,
     @Default(false) bool settingsFocusSupport,
     @Default(false) bool settingsFocusConnection,

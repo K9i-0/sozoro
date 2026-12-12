@@ -56,7 +56,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connecting to Sozoro bridge servers on your local network</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Voice input requires microphone access to transcribe speech to text</string>
+	<string>Sozoro uses the microphone for voice input and calls with Codex bots.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Speech recognition is used to convert voice input to text messages</string>
 	<key>UIApplicationSceneManifest</key>

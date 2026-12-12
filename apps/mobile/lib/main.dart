@@ -29,6 +29,9 @@ import 'core/app_bloc_observer.dart';
 import 'core/logger.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/app_localizations_delegates.dart';
+import 'features/bots/bot_calls.dart';
+import 'features/bots/bot_models.dart';
+import 'features/bots/state/bot_cubit.dart';
 import 'features/file_peek/playback/background_media_handler.dart';
 import 'features/session_list/state/session_list_cubit.dart';
 import 'features/session_list/workspace_shell_screen.dart';
@@ -290,6 +293,15 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
       ],
       child: MultiBlocProvider(
         providers: [
+          BlocProvider<BotCubit>(
+            create: (_) => BotCubit(
+              bridge,
+              prefs,
+              () => bridge.botCapabilities,
+              bridgeIdentity: () => bridge.promptHistoryBridgeId,
+            ),
+            lazy: false,
+          ),
           BlocProvider(
             create: (_) => ConnectionCubit(
               BridgeConnectionState.disconnected,
@@ -370,6 +382,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
   late final DeepLinkDispatcher _deepLinkDispatcher;
   final GlobalKey _duoStripHostKey = GlobalKey();
   bool _routerInitialized = false;
+  BotCubit? _botCubit;
   bool _fcmHandlersInitialized = false;
   late final AppLifecycleListener _lifecycleListener;
   Timer? _backgroundGraceTimer;
@@ -461,7 +474,10 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
           s.status == 'starting' ||
           s.status == 'compacting',
     );
-    if (!settings.fcmReady && hasRunningSession) {
+    final activeBot =
+        _botCubit?.state.bots.any((bot) => bot.busy || bot.pending > 0) ??
+        false;
+    if (!settings.fcmReady && (hasRunningSession || activeBot)) {
       return _activeSessionNoFcmGracePeriod;
     }
     return _defaultBackgroundGracePeriod;
@@ -516,6 +532,8 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
     if (_routerInitialized) return;
     _routerInitialized = true;
     _appRouter = AppRouter();
+    _botCubit = context.read<BotCubit?>();
+    _botCubit?.onReport = _notifyBotReport;
     StoreScreenshotState.navigatorKeys.add(_appRouter.navigatorKey);
     // Navigate to session screen when user taps a notification
     NotificationService.instance.onNotificationTap = (payload) {
@@ -526,6 +544,38 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
         _deepLinkDispatcher.markReady();
       }
     });
+  }
+
+  void _notifyBotReport(BotProfile bot) {
+    if (!mounted || kIsWeb) return;
+    final settings = context.read<SettingsCubit>().state;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!shouldUseLocalNotificationFallback(
+      isBackground:
+          lifecycle == AppLifecycleState.paused ||
+          lifecycle == AppLifecycleState.hidden,
+      remoteNotificationsReady: settings.fcmReady,
+    )) {
+      return;
+    }
+    // A worker left open in the background already issues a local completion.
+    final service = NotificationService.instance;
+    if (bot.reportSessionId != null &&
+        bot.reportSessionId == service.activeSessionId) {
+      return;
+    }
+    final current = _appRouter.navigatorKey.currentContext;
+    if (current == null) return;
+    final l = AppLocalizations.of(current);
+    final sessionId = 'bot-${bot.id}';
+    unawaited(
+      service.show(
+        title: settings.fcmPrivacy ? 'Sozoro' : bot.name,
+        body: bot.error == null ? l.botUnread : l.botError,
+        id: _notificationId(sessionId, bot.provider, 'session_completed'),
+        payload: jsonEncode({'sessionId': sessionId, 'provider': bot.provider}),
+      ),
+    );
   }
 
   void _initFcmHandlers() {
@@ -562,6 +612,10 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
     final sessionId = data['sessionId']?.toString();
     final provider = _normalizeProvider(data['provider']?.toString());
     if (sessionId == null || sessionId.isEmpty) return;
+    if (sessionId.startsWith('bot-') &&
+        (_botCubit?.state.display ?? BotDisplay.hidden) == BotDisplay.hidden) {
+      return;
+    }
     if (NotificationService.instance.isActiveSession(
       sessionId: sessionId,
       provider: provider,
@@ -608,6 +662,10 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
   void _openSessionFromData(Map<String, dynamic> data) {
     final sessionId = data['sessionId']?.toString();
     if (sessionId == null || sessionId.isEmpty) return;
+    if (sessionId.startsWith('bot-')) {
+      _botCubit?.openNotification(sessionId.substring(4));
+      return;
+    }
     final provider = _normalizeProvider(data['provider']?.toString());
     if (SessionStackNavigation.revealStackedSession(
       _appRouter,
@@ -689,6 +747,7 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
     _detachBackgroundMediaListener();
     _lifecycleListener.dispose();
     _linkSub?.cancel();
+    _botCubit?.onReport = null;
     _fcmOnMessageSub?.cancel();
     _fcmOnMessageOpenedAppSub?.cancel();
     _deepLinkNotifier.dispose();
@@ -728,7 +787,10 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
             ),
             builder: (context, child) {
               final bridged = LegacyMaterialBridge(
-                child: child ?? const SizedBox.shrink(),
+                child: BotCallHost(
+                  navigatorKey: _appRouter.navigatorKey,
+                  child: child ?? const SizedBox.shrink(),
+                ),
               );
               final app = MacOSWindowChromeHost(
                 child: _AppDesktopShortcutsHost(

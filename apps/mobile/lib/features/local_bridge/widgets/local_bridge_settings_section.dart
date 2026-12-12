@@ -109,6 +109,12 @@ final _groups = <_SettingGroupInfo>[
       (l) => l.localBridgeSettingCodexAssistReasoningEffortDesc,
     ),
     LocalBridgeSettingInfo(
+      'bots',
+      Icons.smart_toy_outlined,
+      (l) => l.botBridge,
+      (l) => l.botBridgeDetail,
+    ),
+    LocalBridgeSettingInfo(
       'sessionMessaging',
       Icons.forum_outlined,
       (l) => l.localBridgeSettingSessionMessaging,

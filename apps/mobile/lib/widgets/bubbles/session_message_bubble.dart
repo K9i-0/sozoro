@@ -1,4 +1,9 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../features/bots/bot_avatar.dart';
+import '../../features/bots/bot_ui.dart';
+import '../../features/bots/state/bot_cubit.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_spacing.dart';
@@ -76,6 +81,16 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
     final theme = Theme.of(context);
     final appColors = theme.extension<AppColors>()!;
     final message = widget.message;
+    final operation = message.botOperationId;
+    final bots = operation != null ? context.watch<BotCubit?>()?.state : null;
+    final bot = bots?.visible == true
+        ? bots?.bot(message.senderSessionId)
+        : null;
+    final open = operation == null
+        ? widget.onOpenSender
+        : bot == null || widget.onOpenSender == null
+        ? null
+        : () => openBots(context, id: bot.id, operation: operation);
     final provider = providerFromRaw(message.senderProvider);
     final style = providerStyleFor(context, provider);
     final failed = message.kind == SessionMessageKind.failure;
@@ -114,7 +129,7 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
           children: [
             InkWell(
               key: const ValueKey('session_message_sender'),
-              onTap: widget.onOpenSender,
+              onTap: open,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.bubblePaddingH,
@@ -125,7 +140,10 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ProviderIcon(provider, size: 14, color: accent),
+                    if (bot == null)
+                      ProviderIcon(provider, size: 14, color: accent)
+                    else
+                      BotAvatar(bot: bot, size: 18, plain: true),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
@@ -138,13 +156,15 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
                         ),
                       ),
                     ),
-                    if (widget.onOpenSender != null) ...[
+                    if (open != null) ...[
                       const SizedBox(width: 2),
                       Icon(
                         Icons.chevron_right,
                         size: 16,
                         color: accent,
-                        semanticLabel: l.sessionMessageOpenSender,
+                        semanticLabel: bot == null
+                            ? l.sessionMessageOpenSender
+                            : l.botOrigin,
                       ),
                     ],
                   ],

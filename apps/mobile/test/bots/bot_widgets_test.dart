@@ -1,0 +1,603 @@
+import 'dart:async';
+
+import 'package:ccpocket/features/bots/bot_audio.dart';
+import 'package:ccpocket/features/bots/bot_calls.dart';
+import 'package:ccpocket/features/bots/bot_chat.dart';
+import 'package:ccpocket/features/bots/bot_client.dart';
+import 'package:ccpocket/features/bots/bot_list.dart';
+import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/bot_requests.dart';
+import 'package:ccpocket/features/bots/bot_settings_tile.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
+import 'package:ccpocket/features/bots/state/bot_state.dart';
+import 'package:ccpocket/l10n/app_localizations.dart';
+import 'package:ccpocket/l10n/app_localizations_delegates.dart';
+import 'package:ccpocket/models/messages.dart';
+import 'package:ccpocket/services/bridge_service.dart';
+import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
+import 'package:ccpocket/widgets/session_card/recent_session_card.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _bot = <String, dynamic>{
+  'id': 'bot',
+  'version': 1,
+  'name': 'Mugi',
+  'provider': 'codex',
+  'projectIds': ['project'],
+};
+const _worker = <String, dynamic>{
+  'sessionId': 'worker',
+  'conversationId': 'thread',
+  'name': 'Review',
+  'checkedAt': 1,
+  'provider': 'codex',
+  'projectId': 'project',
+  'projectName': 'App',
+  'owned': true,
+  'canSend': true,
+};
+
+BotThread _thread({
+  String status = 'reply',
+  String worker = 'idle',
+  bool unread = false,
+  List<BotJson> additional = const [],
+  bool approval = false,
+}) {
+  final target = {..._worker, 'status': worker};
+  return BotThread({
+    'bot': {..._bot, if (unread) 'unread': 'report'},
+    'targets': [target],
+    'messages': [
+      if (status == 'reply')
+        {
+          'id': 'report',
+          'at': 42,
+          'role': 'reply',
+          'operationId': 'request',
+          'text': 'A short summary',
+        },
+    ],
+    'operations': [
+      {
+        'id': 'request',
+        'status': status,
+        'target': target,
+        'live': true,
+        'approval': approval,
+        'createdAt': 1,
+        'updatedAt': 10,
+        'roots': ['/root/app'],
+        'worktreePath': '/work/app',
+        'action': {
+          'kind': 'start',
+          'prompt': 'Please review',
+          'provider': 'codex',
+          'useWorktree': true,
+        },
+        if (status == 'reply') ...{
+          'reply': 'Unabridged worker answer',
+          'reportId': 'report',
+        },
+      },
+      ...additional,
+    ],
+  });
+}
+
+/// Feed rendered domain states directly. WebSocket delivery is covered by
+/// the Bridge integration tests and the device scenario.
+class _ScreenCubit extends BotCubit {
+  _ScreenCubit(
+    BridgeService bridge,
+    SharedPreferences prefs, {
+    super.audioFactory,
+  }) : super(bridge, prefs, () => const {});
+
+  final commands = <BotJson>[];
+  String? failWith;
+  void show(BotThread thread, {BotDisplay display = BotDisplay.stories}) {
+    emit(
+      state.copyWith(
+        loaded: true,
+        supported: true,
+        canCall: true,
+        canWatch: true,
+        display: display,
+        bots: [thread.bot],
+        threads: {'bot': thread},
+        projects: [
+          BotProject({
+            'id': 'project',
+            'name': 'App',
+            'roots': ['/root/app'],
+          }),
+        ],
+      ),
+    );
+  }
+
+  void disconnect() => emit(BotState(display: state.display));
+  void showCall(BotCallState call) => emit(state.copyWith(activeCall: call));
+
+  @override
+  Future<void> load(String id) async {}
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
+    commands.add({'op': op, 'botId': ?id, ...args});
+    if (failWith != null) throw BotException(failWith!);
+    return {};
+  }
+}
+
+class _Audio implements BotAudio {
+  final pending = Completer<String>();
+  int closes = 0;
+  bool muted = false;
+  @override
+  Future<String> offer() => pending.future;
+  @override
+  Future<void> answer(String sdp) async =>
+      fail('No answer expected for an ended call');
+  @override
+  void mute(bool muted) => this.muted = muted;
+  @override
+  Future<void> close() async {
+    closes++;
+  }
+}
+
+Finder _key(String value) => find.byKey(ValueKey(value));
+
+Widget _app(_ScreenCubit cubit, Widget child, {bool bar = false}) {
+  final nav = GlobalKey<NavigatorState>();
+  return BlocProvider<BotCubit>.value(
+    value: cubit,
+    child: MaterialApp(
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('ja'),
+      theme: AppTheme.darkTheme,
+      navigatorKey: nav,
+      builder: bar
+          ? (context, child) => BotCallHost(navigatorKey: nav, child: child!)
+          : null,
+      home: Scaffold(body: child),
+    ),
+  );
+}
+
+Widget _chat(_ScreenCubit cubit, {String? focus}) =>
+    _app(cubit, BotChatScreen(id: 'bot', focusOperation: focus, onBack: () {}));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late _ScreenCubit cubit;
+  late _Audio audio;
+  late BridgeService bridge;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    bridge = BridgeService();
+    audio = _Audio();
+    cubit = _ScreenCubit(
+      bridge,
+      await SharedPreferences.getInstance(),
+      audioFactory: (_) => audio,
+    );
+    cubit.show(_thread());
+  });
+
+  tearDown(() async {
+    await cubit.close();
+    bridge.dispose();
+  });
+
+  testWidgets(
+    'explicit hiding removes stories, worker badge and session call entrance',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          const Column(
+            children: [
+              BotStories(embedded: true),
+              BotOriginBadge(
+                origin: BotOrigin(botId: 'bot', operationId: 'request'),
+              ),
+              SessionCallButton(sessionId: 'worker'),
+              BotSettingsTile(),
+            ],
+          ),
+        ),
+      );
+      expect(_key('bot_story_bot'), findsOneWidget);
+      expect(_key('bot_origin_request'), findsOneWidget);
+      expect(_key('session_call_bot'), findsOneWidget);
+      await tester.tap(_key('bot_display'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_display_hidden'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_story_bot'), findsNothing);
+      expect(_key('bot_origin_request'), findsNothing);
+      expect(_key('session_call_bot'), findsNothing);
+      expect(cubit.state.threads, isEmpty);
+      expect(_key('bot_display'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'recent worker badge opens independently of resume and respects hiding',
+    (tester) async {
+      final recent =
+          RecentSession.fromJson({
+                'sessionId': 'thread',
+                'provider': 'codex',
+                'name': 'Worker',
+                'projectPath': '/root/app',
+                'botOrigin': {'botId': 'bot', 'operationId': 'request'},
+                'firstPrompt':
+                    '[ccpocket message from "Mugi" (codex, session bot)]\n'
+                    'Please review\n[ccpocket: sent by another agent session, not by the user. bot-operation=request]',
+              })
+              .copyWithName(name: 'Renamed')
+              .copyWithCodexApprovalDefaults(
+                approvalPolicy: 'on-request',
+                approvalsReviewer: 'user',
+              );
+      var resumes = 0;
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          SizedBox(
+            width: 300,
+            child: RecentSessionCard(session: recent, onTap: () => resumes++),
+          ),
+        ),
+      );
+      expect(find.text('Please review', findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining('[ccpocket', findRichText: true),
+        findsNothing,
+      );
+      await tester.tap(_key('bot_origin_request'));
+      await tester.pumpAndSettle();
+      expect(resumes, 0);
+      await tester.tap(find.text('Renamed', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(resumes, 1);
+      cubit.setDisplay(BotDisplay.hidden);
+      await tester.pumpAndSettle();
+      expect(_key('bot_origin_request'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'worker messages link to a known bot only while the device shows bots',
+    (tester) async {
+      const text =
+          '[ccpocket message from "Mugi" (codex, session bot)]\n'
+          'Please review\n[ccpocket: sent by another agent session, not by the user. bot-operation=request]';
+      await tester.pumpWidget(_app(cubit, const UserBubble(text: text)));
+      expect(
+        tester.widget<InkWell>(_key('session_message_sender')).onTap,
+        isNotNull,
+      );
+      expect(find.bySemanticsLabel(RegExp('起動元の依頼を開く')), findsOneWidget);
+      cubit.setDisplay(BotDisplay.hidden);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<InkWell>(_key('session_message_sender')).onTap,
+        isNull,
+      );
+      expect(find.bySemanticsLabel(RegExp('起動元の依頼を開く')), findsNothing);
+      expect(find.text('Please review'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'tab ordering preserves the current tab and multi-pane uses stories',
+    (tester) async {
+      cubit.show(_thread(), display: BotDisplay.tabs);
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          BlocBuilder<BotCubit, BotState>(
+            builder: (context, state) => Column(
+              children: [
+                const BotStories(embedded: false),
+                const BotStories(embedded: true),
+                BotTabs(
+                  botsFirst: state.botsFirst,
+                  selected: state.botsSelected,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(_key('bot_stories'), findsOneWidget);
+      expect(
+        tester.getCenter(_key('bot_tab_bots')).dx,
+        greaterThan(tester.getCenter(_key('bot_tab_sessions')).dx),
+      );
+      await tester.tap(_key('bot_tab_bots'));
+      await tester.pumpAndSettle();
+      cubit.setFirst(true);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(_key('bot_tab_bots')).dx,
+        lessThan(tester.getCenter(_key('bot_tab_sessions')).dx),
+      );
+      expect(cubit.state.botsSelected, isTrue);
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        0,
+      );
+    },
+  );
+
+  testWidgets(
+    'request and summary share one original, and an older focus does not mark a report read',
+    (tester) async {
+      cubit.show(_thread(unread: true));
+      await tester.pumpWidget(_chat(cubit, focus: 'request'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands, isEmpty);
+      expect(_key('bot_original_request'), findsOneWidget);
+      expect(find.text('Unabridged worker answer'), findsNothing);
+      expect(find.textContaining('/work/app'), findsNothing);
+      await tester.tap(_key('bot_location_request'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('/work/app'), findsOneWidget);
+      await tester.tap(_key('bot_latest'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single, {
+        'op': 'read',
+        'botId': 'bot',
+        'messageId': 'report',
+      });
+      expect(
+        find.textContaining('A short summary', findRichText: true),
+        findsWidgets,
+      );
+      await tester.tap(_key('bot_report_original_request'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_original_text'), findsOneWidget);
+      expect(find.text('Unabridged worker answer'), findsOneWidget);
+      expect(cubit.commands, hasLength(1));
+    },
+  );
+
+  testWidgets('a missing request opens the latest message and marks it read', (
+    tester,
+  ) async {
+    cubit.show(_thread(unread: true));
+    await tester.pumpWidget(_chat(cubit, focus: 'compacted-request'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_report_original_request').hitTestable(), findsOneWidget);
+    expect(_key('bot_latest'), findsNothing);
+    expect(cubit.commands.single, {
+      'op': 'read',
+      'botId': 'bot',
+      'messageId': 'report',
+    });
+  });
+
+  testWidgets('draft survives a reconnect while availability is rechecked', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_chat(cubit));
+    await tester.enterText(_key('bot_chat_input'), 'Draft');
+    cubit.disconnect();
+    await tester.pump();
+    expect(_key('bot_send'), findsNothing);
+    cubit.show(_thread());
+    await tester.pumpAndSettle();
+    expect(find.text('Draft'), findsOneWidget);
+    expect(cubit.commands, isEmpty);
+    await tester.tap(_key('bot_send'));
+    await tester.pumpAndSettle();
+    expect(cubit.commands.single['text'], 'Draft');
+    expect(find.text('Draft'), findsNothing);
+  });
+
+  Future<void> openRequest(WidgetTester tester) async {
+    await tester.pumpWidget(
+      _app(
+        cubit,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => composeRequest(
+              context,
+              cubit.state.threads['bot']!,
+              target: 'worker',
+              supplement: true,
+            ),
+            child: const Text('Compose'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Compose'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('bot_request_text'), 'Add this');
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'a pending reply allows just a supplement and owner stop, retry preserves operation id',
+    (tester) async {
+      cubit.show(_thread(status: 'sent', worker: 'running'));
+      await openRequest(tester);
+      expect(_key('bot_request_send'), findsNothing);
+      expect(_key('bot_request_supplement'), findsOneWidget);
+      expect(_key('bot_request_stop'), findsOneWidget);
+      cubit.failWith = 'timeout';
+      await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single['action'], {
+        'kind': 'supplement',
+        'targetId': 'worker',
+        'prompt': 'Add this',
+      });
+      expect(cubit.commands.single['expected'], {
+        'conversationId': 'thread',
+        'provider': 'codex',
+        'projectId': 'project',
+      });
+      cubit.failWith = null;
+      await tester.ensureVisible(_key('bot_execute'));
+      await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands, hasLength(2));
+      expect(
+        cubit.commands.first['operationId'],
+        cubit.commands.last['operationId'],
+      );
+      expect(cubit.state.threads['bot']!.waitingFor('worker'), isTrue);
+    },
+  );
+
+  testWidgets(
+    'worker finishing while composing cannot silently change supplement to send',
+    (tester) async {
+      cubit.show(_thread(status: 'sent', worker: 'running'));
+      await openRequest(tester);
+      cubit.show(_thread(status: 'reply'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_request_supplement'), findsNothing);
+      expect(_key('bot_request_send'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(_key('bot_execute')).onPressed,
+        isNull,
+      );
+      expect(cubit.commands, isEmpty);
+      await tester.tap(_key('bot_request_send'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single['action'], {
+        'kind': 'send',
+        'targetId': 'worker',
+        'prompt': 'Add this',
+      });
+    },
+  );
+
+  testWidgets(
+    'watch proposal shows reviewed command and submits only with explicit approval',
+    (tester) async {
+      final spec = <String, dynamic>{
+        'name': 'Worktrees',
+        'projectId': 'project',
+        'check': 'worktrees',
+        'mode': 'change',
+        'at': 1800000000000,
+        'timeZone': '+09:00',
+        'intervalMinutes': 10,
+      };
+      final action = {'kind': 'watch', 'watch': spec};
+      cubit.show(
+        _thread(
+          additional: [
+            {
+              'id': 'watch',
+              'action': action,
+              'createdAt': 65,
+              'updatedAt': 65,
+              'status': 'proposed',
+              'check': {
+                'command': 'git',
+                'args': ['worktree', 'list'],
+                'output': 'worktrees',
+              },
+              'roots': ['/root/app'],
+            },
+          ],
+        ),
+      );
+      await tester.pumpWidget(_chat(cubit, focus: 'watch'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('git worktree list'), findsOneWidget);
+      expect(find.textContaining('/root/app'), findsOneWidget);
+      expect(cubit.commands, isEmpty);
+      await tester.tap(_key('bot_approve_watch'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single['action'], action);
+      expect(cubit.commands.single['operationId'], 'watch');
+    },
+  );
+
+  testWidgets(
+    'call bar points to pending voice work and has mute and end controls',
+    (tester) async {
+      cubit.show(
+        _thread(
+          additional: [
+            {
+              'id': 'voice',
+              'action': {'kind': 'stop', 'targetId': 'worker'},
+              'voice': true,
+              'createdAt': 60,
+              'updatedAt': 60,
+              'status': 'proposed',
+            },
+          ],
+        ),
+      );
+      cubit.showCall(
+        const BotCallState(
+          botId: 'bot',
+          id: 'call',
+          targets: ['worker'],
+          connected: true,
+        ),
+      );
+      await tester.pumpWidget(_app(cubit, const Text('Session'), bar: true));
+      expect(find.textContaining('Mugi · 通話中'), findsOneWidget);
+      expect(find.textContaining('確認待ち'), findsOneWidget);
+      expect(find.textContaining('Review'), findsOneWidget);
+      await tester.tap(_key('bot_call_mute'));
+      await tester.pump();
+      expect(cubit.state.activeCall!.muted, isTrue);
+      await tester.tap(_key('bot_call_hangup'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_call_bar'), findsNothing);
+      expect(find.text('Session'), findsOneWidget);
+    },
+  );
+
+  test(
+    'stopping a call before microphone access resolves discards the late offer',
+    () async {
+      final pending = cubit.call('bot', ['worker'], []);
+      expect(cubit.state.activeCall?.connected, isFalse);
+      await cubit.hangup();
+      audio.pending.complete('late offer');
+      await pending;
+      expect(audio.closes, 1);
+      expect(cubit.state.activeCall, isNull);
+      expect(cubit.state.callError, isNull);
+      expect(cubit.preferred('worker'), isNull);
+    },
+  );
+
+  test('permission failure releases the audio session and keeps text chat available', () async {
+    final pending = cubit.call('bot', [], []);
+    audio.pending.completeError(const BotException('microphone'));
+    await pending;
+    expect(audio.closes, 1);
+    expect(cubit.state.callError, 'microphone');
+    expect(cubit.state.activeCall, isNull);
+    expect(cubit.state.threads['bot']!.bot.name, 'Mugi');
+  });
+}

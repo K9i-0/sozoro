@@ -6,6 +6,7 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../constants/app_constants.dart';
+import '../../bots/bot_list.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../models/offline_pending_action.dart';
@@ -98,6 +99,7 @@ List<_ProjectSessionGroup> _groupSessionsByProject({
 
 class HomeContent extends StatefulWidget {
   final BridgeConnectionState connectionState;
+  final bool embedded;
 
   /// False when the header above already says that the app is reconnecting.
   final bool showReconnectBanner;
@@ -201,6 +203,7 @@ class HomeContent extends StatefulWidget {
 
   const HomeContent({
     super.key,
+    this.embedded = false,
     required this.connectionState,
     this.showReconnectBanner = true,
     this.bridgeVersion,
@@ -678,14 +681,20 @@ class HomeContentState extends State<HomeContent> {
         pendingPermission: session.pendingPermission,
       ).animate,
     );
-    final runningSessionsHeader = RunningSessionsHeader(
-      label: l.running,
-      emptyLabel: l.noActiveSessions,
-      color: appColors.statusOnline,
-      usageSummary: usageSummary,
-      showEmptyMessage: !hasRunningSessions,
-      animate: hasActiveRunningSession,
-      recordWidth: true,
+    final runningSessionsHeader = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BotStories(embedded: widget.embedded),
+        RunningSessionsHeader(
+          label: l.running,
+          emptyLabel: l.noActiveSessions,
+          color: appColors.statusOnline,
+          usageSummary: usageSummary,
+          showEmptyMessage: !hasRunningSessions,
+          animate: hasActiveRunningSession,
+          recordWidth: true,
+        ),
+      ],
     );
 
     // Compute derived state

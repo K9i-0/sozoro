@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../features/bots/bot_list.dart';
 import '../l10n/app_localizations.dart';
 import '../models/messages.dart';
 import '../theme/app_theme.dart';
@@ -553,6 +554,8 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
 
     return Row(
       children: [
+        if (session.botOrigin case final origin?)
+          BotOriginBadge(origin: origin),
         Flexible(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 148),

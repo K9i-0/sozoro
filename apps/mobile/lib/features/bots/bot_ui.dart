@@ -1,0 +1,241 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../../theme/provider_style.dart';
+import '../../services/bridge_service.dart';
+import '../session_list/workspace_shell_screen.dart';
+import 'bot_client.dart';
+import 'bot_models.dart';
+import 'state/bot_cubit.dart';
+
+String botTime(int at, {bool date = true}) =>
+    DateFormat(date ? 'yyyy-MM-dd HH:mm' : 'HH:mm')
+        .format(DateTime.fromMillisecondsSinceEpoch(at));
+
+String botStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
+  BotProfile(error: final e?) when e.isNotEmpty => l.botError,
+  BotProfile(waiting: true) => l.botWaiting,
+  BotProfile(busy: true) => l.botBusy,
+  BotProfile(unread: final id?) when id.isNotEmpty => l.botUnread,
+  _ => l.botReady,
+};
+
+String botError(AppLocalizations l, String code) => switch (code) {
+  'unsupported' => l.botUpdate,
+  'disabled' => l.botNotEnabled,
+  'disconnected' => l.botDisconnected,
+  'invalid_icon' => l.botInvalidIcon,
+  'agent_failed' || 'empty_reply' => l.botModelError,
+  'interrupted' => l.botInterrupted,
+  'timeout' => l.botTimeout,
+  'bot_not_found' => l.botRemoved,
+  'scope_changed' || 'proposal_unavailable' => l.botNotAllowed,
+  'awaiting_reply' => l.botSent,
+  'busy' => l.botBusyError,
+  'worktree_denied' => l.botWorktreeError,
+  'version_conflict' ||
+  'watch_changed' ||
+  'operation_conflict' => l.botConflict,
+  'invalid_arguments' => l.botInputError,
+  'bot_worker_limit' || 'bridge_worker_limit' => l.botLimit,
+  'supplement_refused' => l.botRefused,
+  'invalid_schedule' || 'invalid_condition' => l.botWatchInvalid,
+  'check_failed' ||
+  'output_limit' ||
+  'auth_required' ||
+  'command_missing' ||
+  'invalid_output' => l.botWatchFailed,
+  'microphone' => l.botMicError,
+  'too_many_targets' => l.botTooMany,
+  'call_failed' ||
+  'call_timeout' ||
+  'call_ended' ||
+  'calls_unavailable' => l.botCallError,
+  _ => l.botUnavailable,
+};
+
+void botFeedback(BuildContext context, Object error) {
+  if (!context.mounted) return;
+  final l = AppLocalizations.of(context);
+  final message = botError(l, botErrorCode(error));
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(message)));
+}
+
+Future<void> botAction(
+  BuildContext context,
+  Future<void> Function() action,
+) async {
+  try {
+    await action();
+  } catch (e) {
+    if (context.mounted) botFeedback(context, e);
+  }
+}
+
+Future<bool> confirmBot(
+  BuildContext context, {
+  required String title,
+  required String body,
+  String? action,
+  bool destructive = false,
+}) async {
+  final l = AppLocalizations.of(context);
+  return await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: SingleChildScrollView(child: Text(body)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(l.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('bot_confirm'),
+              style: destructive
+                  ? FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                    )
+                  : null,
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(action ?? title),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
+void openBots(BuildContext context, {String? id, String? operation}) {
+  final shell =
+      WorkspaceShellScreen.maybeOf(context) ?? WorkspaceShellScreen.activeShell;
+  shell?.openBots(id, operation: operation);
+}
+
+/// Resolve the durable provider id when possible. Merely opening a source
+/// must never resume a stopped session or switch to a same-named session.
+void openBotSource(BuildContext context, BotSource source, BotThread thread) {
+  final allowed = thread.targets
+      .where(
+        (t) =>
+            t.provider == source.provider &&
+            (source.conversationId == null
+                ? t.id == source.id
+                : t.conversationId == source.conversationId),
+      )
+      .firstOrNull;
+  final session = context
+      .read<BridgeService>()
+      .sessions
+      .where(
+        (s) =>
+            s.id == allowed?.id &&
+            s.provider == source.provider &&
+            (source.conversationId == null ||
+                s.claudeSessionId == source.conversationId),
+      )
+      .firstOrNull;
+  if (session == null) {
+    final l = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${l.botStopped} ${l.botLastChecked} ${botTime(source.checkedAt)}',
+        ),
+      ),
+    );
+    return;
+  }
+  final shell =
+      WorkspaceShellScreen.maybeOf(context) ?? WorkspaceShellScreen.activeShell;
+  shell?.selectSession(
+    WorkspaceSessionSelection(
+      sessionId: session.id,
+      provider: providerFromRaw(session.provider),
+      projectPath: session.projectPath,
+      gitBranch: session.gitBranch,
+      workspace: session.workspace,
+      worktreePath: session.worktreePath,
+      permissionMode: session.permissionMode,
+      sandboxMode: session.codexSandboxMode,
+      approvalPolicy: session.codexApprovalPolicy,
+      approvalsReviewer: session.codexApprovalsReviewer,
+    ),
+  );
+}
+
+class BotErrorBanner extends StatelessWidget {
+  const BotErrorBanner(this.code, {super.key, this.retry});
+  final String code;
+  final VoidCallback? retry;
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.errorContainer,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              size: 18,
+              color: colors.onErrorContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                botError(l, code),
+                style: TextStyle(color: colors.onErrorContainer),
+              ),
+            ),
+            if (retry != null)
+              TextButton(onPressed: retry, child: Text(l.retry)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class BotScreenUnavailable extends StatelessWidget {
+  const BotScreenUnavailable({super.key, this.code});
+  final String? code;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<BotCubit>();
+    final error = code ?? cubit.state.error;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: error == null
+            ? const CircularProgressIndicator.adaptive()
+            : BotErrorBanner(error, retry: cubit.refresh),
+      ),
+    );
+  }
+}
+
+class BotSection extends StatelessWidget {
+  const BotSection(this.title, {super.key, this.trailing});
+  final String title;
+  final Widget? trailing;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 18, bottom: 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
+}

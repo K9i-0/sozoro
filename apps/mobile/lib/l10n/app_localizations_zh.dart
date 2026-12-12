@@ -5779,4 +5779,449 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get panoramaShowFlat => '以普通图片查看';
+
+  @override
+  String get botDisplay => 'Bot 显示方式';
+
+  @override
+  String get botBridge => '启用 Bot';
+
+  @override
+  String get botBridgeDetail => '允许咨询、委派和监控所负责的项目。显示方式按设备设置。';
+
+  @override
+  String get botHidden => '隐藏';
+
+  @override
+  String get botStories => '故事栏';
+
+  @override
+  String get botTabs => '底部标签栏';
+
+  @override
+  String get botFirst => '将 Bots 放在左侧';
+
+  @override
+  String get botPaneHint => '多窗格布局使用故事栏。';
+
+  @override
+  String get botHiddenHint => '在此设备隐藏入口和报告通知。监控和工作会话的审批通知继续运行。';
+
+  @override
+  String get botNotEnabled => '请在连接的 Bridge 上启用 Bot。';
+
+  @override
+  String get botSessions => '会话';
+
+  @override
+  String get botAll => '全部';
+
+  @override
+  String get botCreate => '创建 Bot';
+
+  @override
+  String get botEdit => '编辑 Bot';
+
+  @override
+  String get botIntro => '选择项目后即可了解进度并委派工作。';
+
+  @override
+  String get botName => '名称';
+
+  @override
+  String get botProvider => '提供方';
+
+  @override
+  String get botDefault => '默认';
+
+  @override
+  String get botRole => '角色';
+
+  @override
+  String get botRoleHint => '例如，整理实现和审查进度';
+
+  @override
+  String get botMemory => '记忆';
+
+  @override
+  String get botMemoryHint => '希望在后续咨询中保留的偏好和决定';
+
+  @override
+  String get botProjects => '负责的项目';
+
+  @override
+  String get botNoProjects => '未分配项目，无法查看或联系会话。';
+
+  @override
+  String get botProjectHint => '可在会话列表中创建项目。';
+
+  @override
+  String get botScopeChange => '变更项目将结束当前咨询和通话，并使用新对话。历史记录会保留。';
+
+  @override
+  String get botIcon => '更改图标';
+
+  @override
+  String get botHostPet => 'Bridge 上的 Codex Pets';
+
+  @override
+  String get botPetFile => '选择 Pets 精灵表';
+
+  @override
+  String get botPhoto => '选择静态图片';
+
+  @override
+  String get botPetHint => '透明 PNG 或 WebP，1536 × 1872 或 1536 × 2288，最大 6 MB';
+
+  @override
+  String get botNoPet => '此 Bridge 上没有 Pets。';
+
+  @override
+  String get botInvalidIcon => '请检查图片格式、尺寸和透明度。';
+
+  @override
+  String get botReady => '待命';
+
+  @override
+  String get botBusy => '工作中';
+
+  @override
+  String get botWaiting => '待确认';
+
+  @override
+  String get botError => '出错';
+
+  @override
+  String get botUnread => '未读报告';
+
+  @override
+  String get botWorkers => '工作会话';
+
+  @override
+  String get botRemoved => '已删除的 Bot';
+
+  @override
+  String get botOrigin => '打开原始请求';
+
+  @override
+  String get botAsk => '询问进度或委派工作…';
+
+  @override
+  String get botReset => '重置对话';
+
+  @override
+  String get botResetHint => '清除聊天和待执行的提议。保留角色、记忆、既有请求和监控。';
+
+  @override
+  String get botDelete => '删除 Bot';
+
+  @override
+  String get botDeleteHint =>
+      '停止此 Bot、通话和监控，并从 Bridge 删除对话、记忆和图标。保留工作会话和 worktree。';
+
+  @override
+  String get botPending => '待处理请求';
+
+  @override
+  String get botSource => '来源';
+
+  @override
+  String get botLastChecked => '最后查看';
+
+  @override
+  String get botStopped => '该会话已停止。';
+
+  @override
+  String get botRequest => '委派工作';
+
+  @override
+  String get botNewWorker => '启动工作会话';
+
+  @override
+  String get botToSession => '已有会话';
+
+  @override
+  String get botSend => '请求回复';
+
+  @override
+  String get botQueue => '下一轮请求';
+
+  @override
+  String get botSupplement => '立即补充（不自动回复）';
+
+  @override
+  String get botSupplementHint => '发送到当前轮次。原请求仍会等待回复。';
+
+  @override
+  String get botStopWorker => '停止工作会话';
+
+  @override
+  String get botDestination => '目标';
+
+  @override
+  String get botWorktree => '使用独立 worktree';
+
+  @override
+  String get botPrompt => '请求内容';
+
+  @override
+  String get botApprove => '确认请求';
+
+  @override
+  String get botViewOriginal => '查看原文';
+
+  @override
+  String get botViewRequest => '查看请求';
+
+  @override
+  String get botViewReport => '查看报告';
+
+  @override
+  String get botOpenWorker => '打开工作会话';
+
+  @override
+  String get botApproval => '待审批';
+
+  @override
+  String get botStarting => '正在启动';
+
+  @override
+  String get botQueued => '排队中';
+
+  @override
+  String get botSent => '等待回复';
+
+  @override
+  String get botDeferred => '回复已延后';
+
+  @override
+  String get botReply => '已收到回复';
+
+  @override
+  String get botDelivered => '已发送，无自动回复';
+
+  @override
+  String get botDone => '已执行';
+
+  @override
+  String get botCancelled => '已取消';
+
+  @override
+  String get botExpired => '已过期';
+
+  @override
+  String get botUnknown => '需要确认';
+
+  @override
+  String get botFailed => '失败';
+
+  @override
+  String get botNoTargets => '没有可请求的会话。';
+
+  @override
+  String get botClaudeShare => '本轮共享 Claude 对话';
+
+  @override
+  String get botClaudeHint => '与下列 Codex Bot 共享选中的 Claude 对话。';
+
+  @override
+  String get botShare => '共享';
+
+  @override
+  String get botCall => '通话';
+
+  @override
+  String get botCallTargets => '要讨论的会话';
+
+  @override
+  String get botCallChoose => '选择通话的 Codex Bot';
+
+  @override
+  String get botNoCaller => '需要负责所有选中会话的 Codex Bot。';
+
+  @override
+  String get botConnected => '通话中';
+
+  @override
+  String get botConnecting => '正在连接…';
+
+  @override
+  String get botMute => '静音';
+
+  @override
+  String get botUnmute => '取消静音';
+
+  @override
+  String get botHangup => '结束通话';
+
+  @override
+  String get botRemoveHint => '移除后将停止新的共享。已共享内容将保留在通话中。';
+
+  @override
+  String get botMicError => '麦克风不可用，请检查设备权限。';
+
+  @override
+  String get botCallError => '无法连接通话，可继续聊天。';
+
+  @override
+  String get botVoice => '通话记录';
+
+  @override
+  String get botWatches => '监控';
+
+  @override
+  String get botNewWatch => '添加监控';
+
+  @override
+  String get botEditWatch => '编辑监控';
+
+  @override
+  String get botWatchHint => 'Bot 按时执行批准的检查，在需要时报告。';
+
+  @override
+  String get botWatchApprove => '批准此检查';
+
+  @override
+  String get botWatchCheck => '检查内容';
+
+  @override
+  String get botWatchAt => '首次运行';
+
+  @override
+  String get botWatchNext => '下次';
+
+  @override
+  String get botWatchLast => '上次';
+
+  @override
+  String get botWatchInterval => '间隔（分钟）';
+
+  @override
+  String get botWatchFloor => '可用空间低于此值时通知（GiB）';
+
+  @override
+  String get botWatchMode => '报告时机';
+
+  @override
+  String get botWatchActive => '已启用';
+
+  @override
+  String get botWatchPaused => '已暂停';
+
+  @override
+  String get botWatchPause => '暂停';
+
+  @override
+  String get botWatchResume => '恢复';
+
+  @override
+  String get botWatchRemove => '删除监控';
+
+  @override
+  String get botWatchChange => '输出有变化时';
+
+  @override
+  String get botWatchOnce => '仅一次';
+
+  @override
+  String get botWatchCondition => '满足条件时';
+
+  @override
+  String get botWatchMissed => '未执行';
+
+  @override
+  String get botWatchRebook => '重新安排';
+
+  @override
+  String get botWatchPending => '待报告';
+
+  @override
+  String get botWatchOutput => '发送给 Bot 的输出';
+
+  @override
+  String get botWatchIssues => '未关闭的 Issue';
+
+  @override
+  String get botWatchPulls => '未关闭的 PR';
+
+  @override
+  String get botWatchChecks => 'CI 运行状态';
+
+  @override
+  String get botWatchDisk => '可用磁盘空间';
+
+  @override
+  String get botWatchTrees => '工作树';
+
+  @override
+  String get botWatchVersion => 'Codex 版本';
+
+  @override
+  String get botWatchHasItems => '存在未关闭的项目';
+
+  @override
+  String get botWatchHasFailure => '有失败的运行';
+
+  @override
+  String get botWatchHasTrees => '有多个工作树';
+
+  @override
+  String get botWatchInvalid => '请检查一年内的未来时间、5 至 43,200 分钟的间隔和条件。';
+
+  @override
+  String get botWatchFailed => '检查失败，请检查 Bridge 上的命令和登录状态。';
+
+  @override
+  String get botDisconnected => '请重新连接 Bridge。';
+
+  @override
+  String get botUpdate => '请更新 Bridge 以使用此操作。';
+
+  @override
+  String get botConflict => '其他设备已更改，请检查最新内容。';
+
+  @override
+  String get botNotAllowed => '分配或目标已变更，请查看当前状态。';
+
+  @override
+  String get botLimit => '工作会话数量已达上限，请查看进行中的请求。';
+
+  @override
+  String get botInputError => '请检查输入及其长度。';
+
+  @override
+  String get botBusyError => '处理中，请稍后重试。';
+
+  @override
+  String get botRefused => '未能发送补充说明，没有启动新一轮。';
+
+  @override
+  String get botInterrupted => '已中断。';
+
+  @override
+  String get botTimeout => '没有响应。重试前请查看请求状态。';
+
+  @override
+  String get botUnavailable => '无法完成操作，请检查连接和目标状态。';
+
+  @override
+  String get botTooMany => '请选择较少的会话后重试。';
+
+  @override
+  String get botWorktreeError => '无法创建工作树，请检查允许的目录。';
+
+  @override
+  String get botModelError => 'Bot 未回复，请检查提供方、登录、模型及用量限制。';
+
+  @override
+  String get botLatest => '回到最新消息';
+
+  @override
+  String get botSupplementTitle => '补充';
+
+  @override
+  String get botWorkLocation => '工作目录';
+
+  @override
+  String get botOpenApproval => '打开审批页面';
 }

@@ -2481,6 +2481,7 @@ void main() {
         'app_icon',
         'frosted_glass',
         'text_density',
+        'bot_display',
         'multi_pane_breakpoint',
         'code_font',
         'indent_size',
@@ -2540,6 +2541,7 @@ void main() {
 
       expect(ids('dark'), contains('theme'));
       expect(ids('ダーク'), contains('theme'));
+      expect(ids('ボット'), contains('bot_display'));
       expect(ids('git landscape'), ['git_diff_auto_landscape']);
       expect(ids('   '), isEmpty);
       // Hidden rows are not searchable.
