@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.140.1] - 2026-12-12
+
+### Fixed
+
+- Use Codex thread recency for recent session timestamps and ordering so resuming a conversation without sending a message no longer moves it to the top on supported app-servers.
+
 ## [1.140.0] - 2026-12-12
 
 ### Added
