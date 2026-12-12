@@ -450,7 +450,23 @@ const RE_CWD = /"cwd"\s*:\s*"((?:\\.|[^"\\])+)"/;
 const RE_IS_SIDECHAIN = /"isSidechain"\s*:\s*true/;
 const RE_PERMISSION_MODE = /"permissionMode"\s*:\s*"([^"]+)"/;
 const RE_TYPE_CUSTOM_TITLE = /"type"\s*:\s*"custom-title"/;
-const RE_CUSTOM_TITLE = /"customTitle"\s*:\s*"([^"]*)"/;
+const RE_CUSTOM_TITLE = /"customTitle"\s*:\s*("(?:\\.|[^"\\])*")/;
+
+/**
+ * The customTitle of a custom-title line, JSON-decoded so quotes,
+ * backslashes and escapes survive. Undefined when the line has none or it
+ * cannot be decoded ("" is a cleared title).
+ */
+function decodeClaudeCustomTitle(line: string): string | undefined {
+  const match = line.match(RE_CUSTOM_TITLE);
+  if (!match) return undefined;
+  try {
+    const value = JSON.parse(match[1]) as unknown;
+    return typeof value === "string" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const RE_TYPE_AI_TITLE = /"type"\s*:\s*"ai-title"/;
 const RE_AI_TITLE = /"aiTitle"\s*:\s*("(?:\\.|[^"\\])*")/;
 const RE_CODEX_PARTIAL_TIMESTAMP = /"timestamp"\s*:\s*"([^"]+)"/;
@@ -628,8 +644,8 @@ function parseFromChunks(
 
     // Extract custom-title entries. Claude treats these as last-wins metadata.
     if (RE_TYPE_CUSTOM_TITLE.test(line)) {
-      const ctMatch = line.match(RE_CUSTOM_TITLE);
-      if (ctMatch) customTitle = ctMatch[1];
+      const title = decodeClaudeCustomTitle(line);
+      if (title !== undefined) customTitle = title;
       continue;
     }
 
@@ -719,9 +735,9 @@ function parseFromChunks(
       if (!line.trim()) continue;
 
       if (RE_TYPE_CUSTOM_TITLE.test(line)) {
-        const ctMatch = line.match(RE_CUSTOM_TITLE);
-        if (ctMatch && tailCustomTitle === undefined) {
-          tailCustomTitle = ctMatch[1];
+        const title = decodeClaudeCustomTitle(line);
+        if (title !== undefined && tailCustomTitle === undefined) {
+          tailCustomTitle = title;
           customTitle = tailCustomTitle;
         }
       } else {
@@ -2076,8 +2092,8 @@ function extractClaudeCustomTitleFromText(text: string): string | undefined {
   let customTitle: string | undefined;
   for (const line of text.split("\n")) {
     if (!RE_TYPE_CUSTOM_TITLE.test(line)) continue;
-    const match = line.match(RE_CUSTOM_TITLE);
-    if (match) customTitle = match[1];
+    const title = decodeClaudeCustomTitle(line);
+    if (title !== undefined) customTitle = title;
   }
   return customTitle;
 }
@@ -3890,6 +3906,39 @@ function attachClaudeCompactionSummary(
   if (summary) last.compaction = { ...last.compaction, summary };
 }
 
+/**
+ * Claude Code records a prompt delivered while a turn runs (Sozoro's steer,
+ * priority "next") as an `attachment` row of type `queued_command`, not as a
+ * `user` row. Returns it as the user entry the SDK's getSessionMessages()
+ * reports (uuid = source_uuid), or null for anything that is not a prompt
+ * from the user (task notifications, peer messages, other commands).
+ */
+export function claudeQueuedPromptAsUserEntry(
+  entry: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (entry.type !== "attachment" || entry.isSidechain === true) return null;
+  const attachment = entry.attachment;
+  if (!attachment || typeof attachment !== "object") return null;
+  const queued = attachment as Record<string, unknown>;
+  if (queued.type !== "queued_command" || queued.commandMode !== "prompt") {
+    return null;
+  }
+  const origin = queued.origin as { kind?: unknown } | undefined;
+  if (origin && typeof origin === "object" && origin.kind !== "human") return null;
+  const prompt = queued.prompt;
+  if (typeof prompt !== "string" && !Array.isArray(prompt)) return null;
+  const uuid = typeof queued.source_uuid === "string"
+    ? queued.source_uuid
+    : entry.uuid;
+  return {
+    type: "user",
+    ...(typeof uuid === "string" ? { uuid } : {}),
+    ...(typeof entry.timestamp === "string" ? { timestamp: entry.timestamp } : {}),
+    ...(queued.isMeta === true ? { isMeta: true } : {}),
+    message: { role: "user", content: prompt },
+  };
+}
+
 export async function getSessionHistory(
   sessionId: string,
 ): Promise<SessionHistoryMessage[]> {
@@ -3920,6 +3969,15 @@ export async function getSessionHistory(
       entry = JSON.parse(line) as Record<string, unknown>;
     } catch {
       continue;
+    }
+
+    if (entry.type === "attachment") {
+      if (typeof entry.uuid === "string" && abandonedBranch?.has(entry.uuid)) {
+        continue;
+      }
+      const queuedPrompt = claudeQueuedPromptAsUserEntry(entry);
+      if (!queuedPrompt) continue;
+      entry = queuedPrompt;
     }
 
     const type = entry.type as string;
@@ -4220,6 +4278,9 @@ async function buildClaudeMessageImageIndex(
       continue;
     }
 
+    if (entry.type === "attachment") {
+      entry = claudeQueuedPromptAsUserEntry(entry) ?? entry;
+    }
     if (entry.type !== "user") continue;
     if (typeof entry.uuid !== "string") continue;
 
