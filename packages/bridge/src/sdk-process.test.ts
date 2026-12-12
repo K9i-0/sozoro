@@ -2343,6 +2343,84 @@ describe("SdkProcess Claude authentication", () => {
         errorCode: "claude_max_output_tokens",
       },
     ]);
+    // The turn still ends with one failed result so the app marks it done.
+    const resultIndex = messages.findIndex((m) => m.type === "result");
+    expect(messages.filter((m) => m.type === "result")).toEqual([
+      expect.objectContaining({
+        type: "result",
+        subtype: "error",
+        error: "Claude reached the maximum response length before finishing.",
+        sessionId: "partial-error-session",
+      }),
+    ]);
+    expect(
+      messages.findIndex(
+        (m) => m.type === "error" && m.errorCode === "claude_max_output_tokens",
+      ),
+    ).toBeLessThan(resultIndex);
+  });
+
+  it("reports a success result flagged is_error as a failed turn", async () => {
+    const { messages } = await runSdkMessages([
+      {
+        type: "assistant",
+        session_id: "is-error-session",
+        uuid: "assistant-api-error",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "API Error: 400 bad request" }],
+        },
+      },
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        api_error_status: 400,
+        result: "API Error: 400 bad request",
+        total_cost_usd: 0.01,
+        duration_ms: 100,
+        permission_denials: [],
+        session_id: "is-error-session",
+      },
+    ]);
+
+    expect(messages.filter((m) => m.type === "result")).toEqual([
+      expect.objectContaining({
+        type: "result",
+        subtype: "error",
+        error: "API Error: 400 bad request",
+      }),
+    ]);
+  });
+
+  it("keeps one failed result after a typed error when the result is flagged is_error", async () => {
+    const { messages } = await runSdkMessages([
+      {
+        type: "assistant",
+        session_id: "typed-is-error-session",
+        uuid: "assistant-server-error",
+        error: "server_error",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "API Error: 500 internal" }],
+        },
+      },
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        api_error_status: 500,
+        result: "API Error: 500 internal",
+        total_cost_usd: 0.01,
+        duration_ms: 100,
+        permission_denials: [],
+        session_id: "typed-is-error-session",
+      },
+    ]);
+
+    const results = messages.filter((m) => m.type === "result");
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ type: "result", subtype: "error" });
   });
 
   it("prefers a real result error over a pending assistant error", async () => {

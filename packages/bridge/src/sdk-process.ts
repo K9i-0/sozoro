@@ -538,6 +538,15 @@ function claudeAssistantErrorMessage(error: unknown): ServerMessage | null {
   return { type: "error", ...details };
 }
 
+function hasAutoModeUncheckedDenial(result: Record<string, unknown>): boolean {
+  return Array.isArray(result.permission_denials)
+    && result.permission_denials.some((denial) =>
+      Boolean(denial)
+      && typeof denial === "object"
+      && (denial as Record<string, unknown>).auto_mode_unchecked !== undefined
+    );
+}
+
 function isInternalClaudeResultError(error: string): boolean {
   return (
     error.startsWith("[ede_diagnostic]") ||
@@ -909,6 +918,22 @@ function convertSdkMessages(msg: SDKMessage): ServerMessage[] {
     case "result": {
       const res = msg as Record<string, unknown>;
       const tokenUsage = extractTokenUsage(res.usage);
+      // A turn that ended on an API error comes as success with is_error.
+      // With an action auto mode could not check, result is the real reply.
+      if (res.subtype === "success" && res.is_error === true && !hasAutoModeUncheckedDenial(res)) {
+        return [{
+          type: "result",
+          subtype: "error",
+          error: typeof res.result === "string" && res.result.trim()
+            ? res.result
+            : "Unknown error",
+          cost: res.total_cost_usd as number,
+          duration: res.duration_ms as number,
+          sessionId: msg.session_id,
+          stopReason: res.stop_reason as string | undefined,
+          ...tokenUsage,
+        }];
+      }
       if (res.subtype === "success") {
         return [{
           type: "result",
@@ -2194,9 +2219,15 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
                 !isInternalClaudeResultError(error),
             );
           if (!hasRealResultError) {
+            const typedError = this.pendingAssistantError;
             this.flushPendingAssistantError();
             if (serverMsg.type === "result" && serverMsg.subtype === "error") {
-              serverMsg = null;
+              // The typed error line explains the failure; keep the result
+              // as the turn's end marker with the same text.
+              serverMsg = {
+                ...serverMsg,
+                error: typedError.type === "error" ? typedError.message : serverMsg.error,
+              };
             }
           } else {
             this.pendingAssistantError = null;
@@ -2207,7 +2238,27 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         }
       }
       if (message.type === "result" && convertedMsgs.length === 0 && this.pendingAssistantError) {
+        // An EDE-only error result after a typed assistant error: the turn
+        // still needs one failed result to end it (push, auto-rename, app).
+        const typedError = this.pendingAssistantError;
         this.flushPendingAssistantError();
+        const raw = message as Record<string, unknown>;
+        this.emitMessage({
+          type: "result",
+          subtype: "error",
+          error: typedError.type === "error" ? typedError.message : "Unknown error",
+          sessionId: message.session_id,
+          stopReason: raw.stop_reason as string | undefined,
+          ...extractTokenUsage(raw.usage),
+          ...(this.toolCallsSinceLastResult > 0
+            ? { toolCalls: this.toolCallsSinceLastResult }
+            : {}),
+          ...(this.fileEditsSinceLastResult > 0
+            ? { fileEdits: this.fileEditsSinceLastResult }
+            : {}),
+        });
+        this.toolCallsSinceLastResult = 0;
+        this.fileEditsSinceLastResult = 0;
       }
       // Extract session ID and model from system/init
       if (message.type === "system" && "subtype" in message && (message as Record<string, unknown>).subtype === "init") {
