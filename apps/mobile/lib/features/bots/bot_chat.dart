@@ -96,7 +96,10 @@ class _BotChatScreenState extends State<BotChatScreen>
     });
   }
 
-  Future<void> _menu(String value, BotThread thread) async {
+  Future<void> _menu(String value) async {
+    if (!mounted) return;
+    final thread = _cubit.state.threads[widget.id];
+    if (thread == null) return;
     final l = AppLocalizations.of(context);
     final bot = thread.bot;
     if (value == 'edit') return editBot(context, existing: bot);
@@ -211,22 +214,30 @@ class _BotChatScreenState extends State<BotChatScreen>
         actions: [
           if (bot != null) BotCallButton(bot: bot),
           if (thread != null)
-            PopupMenuButton<String>(
+            _ChatMenu(
               key: const ValueKey('bot_chat_menu'),
-              onSelected: (value) => _menu(value, thread),
-              itemBuilder: (context) => [
-                PopupMenuItem(value: 'edit', child: Text(l.botEdit)),
+              icon: Icons.adaptive.more,
+              tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+              items: [
+                MenuItemButton(
+                  onPressed: () => _menu('edit'),
+                  child: Text(l.botEdit),
+                ),
                 if (state.canWatch)
-                  PopupMenuItem(
-                    value: 'watch',
+                  MenuItemButton(
+                    onPressed: () => _menu('watch'),
                     child: Text('${l.botWatches} (${thread.watches.length})'),
                   ),
-                PopupMenuItem(
-                  value: 'reset',
-                  enabled: !thread.bot.busy && !thread.bot.calling,
+                MenuItemButton(
+                  onPressed: thread.bot.busy || thread.bot.calling
+                      ? null
+                      : () => _menu('reset'),
                   child: Text(l.botReset),
                 ),
-                PopupMenuItem(value: 'delete', child: Text(l.botDelete)),
+                MenuItemButton(
+                  onPressed: () => _menu('delete'),
+                  child: Text(l.botDelete),
+                ),
               ],
             ),
         ],
@@ -285,6 +296,41 @@ class _BotChatScreenState extends State<BotChatScreen>
                 ),
               ),
             ),
+    );
+  }
+}
+
+// Keep the menu in the chat's overlay. A separate popup route can outlive
+// the chat or try to measure it during an iOS page transition.
+class _ChatMenu extends StatelessWidget {
+  const _ChatMenu({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.items,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final List<MenuItemButton> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      menuChildren: items,
+      builder: (context, controller, _) => PopScope(
+        canPop: !controller.isOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && controller.isOpen) controller.close();
+        },
+        child: IconButton(
+          tooltip: tooltip,
+          icon: Semantics(expanded: controller.isOpen, child: Icon(icon)),
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+        ),
+      ),
     );
   }
 }
@@ -612,6 +658,26 @@ class _ComposerState extends State<_Composer> {
     }
   }
 
+  Future<void> _shareClaude(String id) async {
+    if (!mounted) return;
+    final source = widget.thread.target(id);
+    if (source == null || !source.isClaude) return;
+    final l = AppLocalizations.of(context);
+    final ok = await confirmBot(
+      context,
+      title: l.botClaudeShare,
+      body:
+          '${l.botClaudeHint}\n${widget.thread.bot.name}\n\n${source.uniqueLabel}',
+      action: l.botShare,
+    );
+    if (mounted && ok) {
+      setState(() {
+        _shared = id;
+        _messageId = null;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -647,34 +713,17 @@ class _ComposerState extends State<_Composer> {
                   icon: const Icon(Icons.add_circle_outline_rounded),
                 ),
                 if (bot.isCodex && claude.isNotEmpty)
-                  PopupMenuButton<String>(
+                  _ChatMenu(
                     key: const ValueKey('bot_share_claude'),
                     tooltip: l.botClaudeShare,
-                    icon: const Icon(Icons.link),
-                    itemBuilder: (_) => [
+                    icon: Icons.link,
+                    items: [
                       for (final source in claude)
-                        PopupMenuItem(
-                          value: source.id,
+                        MenuItemButton(
+                          onPressed: () => _shareClaude(source.id),
                           child: Text('Claude · ${source.uniqueLabel}'),
                         ),
                     ],
-                    onSelected: (value) async {
-                      final source = widget.thread.target(value);
-                      if (source == null) return;
-                      final ok = await confirmBot(
-                        context,
-                        title: l.botClaudeShare,
-                        body:
-                            '${l.botClaudeHint}\n${bot.name}\n\n${source.uniqueLabel}',
-                        action: l.botShare,
-                      );
-                      if (mounted && ok) {
-                        setState(() {
-                          _shared = value;
-                          _messageId = null;
-                        });
-                      }
-                    },
                   ),
                 Expanded(
                   child: TextField(

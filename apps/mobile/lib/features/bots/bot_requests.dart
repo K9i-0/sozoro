@@ -446,6 +446,7 @@ class BotRequestCard extends StatelessWidget {
     final provider = target?.provider ?? a['provider'] as String?;
     final prompt = a['prompt'] as String?;
     final report = op.reportId;
+    final hasReport = report != null && thread.posts.any((m) => m.id == report);
     final isWatch = op.kind.toLowerCase().contains('watch');
     return Material(
       key: ValueKey('bot_operation_${op.id}'),
@@ -475,7 +476,7 @@ class BotRequestCard extends StatelessWidget {
                 const SizedBox(width: 7),
                 Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
                 const SizedBox(width: 4),
-                Flexible(
+                Expanded(
                   child: Text(
                     operationStatus(l, op),
                     textAlign: TextAlign.end,
@@ -560,20 +561,24 @@ class BotRequestCard extends StatelessWidget {
                 '⌛ ${botTime(op.expiresAt!)}',
                 style: theme.textTheme.labelSmall,
               ),
-            if (op.reply != null) ...[
-              const Divider(height: 22),
-              Row(
+            if (op.reply != null || hasReport) ...[
+              const Divider(height: 16),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 6,
                 children: [
-                  const Icon(Icons.reply_rounded, size: 18),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(l.botReply, style: theme.textTheme.labelMedium),
-                  ),
-                  TextButton(
-                    key: ValueKey('bot_original_${op.id}'),
-                    onPressed: () => viewOriginal(context, op),
-                    child: Text(l.botViewOriginal),
-                  ),
+                  if (op.reply != null)
+                    TextButton.icon(
+                      key: ValueKey('bot_original_${op.id}'),
+                      onPressed: () => viewOriginal(context, op),
+                      icon: const Icon(Icons.reply_rounded, size: 18),
+                      label: Text(l.botViewOriginal),
+                    ),
+                  if (hasReport)
+                    TextButton(
+                      onPressed: () => jump(report),
+                      child: Text(l.botViewReport),
+                    ),
                 ],
               ),
             ],
@@ -610,11 +615,6 @@ class BotRequestCard extends StatelessWidget {
                           ? l.botSupplement
                           : l.botRequest,
                     ),
-                  ),
-                if (report != null && thread.posts.any((m) => m.id == report))
-                  TextButton(
-                    onPressed: () => jump(report),
-                    child: Text(l.botViewReport),
                   ),
                 if (op.proposed) ...[
                   TextButton(

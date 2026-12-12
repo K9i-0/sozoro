@@ -345,6 +345,86 @@ void main() {
     },
   );
 
+  testWidgets('bot menu reopens after returning from watches on iOS', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_chat(cubit));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_chat_menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('見張り (0)'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_watch_add'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_chat_menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bot を編集'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_name'), findsOneWidget);
+    expect(cubit.commands, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('disconnect dismisses the open bot menu with the chat', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_chat(cubit));
+    await tester.tap(_key('bot_chat_menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bot を削除'), findsOneWidget);
+    cubit.disconnect();
+    await tester.pumpAndSettle();
+    expect(_key('bot_chat_menu'), findsNothing);
+    expect(find.text('Bot を削除'), findsNothing);
+    expect(cubit.commands, isEmpty);
+  });
+
+  testWidgets('system back dismisses the bot menu before the chat', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_chat(cubit));
+    await tester.tap(_key('bot_chat_menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bot を編集'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Bot を編集'), findsNothing);
+    expect(_key('bot_chat_menu'), findsOneWidget);
+  });
+
+  testWidgets('Claude sharing needs confirmation and lasts one message', (
+    tester,
+  ) async {
+    cubit.show(
+      BotThread({
+        'bot': _bot,
+        'targets': [
+          {..._worker, 'provider': 'claude', 'owned': false, 'canSend': false},
+        ],
+      }),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    await tester.tap(_key('bot_share_claude'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Claude · App'));
+    await tester.pumpAndSettle();
+    expect(cubit.commands, isEmpty);
+    await tester.tap(_key('bot_confirm'));
+    await tester.pumpAndSettle();
+    for (final text in ['with context', 'without context']) {
+      await tester.enterText(_key('bot_chat_input'), text);
+      await tester.pump();
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+    }
+    expect(cubit.commands.map((m) => m['text']), [
+      'with context',
+      'without context',
+    ]);
+    expect(cubit.commands.first['shareClaude'], ['worker']);
+    expect(cubit.commands.last, isNot(contains('shareClaude')));
+  });
+
   testWidgets(
     'request and summary share one original, and an older focus does not mark a report read',
     (tester) async {
@@ -353,6 +433,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(cubit.commands, isEmpty);
       expect(_key('bot_original_request'), findsOneWidget);
+      expect(find.text('返信あり'), findsOneWidget);
+      expect(
+        tester.getCenter(_key('bot_original_request')).dy,
+        closeTo(tester.getCenter(find.text('報告を見る')).dy, 1),
+      );
       expect(find.text('Unabridged worker answer'), findsNothing);
       expect(find.textContaining('/work/app'), findsNothing);
       await tester.tap(_key('bot_location_request'));
