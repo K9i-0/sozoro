@@ -1434,9 +1434,9 @@ class _ChatScreenBody extends HookWidget {
                                         appColors: appColors,
                                         pendingPermission: pendingPermission,
                                         isPlanApproval: isPlanApproval,
-                                        useSessionApprovalLabel: context
-                                            .read<ChatSessionCubit>()
-                                            .isAntigravity,
+                                        // Claude, Codex and Antigravity rules
+                                        // all last for the session only.
+                                        useSessionApprovalLabel: true,
                                         planFeedbackController:
                                             planFeedbackController,
                                         onApprove: approveToolUse,

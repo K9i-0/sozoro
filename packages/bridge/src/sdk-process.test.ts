@@ -3,9 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  parseRule,
-  matchesSessionRule,
-  buildSessionRule,
   buildAskUserAnswers,
   resolvePermissionMode,
   ACCEPT_EDITS_AUTO_APPROVE,
@@ -100,132 +97,6 @@ describe("ACCEPT_EDITS_AUTO_APPROVE", () => {
   });
 });
 
-// ---- parseRule ----
-
-describe("parseRule", () => {
-  it("parses simple tool name", () => {
-    expect(parseRule("Edit")).toEqual({ toolName: "Edit" });
-  });
-
-  it("parses ToolName(content) format", () => {
-    expect(parseRule("Bash(npm:*)")).toEqual({
-      toolName: "Bash",
-      ruleContent: "npm:*",
-    });
-  });
-
-  it("parses ToolName(content) with complex content", () => {
-    expect(parseRule("Bash(git commit -m:*)")).toEqual({
-      toolName: "Bash",
-      ruleContent: "git commit -m:*",
-    });
-  });
-
-  it("returns toolName only for empty parens (no content inside)", () => {
-    // Empty parens "Bash()" -> regex requires [^)]+ so it won't match
-    expect(parseRule("Bash()")).toEqual({ toolName: "Bash()" });
-  });
-
-  it("handles tool name with no parens", () => {
-    expect(parseRule("WebSearch")).toEqual({ toolName: "WebSearch" });
-  });
-});
-
-// ---- matchesSessionRule ----
-
-describe("matchesSessionRule", () => {
-  it("matches exact tool name rule", () => {
-    const rules = new Set(["Edit"]);
-    expect(matchesSessionRule("Edit", {}, rules)).toBe(true);
-  });
-
-  it("does not match different tool name", () => {
-    const rules = new Set(["Edit"]);
-    expect(matchesSessionRule("Write", {}, rules)).toBe(false);
-  });
-
-  it("matches Bash prefix rule with :* suffix", () => {
-    const rules = new Set(["Bash(npm:*)"]);
-    expect(matchesSessionRule("Bash", { command: "npm install foo" }, rules)).toBe(true);
-  });
-
-  it("matches Bash prefix rule - first word match", () => {
-    const rules = new Set(["Bash(git:*)"]);
-    expect(matchesSessionRule("Bash", { command: "git status" }, rules)).toBe(true);
-  });
-
-  it("does not match Bash prefix rule with different command", () => {
-    const rules = new Set(["Bash(npm:*)"]);
-    expect(matchesSessionRule("Bash", { command: "git push" }, rules)).toBe(false);
-  });
-
-  it("matches Bash exact command rule", () => {
-    const rules = new Set(["Bash(ls -la)"]);
-    expect(matchesSessionRule("Bash", { command: "ls -la" }, rules)).toBe(true);
-  });
-
-  it("does not match Bash exact rule with different command", () => {
-    const rules = new Set(["Bash(ls -la)"]);
-    expect(matchesSessionRule("Bash", { command: "ls -l" }, rules)).toBe(false);
-  });
-
-  it("returns false for empty rules set", () => {
-    expect(matchesSessionRule("Edit", {}, new Set())).toBe(false);
-  });
-
-  it("matches when multiple rules exist", () => {
-    const rules = new Set(["Read", "Edit", "Bash(npm:*)"]);
-    expect(matchesSessionRule("Edit", {}, rules)).toBe(true);
-    expect(matchesSessionRule("Bash", { command: "npm test" }, rules)).toBe(true);
-  });
-
-  it("skips non-matching rules and finds match", () => {
-    const rules = new Set(["Read", "Bash(git:*)"]);
-    expect(matchesSessionRule("Bash", { command: "git log" }, rules)).toBe(true);
-  });
-
-  it("handles Bash rule when input has no command field", () => {
-    const rules = new Set(["Bash(npm:*)"]);
-    expect(matchesSessionRule("Bash", {}, rules)).toBe(false);
-  });
-
-  it("handles Bash rule when command is not a string", () => {
-    const rules = new Set(["Bash(npm:*)"]);
-    expect(matchesSessionRule("Bash", { command: 123 }, rules)).toBe(false);
-  });
-});
-
-// ---- buildSessionRule ----
-
-describe("buildSessionRule", () => {
-  it("builds Bash prefix rule from command", () => {
-    expect(buildSessionRule("Bash", { command: "npm install foo" })).toBe("Bash(npm:*)");
-  });
-
-  it("builds Bash prefix rule from single-word command", () => {
-    expect(buildSessionRule("Bash", { command: "ls" })).toBe("Bash(ls:*)");
-  });
-
-  it("returns tool name only for non-Bash tool", () => {
-    expect(buildSessionRule("Edit", { file_path: "/tmp/foo" })).toBe("Edit");
-  });
-
-  it("returns tool name only for Bash with no command", () => {
-    expect(buildSessionRule("Bash", {})).toBe("Bash");
-  });
-
-  it("returns tool name only for Bash with non-string command", () => {
-    expect(buildSessionRule("Bash", { command: 42 })).toBe("Bash");
-  });
-
-  it("handles Bash with whitespace-padded command", () => {
-    expect(buildSessionRule("Bash", { command: "  git status  " })).toBe("Bash(git:*)");
-  });
-
-  it("returns tool name for Bash with empty string command", () => {
-    expect(buildSessionRule("Bash", { command: "" })).toBe("Bash");
-  });
-});
 
 describe("isFileEditToolName", () => {
   it("returns true for file mutation tools", () => {
@@ -800,103 +671,135 @@ describe("sdkMessageToServerMessage", () => {
 // ---- SdkProcess.approveAlways permission mode transition ----
 
 describe("SdkProcess.approveAlways", () => {
-  /** Create a SdkProcess and inject a pending permission via private fields. */
-  function setupApproveAlways(toolName: string, initialMode?: string) {
+  /** Ask through canUseTool so the pending entry carries the SDK options. */
+  function ask(
+    toolName: string,
+    input: Record<string, unknown>,
+    options: Record<string, unknown> = {},
+    initialMode = "default",
+  ) {
     const proc = new SdkProcess();
     const internal = proc as any;
-    internal._permissionMode = initialMode ?? "default";
+    internal._permissionMode = initialMode;
     internal._sessionId = "test-session";
-
-    const resolve = vi.fn();
-    internal.pendingPermissions.set("tool-1", {
-      resolve,
-      toolName,
-      input: { file_path: "/test/file.ts" },
-    });
-
     const messages: ServerMessage[] = [];
     proc.on("message", (msg) => messages.push(msg));
-
-    return { proc, resolve, messages };
+    const result = internal.handleCanUseTool(toolName, input, {
+      signal: new AbortController().signal,
+      toolUseID: "tool-1",
+      ...options,
+    }) as Promise<any>;
+    const request = messages.find((m) => m.type === "permission_request") as any;
+    return { proc, result, messages, request };
   }
 
-  it("emits set_permission_mode when file-edit tool is always-approved", () => {
-    const { proc, resolve, messages } = setupApproveAlways("Edit");
+  const npmSuggestion = {
+    type: "addRules",
+    rules: [{ toolName: "Bash", ruleContent: "npm test:*" }],
+    behavior: "allow",
+    destination: "localSettings",
+  };
+
+  it("returns the SDK's suggestions, kept in the session", async () => {
+    const { proc, result, request } = ask(
+      "Bash",
+      { command: "npm test" },
+      { suggestions: [npmSuggestion] },
+    );
+    expect(request.input.availableDecisions).toBeUndefined();
 
     proc.approveAlways("tool-1");
 
-    // Should emit set_permission_mode with acceptEdits
-    const modeMsg = messages.find(
-      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode"
-    );
-    expect(modeMsg).toBeDefined();
-    expect((modeMsg as any).permissionMode).toBe("acceptEdits");
-    expect((modeMsg as any).sessionId).toBe("test-session");
-
-    // Internal state should be updated
-    expect(proc.permissionMode).toBe("acceptEdits");
-
-    // Resolve should have been called with allow + updatedPermissions
-    expect(resolve).toHaveBeenCalledWith(
-      expect.objectContaining({
-        behavior: "allow",
-        updatedPermissions: expect.arrayContaining([
-          expect.objectContaining({ type: "addRules", destination: "session" }),
-        ]),
-      })
-    );
+    expect(await result).toEqual({
+      behavior: "allow",
+      updatedInput: { command: "npm test" },
+      updatedPermissions: [{ ...npmSuggestion, destination: "session" }],
+      decisionClassification: "user_permanent",
+    });
   });
 
-  it("emits set_permission_mode for Write tool", () => {
-    const { proc, messages } = setupApproveAlways("Write");
+  it("never sends a whole-tool rule when the SDK offers none", async () => {
+    const { proc, result, request } = ask("Bash", { command: "rm -rf build" });
+    expect(request.input.availableDecisions).toEqual(["accept", "decline"]);
 
     proc.approveAlways("tool-1");
 
-    const modeMsg = messages.find(
-      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode"
+    const answer = await result;
+    expect(answer.behavior).toBe("allow");
+    expect(answer.updatedPermissions).toBeUndefined();
+  });
+
+  it("does not offer always when the SDK suppresses it", async () => {
+    const { proc, result, request } = ask(
+      "Bash",
+      { command: "git push" },
+      { suggestions: [npmSuggestion], suppressAlwaysAllowRule: true },
     );
-    expect(modeMsg).toBeDefined();
+    expect(request.input.availableDecisions).toEqual(["accept", "decline"]);
+
+    proc.approveAlways("tool-1");
+
+    expect((await result).updatedPermissions).toBeUndefined();
+  });
+
+  it("asks the CLI again instead of matching earlier approvals itself", async () => {
+    const first = ask("Bash", { command: "npm test" }, { suggestions: [npmSuggestion] });
+    first.proc.approveAlways("tool-1");
+    await first.result;
+
+    const internal = first.proc as any;
+    void internal.handleCanUseTool("Bash", { command: "npm test && rm -rf x" }, {
+      signal: new AbortController().signal,
+      toolUseID: "tool-2",
+    });
+    expect(first.proc.getPendingPermission("tool-2")).toBeDefined();
+  });
+
+  it("switches file edits to acceptEdits and reports the mode", async () => {
+    const { proc, result, messages } = ask("Edit", { file_path: "/test/file.ts" });
+
+    proc.approveAlways("tool-1");
+
+    expect((await result).updatedPermissions).toEqual([
+      { type: "setMode", mode: "acceptEdits", destination: "session" },
+    ]);
+    const modeMsg = messages.find(
+      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode",
+    ) as any;
+    expect(modeMsg?.permissionMode).toBe("acceptEdits");
+    expect(modeMsg?.sessionId).toBe("test-session");
     expect(proc.permissionMode).toBe("acceptEdits");
   });
 
-  it("does NOT emit set_permission_mode for non-file-edit tool (Bash)", () => {
-    const { proc, messages } = setupApproveAlways("Bash");
+  it("does NOT re-emit when already in acceptEdits mode", async () => {
+    const { proc, result, messages } = ask("Write", { file_path: "/a" }, {}, "acceptEdits");
 
     proc.approveAlways("tool-1");
+    await result;
 
-    const modeMsg = messages.find(
-      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode"
+    expect(messages.some(
+      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode",
+    )).toBe(false);
+  });
+
+  it("does NOT change the mode for a rule suggestion", async () => {
+    const { proc, result, messages } = ask(
+      "Bash",
+      { command: "npm test" },
+      { suggestions: [npmSuggestion] },
     );
-    expect(modeMsg).toBeUndefined();
+
+    proc.approveAlways("tool-1");
+    await result;
+
+    expect(messages.some(
+      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode",
+    )).toBe(false);
     expect(proc.permissionMode).toBe("default");
-  });
-
-  it("does NOT emit set_permission_mode for non-file-edit tool (Read)", () => {
-    const { proc, messages } = setupApproveAlways("Read");
-
-    proc.approveAlways("tool-1");
-
-    const modeMsg = messages.find(
-      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode"
-    );
-    expect(modeMsg).toBeUndefined();
-    expect(proc.permissionMode).toBe("default");
-  });
-
-  it("does NOT re-emit when already in acceptEdits mode", () => {
-    const { proc, messages } = setupApproveAlways("Edit", "acceptEdits");
-
-    proc.approveAlways("tool-1");
-
-    const modeMsg = messages.find(
-      (m) => m.type === "system" && (m as any).subtype === "set_permission_mode"
-    );
-    expect(modeMsg).toBeUndefined();
-    expect(proc.permissionMode).toBe("acceptEdits");
   });
 
   it("reports whether a requested tool action was accepted", () => {
-    const { proc } = setupApproveAlways("Bash");
+    const { proc } = ask("Bash", { command: "ls" });
 
     expect(proc.approveAlways("tool-1")).toBe(true);
     expect(proc.approve("missing")).toBe(false);

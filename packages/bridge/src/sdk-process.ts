@@ -16,6 +16,7 @@ import {
   type SDKMessage,
   type SDKAssistantMessageError,
   type PermissionResult,
+  type PermissionUpdate,
   type ModelInfo,
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -265,58 +266,6 @@ export async function listAvailableClaudeModels(
     queryInstance.close();
     void drain;
   }
-}
-
-/**
- * Parse a permission rule in ToolName(ruleContent) format.
- * Matches the CLI's internal pzT() function: /^([^(]+)\(([^)]+)\)$/
- */
-export function parseRule(rule: string): { toolName: string; ruleContent?: string } {
-  const match = rule.match(/^([^(]+)\(([^)]+)\)$/);
-  if (!match || !match[1] || !match[2]) return { toolName: rule };
-  return { toolName: match[1], ruleContent: match[2] };
-}
-
-/**
- * Check if a tool invocation matches any session allow rule.
- */
-export function matchesSessionRule(
-  toolName: string,
-  input: Record<string, unknown>,
-  rules: Set<string>,
-): boolean {
-  for (const rule of rules) {
-    const parsed = parseRule(rule);
-    if (parsed.toolName !== toolName) continue;
-
-    // No ruleContent -> matches any invocation of this tool
-    if (!parsed.ruleContent) return true;
-
-    // Bash: prefix matching with ":*" suffix
-    if (toolName === "Bash" && typeof input.command === "string") {
-      if (parsed.ruleContent.endsWith(":*")) {
-        const prefix = parsed.ruleContent.slice(0, -2);
-        const firstWord = (input.command as string).trim().split(/\s+/)[0] ?? "";
-        if (firstWord === prefix) return true;
-      } else {
-        if (input.command === parsed.ruleContent) return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Build a session allow rule string from a tool name and input.
- * Bash: uses first word as prefix (e.g., "Bash(npm:*)")
- * Others: tool name only (e.g., "Edit")
- */
-export function buildSessionRule(toolName: string, input: Record<string, unknown>): string {
-  if (toolName === "Bash" && typeof input.command === "string") {
-    const firstWord = (input.command as string).trim().split(/\s+/)[0] ?? "";
-    if (firstWord) return `${toolName}(${firstWord}:*)`;
-  }
-  return toolName;
 }
 
 export function buildAskUserAnswers(
@@ -1050,11 +999,57 @@ interface PendingPermission {
   resolve: (result: PermissionResult) => void;
   toolName: string;
   input: Record<string, unknown>;
+  /**
+   * Permission updates sent when the user picks "always allow" for this
+   * session; undefined when that choice must not be offered.
+   */
+  alwaysUpdates?: PermissionUpdate[];
   announcingRequest?: boolean;
   resolutionEventsPending?: ServerMessage[];
 }
 
 // PermissionResult is imported from @anthropic-ai/claude-agent-sdk
+
+/**
+ * Updates to send when the user always-allows a prompt, or undefined when
+ * that choice must not be offered. The SDK's suggestions are the rules the
+ * CLI itself would add; they are kept in the session so nothing is written to
+ * settings files. File edits without suggestions switch to acceptEdits, which
+ * is what Claude Code offers for them.
+ */
+export function alwaysUpdatesFor(
+  toolName: string,
+  options: {
+    suggestions?: PermissionUpdate[];
+    suppressAlwaysAllowRule?: boolean;
+    autoModeUnchecked?: boolean;
+  },
+): PermissionUpdate[] | undefined {
+  if (options.suppressAlwaysAllowRule || options.autoModeUnchecked) return undefined;
+  const suggestions = Array.isArray(options.suggestions) ? options.suggestions : [];
+  if (suggestions.length > 0) {
+    return suggestions.map((update) => ({ ...update, destination: "session" }));
+  }
+  if (isFileEditToolName(toolName)) {
+    return [{ type: "setMode", mode: "acceptEdits", destination: "session" }];
+  }
+  return undefined;
+}
+
+/**
+ * The input shown to clients. When "always allow" is not offered, list the
+ * decisions the app may show; the app already honors availableDecisions.
+ */
+function presentedPermissionInput(pending: PendingPermission): Record<string, unknown> {
+  if (
+    pending.alwaysUpdates
+    || pending.toolName === "AskUserQuestion"
+    || "availableDecisions" in pending.input
+  ) {
+    return { ...pending.input };
+  }
+  return { ...pending.input, availableDecisions: ["accept", "decline"] };
+}
 
 type ImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
@@ -1112,7 +1107,6 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   private authGeneration = 0;
   private authResolution: Promise<void> = Promise.resolve();
   private authResolutionPending = false;
-  private sessionAllowRules = new Set<string>();
 
   private initTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private sessionEndEmitted = false;
@@ -1279,7 +1273,6 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
       this._permissionMode,
       options?.permissionMode,
     );
-    this.sessionAllowRules.clear();
     this.toolCallsSinceLastResult = 0;
     this.fileEditsSinceLastResult = 0;
     this.pendingAssistantError = null;
@@ -1648,19 +1641,31 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
       return false;
     }
 
-    const rule = buildSessionRule(pending.toolName, pending.input);
-    this.sessionAllowRules.add(rule);
-    console.log(`[sdk-process] Added session allow rule: ${rule}`);
+    const updates = pending.alwaysUpdates;
+    if (!updates) {
+      // The CLI said a persistent rule would grant more than this call, or
+      // offered no rule: allow this call only.
+      console.log(`[sdk-process] approveAlways() for ${pending.toolName}: no session rule offered, allowing once`);
+      this.resolvePendingPermission(id!, pending, {
+        behavior: "allow",
+        updatedInput: pending.input,
+      });
+      return true;
+    }
 
-    // When a file-edit tool is always-approved, the effective mode is
-    // "acceptEdits" — mirror the CLI behaviour by notifying clients.
-    if (isFileEditToolName(pending.toolName) && this._permissionMode !== "acceptEdits") {
-      console.log(`[sdk-process] Permission mode changed: ${this._permissionMode} → acceptEdits (file-edit always-approved)`);
-      this._permissionMode = "acceptEdits";
+    // The CLI owns rule matching. A setMode update really switches the
+    // CLI's mode, so mirror it to clients.
+    const modeUpdate = updates.find(
+      (update): update is Extract<PermissionUpdate, { type: "setMode" }> =>
+        update.type === "setMode",
+    );
+    if (modeUpdate && this._permissionMode !== modeUpdate.mode) {
+      console.log(`[sdk-process] Permission mode changed: ${this._permissionMode} → ${modeUpdate.mode} (always-approved)`);
+      this._permissionMode = modeUpdate.mode as PermissionMode;
       this.emitMessage({
         type: "system",
         subtype: "set_permission_mode",
-        permissionMode: "acceptEdits",
+        permissionMode: modeUpdate.mode as PermissionMode,
         sessionId: this._sessionId ?? undefined,
       });
     }
@@ -1668,12 +1673,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     this.resolvePendingPermission(id!, pending, {
       behavior: "allow",
       updatedInput: pending.input,
-      updatedPermissions: [{
-        type: "addRules",
-        rules: [{ toolName: pending.toolName }],
-        behavior: "allow",
-        destination: "session",
-      }],
+      updatedPermissions: updates,
+      decisionClassification: "user_permanent",
     });
     return true;
   }
@@ -1897,7 +1898,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     return {
       toolUseId: id,
       toolName: pending.toolName,
-      input: { ...pending.input },
+      input: presentedPermissionInput(pending),
     };
   }
 
@@ -1909,7 +1910,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     return [...this.pendingPermissions].map(([toolUseId, pending]) => ({
       toolUseId,
       toolName: pending.toolName,
-      input: { ...pending.input },
+      input: presentedPermissionInput(pending),
     }));
   }
 
@@ -2292,24 +2293,22 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     input: Record<string, unknown>,
     options: {
       signal: AbortSignal;
-      suggestions?: unknown[];
+      suggestions?: PermissionUpdate[];
+      suppressAlwaysAllowRule?: boolean;
+      autoModeUnchecked?: boolean;
       toolUseID: string;
     },
   ): Promise<PermissionResult> {
-    // AskUserQuestion: always forward to client for response
-    if (toolName === "AskUserQuestion") {
-      return this.waitForPermission(options.toolUseID, toolName, input, options.signal);
-    }
-
-    // Auto-approve check: session allow rules
-    if (matchesSessionRule(toolName, input, this.sessionAllowRules)) {
-      return { behavior: "allow", updatedInput: input };
-    }
-
-    // SDK handles permissionMode internally, but canUseTool is only called
-    // for tools that the SDK thinks need permission. We emit the request
-    // to the mobile client and wait.
-    return this.waitForPermission(options.toolUseID, toolName, input, options.signal);
+    // The CLI does all rule matching (permission mode, settings rules and
+    // session rules added through "always allow"); anything reaching this
+    // callback is a prompt the user must see.
+    return this.waitForPermission(
+      options.toolUseID,
+      toolName,
+      input,
+      options.signal,
+      toolName === "AskUserQuestion" ? undefined : alwaysUpdatesFor(toolName, options),
+    );
   }
 
   private waitForPermission(
@@ -2317,6 +2316,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     toolName: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
+    alwaysUpdates?: PermissionUpdate[],
   ): Promise<PermissionResult> {
     // Already cancelled: answer without announcing a request nobody can act on.
     if (signal.aborted) {
@@ -2330,6 +2330,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         resolve,
         toolName,
         input,
+        ...(alwaysUpdates ? { alwaysUpdates } : {}),
         announcingRequest: true,
       };
       this.pendingPermissions.set(toolUseId, pending);
@@ -2340,7 +2341,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         type: "permission_request",
         toolUseId,
         toolName,
-        input,
+        input: presentedPermissionInput(pending),
       });
       pending.announcingRequest = false;
       for (const event of pending.resolutionEventsPending ?? []) {

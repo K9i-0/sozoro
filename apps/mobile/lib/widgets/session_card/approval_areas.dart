@@ -184,11 +184,8 @@ class SessionCardToolApprovalArea extends StatelessWidget {
         permission.canApproveForSession && onApproveAlways != null;
     final canApprove = permission.canApprove;
     final rejectLabel = permission.showsCancelAction ? l.cancel : l.reject;
-    final alwaysMain = isCodex ? l.approveSessionMain : l.approveAlways;
-    final alwaysSub = isCodex ? l.approveSessionSub : l.approveAlwaysSub;
-    final alwaysLabel = isCodex || alwaysSub.isEmpty
-        ? alwaysMain
-        : '$alwaysMain $alwaysSub';
+    // Every provider keeps an always-allow rule for the session only.
+    final alwaysLabel = l.approveSessionMain;
     final approveLabel = isCodex ? l.approve : l.approveOnce;
     final sectionBg = isDark
         ? Color.alphaBlend(

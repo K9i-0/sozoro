@@ -51,7 +51,6 @@ module permflow {
     stopped: bool,
     queryAlive: bool,     // queryInstance !== null
     queryId: int,         // queryInstance の同一性 (start のたびに +1)
-    allowRule: bool,      // sessionAllowRules に AskUserQuestion 以外へ効く規則がある
     // ---- SDK 側 ----
     sdkPromise: str -> str, // canUseTool の約束: "unused" / "waiting" / "settled"
     sdkTurn: bool,          // SDK のメインターンが進行中
@@ -152,7 +151,6 @@ module permflow {
       ...s2,
       gen: s2.gen + 1,
       mode: newMode,
-      allowRule: false,
       queueLen: if (withInit) s2.queueLen + 1 else s2.queueLen,
     }
     pure val s4 = setStatus(s3, "starting")
@@ -231,12 +229,8 @@ module permflow {
 
   // handleCanUseTool (:2160) + waitForPermission (:2185)
   pure def canUseToolP(st: State, id: str, reentrant: bool, preAborted: bool): State =
-    if (not(id.in(ASK_IDS)) and st.allowRule) {
-      // セッション規則で即許可 (:2175)。保留表には載らない。
-      ...st,
-      sdkPromise: st.sdkPromise.set(id, "settled"),
-      settleCount: st.settleCount.set(id, 1),
-    } else if (M2) {
+    // 規則の照合は CLI が行う。canUseTool に来た要求は必ず保留表に載せて通知する。
+    if (M2) {
       // d6c7e677 より前: 送信 → 状態 → 登録。リスナーがその場で承認しても表に無いので空振り。
       pure val s1 = setStatus(emitRequest(st, id), "waiting_approval")
       pure val s2 = {
@@ -345,10 +339,9 @@ module permflow {
   pure def approveP(st: State, id: str): State =
     if (id.in(st.pending)) resolvePending(st, id) else st
 
+  // 規則は承認の返事 (updatedPermissions) で CLI に渡す。Bridge 側の状態は approve と同じ。
   pure def approveAlwaysP(st: State, id: str): State =
-    if (id.in(st.pending))
-      resolvePending({ ...st, allowRule: st.allowRule or not(id.in(ASK_IDS)) }, id)
-    else st
+    if (id.in(st.pending)) resolvePending(st, id) else st
 
   pure def answerP(st: State, id: str): State =
     if (id.in(st.pending) and id.in(ASK_IDS)) resolvePending(st, id) else st
@@ -374,7 +367,6 @@ module permflow {
     stopped: false,
     queryAlive: true,
     queryId: 0,
-    allowRule: false,
     sdkPromise: IDS.mapBy(i => "unused"),
     sdkTurn: false,
     sdkBacklog: 0,

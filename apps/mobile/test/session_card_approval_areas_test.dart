@@ -51,10 +51,10 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Reject'), findsOneWidget);
-        expect(find.text('Permanently allow'), findsOneWidget);
+        expect(find.text('This Session'), findsOneWidget);
         expect(find.text('Allow Once'), findsOneWidget);
 
-        for (final label in ['Reject', 'Permanently allow', 'Allow Once']) {
+        for (final label in ['Reject', 'This Session', 'Allow Once']) {
           final text = tester.widget<Text>(find.text(label));
           expect(text.style?.fontSize ?? 14, greaterThanOrEqualTo(12));
         }
