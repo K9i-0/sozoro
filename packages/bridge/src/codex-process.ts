@@ -2617,7 +2617,12 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       });
       const pluginsRequest = requestOrNull<{
         marketplaces?: PluginMarketplaceRaw[];
-      }>("plugin/list", { cwds: [projectPath] });
+      }>("plugin/list", {
+        cwds: [projectPath],
+        // Codex can include the entire remote catalog by default, exceeding
+        // the JSONL limit even though completion only needs installed plugins.
+        marketplaceKinds: ["local"],
+      });
       let skillsReady = false;
 
       await Promise.all([

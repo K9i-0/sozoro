@@ -5345,7 +5345,7 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
-  it("emits installed enabled plugins from plugin/list as completion entities", async () => {
+  it("requests only local marketplaces and emits installed enabled plugins", async () => {
     const proc = new CodexProcess("linux");
     const child = new FakeChildProcess();
     fakeChildren.push(child);
@@ -5367,6 +5367,10 @@ describe("CodexProcess (app-server)", () => {
     const appsReq = await waitForOutgoingRequest(child, "app/list");
     emitRpc({ id: appsReq.id, result: { data: [] } });
     const pluginsReq = await waitForOutgoingRequest(child, "plugin/list");
+    expect(pluginsReq.params).toEqual({
+      cwds: ["/tmp/project-plugins"],
+      marketplaceKinds: ["local"],
+    });
     emitRpc({
       id: pluginsReq.id,
       result: {
