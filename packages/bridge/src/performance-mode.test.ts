@@ -100,6 +100,7 @@ describe("performance delivery projection", () => {
     ]) expect(performanceMessage(msg)).toEqual(msg);
     const content = [
       { ...tool, name: "AskUserQuestion" },
+      { ...tool, name: "mcp__ccpocket__ask_user_async" },
       { ...tool, name: "ExitPlanMode" },
       { type: "tool_use", id: "ig1", name: "ImageGeneration", input: { status: "generating", revisedPrompt: "apple" } },
       { ...tool, name: "Write", input: { file_path: "/home/.claude/plans/a.md", content: "plan" } },

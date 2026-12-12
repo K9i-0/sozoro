@@ -124,13 +124,13 @@ void main() {
   });
 
   group('shouldReplacePendingInput', () {
-    test('keeps the oldest question ahead of a later approval', () {
+    test('prioritizes approval over an earlier optional question', () {
       expect(
         shouldReplacePendingInput(
           currentInput: optionalQuestion,
           incomingInput: approvalRequest,
         ),
-        isFalse,
+        isTrue,
       );
     });
 

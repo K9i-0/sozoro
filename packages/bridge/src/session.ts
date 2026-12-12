@@ -1,3 +1,4 @@
+import { questionOnlyServer, withAsyncQuestion } from "./async-question.js";
 import { currentGitBranch } from "./git-project-state.js";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -1452,7 +1453,9 @@ export class SessionManager {
       } else if (proc instanceof AntigravityProcess) {
         const relay = creationOptions?.botWorker && !this.sessionToolRelay?.isReady
           ? this.workerRelay : this.sessionToolRelay;
-        const relayed = sessionTools ? relay?.register(sessionTools) : undefined;
+        const relayed = sessionTools
+          ? relay?.register(creationOptions?.botWorker ? sessionTools : withAsyncQuestion(sessionTools))
+          : undefined;
         if (creationOptions?.botWorker && !relayed) throw new Error("Worker relay is unavailable.");
         if (relayed) this.sessionToolTokens.set(id, relayed.token);
         else if (sessionTools && this.sessionToolRelay) {
@@ -1464,12 +1467,12 @@ export class SessionManager {
           effectiveCwd,
           relayed
             ? { ...antigravityOptions, sessionToolServer: relayed.server }
-            : antigravityOptions,
+            : { ...antigravityOptions, sessionToolServer: questionOnlyServer() },
         );
       } else {
         proc.start(
           effectiveCwd,
-          sessionTools ? { ...options, sessionTools } : options,
+          { ...options, sessionTools: creationOptions?.botWorker ? sessionTools : withAsyncQuestion(sessionTools) },
         );
       }
     } catch (error) {
@@ -2076,12 +2079,11 @@ export class SessionManager {
         return pending ? [pending] : [];
       })();
     // Non-blocking questions remain answerable after the turn is idle.
-    const pendingInput = processPendingPermissions.find(
-      (pending) =>
-        session.status === "waiting_approval" ||
-        (pending.toolName === "AskUserQuestion" &&
-          pending.input.isBlocking === false),
-    );
+    const optional = (pending: (typeof processPendingPermissions)[number]) =>
+      pending.toolName === "AskUserQuestion" && pending.input.isBlocking === false;
+    const pendingInput = session.status === "waiting_approval"
+      ? processPendingPermissions.find(pending => !optional(pending)) ?? processPendingPermissions[0]
+      : processPendingPermissions.find(optional);
     const executionMode =
       session.process instanceof SdkProcess
         ? session.process.permissionMode === "bypassPermissions"
@@ -3274,9 +3276,9 @@ export class SessionManager {
   private claudeCarriedOptions(session: SessionInfo): StartOptions {
     const sdkProcess = session.process as SdkProcess;
     const { model, effort, fastMode, ultracode } = sdkProcess.settings;
-    const sessionTools = this.messenger?.toolsFor(session.id);
+    const sessionTools = withAsyncQuestion(this.messenger?.toolsFor(session.id));
     return {
-      ...(sessionTools ? { sessionTools } : {}),
+      sessionTools,
       ...sdkProcess.startLimits,
       permissionMode: sdkProcess.permissionMode,
       ...(session.sandboxEnabled != null

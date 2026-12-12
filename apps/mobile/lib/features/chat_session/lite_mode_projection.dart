@@ -24,6 +24,7 @@ bool _shouldKeepToolUse(
   Map<String, dynamic> input,
   ChatDisplayFilter filter,
 ) {
+  if (name == asyncQuestionToolName) return true;
   if (name == 'ExitPlanMode' || name == 'ImageGeneration') return true;
   // AskUserQuestion is rendered via the dedicated approval/answer transcript
   // entry rather than as a raw tool_use tile when filtering is active.

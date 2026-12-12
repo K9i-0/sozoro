@@ -1177,7 +1177,15 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         : approval is ApprovalAskUser
         ? approval.toolUseId
         : null;
+    // Optional questions must never hide an approval or a required question.
+    final blockingArrived =
+        update.pendingPermission != null ||
+        (update.askToolUseId != null &&
+            update.askInput?['isBlocking'] != false);
     final preserveActiveRequest =
+        !(blockingArrived &&
+            approval is ApprovalAskUser &&
+            approval.input['isBlocking'] == false) &&
         !update.replaceEntries &&
         activeToolUseId != null &&
         !_respondedToolUseIds.contains(activeToolUseId);
@@ -1986,7 +1994,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     return command == '/goal' || command.startsWith('/goal ');
   }
 
-  /// Codex async agent messages have no outstanding RPC. Quote the questions
+  /// Async question cards have no outstanding RPC. Quote the questions
   /// so even a later turn can associate the answers with their prompts.
   Future<bool> answerAsyncQuestions(
     List<Map<String, dynamic>> questions,
@@ -2002,9 +2010,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     ].join('\n\n');
     return sendMessage(
       text,
-      delivery: supportsInputDelivery && state.status == ProcessStatus.running
-          ? InputDelivery.steer
-          : null,
+      delivery: supportsInputDelivery ? InputDelivery.steer : null,
     );
   }
 

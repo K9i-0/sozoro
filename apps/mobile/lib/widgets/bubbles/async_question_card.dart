@@ -20,6 +20,35 @@ class AsyncQuestionCard extends StatefulWidget {
     required this.fallback,
   });
 
+  factory AsyncQuestionCard.fromTool(
+    String id,
+    String question,
+    String? options,
+  ) {
+    final labels =
+        options
+            ?.split('\n')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toSet() ??
+        <String>{};
+    return AsyncQuestionCard(
+      itemId: id,
+      input: {
+        'questions': [
+          {
+            'id': '0',
+            'question': question,
+            'options': [
+              for (final label in labels) {'label': label},
+            ],
+          },
+        ],
+      },
+      fallback: [question, for (final label in labels) '- $label'].join('\n'),
+    );
+  }
+
   @override
   State<AsyncQuestionCard> createState() => _AsyncQuestionCardState();
 }
@@ -30,8 +59,9 @@ class _AsyncQuestionCardState extends State<AsyncQuestionCard> {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<ChatSessionCubit?>();
-    if (cubit == null || !cubit.isCodex) return SelectableText(widget.fallback);
+    if (cubit == null) return SelectableText(widget.fallback);
     final questions = requestUserInputQuestions(widget.input);
+    if (questions.isEmpty) return SelectableText(widget.fallback);
     final intro = widget.input['intro'];
     final key = 'async:${cubit.sessionId}:${widget.itemId}';
     final answered = context.select<ChatSessionCubit, bool>((c) {
@@ -39,7 +69,12 @@ class _AsyncQuestionCardState extends State<AsyncQuestionCard> {
         if (entry is ServerChatEntry &&
             entry.message is AssistantServerMessage) {
           final msg = entry.message as AssistantServerMessage;
-          if ((msg.messageUuid ?? msg.message.id) == widget.itemId) break;
+          if ((msg.messageUuid ?? msg.message.id) == widget.itemId ||
+              msg.message.content.whereType<ToolUseContent>().any(
+                (t) => t.id == widget.itemId,
+              )) {
+            break;
+          }
         }
         if (entry is UserChatEntry &&
             entry.text.startsWith('> ${questions.first['question']}\n\n')) {
@@ -59,7 +94,7 @@ class _AsyncQuestionCardState extends State<AsyncQuestionCard> {
             key: ValueKey('$key:$_attempt'),
             toolUseId: '$key:$_attempt',
             input: widget.input,
-            agentName: 'Codex',
+            agentName: cubit.provider?.label ?? 'Claude',
             maxHeight: MediaQuery.sizeOf(context).height * .65,
             onAnswer: (_, result) async {
               final sent = await cubit.answerAsyncQuestions(questions, result);

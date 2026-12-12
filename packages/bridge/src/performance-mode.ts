@@ -113,6 +113,7 @@ const isPlanWrite = (part: Message): boolean =>
 const isEssentialTool = (part: Message): boolean =>
   part.name === "ExitPlanMode" ||
   part.name === "AskUserQuestion" ||
+  part.name === "mcp__ccpocket__ask_user_async" ||
   part.name === "ImageGeneration" ||
   isPlanWrite(part);
 

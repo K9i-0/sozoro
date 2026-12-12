@@ -1214,6 +1214,42 @@ void main() {
       expect((cubit.state.approval as ApprovalAskUser).toolUseId, 'ask-second');
     });
 
+    test(
+      'an approval takes priority then restores the optional card',
+      () async {
+        final cubit = createCubit('s1', provider: Provider.codex);
+        addTearDown(cubit.close);
+        await Future.microtask(() {});
+        mockBridge.emitMessage(
+          const PermissionRequestMessage(
+            toolUseId: 'optional',
+            toolName: 'AskUserQuestion',
+            input: {
+              'isBlocking': false,
+              'questions': [
+                {'question': 'Choose?'},
+              ],
+            },
+          ),
+        );
+        mockBridge.emitMessage(
+          const PermissionRequestMessage(
+            toolUseId: 'required',
+            toolName: 'Bash',
+            input: {'command': 'git status'},
+          ),
+        );
+        await pumpEventQueue();
+        expect(
+          (cubit.state.approval as ApprovalPermission).toolUseId,
+          'required',
+        );
+        expect(cubit.state.inlineQuestionId, isNull);
+        cubit.reject('required');
+        expect(cubit.state.inlineQuestionId, 'optional');
+      },
+    );
+
     test('queues approvals and questions in one arrival order', () async {
       final cubit = createCubit('s1', provider: Provider.codex);
       addTearDown(cubit.close);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A stdio MCP server that an agent CLI starts (Antigravity: `mcpServers` of
-// `session/new`). It owns no logic: every tool call goes to the Bridge that
+// `session/new`). Except for standalone question cards, calls go to the Bridge that
 // started the session, identified by a per-session token.
 // See docs/session-messaging.md.
 import { createInterface } from "node:readline";
@@ -14,7 +14,16 @@ const token =
 const UNAVAILABLE =
   "Session messaging is not available: the Sozoro Bridge that started this session cannot be reached.";
 
+const standalone = process.argv[2] === "--question-only" ? JSON.parse(process.argv[3]) : null;
+
 async function bridge(body) {
+  if (standalone) {
+    if (body.op === "list") return { tools: [standalone.tool] };
+    if (body.name !== standalone.tool.name) throw new Error("Unknown tool");
+    const question = body.arguments?.question;
+    if (typeof question !== "string" || !question.trim()) throw new Error("Missing question");
+    return { text: standalone.posted };
+  }
   if (!url || !token) throw new Error(UNAVAILABLE);
   let response;
   try {

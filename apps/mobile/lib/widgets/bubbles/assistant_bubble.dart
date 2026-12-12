@@ -30,6 +30,7 @@ import 'message_action_bar.dart';
 import 'plan_card.dart';
 import '../../utils/session_tools.dart';
 import 'session_tool_card.dart';
+import 'async_question_card.dart';
 import 'swarm_post_card.dart';
 import 'thinking_bubble.dart';
 import 'todo_write_widget.dart';
@@ -490,6 +491,17 @@ class _ToolUseTileState extends State<ToolUseTile> {
         onFileTap: widget.onFileTap,
         documentId: widget.documentId,
         documentOrder: widget.documentOrder,
+      );
+    }
+    final question = widget.input['question'];
+    if (widget.name == asyncQuestionToolName &&
+        question is String &&
+        question.trim().isNotEmpty) {
+      final options = widget.input['options'];
+      return AsyncQuestionCard.fromTool(
+        widget.toolUseId,
+        question,
+        options is String ? options : null,
       );
     }
     if (isSessionToolName(widget.name)) {

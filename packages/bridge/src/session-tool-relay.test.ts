@@ -1,3 +1,4 @@
+import { questionOnlyServer, withAsyncQuestion } from "./async-question.js";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -55,6 +56,18 @@ async function setup() {
 }
 
 describe("SessionToolRelay", () => {
+  it("posts questions without a relay or access to any other tool", async () => {
+    const request = startRelayScript(questionOnlyServer());
+    const list = await request("tools/list");
+    expect(list.result.tools.map((t: any) => t.name)).toEqual(["ask_user_async"]);
+    const args = { question: "Which?", options: "A\nB" };
+    const posted = await request("tools/call", { name: "ask_user_async", arguments: args });
+    const host = withAsyncQuestion();
+    expect(posted.result.content[0].text).toBe((await host.call("ask_user_async", args)).text);
+    expect((await request("tools/call", { name: "send_message" })).result.isError).toBe(true);
+    expect((await host.call("send_message", {})).isError).toBe(true);
+  });
+
   it("registers nothing before it listens", () => {
     const relay = new SessionToolRelay();
     expect(

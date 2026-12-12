@@ -1,3 +1,5 @@
+const asyncQuestionToolName = 'mcp__ccpocket__ask_user_async';
+
 /// Names the Bridge gives the session messaging tools, for every agent.
 /// See docs/session-messaging.md.
 const sessionSendToolName = 'mcp__ccpocket__send_message';
@@ -17,6 +19,9 @@ bool isRoutineSessionToolResult(String? toolName, String content) {
   // The list of sessions is for the agent; the one-line card says it looked.
   if (toolName == sessionListToolName) return true;
   final text = content.trimLeft();
+  if (toolName == asyncQuestionToolName) {
+    return text.startsWith('Question posted.');
+  }
   // What the agent read in another session is for the agent as well.
   if (toolName == sessionReadToolName) {
     return text.startsWith('The latest ') ||

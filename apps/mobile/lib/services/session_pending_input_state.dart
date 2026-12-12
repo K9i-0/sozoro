@@ -15,8 +15,11 @@ bool toolResultResolvesPendingInput({
   required String toolUseId,
 }) => pendingInput?.toolUseId == toolUseId;
 
-/// Keep the oldest unresolved user prompt visible while later prompts wait in
-/// the Bridge's pending-request maps.
+bool _optional(PermissionRequestMessage request) =>
+    request.toolName == 'AskUserQuestion' &&
+    request.input['isBlocking'] == false;
+
+/// Preserve arrival order within each priority. Blocking requests come first.
 bool shouldReplacePendingInput({
   required PermissionRequestMessage? currentInput,
   required PermissionRequestMessage incomingInput,
@@ -25,7 +28,7 @@ bool shouldReplacePendingInput({
       currentInput.toolUseId == incomingInput.toolUseId) {
     return true;
   }
-  return false;
+  return _optional(currentInput) && !_optional(incomingInput);
 }
 
 /// Tracks actionable requests separately from the visible transcript. Historical
@@ -33,7 +36,9 @@ bool shouldReplacePendingInput({
 class PendingUserInputQueue {
   final _requests = <String, PermissionRequestMessage>{};
 
-  PermissionRequestMessage? get first => _requests.values.firstOrNull;
+  PermissionRequestMessage? get first =>
+      _requests.values.where((r) => !_optional(r)).firstOrNull ??
+      _requests.values.firstOrNull;
 
   void resolve(String toolUseId) => _requests.remove(toolUseId);
 

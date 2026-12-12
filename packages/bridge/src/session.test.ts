@@ -351,9 +351,11 @@ describe("SessionManager codex path", () => {
     };
 
     codexInstances[0].getPendingPermissions.mockReturnValue([
-      blockingApproval,
       optionalQuestion,
+      blockingApproval,
     ]);
+    codexInstances[0].emit("status", "waiting_approval");
+    expect(manager.summary(sessionId)?.pendingPermission).toEqual(blockingApproval);
     codexInstances[0].emit("status", "idle");
 
     expect(manager.summary(sessionId)?.pendingPermission).toEqual(
@@ -1325,10 +1327,11 @@ describe("SessionManager codex path", () => {
       const off = new SessionManager(() => {});
       sdkInstances.length = 0;
       off.create("/tmp/off");
-      expect(sdkInstances[0].start).toHaveBeenCalledWith("/tmp/off", undefined);
+      const host = sdkInstances[0].start.mock.calls[0][1].sessionTools;
+      expect(host.definitions.map((d: any) => d.name)).toEqual(["ask_user_async"]);
 
       const { claude, codex } = setup();
-      expect(claude.start.mock.calls[0][1].sessionTools.definitions).toHaveLength(4);
+      expect(claude.start.mock.calls[0][1].sessionTools.definitions).toHaveLength(5);
       expect(codex.start.mock.calls[0][1].sessionTools.definitions).toHaveLength(4);
     });
 
