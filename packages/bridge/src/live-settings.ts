@@ -13,6 +13,7 @@ export interface LiveSettingsServer {
   readOnlyDirs: string[];
   fileDownloadAllowAllPaths: boolean;
   broadcastSessionList(): void;
+  bots?: { setEnabled(enabled: boolean): void; reconcileScope?(): void };
   applySessionMessaging(desired: {
     enabled: boolean;
     antigravity: boolean;
@@ -37,6 +38,7 @@ export function applyLiveSetting(
       server.allowedDirs = parseAllowedDirectories(change.envValue, platform, [
         home,
       ]);
+      server.bots?.reconcileScope?.();
       // Clients show the list and offer folders from it.
       server.broadcastSessionList();
       return true;
@@ -54,6 +56,11 @@ export function applyLiveSetting(
       setAntigravityApiKey(
         typeof change.value === "string" ? change.value : undefined,
       );
+      return true;
+    case "bots":
+      if (!server.bots) return false;
+      server.bots.setEnabled(change.value === true);
+      server.broadcastSessionList();
       return true;
     case "sessionMessaging":
     case "sessionMessagingExcludeAntigravity":

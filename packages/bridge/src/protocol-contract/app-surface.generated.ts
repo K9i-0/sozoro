@@ -41,6 +41,12 @@ export type AppSent =
       sometimes: "sourcePath";
     }
   | {
+      type: "bot_request";
+      from: "ClientMessage.botRequest";
+      always: "command" | "requestId" | "type";
+      sometimes: never;
+    }
+  | {
       type: "cancel_codex_recovery";
       from: "ClientMessage.cancelCodexRecovery";
       always: "sessionId" | "type";
@@ -788,6 +794,16 @@ export type AppRead =
       optional: "sessionId" | "tasks";
     }
   | {
+      type: "bot_response";
+      required: "requestId";
+      optional: "botId" | "error" | "result";
+    }
+  | {
+      type: "bot_update";
+      required: "botId";
+      optional: "callId" | "reason";
+    }
+  | {
       type: "branch_update";
       required: never;
       optional: "branch" | "sessionId";
@@ -1278,6 +1294,8 @@ export type AppRead =
 export type AppSupportedServerMessage =
   | "agent_activity"
   | "background_tasks"
+  | "bot_response"
+  | "bot_update"
   | "codex_recovery_state"
   | "context_compaction"
   | "conversation_queue"

@@ -1332,6 +1332,38 @@ describe("SessionManager codex path", () => {
       expect(codex.start.mock.calls[0][1].sessionTools.definitions).toHaveLength(4);
     });
 
+    it.each([false, true])("reserves a worker turn and preserves its reply with ordinary messaging %s", async enabled => {
+      const manager = new SessionManager(() => {});
+      if (enabled) manager.enableSessionMessaging({ antigravity: false });
+      codexInstances.length = 0;
+      const id = manager.create("/tmp/shared", undefined, undefined, undefined, "codex",
+        undefined, { botWorker: true, deferProcessMessages: true });
+      const proc = codexInstances[0] as any;
+      proc.isWaitingForInput = true;
+      proc.emit("status", "idle");
+      expect(manager.summary(id)).toBeUndefined();
+      const tools = proc.start.mock.calls[0][1].sessionTools;
+      expect(tools.definitions).toHaveLength(enabled ? 4 : 2);
+      const finish = vi.fn();
+      const status = vi.fn();
+      const from = { sessionId: "bot", name: "Bot", provider: "codex" as const };
+      manager.releaseDeferredProcessMessages(id);
+      manager.workers.enqueue(id, { from, operationId: "op", text: "assignment", finish, status, allowed: () => true });
+      expect(status).toHaveBeenLastCalledWith("sent");
+      expect(proc.sendInputStructured.mock.calls[0][0]).toContain("assignment");
+      proc.emit("status", "running");
+      proc.isWaitingForInput = false;
+      proc.emit("message", { type: "assistant", message: { id: "a", role: "assistant", model: "x",
+        content: [{ type: "text", text: "real worker answer" }] } });
+      proc.emit("message", { type: "result", subtype: "success" });
+      proc.emit("status", "idle");
+      proc.isWaitingForInput = true;
+      proc.emit("input_ready");
+      await vi.waitFor(() => expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: "text", text: "real worker answer" }));
+      expect(manager.workers.waiting(id)).toBe(false);
+      manager.destroy(id);
+    });
+
     it("starts a turn in the other session and returns its reply", async () => {
       const { manager, messenger, claudeId, codexId, otherId, claude, codex, forwarded } = setup();
       const listed = messenger.listSessions(claudeId).text ?? "";

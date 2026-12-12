@@ -124,6 +124,7 @@ export async function handleCreateProject(
   }
   try {
     await server.workspaceStore.createProject(msg.name, normalized.roots);
+    server.bots?.reconcileScope();
     server.broadcast(projectsMessage(server, msg.requestId));
   } catch (error) {
     sendWorkspaceMutationError(server, ws, msg.requestId, "create Project", error);
@@ -174,6 +175,7 @@ export async function handleUpdateProject(
     });
     return;
   }
+  server.bots?.reconcileScope();
   server.broadcast(projectsMessage(server, msg.requestId));
 }
 
@@ -208,6 +210,7 @@ export async function handleRemoveProject(
     });
     return;
   }
+  server.bots?.reconcileScope();
   server.broadcast(projectsMessage(server, msg.requestId));
 }
 

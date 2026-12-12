@@ -74,7 +74,7 @@ export function buildCodexSpawnSpec(
   };
 }
 
-class StdioCodexTransport extends CodexTransport {
+export class StdioCodexTransport extends CodexTransport {
   private child: ChildProcessWithoutNullStreams | null = null;
   private exited: Promise<void> = Promise.resolve();
 

@@ -1,0 +1,149 @@
+import { randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { type BotRecord, type BotOperation, requireBot } from "./protocol.js";
+
+interface Registry {
+  version: 1;
+  bots: BotRecord[];
+  operations: BotOperation[];
+  // Keep old ids hidden even after resetting or deleting their bot.
+  privateThreads: string[];
+}
+
+export function botDirectory(): string {
+  return resolve(process.env.SOZORO_BOTS_DIR || join(homedir(), ".ccpocket", "bots"));
+}
+
+export function atomicWrite(path: string, data: string | Buffer): void {
+  const tmp = path + "." + randomUUID() + ".tmp";
+  try {
+    writeFileSync(tmp, data, { mode: 0o600, flag: "wx", flush: true });
+    renameSync(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+export const waitingForReply = (op: BotOperation): boolean =>
+  ["starting", "queued", "sent", "deferred"].includes(op.status);
+
+/**
+ * Only the Bridge event loop mutates the ledger. In particular there is no
+ * await between testing an operation id and durably reserving its side effect.
+ * A failed read must never turn an old ledger into an empty one.
+ */
+export class BotStore {
+  readonly bots: BotRecord[];
+  readonly operations: BotOperation[];
+  readonly privateThreads: Set<string>;
+  private readonly file: string;
+  private readonly index: string;
+  private indexed = -1;
+  readonly available: boolean;
+  readonly privacyUnknown: boolean;
+
+  constructor(readonly root = botDirectory()) {
+    this.file = join(root, "state.json");
+    this.index = join(root, "private-threads.json");
+    this.bots = [];
+    this.operations = [];
+    this.privateThreads = new Set();
+    this.privacyUnknown = false;
+    let indexOK = false;
+    try {
+      const read = (path: string) => {
+        try { return JSON.parse(readFileSync(path, "utf8")); }
+        catch (err) {
+          if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+          throw err;
+        }
+      };
+      // Keep a separate denylist so a damaged ledger cannot expose private
+      // conversations or prevent the normal Bridge from starting.
+      const hidden = read(this.index);
+      if (hidden !== undefined) {
+        requireBot(Array.isArray(hidden) && hidden.every(id => typeof id === "string"));
+        this.privateThreads = new Set(hidden);
+        this.indexed = this.privateThreads.size;
+        indexOK = true;
+      }
+      const data: Registry | undefined = read(this.file);
+      if (data !== undefined) {
+        requireBot(data.version === 1 && Array.isArray(data.bots) &&
+          data.bots.every(bot => bot && typeof bot.id === "string" && Array.isArray(bot.projectIds) &&
+            Array.isArray(bot.watches) && Array.isArray(bot.messages)) &&
+          Array.isArray(data.operations) && data.operations.every(op => op?.action?.kind) &&
+          Array.isArray(data.privateThreads), "invalid_store");
+        this.bots = data.bots;
+        this.operations = data.operations;
+        for (const id of data.privateThreads) this.privateThreads.add(id);
+      } else requireBot(!indexOK || !this.privateThreads.size, "invalid_store");
+      this.available = true;
+    } catch {
+      this.available = false;
+      this.privacyUnknown = !indexOK;
+      console.error("[bots] Private registry unreadable. Bots disabled. Restore the registry and restart Bridge.");
+    }
+  }
+
+  recover(now: number): void {
+    for (const bot of this.bots) {
+      if (bot.busy) {
+        bot.busy = false;
+        bot.error = "interrupted";
+      }
+      for (const watch of bot.watches) {
+        if (watch.state !== "active" || watch.nextAt >= now) continue;
+        if (watch.spec.mode === "once") {
+          if (watch.pending === undefined) watch.state = "missed";
+        } else {
+          const period = watch.spec.intervalMinutes * 60_000;
+          watch.nextAt += (Math.floor((now - watch.nextAt) / period) + 1) * period;
+        }
+      }
+    }
+    for (const operation of this.operations) {
+      if (waitingForReply(operation)) operation.status = "unknown";
+      if (operation.status === "proposed") operation.status = "expired";
+    }
+    this.save();
+  }
+
+  bot(id: string): BotRecord {
+    const bot = this.bots.find((item) => item.id === id);
+    requireBot(bot, "bot_not_found");
+    return bot;
+  }
+
+  folder(id: string): string {
+    requireBot(/^[0-9a-f-]{36}$/i.test(id), "invalid_id");
+    const folder = join(this.root, id);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    requireBot(!lstatSync(folder).isSymbolicLink(), "invalid_store");
+    return folder;
+  }
+
+  saveProfile(bot: BotRecord): void {
+    const path = this.folder(bot.id);
+    atomicWrite(join(path, "ROLE.md"), bot.role);
+    atomicWrite(join(path, "MEMORY.md"), bot.memory);
+  }
+
+  save(): void {
+    requireBot(this.available, "invalid_store");
+    mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    if (this.indexed !== this.privateThreads.size) {
+      atomicWrite(this.index, JSON.stringify([...this.privateThreads]));
+      this.indexed = this.privateThreads.size;
+    }
+    const snapshot: Registry = {
+      version: 1,
+      bots: this.bots,
+      operations: this.operations,
+      privateThreads: [...this.privateThreads],
+    };
+    atomicWrite(this.file, JSON.stringify(snapshot));
+  }
+}

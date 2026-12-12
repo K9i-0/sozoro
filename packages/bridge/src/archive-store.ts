@@ -77,8 +77,18 @@ export class ArchiveStore {
 
   /** Return the full set of archived session IDs (for bulk filtering). */
   archivedIds(): ReadonlySet<string> {
-    return this.cache;
+    // Fail closed only when *both* registry and independent thread index
+    // are unavailable. Live sessions and new starts are still usable.
+    if (this.privacyUnknown) return new class extends Set<string> {
+      override has(_id: string) { return true; }
+    }();
+    return this.privateThreads?.size
+      ? new Set([...this.cache, ...this.privateThreads]) : this.cache;
   }
+
+  /** Suppress private coordinator threads before search, pinning or pagination. */
+  privateThreads?: ReadonlySet<string>;
+  privacyUnknown = false;
 
   // ---- internal ----
 

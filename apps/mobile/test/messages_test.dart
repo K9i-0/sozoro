@@ -681,6 +681,8 @@ void main() {
       expect(json['protocolVersion'], 1);
       expect(json['minimumProtocolVersion'], 1);
       expect(json['supportedServerMessages'], [
+        'bot_response',
+        'bot_update',
         'agent_activity',
         'background_tasks',
         'context_compaction',

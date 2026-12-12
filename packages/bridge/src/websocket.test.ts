@@ -164,6 +164,8 @@ vi.mock("./session.js", () => ({
     }
 
     setAssistantImageResolver(): void {}
+    setSessionDeliveryBlocked(): void {}
+    workers = { revoke() {} };
     setAntigravityCompactionHandler(): void {}
     setAntigravityPermissionGrantsHandler(): void {}
     setAntigravityPermissionHistoryHandlers(): void {}
@@ -652,6 +654,57 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
     httpServer.close();
+  });
+
+  it("correlates bot requests, limits invalidations to compatible clients and disables live", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sozoro-bots-ws-"));
+    vi.stubEnv("SOZORO_BOTS_DIR", dir);
+    vi.stubEnv("BRIDGE_BOTS", "1");
+    vi.stubEnv("BRIDGE_BOT_CALLS", "0");
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    vi.spyOn(bridge as any, "refreshConnectionMetadata").mockImplementation(() => {});
+    httpServer.listen(0, "127.0.0.1");
+    await once(httpServer, "listening");
+    const port = (httpServer.address() as { port: number }).port;
+    const sockets: WebSocket[] = [];
+    async function connect(supportedServerMessages: string[]) {
+      const socket = new WebSocket("ws://127.0.0.1:" + port);
+      sockets.push(socket);
+      const messages: any[] = [];
+      socket.on("message", data => messages.push(JSON.parse(data.toString())));
+      await once(socket, "open");
+      const send = (data: unknown) => socket.send(JSON.stringify(data));
+      send({ type: "client_capabilities", protocolVersion: 1, minimumProtocolVersion: 1, supportedServerMessages });
+      return { send, messages };
+    }
+    try {
+      const legacy = await connect(["projects"]);
+      const app = await connect(["bot_response", "bot_update"]);
+      const command = { op: "create", config: { provider: "codex", projectIds: [], name: "Assistant" } };
+      legacy.send({ type: "bot_request", command, requestId: "old" });
+      app.send({ type: "bot_request", command, requestId: "new" });
+      await vi.waitFor(() => expect(app.messages.some(m => m.requestId === "new")).toBe(true));
+      const botId = app.messages.find(m => m.requestId === "new").result.bot.id;
+      expect(legacy.messages.some(m => m.errorCode === "unsupported_message")).toBe(true);
+      expect(legacy.messages.some(m => m.type.startsWith("bot_"))).toBe(false);
+      expect(app.messages.some(m => m.type === "bot_update" && m.botId === botId)).toBe(true);
+      expect(bridge.bots.capabilities).toEqual(["bots_v1", "bot_watches_v1"]);
+      app.send({ type: "bot_request", requestId: "invalid", command: { op: "chat", botId, text: "" } });
+      await vi.waitFor(() => expect(app.messages).toContainEqual({
+        type: "bot_response", requestId: "invalid", botId, error: "invalid_arguments",
+      }));
+      bridge.bots.setEnabled(false);
+      expect(bridge.bots.capabilities).toEqual([]);
+      app.send({ type: "bot_request", requestId: "off", command: { op: "get", botId } });
+      await vi.waitFor(() => expect(app.messages).toContainEqual({
+        type: "bot_response", requestId: "off", botId, error: "disabled",
+      }));
+    } finally {
+      for (const socket of sockets) socket.terminate();
+      for (const socket of (bridge as any).wss.clients) socket.terminate();
+      bridge.close();
+      rmSync(dir, { force: true, recursive: true });
+    }
   });
 
   it("restores recovery over a real reconnect and cancels it through the protocol", async () => {

@@ -46,36 +46,36 @@ export interface InternalStartOptions {
   name?: string;
 }
 
-/** Returns the id of the created session, or undefined when it failed. */
-export async function handleStart(
+type StartMessage = Extract<ClientMessage, { type: "start" }>;
+
+/** Project resolution, permissions and creation are independent of the socket. */
+function resolveStart(
   server: BridgeWebSocketServer,
-  msg: Extract<ClientMessage, { type: "start" }>,
-  ws: WebSocket,
-  internal: InternalStartOptions = {},
-): Promise<string | undefined> {
+  msg: StartMessage,
+  report: (error: Record<string, unknown>) => void,
+) {
   let projectPath = resolvePlatformPath(msg.projectPath, server.platform);
   let resolvedWorkspace: ResolvedWorkspace | undefined;
   if (msg.projectId) {
     const project = server.workspaceStore?.getProject(msg.projectId);
     if (!project) {
-      server.send(ws, {
+      report({
         type: "error",
         requestId: msg.requestId,
         errorCode: "project_not_found",
         message: `Project not found: ${msg.projectId}`,
       });
-      return;
+      return undefined;
     }
     const normalized = normalizeWorkspaceRoots(server, project.rootPaths);
     if (normalized.deniedRoot || !normalized.roots) {
-      server.send(
-        ws,
+      report(
         buildPathNotAllowedError(
           normalized.deniedRoot ?? project.rootPaths[0],
           msg.requestId,
         ),
       );
-      return;
+      return undefined;
     }
     projectPath = normalized.roots[0];
     resolvedWorkspace = {
@@ -86,21 +86,31 @@ export async function handleStart(
     };
   }
   if (!isPathAllowed(server, projectPath)) {
-    server.send(ws, {
+    report({
       ...buildPathNotAllowedError(msg.projectPath),
       requestId: msg.requestId,
       path: msg.projectPath,
     });
     return;
   }
+  return { projectPath, resolvedWorkspace };
+}
+
+function createFromStart(
+  server: BridgeWebSocketServer,
+  msg: StartMessage,
+  report: (error: Record<string, unknown>) => void,
+  internal: InternalStartOptions & { botWorker?: boolean },
+  { projectPath, resolvedWorkspace }: NonNullable<ReturnType<typeof resolveStart>>,
+) {
   try {
     const provider = msg.provider ?? "claude";
     const tierError = provider === "codex"
       ? codexServiceTierError(server, msg.model, msg.serviceTier) : undefined;
     if (tierError) {
-      server.send(ws, { type: "error", requestId: msg.requestId,
+      report({ type: "error", requestId: msg.requestId,
         errorCode: "codex_service_tier_unavailable", message: tierError });
-      return;
+      return undefined;
     }
     const normalizedCodexPermissionsMode =
       provider === "codex"
@@ -163,18 +173,6 @@ export async function handleStart(
       console.log(
         `[ws] start(codex): execution=${executionMode} plan=${planMode}`,
       );
-      if (
-        msg.profile &&
-        !(await server.validateCodexProfile(msg.profile, projectPath))
-      ) {
-        server.send(ws, {
-          type: "error",
-          requestId: msg.requestId,
-          path: projectPath,
-          message: `Codex profile not found: ${msg.profile}`,
-        });
-        return;
-      }
     }
     const requestedAdditionalRoots =
       resolvedWorkspace?.rootPaths.slice(1) ??
@@ -185,8 +183,7 @@ export async function handleStart(
       projectPath,
     );
     if (additionalWritableRoots.deniedRoot) {
-      server.send(
-        ws,
+      report(
         {
           ...buildPathNotAllowedError(
             additionalWritableRoots.deniedRoot,
@@ -195,8 +192,10 @@ export async function handleStart(
           path: projectPath,
         },
       );
-      return;
+      return undefined;
     }
+    const workerOptions = internal.botWorker
+      ? { botWorker: true, deferProcessMessages: true } : undefined;
     const {
       sessionId,
       permissionMode: effectivePermissionMode,
@@ -245,7 +244,7 @@ export async function handleStart(
                 },
                 provider,
                 undefined,
-                undefined,
+                workerOptions,
                 {
                   sessionId: msg.sessionId,
                   model: msg.model,
@@ -308,6 +307,7 @@ export async function handleStart(
                   ? ("plan" as const)
                   : ("default" as const),
               }),
+              workerOptions,
             ),
             permissionMode: claudePermissionMode,
             executionMode,
@@ -322,6 +322,89 @@ export async function handleStart(
       server.pendingSessionWorkspaces.set(sessionId, resolvedWorkspace);
       void persistPendingSessionWorkspace(server, sessionId);
     }
+    server.debugEvents.set(sessionId, []);
+    recordDebugEvent(server, sessionId, {
+      direction: "internal",
+      channel: "bridge",
+      type: "session_created",
+      detail: `provider=${provider} projectPath=${projectPath}`,
+    });
+    server.recordingStore?.saveMeta(sessionId, {
+      bridgeSessionId: sessionId,
+      projectPath,
+      ...(resolvedWorkspace?.projectId
+        ? { projectId: resolvedWorkspace.projectId }
+        : {}),
+      ...(resolvedWorkspace?.projectName
+        ? { projectName: resolvedWorkspace.projectName }
+        : {}),
+      createdAt: new Date().toISOString(),
+    });
+    if (!resolvedWorkspace) {
+      server.projectHistory?.addProject(projectPath);
+    }
+    return {
+      sessionId, createdSession, projectPath, provider, effectivePermissionMode,
+      effectiveExecutionMode, effectivePlanMode, autoFallbackUsed, claudePermissionMode,
+      executionMode, planMode,
+    };
+  } catch (error) {
+    if (internal.botWorker) throw error;
+    console.error("[ws] Failed to start session:", error);
+    report({
+      type: "error", requestId: msg.requestId, path: msg.projectPath,
+      message: `Failed to start session: ${(error as Error).message}`,
+    });
+    return undefined;
+  }
+}
+
+/** Only called after reserving an approved operation, with no user-input path. */
+export function createBotWorker(
+  server: BridgeWebSocketServer,
+  action: { provider: "codex" | "antigravity"; projectId: string; useWorktree: boolean },
+) {
+  if (!action.projectId || !["codex", "antigravity"].includes(action.provider)) {
+    throw new Error("Missing worker project or provider.");
+  }
+  const msg: StartMessage = {
+    type: "start", projectId: action.projectId, projectPath: ".",
+    provider: action.provider, permissionMode: "default", codexPermissionsMode: "default",
+    useWorktree: action.useWorktree, networkAccessEnabled: false,
+  };
+  const resolved = resolveStart(server, msg, () => {});
+  if (!resolved) throw new Error("Invalid worker workspace.");
+  const created = createFromStart(server, msg, () => {}, { botWorker: true }, resolved);
+  if (!created?.createdSession) throw new Error("Worker could not start.");
+  return created.createdSession;
+}
+
+/** Returns the id of the created session, or undefined when it failed. */
+export async function handleStart(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "start" }>,
+  ws: WebSocket,
+  internal: InternalStartOptions = {},
+): Promise<string | undefined> {
+  const report = (error: Record<string, unknown>) => server.send(ws, error);
+  const resolved = resolveStart(server, msg, report);
+  if (!resolved) return;
+  if (msg.provider === "codex" && msg.profile &&
+      !(await server.validateCodexProfile(msg.profile, resolved.projectPath))) {
+    report({
+      type: "error", requestId: msg.requestId, path: resolved.projectPath,
+      message: `Codex profile not found: ${msg.profile}`,
+    });
+    return;
+  }
+  const result = createFromStart(server, msg, report, internal, resolved);
+  if (!result) return undefined;
+  const {
+    sessionId, createdSession, projectPath, provider, effectivePermissionMode,
+    effectiveExecutionMode, effectivePlanMode, autoFallbackUsed, claudePermissionMode,
+    executionMode, planMode,
+  } = result;
+  try {
     const cached = server.sessionManager.getCachedCommands(
       provider,
       createdSession?.worktreePath ?? projectPath,
@@ -440,27 +523,6 @@ export async function handleStart(
         sendTip(server, ws, sessionId, "git_not_available", createdSession);
       }
     });
-    server.debugEvents.set(sessionId, []);
-    recordDebugEvent(server, sessionId, {
-      direction: "internal",
-      channel: "bridge",
-      type: "session_created",
-      detail: `provider=${provider} projectPath=${projectPath}`,
-    });
-    server.recordingStore?.saveMeta(sessionId, {
-      bridgeSessionId: sessionId,
-      projectPath,
-      ...(resolvedWorkspace?.projectId
-        ? { projectId: resolvedWorkspace.projectId }
-        : {}),
-      ...(resolvedWorkspace?.projectName
-        ? { projectName: resolvedWorkspace.projectName }
-        : {}),
-      createdAt: new Date().toISOString(),
-    });
-    if (!resolvedWorkspace) {
-      server.projectHistory?.addProject(projectPath);
-    }
     return sessionId;
   } catch (err) {
     console.error(`[ws] Failed to start session:`, err);

@@ -331,13 +331,21 @@ export function sendCompletionPush(
         : t(locale, "session_failed");
     }
 
+    const summarized = isSuccess && server.bots?.enabled &&
+      server.sessionManager.workers.expectsReport(sessionId);
+    const tokenHashes = summarized
+      ? [...server.tokenLocales].filter(([token, language]) =>
+          language === locale && !server.botPushTokens.has(token))
+          .map(([token]) => createHash("sha256").update(token).digest("hex"))
+      : getActivePushTokenHashes(server, locale);
+    if (!tokenHashes.length) continue;
     void server.pushRelay
       .notify({
         eventType,
         title,
         body,
         locale,
-        tokenHashes: getActivePushTokenHashes(server, locale),
+        tokenHashes,
         data,
       })
       .catch((err) => {
@@ -346,5 +354,30 @@ export function sendCompletionPush(
           `[ws] Failed to send push notification (${eventType}, ${locale}): ${detail}`,
         );
       });
+  }
+}
+
+/** Bot reports use the existing completion channel but only subscribed tokens. */
+export function sendBotPush(
+  server: BridgeWebSocketServer,
+  bot: { id: string; name: string; provider: string },
+  message: { id: string; role: string; text: string },
+): void {
+  if (!server.pushRelay.isConfigured || !server.botPushTokens.size) return;
+  const privateMode = isPrivacyMode(server);
+  const failed = message.role === "failure";
+  for (const locale of getRegisteredLocales(server)) {
+    const tokenHashes = [...server.botPushTokens]
+      .filter(token => server.tokenLocales.get(token) === locale)
+      .map(token => createHash("sha256").update(token).digest("hex"));
+    if (!tokenHashes.length) continue;
+    void server.pushRelay.notify({
+      eventType: failed ? "session_failed" : "session_completed",
+      locale, tokenHashes,
+      title: privateMode ? t(locale, failed ? "error_occurred" : "task_completed") : bot.name,
+      body: failed ? t(locale, "session_failed")
+        : privateMode ? t(locale, "result_success_body_private") : message.text.slice(0, 120),
+      data: { sessionId: "bot-" + bot.id, botId: bot.id, botMessageId: message.id, provider: bot.provider },
+    }).catch(() => console.warn("[bot] Could not deliver report notification."));
   }
 }

@@ -177,7 +177,7 @@ export function formatSessionMessage(
   kind: SessionMessageKind,
   from: SessionPeer,
   body: string,
-  options?: { steered?: boolean },
+  options?: { steered?: boolean; botOperationId?: string },
 ): string {
   // A quoted block must not read as one of its own: the app splits on these.
   const trimmed = body.trim().replace(/^\[ccpocket/gm, "[ ccpocket");
@@ -190,7 +190,12 @@ export function formatSessionMessage(
     kind === "message" && options?.steered
       ? `[ccpocket: sent by another agent session, not by the user, into your running turn. Your final message of this turn will not be sent back automatically; if a reply is needed, call send_message with "${from.sessionId}" as "to".]`
       : FOOTERS[kind];
-  return `${header}\n${text}\n${footer}`;
+  // An optional navigation hint in the existing footer survives provider
+  // history reloads. It cannot change the sender, routing or reply rules.
+  const operation = options?.botOperationId;
+  const note = operation && /^[A-Za-z0-9_-]{1,128}$/.test(operation)
+    ? `${footer.slice(0, -1)} bot-operation=${operation}]` : footer;
+  return `${header}\n${text}\n${note}`;
 }
 
 // ---- Mailboxes ----

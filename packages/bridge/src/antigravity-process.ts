@@ -401,12 +401,19 @@ export function buildAntigravitySpawnSpec(
 export class StdioAcpTransport extends AcpTransport {
   private child: ChildProcessWithoutNullStreams | null = null;
 
-  constructor(private readonly config: AntigravityConfig) {
+  constructor(
+    private readonly config: AntigravityConfig,
+    private readonly botGeminiDir?: string,
+  ) {
     super();
   }
 
   start(cwd: string, env?: NodeJS.ProcessEnv): void {
     const spec = buildAntigravitySpawnSpec(cwd, this.config, env);
+    if (this.botGeminiDir) {
+      // Keep the login/API-key distinction. Never touch the default profile.
+      spec.args.push("--gemini-dir", this.botGeminiDir, "--include-default-customizations=false", "--sandbox");
+    }
     const child = spawn(spec.command, spec.args, {
       cwd: spec.cwd,
       env: spec.env,

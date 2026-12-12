@@ -203,6 +203,8 @@ export const TRANSCRIPT_PAGE_DEFAULT = 200;
 export const TRANSCRIPT_PAGE_MAX = 1000;
 
 export const OPT_IN_SERVER_MESSAGE_TYPES = [
+  "bot_response",
+  "bot_update",
   "agent_activity",
   "background_tasks",
   "context_compaction",

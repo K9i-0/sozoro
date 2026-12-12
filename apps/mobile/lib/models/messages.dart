@@ -1766,6 +1766,17 @@ sealed class ServerMessage {
       'project_history' => ProjectHistoryMessage(
         projects: (json['projects'] as List).cast<String>(),
       ),
+      'bot_response' => BotResponseMessage(
+        requestId: json['requestId'] as String,
+        botId: json['botId'] as String?,
+        result: json['result'] as Map<String, dynamic>?,
+        error: json['error'] as String?,
+      ),
+      'bot_update' => BotUpdateMessage(
+        botId: json['botId'] as String,
+        callId: json['callId'] as String?,
+        reason: json['reason'] as String?,
+      ),
       'projects' => ProjectsMessage.fromJson(json),
       'directory_listing' => DirectoryListingMessage(
         path: json['path'] as String? ?? '',
@@ -4312,6 +4323,26 @@ class WorkspaceProject {
       );
 }
 
+class BotResponseMessage implements ServerMessage {
+  const BotResponseMessage({
+    required this.requestId,
+    this.botId,
+    this.result,
+    this.error,
+  });
+  final String requestId;
+  final String? botId;
+  final Map<String, dynamic>? result;
+  final String? error;
+}
+
+class BotUpdateMessage implements ServerMessage {
+  const BotUpdateMessage({required this.botId, this.callId, this.reason});
+  final String botId;
+  final String? callId;
+  final String? reason;
+}
+
 class ProjectsMessage implements ServerMessage {
   final List<WorkspaceProject> projects;
   final String? requestId;
@@ -6495,8 +6526,29 @@ class SessionInbox {
   }
 }
 
+class BotOrigin {
+  const BotOrigin({
+    required this.botId,
+    required this.operationId,
+    this.name,
+    this.deleted = false,
+  });
+  final String botId;
+  final String operationId;
+  final String? name;
+  final bool deleted;
+
+  factory BotOrigin.fromJson(Map<String, dynamic> json) => BotOrigin(
+    botId: json['botId'] as String,
+    operationId: json['operationId'] as String,
+    name: json['name'] as String?,
+    deleted: json['deleted'] == true,
+  );
+}
+
 class SessionInfo {
   final String id;
+  final BotOrigin? botOrigin;
   final String? provider;
   final String projectPath;
   final String? claudeSessionId;
@@ -6596,6 +6648,7 @@ class SessionInfo {
     this.backgroundTaskCount = 0,
     this.backgroundAgentCount = 0,
     this.terminalCount = 0,
+    this.botOrigin,
     this.workspace,
   });
 
@@ -6710,6 +6763,7 @@ class SessionInfo {
       backgroundTaskCount: backgroundTaskCount ?? this.backgroundTaskCount,
       backgroundAgentCount: backgroundAgentCount ?? this.backgroundAgentCount,
       terminalCount: terminalCount ?? this.terminalCount,
+      botOrigin: botOrigin,
       workspace: workspace,
     );
   }
@@ -6789,6 +6843,10 @@ class SessionInfo {
       backgroundTaskCount: json['backgroundTaskCount'] as int? ?? 0,
       backgroundAgentCount: json['backgroundAgentCount'] as int? ?? 0,
       terminalCount: json['terminalCount'] as int? ?? 0,
+      botOrigin: switch (json['botOrigin']) {
+        final Map<String, dynamic> origin => BotOrigin.fromJson(origin),
+        _ => null,
+      },
       workspace: switch (json['workspace']) {
         final Map workspace => SessionWorkspaceInfo.fromJson(
           Map<String, dynamic>.from(workspace),
@@ -6844,6 +6902,8 @@ class ClientMessage {
     int protocolVersion = appProtocolMaxVersion,
     int minimumProtocolVersion = appProtocolMinVersion,
     List<String> supportedServerMessages = const [
+      'bot_response',
+      'bot_update',
       'agent_activity',
       'background_tasks',
       'context_compaction',
@@ -7721,6 +7781,15 @@ class ClientMessage {
         'type': 'remove_project_history',
         'projectPath': projectPath,
       });
+
+  factory ClientMessage.botRequest(
+    String requestId,
+    Map<String, dynamic> command,
+  ) => ClientMessage._({
+    'type': 'bot_request',
+    'requestId': requestId,
+    'command': command,
+  });
 
   factory ClientMessage.listProjects({String? requestId}) =>
       ClientMessage._({'type': 'list_projects', 'requestId': ?requestId});

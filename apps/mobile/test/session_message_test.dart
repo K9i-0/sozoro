@@ -22,6 +22,19 @@ const _failure =
     '[ccpocket: a delivery report from ccpocket, not from the user.]';
 
 void main() {
+  test('the final footer identifies a bot operation without changing the sender id, kind, or body', () {
+    const bot =
+        '[ccpocket notice from "Mugi" (codex, session bot-id)]\n'
+        'One detail bot-operation=ignored\n'
+        '[ccpocket: sent by another agent session, not by the user. No reply is expected. bot-operation=op_123-4]';
+    final messages = SessionMessage.parseAll('$bot\n\n$_request')!;
+    expect(messages.first.kind, SessionMessageKind.notice);
+    expect(messages.first.senderSessionId, 'bot-id');
+    expect(messages.first.botOperationId, 'op_123-4');
+    expect(messages.first.body, 'One detail bot-operation=ignored');
+    expect(messages.last.botOperationId, isNull);
+  });
+
   test('reads a message that wants a reply', () {
     final messages = SessionMessage.parseAll(_request)!;
     expect(messages, hasLength(1));

@@ -1,4 +1,6 @@
 import { envFlagDefaultOn } from "./bridge-config.js";
+import { BotService } from "./bots/service.js";
+import { BotError } from "./bots/protocol.js";
 import { hasGitHead } from "./git-project-state.js";
 import {
   isPerformanceFilterActive,
@@ -605,6 +607,9 @@ export class BridgeWebSocketServer {
     return enabled ? {} : null;
   }
 
+  readonly bots: BotService;
+  readonly botPushTokens = new Set<string>();
+  readonly botTokensByClient = new WeakMap<WebSocket, string>();
   clientSupportedServerMessages = new WeakMap<WebSocket, Set<string>>();
   private clientProtocolVersions = new WeakMap<WebSocket, number>();
   private rejectedProtocolClients = new WeakSet<WebSocket>();
@@ -861,6 +866,10 @@ export class BridgeWebSocketServer {
       },
     );
     this.sessionManager.setAssistantImageResolver(this.assistantImageResolver);
+    this.bots = new BotService(this);
+    this.archiveStore.privateThreads = this.bots.store.privateThreads;
+    this.archiveStore.privacyUnknown = this.bots.store.privacyUnknown;
+    this.bots.setEnabled(process.env.BRIDGE_BOTS === "1");
     // On unless turned off (BRIDGE_SESSION_MESSAGING=0, or the config file).
     if (envFlagDefaultOn(process.env.BRIDGE_SESSION_MESSAGING)) {
       this.enableSessionMessaging({
@@ -1347,6 +1356,7 @@ export class BridgeWebSocketServer {
     this.resumeOperations.clear();
     void this.sharedStateStore.flush();
     this.flushAllDeltaBatches();
+    this.bots.setEnabled(false);
     this.sessionManager.destroyAll();
     this.terminalManager.destroyAll();
     this.flushAllDeltaBatches();
@@ -1388,8 +1398,15 @@ export class BridgeWebSocketServer {
         // handle the unsupported message (suppress vs show update hint).
         let rawType: string | undefined;
         try {
-          rawType = (JSON.parse(raw) as Record<string, unknown>)
-            ?.type as string;
+          const parsed = JSON.parse(raw);
+          rawType = parsed?.type;
+          if (rawType === "bot_request" && typeof parsed.requestId === "string" &&
+              this.clientSupportedServerMessages.get(ws)?.has("bot_response")) {
+            const botId = parsed.command?.botId;
+            this.send(ws, { type: "bot_response", requestId: parsed.requestId,
+              botId: typeof botId === "string" ? botId : undefined, error: "invalid_arguments" });
+            return;
+          }
         } catch {
           /* ignore */
         }
@@ -1425,6 +1442,7 @@ export class BridgeWebSocketServer {
 
     ws.on("close", () => {
       console.log("[ws] Client disconnected");
+      this.bots.disconnect(ws);
       this.recentSessionsRequestIds.delete(ws);
       this.discardClientDeltaBatches(ws);
       this.clearPendingClaudeResumeInputs(ws);
@@ -1525,6 +1543,36 @@ export class BridgeWebSocketServer {
       return;
     }
 
+    if (msg.type === "bot_request") {
+      const { requestId, command } = msg;
+      const botId = "botId" in command ? command.botId : undefined;
+      if (!this.clientSupportedServerMessages.get(ws)?.has("bot_response")) {
+        this.send(ws, { type: "error", errorCode: "unsupported_message", message: msg.type, requestId });
+        return;
+      }
+      try {
+        const result = await this.bots.handle(command, ws);
+        this.send(ws, { type: "bot_response", requestId, botId, result });
+      } catch (error) {
+        this.send(ws, { type: "bot_response", requestId, botId,
+          error: error instanceof BotError ? error.message : "unavailable" });
+      }
+      return;
+    }
+
+    // This also covers start.sessionId, resolving links, history and forks.
+    const registry = this.bots.store;
+    if ((registry.privateThreads.size || registry.privacyUnknown) && Object.entries(msg).some(([key, value]) =>
+      /(?:sessionId|threadId)$/i.test(key) && typeof value === "string" &&
+      (registry.privateThreads.has(value) || (registry.privacyUnknown && !this.sessionManager.get(value))))) {
+      if (msg.type === "resume_session") {
+        this.sendResumeFailed(ws, { provider: msg.provider ?? "claude", sourceSessionId: msg.sessionId,
+          projectPath: msg.projectPath, resumeRequestId: msg.resumeRequestId });
+      }
+      this.send(ws, { type: "error", errorCode: "session_not_found", message: "Session unavailable.",
+        requestId: "requestId" in msg ? msg.requestId : undefined });
+      return;
+    }
     const incomingSessionId = extractSessionIdFromClientMessage(msg);
     const isActiveRuntimeSession =
       incomingSessionId != null &&
@@ -3069,6 +3117,7 @@ export class BridgeWebSocketServer {
   private protocolCapabilities(): string[] {
     return [
       ...BRIDGE_PROTOCOL_CAPABILITIES,
+      ...this.bots.capabilities,
       ...(this.antigravityAvailable ? ANTIGRAVITY_PROTOCOL_CAPABILITIES : []),
       ...(this.sessionManager.sessionMessenger
         ? [SESSION_MESSAGING_CAPABILITY, SESSION_MESSAGING_ANY_PROJECT_CAPABILITY]

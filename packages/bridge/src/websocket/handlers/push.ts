@@ -58,6 +58,7 @@ export async function handlePushRegister(
       // on the WebSocket, keeping the app on local fallback until then.
       server.tokenLocales.set(msg.token, locale);
       server.tokenPrivacyMode.set(msg.token, privacyMode);
+      server.bots.registerToken(ws, msg.token);
     })
     .catch((err) => {
       if (!isCurrentPushTokenOperation(server, msg.token, generation)) return;
@@ -85,6 +86,8 @@ export async function handlePushUnregister(
   ws: WebSocket,
 ): Promise<void> {
   console.log("[ws] push_unregister received");
+  server.botPushTokens.delete(msg.token);
+  server.botTokensByClient.delete(ws);
   const generation = beginPushTokenOperation(server, msg.token);
   if (!server.pushRelay.isConfigured) {
     server.send(ws, {

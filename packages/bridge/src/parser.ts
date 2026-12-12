@@ -8,6 +8,7 @@ import type {
   AntigravityPermissionLists,
 } from "./antigravity-permissions.js";
 import type { AssistantImageRef } from "./markdown-images.js";
+import { commandSchema, type BotRequest, type BotResponse } from "./bots/protocol.js";
 import type { CodexRecoveryState } from "./codex-recovery.js";
 import type { GoalNotification } from "./goal-notifications.js";
 import type {
@@ -244,6 +245,7 @@ export interface MediaAttachmentSummary {
 }
 
 export type ClientMessage =
+  | BotRequest
   | {
       type: "client_capabilities";
       appVersion?: string;
@@ -1073,6 +1075,7 @@ export type ContextCompactionMessage = {
 };
 
 export type ServerMessage =
+  | BotResponse
   | {
       type: "system";
       subtype: string;
@@ -3026,6 +3029,12 @@ export function parseClientMessage(data: string): ClientMessage | null {
       case "remove_project_history":
         if (typeof msg.projectPath !== "string") return null;
         break;
+      case "bot_request": {
+        if (!hasOnlyKeys(["type", "requestId", "command"]) || !isNonEmptyString(msg.requestId)) return null;
+        const command = commandSchema.safeParse(msg.command);
+        if (!command.success) return null;
+        return { type: "bot_request", requestId: msg.requestId, command: command.data };
+      }
       case "list_projects":
         if (msg.requestId !== undefined && typeof msg.requestId !== "string")
           return null;

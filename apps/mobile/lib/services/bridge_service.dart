@@ -170,6 +170,11 @@ class BridgeService implements BridgeServiceBase {
   String? _bridgeVersion;
   ProtocolCompatibility? _protocolCompatibility;
   Set<String> _protocolCapabilities = const {};
+
+  Set<String> get botCapabilities => {
+    for (final flag in _protocolCapabilities)
+      if (flag == 'bots_v1' || flag.startsWith('bot_')) flag,
+  };
   String? _promptHistoryBridgeId;
   final Map<String, String> _knownBridgeIdsByTarget = {};
   UsageResultMessage? _lastUsageResult;
@@ -1571,6 +1576,8 @@ class BridgeService implements BridgeServiceBase {
                 if (completer != null && !completer.isCompleted) {
                   completer.complete(SessionLinkResolveResult.resolved(msg));
                 }
+              case BotResponseMessage() || BotUpdateMessage():
+                _messageController.add(msg);
               case PushRegistrationResultMessage():
                 // Global settings state consumes this acknowledgement. Do not
                 // route its token through per-session chat streams.
@@ -2357,7 +2364,7 @@ class BridgeService implements BridgeServiceBase {
         const Duration(seconds: 20),
       );
     }
-    onOutgoingMessage?.call(message);
+    if (message.type != 'bot_request') onOutgoingMessage?.call(message);
     if (_disposed) return;
     final canSendBeforeNegotiation = message.type == 'client_capabilities';
     final protocolReady = _protocolCompatibility?.isCompatible ?? false;
@@ -2446,6 +2453,9 @@ class BridgeService implements BridgeServiceBase {
   }
 
   void _queueOfflineMessage(ClientMessage message) {
+    // Bot actions expire, carry selected scopes, and are explicitly retried
+    // by operation id. Never replay them on a different connection.
+    if (message.type == 'bot_request') return;
     // Finder actions are immediate local UI commands, never replay after reconnect.
     if (message.type == 'reveal_file' || message.type == 'reveal_file_local') {
       return;

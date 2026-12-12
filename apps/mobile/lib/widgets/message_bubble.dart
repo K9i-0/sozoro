@@ -402,6 +402,8 @@ class ServerMessageWidget extends StatelessWidget {
       SessionActivityMessage() => const SizedBox.shrink(),
       ThinkingDeltaMessage() => const SizedBox.shrink(),
       RecentSessionsMessage() => const SizedBox.shrink(),
+      BotResponseMessage() ||
+      BotUpdateMessage() ||
       ProjectsMessage() => const SizedBox.shrink(),
       PastHistoryMessage() => const SizedBox.shrink(),
       SessionListMessage() => const SizedBox.shrink(),

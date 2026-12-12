@@ -31,6 +31,10 @@ class SessionMessage {
 
   /// Bridge id of the sending session.
   final String senderSessionId;
+
+  /// Optional, display-only origin from the footer of a Bot assignment.
+  /// Authorization and delivery never depend on this text.
+  final String? botOperationId;
   final String body;
 
   const SessionMessage({
@@ -38,6 +42,7 @@ class SessionMessage {
     required this.senderName,
     required this.senderProvider,
     required this.senderSessionId,
+    this.botOperationId,
     required this.body,
   });
 
@@ -48,8 +53,10 @@ class SessionMessage {
     r'\[ccpocket (message|notice|reply|failure) from "([^"\]\n]*)" '
     r'\(([a-z]+), session ([A-Za-z0-9-]+)\)\]\n'
     r'([\s\S]*?)\n'
-    r'\[ccpocket: [^\n]*\](?:\n\n(?=\[ccpocket )|$)',
+    r'\[ccpocket: ([^\n]*)\](?:\n\n(?=\[ccpocket )|$)',
   );
+
+  static final _botMarker = RegExp(r' bot-operation=([A-Za-z0-9_-]{1,128})$');
 
   /// The messages in [text], or null when it is not written by the Bridge
   /// for session messaging. Several messages delivered in one turn come as
@@ -68,6 +75,7 @@ class SessionMessage {
           senderProvider: match.group(3)!,
           senderSessionId: match.group(4)!,
           body: match.group(5)!,
+          botOperationId: _botMarker.firstMatch(match.group(6)!)?.group(1),
         ),
       );
       offset = match.end;
