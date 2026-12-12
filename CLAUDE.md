@@ -17,7 +17,8 @@ Claude Code / Codex / Antigravity 対応モバイルクライアント。Bridge 
 
 ## 変更対象ごとの参照
 
-- Bridge のテスト・型チェック: [.claude/skills/test-bridge/SKILL.md](.claude/skills/test-bridge/SKILL.md)
+- AI ツール連携の実装・調査では、まず対象バージョンの公式 API・SDK に目的の値や操作があるか確認し、利用できる場合は優先する。ログ解析や独自推定を追加する場合は、公式機能で不足する点と適用範囲を明記する。
+- Bridge の連携仕様の確認・テスト・型チェック: [.claude/skills/test-bridge/SKILL.md](.claude/skills/test-bridge/SKILL.md)
 - Flutter のテスト・解析・整形: [.claude/skills/test-flutter/SKILL.md](.claude/skills/test-flutter/SKILL.md)
 - Claude 用プロセス（`sdk-process.ts`）の権限承認・状態・入力キュー・権限モード、またはセッション間メッセージ（`session-messaging.ts`）の配送・ステア・返信の動作変更: [.claude/skills/formal-check/SKILL.md](.claude/skills/formal-check/SKILL.md)
 - Flutter UI の構成・状態管理: [.claude/skills/flutter-ui-design/SKILL.md](.claude/skills/flutter-ui-design/SKILL.md)
