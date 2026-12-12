@@ -497,8 +497,8 @@ export class BridgeWebSocketServer {
    */
   private contentSearchDepth = new Map<string, { files: number; at: number }>();
   /** Every Codex thread, for threads only kept as compressed rollouts. */
-  codexThreadSnapshot = new CodexThreadSnapshot((onPage) =>
-    this.loadAllCodexThreads(onPage),
+  codexThreadSnapshot = new CodexThreadSnapshot((onPage, since) =>
+    this.loadAllCodexThreads(onPage, since),
   );
   debugEvents = new Map<string, DebugTraceEvent[]>();
   notifiedPermissionToolUses = new Map<string, Set<string>>();
@@ -2906,18 +2906,23 @@ export class BridgeWebSocketServer {
   /** Page through every Codex thread with one standalone app-server. */
   private async loadAllCodexThreads(
     onPage: (page: { data: CodexThreadSummary[]; nextCursor: string | null }) => void,
+    updatedSinceMs?: number,
   ): Promise<void> {
     const process = await this.createStandaloneCodexProcess(undefined);
     try {
       let cursor: string | null | undefined;
       do {
         const request: Parameters<CodexProcess["listThreads"]>[0] = {
-          limit: 500,
+          limit: updatedSinceMs == null ? 500 : 100,
+          ...(updatedSinceMs != null ? { byUpdate: true } : {}),
           sourceKinds: CODEX_RECENT_THREAD_SOURCE_KINDS,
         };
         if (cursor != null) request.cursor = cursor;
         const result = await process.listThreads(request);
         onPage(result);
+        if (updatedSinceMs != null && result.data.some(
+          (t) => t.updatedAt < Math.floor(updatedSinceMs / 1000),
+        )) break;
         cursor = result.nextCursor;
       } while (cursor != null);
     } finally {

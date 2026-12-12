@@ -5830,3 +5830,26 @@ async function tick(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
 }
+
+describe("CodexProcess.listThreads", () => {
+  it("requests official recency ordering and reads the distinct timestamp", async () => {
+    const proc = new CodexProcess("linux");
+    const request = vi.spyOn(proc as any, "request").mockResolvedValue({
+      data: [{ id: "a", updatedAt: 90, recencyAt: 10 }],
+    });
+    const page = await proc.listThreads();
+    expect(request).toHaveBeenCalledWith("thread/list", expect.objectContaining({ sortKey: "recency_at" }));
+    expect(page.data[0]).toMatchObject({ updatedAt: 90, recencyAt: 10 });
+  });
+
+  it("keeps legacy ordering for subsequent pages when recency is unsupported", async () => {
+    const proc = new CodexProcess("linux");
+    const request = vi.spyOn(proc as any, "request")
+      .mockRejectedValueOnce(new Error("unknown variant recency_at"))
+      .mockResolvedValue({ data: [{ updatedAt: 5, recencyAt: null }] });
+    expect((await proc.listThreads()).data[0].recencyAt).toBeUndefined();
+    await proc.listThreads({ cursor: "next" });
+    expect(request.mock.calls.map(([, args]) => args.sortKey))
+      .toEqual(["recency_at", "updated_at", "updated_at"]);
+  });
+});

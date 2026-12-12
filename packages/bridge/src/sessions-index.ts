@@ -88,6 +88,7 @@ interface RawSessionEntry {
 }
 
 export interface GetRecentSessionsOptions {
+  applyCodexRecency?: (entries: SessionIndexEntry[]) => Promise<void>;
   limit?: number;       // default 20
   offset?: number;      // default 0
   projectPath?: string; // filter by project
@@ -1446,6 +1447,11 @@ export async function getAllRecentSessions(
     }
   }
   entries.push(...seen.values());
+  // Preserve segment ordering during deduplication, then apply official
+  // thread times before date filters, sorting and pagination.
+  if (options.applyCodexRecency && codexEntries.length) {
+    await options.applyCodexRecency(entries.filter((e) => e.provider === "codex"));
+  }
 
   const groupStartedAt = process.hrtime.bigint();
   await groupEntriesByRepository(entries);

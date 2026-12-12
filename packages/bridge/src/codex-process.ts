@@ -145,6 +145,7 @@ export interface CodexThreadSummary {
   preview: string;
   createdAt: number;
   updatedAt: number;
+  recencyAt?: number;
   cwd: string;
   agentNickname: string | null;
   agentRole: string | null;
@@ -1005,18 +1006,21 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     return { threadId, thread };
   }
 
+  private threadSortKey = "recency_at";
+
   async listThreads(
     params: {
       limit?: number;
       cursor?: string | null;
+      byUpdate?: boolean;
       cwd?: string;
       searchTerm?: string;
       modelProviders?: string[];
       sourceKinds?: CodexThreadSourceKind[];
     } = {},
   ): Promise<{ data: CodexThreadSummary[]; nextCursor: string | null }> {
-    const result = (await this.request("thread/list", {
-      sortKey: "updated_at",
+    const list = (sortKey: string) => this.request("thread/list", {
+      sortKey,
       archived: false,
       ...(params.limit != null ? { limit: params.limit } : {}),
       ...(params.cursor !== undefined ? { cursor: params.cursor } : {}),
@@ -1028,7 +1032,16 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         : {}),
       ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.searchTerm ? { searchTerm: params.searchTerm } : {}),
-    })) as { data?: unknown[]; nextCursor?: unknown };
+    });
+    const sortKey = params.byUpdate ? "updated_at" : this.threadSortKey;
+    const result = await list(sortKey).catch((error: unknown) => {
+      // Older app-servers reject the new enum variant. Keep the same sort
+      // on subsequent pages so the cursor stays valid.
+      if (params.cursor || sortKey !== "recency_at" ||
+          !/recency_at|invalid (request|params|parameters)|-32602/i.test(String(error))) throw error;
+      this.threadSortKey = "updated_at";
+      return list(this.threadSortKey);
+    }) as { data?: unknown[]; nextCursor?: unknown };
 
     const data = Array.isArray(result.data)
       ? result.data.map((entry) => toCodexThreadSummary(entry))
@@ -5295,6 +5308,7 @@ function toCodexThreadSummary(entry: unknown): CodexThreadSummary {
     preview: typeof record.preview === "string" ? record.preview : "",
     createdAt: numberOrUndefined(record.createdAt) ?? 0,
     updatedAt: numberOrUndefined(record.updatedAt) ?? 0,
+    recencyAt: numberOrUndefined(record.recencyAt),
     cwd: typeof record.cwd === "string" ? record.cwd : "",
     agentNickname: stringOrNull(record.agentNickname),
     agentRole: stringOrNull(record.agentRole),

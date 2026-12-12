@@ -103,3 +103,48 @@ describe("CodexThreadSnapshot", () => {
     expect(loader).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Codex thread recency", () => {
+  it("keeps resumed threads in place and promotes new prompts before the full refresh", async () => {
+    let now = 100_000;
+    let recencyAt = 10;
+    const loader = vi.fn<CodexThreadLoader>(async (onPage) => {
+      onPage({ data: [{ ...thread("a", 90), recencyAt }, thread("b", 50)], nextCursor: null });
+    });
+    const snapshot = new CodexThreadSnapshot(loader, { now: () => now });
+    expect((await snapshot.get()).map(t => t.id)).toEqual(["b", "a"]);
+    const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+    const entries = [{ sessionId: "a", modified: iso(101) }, { sessionId: "b", modified: iso(50) }];
+    now = 102_000;
+    await snapshot.applyRecency(entries);
+    expect(entries.map(e => e.modified)).toEqual([iso(10), iso(50)]);
+    expect(loader.mock.calls[1][1]).toBe(100_000);
+    entries[0].modified = iso(101);
+    await snapshot.applyRecency(entries);
+    expect(loader).toHaveBeenCalledTimes(2);
+    entries[0].modified = iso(103);
+    recencyAt = 103;
+    now = 104_000;
+    await snapshot.applyRecency(entries);
+    expect(entries[0].modified).toBe(iso(103));
+  });
+});
+
+it("uses recent updates before the full snapshot and drops stale recency on null", async () => {
+  let now = 100_000;
+  const snapshot = new CodexThreadSnapshot(async (onPage) => {
+    const latest = thread("a", 99);
+    onPage({
+      data: [now === 100_000 ? { ...latest, recencyAt: 5 } : latest,
+        { ...thread("a", 10), recencyAt: 2 }],
+      nextCursor: null,
+    });
+  }, { now: () => now });
+  const entry = { sessionId: "a", modified: new Date(99_000).toISOString() };
+  await snapshot.applyRecency([entry]);
+  expect(entry.modified).toBe(new Date(5_000).toISOString());
+  now = 102_000;
+  entry.modified = new Date(101_000).toISOString();
+  await snapshot.applyRecency([entry]);
+  expect(entry.modified).toBe(new Date(101_000).toISOString());
+});

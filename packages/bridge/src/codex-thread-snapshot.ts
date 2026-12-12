@@ -12,6 +12,7 @@ export interface CodexThreadPage {
  */
 export type CodexThreadLoader = (
   onPage: (page: CodexThreadPage) => void,
+  updatedSinceMs?: number,
 ) => Promise<void>;
 
 export interface CodexThreadSnapshotOptions {
@@ -43,6 +44,9 @@ const DEFAULT_FAILURE_BACKOFF_MS = 60_000;
 export class CodexThreadSnapshot {
   private threads: CodexThreadSummary[] | null = null;
   private loadedAt = 0;
+  private checkedAt = 0;
+  private refresh: Promise<void> | null = null;
+  private readonly recency = new Map<string, number | undefined>();
   private inFlight: Promise<CodexThreadSummary[]> | null = null;
   private failedAt: number | null = null;
   private readonly ttlMs: number;
@@ -63,6 +67,40 @@ export class CodexThreadSnapshot {
     return this.threads !== null;
   }
 
+  /** A resume and a new prompt both touch the rollout. Ask Codex which
+   * changed recency, without repaging the full archive on each change. */
+  async applyRecency(entries: { sessionId: string; modified: string }[]): Promise<void> {
+    if (this.inFailureBackoff() && !this.threads) return;
+    if (entries.some((e) => Date.parse(e.modified) > this.checkedAt)) {
+      if (!this.refresh) {
+        const started = this.now();
+        // During cold start, cover the latest updates in one page while the
+        // full snapshot loads. Never wait for the archive to finish.
+        const changes = new Map<string, number | undefined>();
+        this.refresh = this.loader((page) => {
+          for (const t of page.data) {
+            if (!changes.has(t.id)) changes.set(t.id, t.recencyAt);
+          }
+        }, this.checkedAt || started).then(() => {
+          if (started < this.checkedAt) return;
+          for (const [id, time] of changes) this.recency.set(id, time);
+          this.checkedAt = started;
+        }).finally(() => { this.refresh = null; });
+      }
+      try {
+        await this.refresh;
+      } catch {
+        // Use rollout times for changes we could not refresh.
+      }
+    }
+    for (const entry of entries) {
+      const time = this.recency.get(entry.sessionId);
+      if (time != null && !(Date.parse(entry.modified) > this.checkedAt)) {
+        entry.modified = new Date(time * 1000).toISOString();
+      }
+    }
+  }
+
   /** Start loading in the background when missing or stale. */
   warm(): void {
     if (this.inFlight || this.inFailureBackoff()) return;
@@ -71,7 +109,7 @@ export class CodexThreadSnapshot {
   }
 
   /**
-   * Threads sorted by `updatedAt` descending. Waits only for the first load;
+   * Threads sorted by recency descending. Waits only for the first load;
    * a stale snapshot is returned immediately while it refreshes.
    */
   async get(): Promise<CodexThreadSummary[]> {
@@ -95,6 +133,7 @@ export class CodexThreadSnapshot {
 
   private load(): Promise<CodexThreadSummary[]> {
     if (this.inFlight) return this.inFlight;
+    const started = this.now();
     const collected = new Map<string, CodexThreadSummary>();
     const request = this.loader((page) => {
       // Pages are newest first; a thread listed again (rollout segments)
@@ -105,8 +144,14 @@ export class CodexThreadSnapshot {
     }).then(
       () => {
         const threads = [...collected.values()].sort(
-          (a, b) => b.updatedAt - a.updatedAt,
+          (a, b) => (b.recencyAt ?? b.updatedAt) - (a.recencyAt ?? a.updatedAt),
         );
+        // A newer incremental refresh may have finished during this walk.
+        if (started >= this.checkedAt) this.recency.clear();
+        for (const t of threads) {
+          if (!this.recency.has(t.id)) this.recency.set(t.id, t.recencyAt);
+        }
+        this.checkedAt = Math.max(started, this.checkedAt);
         this.threads = threads;
         this.loadedAt = this.now();
         this.failedAt = null;
