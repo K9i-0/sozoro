@@ -577,6 +577,26 @@ describe("SessionManager codex path", () => {
       enabled: true,
       scope: "project",
     }]);
+
+    // The next turn's init carries them again; history keeps one copy.
+    sdkInstances[0].emit("message", {
+      type: "system",
+      subtype: "init",
+      sessionId: "s1",
+      model: "m",
+      slashCommands: ["compact", "deploy"],
+      skills: [],
+    } satisfies ServerMessage);
+    const id = manager.list()[0].id;
+    const inits = manager.get(id)!.history.filter(
+      (m) => m.type === "system" && m.subtype === "init",
+    ) as Array<Extract<ServerMessage, { type: "system" }>>;
+    expect(inits).toHaveLength(2);
+    expect(inits[0].skillMetadata).toBeUndefined();
+    expect(inits[1].skillMetadata).toHaveLength(1);
+    expect(manager.get(id)!.historyEntries.map((e) => e.message)).toEqual(
+      manager.get(id)!.history,
+    );
   });
 
   it("keys completion caches by the effective worktree cwd", () => {
