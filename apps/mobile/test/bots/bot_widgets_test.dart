@@ -9,6 +9,7 @@ import 'package:ccpocket/features/bots/bot_list.dart';
 import 'package:ccpocket/features/bots/bot_models.dart';
 import 'package:ccpocket/features/bots/bot_requests.dart';
 import 'package:ccpocket/features/bots/bot_settings_tile.dart';
+import 'package:ccpocket/features/bots/bot_tabs.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/bots/state/bot_state.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
@@ -19,6 +20,7 @@ import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
 import 'package:ccpocket/widgets/session_card.dart';
 import 'package:ccpocket/widgets/session_card/header_widgets.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoTabBar;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -457,10 +459,75 @@ void main() {
       );
       expect(cubit.state.botsSelected, isTrue);
       expect(
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        tester
+            .widget<CupertinoTabBar>(find.byType(CupertinoTabBar))
+            .currentIndex,
         0,
       );
     },
+  );
+
+  testWidgets(
+    'floating tabs keep their position, unread dot and separate create action',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      cubit.show(_thread(unread: true), display: BotDisplay.tabs);
+      var creates = 0;
+      const bottom = EdgeInsets.only(bottom: 34);
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 568),
+              padding: bottom,
+              viewPadding: bottom,
+              textScaler: TextScaler.linear(2),
+            ),
+            child: Scaffold(
+              extendBody: true,
+              bottomNavigationBar: BlocBuilder<BotCubit, BotState>(
+                builder: (context, state) => BotTabs(
+                  botsFirst: state.botsFirst,
+                  selected: state.botsSelected,
+                  onNewSession: () => creates++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final bar = find.byType(CupertinoTabBar);
+      final frame = tester.getRect(bar);
+      final create = _key('new_session_fab');
+      final button = tester.getRect(create);
+      expect(frame.center.dx, 160);
+      expect(frame.bottom, lessThanOrEqualTo(568 - bottom.bottom));
+      expect(frame.height, button.height);
+      expect(frame.center.dy, button.center.dy);
+      expect(frame.right, lessThan(button.left));
+      expect(button.right, lessThan(320));
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+      await tester.tap(create);
+      await tester.pumpAndSettle();
+      expect(creates, 1);
+      expect(cubit.state.botsSelected, isFalse);
+      await tester.tap(find.text('Bots'));
+      await tester.pumpAndSettle();
+      expect(cubit.state.botsSelected, isTrue);
+      expect(create, findsNothing);
+      expect(tester.getRect(bar), frame);
+      cubit.show(_thread(), display: BotDisplay.tabs);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+      await tester.tap(find.text('セッション'));
+      await tester.pumpAndSettle();
+      expect(create, findsOneWidget);
+      expect(tester.getRect(bar), frame);
+      expect(creates, 1);
+    },
+    variant: TargetPlatformVariant.all(),
   );
 
   testWidgets('bot menu reopens after returning from watches on iOS', (

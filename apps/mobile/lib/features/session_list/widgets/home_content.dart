@@ -1002,7 +1002,13 @@ class HomeContentState extends State<HomeContent> {
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.all(12),
+          // The extended scaffold exposes the floating tabs as bottom padding.
+          padding: EdgeInsets.fromLTRB(
+            12,
+            12,
+            12,
+            12 + MediaQuery.paddingOf(context).bottom,
+          ),
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverList.list(

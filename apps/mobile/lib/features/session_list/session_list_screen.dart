@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../constants/app_constants.dart';
 import '../bots/bot_list.dart';
+import '../bots/bot_tabs.dart';
 import '../bots/state/bot_cubit.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/network_endpoint.dart';
@@ -2591,6 +2592,9 @@ class _SessionListScreenState extends State<SessionListScreen>
         !botsActive &&
         showConnectedUI &&
         MediaQuery.of(context).viewInsets.bottom == 0;
+    final newSessionAction = showNewSession && !hasStrip
+        ? _showNewSessionDialog
+        : null;
 
     // With an iPhone Duo strip, a connected list puts search and New there;
     // settings and disconnect live in the bridge menu of the title.
@@ -2643,6 +2647,7 @@ class _SessionListScreenState extends State<SessionListScreen>
           ),
       ],
       child: Scaffold(
+        extendBody: bots.$1,
         appBar: widget.embedded
             ? PreferredSize(
                 preferredSize: Size.fromHeight(
@@ -2722,18 +2727,22 @@ class _SessionListScreenState extends State<SessionListScreen>
               )
             : body,
         bottomNavigationBar: bots.$1
-            ? BotTabs(botsFirst: bots.$3, selected: botsActive)
+            ? BotTabs(
+                botsFirst: bots.$3,
+                selected: botsActive,
+                onNewSession: newSessionAction,
+              )
             : null,
         floatingActionButtonLocation: widget.embedded
             ? FloatingActionButtonLocation.startFloat
             : FloatingActionButtonLocation.endFloat,
-        floatingActionButton: showNewSession && !hasStrip
+        floatingActionButton: !bots.$1 && newSessionAction != null
             ? Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: FloatingActionButton.extended(
                   key: const ValueKey('new_session_fab'),
                   heroTag: null,
-                  onPressed: _showNewSessionDialog,
+                  onPressed: newSessionAction,
                   icon: const Icon(Icons.add),
                   label: const Text('New'),
                 ),

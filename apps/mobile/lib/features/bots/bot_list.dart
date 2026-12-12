@@ -10,43 +10,6 @@ import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
 
-class BotTabs extends StatelessWidget {
-  const BotTabs({required this.botsFirst, required this.selected, super.key});
-  final bool botsFirst, selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final sessions = NavigationDestination(
-      key: const ValueKey('bot_tab_sessions'),
-      icon: const Icon(Icons.forum_outlined),
-      selectedIcon: const Icon(Icons.forum_rounded),
-      label: AppLocalizations.of(context).botSessions,
-    );
-    final attention = context.select<BotCubit, bool>(
-      (c) => c.state.bots.any((b) => b.needsAttention),
-    );
-    final bots = NavigationDestination(
-      key: const ValueKey('bot_tab_bots'),
-      icon: Badge(
-        isLabelVisible: attention,
-        child: const Icon(Icons.smart_toy_outlined),
-      ),
-      selectedIcon: Badge(
-        isLabelVisible: attention,
-        child: const Icon(Icons.smart_toy_rounded),
-      ),
-      label: 'Bots',
-    );
-    return NavigationBar(
-      height: 64,
-      selectedIndex: selected == botsFirst ? 0 : 1,
-      onDestinationSelected: (index) =>
-          context.read<BotCubit>().selectTab((index == 0) == botsFirst),
-      destinations: botsFirst ? [bots, sessions] : [sessions, bots],
-    );
-  }
-}
-
 class BotStories extends StatelessWidget {
   const BotStories({super.key, required this.embedded});
   final bool embedded;
@@ -236,7 +199,12 @@ class BotsScreen extends StatelessWidget {
                 child: RefreshIndicator(
                   onRefresh: cubit.refresh,
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
+                    padding: EdgeInsets.fromLTRB(
+                      14,
+                      10,
+                      14,
+                      MediaQuery.paddingOf(context).bottom + 16,
+                    ),
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
                       if (state.error != null)
