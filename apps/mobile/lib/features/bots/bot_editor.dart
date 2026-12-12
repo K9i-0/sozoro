@@ -6,15 +6,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../services/bridge_service.dart';
 import '../../theme/provider_style.dart';
-import '../projects/widgets/project_manager_sheet.dart';
-import '../settings/state/settings_cubit.dart';
 import 'bot_avatar.dart';
 import 'bot_client.dart';
 import 'bot_icon_picker.dart';
 import 'bot_model_picker.dart';
 import 'bot_models.dart';
+import 'bot_project_picker.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
 
@@ -66,7 +64,6 @@ class _BotEditorState extends State<BotEditor> {
   late final _name = TextEditingController(text: widget.bot?.name);
   late String _model = widget.bot?.model ?? '';
   late String _effort = widget.bot?.effort ?? '';
-  final _search = TextEditingController();
   final _forget = <String>{};
 
   late String _provider = widget.bot?.provider ?? widget.provider ?? 'codex';
@@ -96,10 +93,24 @@ class _BotEditorState extends State<BotEditor> {
 
   @override
   void dispose() {
-    for (final controller in [_name, _search]) {
-      controller.dispose();
-    }
+    _name.dispose();
     super.dispose();
+  }
+
+  Future<void> _selectProjects() async {
+    final cubit = context.read<BotCubit>();
+    if (!_canEdit(cubit)) return;
+    final result = await showBotProjectPicker(
+      context: context,
+      selectedIds: _selected,
+    );
+    if (!mounted || result == null || !_canEdit(cubit)) return;
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(result);
+      _error = null;
+    });
   }
 
   Future<void> _save() async {
@@ -240,22 +251,10 @@ class _BotEditorState extends State<BotEditor> {
     final bot = widget.bot;
     final projects = state.projects;
     final provider = providerFromRaw(_provider);
-    final query = _search.text.trim().toLowerCase();
-    final matches = query.isEmpty
-        ? projects
-        : projects
-              .where(
-                (project) =>
-                    project.name.toLowerCase().contains(query) ||
-                    project.roots.any(
-                      (root) => root.toLowerCase().contains(query),
-                    ),
-              )
-              .toList();
-    final selected = projects
-        .map((p) => p.id)
-        .where(_selected.contains)
-        .toSet();
+    final selectedProjects = projects
+        .where((p) => _selected.contains(p.id))
+        .toList();
+    final selected = selectedProjects.map((p) => p.id).toSet();
     final removed =
         bot != null && bot.projectIds.any((id) => !selected.contains(id));
     final enabled = !_saving && !_loadingIcon && _canEdit(cubit);
@@ -429,108 +428,40 @@ class _BotEditorState extends State<BotEditor> {
                                 }),
                         ),
                       BotSection(
-                        selected.isEmpty
+                        selectedProjects.isEmpty
                             ? l.botProjects
-                            : '${l.botProjects} · ${selected.length}',
+                            : '${l.botProjects} · ${selectedProjects.length}',
                         trailing: TextButton.icon(
-                          key: const ValueKey('bot_manage_projects'),
-                          icon: const Icon(
-                            Icons.create_new_folder_outlined,
-                            size: 18,
-                          ),
-                          label: Text(l.manageProjects),
-                          onPressed: !enabled
-                              ? null
-                              : () async {
-                                  await showProjectManagerSheet(
-                                    context: context,
-                                    bridge: context.read<BridgeService>(),
-                                    showHiddenDirectories: context
-                                        .read<SettingsCubit>()
-                                        .state
-                                        .showHiddenDirectories,
-                                  );
-                                  if (mounted && _bridgeId == cubit.bridgeId) {
-                                    await cubit.refresh();
-                                  }
-                                },
+                          key: const ValueKey('bot_select_projects'),
+                          icon: const Icon(Icons.checklist_rounded, size: 18),
+                          label: Text(l.selectDirectory),
+                          onPressed: enabled ? _selectProjects : null,
                         ),
                       ),
-                      if (projects.length > 6 || _search.text.isNotEmpty) ...[
-                        TextField(
-                          key: const ValueKey('bot_project_search'),
-                          controller: _search,
-                          decoration: InputDecoration(
-                            hintText: l.botSearchProjects,
-                            hintStyle: labelStyle,
-                            prefixIcon: const Icon(Icons.search, size: 20),
-                            prefixIconColor: botSecondaryText(context),
-                            suffixIcon: _search.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    key: const ValueKey(
-                                      'bot_project_search_clear',
-                                    ),
-                                    tooltip: l.promptHistoryClearSearch,
-                                    icon: const Icon(
-                                      Icons.cancel_rounded,
-                                      size: 18,
-                                    ),
-                                    color: botSecondaryText(context),
-                                    onPressed: () => setState(_search.clear),
-                                  ),
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                            ),
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      if (matches.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            projects.isEmpty
-                                ? l.botProjectHint
-                                : l.botNoProjectMatches,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: botSecondaryText(context)),
-                          ),
-                        ),
-                      for (final (index, project) in matches.indexed)
-                        _ProjectOption(
-                          key: ValueKey(project.id),
-                          project: project,
-                          first: index == 0,
-                          last: index == matches.length - 1,
-                          selected: _selected.contains(project.id),
-                          onChanged: !enabled
-                              ? null
-                              : (checked) => setState(() {
-                                  if (checked == true) {
-                                    _selected.add(project.id);
-                                  } else {
-                                    _selected.remove(project.id);
-                                  }
-                                }),
-                        ),
-                      const SizedBox(height: 10),
-                      if (selected.isEmpty)
-                        Text(
-                          l.botNoProjects,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: botSecondaryText(context)),
+                      if (selectedProjects.isEmpty)
+                        _EmptyProjectsCard(
+                          onTap: enabled ? _selectProjects : null,
+                        )
+                      else
+                        _SelectedProjectsCard(
+                          projects: selectedProjects,
+                          onRemove: enabled
+                              ? (id) => setState(() {
+                                  _selected.remove(id);
+                                  _error = null;
+                                })
+                              : null,
                         ),
                       if (bot != null &&
-                          !setEquals(selected, bot.projectIds.toSet()))
+                          !setEquals(selected, bot.projectIds.toSet())) ...[
+                        const SizedBox(height: 10),
                         Text(
                           l.botScopeChange,
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.tertiary,
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -633,94 +564,129 @@ class _BotMemory extends StatelessWidget {
   }
 }
 
-class _ProjectOption extends StatelessWidget {
-  const _ProjectOption({
-    super.key,
-    required this.project,
-    required this.first,
-    required this.last,
-    required this.selected,
-    required this.onChanged,
-  });
+class _EmptyProjectsCard extends StatelessWidget {
+  const _EmptyProjectsCard({required this.onTap});
 
-  final BotProject project;
-  final bool first, last, selected;
-  final ValueChanged<bool?>? onChanged;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final secondary = botSecondaryText(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('bot_projects_empty'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              Icon(Icons.folder_outlined, color: secondary, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l.botNoProjects,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: secondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l.botIntro,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: secondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right_rounded, color: secondary, size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectedProjectsCard extends StatelessWidget {
+  const _SelectedProjectsCard({required this.projects, required this.onRemove});
+
+  final List<BotProject> projects;
+  final ValueChanged<String>? onRemove;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final secondary = botSecondaryText(context);
-    const radius = Radius.circular(14);
     return Material(
-      color: colors.surfaceContainerHigh,
-      borderRadius: BorderRadius.vertical(
-        top: first ? radius : Radius.zero,
-        bottom: last ? radius : Radius.zero,
-      ),
+      color: theme.colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          ListTileTheme.merge(
-            horizontalTitleGap: 4,
-            child: CheckboxListTile(
-              key: ValueKey('bot_project_${project.id}'),
-              contentPadding: const EdgeInsetsDirectional.only(
-                start: 14,
-                end: 6,
-              ),
-              title: Padding(
-                padding: const EdgeInsets.only(left: 12),
-                child: Text(project.name, style: theme.textTheme.titleSmall),
-              ),
-              secondary: Icon(
-                project.folder
-                    ? Icons.folder_outlined
-                    : Icons.folder_copy_outlined,
-                color: selected ? colors.primary : secondary,
-                size: 20,
-              ),
-              subtitle: project.roots.isEmpty
-                  ? null
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final root in project.roots) _ProjectRoot(root),
-                      ],
-                    ),
-              value: selected,
-              onChanged: onChanged,
+          for (final (index, project) in projects.indexed) ...[
+            if (index > 0) const Divider(height: 1, thickness: .5, indent: 50),
+            _SelectedProjectRow(
+              project: project,
+              onRemove: onRemove == null ? null : () => onRemove!(project.id),
             ),
-          ),
-          if (!last) const Divider(height: 1, thickness: .5, indent: 50),
+          ],
         ],
       ),
     );
   }
 }
 
-/// Start at the folder name. The fade hints that the path can scroll back.
-class _ProjectRoot extends StatelessWidget {
-  const _ProjectRoot(this.root);
-  final String root;
+class _SelectedProjectRow extends StatelessWidget {
+  const _SelectedProjectRow({required this.project, required this.onRemove});
+
+  final BotProject project;
+  final VoidCallback? onRemove;
 
   @override
-  Widget build(BuildContext context) => ShaderMask(
-    blendMode: BlendMode.dstIn,
-    shaderCallback: (bounds) =>
-        const LinearGradient(colors: [Colors.transparent, Colors.black])
-            .createShader(Rect.fromLTWH(0, 0, 12, bounds.height)),
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      reverse: true,
-      primary: false,
-      padding: const EdgeInsets.only(left: 12),
-      child: Text(
-        root,
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: botSecondaryText(context)),
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = botSecondaryText(context);
+    return ListTileTheme.merge(
+      horizontalTitleGap: 4,
+      child: ListTile(
+        key: ValueKey('bot_selected_project_${project.id}'),
+        contentPadding: const EdgeInsetsDirectional.only(start: 14, end: 4),
+        leading: Icon(
+          project.folder ? Icons.folder_outlined : Icons.folder_copy_outlined,
+          color: colors.primary,
+          size: 20,
+        ),
+        title: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Text(project.name, style: theme.textTheme.titleSmall),
+        ),
+        subtitle: project.roots.isEmpty
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final root in project.roots) BotProjectRoot(root),
+                ],
+              ),
+        trailing: IconButton(
+          key: ValueKey('bot_selected_project_remove_${project.id}'),
+          tooltip: l.remove,
+          icon: const Icon(Icons.close_rounded, size: 18),
+          color: secondary,
+          onPressed: onRemove,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
