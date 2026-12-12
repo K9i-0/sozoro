@@ -41,6 +41,7 @@ import '../lite_mode_projection.dart';
 import '../state/chat_session_cubit.dart';
 import '../state/chat_session_state.dart';
 import '../state/streaming_state.dart';
+import '../../../utils/exit_plan_text.dart';
 import '../state/streaming_state_cubit.dart';
 import 'maintain_reading_position_physics.dart';
 import 'floating_composer_layout.dart';
@@ -1402,9 +1403,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
                         onRestoreFilesMessage: widget.onRestoreFilesMessage,
                         onForkMessage: onForkMessage,
                         collapseToolResults: widget.collapseToolResults,
-                        resolvedPlanText: _hasExitPlanMode(entry)
-                            ? derivedData.latestPlanText
-                            : null,
+                        resolvedPlanText: exitPlanTextFor(
+                          entry,
+                          derivedData.exitPlanTexts,
+                        ),
                         showSuccessResultText: derivedData
                             .successResultFallbackEntryIndices
                             .contains(entryIndex),
@@ -1526,7 +1528,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         processStatus: sessionSlice.status,
         activeToolUseId: activePermissionId,
       ),
-      latestPlanText: _findPlanFromWriteTool(sessionSlice.entries),
+      exitPlanTexts: resolveExitPlanTexts(sessionSlice.entries),
       latestIncompleteToolUse: findLatestIncompleteToolUse(
         sessionSlice.entries,
       ),
@@ -1544,34 +1546,6 @@ class _ChatMessageListState extends State<ChatMessageList> {
       chatListPerformanceProbe.recordDerivedData(stopwatch.elapsed);
     }
     return next;
-  }
-
-  bool _hasExitPlanMode(ChatEntry entry) {
-    return entry is ServerChatEntry &&
-        entry.message is AssistantServerMessage &&
-        (entry.message as AssistantServerMessage).message.content.any(
-          (content) =>
-              content is ToolUseContent && content.name == 'ExitPlanMode',
-        );
-  }
-
-  String? _findPlanFromWriteTool(List<ChatEntry> entries) {
-    for (var i = entries.length - 1; i >= 0; i--) {
-      final entry = entries[i];
-      if (entry is! ServerChatEntry ||
-          entry.message is! AssistantServerMessage) {
-        continue;
-      }
-      final message = entry.message as AssistantServerMessage;
-      for (final content in message.message.content) {
-        if (content is! ToolUseContent || content.name != 'Write') continue;
-        final filePath = content.input['file_path']?.toString() ?? '';
-        if (!filePath.contains('.claude/plans/')) continue;
-        final plan = content.input['content']?.toString();
-        if (plan != null && plan.isNotEmpty) return plan;
-      }
-    }
-    return null;
   }
 
   List<String> _entryKeys(List<ChatEntry> entries) {
@@ -1789,7 +1763,7 @@ class _ChatListDerivedData {
   final Set<int> successResultFallbackEntryIndices;
   final Set<int> intermediateResultEntryIndices;
   final Map<String, PermissionTranscriptStatus> permissionTranscriptStatuses;
-  final String? latestPlanText;
+  final Map<String, String> exitPlanTexts;
   final ToolUseContent? latestIncompleteToolUse;
 
   const _ChatListDerivedData({
@@ -1803,7 +1777,7 @@ class _ChatListDerivedData {
     required this.successResultFallbackEntryIndices,
     required this.intermediateResultEntryIndices,
     required this.permissionTranscriptStatuses,
-    required this.latestPlanText,
+    required this.exitPlanTexts,
     required this.latestIncompleteToolUse,
   });
 }

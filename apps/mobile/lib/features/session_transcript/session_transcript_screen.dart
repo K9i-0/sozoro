@@ -28,6 +28,7 @@ import '../media_feedback/media_feedback_scope.dart';
 import '../message_images/message_images_screen.dart';
 import 'state/session_transcript_cubit.dart';
 import 'state/session_transcript_state.dart';
+import '../../utils/exit_plan_text.dart';
 
 /// Opens the read-only full transcript of [sessionId].
 void openSessionTranscript(
@@ -228,7 +229,7 @@ class _TranscriptListState extends State<_TranscriptList> {
       processStatus: ProcessStatus.idle,
       activeToolUseId: null,
     );
-    final resolvedPlanTexts = _resolvePlanTextsByEntry(source);
+    final exitPlanTexts = resolveExitPlanTexts(source);
 
     final rows = <_TranscriptRow>[];
     ChatEntry? previousEntry;
@@ -267,7 +268,7 @@ class _TranscriptListState extends State<_TranscriptList> {
         _TranscriptEntryRow(
           entry: entry,
           previous: previousEntry,
-          resolvedPlanText: resolvedPlanTexts[entry],
+          resolvedPlanText: exitPlanTextFor(entry, exitPlanTexts),
           showSuccessResultText: successFallbackIndices.contains(i),
           permissionTranscriptStatus: permissionStatus,
         ),
@@ -408,35 +409,6 @@ class _TranscriptListState extends State<_TranscriptList> {
       ),
     );
   }
-}
-
-Map<ChatEntry, String> _resolvePlanTextsByEntry(List<ChatEntry> entries) {
-  final result = Map<ChatEntry, String>.identity();
-  String? latestPlanText;
-  for (final entry in entries) {
-    if (entry is! ServerChatEntry) continue;
-    final message = entry.message;
-    if (message is! AssistantServerMessage) continue;
-    var hasExitPlanMode = false;
-    for (final content in message.message.content) {
-      if (content is! ToolUseContent) continue;
-      if (content.name == 'Write') {
-        final filePath = content.input['file_path']?.toString() ?? '';
-        if (filePath.contains('.claude/plans/')) {
-          final plan = content.input['content']?.toString();
-          if (plan != null && plan.isNotEmpty) {
-            latestPlanText = plan;
-          }
-        }
-      } else if (content.name == 'ExitPlanMode') {
-        hasExitPlanMode = true;
-      }
-    }
-    if (hasExitPlanMode && latestPlanText != null) {
-      result[entry] = latestPlanText;
-    }
-  }
-  return result;
 }
 
 class _TranscriptDerivedData {
