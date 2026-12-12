@@ -145,7 +145,7 @@ export class BotScope {
       const assignment = workspaceForRuntimeSession(this.server, session);
       const primary = this.allowed(session.projectPath);
       if (!primary || !roots.has(primary)) continue;
-      const project = (!assignment?.projectId && projects.find(p => p.folder && p.roots.includes(primary))) ||
+      const project = (!assignment?.projectId && projects.find(p => p.folderPath && p.roots.includes(primary))) ||
         projects.find(p => assignment?.projectId
         ? p.id === assignment.projectId && p.roots.includes(primary) : p.roots.includes(primary));
       if (!project) continue;
