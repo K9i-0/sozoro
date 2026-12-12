@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import '../../services/bridge_service.dart';
 import '../session_list/workspace_shell_screen.dart';
@@ -41,6 +42,12 @@ Future<T?> showBotEditor<T>(
       child: page,
     ),
   );
+}
+
+Color botSecondaryText(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.extension<AppColors>()?.subtleText ??
+      theme.colorScheme.onSurfaceVariant;
 }
 
 String botTime(int at, {bool date = true}) =>

@@ -6,10 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
-import 'bot_avatar.dart';
 import 'bot_calls.dart';
 import 'bot_client.dart';
 import 'bot_editor.dart';
+import 'bot_identity.dart';
 import 'bot_models.dart';
 import 'bot_requests.dart';
 import 'bot_ui.dart';
@@ -182,35 +182,14 @@ class _BotChatScreenState extends State<BotChatScreen>
       appBar: AppBar(
         automaticallyImplyLeading: false,
         leading: BackButton(onPressed: widget.onBack),
+        toolbarHeight: MediaQuery.textScalerOf(context)
+            .scale(40)
+            .clamp(kToolbarHeight, double.infinity),
         centerTitle: false,
         titleSpacing: 0,
         title: bot == null
             ? const Text('Bots')
-            : Row(
-                children: [
-                  BotAvatar(bot: bot, size: 35),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          bot.name,
-                          style: Theme.of(context).textTheme.titleMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          '${bot.providerName} · ${botStatus(l, bot)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            : BotIdentity(bot: bot, compact: true),
         actions: [
           if (bot != null) BotCallButton(bot: bot),
           if (thread != null)

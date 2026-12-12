@@ -6,6 +6,7 @@ import '../../models/messages.dart';
 import 'bot_avatar.dart';
 import 'bot_calls.dart';
 import 'bot_editor.dart';
+import 'bot_identity.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
@@ -24,88 +25,179 @@ class BotStories extends StatelessWidget {
     }
     final l = AppLocalizations.of(context);
     final state = cubit.state;
-    final colors = Theme.of(context).colorScheme;
     if (state.error != null && !state.loaded) {
       return BotErrorBanner(state.error!, retry: cubit.refresh);
     }
-    if (state.bots.isEmpty) {
-      if (!state.loaded) return const SizedBox.shrink();
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          key: const ValueKey('bot_first'),
-          icon: const Icon(Icons.add_circle_outline_rounded),
-          label: Text(l.botCreate),
-          onPressed: () => editBot(context),
-        ),
-      );
-    }
-    final call = state.canCall;
-    final extent = 66 + MediaQuery.textScalerOf(context).scale(17);
+    if (!state.loaded && state.bots.isEmpty) return const SizedBox.shrink();
+
+    final first = state.bots.isEmpty;
+    final scaler = MediaQuery.textScalerOf(context);
+    final labelSize = scaler.scale(12);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 6),
       child: SizedBox(
-        height: extent,
+        height: 62 + labelSize * 1.4,
         child: ListView.builder(
           key: const ValueKey('bot_stories'),
           scrollDirection: Axis.horizontal,
-          itemExtent: 74,
-          itemCount: state.bots.length + (call ? 2 : 1),
+          padding: EdgeInsets.zero,
+          itemExtent: 74 * (labelSize / 12).clamp(1, 2.5),
+          itemCount: first ? 1 : state.bots.length + (state.canCall ? 2 : 1),
           itemBuilder: (context, index) {
-            final BotProfile? bot = index < state.bots.length
-                ? state.bots[index]
-                : null;
+            if (first) {
+              return _Story(
+                key: const ValueKey('bot_first'),
+                label: l.botCreate,
+                onTap: () => editBot(context),
+                child: const _StoryAction(
+                  Icons.smart_toy_outlined,
+                  create: true,
+                ),
+              );
+            }
+            if (index < state.bots.length) {
+              final bot = state.bots[index];
+              return _Story(
+                key: ValueKey('bot_story_${bot.id}'),
+                label: bot.name,
+                status: [
+                  botStatus(l, bot),
+                  if (bot.calling) l.botConnected,
+                ].join(' · '),
+                unread: bot.unread != null,
+                onTap: () => openBots(context, id: bot.id),
+                child: BotAvatar(bot: bot, size: 50),
+              );
+            }
             final share = index > state.bots.length;
-            final label = bot?.name ?? (share ? l.botCall : l.botAll);
-            return Tooltip(
-              message: label,
-              child: InkWell(
-                key: ValueKey(
-                  'bot_story_${bot?.id ?? (share ? "call" : "all")}',
-                ),
-                borderRadius: BorderRadius.circular(16),
-                onTap: () => share
-                    ? selectSessionsForCall(context)
-                    : openBots(context, id: bot?.id),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (bot != null)
-                      BotAvatar(bot: bot, size: 50)
-                    else
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHigh,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          share ? Icons.call_outlined : Icons.grid_view_rounded,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    const SizedBox(height: 5),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              fontWeight: bot?.unread != null
-                                  ? FontWeight.w700
-                                  : null,
-                            ),
-                      ),
-                    ),
-                  ],
-                ),
+            return _Story(
+              key: ValueKey(share ? 'bot_story_call' : 'bot_story_all'),
+              label: share ? l.botCall : l.botAll,
+              onTap: () =>
+                  share ? selectSessionsForCall(context) : openBots(context),
+              child: _StoryAction(
+                share ? Icons.call_outlined : Icons.grid_view_rounded,
               ),
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+class _Story extends StatelessWidget {
+  const _Story({
+    required super.key,
+    required this.label,
+    required this.child,
+    required this.onTap,
+    this.status,
+    this.unread = false,
+  });
+
+  final String label;
+  final String? status;
+  final Widget child;
+  final VoidCallback onTap;
+  final bool unread;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final title = [label, ?status].join(' · ');
+    return Semantics(
+      button: true,
+      label: title,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: title,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              child,
+              const SizedBox(height: 5),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    height: 1.35,
+                    letterSpacing: 0,
+                    color: status == null
+                        ? botSecondaryText(context)
+                        : theme.colorScheme.onSurface,
+                    fontWeight: unread ? FontWeight.w700 : null,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StoryAction extends StatelessWidget {
+  const _StoryAction(this.icon, {this.create = false});
+
+  final IconData icon;
+  final bool create;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox.square(
+      dimension: 50,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.all(1),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colors.surfaceContainerHigh,
+                  shape: CircleBorder(
+                    side: BorderSide(color: colors.outlineVariant, width: .6),
+                  ),
+                ),
+                child: Icon(
+                  icon,
+                  size: create ? 25 : 21,
+                  color: botSecondaryText(context),
+                ),
+              ),
+            ),
+          ),
+          if (create)
+            PositionedDirectional(
+              bottom: 0,
+              end: 0,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colors.primary,
+                  shape: CircleBorder(
+                    side: BorderSide(width: 2, color: colors.surface),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Icon(
+                    Icons.add_rounded,
+                    size: 15,
+                    color: colors.onPrimary,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -256,90 +348,91 @@ class _BotCard extends StatelessWidget {
     final state = context.read<BotCubit>().state;
     final projects = state.assigned(bot).map((p) => p.name).join(' · ');
     final preview = bot.error != null ? botError(l, bot.error!) : bot.preview;
+    final secondary = botSecondaryText(context);
     return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
-      margin: const EdgeInsets.only(bottom: 12),
-      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         key: ValueKey('bot_card_${bot.id}'),
         onTap: () => openBots(context, id: bot.id),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 10, 8),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  BotAvatar(bot: bot, size: 52),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  Expanded(child: BotIdentity(bot: bot)),
+                  IconButtonTheme(
+                    data: IconButtonThemeData(
+                      style: IconButton.styleFrom(
+                        foregroundColor: secondary,
+                        iconSize: 19,
+                        minimumSize: const Size.square(44),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                    child: Row(
                       children: [
-                        Text(
-                          bot.name,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          '${bot.providerName} · ${botStatus(l, bot)}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: bot.needsAttention
-                                ? theme.colorScheme.primary
-                                : theme.colorScheme.onSurfaceVariant,
-                          ),
+                        if (state.canCall && bot.isCodex)
+                          BotCallButton(bot: bot),
+                        IconButton(
+                          key: ValueKey('bot_edit_${bot.id}'),
+                          tooltip: l.botEdit,
+                          onPressed: () => editBot(context, existing: bot),
+                          icon: const Icon(Icons.edit_outlined),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: l.botEdit,
-                    onPressed: () => editBot(context, existing: bot),
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                  ),
                 ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                projects.isEmpty ? l.botNoProjects : projects,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
               ),
               if (preview != null && preview.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(top: 6, right: 4),
+                  padding: const EdgeInsets.only(top: 9),
                   child: Text(
                     preview,
-                    maxLines: 3,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium,
+                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
                   ),
                 ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 12),
               Row(
                 children: [
-                  const Icon(Icons.account_tree_outlined, size: 16),
+                  Icon(Icons.folder_outlined, size: 15, color: secondary),
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      '${l.botWorkers} ${bot.workers}',
-                      style: theme.textTheme.labelMedium,
+                      projects.isEmpty ? l.botNoProjects : projects,
+                      maxLines: projects.isEmpty ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: secondary,
+                      ),
                     ),
                   ),
-                  if (state.canCall && bot.isCodex)
-                    BotCallButton(bot: bot)
-                  else
-                    const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Icon(Icons.chevron_right_rounded, size: 18),
+                  if (bot.workers > 0) ...[
+                    const SizedBox(width: 10),
+                    Tooltip(
+                      message: '${l.botWorkers} ${bot.workers}',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.account_tree_outlined,
+                            size: 14,
+                            color: secondary,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '${bot.workers}',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: secondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ],
                 ],
               ),
             ],

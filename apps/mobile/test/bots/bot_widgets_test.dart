@@ -128,6 +128,11 @@ class _ScreenCubit extends BotCubit {
     );
   }
 
+  void empty({bool loaded = true, BotDisplay display = BotDisplay.stories}) =>
+      emit(
+        state.copyWith(bots: [], threads: {}, loaded: loaded, display: display),
+      );
+
   void disconnect() => emit(BotState(display: state.display));
   void showCall(BotCallState call) => emit(state.copyWith(activeCall: call));
 
@@ -312,6 +317,59 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Tama'), findsOneWidget);
       expect(find.byType(Image), findsOneWidget);
+    },
+  );
+
+  testWidgets('first bot occupies the same story slot and opens the editor', (
+    tester,
+  ) async {
+    cubit.empty(loaded: false);
+    await tester.pumpWidget(_app(cubit, const BotStories(embedded: true)));
+    expect(_key('bot_first'), findsNothing);
+
+    cubit.empty(display: BotDisplay.tabs);
+    await tester.pumpAndSettle();
+    final first = _key('bot_first');
+    final slot = tester.getRect(first);
+    expect(slot.shortestSide, greaterThanOrEqualTo(48));
+    expect(find.bySemanticsLabel('Bot を作成'), findsOneWidget);
+    expect(_key('bot_story_all'), findsNothing);
+    expect(_key('bot_story_call'), findsNothing);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(_key('bot_name'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+
+    cubit.show(_thread(), display: BotDisplay.tabs);
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    expect(tester.getRect(_key('bot_story_bot')), slot);
+    expect(_key('bot_story_all'), findsOneWidget);
+    expect(_key('bot_story_call'), findsOneWidget);
+    await tester.pumpWidget(_app(cubit, const BotStories(embedded: false)));
+    expect(_key('bot_stories'), findsNothing);
+  });
+
+  testWidgets(
+    'a compact bot list keeps the preview and both actions accessible',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(300, 650);
+      addTearDown(tester.view.reset);
+      cubit.show(
+        BotThread({
+          'bot': {..._bot, 'lastMessage': 'テスト完了'},
+        }),
+      );
+      await tester.pumpWidget(_app(cubit, const BotsScreen()));
+      expect(find.text('テスト完了'), findsOneWidget);
+      expect(find.textContaining('担当 worker 0'), findsNothing);
+      expect(_key('bot_call_bot'), findsOneWidget);
+      await tester.tap(_key('bot_edit_bot'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_name'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 
