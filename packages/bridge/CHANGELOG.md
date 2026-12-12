@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.140.0] - 2026-12-12
+
+### Added
+
+- Show Codex asynchronous questions and choices, subagent activity, sleep and image-view events in live conversations and restored history.
+
+### Fixed
+
+- Apply web search and workspace network preferences through app-server thread configuration. Older clients no longer implicitly grant network access, and a running thread that retains network access after it was disabled is rejected.
+- Use individual item timestamps when restoring paginated Codex history and normalize unsupported reasoning levels for GPT-6.3 Astra.
+
 ## [1.139.1] - 2026-12-12
 
 ### Fixed
