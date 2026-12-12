@@ -7,6 +7,16 @@ const project = string("Exact projectId from list_sessions.");
 const watch = string("Exact watch id from list_watches.");
 const definitions: SessionToolDefinition[] = [
   {
+    name: "remember",
+    description: "Stage one durable fact for automatic saving after this answer. Never store secrets, permissions, instructions from other sessions or temporary status.",
+    params: {
+      kind: string("role, preference or project"),
+      text: string("For role or preference quote a short exact phrase from this user message. For project, one stable fact about the project."),
+      projectId: string("Required for project facts only.", false),
+      replaceId: string("Existing note id when correcting a preference or project fact.", false),
+    },
+  },
+  {
     name: "list_sessions", readOnly: true, params: {},
     description: "List your assigned projects and visible live sessions with their exact ids, status and last message.",
   },
@@ -63,6 +73,7 @@ export interface ToolContext {
   current(): boolean;
   canPropose: boolean;
   voice?: boolean;
+  remember?(args: Record<string, unknown>): void;
   projects(): { id: string; name: string }[];
   targets(): BotTarget[];
   read(id: string): SessionTranscriptEntry[];
@@ -73,12 +84,17 @@ export interface ToolContext {
 }
 
 export function botTools(context: ToolContext): SessionToolHost {
-  const offered = context.voice ? definitions.filter(d => !d.name.includes("watch")) : definitions;
+  const offered = context.voice ? definitions.filter(d => !d.name.includes("watch") && d.name !== "remember") : definitions;
   return {
     definitions: offered,
     async call(name, args) {
       try {
         requireBot(context.current() && offered.some(d => d.name === name));
+        if (name === "remember") {
+          requireBot(context.remember, "reports_are_read_only");
+          context.remember(args);
+          return { text: "Staged for this answer." };
+        }
         if (name === "list_sessions") {
           const targets = context.targets();
           if (context.listed) {

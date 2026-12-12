@@ -10931,11 +10931,11 @@ abstract class AppLocalizations {
   /// **'役割'**
   String get botRole;
 
-  /// No description provided for @botRoleHint.
+  /// No description provided for @botFirstTask.
   ///
   /// In ja, this message translates to:
-  /// **'例　実装とレビューの状況を整理する'**
-  String get botRoleHint;
+  /// **'まず、どんな仕事を任せたいですか？\n会話から役割や好み、担当プロジェクトで学んだことを覚えます。'**
+  String get botFirstTask;
 
   /// No description provided for @botMemory.
   ///
@@ -10943,11 +10943,11 @@ abstract class AppLocalizations {
   /// **'記憶'**
   String get botMemory;
 
-  /// No description provided for @botMemoryHint.
+  /// No description provided for @botRemembered.
   ///
   /// In ja, this message translates to:
-  /// **'次の相談にも引き継ぐ好みや決定事項'**
-  String get botMemoryHint;
+  /// **'記憶を更新しました'**
+  String get botRemembered;
 
   /// No description provided for @botProjects.
   ///
@@ -10964,8 +10964,14 @@ abstract class AppLocalizations {
   /// No description provided for @botProjectHint.
   ///
   /// In ja, this message translates to:
-  /// **'通常のセッション一覧でプロジェクトを作成できます。'**
+  /// **'「管理」からプロジェクトを追加できます。'**
   String get botProjectHint;
+
+  /// No description provided for @botForgetProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当を外したプロジェクトの記憶は削除されます。'**
+  String get botForgetProject;
 
   /// No description provided for @botScopeChange.
   ///

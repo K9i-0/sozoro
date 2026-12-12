@@ -185,7 +185,7 @@ export async function handleListRecentSessions(
       ) {
         return;
       }
-      server.bots?.scope?.rememberRecent([...sessions, ...(pinnedSessions ?? [])]);
+      if (server.bots?.enabled) server.bots.scope.rememberRecent([...sessions, ...(pinnedSessions ?? [])]);
       server.send(ws, {
         type: "recent_sessions",
         sessions,

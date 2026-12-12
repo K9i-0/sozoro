@@ -79,8 +79,12 @@ export class BotScope {
     for (const path of new Set(paths)) {
       if (!path || !isAbsolute(path)) continue;
       const real = this.allowed(path);
-      if (!real || !basename(real) || seen.has(real) ||
-          !statSync(real, { throwIfNoEntry: false })?.isDirectory()) continue;
+      if (!real || !basename(real) || seen.has(real)) continue;
+      try {
+        if (!statSync(real).isDirectory()) continue;
+      } catch {
+        continue; // A recent folder can disappear or lose access during enumeration.
+      }
       const id = "folder-" + createHash("sha256").update(real).digest("hex");
       if (bot && !bot.projectIds.includes(id)) continue;
       const folderPath = normalizeWorkspaceRoots(this.server, [path]).roots?.[0];
@@ -145,13 +149,14 @@ export class BotScope {
       const assignment = workspaceForRuntimeSession(this.server, session);
       const primary = this.allowed(session.projectPath);
       if (!primary || !roots.has(primary)) continue;
-      const project = (!assignment?.projectId && projects.find(p => p.folderPath && p.roots.includes(primary))) ||
-        projects.find(p => assignment?.projectId
-        ? p.id === assignment.projectId && p.roots.includes(primary) : p.roots.includes(primary));
-      if (!project) continue;
+      // A source, a worker reply and the facts learned from it must all
+      // belong to one assignment covering the entire conversation.
       const extra = [...(assignment?.rootPaths ?? []), ...(session.additionalRoots ?? []),
-        ...(session.codexSettings?.additionalWritableRoots ?? [])];
-      if (!extra.every(path => roots.has(this.allowed(path) ?? ""))) continue;
+        ...(session.codexSettings?.additionalWritableRoots ?? [])].map(path => this.allowed(path));
+      const matches = projects.filter(p => (!assignment?.projectId || p.id === assignment.projectId) &&
+        p.roots.includes(primary) && extra.every(path => path && p.roots.includes(path)));
+      const project = matches.find(p => p.folderPath) ?? matches[0];
+      if (!project) continue;
       if (session.worktreePath) {
         const worktree = this.allowed(session.worktreePath);
         if (!worktree || dirname(worktree) !== resolve(worktreesRoot(primary))) continue;

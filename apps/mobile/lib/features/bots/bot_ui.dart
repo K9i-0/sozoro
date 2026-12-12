@@ -12,14 +12,25 @@ import 'bot_client.dart';
 import 'bot_models.dart';
 import 'state/bot_cubit.dart';
 
-Future<T?> showBotEditor<T>(BuildContext context, Widget page) {
+bool wideBotLayout(BuildContext context) {
   final breakpoint =
       context.read<SettingsCubit?>()?.state.multiPaneBreakpoint ??
       kWorkspaceDefaultMultiPaneBreakpoint;
-  if (MediaQuery.sizeOf(context).width < breakpoint) {
-    return Navigator.of(
-      context,
-    ).push<T>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => page));
+  return MediaQuery.sizeOf(context).width >= breakpoint;
+}
+
+Future<T?> showBotEditor<T>(
+  BuildContext context,
+  Widget page, {
+  bool fullscreenDialog = true,
+}) {
+  if (!wideBotLayout(context)) {
+    return Navigator.of(context).push<T>(
+      MaterialPageRoute(
+        fullscreenDialog: fullscreenDialog,
+        builder: (_) => page,
+      ),
+    );
   }
   return showDialog<T>(
     context: context,

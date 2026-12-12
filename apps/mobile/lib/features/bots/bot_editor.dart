@@ -19,8 +19,12 @@ Future<void> editBot(
   BuildContext context, {
   BotProfile? existing,
   String? provider,
+  bool showMemory = false,
 }) async {
   final cubit = context.read<BotCubit>();
+  final bridgeId = cubit.bridgeId;
+  await cubit.refresh();
+  if (!context.mounted || bridgeId != cubit.bridgeId) return;
   if (existing != null) {
     await cubit.load(existing.id);
     if (!context.mounted) return;
@@ -34,7 +38,7 @@ Future<void> editBot(
   if (!context.mounted) return;
   final id = await showBotEditor<String>(
     context,
-    BotEditor(bot: existing, provider: provider),
+    BotEditor(bot: existing, provider: provider, showMemory: showMemory),
   );
   if (id == null) return;
   await cubit.refresh();
@@ -42,7 +46,13 @@ Future<void> editBot(
 }
 
 class BotEditor extends StatefulWidget {
-  const BotEditor({super.key, this.bot, this.provider});
+  const BotEditor({
+    super.key,
+    this.bot,
+    this.provider,
+    this.showMemory = false,
+  });
+  final bool showMemory;
   final BotProfile? bot;
   final String? provider;
   @override
@@ -52,7 +62,8 @@ class BotEditor extends StatefulWidget {
 class _BotEditorState extends State<BotEditor> {
   late final _name = TextEditingController(text: widget.bot?.name);
   late final _model = TextEditingController(text: widget.bot?.model);
-  String _query = "";
+  String _query = '';
+  final _forget = <String>{};
 
   late String _provider = widget.bot?.provider ?? widget.provider ?? 'codex';
   late final _selected = <String>{...?widget.bot?.projectIds};
@@ -111,11 +122,13 @@ class _BotEditorState extends State<BotEditor> {
         args: {
           'version': ?bot?.version,
           'icon': ?_icon,
+          if (_forget.any((id) => id != 'role' && id != 'memory'))
+            'forget': _forget.difference({'role', 'memory'}).toList(),
           'config': {
             'name': _name.text.trim(),
             'model': _model.text.trim(),
-            'role': bot?.role ?? '',
-            'memory': bot?.memory ?? '',
+            'role': _forget.contains('role') ? '' : bot?.role ?? '',
+            'memory': _forget.contains('memory') ? '' : bot?.memory ?? '',
             'provider': _provider,
             'projectIds': projects,
           },
@@ -132,14 +145,33 @@ class _BotEditorState extends State<BotEditor> {
     }
   }
 
-  Future<void> _pick() async {
-    final l = AppLocalizations.of(context);
-    final cubit = context.read<BotCubit>();
-    final kind = await showModalBottomSheet<String>(
+  Future<String?> _picker(Widget child) {
+    if (wideBotLayout(context)) {
+      return showDialog<String>(
+        context: context,
+        builder: (_) => Dialog(
+          clipBehavior: Clip.antiAlias,
+          constraints: const BoxConstraints(maxWidth: 420, maxHeight: 580),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: child,
+          ),
+        ),
+      );
+    }
+    return showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       useSafeArea: true,
-      builder: (context) => SafeArea(
+      builder: (_) => child,
+    );
+  }
+
+  Future<void> _pick() async {
+    final l = AppLocalizations.of(context);
+    final cubit = context.read<BotCubit>();
+    final kind = await _picker(
+      SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
@@ -183,11 +215,9 @@ class _BotEditorState extends State<BotEditor> {
               .showSnackBar(SnackBar(content: Text(l.botNoPet)));
           return;
         }
-        final petId = await showModalBottomSheet<String>(
-          context: context,
-          showDragHandle: true,
-          useSafeArea: true,
-          builder: (context) => SafeArea(
+        setState(() => _loadingIcon = false);
+        final petId = await _picker(
+          SafeArea(
             child: ListView(
               shrinkWrap: true,
               children: [
@@ -210,7 +240,8 @@ class _BotEditorState extends State<BotEditor> {
             ),
           ),
         );
-        if (petId == null) return;
+        if (!mounted || petId == null) return;
+        setState(() => _loadingIcon = true);
         input = {'kind': 'host', 'petId': petId};
       } else {
         final file = await openFile(
@@ -267,6 +298,8 @@ class _BotEditorState extends State<BotEditor> {
         .map((p) => p.id)
         .where(_selected.contains)
         .toSet();
+    final removed =
+        bot != null && bot.projectIds.any((id) => !selected.contains(id));
     final enabled = !_saving && !_loadingIcon && _canEdit(cubit);
     final error = !state.visible || _bridgeId != cubit.bridgeId
         ? 'disconnected'
@@ -275,6 +308,48 @@ class _BotEditorState extends State<BotEditor> {
         : !_canEdit(cubit)
         ? state.error ?? 'version_conflict'
         : _error;
+    final wide = wideBotLayout(context);
+    final avatar = Center(
+      child: InkWell(
+        key: const ValueKey('bot_icon'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: enabled ? _pick : null,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            children: [
+              if (_loadingIcon)
+                const SizedBox.square(
+                  dimension: 60,
+                  child: Center(child: CircularProgressIndicator.adaptive()),
+                )
+              else
+                BotAvatar(
+                  bot: _icon == null ? bot : null,
+                  preview: _preview,
+                  size: wide ? 58 : 76,
+                ),
+              const SizedBox(height: 8),
+              Text(
+                l.botIcon,
+                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final name = TextField(
+      key: const ValueKey('bot_name'),
+      controller: _name,
+      maxLength: 60,
+      textInputAction: TextInputAction.next,
+      decoration: InputDecoration(
+        labelText: l.botName,
+        counterText: '',
+        border: const OutlineInputBorder(),
+      ),
+    );
     return Scaffold(
       appBar: AppBar(
         leading: const CloseButton(),
@@ -298,6 +373,19 @@ class _BotEditorState extends State<BotEditor> {
             constraints: const BoxConstraints(maxWidth: 620),
             child: Column(
               children: [
+                if (removed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 20,
+                    ),
+                    child: Text(
+                      l.botForgetProject,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
                 if (error != null)
                   Padding(
                     padding: const EdgeInsets.all(12),
@@ -312,55 +400,19 @@ class _BotEditorState extends State<BotEditor> {
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                     children: [
-                      Center(
-                        child: InkWell(
-                          key: const ValueKey('bot_icon'),
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: enabled ? _pick : null,
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Column(
-                              children: [
-                                if (_loadingIcon)
-                                  const SizedBox.square(
-                                    dimension: 60,
-                                    child: Center(
-                                      child:
-                                          CircularProgressIndicator.adaptive(),
-                                    ),
-                                  )
-                                else
-                                  BotAvatar(
-                                    bot: _icon == null ? bot : null,
-                                    preview: _preview,
-                                    size: 76,
-                                  ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  l.botIcon,
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        key: const ValueKey('bot_name'),
-                        controller: _name,
-                        maxLength: 60,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: l.botName,
-                          counterText: '',
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
+                      if (wide)
+                        Row(
+                          children: [
+                            avatar,
+                            const SizedBox(width: 20),
+                            Expanded(child: name),
+                          ],
+                        )
+                      else ...[
+                        avatar,
+                        const SizedBox(height: 16),
+                        name,
+                      ],
                       BotSection(l.botProvider),
                       if (bot == null)
                         SegmentedButton<String>(
@@ -392,6 +444,59 @@ class _BotEditorState extends State<BotEditor> {
                           border: const OutlineInputBorder(),
                         ),
                       ),
+                      if (bot != null && bot.notes.isNotEmpty)
+                        ExpansionTile(
+                          initiallyExpanded: widget.showMemory,
+                          tilePadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.auto_stories_outlined),
+                          title: Text(
+                            '${l.botMemory} · ${bot.notes.length - _forget.length}',
+                          ),
+                          children: [
+                            for (final note in bot.notes)
+                              ListTile(
+                                key: ValueKey('bot_note_${note.id}'),
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  note.id == 'role'
+                                      ? l.botRole
+                                      : projects
+                                                .where(
+                                                  (p) => p.id == note.projectId,
+                                                )
+                                                .firstOrNull
+                                                ?.name ??
+                                            l.botMemory,
+                                ),
+                                subtitle: Text(
+                                  note.text,
+                                  style: TextStyle(
+                                    decoration: _forget.contains(note.id)
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: _forget.contains(note.id)
+                                      ? MaterialLocalizations.of(context)
+                                            .cancelButtonLabel
+                                      : l.delete,
+                                  icon: Icon(
+                                    _forget.contains(note.id)
+                                        ? Icons.undo
+                                        : Icons.delete_outline,
+                                  ),
+                                  onPressed: !enabled
+                                      ? null
+                                      : () => setState(() {
+                                          if (!_forget.add(note.id)) {
+                                            _forget.remove(note.id);
+                                          }
+                                        }),
+                                ),
+                              ),
+                          ],
+                        ),
                       BotSection(
                         l.botProjects,
                         trailing: TextButton.icon(

@@ -421,6 +421,8 @@ class _Timeline extends StatelessWidget {
           child: Text(
             thread.bot.role.isNotEmpty
                 ? thread.bot.role
+                : thread.bot.autoMemory
+                ? AppLocalizations.of(context).botFirstTask
                 : AppLocalizations.of(context).botIntro,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyLarge,
@@ -554,6 +556,14 @@ class _Post extends StatelessWidget {
               )
             else
               CcpocketMarkdown(data: post.text),
+            if (post.remembered.isNotEmpty)
+              TextButton.icon(
+                key: ValueKey('bot_remembered_${post.id}'),
+                onPressed: () =>
+                    editBot(context, existing: thread.bot, showMemory: true),
+                icon: const Icon(Icons.auto_stories_outlined, size: 16),
+                label: Text(l.botRemembered),
+              ),
             if (post.sources.length > 3)
               Material(
                 type: MaterialType.transparency,

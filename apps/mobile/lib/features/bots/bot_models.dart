@@ -27,6 +27,12 @@ class BotProject {
   final List<String> roots;
 }
 
+class BotNote {
+  const BotNote(this.id, this.text, {this.projectId});
+  final String id, text;
+  final String? projectId;
+}
+
 class BotProfile {
   BotProfile(BotJson json)
     : id = json['id'] as String,
@@ -37,6 +43,19 @@ class BotProfile {
       projectIds = botIds(json['projectIds']),
       role = json['role'] as String? ?? '',
       memory = json['memory'] as String? ?? '',
+      autoMemory = json.containsKey('notes'),
+      notes = [
+        if ((json['role'] as String? ?? '').isNotEmpty)
+          BotNote('role', json['role'] as String),
+        if ((json['memory'] as String? ?? '').isNotEmpty)
+          BotNote('memory', json['memory'] as String),
+        for (final note in botRows(json['notes']))
+          BotNote(
+            note['id'] as String,
+            note['text'] as String,
+            projectId: note['projectId'] as String?,
+          ),
+      ],
       icon = json['icon']?['revision'] as String?,
       lastMessage = json['lastMessage'] as String?,
       unread = json['unread'] as String?,
@@ -53,7 +72,8 @@ class BotProfile {
   final String id, name, provider, model, role, memory;
   final String? lastMessage, icon, unread, reportSessionId, error;
   final int version, workers, pending, watchCount;
-  final bool busy, waiting, calling;
+  final bool busy, waiting, calling, autoMemory;
+  final List<BotNote> notes;
   final List<String> projectIds, sessionIds;
 
   bool get isCodex => provider == 'codex';
@@ -106,9 +126,11 @@ class BotPost {
       operationId = json['operationId'] as String?,
       watchId = json['watchId'] as String?,
       speaker = json['speaker'] as String?,
+      remembered = botIds(json['remembered']),
       sources = botRows(json['sources']).map(BotSource.new).toList();
   final String id, text, role;
   final String? operationId, watchId, speaker;
+  final List<String> remembered;
   final int at;
   final List<BotSource> sources;
 }

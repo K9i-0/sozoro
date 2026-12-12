@@ -5908,13 +5908,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botRole => '役割';
 
   @override
-  String get botRoleHint => '例　実装とレビューの状況を整理する';
+  String get botFirstTask =>
+      'まず、どんな仕事を任せたいですか？\n会話から役割や好み、担当プロジェクトで学んだことを覚えます。';
 
   @override
   String get botMemory => '記憶';
 
   @override
-  String get botMemoryHint => '次の相談にも引き継ぐ好みや決定事項';
+  String get botRemembered => '記憶を更新しました';
 
   @override
   String get botProjects => '担当プロジェクト';
@@ -5923,7 +5924,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botNoProjects => '担当なし。参照・委任できるセッションはありません。';
 
   @override
-  String get botProjectHint => '通常のセッション一覧でプロジェクトを作成できます。';
+  String get botProjectHint => '「管理」からプロジェクトを追加できます。';
+
+  @override
+  String get botForgetProject => '担当を外したプロジェクトの記憶は削除されます。';
 
   @override
   String get botScopeChange => '担当を変更すると進行中の相談と通話を終了し、次回から新しい会話で相談します。履歴は残ります。';

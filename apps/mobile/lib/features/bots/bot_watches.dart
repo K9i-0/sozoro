@@ -99,7 +99,11 @@ class WatchDetails extends StatelessWidget {
 }
 
 Future<String?> manageWatches(BuildContext context, BotThread thread) =>
-    showBotEditor<String>(context, _Watches(thread: thread));
+    showBotEditor<String>(
+      context,
+      _Watches(thread: thread),
+      fullscreenDialog: false,
+    );
 
 class _Watches extends StatelessWidget {
   const _Watches({required this.thread});
@@ -152,7 +156,9 @@ class _Watches extends StatelessWidget {
     final available = state.visible && state.canWatch && current != null;
     return Scaffold(
       appBar: AppBar(
-        leading: const CloseButton(),
+        leading: ModalRoute.of(context) is DialogRoute
+            ? const CloseButton()
+            : null,
         title: Text(l.botWatches),
         actions: [
           if (available)

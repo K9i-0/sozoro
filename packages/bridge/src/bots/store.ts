@@ -143,7 +143,9 @@ export class BotStore {
   saveProfile(bot: BotRecord): void {
     const path = this.folder(bot.id);
     atomicWrite(join(path, "ROLE.md"), bot.role);
-    atomicWrite(join(path, "MEMORY.md"), bot.memory);
+    atomicWrite(join(path, "MEMORY.md"), [
+      bot.memory, ...(bot.notes ?? []).map(n => "- [" + (n.projectId ?? "user") + "] " + n.text),
+    ].filter(Boolean).join("\n"));
   }
 
   save(): void {

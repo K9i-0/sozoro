@@ -73,7 +73,8 @@ class BotCubit extends Cubit<BotState> {
             unawaited(hangup(reason: message.reason, notify: false));
           }
           _schedule();
-        } else if (message is ProjectsMessage) {
+        } else if (message is ProjectsMessage ||
+            message is RecentSessionsMessage) {
           _schedule();
         }
       }),

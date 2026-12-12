@@ -11,7 +11,7 @@ import { SessionToolRelay } from "../session-tool-relay.js";
 import { BotError, type BotRecord, requireBot } from "./protocol.js";
 import { atomicWrite } from "./store.js";
 
-export const TOOL_VERSION = 2;
+export const TOOL_VERSION = 3;
 export const INSTRUCTIONS = [
   "You are a Sozoro coordinator. Answer in the user's language. Use ONLY the supplied Sozoro session tools.",
   "Do not run commands, open files, edit code, use external tools or launch subagents.",

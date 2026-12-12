@@ -62,7 +62,8 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("create"), config, icon: iconInput.optional() }),
   z.strictObject({ op: z.literal("get"), botId }),
   z.strictObject({ op: z.literal("icon"), botId, revision: id }),
-  z.strictObject({ op: z.literal("update"), botId, version, config, icon: iconInput.optional() }),
+  z.strictObject({ op: z.literal("update"), botId, version, config, icon: iconInput.optional(),
+    forget: z.array(z.uuid()).max(64).optional() }),
   z.strictObject({ op: z.literal("delete"), botId, version }),
   z.strictObject({ op: z.literal("reset"), botId, version }),
   z.strictObject({ op: z.literal("read"), botId, messageId: id }),
@@ -120,6 +121,7 @@ export interface BotMessage {
   role: "user" | "assistant" | "reply" | "failure" | "watch" | "voice";
   text: string;
   sources?: BotSource[];
+  remembered?: string[];
   speaker?: "user" | "assistant";
   operationId?: string;
   watchId?: string;
@@ -161,7 +163,16 @@ export interface BotWatch {
   error?: string;
 }
 
+export interface BotNote {
+  id: string;
+  text: string;
+  projectId?: string;
+  roots?: string[];
+}
+
 export interface BotRecord extends BotConfig {
+  notes?: BotNote[];
+  offlineNotes?: BotNote[];
   folders?: string[];
   id: string;
   version: number;

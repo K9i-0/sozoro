@@ -5946,13 +5946,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botRole => '역할';
 
   @override
-  String get botRoleHint => '예　구현 및 검토 진행 상황 정리';
+  String get botFirstTask =>
+      '먼저 어떤 일을 맡기고 싶으세요?\n대화에서 제 역할과 선호 사항, 담당 프로젝트에서 배운 내용을 기억할게요.';
 
   @override
   String get botMemory => '기억';
 
   @override
-  String get botMemoryHint => '다음 대화에도 기억할 설정이나 결정 사항';
+  String get botRemembered => '기억을 업데이트했어요';
 
   @override
   String get botProjects => '담당 프로젝트';
@@ -5961,7 +5962,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botNoProjects => '담당 없음. 참조하거나 의뢰할 수 있는 세션이 없습니다.';
 
   @override
-  String get botProjectHint => '세션 목록에서 프로젝트를 만들 수 있습니다.';
+  String get botProjectHint => '관리에서 프로젝트를 추가할 수 있습니다.';
+
+  @override
+  String get botForgetProject => '담당에서 제외한 프로젝트의 기억은 삭제됩니다.';
 
   @override
   String get botScopeChange =>

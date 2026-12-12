@@ -5838,13 +5838,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botRole => '角色';
 
   @override
-  String get botRoleHint => '例如，整理实现和审查进度';
+  String get botFirstTask => '你想先让我做什么？\n我会记住我的职责、你的偏好和从负责的项目中学到的知识。';
 
   @override
   String get botMemory => '记忆';
 
   @override
-  String get botMemoryHint => '希望在后续咨询中保留的偏好和决定';
+  String get botRemembered => '已更新记忆';
 
   @override
   String get botProjects => '负责的项目';
@@ -5853,7 +5853,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botNoProjects => '未分配项目，无法查看或联系会话。';
 
   @override
-  String get botProjectHint => '可在会话列表中创建项目。';
+  String get botProjectHint => '可在“管理”中添加项目。';
+
+  @override
+  String get botForgetProject => '移除项目也会删除该项目的记忆。';
 
   @override
   String get botScopeChange => '变更项目将结束当前咨询和通话，并使用新对话。历史记录会保留。';

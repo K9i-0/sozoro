@@ -142,6 +142,7 @@ class _ScreenCubit extends BotCubit {
     commands.add({'op': op, 'botId': ?id, ...args});
     if (failWith != null) throw BotException(failWith!);
     if (op == 'pets') return {'pets': pets};
+    if (op == 'update') return {'bot': _bot};
     return {};
   }
 }
@@ -208,6 +209,56 @@ void main() {
     await cubit.close();
     bridge.dispose();
   });
+
+  testWidgets(
+    'first task and memory updates lead to review and selective deletion',
+    (tester) async {
+      final profile = {..._bot, 'notes': []};
+      cubit.show(BotThread({'bot': profile}));
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('どんな仕事'), findsOneWidget);
+      cubit.show(
+        BotThread({
+          'bot': {
+            ...profile,
+            'role': '進捗管理',
+            'memory': '既存の記憶',
+            'notes': [
+              {'id': 'one', 'text': 'GraphQL', 'projectId': 'project'},
+            ],
+          },
+          'messages': [
+            {
+              'role': 'assistant',
+              'text': '了解',
+              'at': 1,
+              'id': 'a',
+              'remembered': ['one'],
+            },
+          ],
+        }),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_remembered_a'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('記憶 · 3'));
+      final remove = find.descendant(
+        of: _key('bot_note_one'),
+        matching: find.byIcon(Icons.delete_outline),
+      );
+      await tester.ensureVisible(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_save'));
+      await tester.pumpAndSettle();
+      final update = cubit.commands.firstWhere((c) => c['op'] == 'update');
+      expect(update['forget'], ['one']);
+      expect(update['config']['memory'], '既存の記憶');
+      expect(update['config']['role'], '進捗管理');
+    },
+  );
 
   testWidgets(
     'wide editor shows folders, project management and pet thumbnails',

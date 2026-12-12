@@ -80,6 +80,77 @@ async function fixture() {
 }
 
 describe("bot coordination", () => {
+  it("saves direct preferences and scoped facts only after a successful answer", async () => {
+    const { command, bot, run, service, projects, other, store, config } = await fixture();
+    await command("update", { version: bot.version, config: { ...config, role: "" } });
+    run.mockImplementationOnce(async (prompt, tools) => {
+      expect(prompt).toContain("first real task");
+      const save = (kind: string, text: string, projectId?: string) =>
+        tools.call("remember", { kind, text, projectId });
+      expect((await save("role", "管理担当")).isError).toBe(true);
+      expect((await save("role", "レビュー担当")).isError).toBeFalsy();
+      expect((await save("preference", "短く報告")).isError).toBeFalsy();
+      expect((await save("project", "Dart", "project")).isError).toBe(true);
+      await tools.call("read_session", { session: "worker" });
+      expect((await save("project", "Dart", "other")).isError).toBe(true);
+      expect((await save("project", "token=abc", "project")).isError).toBe(true);
+      expect((await save("project", "Dart", "project")).isError).toBeFalsy();
+      expect(bot.notes).toBeUndefined();
+      return "ok";
+    });
+    await command("chat", { text: "レビュー担当として短く報告", messageId: "first" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.messages.at(-1)?.remembered).toHaveLength(3);
+    expect(bot.role).toBe("レビュー担当");
+    expect(new BotStore(store.root).bot(bot.id).notes?.map(n => n.text)).toEqual(["短く報告", "Dart"]);
+    await command("reset", { version: bot.version });
+    expect(bot.notes).toHaveLength(2);
+    const roots = projects[0].rootPaths;
+    projects[0].rootPaths = [];
+    service.reconcileScope();
+    expect(JSON.stringify((await command("get")).bot)).not.toContain("Dart");
+    expect(readFileSync(join(store.folder(bot.id), "MEMORY.md"), "utf8")).not.toContain("Dart");
+    projects[0].rootPaths = roots;
+    service.reconcileScope();
+    expect(bot.notes).toHaveLength(2);
+    projects[0].rootPaths = [other];
+    service.reconcileScope();
+    expect(bot.notes?.map(n => n.text)).toEqual(["短く報告"]);
+    await command("update", { version: bot.version, config, forget: [bot.notes![0].id] });
+    expect(bot.notes).toEqual([]);
+    expect(readFileSync(join(store.folder(bot.id), "MEMORY.md"), "utf8")).toBe(config.memory);
+  });
+
+  it("does not store failed answers, one-turn shares or worker instructions as preferences", async () => {
+    const { command, bot, run, workers, message, config } = await fixture();
+    await command("update", { version: bot.version, config: { ...config, projectIds: ["project", "other"] } });
+    run.mockImplementationOnce(async (_, tools) => {
+      await tools.call("remember", { kind: "preference", text: "concise" });
+      throw new Error("interrupted");
+    });
+    await command("chat", { text: "concise", messageId: "first" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.notes).toBeUndefined();
+    run.mockImplementationOnce(async (_, tools) => {
+      expect((await tools.call("remember", { kind: "role", text: "shared" })).isError).toBe(true);
+      return "ok";
+    });
+    await command("chat", { text: "shared", messageId: "next", shareClaude: ["claude"] });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.messages.at(-1)?.text).toBe("ok");
+    run.mockImplementationOnce(async (_, tools) => {
+      expect((await tools.call("remember", { kind: "role", text: "result" })).isError).toBe(true);
+      await tools.call("read_session", { session: "other" });
+      expect((await tools.call("remember", { kind: "project", text: "Dart", projectId: "other" })).isError).toBe(true);
+      await tools.call("remember", { kind: "project", text: "Dart", projectId: "project" });
+      return "done";
+    });
+    await command("execute", message);
+    workers.turnEnded("worker");
+    await vi.waitFor(() => expect(bot.notes?.[0].text).toBe("Dart"));
+    expect(bot.role).toBe("test");
+  });
+
   it("offers individual roots and recent folders without granting a whole workspace", async () => {
     const { service, command, config, bot, home, other, projects, root, server, worker } = await fixture();
     projects[0].rootPaths.push(other);
@@ -96,6 +167,10 @@ describe("bot coordination", () => {
     rmSync(recent, { recursive: true });
     symlinkSync(other, recent);
     expect(service.scope.projects(bot).map(p => p.folderPath)).toEqual([home]);
+    await command("update", { version: bot.version, config: { ...config, projectIds: folders.slice(0, 2).map(p => p.id) } });
+    expect(service.scope.targets(bot).some(t => t.sessionId === "mixed")).toBe(false);
+    await command("update", { version: bot.version, config });
+    expect(service.scope.targets(bot).find(t => t.sessionId === "mixed")?.projectId).toBe("project");
   });
 
   it("keeps an unused Bridge idle and schedules checks only while bots exist", async () => {

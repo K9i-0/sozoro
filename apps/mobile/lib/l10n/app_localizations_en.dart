@@ -6138,13 +6138,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botRole => 'Role';
 
   @override
-  String get botRoleHint => 'Summarize implementation and review progress';
+  String get botFirstTask =>
+      'What would you like me to work on first?\nI’ll remember my role, your preferences and what I learn about assigned projects.';
 
   @override
   String get botMemory => 'Memory';
 
   @override
-  String get botMemoryHint => 'Preferences and decisions to remember';
+  String get botRemembered => 'Memory updated';
 
   @override
   String get botProjects => 'Assigned projects';
@@ -6154,7 +6155,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'No projects assigned. No sessions can be read or contacted.';
 
   @override
-  String get botProjectHint => 'Create projects from the sessions list.';
+  String get botProjectHint => 'Add projects under Manage.';
+
+  @override
+  String get botForgetProject =>
+      'Removing a project also deletes its saved knowledge.';
 
   @override
   String get botScopeChange =>

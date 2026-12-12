@@ -31,7 +31,7 @@ export function callContext(bot: BotRecord, targets: BotTarget[], read?: CallHos
     if (budget > 16) text += "\n" + Buffer.from(line).subarray(0, budget - 8).toString();
   };
   add("Role: " + bot.role, 700);
-  add("Memory: " + bot.memory, 900);
+  add("Memory: " + [bot.memory, ...(bot.notes ?? []).filter(n => !n.projectId).map(n => n.text)].join("\n"), 900);
   if (read) {
     for (const target of targets) {
       const recent = read(target.sessionId).slice(-4).map(entry => entry.role + " " + entry.text.slice(-800));
