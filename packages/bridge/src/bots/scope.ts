@@ -1,5 +1,6 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { isPathWithinAllowedDirectory } from "../path-utils.js";
 import type { SessionInfo } from "../session.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
@@ -8,7 +9,7 @@ import { worktreesRoot } from "../worktree.js";
 import { type BotOperation, type BotRecord, type BotTarget, requireBot } from "./protocol.js";
 import type { BotStore } from "./store.js";
 
-export interface BotProject { id: string; name: string; roots: string[] }
+export interface BotProject { id: string; name: string; roots: string[]; folderPath?: string }
 
 export function canonical(path: string): string | undefined {
   try {
@@ -41,9 +42,22 @@ export class BotScope {
     return real && this.allowedReal(real) ? real : undefined;
   }
 
+  private recent = new Set<string>();
+
+  rememberRecent(sessions: unknown[]) {
+    for (const item of sessions) {
+      const path = (item as { projectPath?: unknown } | null)?.projectPath;
+      if (typeof path !== "string" || !isAbsolute(path)) continue;
+      this.recent.delete(path);
+      this.recent.add(path);
+      if (this.recent.size > 500) this.recent.delete(this.recent.values().next().value!);
+    }
+  }
+
   projects(bot?: BotRecord): BotProject[] {
     const result: BotProject[] = [];
-    for (const project of this.server.workspaceStore?.listProjects() ?? []) {
+    const workspaces = this.server.workspaceStore?.listProjects() ?? [];
+    for (const project of workspaces) {
       if (bot && !bot.projectIds.includes(project.id)) continue;
       const normalized = normalizeWorkspaceRoots(this.server, project.rootPaths).roots;
       if (!normalized) continue;
@@ -51,6 +65,28 @@ export class BotScope {
       if (roots.every((root): root is string => !!root)) {
         result.push({ id: project.id, name: project.name, roots });
       }
+    }
+    // Pin selected real paths independently of rolling session history. Only
+    // enumerate the catalogue for the picker, never on each bot tick.
+    const paths = bot ? bot.folders ?? [] : [
+      ...workspaces.flatMap(p => p.rootPaths),
+      ...(this.server.projectHistory?.getProjects() ?? []),
+      ...this.server.sessionManager.list().map(s => s.projectPath),
+      ...this.recent,
+      ...this.store.bots.flatMap(b => b.folders ?? []),
+    ];
+    const seen = new Set<string>();
+    for (const path of new Set(paths)) {
+      if (!path || !isAbsolute(path)) continue;
+      const real = this.allowed(path);
+      if (!real || !basename(real) || seen.has(real) ||
+          !statSync(real, { throwIfNoEntry: false })?.isDirectory()) continue;
+      const id = "folder-" + createHash("sha256").update(real).digest("hex");
+      if (bot && !bot.projectIds.includes(id)) continue;
+      const folderPath = normalizeWorkspaceRoots(this.server, [path]).roots?.[0];
+      if (!folderPath || this.allowed(folderPath) !== real) continue;
+      seen.add(real);
+      result.push({ id, name: basename(real), roots: [real], folderPath });
     }
     return result;
   }
@@ -109,7 +145,8 @@ export class BotScope {
       const assignment = workspaceForRuntimeSession(this.server, session);
       const primary = this.allowed(session.projectPath);
       if (!primary || !roots.has(primary)) continue;
-      const project = projects.find(p => assignment?.projectId
+      const project = (!assignment?.projectId && projects.find(p => p.folder && p.roots.includes(primary))) ||
+        projects.find(p => assignment?.projectId
         ? p.id === assignment.projectId && p.roots.includes(primary) : p.roots.includes(primary));
       if (!project) continue;
       const extra = [...(assignment?.rootPaths ?? []), ...(session.additionalRoots ?? []),

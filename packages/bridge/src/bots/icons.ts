@@ -40,17 +40,30 @@ async function petManifest(root: string, petId: string) {
 
 export async function hostPets(root = PET_ROOT) {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-  const pets: Array<{ id: string; name: string }> = [];
+  const pets: Array<{ id: string; name: string; thumbnail?: string }> = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.length > 128) continue;
     try {
       const { name } = await petManifest(root, entry.name);
-      pets.push({ id: entry.name, name });
+      const thumbnail = await petThumbnail(root, entry.name).catch(() => undefined);
+      pets.push({ id: entry.name, name, ...(thumbnail ? { thumbnail } : {}) });
     } catch {
       // An incomplete pet shouldn't prevent picking another.
     }
   }
   return pets;
+}
+
+async function petThumbnail(root: string, petId: string) {
+  const pet = await petManifest(root, petId);
+  const bytes = await readInside(pet.folder, pet.file, MAX_BYTES);
+  const image = sharp(bytes, { limitInputPixels: 1536 * 2288, failOn: "warning" });
+  const { width, height, format, hasAlpha, pages } = await image.metadata();
+  requireBot((pages ?? 1) === 1 && (format === "png" || format === "webp") &&
+    hasAlpha && width === 1536 && (height === 1872 || height === 2288));
+  const frame = await image.extract({ left: 0, top: 0, width: 192, height: 208 })
+    .resize(96, 104).webp().toBuffer();
+  return frame.toString("base64");
 }
 
 export async function prepareIcon(input?: BotIconInput, root = PET_ROOT) {

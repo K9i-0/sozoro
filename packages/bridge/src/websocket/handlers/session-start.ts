@@ -363,12 +363,13 @@ function createFromStart(
 export function createBotWorker(
   server: BridgeWebSocketServer,
   action: { provider: "codex" | "antigravity"; projectId: string; useWorktree: boolean },
+  folder?: string,
 ) {
   if (!action.projectId || !["codex", "antigravity"].includes(action.provider)) {
     throw new Error("Missing worker project or provider.");
   }
   const msg: StartMessage = {
-    type: "start", projectId: action.projectId, projectPath: ".",
+    type: "start", projectId: folder ? undefined : action.projectId, projectPath: folder ?? ".",
     provider: action.provider, permissionMode: "default", codexPermissionsMode: "default",
     useWorktree: action.useWorktree, networkAccessEnabled: false,
   };

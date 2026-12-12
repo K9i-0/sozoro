@@ -5,6 +5,7 @@ import 'package:ccpocket/features/bots/bot_avatar.dart';
 import 'package:ccpocket/features/bots/bot_calls.dart';
 import 'package:ccpocket/features/bots/bot_chat.dart';
 import 'package:ccpocket/features/bots/bot_client.dart';
+import 'package:ccpocket/features/bots/bot_editor.dart';
 import 'package:ccpocket/features/bots/bot_list.dart';
 import 'package:ccpocket/features/bots/bot_models.dart';
 import 'package:ccpocket/features/bots/bot_requests.dart';
@@ -104,6 +105,8 @@ class _ScreenCubit extends BotCubit {
 
   final commands = <BotJson>[];
   String? failWith;
+  List<BotJson> pets = [];
+  void projects(List<BotProject> list) => emit(state.copyWith(projects: list));
   void show(BotThread thread, {BotDisplay display = BotDisplay.stories}) {
     emit(
       state.copyWith(
@@ -138,6 +141,7 @@ class _ScreenCubit extends BotCubit {
   Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
     commands.add({'op': op, 'botId': ?id, ...args});
     if (failWith != null) throw BotException(failWith!);
+    if (op == 'pets') return {'pets': pets};
     return {};
   }
 }
@@ -204,6 +208,61 @@ void main() {
     await cubit.close();
     bridge.dispose();
   });
+
+  testWidgets(
+    'wide editor shows folders, project management and pet thumbnails',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 900);
+      addTearDown(tester.view.reset);
+      cubit.projects([
+        ...cubit.state.projects,
+        BotProject({
+          'id': 'f',
+          'folderPath': '/api',
+          'name': 'API',
+          'roots': ['/api'],
+        }),
+      ]);
+      cubit.pets = [
+        {
+          'id': 'tama',
+          'name': 'Tama',
+          'thumbnail': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        },
+      ];
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => editBot(context),
+              child: const Text('create'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('create'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(BotEditor)).width, 580);
+      expect(_key('bot_manage_projects'), findsOneWidget);
+      expect(_key('bot_project_project'), findsOneWidget);
+      await tester.tap(_key('bot_project_f'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CheckboxListTile>(_key('bot_project_f')).value,
+        isTrue,
+      );
+      expect(find.byType(TextField), findsNWidgets(2));
+      await tester.tap(_key('bot_icon'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_icon_host'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Tama'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'explicit hiding removes stories, worker badge and session call entrance',

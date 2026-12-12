@@ -80,6 +80,24 @@ async function fixture() {
 }
 
 describe("bot coordination", () => {
+  it("offers individual roots and recent folders without granting a whole workspace", async () => {
+    const { service, command, config, bot, home, other, projects, root, server, worker } = await fixture();
+    projects[0].rootPaths.push(other);
+    const recent = join(root, "recent");
+    mkdirSync(recent);
+    service.scope.rememberRecent([{ projectPath: recent }, { projectPath: "/" }]);
+    const folders = service.scope.projects().filter(p => p.folderPath);
+    expect(folders.map(p => p.folderPath)).toEqual([home, other, recent]);
+    await command("update", { version: bot.version, config: { ...config, projectIds: [folders[0].id, folders[2].id] } });
+    expect(service.scope.targets(bot).map(t => t.sessionId)).toEqual(["worker"]);
+    server.pendingSessionWorkspaces.set(worker.id, { kind: "project", projectId: "project", rootPaths: [home, other] });
+    expect(service.scope.targets(bot)).toEqual([]);
+    expect(service.scope.projects(bot).map(p => p.folderPath)).toEqual([home, recent]);
+    rmSync(recent, { recursive: true });
+    symlinkSync(other, recent);
+    expect(service.scope.projects(bot).map(p => p.folderPath)).toEqual([home]);
+  });
+
   it("keeps an unused Bridge idle and schedules checks only while bots exist", async () => {
     vi.useFakeTimers();
     const { service, server, request, config, root } = await fixture();

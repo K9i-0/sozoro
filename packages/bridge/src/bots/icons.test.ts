@@ -32,6 +32,11 @@ describe("bot artwork", () => {
       mkdirSync(dir);
       writeFileSync(join(dir, "pet.json"), JSON.stringify({ displayName: "Test", spritesheetPath: "image" }));
       writeFileSync(join(root, "sibling.png"), await sheet(1872).png().toBuffer());
+      writeFileSync(join(dir, "image"), await sheet(2288, .5).png().toBuffer());
+      const [pet] = await hostPets(root);
+      expect(await sharp(Buffer.from(pet.thumbnail!, "base64")).metadata())
+        .toMatchObject({ width: 96, height: 104 });
+      rmSync(join(dir, "image"));
       symlinkSync(join(root, "sibling.png"), join(dir, "image"));
       expect(await hostPets(root)).toEqual([{ name: "Test", id: "example" }]);
       await expect(prepareIcon({ kind: "host", petId: "example" }, root)).rejects.toThrow("invalid_icon");

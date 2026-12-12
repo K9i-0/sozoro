@@ -6,9 +6,31 @@ import '../../l10n/app_localizations.dart';
 import '../../theme/provider_style.dart';
 import '../../services/bridge_service.dart';
 import '../session_list/workspace_shell_screen.dart';
+import '../settings/state/settings_cubit.dart';
+import '../workspace/workspace_layout_metrics.dart';
 import 'bot_client.dart';
 import 'bot_models.dart';
 import 'state/bot_cubit.dart';
+
+Future<T?> showBotEditor<T>(BuildContext context, Widget page) {
+  final breakpoint =
+      context.read<SettingsCubit?>()?.state.multiPaneBreakpoint ??
+      kWorkspaceDefaultMultiPaneBreakpoint;
+  if (MediaQuery.sizeOf(context).width < breakpoint) {
+    return Navigator.of(
+      context,
+    ).push<T>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => page));
+  }
+  return showDialog<T>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => Dialog(
+      clipBehavior: Clip.antiAlias,
+      constraints: const BoxConstraints(maxWidth: 580, maxHeight: 760),
+      child: page,
+    ),
+  );
+}
 
 String botTime(int at, {bool date = true}) =>
     DateFormat(date ? 'yyyy-MM-dd HH:mm' : 'HH:mm')

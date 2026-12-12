@@ -19,7 +19,9 @@ class BotProject {
   BotProject(BotJson json)
     : id = json['id'] as String,
       name = json['name'] as String,
+      folder = json['folderPath'] != null,
       roots = botIds(json['roots']);
+  final bool folder;
   final String id;
   final String name;
   final List<String> roots;

@@ -161,9 +161,10 @@ export class BotOperations {
     if (action.kind === "start") {
       this.checkLimits(bot);
       if (action.provider === "antigravity") await manager.prepareWorkerRelay();
+      const project = this.scope.project(bot, action.projectId, action.useWorktree);
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
-        sameRoots(op.roots, this.scope.project(bot, action.projectId, action.useWorktree).roots), "scope_changed");
-      const session = createBotWorker(this.server, action);
+        sameRoots(op.roots, project.roots), "scope_changed");
+      const session = createBotWorker(this.server, action, project.folderPath);
       // Hidden until ready. No client or other session can win the first
       // turn between publication and synchronous delivery below.
       this.scope.remember(session, op);

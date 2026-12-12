@@ -162,6 +162,7 @@ export interface BotWatch {
 }
 
 export interface BotRecord extends BotConfig {
+  folders?: string[];
   id: string;
   version: number;
   conversationId?: string;

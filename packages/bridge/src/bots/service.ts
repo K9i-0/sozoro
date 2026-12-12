@@ -255,12 +255,13 @@ export class BotService {
     const projects = this.scope.projects();
     requireBot(config.projectIds.every(id => projects.some(project => project.id === id)), "scope_changed");
     requireBot(new Set(config.projectIds).size === config.projectIds.length, "invalid_arguments");
+    return projects.flatMap(p => p.folderPath && config.projectIds.includes(p.id) ? [p.folderPath] : []);
   }
 
   private async edit(cmd: Extract<BotCommand, { op: "create" | "update" }>) {
     const icon = await prepareIcon(cmd.icon);
     requireBot(this.active);
-    this.validate(cmd.config);
+    const folders = this.validate(cmd.config);
     const bot: BotRecord = cmd.op === "create" ? {
       ...cmd.config, id: randomUUID(), version: 0, updatedAt: Date.now(), messages: [], watches: [],
     } : this.store.bot(cmd.botId);
@@ -276,7 +277,7 @@ export class BotService {
       this.agents.get(bot.id)?.stop();
       this.agents.delete(bot.id);
     }
-    Object.assign(bot, cmd.config);
+    Object.assign(bot, cmd.config, { folders });
     if (cmd.icon) bot.icon = icon ? { kind: icon.kind, revision: icon.revision } : undefined;
     bot.version++;
     this.store.saveProfile(bot);

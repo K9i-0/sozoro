@@ -6,6 +6,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../services/bridge_service.dart';
+import '../projects/widgets/project_manager_sheet.dart';
+import '../settings/state/settings_cubit.dart';
 import 'bot_avatar.dart';
 import 'bot_client.dart';
 import 'bot_models.dart';
@@ -29,11 +32,9 @@ Future<void> editBot(
     existing = detail.bot;
   }
   if (!context.mounted) return;
-  final id = await Navigator.of(context).push<String>(
-    MaterialPageRoute(
-      fullscreenDialog: true,
-      builder: (_) => BotEditor(bot: existing, provider: provider),
-    ),
+  final id = await showBotEditor<String>(
+    context,
+    BotEditor(bot: existing, provider: provider),
   );
   if (id == null) return;
   await cubit.refresh();
@@ -51,8 +52,8 @@ class BotEditor extends StatefulWidget {
 class _BotEditorState extends State<BotEditor> {
   late final _name = TextEditingController(text: widget.bot?.name);
   late final _model = TextEditingController(text: widget.bot?.model);
-  late final _role = TextEditingController(text: widget.bot?.role);
-  late final _memory = TextEditingController(text: widget.bot?.memory);
+  String _query = "";
+
   late String _provider = widget.bot?.provider ?? widget.provider ?? 'codex';
   late final _selected = <String>{...?widget.bot?.projectIds};
   late final String? _bridgeId;
@@ -80,7 +81,7 @@ class _BotEditorState extends State<BotEditor> {
 
   @override
   void dispose() {
-    for (final controller in [_name, _model, _role, _memory]) {
+    for (final controller in [_name, _model]) {
       controller.dispose();
     }
     super.dispose();
@@ -113,8 +114,8 @@ class _BotEditorState extends State<BotEditor> {
           'config': {
             'name': _name.text.trim(),
             'model': _model.text.trim(),
-            'role': _role.text,
-            'memory': _memory.text,
+            'role': bot?.role ?? '',
+            'memory': bot?.memory ?? '',
             'provider': _provider,
             'projectIds': projects,
           },
@@ -192,7 +193,15 @@ class _BotEditorState extends State<BotEditor> {
               children: [
                 for (final pet in pets)
                   ListTile(
-                    leading: const Icon(Icons.pets),
+                    leading: SizedBox.square(
+                      dimension: 56,
+                      child: pet['thumbnail'] == null
+                          ? const Icon(Icons.pets)
+                          : Image.memory(
+                              base64Decode(pet['thumbnail'] as String),
+                              fit: BoxFit.contain,
+                            ),
+                    ),
                     title: Text(pet['name'] as String),
                     subtitle: Text(pet['id'] as String),
                     onTap: () => Navigator.pop(context, pet['id'] as String),
@@ -268,6 +277,7 @@ class _BotEditorState extends State<BotEditor> {
         : _error;
     return Scaffold(
       appBar: AppBar(
+        leading: const CloseButton(),
         title: Text(bot == null ? l.botCreate : l.botEdit),
         actions: [
           TextButton(
@@ -369,40 +379,6 @@ class _BotEditorState extends State<BotEditor> {
                         )
                       else
                         Text(bot.providerName),
-                      BotSection(l.botProjects),
-                      if (projects.isEmpty) Text(l.botProjectHint),
-                      for (final project in projects)
-                        CheckboxListTile(
-                          key: ValueKey('bot_project_${project.id}'),
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(project.name),
-                          subtitle: Text(
-                            project.roots.join('\n'),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          value: _selected.contains(project.id),
-                          onChanged: (checked) => setState(() {
-                            if (checked == true) {
-                              _selected.add(project.id);
-                            } else {
-                              _selected.remove(project.id);
-                            }
-                          }),
-                        ),
-                      if (selected.isEmpty)
-                        Text(
-                          l.botNoProjects,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      if (bot != null &&
-                          !setEquals(selected, bot.projectIds.toSet()))
-                        Text(
-                          l.botScopeChange,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.tertiary,
-                          ),
-                        ),
                       const SizedBox(height: 22),
                       TextField(
                         key: const ValueKey('bot_model'),
@@ -416,32 +392,87 @@ class _BotEditorState extends State<BotEditor> {
                           border: const OutlineInputBorder(),
                         ),
                       ),
-                      for (final (key, controller, label, hint, length) in [
-                        ('role', _role, l.botRole, l.botRoleHint, 12000),
-                        (
-                          'memory',
-                          _memory,
-                          l.botMemory,
-                          l.botMemoryHint,
-                          24000,
+                      BotSection(
+                        l.botProjects,
+                        trailing: TextButton.icon(
+                          key: const ValueKey('bot_manage_projects'),
+                          icon: const Icon(
+                            Icons.create_new_folder_outlined,
+                            size: 18,
+                          ),
+                          label: Text(l.manageProjects),
+                          onPressed: !enabled
+                              ? null
+                              : () async {
+                                  await showProjectManagerSheet(
+                                    context: context,
+                                    bridge: context.read<BridgeService>(),
+                                    showHiddenDirectories: context
+                                        .read<SettingsCubit>()
+                                        .state
+                                        .showHiddenDirectories,
+                                  );
+                                  if (mounted && _bridgeId == cubit.bridgeId) {
+                                    await cubit.refresh();
+                                  }
+                                },
                         ),
-                      ]) ...[
-                        const SizedBox(height: 18),
+                      ),
+                      if (projects.length > 6 || _query.isNotEmpty)
                         TextField(
-                          key: ValueKey('bot_$key'),
-                          controller: controller,
-                          minLines: 3,
-                          maxLines: 8,
-                          maxLength: length,
+                          key: const ValueKey('bot_project_search'),
                           decoration: InputDecoration(
-                            labelText: label,
-                            hintText: hint,
-                            alignLabelWithHint: true,
-                            counterText: '',
-                            border: const OutlineInputBorder(),
+                            hintText: l.search,
+                            prefixIcon: const Icon(Icons.search),
+                            isDense: true,
+                          ),
+                          onChanged: (q) =>
+                              setState(() => _query = q.trim().toLowerCase()),
+                        ),
+                      if (projects.isEmpty) Text(l.botProjectHint),
+                      for (final project in projects)
+                        if (_query.isEmpty ||
+                            [
+                              project.name,
+                              ...project.roots,
+                            ].any((v) => v.toLowerCase().contains(_query)))
+                          CheckboxListTile(
+                            key: ValueKey('bot_project_${project.id}'),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(project.name),
+                            secondary: Icon(
+                              project.folder
+                                  ? Icons.folder_outlined
+                                  : Icons.folder_copy_outlined,
+                              size: 20,
+                            ),
+                            subtitle: Text(
+                              project.roots.join('\n'),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            value: _selected.contains(project.id),
+                            onChanged: (checked) => setState(() {
+                              if (checked == true) {
+                                _selected.add(project.id);
+                              } else {
+                                _selected.remove(project.id);
+                              }
+                            }),
+                          ),
+                      if (selected.isEmpty)
+                        Text(
+                          l.botNoProjects,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      if (bot != null &&
+                          !setEquals(selected, bot.projectIds.toSet()))
+                        Text(
+                          l.botScopeChange,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.tertiary,
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ),
