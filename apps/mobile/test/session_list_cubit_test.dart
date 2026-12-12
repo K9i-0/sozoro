@@ -1484,6 +1484,20 @@ void main() {
         expect(cubit.state.filters.projectKeys, {'/a'});
       },
     );
+    test('temporary pinned only and clear preserve newest first', () {
+      expect(cubit.state.prioritizePinnedRecentSessions, isTrue);
+      cubit.selectPinMode(RecentPinMode.newestFirst);
+      expect(mockBridge.sentOfType('list_recent_sessions'), isEmpty);
+      cubit.selectPinMode(RecentPinMode.pinnedOnly);
+      expect(cubit.state.filters.pinnedOnly, isTrue);
+      cubit.selectPinMode(RecentPinMode.pinnedOnly);
+      expect(cubit.state.filters.pinnedOnly, isFalse);
+      expect(cubit.state.prioritizePinnedRecentSessions, isFalse);
+      cubit.selectPinMode(RecentPinMode.pinnedOnly);
+      cubit.clearFilters();
+      expect(cubit.state.filters.pinnedOnly, isFalse);
+      expect(cubit.state.prioritizePinnedRecentSessions, isFalse);
+    });
 
     test(
       'persists and restores filters across restart while resetting query',
@@ -1492,6 +1506,7 @@ void main() {
         mockBridge.supportsFilters = true;
         await Future<void>.delayed(Duration.zero);
 
+        cubit.selectPinMode(RecentPinMode.newestFirst);
         final customDate = RecentDateFilter.custom(
           start: DateTime(2026, 11, 1),
           end: DateTime(2026, 11, 15),
@@ -1525,7 +1540,8 @@ void main() {
         expect(cubit.state.filters.projectKeys, {'/repo/a', 'project:p1'});
         expect(cubit.state.filters.dateFilter, customDate);
         expect(cubit.state.filters.dateField, RecentDateField.created);
-        expect(cubit.state.filters.pinnedOnly, isTrue);
+        expect(cubit.state.filters.pinnedOnly, isFalse);
+        expect(cubit.state.prioritizePinnedRecentSessions, isFalse);
         expect(cubit.state.filters.searchContent, isTrue);
       },
     );
@@ -1606,7 +1622,7 @@ void main() {
         expect(mockBridge.lastJson['projectPath'], '/repo/a');
         expect(mockBridge.lastJson['provider'], 'codex');
         expect(mockBridge.lastJson['namedOnly'], isTrue);
-        expect(mockBridge.lastExtraFilters.pinnedOnly, isTrue);
+        expect(mockBridge.lastExtraFilters.pinnedOnly, isFalse);
         expect(mockBridge.lastExtraFilters.resolveDateRange, isNotNull);
       },
     );
@@ -1648,7 +1664,7 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         await store.saveCommonFilters(
           prefs,
-          const RecentSessionFilters(pinnedOnly: true),
+          const RecentSessionFilters(searchContent: true),
         );
         await store.saveProjectFiltersByBridge(prefs, {
           'ws://host-a:8765/': {'/old-a'},
@@ -1666,7 +1682,8 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(cubit.state.filters.projectKeys, {'/new-a'});
-        expect(cubit.state.filters.pinnedOnly, isTrue);
+        expect(cubit.state.filters.pinnedOnly, isFalse);
+        expect(cubit.state.filters.searchContent, isTrue);
         final savedByBridge = store.loadProjectFiltersByBridge(prefs);
         expect(savedByBridge['ws://host-a:8765/'], {'/new-a'});
         expect(savedByBridge['ws://host-b:8765/'], {'/keep-b'});
@@ -1738,7 +1755,7 @@ void main() {
           '/a',
         );
         expect(cubit.state.filters.projectKeys, {'/a', '/b'});
-        expect(cubit.state.filters.pinnedOnly, isTrue);
+        expect(cubit.state.filters.pinnedOnly, isFalse);
         expect(
           store.loadCommonFilters(prefs).dateFilter,
           const RecentDateFilter(RecentDatePreset.today),

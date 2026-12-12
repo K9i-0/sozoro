@@ -1602,6 +1602,8 @@
     }
   },
   "backgroundTasksStop": "停止后台任务",
+  "recentPinnedFirst": "置顶优先",
+  "recentNewestFirst": "按时间排序",
   "recentFilterPinnedOnly": "已置顶",
   "recentFilterProjectsSummary": "{name} +{count}",
   "recentFilterPeriod": "时间",

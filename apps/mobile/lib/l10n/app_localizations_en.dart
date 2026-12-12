@@ -3946,6 +3946,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundTasksStop => 'Stop background tasks';
 
   @override
+  String get recentPinnedFirst => 'Pinned first';
+
+  @override
+  String get recentNewestFirst => 'Newest first';
+
+  @override
   String get recentFilterPinnedOnly => 'Pinned';
 
   @override

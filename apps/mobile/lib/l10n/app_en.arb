@@ -1548,6 +1548,8 @@
     }
   },
   "backgroundTasksStop": "Stop background tasks",
+  "recentPinnedFirst": "Pinned first",
+  "recentNewestFirst": "Newest first",
   "recentFilterPinnedOnly": "Pinned",
   "recentFilterProjectsSummary": "{name} +{count}",
   "recentFilterPeriod": "Period",

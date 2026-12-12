@@ -157,6 +157,8 @@ class SessionListCubit extends Cubit<SessionListState> {
   /// edits the user made right after startup.
   bool _providerTouched = false;
   bool _namedOnlyTouched = false;
+  static const _pinOrderKey = 'session_list_prioritize_pinned';
+  bool _pinOrderTouched = false;
   bool _commonFiltersTouched = false;
   bool _projectFiltersTouched = false;
 
@@ -379,7 +381,10 @@ class SessionListCubit extends Cubit<SessionListState> {
 
     final nextFilters = _commonFiltersTouched
         ? prevFilters.copyWith(projectKeys: nextProjectKeys)
-        : commonFilters.copyWith(projectKeys: nextProjectKeys);
+        : commonFilters.copyWith(
+            projectKeys: nextProjectKeys,
+            pinnedOnly: prevFilters.pinnedOnly,
+          );
 
     final filtersAffectRequest = _filtersDifferForRequest(
       prevProvider: prevProvider,
@@ -398,6 +403,9 @@ class SessionListCubit extends Cubit<SessionListState> {
       state.copyWith(
         providerFilter: nextProvider,
         namedOnly: nextNamedOnly,
+        prioritizePinnedRecentSessions: _pinOrderTouched
+            ? state.prioritizePinnedRecentSessions
+            : prefs.getBool(_pinOrderKey) ?? true,
         filters: nextFilters,
         collapsedProjectPaths: collapsedProjectPaths,
         pinnedSessionKeys: pinnedSessionKeys,
@@ -589,6 +597,20 @@ class SessionListCubit extends Cubit<SessionListState> {
     );
   }
 
+  void selectPinMode(RecentPinMode mode) {
+    if (mode == RecentPinMode.pinnedOnly) {
+      togglePinnedOnly();
+      return;
+    }
+    final prioritize = mode == RecentPinMode.pinnedFirst;
+    _pinOrderTouched = true;
+    emit(state.copyWith(prioritizePinnedRecentSessions: prioritize));
+    SharedPreferences.getInstance().then(
+      (prefs) => prefs.setBool(_pinOrderKey, prioritize),
+    );
+    if (state.filters.pinnedOnly) togglePinnedOnly();
+  }
+
   void togglePinnedOnly() {
     _updateFilters(
       state.filters.copyWith(pinnedOnly: !state.filters.pinnedOnly),
@@ -685,7 +707,6 @@ class SessionListCubit extends Cubit<SessionListState> {
   ) =>
       a.dateFilter != b.dateFilter ||
       a.dateField != b.dateField ||
-      a.pinnedOnly != b.pinnedOnly ||
       a.searchContent != b.searchContent;
 
   void _persistFilters(

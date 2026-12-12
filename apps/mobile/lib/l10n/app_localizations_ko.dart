@@ -3825,6 +3825,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get backgroundTasksStop => '백그라운드 작업 중지';
 
   @override
+  String get recentPinnedFirst => '고정 우선';
+
+  @override
+  String get recentNewestFirst => '최신순';
+
+  @override
   String get recentFilterPinnedOnly => '고정됨';
 
   @override

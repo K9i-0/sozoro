@@ -7,7 +7,7 @@ import '../state/recent_session_filters.dart';
 
 /// Persists device-local recent-session filters in [SharedPreferences].
 ///
-/// Common filters (period, date field, pinned only, content search) are shared
+/// Common filters (period, date field, content search) are shared
 /// across Bridges on this device. Project filters are stored per Bridge target
 /// because project paths and IDs belong to a specific machine.
 class RecentSessionFilterStore {
@@ -39,12 +39,10 @@ class RecentSessionFilterStore {
         (field) => field.name == dateFieldRaw,
         orElse: () => RecentDateField.modified,
       );
-      final pinnedOnly = decoded['pinnedOnly'] == true;
       final searchContent = decoded['searchContent'] == true;
       return RecentSessionFilters(
         dateFilter: dateFilter,
         dateField: dateField,
-        pinnedOnly: pinnedOnly,
         searchContent: searchContent,
       );
     } catch (_) {
@@ -65,7 +63,6 @@ class RecentSessionFilterStore {
         'dateFilter': filters.dateFilter!.toJson(),
       if (filters.dateField != RecentDateField.modified)
         'dateField': filters.dateField.name,
-      if (filters.pinnedOnly) 'pinnedOnly': true,
       if (filters.searchContent) 'searchContent': true,
     };
     await prefs.setString(commonFiltersKey, jsonEncode(payload));

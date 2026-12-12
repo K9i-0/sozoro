@@ -48,6 +48,8 @@ abstract class SessionListState with _$SessionListState {
     /// Stable keys for pinned sessions, shared through the Bridge.
     @Default({}) Set<String> pinnedSessionKeys,
 
+    @Default(true) bool prioritizePinnedRecentSessions,
+
     /// Pinned project paths, shared through the Bridge.
     @Default({}) Set<String> pinnedProjectPaths,
 

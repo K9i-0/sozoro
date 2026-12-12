@@ -2771,6 +2771,8 @@ class _SessionListScreenState extends State<SessionListScreen>
               exhaustedProjectPaths: slState.exhaustedProjectPaths,
               projectSessionDisplayLimits: slState.projectSessionDisplayLimits,
               pinnedSessionKeys: slState.pinnedSessionKeys,
+              prioritizePinnedRecentSessions:
+                  slState.prioritizePinnedRecentSessions,
               pinnedProjectPaths: slState.pinnedProjectPaths,
               prioritizePinnedRunningSessions:
                   settingsState.prioritizePinnedRunningSessions,

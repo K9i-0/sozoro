@@ -5,7 +5,7 @@ The recent session list separates three layers:
 1. **Display settings** (rarely changed): List / Grouped, first / last prompt /
    summary. Moved behind a settings button in the section header.
 2. **Quick filters** (chip row, most used first): projects (multi-select,
-   favorites first), AI tool, period, pinned only. Unselected chips use short
+   favorites first), AI tool, period, pin display mode. Unselected chips use short
    labels ("Project", "AI tool", "Period") to limit horizontal scrolling.
 3. **Search sheet** (opened by the search button in the section header; there
    is no inline search field): keyword, content (transcript) search, custom
@@ -220,8 +220,13 @@ Implementation notes (Bridge):
   `SharedStateSync`):
   - AI tool (`session_list_provider`), named only (`session_list_named_only`),
     and common filters (`session_list_filters_v1`: period preset or custom day
-    range, date field, pinned only, content search) are restored across app
+    range, date field, content search) are restored across app
     restarts and reconnects.
+  - Pin order (`session_list_prioritize_pinned`) defaults to pinned first.
+    Newest first keeps pin icons and sorts by modification time within each
+    group or across the flat list. Clearing filters preserves this preference.
+    Pinned only is temporary. Selecting it again returns to the saved order.
+    Legacy stored `pinnedOnly` values are ignored.
   - Project selections (`session_list_project_filters_by_bridge_v1`) are stored
     per canonical Bridge target (`bridgeTargetKey`, without query tokens) so
     switching machines does not carry over another machine's project paths.

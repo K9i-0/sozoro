@@ -7070,6 +7070,18 @@ abstract class AppLocalizations {
   /// **'バックグラウンドタスクを停止'**
   String get backgroundTasksStop;
 
+  /// No description provided for @recentPinnedFirst.
+  ///
+  /// In ja, this message translates to:
+  /// **'ピンを優先'**
+  String get recentPinnedFirst;
+
+  /// No description provided for @recentNewestFirst.
+  ///
+  /// In ja, this message translates to:
+  /// **'時系列順'**
+  String get recentNewestFirst;
+
   /// No description provided for @recentFilterPinnedOnly.
   ///
   /// In ja, this message translates to:
@@ -7277,7 +7289,7 @@ abstract class AppLocalizations {
   /// No description provided for @recentPinnedOnly.
   ///
   /// In ja, this message translates to:
-  /// **'ピン留めのみ'**
+  /// **'ピンのみ'**
   String get recentPinnedOnly;
 
   /// No description provided for @recentAiTool.

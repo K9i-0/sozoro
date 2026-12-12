@@ -3795,6 +3795,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get backgroundTasksStop => 'バックグラウンドタスクを停止';
 
   @override
+  String get recentPinnedFirst => 'ピンを優先';
+
+  @override
+  String get recentNewestFirst => '時系列順';
+
+  @override
   String get recentFilterPinnedOnly => 'ピン留め';
 
   @override
@@ -3901,7 +3907,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get recentNamedOnly => '名前付きのみ';
 
   @override
-  String get recentPinnedOnly => 'ピン留めのみ';
+  String get recentPinnedOnly => 'ピンのみ';
 
   @override
   String get recentAiTool => 'AI ツール';

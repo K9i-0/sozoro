@@ -122,6 +122,7 @@ Widget _buildHomeContent({
   Set<String> accumulatedProjectPaths = const {},
   Set<String> pinnedProjectPaths = const {},
   Set<String> pinnedSessionKeys = const {},
+  bool prioritizePinnedRecentSessions = true,
   bool prioritizePinnedRunningSessions = false,
   String searchQuery = '',
   RecentSessionFilters filters = const RecentSessionFilters(),
@@ -167,6 +168,7 @@ Widget _buildHomeContent({
             accumulatedProjectPaths: accumulatedProjectPaths,
             pinnedProjectPaths: pinnedProjectPaths,
             pinnedSessionKeys: pinnedSessionKeys,
+            prioritizePinnedRecentSessions: prioritizePinnedRecentSessions,
             prioritizePinnedRunningSessions: prioritizePinnedRunningSessions,
             filters: filters,
             supportsAdvancedFilters: supportsAdvancedFilters,
@@ -1335,6 +1337,55 @@ void main() {
       expect(find.text('Today'), findsOneWidget);
     });
 
+    for (final grouped in [true, false]) {
+      testWidgets('newest first keeps pin icons (grouped=$grouped)', (
+        tester,
+      ) async {
+        if (!grouped) await useListLayout();
+        final now = DateTime.now().toUtc();
+        await tester.pumpWidget(
+          _buildHomeContent(
+            prioritizePinnedRecentSessions: false,
+            recentSessions: [
+              _session(
+                id: 'old-pinned',
+                projectPath: '/repo',
+                modified: '2024-01-01T00:00:00Z',
+              ),
+              _session(
+                id: 'recent',
+                projectPath: '/repo',
+                modified: now.toIso8601String(),
+              ),
+            ],
+            pinnedSessionKeys: {
+              sessionPinKey(
+                provider: 'claude',
+                projectPath: '/repo/.worktrees/feature',
+                sessionId: 'old-pinned',
+              ),
+            },
+            cubit: cubit,
+            draftService: draftService,
+            revenueCatService: revenueCatService,
+            supportBannerService: supportBannerService,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('recent_pinned_section')),
+          findsNothing,
+        );
+        expect(
+          tester.getTopLeft(find.text('test prompt for old-pinned')).dy,
+          greaterThan(
+            tester.getTopLeft(find.text('test prompt for recent')).dy,
+          ),
+        );
+        expect(find.byIcon(Icons.push_pin), findsOneWidget);
+      });
+    }
     testWidgets('list mode shows only the time under a date header and '
         'keeps the date on pinned cards', (tester) async {
       await useListLayout();
@@ -1491,6 +1542,17 @@ void main() {
       expect(find.text('Project'), findsOneWidget);
       expect(find.text('AI tool'), findsOneWidget);
       expect(find.text('Period'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('recent_pinned_only_chip')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('recent_pinned_only_chip')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pinned first'), findsOneWidget);
+      expect(find.text('Pinned only'), findsOneWidget);
+      await tester.tap(find.text('Newest first'));
+      await tester.pumpAndSettle();
+      expect(cubit.state.prioritizePinnedRecentSessions, isFalse);
       // No inline search field and no advanced chip without conditions.
       expect(find.byKey(const ValueKey('search_field')), findsNothing);
       expect(find.byKey(const ValueKey('advanced_search_chip')), findsNothing);

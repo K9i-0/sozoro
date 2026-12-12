@@ -20,7 +20,8 @@ class SessionFilterBar extends StatelessWidget {
   final ValueChanged<ProviderFilter> onProviderSelected;
   final List<RecentProjectOption> projects;
   final VoidCallback onOpenProjectPicker;
-  final VoidCallback onTogglePinnedOnly;
+  final bool prioritizePinned;
+  final ValueChanged<RecentPinMode> onPinModeSelected;
   final ValueChanged<RecentDateFilter?> onDateFilterChanged;
   final VoidCallback onPickCustomDateRange;
 
@@ -44,7 +45,8 @@ class SessionFilterBar extends StatelessWidget {
     required this.onProviderSelected,
     required this.projects,
     required this.onOpenProjectPicker,
-    required this.onTogglePinnedOnly,
+    required this.prioritizePinned,
+    required this.onPinModeSelected,
     required this.onDateFilterChanged,
     required this.onPickCustomDateRange,
     required this.advancedCount,
@@ -55,6 +57,17 @@ class SessionFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final only = supportsAdvancedFilters && filters.pinnedOnly;
+    final mode = only
+        ? RecentPinMode.pinnedOnly
+        : prioritizePinned
+        ? RecentPinMode.pinnedFirst
+        : RecentPinMode.newestFirst;
+    final labels = {
+      RecentPinMode.pinnedFirst: l.recentPinnedFirst,
+      RecentPinMode.pinnedOnly: l.recentPinnedOnly,
+      RecentPinMode.newestFirst: l.recentNewestFirst,
+    };
     final chips = <Widget>[
       _ActionChip(
         key: const ValueKey('project_filter_chip'),
@@ -128,16 +141,37 @@ class SessionFilterBar extends StatelessWidget {
           isDisabled: true,
           onTap: () => showRecentBridgeUpdateHint(context),
         ),
-      _ActionChip(
-        key: const ValueKey('recent_pinned_only_chip'),
-        icon: filters.pinnedOnly ? Icons.push_pin : Icons.push_pin_outlined,
-        label: l.recentFilterPinnedOnly,
-        tooltip: l.recentPinnedOnly,
-        isActive: supportsAdvancedFilters && filters.pinnedOnly,
-        isDisabled: !supportsAdvancedFilters,
-        onTap: supportsAdvancedFilters
-            ? onTogglePinnedOnly
-            : () => showRecentBridgeUpdateHint(context),
+      _DropdownChip<RecentPinMode>(
+        anchorKey: const ValueKey('recent_pinned_only_chip'),
+        icon: only
+            ? Icons.push_pin
+            : prioritizePinned
+            ? Icons.push_pin_outlined
+            : Icons.schedule,
+        label: mode == RecentPinMode.pinnedFirst
+            ? l.recentFilterPinnedOnly
+            : labels[mode]!,
+        isActive: only,
+        items: [
+          for (final entry in labels.entries)
+            (
+              value: entry.key,
+              label: entry.value,
+              leading: SizedBox(
+                width: 20,
+                child: entry.key == mode
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+              ),
+            ),
+        ],
+        onSelected: (value) {
+          if (value == RecentPinMode.pinnedOnly && !supportsAdvancedFilters) {
+            showRecentBridgeUpdateHint(context);
+            return;
+          }
+          onPinModeSelected(value);
+        },
       ),
       // Only shown while the search sheet holds conditions (keyword, …).
       if (advancedCount > 0)

@@ -180,7 +180,6 @@ class RecentSessionFilters {
   bool get hasOnlyDefaultCommonFields =>
       dateFilter == null &&
       dateField == RecentDateField.modified &&
-      !pinnedOnly &&
       !searchContent;
 
   RecentSessionFilters copyWith({
@@ -218,3 +217,5 @@ class RecentSessionFilters {
     searchContent,
   );
 }
+
+enum RecentPinMode { pinnedFirst, pinnedOnly, newestFirst }

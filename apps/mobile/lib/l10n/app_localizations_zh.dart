@@ -3750,6 +3750,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundTasksStop => '停止后台任务';
 
   @override
+  String get recentPinnedFirst => '置顶优先';
+
+  @override
+  String get recentNewestFirst => '按时间排序';
+
+  @override
   String get recentFilterPinnedOnly => '已置顶';
 
   @override
