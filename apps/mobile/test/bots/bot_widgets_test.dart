@@ -421,16 +421,31 @@ void main() {
       addTearDown(tester.view.reset);
       cubit.show(
         BotThread({
-          'bot': {..._bot, 'lastMessage': 'テスト完了'},
+          'bot': {..._bot, 'lastMessage': 'テスト完了', 'busy': true},
         }),
       );
       await tester.pumpWidget(_app(cubit, const BotsScreen()));
       expect(find.text('テスト完了'), findsOneWidget);
       expect(find.textContaining('担当 worker 0'), findsNothing);
       expect(_key('bot_call_bot'), findsOneWidget);
+      expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
       await tester.tap(_key('bot_edit_bot'));
       await tester.pumpAndSettle();
       expect(_key('bot_name'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _key('bot_icon'),
+          matching: find.byIcon(Icons.bolt_rounded),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: _key('bot_icon'),
+          matching: find.byIcon(Icons.edit_rounded),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

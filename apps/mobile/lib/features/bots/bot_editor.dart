@@ -269,10 +269,11 @@ class _BotEditorState extends State<BotEditor> {
           badge: Icons.edit_rounded,
           child: _loadingIcon
               ? const Center(child: CircularProgressIndicator.adaptive())
-              : bot != null && _icon == null || _preview != null
+              : (bot != null && _icon == null) || _preview != null
               ? BotAvatar(
                   bot: _icon == null ? bot : null,
                   preview: _preview,
+                  showStatus: false,
                   size: 66,
                 )
               : null,

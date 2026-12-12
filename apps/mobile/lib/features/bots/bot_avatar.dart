@@ -73,13 +73,19 @@ class BotActionAvatar extends StatelessWidget {
 }
 
 class BotAvatar extends StatefulWidget {
-  const BotAvatar({super.key, this.bot, this.preview, this.size = 48})
-    : plain = false;
+  const BotAvatar({
+    super.key,
+    this.bot,
+    this.preview,
+    this.size = 48,
+    this.showStatus = true,
+  }) : plain = false;
 
   /// A static sender icon for a message or a session's project label.
   const BotAvatar.inline({super.key, required this.bot})
     : size = inlineSize,
       plain = true,
+      showStatus = false,
       preview = null;
 
   static const inlineSize = 17.0;
@@ -88,6 +94,7 @@ class BotAvatar extends StatefulWidget {
   final BotArtwork? preview;
   final double size;
   final bool plain;
+  final bool showStatus;
 
   @override
   State<BotAvatar> createState() => _BotAvatarState();
@@ -127,11 +134,11 @@ class _BotAvatarState extends State<BotAvatar> {
     final bot = widget.bot;
     final colors = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context);
-    final error = bot?.error != null;
-    final waiting = bot?.waiting ?? false;
-    final busy = bot?.busy ?? false;
+    final error = widget.showStatus && bot?.error != null;
+    final waiting = widget.showStatus && bot?.waiting == true;
+    final busy = widget.showStatus && bot?.busy == true;
     final size = widget.size;
-    final ring = !widget.plain && bot?.unread != null;
+    final ring = widget.showStatus && bot?.unread != null;
     final hue = (bot?.id ?? '').codeUnits.fold<int>(
       12,
       (n, c) => (n * 31 + c) % 360,
@@ -186,9 +193,7 @@ class _BotAvatarState extends State<BotAvatar> {
                           }
                           return _PetSprite(
                             art: image,
-                            row: widget.plain
-                                ? 0
-                                : error
+                            row: error
                                 ? 5
                                 : waiting
                                 ? 6
@@ -205,7 +210,7 @@ class _BotAvatarState extends State<BotAvatar> {
                 ),
               ),
             ),
-            if (!widget.plain && (error || waiting || busy))
+            if (error || waiting || busy)
               Positioned(
                 right: -1,
                 bottom: -1,
@@ -222,7 +227,7 @@ class _BotAvatarState extends State<BotAvatar> {
                       : Icons.bolt_rounded,
                 ),
               ),
-            if (!widget.plain && bot?.calling == true)
+            if (widget.showStatus && bot?.calling == true)
               Positioned(
                 left: -1,
                 bottom: -1,
