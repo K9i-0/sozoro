@@ -80,6 +80,8 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const LOAD_TIMEOUT_MS = 10 * 60_000;
 /** Silence after a usage report that ends a turn the agent started itself. */
 const SELF_TURN_SETTLE_MS = 5_000;
+/** Allow a tool call following usage_update to arrive before showing a wait. */
+const BACKGROUND_WAIT_SETTLE_MS = 5_000;
 /**
  * How long a background command left open by a turn counts as "the agent will
  * carry on when it finishes". Past this it is taken for one that never ends
@@ -347,6 +349,7 @@ export interface AntigravityProcessEvents {
   usage_limit: [retryAt?: number];
   /** Title assigned by Antigravity itself (`session_info_update`). */
   title: [string];
+  background_wait_changed: [];
   /** Context compaction boundary recorded for persistence. */
   compaction: [AntigravityCompactionRecord];
   /** Session-scoped "always allow" grants updated for persistence across resumes. */
@@ -1560,6 +1563,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private followUpDeadline = 0;
   private followUpTimer: ReturnType<typeof setTimeout> | null = null;
   private lastBackgroundTasks = "[]";
+  private backgroundWaitTimer: ReturnType<typeof setTimeout> | null = null;
+  private _waitingForBackground = false;
   private cancelRequested = false;
   private turnUsage: PromptUsage = {};
   private turnStartedAt = 0;
@@ -1685,6 +1690,11 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       !this.selfTurn &&
       !this.pendingPlan
     );
+  }
+
+  /** Display only. A waiting prompt still owns the turn and can be steered. */
+  get waitingForBackground(): boolean {
+    return this._waitingForBackground;
   }
 
   get isTurnActive(): boolean {
@@ -2007,6 +2017,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   stop(): void {
     this.stopped = true;
+    this.clearBackgroundWait();
     this.rejectReady?.(new Error("Antigravity session stopped"));
     for (const pending of this.pendingRequests.values()) {
       clearTimeout(pending.timer);
@@ -2044,6 +2055,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       return;
     }
     if (!this._sessionId || !this.isTurnActive) return;
+    this.clearBackgroundWait();
     this.flushAssistant();
     const selfTurn = this.outstandingPrompts === 0;
     if (!selfTurn) this.cancelRequested = true;
@@ -2109,6 +2121,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       });
       return;
     }
+    this.clearBackgroundWait();
     // Flush any uncommitted output from a prior turn so it stays above the new prompt.
     this.flushAssistant();
     // A prompt sent into a turn the agent started steers it and owns its end.
@@ -2174,6 +2187,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     const stopReason = stringOr(result?.stopReason) || undefined;
     if (stopReason) this.lastStopReason = stopReason;
     if (this.outstandingPrompts > 0) return;
+    this.clearBackgroundWait();
 
     this.flushAssistant();
     this.clearOwnPendingPermissions();
@@ -2559,6 +2573,35 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       changed = true;
     }
     if (changed) this.emitBackgroundTasks();
+    this.armBackgroundWait();
+  }
+
+  // ACP has no "only waiting for background work" state. agy reports usage
+  // after a model response, including just before issuing its next tool call.
+  // Only infer a pause after silence, and only for work keeping this turn open.
+  private armBackgroundWait(): void {
+    if (this._waitingForBackground || this.backgroundWaitTimer) return;
+    const hasWaitableCall = [...this.toolCalls.values()].some(
+      (call) => call.detached && !call.daemon && (call.timer || call.kind === "execute"),
+    );
+    if (!hasWaitableCall || this._status !== "running" || this.cancelRequested) return;
+    this.backgroundWaitTimer = setTimeout(() => {
+      this.backgroundWaitTimer = null;
+      // Commit the pre-wait reply now, so it stops streaming and is visible
+      // to clients that join before the timer or command finishes.
+      this.flushAssistant();
+      this._waitingForBackground = true;
+      this.emit("background_wait_changed");
+    }, BACKGROUND_WAIT_SETTLE_MS);
+    this.backgroundWaitTimer.unref?.();
+  }
+
+  private clearBackgroundWait(): void {
+    if (this.backgroundWaitTimer) clearTimeout(this.backgroundWaitTimer);
+    this.backgroundWaitTimer = null;
+    if (!this._waitingForBackground) return;
+    this._waitingForBackground = false;
+    if (!this.stopped) this.emit("background_wait_changed");
   }
 
   /** Calls that outlived their turn, in the shape Claude and Codex report. */
@@ -2620,6 +2663,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
    * again instead of leaving it "done" while tools run.
    */
   private noteAgentActivity(): void {
+    this.clearBackgroundWait();
     if (this.selfTurnTimer) {
       clearTimeout(this.selfTurnTimer);
       this.selfTurnTimer = null;
@@ -3495,9 +3539,13 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     const closing = ["completed", "failed"].includes(stringOr(update.status));
     // The result of a call that was dropped with its cancelled turn.
     if (!call && closing && !this.replaying && !this.isTurnActive) return;
-    if (!closing) this.noteAgentActivity();
-    // Antigravity says nothing more after a denial, not even a usage report.
-    else if (call?.rejected) this.armSelfTurnEnd();
+    if (!closing) {
+      this.noteAgentActivity();
+    } else {
+      this.clearBackgroundWait();
+      // Antigravity says nothing more after a denial, not even a usage report.
+      if (call?.rejected) this.armSelfTurnEnd();
+    }
     const endsBackground = closing && !!call?.background && !call.finished;
     if (closing && call?.detached && !call.finished) {
       // What the agent said before the wait and what it says after it are
@@ -4585,6 +4633,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     }
     if (this._status === status) return;
     this._status = status;
+    if (status !== "running") this.clearBackgroundWait();
     this.emit("status", status);
     this.emitMessage({ type: "status", status });
     if (this.swarmWorkers.size > 0) this.emitBackgroundTasks();

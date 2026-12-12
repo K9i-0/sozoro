@@ -120,7 +120,7 @@ class _ActivityStatusState extends State<_ActivityStatus> {
     if (_appResumed == resumed) return;
     _appResumed = resumed;
     if (!mounted) return;
-    final status = context.read<ChatSessionCubit>().state.status;
+    final status = context.read<ChatSessionCubit>().state.activityStatus;
     _syncTimer(status);
     if (resumed && status != ProcessStatus.idle) {
       setState(() {});
@@ -141,7 +141,10 @@ class _ActivityStatusState extends State<_ActivityStatus> {
       LiteModeActivityBar.debugActiveTimerCount++;
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
-        final currentStatus = context.read<ChatSessionCubit>().state.status;
+        final currentStatus = context
+            .read<ChatSessionCubit>()
+            .state
+            .activityStatus;
         if (!_appResumed || currentStatus == ProcessStatus.idle) {
           _cancelTimer();
           return;
@@ -164,7 +167,7 @@ class _ActivityStatusState extends State<_ActivityStatus> {
   Widget build(BuildContext context) {
     final cubit = context.watch<ChatSessionCubit>();
     final l = AppLocalizations.of(context);
-    final status = cubit.state.status;
+    final status = cubit.state.activityStatus;
     _syncTimer(status);
     final active = status != ProcessStatus.idle;
     final label = switch (status) {

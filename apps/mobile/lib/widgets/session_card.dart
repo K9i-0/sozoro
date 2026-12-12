@@ -102,12 +102,7 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
     final session = widget.session;
     final appColors = Theme.of(context).extension<AppColors>()!;
     final isCodexSession = session.provider == Provider.codex.value;
-    final visualStatus = sessionVisualStatusFor(
-      rawStatus: session.status,
-      permissionMode: session.effectivePermissionMode,
-      planMode: session.resolvedPlanMode,
-      pendingPermission: session.pendingPermission,
-    );
+    final visualStatus = session.visualStatus;
     final statusDetail = visualStatus.detail;
     // The status follows the main turn only; work left running after it
     // (agents, shells, monitors, Codex terminals) gets its own counts, drawn
@@ -123,6 +118,7 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
         visualStatus.primary == SessionPrimaryStatus.ready && widget.isUnseen;
     final statusColor = switch (visualStatus.primary) {
       SessionPrimaryStatus.working => appColors.statusRunning,
+      SessionPrimaryStatus.waiting => appColors.statusIdle,
       SessionPrimaryStatus.needsYou => appColors.statusApproval,
       SessionPrimaryStatus.ready =>
         isReadyUnseen

@@ -250,6 +250,8 @@ export interface SessionSummary {
   /** Running Bridge terminals in this session's directory. Absent when none. */
   terminalCount?: number;
   backgroundTaskCount?: number;
+  /** The prompt remains open while its foreground work is paused. */
+  waitingForBackground?: boolean;
   /** Agents among backgroundTaskCount. Absent when there are none. */
   backgroundAgentCount?: number;
   worktreePath?: string;
@@ -1286,6 +1288,9 @@ export class SessionManager {
     });
 
     if (proc instanceof AntigravityProcess) {
+      proc.on("background_wait_changed", () => {
+        if (this.sessions.get(id) === session) this.onSessionUpdated?.(id);
+      });
       proc.on("title", (title) => {
         if (this.sessions.get(id) !== session || session.name) return;
         session.name = title;
@@ -1737,6 +1742,7 @@ export class SessionManager {
       ...sessionPeer(session),
       status: session.status,
       projectRoots: this.projectRootsOf(session),
+      ...(summary.waitingForBackground ? { waitingForBackground: true } : {}),
       ...(summary.model ? { model: summary.model } : {}),
       ...(summary.lastMessage ? { lastMessage: summary.lastMessage } : {}),
     };
@@ -2119,6 +2125,9 @@ export class SessionManager {
       gitBranch: session.gitBranch,
       lastMessage: this.extractLastMessage(session),
       ...backgroundTaskCounts(session.backgroundTasks),
+      ...(session.process instanceof AntigravityProcess && session.process.waitingForBackground
+        ? { waitingForBackground: true }
+        : {}),
       worktreePath: session.worktreePath,
       worktreeBranch: session.worktreeBranch,
       permissionMode:

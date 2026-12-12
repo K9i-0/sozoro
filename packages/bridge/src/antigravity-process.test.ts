@@ -1410,6 +1410,93 @@ describe("AntigravityProcess turns that stay open over background work (agy 1.5.
     rawInput: { DurationSeconds: 10, Prompt: "check the build" },
   };
 
+  it("reports a quiet background wait without settling the prompt and clears it on wake", async () => {
+    const { proc, messages, update } = await startSession();
+    const waits: boolean[] = [];
+    proc.on("background_wait_changed", () => waits.push(proc.waitingForBackground));
+    vi.useFakeTimers();
+    try {
+      proc.sendInput("go");
+      update({ sessionUpdate: "tool_call", status: "in_progress", ...timer });
+      vi.advanceTimersByTime(10_000);
+      expect(waits).toEqual([]);
+      update({ sessionUpdate: "agent_message_chunk", content: { text: "Scheduled." } });
+      update({ sessionUpdate: "usage_update", used: 100, size: 1000 });
+      vi.advanceTimersByTime(5_000);
+      expect(waits).toEqual([true]);
+      const replies = () => ofType(messages, "assistant").flatMap((msg) =>
+        msg.message.content.flatMap((c) => (c.type === "text" ? [c.text] : [])),
+      );
+      expect(replies()).toEqual(["Scheduled."]);
+      expect(proc.status).toBe("running");
+      expect(proc.isTurnActive).toBe(true);
+      expect(results(messages)).toEqual([]);
+      update({ sessionUpdate: "tool_call_update", status: "completed", ...timer });
+      expect(waits).toEqual([true, false]);
+      expect(replies()).toEqual(["Scheduled."]);
+      expect(proc.isTurnActive).toBe(true);
+    } finally {
+      proc.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps foreground calls active and clears a command wait on new output or steer", async () => {
+    const { proc, update } = await startSession();
+    vi.useFakeTimers();
+    try {
+      proc.sendInput("go");
+      const usage = { sessionUpdate: "usage_update", used: 100, size: 1000 };
+      update({
+        sessionUpdate: "tool_call", toolCallId: "cmd", status: "in_progress",
+        name: "run_command", kind: "execute", rawInput: { CommandLine: "sleep 60" },
+      });
+      update(usage);
+      const other = { toolCallId: "read", kind: "read", name: "view_file" };
+      update({ sessionUpdate: "tool_call", status: "in_progress", ...other });
+      vi.advanceTimersByTime(10_000);
+      expect(proc.waitingForBackground).toBe(false);
+      update({ sessionUpdate: "tool_call_update", status: "completed", ...other });
+      update(usage);
+      vi.advanceTimersByTime(5_000);
+      expect(proc.waitingForBackground).toBe(true);
+      update({ sessionUpdate: "agent_thought_chunk", content: { text: "Checking" } });
+      expect(proc.waitingForBackground).toBe(false);
+      update(usage);
+      vi.advanceTimersByTime(5_000);
+      expect(proc.waitingForBackground).toBe(true);
+      proc.sendInput("new instructions");
+      expect(proc.waitingForBackground).toBe(false);
+    } finally {
+      proc.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores a daemon and cancels a pending wait on interruption", async () => {
+    const { proc, update } = await startSession();
+    vi.useFakeTimers();
+    try {
+      proc.sendInput("go");
+      const usage = { sessionUpdate: "usage_update", used: 100, size: 1000 };
+      update({
+        sessionUpdate: "tool_call", toolCallId: "server", status: "in_progress",
+        name: "run_command", kind: "execute", rawInput: { IsDaemon: true },
+      });
+      update(usage);
+      vi.advanceTimersByTime(10_000);
+      expect(proc.waitingForBackground).toBe(false);
+      update({ sessionUpdate: "tool_call", status: "in_progress", ...timer });
+      update(usage);
+      proc.interrupt();
+      vi.advanceTimersByTime(10_000);
+      expect(proc.waitingForBackground).toBe(false);
+    } finally {
+      proc.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("lists a timer as background work while its turn goes on, and splits the text around it", async () => {
     const { proc, messages, update, endTurn } = await startSession();
     proc.sendInput("go");

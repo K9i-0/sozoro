@@ -715,6 +715,7 @@ class _ChatScreenBody extends HookWidget {
             String? projectPath,
             String? worktreePath,
             ProcessStatus status,
+            ProcessStatus activityStatus,
             QueuedInputItem? queuedInput,
             ApprovalState approval,
             bool inPlanMode,
@@ -733,6 +734,7 @@ class _ChatScreenBody extends HookWidget {
             projectPath: cubit.state.projectPath,
             worktreePath: cubit.state.worktreePath,
             status: cubit.state.status,
+            activityStatus: cubit.state.activityStatus,
             queuedInput: cubit.state.queuedInput,
             approval: cubit.state.approval,
             inPlanMode: cubit.state.inPlanMode,
@@ -1047,7 +1049,7 @@ class _ChatScreenBody extends HookWidget {
                     ),
                   ),
                   flexibleSpace: StatusLineFlexibleSpace(
-                    status: status,
+                    status: sessionSlice.activityStatus,
                     inPlanMode: inPlanMode,
                   ),
                   actions: [

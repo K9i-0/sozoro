@@ -629,6 +629,31 @@ void main() {
         },
       );
 
+      test(
+        'background waits quiet indicators without closing the turn',
+        () async {
+          final cubit = createCubit('s1', provider: Provider.antigravity);
+          addTearDown(cubit.close);
+          await pumpEventQueue();
+          SessionInfo summary(bool waiting) => SessionInfo.fromJson({
+            'id': 's1',
+            'provider': 'antigravity',
+            'projectPath': '/tmp/project',
+            'status': 'running',
+            'backgroundTaskCount': 2,
+            if (waiting) 'waitingForBackground': true,
+          });
+          mockBridge.emitSessionList([summary(true).copyWith(name: 'Timer')]);
+          await pumpEventQueue();
+          expect(cubit.state.status, ProcessStatus.running);
+          expect(cubit.state.activityStatus, ProcessStatus.idle);
+
+          mockBridge.emitSessionList([summary(false)]);
+          await pumpEventQueue();
+          expect(cubit.state.activityStatus, ProcessStatus.running);
+        },
+      );
+
       test('an approval cleared by a running summary comes back', () async {
         final cubit = createCubit('s1', provider: Provider.antigravity);
         addTearDown(cubit.close);

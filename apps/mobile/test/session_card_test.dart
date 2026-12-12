@@ -535,6 +535,38 @@ void main() {
       backgroundAgentCount: agents,
     );
 
+    testWidgets('a background wait keeps its badge without pulsing', (
+      tester,
+    ) async {
+      final session = backgroundSession(
+        provider: 'antigravity',
+        status: 'running',
+        tasks: 2,
+      );
+      Future<void> show(SessionInfo info) => tester.pumpWidget(
+        _wrap(RunningSessionCard(session: info, onTap: () {})),
+      );
+      await show(session.copyWith(waitingForBackground: true));
+      expect(find.byTooltip('Waiting'), findsOneWidget);
+      expect(find.byTooltip('Working'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('session_card_background_badge')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<SessionCardStatusAccentLayer>(
+              find.byType(SessionCardStatusAccentLayer),
+            )
+            .animate,
+        isFalse,
+      );
+
+      await show(session);
+      expect(find.byTooltip('Working'), findsOneWidget);
+      expect(find.byTooltip('Waiting'), findsNothing);
+    });
+
     testWidgets('shows an idle Claude session as Ready with an agent count', (
       tester,
     ) async {

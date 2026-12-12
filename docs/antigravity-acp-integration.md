@@ -531,6 +531,13 @@ Bridge の対応:
 - CLI `--effort` に `none` が追加された（ACP の現行モデル `thought_level` 選択肢には未出現）。
 - 対応待ち項目（`session/rewind` / `truncate` / `delete` / `set_title` / `_antigravity/quota`、費用、`allow_always`、APIキーの `auto`、Orchestrator の実行役設定、サブエージェント報告の ACP 通知）は 1.5.27 でも変化なし。
 
+## バックグラウンド待機の表示（2026-12-13、agy 1.5.30）
+
+Google ログインのテストセッションで20秒の `schedule` を設定すると、設定完了の本文と `usage_update` の後、タイマーが発火するまで約16秒間更新が止まった。発火後に `tool_call_update`、続きの本文、最後に `end_turn` が届いた。ACP v1 の応答とこの版の拡張には、この間の待機だけを表す状態がない。
+
+- Bridge はプロンプト中の `usage_update` でバックグラウンドに移ったタイマーまたはデーモン以外のコマンドがある場合、5秒間動きがなければ待機と推定する。ツール呼び出しの直前にも `usage_update` が届くため猶予を設ける。待機に入ると直前の返答を履歴に確定し、本文・思考・ツール更新・ステア・承認待ち・中断・ターン終了で待機を解除する。
+- `session_list.sessions[]` の省略可能な `waitingForBackground: true` で表示だけを切り替える。カードは点滅を止め、ツールチップを `Waiting` にして件数を残す。ターンは `running` のままなので、入力キュー、ステア、割り込み、完了通知の条件は変わらない。旧アプリはこの値を無視し、旧Bridgeでは値がないため従来の表示になる。
+
 ## 未検証
 
 - Orchestrator のセッションを plan モードにしたとき、計画の文書と `exit_plan_mode` の両方が出るか（Orchestrator は Google ログインが要る）

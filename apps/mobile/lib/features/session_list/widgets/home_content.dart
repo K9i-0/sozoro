@@ -674,12 +674,7 @@ class HomeContentState extends State<HomeContent> {
       _ => null,
     };
     final hasActiveRunningSession = widget.sessions.any(
-      (session) => sessionVisualStatusFor(
-        rawStatus: session.status,
-        permissionMode: session.effectivePermissionMode,
-        planMode: session.resolvedPlanMode,
-        pendingPermission: session.pendingPermission,
-      ).animate,
+      (session) => session.visualStatus.animate,
     );
     final runningSessionsHeader = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

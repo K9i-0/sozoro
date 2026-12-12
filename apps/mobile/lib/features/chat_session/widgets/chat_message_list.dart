@@ -1157,7 +1157,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     );
     final hasApproval = sessionSlice.hasApproval;
     final hasActivityBar = shouldShowLiveAgentActivityBar(
-      status: sessionSlice.status,
+      status: sessionSlice.activityStatus,
       hasApproval: hasApproval,
       isPreparingTool: streamingFlags.isPreparingTool,
       hasStreamingText: streamingFlags.hasText,
@@ -1657,6 +1657,7 @@ class _ChatListSessionSlice {
   final String? activePermissionId;
   final bool hasApproval;
   final bool hasBackgroundAgents;
+  final ProcessStatus activityStatus;
 
   const _ChatListSessionSlice({
     required this.entries,
@@ -1666,6 +1667,7 @@ class _ChatListSessionSlice {
     required this.activePermissionId,
     required this.hasApproval,
     required this.hasBackgroundAgents,
+    required this.activityStatus,
   });
 
   factory _ChatListSessionSlice.fromState(ChatSessionState state) {
@@ -1681,6 +1683,7 @@ class _ChatListSessionSlice {
       activePermissionId: activePermissionId,
       hasApproval: state.approval is! ApprovalNone,
       hasBackgroundAgents: state.hasBackgroundAgents,
+      activityStatus: state.activityStatus,
     );
   }
 
@@ -1693,6 +1696,7 @@ class _ChatListSessionSlice {
         activePermissionId == other.activePermissionId &&
         hasApproval == other.hasApproval &&
         hasBackgroundAgents == other.hasBackgroundAgents &&
+        activityStatus == other.activityStatus &&
         (identical(entries, other.entries) ||
             listEquals(entries, other.entries)) &&
         (identical(hiddenToolUseIds, other.hiddenToolUseIds) ||
@@ -1708,6 +1712,7 @@ class _ChatListSessionSlice {
     activePermissionId,
     hasApproval,
     hasBackgroundAgents,
+    activityStatus,
   );
 }
 

@@ -226,6 +226,18 @@ describe("tool definitions", () => {
 });
 
 describe("SessionMessenger", () => {
+  it("describes an open prompt paused on background tasks in peer listings and reads", () => {
+    const { messenger, add } = setup();
+    add("a");
+    add("b", {
+      provider: "antigravity", status: "running", waitingForBackground: true, free: false,
+      transcript: [{ role: "assistant", text: "Scheduled." }],
+    });
+    expect(messenger.listSessions("a").text).toContain("antigravity, waiting for background tasks");
+    expect(messenger.callTool("a", "read_session", { session: "b" }).text)
+      .toContain("antigravity, waiting for background tasks");
+  });
+
   it("lists the sessions of its own project, and others once the user mentions them", () => {
     const { messenger, add } = setup();
     add("a");

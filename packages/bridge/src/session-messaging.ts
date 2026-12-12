@@ -232,6 +232,7 @@ export type SessionRefStatus =
 
 export interface SessionRef extends SessionPeer {
   status: SessionRefStatus;
+  waitingForBackground?: boolean;
   /**
    * Workspace roots of the session. Sessions that share one are in the same
    * project and can always address each other. A session of another project
@@ -440,7 +441,7 @@ export class SessionMessenger {
     const resolved = this.resolveTargets(fromId, target, "session");
     if ("error" in resolved) return { text: resolved.error, isError: true };
     const peer = resolved.targets[0];
-    const label = `"${sessionMessageName(peer.name)}" (id ${peer.sessionId}; ${peer.provider}, ${peerStatus(peer.status)})`;
+    const label = `"${sessionMessageName(peer.name)}" (id ${peer.sessionId}; ${peer.provider}, ${peerStatus(peer)})`;
     const entries = this.host.recent(peer.sessionId, READ_SESSION_MAX_ENTRIES);
     if (entries.length === 0) {
       return { text: `${label} has no messages yet.` };
@@ -488,7 +489,7 @@ export class SessionMessenger {
       const details = [
         peer.provider,
         ...(peer.model ? [peer.model] : []),
-        peerStatus(peer.status),
+        peerStatus(peer),
         ...(waiting > 0 ? [`${waiting} message(s) waiting`] : []),
         ...(this.hasPostponedReply(peer.sessionId, sessionId)
           ? ["postponed its reply to you"]
@@ -580,7 +581,7 @@ export class SessionMessenger {
         // Whether a reply comes back by itself is open until it is delivered:
         // a message that joins a running turn gets none.
         lines.push(
-          `Queued for ${label}${as} (${state ? peerStatus(state.status) : "busy"}); it is delivered when that session is free.${
+          `Queued for ${label}${as} (${state ? peerStatus(state) : "busy"}); it is delivered when that session is free.${
             kind === "message"
               ? " Its reply arrives here as a new message, unless the message joins a turn that session is already running: then it replies with send_message only if it sees the need. Do not wait or poll for it: carry on with other work or end your turn."
               : ""
@@ -1132,7 +1133,8 @@ function peerOf(ref: SessionRef): SessionPeer {
   return { sessionId: ref.sessionId, name: ref.name, provider: ref.provider };
 }
 
-function peerStatus(status: SessionRefStatus): string {
+function peerStatus({ status, waitingForBackground }: SessionRef): string {
+  if (status === "running" && waitingForBackground) return "waiting for background tasks";
   switch (status) {
     case "idle":
       return "idle";

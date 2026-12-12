@@ -1,6 +1,6 @@
 import '../models/messages.dart';
 
-enum SessionPrimaryStatus { working, needsYou, ready }
+enum SessionPrimaryStatus { working, waiting, needsYou, ready }
 
 class SessionVisualStatus {
   final SessionPrimaryStatus primary;
@@ -18,7 +18,18 @@ class SessionVisualStatus {
   });
 }
 
+extension SessionVisualStatusInfo on SessionInfo {
+  SessionVisualStatus get visualStatus => sessionVisualStatusFor(
+    rawStatus: status,
+    waitingForBackground: waitingForBackground,
+    permissionMode: effectivePermissionMode,
+    planMode: resolvedPlanMode,
+    pendingPermission: pendingPermission,
+  );
+}
+
 SessionVisualStatus sessionVisualStatusFor({
+  bool waitingForBackground = false,
   required String rawStatus,
   String? permissionMode,
   bool planMode = false,
@@ -52,6 +63,12 @@ SessionVisualStatus sessionVisualStatusFor({
   }
 
   return switch (rawStatus) {
+    'running' when waitingForBackground => SessionVisualStatus(
+      primary: SessionPrimaryStatus.waiting,
+      label: 'Waiting',
+      showPlanBadge: showPlanBadge,
+      animate: false,
+    ),
     'starting' || 'running' => SessionVisualStatus(
       primary: SessionPrimaryStatus.working,
       label: 'Working',

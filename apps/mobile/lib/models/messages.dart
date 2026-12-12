@@ -6620,6 +6620,9 @@ class SessionInfo {
   /// Live background tasks. The turn may be idle while these run.
   final int backgroundTaskCount;
 
+  /// An open turn paused until a background task reports back.
+  final bool waitingForBackground;
+
   /// Agents among [backgroundTaskCount].
   final int backgroundAgentCount;
 
@@ -6667,6 +6670,7 @@ class SessionInfo {
     this.queuedInput,
     this.sessionInbox,
     this.backgroundTaskCount = 0,
+    this.waitingForBackground = false,
     this.backgroundAgentCount = 0,
     this.terminalCount = 0,
     this.botOrigin,
@@ -6734,6 +6738,7 @@ class SessionInfo {
     QueuedInputItem? queuedInput,
     bool clearQueuedInput = false,
     int? backgroundTaskCount,
+    bool? waitingForBackground,
     int? backgroundAgentCount,
     int? terminalCount,
   }) {
@@ -6782,6 +6787,7 @@ class SessionInfo {
       queuedInput: clearQueuedInput ? null : (queuedInput ?? this.queuedInput),
       sessionInbox: sessionInbox,
       backgroundTaskCount: backgroundTaskCount ?? this.backgroundTaskCount,
+      waitingForBackground: waitingForBackground ?? this.waitingForBackground,
       backgroundAgentCount: backgroundAgentCount ?? this.backgroundAgentCount,
       terminalCount: terminalCount ?? this.terminalCount,
       botOrigin: botOrigin,
@@ -6862,6 +6868,7 @@ class SessionInfo {
           : null,
       sessionInbox: SessionInbox.fromJsonOrNull(json['sessionInbox']),
       backgroundTaskCount: json['backgroundTaskCount'] as int? ?? 0,
+      waitingForBackground: json['waitingForBackground'] == true,
       backgroundAgentCount: json['backgroundAgentCount'] as int? ?? 0,
       terminalCount: json['terminalCount'] as int? ?? 0,
       botOrigin: BotOrigin.tryParse(json['botOrigin']),

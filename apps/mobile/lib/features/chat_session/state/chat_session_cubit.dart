@@ -842,6 +842,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     emit(
       state.copyWith(
         status: ProcessStatus.fromString(context.status),
+        waitingForBackground: context.waitingForBackground,
         approval: approval,
         claudeSessionId: context.claudeSessionId,
         projectPath: projectPath.isNotEmpty ? projectPath : null,

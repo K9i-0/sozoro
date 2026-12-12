@@ -78,12 +78,7 @@ import '../../widgets/app_toast.dart';
 /// Confirmation is requested when the session is actively working or waiting
 /// for user input, or when background tasks/agents are still running.
 bool sessionNeedsStopConfirmation(SessionInfo session) {
-  final visualStatus = sessionVisualStatusFor(
-    rawStatus: session.status,
-    permissionMode: session.effectivePermissionMode,
-    planMode: session.resolvedPlanMode,
-    pendingPermission: session.pendingPermission,
-  );
+  final visualStatus = session.visualStatus;
   return visualStatus.primary != SessionPrimaryStatus.ready ||
       session.backgroundTaskCount > 0 ||
       session.backgroundAgentCount > 0;
@@ -2266,13 +2261,10 @@ class _SessionListScreenState extends State<SessionListScreen>
   Future<bool> _confirmStopSession(SessionInfo session) async {
     final l = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-    final visualStatus = sessionVisualStatusFor(
-      rawStatus: session.status,
-      permissionMode: session.effectivePermissionMode,
-      planMode: session.resolvedPlanMode,
-      pendingPermission: session.pendingPermission,
-    );
-    final isActive = visualStatus.primary != SessionPrimaryStatus.ready;
+    final visualStatus = session.visualStatus;
+    final isActive =
+        visualStatus.primary == SessionPrimaryStatus.working ||
+        visualStatus.primary == SessionPrimaryStatus.needsYou;
     final hasBackgroundTasks =
         session.backgroundTaskCount > 0 || session.backgroundAgentCount > 0;
     final message = switch ((isActive, hasBackgroundTasks)) {

@@ -11,6 +11,7 @@ abstract class ChatSessionState with _$ChatSessionState {
   const factory ChatSessionState({
     // Process status
     @Default(ProcessStatus.starting) ProcessStatus status,
+    @Default(false) bool waitingForBackground,
 
     // Messages
     @Default([]) List<ChatEntry> entries,
@@ -94,6 +95,12 @@ abstract class ChatSessionState with _$ChatSessionState {
 }
 
 extension ChatSessionStateBackground on ChatSessionState {
+  /// Only for activity indicators. Input and interruption still use [status].
+  ProcessStatus get activityStatus =>
+      status == ProcessStatus.running && waitingForBackground
+      ? ProcessStatus.idle
+      : status;
+
   /// Claude starts a follow-up turn when a background agent reports back, so
   /// a result is not final while one is live. Shells and monitors may run
   /// indefinitely and do not count.
