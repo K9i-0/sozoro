@@ -2268,6 +2268,8 @@
   "botRemembered": "Memory updated",
   "botProjects": "Assigned projects",
   "botNoProjects": "No projects assigned. No sessions can be read or contacted.",
+  "botSearchProjects": "Search by name or path",
+  "botNoProjectMatches": "No matching projects",
   "botProjectHint": "Add projects under Manage.",
   "botForgetProject": "Removing a project also deletes its saved knowledge.",
   "botScopeChange": "Changing assignments ends any active chat turn or call and starts a fresh context. History is kept.",

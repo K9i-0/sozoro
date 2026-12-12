@@ -9,6 +9,69 @@ import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
 
+/// Circular actions follow the size and baseline of a story.
+class BotActionAvatar extends StatelessWidget {
+  const BotActionAvatar({
+    super.key,
+    this.icon = Icons.smart_toy_outlined,
+    this.badge,
+    this.size = 50,
+    this.child,
+  });
+
+  final IconData icon;
+  final IconData? badge;
+  final double size;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          child ??
+              Padding(
+                padding: const EdgeInsets.all(1),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: colors.surfaceContainerHigh,
+                    shape: CircleBorder(
+                      side: BorderSide(color: colors.outlineVariant, width: .6),
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: size * (icon == Icons.smart_toy_outlined ? .5 : .42),
+                    color: botSecondaryText(context),
+                  ),
+                ),
+              ),
+          if (badge != null)
+            PositionedDirectional(
+              bottom: 0,
+              end: 0,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colors.primary,
+                  shape: CircleBorder(
+                    side: BorderSide(width: 2, color: colors.surface),
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(size > 50 ? 5 : 3),
+                  child: Icon(badge, size: 15, color: colors.onPrimary),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class BotAvatar extends StatefulWidget {
   const BotAvatar({super.key, this.bot, this.preview, this.size = 48})
     : plain = false;

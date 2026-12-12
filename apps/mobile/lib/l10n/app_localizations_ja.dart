@@ -5924,6 +5924,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botNoProjects => '担当なし。参照・委任できるセッションはありません。';
 
   @override
+  String get botSearchProjects => '名前やパスで検索';
+
+  @override
+  String get botNoProjectMatches => '一致するプロジェクトがありません';
+
+  @override
   String get botProjectHint => '「管理」からプロジェクトを追加できます。';
 
   @override

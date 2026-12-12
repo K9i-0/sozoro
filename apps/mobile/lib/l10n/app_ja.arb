@@ -2496,6 +2496,8 @@
   "botRemembered": "記憶を更新しました",
   "botProjects": "担当プロジェクト",
   "botNoProjects": "担当なし。参照・委任できるセッションはありません。",
+  "botSearchProjects": "名前やパスで検索",
+  "botNoProjectMatches": "一致するプロジェクトがありません",
   "botProjectHint": "「管理」からプロジェクトを追加できます。",
   "botForgetProject": "担当を外したプロジェクトの記憶は削除されます。",
   "botScopeChange": "担当を変更すると進行中の相談と通話を終了し、次回から新しい会話で相談します。履歴は残ります。",

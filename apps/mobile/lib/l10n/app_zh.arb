@@ -2275,6 +2275,8 @@
   "botRemembered": "已更新记忆",
   "botProjects": "负责的项目",
   "botNoProjects": "未分配项目，无法查看或联系会话。",
+  "botSearchProjects": "按名称或路径搜索",
+  "botNoProjectMatches": "没有匹配的项目",
   "botProjectHint": "可在“管理”中添加项目。",
   "botForgetProject": "移除项目也会删除该项目的记忆。",
   "botScopeChange": "变更项目将结束当前咨询和通话，并使用新对话。历史记录会保留。",

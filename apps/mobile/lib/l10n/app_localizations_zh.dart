@@ -5853,6 +5853,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botNoProjects => '未分配项目，无法查看或联系会话。';
 
   @override
+  String get botSearchProjects => '按名称或路径搜索';
+
+  @override
+  String get botNoProjectMatches => '没有匹配的项目';
+
+  @override
   String get botProjectHint => '可在“管理”中添加项目。';
 
   @override

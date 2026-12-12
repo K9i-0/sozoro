@@ -147,6 +147,9 @@ class _ScreenCubit extends BotCubit {
     commands.add({'op': op, 'botId': ?id, ...args});
     if (failWith != null) throw BotException(failWith!);
     if (op == 'pets') return {'pets': pets};
+    if (op == 'preview') {
+      return {'kind': 'image', 'data': pets.single['thumbnail']};
+    }
     if (op == 'update') return {'bot': _bot};
     return {};
   }
@@ -317,8 +320,67 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Tama'), findsOneWidget);
       expect(find.byType(Image), findsOneWidget);
+      await tester.tap(_key('bot_pet_tama'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.last['icon'], {'kind': 'host', 'petId': 'tama'});
+      expect(_key('bot_pet_tama'), findsNothing);
+      expect(
+        find.descendant(of: _key('bot_icon'), matching: find.byType(Image)),
+        findsOneWidget,
+      );
     },
   );
+
+  testWidgets('editor keeps the project selection and model while filtering', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
+    cubit.projects([
+      ...cubit.state.projects,
+      for (int i = 0; i < 7; i++)
+        BotProject({
+          'id': 'p$i',
+          'name': 'Client $i',
+          'roots': ['/root/client-$i', '/root/shared/lib-$i'],
+        }),
+    ]);
+    await tester.pumpWidget(_app(cubit, const BotEditor()));
+    await tester.pumpAndSettle();
+    final save = _key('bot_save');
+    expect(tester.widget<TextButton>(save).onPressed, isNull);
+    await tester.enterText(_key('bot_name'), '  ');
+    await tester.pump();
+    expect(tester.widget<TextButton>(save).onPressed, isNull);
+    await tester.enterText(_key('bot_name'), 'Rin');
+    await tester.enterText(_key('bot_model'), 'model-a');
+    await tester.tap(_key('bot_provider_codex'));
+    await tester.pumpAndSettle();
+    expect(find.text('model-a'), findsOneWidget);
+    expect(tester.widget<TextButton>(save).onPressed, isNotNull);
+    await tester.tap(_key('bot_project_project'));
+    await tester.pumpAndSettle();
+    final search = _key('bot_project_search');
+    await tester.enterText(search, 'LIB-6');
+    await tester.pumpAndSettle();
+    expect(_key('bot_project_project'), findsNothing);
+    expect(find.text('担当プロジェクト · 1'), findsOneWidget);
+    await tester.tap(_key('bot_project_p6'));
+    await tester.enterText(search, 'missing');
+    await tester.pumpAndSettle();
+    expect(find.text('一致するプロジェクトがありません'), findsOneWidget);
+    await tester.tap(_key('bot_project_search_clear'));
+    await tester.pumpAndSettle();
+    expect(find.text('担当プロジェクト · 2'), findsOneWidget);
+    expect(
+      tester.widget<CheckboxListTile>(_key('bot_project_project')).value,
+      isTrue,
+    );
+    await tester.tap(_key('bot_provider_antigravity'));
+    await tester.pumpAndSettle();
+    expect(find.text('model-a'), findsNothing);
+  });
 
   testWidgets('first bot occupies the same story slot and opens the editor', (
     tester,

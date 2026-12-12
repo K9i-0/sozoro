@@ -6155,6 +6155,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'No projects assigned. No sessions can be read or contacted.';
 
   @override
+  String get botSearchProjects => 'Search by name or path';
+
+  @override
+  String get botNoProjectMatches => 'No matching projects';
+
+  @override
   String get botProjectHint => 'Add projects under Manage.';
 
   @override

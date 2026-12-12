@@ -49,10 +49,7 @@ class BotStories extends StatelessWidget {
                 key: const ValueKey('bot_first'),
                 label: l.botCreate,
                 onTap: () => editBot(context),
-                child: const _StoryAction(
-                  Icons.smart_toy_outlined,
-                  create: true,
-                ),
+                child: const BotActionAvatar(badge: Icons.add_rounded),
               );
             }
             if (index < state.bots.length) {
@@ -75,8 +72,8 @@ class BotStories extends StatelessWidget {
               label: share ? l.botCall : l.botAll,
               onTap: () =>
                   share ? selectSessionsForCall(context) : openBots(context),
-              child: _StoryAction(
-                share ? Icons.call_outlined : Icons.grid_view_rounded,
+              child: BotActionAvatar(
+                icon: share ? Icons.call_outlined : Icons.grid_view_rounded,
               ),
             );
           },
@@ -140,64 +137,6 @@ class _Story extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _StoryAction extends StatelessWidget {
-  const _StoryAction(this.icon, {this.create = false});
-
-  final IconData icon;
-  final bool create;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SizedBox.square(
-      dimension: 50,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.all(1),
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: colors.surfaceContainerHigh,
-                  shape: CircleBorder(
-                    side: BorderSide(color: colors.outlineVariant, width: .6),
-                  ),
-                ),
-                child: Icon(
-                  icon,
-                  size: create ? 25 : 21,
-                  color: botSecondaryText(context),
-                ),
-              ),
-            ),
-          ),
-          if (create)
-            PositionedDirectional(
-              bottom: 0,
-              end: 0,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: colors.primary,
-                  shape: CircleBorder(
-                    side: BorderSide(width: 2, color: colors.surface),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: Icon(
-                    Icons.add_rounded,
-                    size: 15,
-                    color: colors.onPrimary,
-                  ),
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }
@@ -309,7 +248,7 @@ class BotsScreen extends StatelessWidget {
                           ),
                           child: Column(
                             children: [
-                              const BotAvatar(size: 82),
+                              const BotActionAvatar(size: 78),
                               const SizedBox(height: 16),
                               Text(
                                 l.botIntro,

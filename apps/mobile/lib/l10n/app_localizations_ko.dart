@@ -5962,6 +5962,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botNoProjects => '담당 없음. 참조하거나 의뢰할 수 있는 세션이 없습니다.';
 
   @override
+  String get botSearchProjects => '이름 또는 경로로 검색';
+
+  @override
+  String get botNoProjectMatches => '일치하는 프로젝트가 없습니다';
+
+  @override
   String get botProjectHint => '관리에서 프로젝트를 추가할 수 있습니다.';
 
   @override

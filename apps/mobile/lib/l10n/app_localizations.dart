@@ -10961,6 +10961,18 @@ abstract class AppLocalizations {
   /// **'担当なし。参照・委任できるセッションはありません。'**
   String get botNoProjects;
 
+  /// No description provided for @botSearchProjects.
+  ///
+  /// In ja, this message translates to:
+  /// **'名前やパスで検索'**
+  String get botSearchProjects;
+
+  /// No description provided for @botNoProjectMatches.
+  ///
+  /// In ja, this message translates to:
+  /// **'一致するプロジェクトがありません'**
+  String get botNoProjectMatches;
+
   /// No description provided for @botProjectHint.
   ///
   /// In ja, this message translates to:

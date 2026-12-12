@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../services/bridge_service.dart';
+import '../../theme/provider_style.dart';
 import '../projects/widgets/project_manager_sheet.dart';
 import '../settings/state/settings_cubit.dart';
 import 'bot_avatar.dart';
 import 'bot_client.dart';
+import 'bot_icon_picker.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
@@ -62,7 +64,7 @@ class BotEditor extends StatefulWidget {
 class _BotEditorState extends State<BotEditor> {
   late final _name = TextEditingController(text: widget.bot?.name);
   late final _model = TextEditingController(text: widget.bot?.model);
-  String _query = '';
+  final _search = TextEditingController();
   final _forget = <String>{};
 
   late String _provider = widget.bot?.provider ?? widget.provider ?? 'codex';
@@ -92,7 +94,7 @@ class _BotEditorState extends State<BotEditor> {
 
   @override
   void dispose() {
-    for (final controller in [_name, _model]) {
+    for (final controller in [_name, _model, _search]) {
       controller.dispose();
     }
     super.dispose();
@@ -145,53 +147,10 @@ class _BotEditorState extends State<BotEditor> {
     }
   }
 
-  Future<String?> _picker(Widget child) {
-    if (wideBotLayout(context)) {
-      return showDialog<String>(
-        context: context,
-        builder: (_) => Dialog(
-          clipBehavior: Clip.antiAlias,
-          constraints: const BoxConstraints(maxWidth: 420, maxHeight: 580),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: child,
-          ),
-        ),
-      );
-    }
-    return showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (_) => child,
-    );
-  }
-
   Future<void> _pick() async {
     final l = AppLocalizations.of(context);
     final cubit = context.read<BotCubit>();
-    final kind = await _picker(
-      SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final (key, icon, name) in [
-              ('host', Icons.pets_rounded, l.botHostPet),
-              ('pet', Icons.grid_view_rounded, l.botPetFile),
-              ('image', Icons.image_outlined, l.botPhoto),
-              ('default', Icons.smart_toy_outlined, l.botDefault),
-            ])
-              ListTile(
-                key: ValueKey('bot_icon_$key'),
-                leading: Icon(icon),
-                title: Text(name),
-                subtitle: key == 'pet' ? Text(l.botPetHint) : null,
-                onTap: () => Navigator.pop(context, key),
-              ),
-          ],
-        ),
-      ),
-    );
+    final kind = await pickBotIconSource(context);
     if (!mounted || kind == null || !_canEdit(cubit)) return;
     if (kind == 'default') {
       setState(() {
@@ -216,30 +175,7 @@ class _BotEditorState extends State<BotEditor> {
           return;
         }
         setState(() => _loadingIcon = false);
-        final petId = await _picker(
-          SafeArea(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final pet in pets)
-                  ListTile(
-                    leading: SizedBox.square(
-                      dimension: 56,
-                      child: pet['thumbnail'] == null
-                          ? const Icon(Icons.pets)
-                          : Image.memory(
-                              base64Decode(pet['thumbnail'] as String),
-                              fit: BoxFit.contain,
-                            ),
-                    ),
-                    title: Text(pet['name'] as String),
-                    subtitle: Text(pet['id'] as String),
-                    onTap: () => Navigator.pop(context, pet['id'] as String),
-                  ),
-              ],
-            ),
-          ),
-        );
+        final petId = await pickBotPet(context, pets);
         if (!mounted || petId == null) return;
         setState(() => _loadingIcon = true);
         input = {'kind': 'host', 'petId': petId};
@@ -294,6 +230,19 @@ class _BotEditorState extends State<BotEditor> {
     final state = cubit.state;
     final bot = widget.bot;
     final projects = state.projects;
+    final provider = providerFromRaw(_provider);
+    final query = _search.text.trim().toLowerCase();
+    final matches = query.isEmpty
+        ? projects
+        : projects
+              .where(
+                (project) =>
+                    project.name.toLowerCase().contains(query) ||
+                    project.roots.any(
+                      (root) => root.toLowerCase().contains(query),
+                    ),
+              )
+              .toList();
     final selected = projects
         .map((p) => p.id)
         .where(_selected.contains)
@@ -308,34 +257,25 @@ class _BotEditorState extends State<BotEditor> {
         : !_canEdit(cubit)
         ? state.error ?? 'version_conflict'
         : _error;
-    final wide = wideBotLayout(context);
-    final avatar = Center(
+    final labelStyle = TextStyle(color: botSecondaryText(context));
+    final avatar = Tooltip(
+      message: l.botIcon,
       child: InkWell(
         key: const ValueKey('bot_icon'),
-        borderRadius: BorderRadius.circular(16),
+        customBorder: const CircleBorder(),
         onTap: enabled ? _pick : null,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            children: [
-              if (_loadingIcon)
-                const SizedBox.square(
-                  dimension: 60,
-                  child: Center(child: CircularProgressIndicator.adaptive()),
-                )
-              else
-                BotAvatar(
+        child: BotActionAvatar(
+          size: 66,
+          badge: Icons.edit_rounded,
+          child: _loadingIcon
+              ? const Center(child: CircularProgressIndicator.adaptive())
+              : bot != null && _icon == null || _preview != null
+              ? BotAvatar(
                   bot: _icon == null ? bot : null,
                   preview: _preview,
-                  size: wide ? 58 : 76,
-                ),
-              const SizedBox(height: 8),
-              Text(
-                l.botIcon,
-                style: TextStyle(color: Theme.of(context).colorScheme.primary),
-              ),
-            ],
-          ),
+                  size: 66,
+                )
+              : null,
         ),
       ),
     );
@@ -346,6 +286,7 @@ class _BotEditorState extends State<BotEditor> {
       textInputAction: TextInputAction.next,
       decoration: InputDecoration(
         labelText: l.botName,
+        labelStyle: labelStyle,
         counterText: '',
         border: const OutlineInputBorder(),
       ),
@@ -355,15 +296,18 @@ class _BotEditorState extends State<BotEditor> {
         leading: const CloseButton(),
         title: Text(bot == null ? l.botCreate : l.botEdit),
         actions: [
-          TextButton(
-            key: const ValueKey('bot_save'),
-            onPressed: enabled ? _save : null,
-            child: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(l.save),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _name,
+            builder: (context, name, _) => TextButton(
+              key: const ValueKey('bot_save'),
+              onPressed: enabled && name.text.trim().isNotEmpty ? _save : null,
+              child: _saving
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(l.save),
+            ),
           ),
         ],
       ),
@@ -400,19 +344,13 @@ class _BotEditorState extends State<BotEditor> {
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                     children: [
-                      if (wide)
-                        Row(
-                          children: [
-                            avatar,
-                            const SizedBox(width: 20),
-                            Expanded(child: name),
-                          ],
-                        )
-                      else ...[
-                        avatar,
-                        const SizedBox(height: 16),
-                        name,
-                      ],
+                      Row(
+                        children: [
+                          avatar,
+                          const SizedBox(width: 16),
+                          Expanded(child: name),
+                        ],
+                      ),
                       BotSection(l.botProvider),
                       if (bot == null)
                         BotProviderSelector(
@@ -423,8 +361,21 @@ class _BotEditorState extends State<BotEditor> {
                           }),
                         )
                       else
-                        Text(bot.providerName),
-                      const SizedBox(height: 22),
+                        Row(
+                          children: [
+                            ProviderIcon(
+                              provider,
+                              color: providerStyleFor(
+                                context,
+                                provider,
+                              ).foreground,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(bot.providerName),
+                          ],
+                        ),
+                      const SizedBox(height: 12),
                       TextField(
                         key: const ValueKey('bot_model'),
                         controller: _model,
@@ -432,66 +383,30 @@ class _BotEditorState extends State<BotEditor> {
                         autocorrect: false,
                         decoration: InputDecoration(
                           labelText: l.model,
+                          labelStyle: labelStyle,
+                          hintStyle: labelStyle,
+                          floatingLabelBehavior: FloatingLabelBehavior.always,
                           hintText: l.botDefault,
                           counterText: '',
                           border: const OutlineInputBorder(),
                         ),
                       ),
                       if (bot != null && bot.notes.isNotEmpty)
-                        ExpansionTile(
+                        _BotMemory(
+                          notes: bot.notes,
+                          projects: projects,
                           initiallyExpanded: widget.showMemory,
-                          tilePadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.auto_stories_outlined),
-                          title: Text(
-                            '${l.botMemory} · ${bot.notes.length - _forget.length}',
-                          ),
-                          children: [
-                            for (final note in bot.notes)
-                              ListTile(
-                                key: ValueKey('bot_note_${note.id}'),
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(
-                                  note.id == 'role'
-                                      ? l.botRole
-                                      : projects
-                                                .where(
-                                                  (p) => p.id == note.projectId,
-                                                )
-                                                .firstOrNull
-                                                ?.name ??
-                                            l.botMemory,
-                                ),
-                                subtitle: Text(
-                                  note.text,
-                                  style: TextStyle(
-                                    decoration: _forget.contains(note.id)
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                  ),
-                                ),
-                                trailing: IconButton(
-                                  tooltip: _forget.contains(note.id)
-                                      ? MaterialLocalizations.of(context)
-                                            .cancelButtonLabel
-                                      : l.delete,
-                                  icon: Icon(
-                                    _forget.contains(note.id)
-                                        ? Icons.undo
-                                        : Icons.delete_outline,
-                                  ),
-                                  onPressed: !enabled
-                                      ? null
-                                      : () => setState(() {
-                                          if (!_forget.add(note.id)) {
-                                            _forget.remove(note.id);
-                                          }
-                                        }),
-                                ),
-                              ),
-                          ],
+                          removed: _forget,
+                          onToggle: !enabled
+                              ? null
+                              : (id) => setState(() {
+                                  if (!_forget.add(id)) _forget.remove(id);
+                                }),
                         ),
                       BotSection(
-                        l.botProjects,
+                        selected.isEmpty
+                            ? l.botProjects
+                            : '${l.botProjects} · ${selected.length}',
                         trailing: TextButton.icon(
                           key: const ValueKey('bot_manage_projects'),
                           icon: const Icon(
@@ -516,52 +431,72 @@ class _BotEditorState extends State<BotEditor> {
                                 },
                         ),
                       ),
-                      if (projects.length > 6 || _query.isNotEmpty)
+                      if (projects.length > 6 || _search.text.isNotEmpty) ...[
                         TextField(
                           key: const ValueKey('bot_project_search'),
+                          controller: _search,
                           decoration: InputDecoration(
-                            hintText: l.search,
-                            prefixIcon: const Icon(Icons.search),
+                            hintText: l.botSearchProjects,
+                            hintStyle: labelStyle,
+                            prefixIcon: const Icon(Icons.search, size: 20),
+                            prefixIconColor: botSecondaryText(context),
+                            suffixIcon: _search.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    key: const ValueKey(
+                                      'bot_project_search_clear',
+                                    ),
+                                    tooltip: l.promptHistoryClearSearch,
+                                    icon: const Icon(
+                                      Icons.cancel_rounded,
+                                      size: 18,
+                                    ),
+                                    color: botSecondaryText(context),
+                                    onPressed: () => setState(_search.clear),
+                                  ),
                             isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                            ),
                           ),
-                          onChanged: (q) =>
-                              setState(() => _query = q.trim().toLowerCase()),
+                          onChanged: (_) => setState(() {}),
                         ),
-                      if (projects.isEmpty) Text(l.botProjectHint),
-                      for (final project in projects)
-                        if (_query.isEmpty ||
-                            [
-                              project.name,
-                              ...project.roots,
-                            ].any((v) => v.toLowerCase().contains(_query)))
-                          CheckboxListTile(
-                            key: ValueKey('bot_project_${project.id}'),
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(project.name),
-                            secondary: Icon(
-                              project.folder
-                                  ? Icons.folder_outlined
-                                  : Icons.folder_copy_outlined,
-                              size: 20,
-                            ),
-                            subtitle: Text(
-                              project.roots.join('\n'),
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            value: _selected.contains(project.id),
-                            onChanged: (checked) => setState(() {
-                              if (checked == true) {
-                                _selected.add(project.id);
-                              } else {
-                                _selected.remove(project.id);
-                              }
-                            }),
+                        const SizedBox(height: 8),
+                      ],
+                      if (matches.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            projects.isEmpty
+                                ? l.botProjectHint
+                                : l.botNoProjectMatches,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: botSecondaryText(context)),
                           ),
+                        ),
+                      for (final (index, project) in matches.indexed)
+                        _ProjectOption(
+                          key: ValueKey(project.id),
+                          project: project,
+                          first: index == 0,
+                          last: index == matches.length - 1,
+                          selected: _selected.contains(project.id),
+                          onChanged: !enabled
+                              ? null
+                              : (checked) => setState(() {
+                                  if (checked == true) {
+                                    _selected.add(project.id);
+                                  } else {
+                                    _selected.remove(project.id);
+                                  }
+                                }),
+                        ),
+                      const SizedBox(height: 10),
                       if (selected.isEmpty)
                         Text(
                           l.botNoProjects,
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: botSecondaryText(context)),
                         ),
                       if (bot != null &&
                           !setEquals(selected, bot.projectIds.toSet()))
@@ -581,4 +516,186 @@ class _BotEditorState extends State<BotEditor> {
       ),
     );
   }
+}
+
+class _BotMemory extends StatelessWidget {
+  const _BotMemory({
+    required this.notes,
+    required this.projects,
+    required this.initiallyExpanded,
+    required this.removed,
+    required this.onToggle,
+  });
+
+  final List<BotNote> notes;
+  final List<BotProject> projects;
+  final bool initiallyExpanded;
+  final Set<String> removed;
+  final ValueChanged<String>? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final secondary = botSecondaryText(context);
+    final names = {for (final project in projects) project.id: project.name};
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        borderRadius: BorderRadius.circular(14),
+        color: theme.colorScheme.surfaceContainerHigh,
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          key: const PageStorageKey('bot_memory'),
+          initiallyExpanded: initiallyExpanded,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+          leading: const Icon(Icons.auto_stories_outlined, size: 20),
+          title: Text(
+            '${l.botMemory} · ${notes.length - removed.length}',
+            style: theme.textTheme.titleSmall,
+          ),
+          children: [
+            for (final note in notes) ...[
+              const Divider(height: 1, thickness: .5, indent: 14),
+              ListTile(
+                key: ValueKey('bot_note_${note.id}'),
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: 14,
+                  end: 4,
+                ),
+                title: Text(
+                  note.id == 'role'
+                      ? l.botRole
+                      : names[note.projectId] ?? l.botMemory,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: secondary,
+                  ),
+                ),
+                subtitle: Text(
+                  note.text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: removed.contains(note.id)
+                        ? secondary
+                        : theme.colorScheme.onSurface,
+                    decoration: removed.contains(note.id)
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
+                ),
+                trailing: IconButton(
+                  tooltip: removed.contains(note.id)
+                      ? MaterialLocalizations.of(context).cancelButtonLabel
+                      : l.delete,
+                  color: removed.contains(note.id)
+                      ? theme.colorScheme.primary
+                      : secondary,
+                  icon: Icon(
+                    removed.contains(note.id)
+                        ? Icons.undo
+                        : Icons.delete_outline,
+                    size: 20,
+                  ),
+                  onPressed: onToggle == null ? null : () => onToggle!(note.id),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectOption extends StatelessWidget {
+  const _ProjectOption({
+    super.key,
+    required this.project,
+    required this.first,
+    required this.last,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final BotProject project;
+  final bool first, last, selected;
+  final ValueChanged<bool?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = botSecondaryText(context);
+    const radius = Radius.circular(14);
+    return Material(
+      color: colors.surfaceContainerHigh,
+      borderRadius: BorderRadius.vertical(
+        top: first ? radius : Radius.zero,
+        bottom: last ? radius : Radius.zero,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          ListTileTheme.merge(
+            horizontalTitleGap: 4,
+            child: CheckboxListTile(
+              key: ValueKey('bot_project_${project.id}'),
+              contentPadding: const EdgeInsetsDirectional.only(
+                start: 14,
+                end: 6,
+              ),
+              title: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Text(project.name, style: theme.textTheme.titleSmall),
+              ),
+              secondary: Icon(
+                project.folder
+                    ? Icons.folder_outlined
+                    : Icons.folder_copy_outlined,
+                color: selected ? colors.primary : secondary,
+                size: 20,
+              ),
+              subtitle: project.roots.isEmpty
+                  ? null
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final root in project.roots) _ProjectRoot(root),
+                      ],
+                    ),
+              value: selected,
+              onChanged: onChanged,
+            ),
+          ),
+          if (!last) const Divider(height: 1, thickness: .5, indent: 50),
+        ],
+      ),
+    );
+  }
+}
+
+/// Start at the folder name. The fade hints that the path can scroll back.
+class _ProjectRoot extends StatelessWidget {
+  const _ProjectRoot(this.root);
+  final String root;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (bounds) =>
+        const LinearGradient(colors: [Colors.transparent, Colors.black])
+            .createShader(Rect.fromLTWH(0, 0, 12, bounds.height)),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      reverse: true,
+      primary: false,
+      padding: const EdgeInsets.only(left: 12),
+      child: Text(
+        root,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: botSecondaryText(context)),
+      ),
+    ),
+  );
 }
