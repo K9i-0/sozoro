@@ -39,16 +39,50 @@ export function codexUsageResetAt(response: {
   }));
 }
 
+/**
+ * A Claude `rate_limit_event` blocks input only when nothing pays for the
+ * request. Claude Code keeps `status: "rejected"` while extra usage (overage)
+ * serves the turn and flags that with `isUsingOverage` / `overageInUse`; its
+ * own "blocked" check is the same predicate.
+ */
+export function isHardClaudeUsageRejection(info: {
+  status?: unknown;
+  isUsingOverage?: unknown;
+  overageInUse?: unknown;
+}): boolean {
+  return info.status === "rejected"
+    && info.isUsingOverage !== true
+    && info.overageInUse !== true;
+}
+
 /** Used only after a confirmed rejection, never to infer rejection from a warning. */
 export function claudeUsageResetAt(response: unknown, model?: string): number | undefined {
   const limits = (response as { rate_limits?: Record<string, unknown> } | null)?.rate_limits;
+  // Extra usage carries sends past a full plan window; is_enabled is false
+  // while it cannot cover them.
+  const extraUsage = limits?.extra_usage as { is_enabled?: unknown } | null | undefined;
+  if (extraUsage?.is_enabled === true) return undefined;
   const keys = ["five_hour", "seven_day"];
   if (model?.includes("opus")) keys.push("seven_day_opus");
   if (model?.includes("sonnet")) keys.push("seven_day_sonnet");
-  return exhaustedWindowReset(keys.flatMap((key) => {
+  const windows: Array<{ used: unknown; reset: unknown }> = keys.flatMap((key) => {
     const value = limits?.[key];
     if (!value || typeof value !== "object") return [];
     const window = value as { utilization?: unknown; resets_at?: unknown };
     return [{ used: window.utilization, reset: window.resets_at }];
-  }));
+  });
+  // Per-model weekly windows now live only in model_scoped (the legacy
+  // seven_day_opus / seven_day_sonnet keys are null on current accounts).
+  const modelName = model?.toLowerCase();
+  const scoped = Array.isArray(limits?.model_scoped) ? limits.model_scoped : [];
+  for (const row of scoped) {
+    if (!row || typeof row !== "object") continue;
+    const entry = row as { display_name?: unknown; utilization?: unknown; resets_at?: unknown };
+    const label = typeof entry.display_name === "string" ? entry.display_name.toLowerCase() : "";
+    if (modelName && label && !modelName.includes(label)) continue;
+    windows.push({ used: entry.utilization, reset: entry.resets_at });
+  }
+  // The usage response types utilization as number | null; a window without a
+  // reading says nothing about exhaustion.
+  return exhaustedWindowReset(windows.filter((window) => window.used !== null));
 }

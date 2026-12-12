@@ -10,7 +10,9 @@ Claude / Codex が利用制限を通知したセッションでは、以降の `
 
 - Claude: SDK の `rate_limit_event.status = rejected` と assistant の `error = rate_limit`。
   構造化通知の解除時刻を優先し、時刻がない場合は既存 Query の usage API で補完する。
-  補完対象は共通5h/7d枠と現在のモデルに対応する枠。warning / allowed からは制限を推測しない。
+  補完対象は共通5h/7d枠と現在のモデルに対応する枠（`model_scoped` の行を含む）。warning / allowed からは制限を推測しない。
+  - `rejected` でも `isUsingOverage` / `overageInUse` が true なら追加利用枠が送信を賄っているので待たない（Claude Code 自身の判定と同じ）。usage API で `extra_usage.is_enabled` が true のときも枠切れを理由に保持しない。
+  - API キー・Bedrock・Vertex にはプラン枠がない（usage API の `rate_limits_available = false`）。その 429 は一時的な拒否なので待機に入れず、入力は通常どおり送る。
 - Codex: `turn/start` の拒否と実行中ターンの終端失敗。上流が再試行中の通知は対象外。
   エラーの解除時刻を読み、`account/rateLimits/read` の使い切った枠で補完する。
 - 解除時刻になったら利用状況を再確認する。まだ制限中なら新しい時刻まで保持する。

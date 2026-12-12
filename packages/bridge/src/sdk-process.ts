@@ -1,4 +1,8 @@
-import { claudeUsageResetAt, futureResetAt } from "./usage-limit.js";
+import {
+  claudeUsageResetAt,
+  futureResetAt,
+  isHardClaudeUsageRejection,
+} from "./usage-limit.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -1183,6 +1187,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     const query = this.queryInstance;
     if (!query) throw new Error("Claude session is unavailable");
     const usage = await query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?.({ skipBehaviors: true });
+    // API key, Bedrock and Vertex: plan limits do not apply, so a 429 there is
+    // a transient rejection, not a window to wait for.
+    if (usage && usage.rate_limits_available === false) return undefined;
     if (!usage?.rate_limits_available || !usage.rate_limits) throw new Error("Claude usage is unavailable");
     return claudeUsageResetAt(usage, this._model);
   }
@@ -2097,12 +2104,22 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         }
       }
 
-      if (message.type === "rate_limit_event" && message.rate_limit_info.status === "rejected") {
+      if (message.type === "rate_limit_event") {
         const info = message.rate_limit_info;
-        this.usageLimitResetAt = futureResetAt(info.resetsAt) ?? futureResetAt(info.overageResetsAt);
-        this.emit("usage_limit", this.usageLimitResetAt);
+        if (isHardClaudeUsageRejection(info)) {
+          this.usageLimitResetAt = futureResetAt(info.resetsAt) ?? futureResetAt(info.overageResetsAt);
+          this.emit("usage_limit", this.usageLimitResetAt);
+        } else {
+          // Allowed again, or extra usage pays: a stored plan reset is stale.
+          this.usageLimitResetAt = undefined;
+        }
       }
-      if (message.type === "assistant" && message.error === "rate_limit") {
+      if (
+        message.type === "assistant"
+        && message.error === "rate_limit"
+        // API keys have no plan window; their 429s are retried per send.
+        && this.authClassification !== "api_key"
+      ) {
         // Install the wait synchronously, before result/input_ready can drain it.
         this.emit("usage_limit");
         const query = this.queryInstance;
