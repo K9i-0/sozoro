@@ -3,6 +3,64 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/model_picker_style.dart';
 
+/// The model / effort row shared by session settings and the bot editor.
+class ModelPickerRow extends StatefulWidget {
+  const ModelPickerRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final ValueChanged<BuildContext>? onTap;
+
+  @override
+  State<ModelPickerRow> createState() => _ModelPickerRowState();
+}
+
+class _ModelPickerRowState extends State<ModelPickerRow> {
+  // On wide dialogs align a popup with the current value, leaving the row
+  // label visible. The whole row remains a single tap and keyboard target.
+  final _anchor = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final onTap = widget.onTap;
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return ListTile(
+      dense: true,
+      minTileHeight: 48,
+      enabled: onTap != null,
+      title: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(child: Text(widget.label)),
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 2,
+            child: Text(
+              widget.value,
+              key: _anchor,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: onTap == null ? null : TextStyle(color: color),
+            ),
+          ),
+        ],
+      ),
+      horizontalTitleGap: 4,
+      trailing: onTap == null
+          ? const SizedBox(width: 24)
+          : Icon(Icons.chevron_right, color: color),
+      onTap: onTap == null
+          ? null
+          : () => onTap(_anchor.currentContext ?? context),
+    );
+  }
+}
+
 /// Shows a model (or option) picker as either a modal bottom sheet or an inline
 /// popup menu anchored to [anchorContext].
 Future<void> showModelPicker<T>({

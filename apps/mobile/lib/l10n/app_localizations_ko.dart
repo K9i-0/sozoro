@@ -5940,6 +5940,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botProvider => '제공자';
 
   @override
+  String get botModelDeferred => '변경 사항은 다음 요청 또는 통화부터 적용됩니다.';
+
+  @override
+  String get botEffortUnavailable =>
+      '이 모델에서는 선택한 추론 강도를 사용할 수 없습니다. 다른 값이나 기본값을 선택하세요.';
+
+  @override
+  String get botEffortUpdate => '추론 강도를 선택하려면 Bridge를 업데이트하세요.';
+
+  @override
+  String get botModelsFailed => '모델 목록을 불러오지 못했습니다.';
+
+  @override
   String get botDefault => '기본값';
 
   @override

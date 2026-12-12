@@ -72,7 +72,7 @@ export interface CodexStartOptions {
   /** Bridge tools for talking to other sessions (docs/session-messaging.md). */
   sessionTools?: SessionToolHost;
   /** Internal, never accepted from a start message. */
-  coordinator?: { instructions: string; voice?: boolean; ephemeral?: boolean };
+  coordinator?: { instructions: string; voice?: boolean; ephemeral?: boolean; restoreModelDefaults?: boolean };
 }
 
 export interface CodexProcessEvents {
@@ -304,6 +304,7 @@ export interface CodexConfigRequirements {
 
 export interface CodexModelMetadata {
   model: string;
+  isDefault?: boolean;
   supportedReasoningEfforts: string[];
   defaultReasoningEffort?: string;
   supportedServiceTiers: string[];
@@ -1092,6 +1093,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
           const serviceTierMetadata = extractCodexServiceTierMetadata(raw);
           models.push({
             model,
+            ...(raw.isDefault === true ? { isDefault: true } : {}),
             supportedReasoningEfforts: extractReasoningEfforts(raw),
             defaultReasoningEffort:
               typeof raw.defaultReasoningEffort === "string"
@@ -2250,6 +2252,14 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         const { config } = await this.request("config/read", {
           cwd: projectPath, includeLayers: false,
         }) as { config: Record<string, unknown> };
+        // Omitting the model on resume keeps the thread's prior override.
+        // Resolve the provider default only when the user has cleared it.
+        if (options.coordinator.restoreModelDefaults && options.threadId && !requestedModel) {
+          const defaultModel = sanitizeCodexModel(config.model) ??
+            (await this.listAvailableModelMetadata()).find((model) => model.isDefault)?.model;
+          if (!defaultModel) throw new Error("Codex did not report a default model.");
+          threadParams.model = defaultModel;
+        }
         threadConfig.mcp_servers = Object.fromEntries(
           Object.keys(config.mcp_servers ?? {}).map(key => [key, { enabled: false }]),
         );

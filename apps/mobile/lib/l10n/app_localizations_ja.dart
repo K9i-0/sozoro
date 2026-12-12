@@ -5902,6 +5902,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botProvider => 'プロバイダー';
 
   @override
+  String get botModelDeferred => '変更は次の依頼・通話から反映されます。';
+
+  @override
+  String get botEffortUnavailable => 'このモデルでは選択したエフォートを使えません。別の値か「既定」を選んでください。';
+
+  @override
+  String get botEffortUpdate => 'エフォートの選択には Bridge の更新が必要です。';
+
+  @override
+  String get botModelsFailed => 'モデル一覧を取得できませんでした。';
+
+  @override
   String get botDefault => '既定';
 
   @override

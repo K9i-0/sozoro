@@ -5307,6 +5307,31 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
+  it.each(["configured", undefined])("restores the default model on bot resume (config=%s)", async configured => {
+    const proc = new CodexProcess("linux");
+    const request = vi.spyOn(proc as any, "request").mockImplementation(async (method) => {
+      if (method === "config/read") return { config: { model: configured } };
+      if (method === "model/list") return { data: [{ model: "other" }, { model: "catalog", isDefault: true }] };
+      return {
+        thread: { id: "thread" }, approvalPolicy: "never",
+        sandbox: { type: "readOnly", networkAccess: false },
+      };
+    });
+    try {
+      proc.start("/tmp/bot", {
+        threadId: "thread", sandboxMode: "read-only", approvalPolicy: "never",
+        coordinator: { instructions: "Coordinate only", restoreModelDefaults: true },
+      });
+      await proc.waitUntilReady();
+      const params = request.mock.calls.find(([method]) => method === "thread/resume")?.[1];
+      expect(params).toMatchObject({ threadId: "thread", model: configured ?? "catalog" });
+      expect(params).not.toHaveProperty("config.model_reasoning_effort");
+      if (configured) expect(request.mock.calls.map(([method]) => method)).not.toContain("model/list");
+    } finally {
+      proc.stop();
+    }
+  });
+
   it.each([true, false])("checks coordinator restrictions before accepting input (safe=%s)", async safe => {
     const proc = new CodexProcess("linux");
     const internal = proc as any;

@@ -1171,7 +1171,7 @@ export type AppRead =
   | {
       type: "session_list";
       required: "sessions";
-      optional: "allowedDirs" | "bridgeInstanceId" | "bridgeVersion" | "claudeModelEfforts" | "claudeModelOptions" | "claudeModels" | "codexAutoReviewDisabled" | "codexModelReasoningEfforts" | "codexModelServiceTierMetadata" | "codexModelServiceTiers" | "codexModels" | "codexProfiles" | "defaultCodexProfile" | "minimumProtocolVersion" | "protocolCapabilities" | "protocolVersion";
+      optional: "allowedDirs" | "bridgeInstanceId" | "bridgeVersion" | "claudeModelEfforts" | "claudeModelOptions" | "claudeModels" | "codexAutoReviewDisabled" | "codexFallbackEffortModels" | "codexModelReasoningEfforts" | "codexModelServiceTierMetadata" | "codexModelServiceTiers" | "codexModels" | "codexProfiles" | "defaultCodexProfile" | "minimumProtocolVersion" | "protocolCapabilities" | "protocolVersion";
     }
   | {
       type: "session_recap";

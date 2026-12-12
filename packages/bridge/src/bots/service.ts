@@ -3,6 +3,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
 import type { BridgeWebSocketServer } from "../websocket.js";
+import { normalizeCodexReasoningEffortForModel } from "../codex-process.js";
 import { sendBotPush } from "../websocket/push-notifications.js";
 import { isHandoffInProgress } from "../websocket/handlers/session-handoff.js";
 import { BotCall } from "./calls.js";
@@ -71,7 +72,7 @@ export class BotService {
   get enabled() { return this.active; }
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
   get capabilities(): string[] {
-    return this.active ? ["bots_v1", "bot_watches_v1", ...(this.callsEnabled ? ["bot_calls_v1"] : [])] : [];
+    return this.active ? ["bots_v1", "bot_watches_v1", "bot_effort_v1", ...(this.callsEnabled ? ["bot_calls_v1"] : [])] : [];
   }
 
   setEnabled(enabled: boolean) {
@@ -124,10 +125,10 @@ export class BotService {
         // Never resume a thread or finish a pending turn against a different
         // set of project roots, even after a Bridge restart.
         this.calls.get(bot.id)?.close("scope_changed");
-        this.agents.get(bot.id)?.stop();
-        this.agents.delete(bot.id);
+        this.stopAgent(bot);
         this.summaries.get(bot.id)?.stop();
         delete bot.conversationId;
+        delete bot.restoreModelDefaults;
         if (bot.notes?.length || bot.offlineNotes?.length) {
           reconcileNotes(bot, this.scope.projects(bot));
           this.store.saveProfile(bot);
@@ -167,14 +168,18 @@ export class BotService {
     }
   }
 
+  private stopAgent(bot: BotRecord) {
+    this.agents.get(bot.id)?.stop();
+    this.agents.delete(bot.id);
+  }
+
   private stop(bot: BotRecord) {
     this.turns.delete(bot);
     this.queues.delete(bot);
     this.calls.get(bot.id)?.close();
     this.summaries.get(bot.id)?.stop();
     this.summaries.delete(bot.id);
-    this.agents.get(bot.id)?.stop();
-    this.agents.delete(bot.id);
+    this.stopAgent(bot);
     this.server.sessionManager.workers.revoke(bot.id);
     for (const op of this.store.operations) {
       if (op.botId !== bot.id) continue;
@@ -214,7 +219,7 @@ export class BotService {
       ? this.store.operations.find(op => op.botId === bot.id && op.id === unread.operationId)?.target?.sessionId
       : undefined;
     return {
-      id: bot.id, version: bot.version, name: bot.name, provider: bot.provider, model: bot.model,
+      id: bot.id, version: bot.version, name: bot.name, provider: bot.provider, model: bot.model, effort: bot.effort,
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
       lastMessage: last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
       busy: !!bot.busy, waiting, calling: this.calls.has(bot.id),
@@ -263,7 +268,24 @@ export class BotService {
     return projects.flatMap(p => p.folderPath && config.projectIds.includes(p.id) ? [p.folderPath] : []);
   }
 
+  private async validateEffort({ provider, model, effort }: BotConfig, previous?: BotRecord) {
+    // Keep unrelated edits possible if a saved model is no longer advertised.
+    if (!effort || (previous?.model === model && previous.effort === effort)) return;
+    requireBot(model, "unsupported_effort");
+    if (provider === "codex") {
+      requireBot(this.server.codexModels.includes(model) &&
+        !this.server.codexFallbackEffortModels.includes(model) &&
+        this.server.codexModelReasoningEfforts[model]?.includes(effort) &&
+        normalizeCodexReasoningEffortForModel(model, effort) === effort, "unsupported_effort");
+    } else {
+      const catalog = await this.server.antigravityCatalog().catch(() => undefined);
+      requireBot(catalog?.modelOptions.some(option =>
+        option.id === model && option.thoughtLevels.includes(effort)), "unsupported_effort");
+    }
+  }
+
   private async edit(cmd: Extract<BotCommand, { op: "create" | "update" }>) {
+    await this.validateEffort(cmd.config, cmd.op === "update" ? this.store.bot(cmd.botId) : undefined);
     const icon = await prepareIcon(cmd.icon);
     requireBot(this.active);
     const folders = this.validate(cmd.config);
@@ -281,12 +303,18 @@ export class BotService {
       bot.notes = bot.notes?.filter(n => !cmd.forget!.includes(n.id));
       bot.offlineNotes = bot.offlineNotes?.filter(n => !cmd.forget!.includes(n.id));
     }
-    if (bot.model !== cmd.config.model) {
-      this.calls.get(bot.id)?.close("scope_changed");
-      this.agents.get(bot.id)?.stop();
-      this.agents.delete(bot.id);
+    const effort = cmd.config.effort ?? (bot.model === cmd.config.model ? bot.effort : undefined);
+    if (bot.model !== cmd.config.model || (bot.effort || "") !== (effort || "")) {
+      // A resumed thread remembers its model. ACP also remembers the level
+      // even when switching model families. Keep the conversation in both cases.
+      const restore = bot.provider === "antigravity" ? !effort : !cmd.config.model;
+      if (restore && (bot.conversationId || this.turns.has(bot))) bot.restoreModelDefaults = true;
+      else delete bot.restoreModelDefaults;
+      // Live turns and voice calls finish with their startup settings. Scope
+      // changes still revoke their access immediately in reconcileScope().
+      if (!this.turns.has(bot)) this.stopAgent(bot);
     }
-    Object.assign(bot, cmd.config, { folders });
+    Object.assign(bot, cmd.config, { folders, effort: effort || undefined });
     if (cmd.icon) bot.icon = icon ? { kind: icon.kind, revision: icon.revision } : undefined;
     bot.version++;
     if (bot.notes?.length || bot.offlineNotes?.length) reconcileNotes(bot, this.scope.projects(bot));
@@ -357,9 +385,9 @@ export class BotService {
       }
       case "reset":
         requireBot(bot.version === cmd.version && !bot.busy && !this.calls.has(bot.id), "busy");
-        this.agents.get(bot.id)?.stop();
-        this.agents.delete(bot.id);
+        this.stopAgent(bot);
         delete bot.conversationId;
+        delete bot.restoreModelDefaults;
         delete bot.error;
         delete bot.unread;
         bot.messages = [];
@@ -449,6 +477,8 @@ export class BotService {
     delete bot.error;
     this.changed(bot);
     const key = bot.scopeKey;
+    const { model, effort } = bot;
+    const sameSettings = () => bot.model === model && bot.effort === effort;
     const current = () => this.current(bot) && this.turns.get(bot) === turn &&
       key === bot.scopeKey && key === this.scope.key(bot) &&
       (turn.via !== "reply" || this.scope.assigned(bot, turn.operation)) &&
@@ -483,6 +513,7 @@ export class BotService {
             if (isolated) return;
             if (!this.current(bot) || this.agents.get(bot.id) !== agent) throw new BotError("interrupted");
             bot.conversationId = id;
+            if (sameSettings()) delete bot.restoreModelDefaults;
             bot.toolVersion = TOOL_VERSION;
             this.store.privateThreads.add(id);
             this.store.save();
@@ -540,6 +571,7 @@ export class BotService {
       if (this.turns.get(bot) === turn && this.current(bot)) {
         this.summaries.get(bot.id)?.stop();
         this.summaries.delete(bot.id);
+        if (!sameSettings()) this.stopAgent(bot);
         this.turns.delete(bot);
         bot.busy = false;
         this.changed(bot);

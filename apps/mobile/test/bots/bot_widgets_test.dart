@@ -13,9 +13,11 @@ import 'package:ccpocket/features/bots/bot_settings_tile.dart';
 import 'package:ccpocket/features/bots/bot_tabs.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/bots/state/bot_state.dart';
+import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
+import 'package:ccpocket/models/model_picker_style.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
@@ -96,6 +98,41 @@ BotThread _thread({
 
 /// Feed rendered domain states directly. WebSocket delivery is covered by
 /// the Bridge integration tests and the device scenario.
+class _CatalogBridge extends BridgeService {
+  final lists = StreamController<List<SessionInfo>>.broadcast();
+  final catalogs = StreamController<AntigravityCatalogMessage>.broadcast();
+  int requests = 0;
+
+  @override
+  List<String> codexModels = ['gpt-a', 'gpt-b', 'gpt-6-astra'];
+  @override
+  Map<String, List<String>> get codexModelReasoningEfforts => {
+    'gpt-a': ['low', 'high', 'high'],
+    'gpt-b': ['medium', 'high', 'max', 'persistent'],
+    'gpt-6-astra': ['none', 'minimal', 'low'],
+  };
+  @override
+  Stream<List<SessionInfo>> get sessionList => lists.stream;
+  @override
+  bool supportsAntigravityCatalog = true;
+  @override
+  Set<String> codexFallbackEffortModels = {};
+  @override
+  AntigravitySettings? antigravityCatalog;
+  @override
+  Stream<AntigravityCatalogMessage> get antigravityCatalogResults =>
+      catalogs.stream;
+  @override
+  void requestAntigravityCatalog() => requests++;
+
+  @override
+  void dispose() {
+    lists.close();
+    catalogs.close();
+    super.dispose();
+  }
+}
+
 class _ScreenCubit extends BotCubit {
   _ScreenCubit(
     BridgeService bridge,
@@ -107,13 +144,18 @@ class _ScreenCubit extends BotCubit {
   String? failWith;
   List<BotJson> pets = [];
   void projects(List<BotProject> list) => emit(state.copyWith(projects: list));
-  void show(BotThread thread, {BotDisplay display = BotDisplay.stories}) {
+  void show(
+    BotThread thread, {
+    BotDisplay display = BotDisplay.stories,
+    bool canSetEffort = true,
+  }) {
     emit(
       state.copyWith(
         loaded: true,
         supported: true,
         canCall: true,
         canWatch: true,
+        canSetEffort: canSetEffort,
         display: display,
         bots: [thread.bot],
         threads: {'bot': thread},
@@ -150,7 +192,7 @@ class _ScreenCubit extends BotCubit {
     if (op == 'preview') {
       return {'kind': 'image', 'data': pets.single['thumbnail']};
     }
-    if (op == 'update') return {'bot': _bot};
+    if (op == 'create' || op == 'update') return {'bot': _bot};
     return {};
   }
 }
@@ -176,18 +218,21 @@ Finder _key(String value) => find.byKey(ValueKey(value));
 
 Widget _app(_ScreenCubit cubit, Widget child, {bool bar = false}) {
   final nav = GlobalKey<NavigatorState>();
-  return BlocProvider<BotCubit>.value(
-    value: cubit,
-    child: MaterialApp(
-      localizationsDelegates: appLocalizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('ja'),
-      theme: AppTheme.darkTheme,
-      navigatorKey: nav,
-      builder: bar
-          ? (context, child) => BotCallHost(navigatorKey: nav, child: child!)
-          : null,
-      home: Scaffold(body: child),
+  return RepositoryProvider<BridgeService>.value(
+    value: cubit.bridge as BridgeService,
+    child: BlocProvider<BotCubit>.value(
+      value: cubit,
+      child: MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('ja'),
+        theme: AppTheme.darkTheme,
+        navigatorKey: nav,
+        builder: bar
+            ? (context, child) => BotCallHost(navigatorKey: nav, child: child!)
+            : null,
+        home: Scaffold(body: child),
+      ),
     ),
   );
 }
@@ -199,11 +244,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _ScreenCubit cubit;
   late _Audio audio;
-  late BridgeService bridge;
+  late _CatalogBridge bridge;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    bridge = BridgeService();
+    bridge = _CatalogBridge();
     audio = _Audio();
     cubit = _ScreenCubit(
       bridge,
@@ -312,7 +357,7 @@ void main() {
         tester.widget<CheckboxListTile>(_key('bot_project_f')).value,
         isTrue,
       );
-      expect(find.byType(TextField), findsNWidgets(2));
+      expect(find.byType(TextField), findsOneWidget);
       await tester.tap(_key('bot_icon'));
       await tester.pumpAndSettle();
       await tester.tap(_key('bot_icon_host'));
@@ -330,6 +375,241 @@ void main() {
       );
     },
   );
+
+  Future<void> tap(WidgetTester tester, String key) async {
+    await tester.tap(_key(key));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('bot overrides start unset and only include offered levels', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(cubit, const BotEditor()));
+    await tester.pumpAndSettle();
+    expect(find.text('既定'), findsNWidgets(2));
+    await tap(tester, 'bot_effort');
+    expect(_key('bot_effort_default_option'), findsNothing);
+    await tap(tester, 'bot_model');
+    await tap(tester, 'bot_model_gpt-a_option');
+    await tap(tester, 'bot_effort');
+    expect(_key('bot_effort_low_option'), findsOneWidget);
+    expect(_key('bot_effort_high_option'), findsOneWidget);
+    expect(_key('bot_effort_none_option'), findsNothing);
+    expect(_key('bot_effort_medium_option'), findsNothing);
+    await tap(tester, 'bot_effort_high_option');
+    await tap(tester, 'bot_model');
+    await tap(tester, 'bot_model_gpt-a_option');
+    expect(find.text('High'), findsOneWidget);
+    await tap(tester, 'bot_model');
+    await tap(tester, 'bot_model_gpt-6-astra_option');
+    expect(find.text('既定'), findsOneWidget);
+    await tap(tester, 'bot_effort');
+    expect(_key('bot_effort_none_option'), findsNothing);
+    expect(_key('bot_effort_minimal_option'), findsNothing);
+    await tap(tester, 'bot_effort_low_option');
+    await tester.enterText(_key('bot_name'), 'Mugi');
+    await tester.pump();
+    await tap(tester, 'bot_save');
+    final config = cubit.commands.last['config'] as BotJson;
+    expect(config['provider'], 'codex');
+    expect(config['model'], 'gpt-6-astra');
+    expect(config['effort'], 'low');
+  });
+
+  testWidgets('model and effort use popup and enabled model preferences', (
+    tester,
+  ) async {
+    final settings = SettingsCubit(cubit.prefs)
+      ..setModelPickerStyle(ModelPickerStyle.popupMenu)
+      ..setEnabledCodexModels({'gpt-b'})
+      ..setShowExtendedCodexEfforts(false)
+      ..setShowCodexPersistent(false);
+    addTearDown(settings.close);
+    await tester.pumpWidget(
+      BlocProvider.value(
+        value: settings,
+        child: _app(cubit, const BotEditor()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'bot_model');
+    expect(_key('bot_model_gpt-a_option'), findsNothing);
+    expect(
+      tester.widget(_key('bot_model_gpt-b_option')),
+      isA<PopupMenuItem<String>>(),
+    );
+    await tap(tester, 'bot_model_gpt-b_option');
+    await tap(tester, 'bot_effort');
+    expect(_key('bot_effort_persistent_option'), findsNothing);
+    expect(_key('bot_effort_max_option'), findsNothing);
+    await tap(tester, 'bot_effort_medium_option');
+    expect(find.text('Medium'), findsOneWidget);
+    await tap(tester, 'bot_model');
+    await tap(tester, 'bot_model_default_option');
+    expect(find.text('既定'), findsNWidgets(2));
+  });
+
+  testWidgets('edits can clear an override and preserve an unknown model', (
+    tester,
+  ) async {
+    final bot = BotProfile({..._bot, 'model': 'legacy-name', 'effort': 'high'});
+    await tester.pumpWidget(_app(cubit, BotEditor(bot: bot)));
+    await tester.pumpAndSettle();
+    expect(find.text('legacy-name'), findsOneWidget);
+    expect(find.text('High'), findsOneWidget);
+    await tap(tester, 'bot_effort');
+    expect(_key('bot_effort_high_option'), findsNothing);
+    await tap(tester, 'bot_effort_default_option');
+    await tap(tester, 'bot_save');
+    final config = cubit.commands.last['config'] as BotJson;
+    expect(config['model'], 'legacy-name');
+    expect(config['effort'], isEmpty);
+  });
+
+  testWidgets(
+    'live catalogs replace fallback levels without altering the selection',
+    (tester) async {
+      bridge.codexFallbackEffortModels = {'gpt-a'};
+      await tester.pumpWidget(_app(cubit, const BotEditor()));
+      await tester.pumpAndSettle();
+      await tap(tester, 'bot_model');
+      await tap(tester, 'bot_model_gpt-a_option');
+      await tap(tester, 'bot_effort');
+      expect(_key('bot_effort_default_option'), findsNothing);
+      bridge.codexFallbackEffortModels = {};
+      bridge.lists.add(const []);
+      await tester.pumpAndSettle();
+      await tap(tester, 'bot_effort');
+      await tap(tester, 'bot_effort_high_option');
+      bridge.codexModels = ['gpt-b'];
+      bridge.lists.add(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('gpt-a'), findsOneWidget);
+      expect(find.text('High'), findsOneWidget);
+      await tap(tester, 'bot_provider_antigravity');
+      expect(find.text('既定'), findsNWidgets(2));
+      expect(bridge.requests, 1);
+      bridge.catalogs.add(const AntigravityCatalogMessage(error: 'offline'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('リトライ'));
+      await tester.pumpAndSettle();
+      expect(bridge.requests, 2);
+      await tap(tester, 'bot_provider_codex');
+      expect(find.text('既定'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'late Antigravity discovery exposes only the selected family levels',
+    (tester) async {
+      bridge.supportsAntigravityCatalog = false;
+      await tester.pumpWidget(
+        _app(cubit, const BotEditor(provider: 'antigravity')),
+      );
+      await tester.pumpAndSettle();
+      expect(bridge.requests, 0);
+      bridge.supportsAntigravityCatalog = true;
+      bridge.antigravityCatalog = const AntigravitySettings(
+        baseModel: 'flash',
+        thoughtLevel: 'high',
+        modelOptions: [
+          AntigravityModelOption(
+            id: 'flash',
+            name: 'Flash',
+            thoughtLevels: ['high', 'low'],
+          ),
+          AntigravityModelOption(
+            id: 'pro',
+            name: 'Pro',
+            thoughtLevels: ['medium'],
+          ),
+          AntigravityModelOption(id: 'basic', name: 'Basic'),
+        ],
+      );
+      bridge.catalogs.add(
+        AntigravityCatalogMessage(catalog: bridge.antigravityCatalog),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('既定'), findsNWidgets(2));
+      await tap(tester, 'bot_model');
+      expect(_key('bot_model_gpt-a_option'), findsNothing);
+      await tap(tester, 'bot_model_flash_option');
+      await tap(tester, 'bot_effort');
+      expect(_key('bot_effort_medium_option'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Low')).dy,
+        lessThan(tester.getTopLeft(find.text('High')).dy),
+      );
+      await tap(tester, 'bot_effort_low_option');
+      await tap(tester, 'bot_model');
+      await tap(tester, 'bot_model_basic_option');
+      await tap(tester, 'bot_effort');
+      expect(_key('bot_effort_default_option'), findsNothing);
+      await tap(tester, 'bot_model');
+      await tap(tester, 'bot_model_pro_option');
+      await tap(tester, 'bot_effort');
+      expect(_key('bot_effort_low_option'), findsNothing);
+      await tap(tester, 'bot_effort_medium_option');
+      await tester.enterText(_key('bot_name'), 'Aoi');
+      await tester.pump();
+      await tap(tester, 'bot_save');
+      final config = cubit.commands.last['config'] as BotJson;
+      expect(config['provider'], 'antigravity');
+      expect(config['model'], 'pro');
+      expect(config['effort'], 'medium');
+    },
+  );
+
+  testWidgets(
+    'a busy bot explains when edits apply and lets the user recover from a stale effort',
+    (tester) async {
+      final profile = {
+        ..._bot,
+        'busy': true,
+        'model': 'gpt-a',
+        'effort': 'low',
+      };
+      cubit.show(BotThread({'bot': profile}));
+      await tester.pumpWidget(
+        _app(cubit, BotEditor(bot: cubit.state.bots.first)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('次の依頼'), findsNothing);
+      await tap(tester, 'bot_effort');
+      await tap(tester, 'bot_effort_high_option');
+      expect(find.textContaining('次の依頼'), findsOneWidget);
+      cubit.failWith = 'unsupported_effort';
+      await tap(tester, 'bot_save');
+      expect(find.textContaining('選択したエフォート'), findsOneWidget);
+      cubit.failWith = null;
+      await tap(tester, 'bot_model');
+      await tap(tester, 'bot_model_default_option');
+      expect(find.textContaining('選択したエフォート'), findsNothing);
+      await tap(tester, 'bot_save');
+      final config = cubit.commands.last['config'] as BotJson;
+      expect(config['model'], isEmpty);
+      expect(config['effort'], isEmpty);
+    },
+  );
+
+  testWidgets('old Bridges allow model edits but never receive effort', (
+    tester,
+  ) async {
+    cubit.show(_thread(), canSetEffort: false);
+    await tester.pumpWidget(
+      _app(cubit, BotEditor(bot: cubit.state.bots.first)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bridge の更新'), findsOneWidget);
+    await tap(tester, 'bot_model');
+    await tap(tester, 'bot_model_gpt-b_option');
+    await tap(tester, 'bot_effort');
+    expect(_key('bot_effort_default_option'), findsNothing);
+    await tap(tester, 'bot_save');
+    final config = cubit.commands.last['config'] as BotJson;
+    expect(config['model'], 'gpt-b');
+    expect(config.containsKey('effort'), isFalse);
+  });
 
   testWidgets('editor keeps the project selection and model while filtering', (
     tester,
@@ -354,10 +634,13 @@ void main() {
     await tester.pump();
     expect(tester.widget<TextButton>(save).onPressed, isNull);
     await tester.enterText(_key('bot_name'), 'Rin');
-    await tester.enterText(_key('bot_model'), 'model-a');
+    await tester.tap(_key('bot_model'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_model_gpt-a_option'));
+    await tester.pumpAndSettle();
     await tester.tap(_key('bot_provider_codex'));
     await tester.pumpAndSettle();
-    expect(find.text('model-a'), findsOneWidget);
+    expect(find.text('A'), findsOneWidget);
     expect(tester.widget<TextButton>(save).onPressed, isNotNull);
     await tester.tap(_key('bot_project_project'));
     await tester.pumpAndSettle();
@@ -379,7 +662,7 @@ void main() {
     );
     await tester.tap(_key('bot_provider_antigravity'));
     await tester.pumpAndSettle();
-    expect(find.text('model-a'), findsNothing);
+    expect(find.text('A'), findsNothing);
   });
 
   testWidgets('small screens with large text keep bot actions in reach', (
@@ -400,7 +683,13 @@ void main() {
     final codex = tester.getRect(_key('bot_provider_codex'));
     final agy = tester.getRect(_key('bot_provider_antigravity'));
     expect(codex.bottom, lessThanOrEqualTo(agy.top));
-    await tester.ensureVisible(_key('bot_project_project'));
+    await tester.scrollUntilVisible(
+      _key('bot_project_project'),
+      150,
+      scrollable: find
+          .ancestor(of: _key('bot_model'), matching: find.byType(Scrollable))
+          .first,
+    );
     await tester.pumpAndSettle();
     expect(_key('bot_project_project').hitTestable(), findsOneWidget);
 

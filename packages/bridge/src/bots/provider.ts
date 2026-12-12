@@ -63,9 +63,10 @@ export function startBotCodex(
 ): void {
   process.start(folder, {
     sessionTools: tools,
-    coordinator: { instructions: INSTRUCTIONS, voice, ephemeral },
+    coordinator: { instructions: INSTRUCTIONS, voice, ephemeral, restoreModelDefaults: bot.restoreModelDefaults },
     sandboxMode: "read-only", approvalPolicy: "never", webSearchMode: "disabled",
     approvalsReviewer: "user", model: bot.model || undefined,
+    modelReasoningEffort: bot.effort || undefined,
     threadId: !voice && !ephemeral && bot.toolVersion === TOOL_VERSION ? bot.conversationId : undefined,
   });
 }
@@ -80,14 +81,36 @@ export class ProviderAgent implements BotAgent {
 
   constructor(private options: AgentOptions) {}
 
+  /** Get the full ACP model id (family and default level) without a prompt or
+   * tools. A running session's catalog carries its own overrides. */
+  private async freshAgyModel(folder: string, model: string): Promise<string> {
+    const probe = restrictedAgy(folder);
+    this.process = probe;
+    try {
+      probe.start(folder, { permissionMode: "default", model: model || undefined });
+      await probe.waitUntilReady();
+      requireBot(this.process === probe, "interrupted");
+      const fresh = probe.settings;
+      requireBot(fresh.model && (!model || fresh.model === model || fresh.baseModel === model), "agent_failed");
+      return fresh.model;
+    } finally {
+      if (this.process === probe) this.process = undefined;
+      probe.stop();
+    }
+  }
+
   private async open(host: SessionToolHost) {
     if (this.process?.isRunning && this.process.isWaitingForInput) return this.process;
     this.stop();
-    const { bot, folder } = this.options;
+    // A profile edit during startup applies to the next turn.
+    const { folder } = this.options;
+    const bot = { ...this.options.bot };
     const tools: SessionToolHost = {
       definitions: host.definitions,
       call: async (name, args) => this.active?.call(name, args) ?? { text: "Turn ended.", isError: true },
     };
+    const restored = bot.provider === "antigravity" && bot.conversationId && bot.restoreModelDefaults
+      ? await this.freshAgyModel(folder, bot.model) : undefined;
     const proc = bot.provider === "codex" ? new CodexProcess() : restrictedAgy(folder);
     this.process = proc;
     proc.on("usage_limit", (retryAt?: number) => {
@@ -109,11 +132,20 @@ export class ProviderAgent implements BotAgent {
       requireBot(connection);
       proc.start(folder, {
         sessionId: bot.conversationId, permissionMode: "default",
-        model: bot.model || undefined, sessionToolServer: connection.server,
+        model: restored || bot.model || undefined, thoughtLevel: bot.effort || undefined,
+        sessionToolServer: connection.server,
       });
     }
     await proc.waitUntilReady();
     requireBot(this.process === proc && proc.sessionId, "agent_failed");
+    if (proc instanceof AntigravityProcess) {
+      const { model, baseModel, thoughtLevel } = proc.settings;
+      // ACP startup can silently retain a different model. Accept both the
+      // family from the picker and full model IDs saved by older clients.
+      if (restored) requireBot(model === restored, "agent_failed");
+      if (bot.model) requireBot(model === bot.model || baseModel === bot.model, "agent_failed");
+      if (bot.effort) requireBot(thoughtLevel === bot.effort, "unsupported_effort");
+    }
     this.options.ready(proc.sessionId);
     return proc;
   }

@@ -701,7 +701,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(legacy.messages.some(m => m.errorCode === "unsupported_message")).toBe(true);
       expect(legacy.messages.some(m => m.type.startsWith("bot_"))).toBe(false);
       expect(app.messages.some(m => m.type === "bot_update" && m.botId === botId)).toBe(true);
-      expect(bridge.bots.capabilities).toEqual(["bots_v1", "bot_watches_v1"]);
+      expect(bridge.bots.capabilities).toEqual(["bots_v1", "bot_watches_v1", "bot_effort_v1"]);
       app.send({ type: "bot_request", requestId: "invalid", command: { op: "chat", botId, text: "" } });
       await vi.waitFor(() => expect(app.messages).toContainEqual({
         type: "bot_response", requestId: "invalid", botId, error: "invalid_arguments",
@@ -3300,6 +3300,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       "gpt-5.3-codex-spark",
     ]);
     expect(sessionList.codexModels).not.toContain("gpt-5.2-codex");
+    expect(sessionList.codexFallbackEffortModels).toEqual(sessionList.codexModels);
     expect(sessionList.codexModelReasoningEfforts["gpt-5.6-sol"]).toEqual([
       "low",
       "medium",
@@ -3339,6 +3340,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           model: "gpt-dynamic-fast",
           supportedReasoningEfforts: ["low"],
         },
+        { model: "gpt-without-levels", supportedReasoningEfforts: [] },
       ]),
       stop: vi.fn(),
     };
@@ -3357,8 +3359,11 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     expect(sessionList.codexModels).toEqual([
       "gpt-dynamic-default",
       "gpt-dynamic-fast",
+      "gpt-without-levels",
     ]);
+    expect(sessionList.codexFallbackEffortModels).toEqual(["gpt-without-levels"]);
     expect(sessionList.codexModelReasoningEfforts).toEqual({
+      "gpt-without-levels": expect.arrayContaining(["low", "high"]),
       "gpt-dynamic-default": ["low", "medium", "high"],
       "gpt-dynamic-fast": ["low"],
     });

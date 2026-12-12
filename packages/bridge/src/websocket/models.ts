@@ -57,7 +57,7 @@ export async function readCodexModels(
     : [];
   return models.map((model) => ({
     model,
-    supportedReasoningEfforts: fallbackCodexReasoningEfforts(model),
+    supportedReasoningEfforts: [],
     supportedServiceTiers: fallbackCodexServiceTiers(model),
   }));
 }
@@ -99,6 +99,7 @@ export function codexServiceTierError(
 export function applyFallbackCodexModels(server: BridgeWebSocketServer): void {
   server.codexModelServiceTierMetadata = {};
   server.codexModels = FALLBACK_CODEX_MODELS;
+  server.codexFallbackEffortModels = FALLBACK_CODEX_MODELS;
   server.codexModelReasoningEfforts = Object.fromEntries(
     FALLBACK_CODEX_MODELS.map((model) => [
       model,

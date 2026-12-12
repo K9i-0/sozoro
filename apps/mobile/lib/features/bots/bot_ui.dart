@@ -66,6 +66,7 @@ String botStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
 
 String botError(AppLocalizations l, String code) => switch (code) {
   'unsupported' => l.botUpdate,
+  'unsupported_effort' => l.botEffortUnavailable,
   'disabled' => l.botNotEnabled,
   'disconnected' => l.botDisconnected,
   'invalid_icon' => l.botInvalidIcon,

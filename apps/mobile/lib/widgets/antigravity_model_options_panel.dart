@@ -269,24 +269,18 @@ class _AntigravityAdvancedBody extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Builder(
-          builder: (rowContext) => _AntigravitySettingsRow(
-            key: ValueKey('${prefix}_model_row'),
-            label: l.model,
-            value: modelLabel,
-            onTap: onModelTap == null ? null : () => onModelTap!(rowContext),
-          ),
+        ModelPickerRow(
+          key: ValueKey('${prefix}_model_row'),
+          label: l.model,
+          value: modelLabel,
+          onTap: onModelTap,
         ),
         if (levels.isNotEmpty && effectiveLevel != null)
-          Builder(
-            builder: (rowContext) => _AntigravitySettingsRow(
-              key: ValueKey('${prefix}_effort_row'),
-              label: l.effort,
-              value: antigravityThoughtLevelLabel(effectiveLevel!),
-              onTap: onThoughtLevelTap == null
-                  ? null
-                  : () => onThoughtLevelTap!(rowContext),
-            ),
+          ModelPickerRow(
+            key: ValueKey('${prefix}_effort_row'),
+            label: l.effort,
+            value: antigravityThoughtLevelLabel(effectiveLevel!),
+            onTap: onThoughtLevelTap,
           ),
         if (hasTier)
           Padding(
@@ -303,45 +297,6 @@ class _AntigravityAdvancedBody extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _AntigravitySettingsRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final VoidCallback? onTap;
-
-  const _AntigravitySettingsRow({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return ListTile(
-      dense: true,
-      title: Text(label),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: cs.onSurfaceVariant),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
-        ],
-      ),
-      onTap: onTap,
     );
   }
 }

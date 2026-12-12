@@ -1594,6 +1594,11 @@ sealed class ServerMessage {
         codexModels:
             (json['codexModels'] as List?)?.map((e) => e as String).toList() ??
             const [],
+        codexFallbackEffortModels:
+            (json['codexFallbackEffortModels'] as List?)
+                ?.whereType<String>()
+                .toSet() ??
+            const {},
         codexModelReasoningEfforts:
             (json['codexModelReasoningEfforts'] as Map?)?.map(
               (key, value) => MapEntry(
@@ -3830,6 +3835,7 @@ class SessionListMessage implements ServerMessage {
   final Map<String, List<String>> claudeModelEfforts;
   final List<String> codexModels;
   final Map<String, List<String>> codexModelReasoningEfforts;
+  final Set<String> codexFallbackEffortModels;
   final Map<String, List<String>> codexModelServiceTiers;
   final Map<String, List<CodexSpeed>> codexModelServiceTierMetadata;
   final List<String> codexProfiles;
@@ -3848,6 +3854,7 @@ class SessionListMessage implements ServerMessage {
     this.claudeModelEfforts = const {},
     this.codexModels = const [],
     this.codexModelReasoningEfforts = const {},
+    this.codexFallbackEffortModels = const {},
     this.codexModelServiceTiers = const {},
     this.codexModelServiceTierMetadata = const {},
     this.codexProfiles = const [],

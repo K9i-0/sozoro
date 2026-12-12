@@ -5832,6 +5832,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botProvider => '提供方';
 
   @override
+  String get botModelDeferred => '更改将在下次请求或通话时生效。';
+
+  @override
+  String get botEffortUnavailable => '此模型不支持所选的推理强度。请选择其他强度或使用默认值。';
+
+  @override
+  String get botEffortUpdate => '请更新 Bridge 以选择推理强度。';
+
+  @override
+  String get botModelsFailed => '无法加载模型列表。';
+
+  @override
   String get botDefault => '默认';
 
   @override

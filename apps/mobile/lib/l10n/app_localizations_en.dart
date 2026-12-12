@@ -6132,6 +6132,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botProvider => 'Provider';
 
   @override
+  String get botModelDeferred => 'Changes apply to the next request or call.';
+
+  @override
+  String get botEffortUnavailable =>
+      'This effort level is unavailable for this model. Choose another level or use Default.';
+
+  @override
+  String get botEffortUpdate => 'Update the Bridge to choose an effort level.';
+
+  @override
+  String get botModelsFailed => 'Couldn’t load models.';
+
+  @override
   String get botDefault => 'Default';
 
   @override

@@ -15,6 +15,7 @@ abstract class BotState with _$BotState {
     @Default(false) bool supported,
     @Default(false) bool canCall,
     @Default(false) bool canWatch,
+    @Default(false) bool canSetEffort,
     @Default(false) bool loaded,
     @Default(<BotProfile>[]) List<BotProfile> bots,
     @Default(<BotProject>[]) List<BotProject> projects,

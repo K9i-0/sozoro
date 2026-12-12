@@ -1313,6 +1313,7 @@ export type ServerMessage =
       claudeModelEfforts: Record<string, string[]>;
       codexModels: string[];
       codexModelReasoningEfforts: Record<string, string[]>;
+      codexFallbackEffortModels?: string[];
       codexModelServiceTiers: Record<string, string[]>;
       codexModelServiceTierMetadata: Record<string, unknown>;
       codexProfiles: string[];

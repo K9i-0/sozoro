@@ -10919,6 +10919,30 @@ abstract class AppLocalizations {
   /// **'プロバイダー'**
   String get botProvider;
 
+  /// No description provided for @botModelDeferred.
+  ///
+  /// In ja, this message translates to:
+  /// **'変更は次の依頼・通話から反映されます。'**
+  String get botModelDeferred;
+
+  /// No description provided for @botEffortUnavailable.
+  ///
+  /// In ja, this message translates to:
+  /// **'このモデルでは選択したエフォートを使えません。別の値か「既定」を選んでください。'**
+  String get botEffortUnavailable;
+
+  /// No description provided for @botEffortUpdate.
+  ///
+  /// In ja, this message translates to:
+  /// **'エフォートの選択には Bridge の更新が必要です。'**
+  String get botEffortUpdate;
+
+  /// No description provided for @botModelsFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'モデル一覧を取得できませんでした。'**
+  String get botModelsFailed;
+
   /// No description provided for @botDefault.
   ///
   /// In ja, this message translates to:

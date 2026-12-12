@@ -40,6 +40,7 @@ class BotProfile {
       version = json['version'] as int,
       provider = json['provider'] as String,
       model = json['model'] as String? ?? '',
+      effort = json['effort'] as String? ?? '',
       projectIds = botIds(json['projectIds']),
       role = json['role'] as String? ?? '',
       memory = json['memory'] as String? ?? '',
@@ -69,7 +70,7 @@ class BotProfile {
       watchCount = json['watchCount'] as int? ?? 0,
       sessionIds = botIds(json['sessionIds']);
 
-  final String id, name, provider, model, role, memory;
+  final String id, name, provider, model, effort, role, memory;
   final String? lastMessage, icon, unread, reportSessionId, error;
   final int version, workers, pending, watchCount;
   final bool busy, waiting, calling, autoMemory;

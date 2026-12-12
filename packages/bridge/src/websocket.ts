@@ -537,6 +537,9 @@ export class BridgeWebSocketServer {
   };
   private claudeModelsRequest: Promise<void> | null = null;
   codexModels: string[] = FALLBACK_CODEX_MODELS;
+  // Session settings retain historical fallback values. Bot overrides require
+  // an effort the provider explicitly advertised for this model.
+  codexFallbackEffortModels: string[] = FALLBACK_CODEX_MODELS;
   codexModelReasoningEfforts: Record<string, string[]> =
     Object.fromEntries(
       FALLBACK_CODEX_MODELS.map((model) => [
@@ -2514,6 +2517,7 @@ export class BridgeWebSocketServer {
       claudeModelEfforts: this.claudeModelEfforts,
       codexModels: this.codexModels,
       codexModelReasoningEfforts: this.codexModelReasoningEfforts,
+      codexFallbackEffortModels: this.codexFallbackEffortModels,
       codexModelServiceTiers: this.codexModelServiceTiers,
       codexModelServiceTierMetadata: this.codexModelServiceTierMetadata,
       codexProfiles: this.codexProfiles,
@@ -2540,6 +2544,7 @@ export class BridgeWebSocketServer {
       claudeModelEfforts: this.claudeModelEfforts,
       codexModels: this.codexModels,
       codexModelReasoningEfforts: this.codexModelReasoningEfforts,
+      codexFallbackEffortModels: this.codexFallbackEffortModels,
       codexModelServiceTiers: this.codexModelServiceTiers,
       codexModelServiceTierMetadata: this.codexModelServiceTierMetadata,
       codexProfiles: this.codexProfiles,
@@ -3280,6 +3285,9 @@ export class BridgeWebSocketServer {
 
   private applyCodexModels(models: CodexModelMetadata[]): void {
     this.codexModels = models.map((model) => model.model);
+    this.codexFallbackEffortModels = models
+      .filter((model) => model.supportedReasoningEfforts.length === 0)
+      .map((model) => model.model);
     this.codexModelReasoningEfforts = Object.fromEntries(
       models.map((model) => [
         model.model,

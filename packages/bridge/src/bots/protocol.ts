@@ -10,6 +10,8 @@ const config = z.strictObject({
   name: z.string().trim().min(1).max(60),
   provider,
   model: z.string().trim().max(160).default(""),
+  // An empty string explicitly restores the default. Older clients omit the key.
+  effort: z.string().trim().max(64).optional(),
   projectIds: z.array(id).max(64),
   role: z.string().max(12_000).default(""),
   memory: z.string().max(24_000).default(""),
@@ -177,6 +179,8 @@ export interface BotRecord extends BotConfig {
   id: string;
   version: number;
   conversationId?: string;
+  /** Apply fresh defaults once instead of inheriting the previous thread's model. */
+  restoreModelDefaults?: true;
   toolVersion?: number;
   scopeKey?: string;
   icon?: { kind: "pet" | "image"; revision: string };

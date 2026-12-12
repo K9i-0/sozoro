@@ -123,6 +123,7 @@ class BotCubit extends Cubit<BotState> {
         supported: keepSupport && state.supported,
         canCall: keepSupport && state.canCall,
         canWatch: keepSupport && state.canWatch,
+        canSetEffort: keepSupport && state.canSetEffort,
       ),
     );
   }
@@ -142,6 +143,7 @@ class BotCubit extends Cubit<BotState> {
         supported: true,
         canCall: calls,
         canWatch: flags.contains('bot_watches_v1'),
+        canSetEffort: flags.contains('bot_effort_v1'),
       ),
     );
     if (enable) {

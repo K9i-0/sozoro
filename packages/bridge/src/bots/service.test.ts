@@ -8,6 +8,7 @@ import type { BridgeWebSocketServer } from "../websocket.js";
 import type { SessionMessengerHost, SessionToolHost } from "../session-messaging.js";
 import { isPathAllowed, prepareFileDownload } from "../websocket/file-access.js";
 import { enrichRecentSessionWorkspace } from "../websocket/recent-sessions.js";
+import { BotCall } from "./calls.js";
 import { BotService } from "./service.js";
 import { BotStore } from "./store.js";
 import { WorkerMailbox } from "./worker-mailbox.js";
@@ -51,6 +52,7 @@ async function fixture() {
   const workers = new WorkerMailbox(host);
   const server = {
     platform: process.platform, allowedDirs: [root], pendingSessionWorkspaces: new Map(),
+    codexFallbackEffortModels: [],
     workspaceStore: { listProjects: () => projects, getAssignment: () => undefined },
     sessionManager: {
       list: () => sessions, get: (id: string) => sessions.find(s => s.id === id),
@@ -78,6 +80,123 @@ async function fixture() {
   return { root, home, other, config, store, server, service, projects, workers, bot, worker, sessions,
     host, deliver, factory, run, check, socket, command, request, message };
 }
+
+describe("bot model settings", () => {
+  it("round-trips overrides, keeps them on legacy edits and restarts on effort changes", async () => {
+    const { bot, command, config, factory, request, server, store } = await fixture();
+    const model = "gpt-dynamic";
+    server.codexModels = [model];
+    server.codexModelReasoningEfforts = { [model]: ["low", "high"] };
+    const update = (changes: Partial<BotConfig>) => command("update", {
+      version: bot.version, config: { ...config, model, ...changes },
+    });
+    await update({ effort: "low" });
+    expect(await request({ op: "list" })).toMatchObject({ bots: [{ model, effort: "low" }] });
+    expect(await command("get")).toMatchObject({ bot: { model, effort: "low" } });
+    expect(new BotStore(store.root).bot(bot.id).effort).toBe("low");
+    await command("chat", { text: "status", messageId: "check" });
+    const agent = factory.mock.results[0].value;
+    await update({ name: "New name" });
+    expect(bot.effort).toBe("low");
+    expect(agent.stop).not.toHaveBeenCalled();
+    await update({ effort: "high" });
+    expect(agent.stop).toHaveBeenCalledOnce();
+    server.codexModels = [];
+    await update({ effort: "high", name: "Still editable" });
+    expect(bot.effort).toBe("high");
+    await update({ effort: "" });
+    expect(bot.effort).toBeUndefined();
+    server.codexModels = [model];
+    await update({ effort: "low" });
+    await update({ model: "legacy-model" });
+    expect(new BotStore(store.root).bot(bot.id).effort).toBeUndefined();
+    bot.conversationId = "thread";
+    await update({ model: "" });
+    expect(bot).toMatchObject({ conversationId: "thread", restoreModelDefaults: true });
+  });
+
+  it("finishes an active answer with its original agent and applies changes before queued turns", async () => {
+    const { bot, config, server, command, factory, run } = await fixture();
+    server.codexModels = ["gpt-a"];
+    server.codexModelReasoningEfforts = { "gpt-a": ["low", "high"] };
+    const update = (effort: string) => command("update", {
+      version: bot.version, config: { ...config, model: "gpt-a", effort },
+    });
+    await update("low");
+    let finish!: (text: string) => void;
+    run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await command("chat", { text: "first", messageId: "one" });
+    const first = factory.mock.results[0].value;
+    await update("high");
+    expect(bot.effort).toBe("high");
+    expect(first.stop).not.toHaveBeenCalled();
+    await command("chat", { text: "next", messageId: "two" });
+    finish("first reply");
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(first.stop).toHaveBeenCalledOnce();
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(bot.messages.slice(-2).map(m => m.text)).toEqual(["first reply", "summary"]);
+  });
+
+  it("keeps a live voice call through a model change but revokes it on a scope change", async () => {
+    vi.stubEnv("BRIDGE_BOT_CALLS", "1");
+    const { command, server, bot, config } = await fixture();
+    const connect = vi.spyOn(BotCall.prototype, "connect").mockResolvedValue({});
+    cleanup.push(() => connect.mockRestore());
+    server.send = vi.fn();
+    server.codexModels = ["gpt-a"];
+    server.codexModelReasoningEfforts = { "gpt-a": ["low"] };
+    await command("call", { callId: "call", targets: [], sdp: "offer" });
+    const next = { ...config, model: "gpt-a", effort: "low" };
+    await command("update", { version: bot.version, config: next });
+    expect(await command("get")).toMatchObject({ bot: { calling: true, effort: "low" } });
+    await command("update", { version: bot.version, config: { ...next, projectIds: [] } });
+    expect(await command("get")).toMatchObject({ bot: { calling: false } });
+  });
+
+  it("rejects unadvertised efforts without changing the profile", async () => {
+    const { bot, command, config, server } = await fixture();
+    server.codexModels = ["gpt-small", "gpt-6-astra"];
+    server.codexFallbackEffortModels = ["gpt-small"];
+    server.codexModelReasoningEfforts = { "gpt-small": ["low"], "gpt-6-astra": ["none", "low"] };
+    const version = bot.version;
+    for (const [model, effort] of [["", "low"], ["other", "low"], ["gpt-small", "high"], ["gpt-small", "low"], ["gpt-6-astra", "none"]]) {
+      await expect(command("update", { version, config: { ...config, model, effort } }))
+        .rejects.toThrow("unsupported_effort");
+    }
+    expect(bot).toMatchObject({ version, model: "" });
+  });
+
+  it("uses only the selected Antigravity family's thought levels", async () => {
+    const { request, config, server, store } = await fixture();
+    const catalog = vi.fn().mockResolvedValue({ modelOptions: [
+      { id: "flash", thoughtLevels: ["low"] }, { id: "pro", thoughtLevels: ["high"] },
+    ] });
+    server.antigravityCatalog = catalog;
+    const create = (effort: string) => request({
+      op: "create", config: { ...config, provider: "antigravity", model: "flash", effort },
+    });
+    await create("");
+    expect(catalog).not.toHaveBeenCalled();
+    await expect(create("high")).rejects.toThrow("unsupported_effort");
+    await expect(create("low")).resolves.toMatchObject({ bot: { model: "flash", effort: "low" } });
+    catalog.mockRejectedValueOnce(new Error("offline"));
+    await expect(create("low")).rejects.toThrow("unsupported_effort");
+    expect(store.bots).toHaveLength(3);
+    const bot = store.bots[2];
+    bot.conversationId = "keep-history";
+    const edit = (effort: string) => request({
+      op: "update", botId: bot.id, version: bot.version,
+      config: { ...config, provider: "antigravity", model: "flash", effort },
+    });
+    await edit("");
+    expect(new BotStore(store.root).bot(bot.id)).toMatchObject({
+      conversationId: "keep-history", restoreModelDefaults: true,
+    });
+    await edit("low");
+    expect(bot.restoreModelDefaults).toBeUndefined();
+  });
+});
 
 describe("bot coordination", () => {
   it("saves direct preferences and scoped facts only after a successful answer", async () => {

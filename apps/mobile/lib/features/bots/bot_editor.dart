@@ -13,6 +13,7 @@ import '../settings/state/settings_cubit.dart';
 import 'bot_avatar.dart';
 import 'bot_client.dart';
 import 'bot_icon_picker.dart';
+import 'bot_model_picker.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
@@ -63,7 +64,8 @@ class BotEditor extends StatefulWidget {
 
 class _BotEditorState extends State<BotEditor> {
   late final _name = TextEditingController(text: widget.bot?.name);
-  late final _model = TextEditingController(text: widget.bot?.model);
+  late String _model = widget.bot?.model ?? '';
+  late String _effort = widget.bot?.effort ?? '';
   final _search = TextEditingController();
   final _forget = <String>{};
 
@@ -94,7 +96,7 @@ class _BotEditorState extends State<BotEditor> {
 
   @override
   void dispose() {
-    for (final controller in [_name, _model, _search]) {
+    for (final controller in [_name, _search]) {
       controller.dispose();
     }
     super.dispose();
@@ -109,6 +111,12 @@ class _BotEditorState extends State<BotEditor> {
     final cubit = context.read<BotCubit>();
     if (!_canEdit(cubit)) return;
     final bot = widget.bot;
+    if (!cubit.state.canSetEffort &&
+        _effort.isNotEmpty &&
+        _effort != bot?.effort) {
+      setState(() => _error = 'unsupported');
+      return;
+    }
     final projects = cubit.state.projects
         .where((p) => _selected.contains(p.id))
         .map((p) => p.id)
@@ -128,7 +136,8 @@ class _BotEditorState extends State<BotEditor> {
             'forget': _forget.difference({'role', 'memory'}).toList(),
           'config': {
             'name': _name.text.trim(),
-            'model': _model.text.trim(),
+            'model': _model,
+            if (cubit.state.canSetEffort) 'effort': _effort,
             'role': _forget.contains('role') ? '' : bot?.role ?? '',
             'memory': _forget.contains('memory') ? '' : bot?.memory ?? '',
             'provider': _provider,
@@ -250,6 +259,12 @@ class _BotEditorState extends State<BotEditor> {
     final removed =
         bot != null && bot.projectIds.any((id) => !selected.contains(id));
     final enabled = !_saving && !_loadingIcon && _canEdit(cubit);
+    final live = bot == null ? null : state.bot(bot.id);
+    final deferred =
+        bot != null &&
+        live != null &&
+        (live.busy || live.calling) &&
+        (_model != bot.model || _effort != bot.effort);
     final error = !state.visible || _bridgeId != cubit.bridgeId
         ? 'disconnected'
         : !state.loaded
@@ -284,7 +299,7 @@ class _BotEditorState extends State<BotEditor> {
       key: const ValueKey('bot_name'),
       controller: _name,
       maxLength: 60,
-      textInputAction: TextInputAction.next,
+      textInputAction: TextInputAction.done,
       decoration: InputDecoration(
         labelText: l.botName,
         labelStyle: labelStyle,
@@ -358,7 +373,9 @@ class _BotEditorState extends State<BotEditor> {
                           value: _provider,
                           onChanged: (provider) => setState(() {
                             _provider = provider;
-                            _model.clear();
+                            _model = '';
+                            _effort = '';
+                            _error = null;
                           }),
                         )
                       else
@@ -377,21 +394,28 @@ class _BotEditorState extends State<BotEditor> {
                           ],
                         ),
                       const SizedBox(height: 12),
-                      TextField(
-                        key: const ValueKey('bot_model'),
-                        controller: _model,
-                        maxLength: 160,
-                        autocorrect: false,
-                        decoration: InputDecoration(
-                          labelText: l.model,
-                          labelStyle: labelStyle,
-                          hintStyle: labelStyle,
-                          floatingLabelBehavior: FloatingLabelBehavior.always,
-                          hintText: l.botDefault,
-                          counterText: '',
-                          border: const OutlineInputBorder(),
-                        ),
+                      BotModelPicker(
+                        key: ValueKey(provider),
+                        provider: provider,
+                        model: _model,
+                        effort: _effort,
+                        canSetEffort: state.canSetEffort,
+                        onChanged: enabled
+                            ? (model, effort) => setState(() {
+                                _model = model;
+                                _effort = effort;
+                                _error = null;
+                              })
+                            : null,
                       ),
+                      if (deferred)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            l.botModelDeferred,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
                       if (bot != null && bot.notes.isNotEmpty)
                         _BotMemory(
                           notes: bot.notes,

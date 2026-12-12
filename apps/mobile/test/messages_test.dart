@@ -937,6 +937,7 @@ void main() {
           'claude-haiku-4-6': [],
         },
         'codexModels': ['gpt-5.5'],
+        'codexFallbackEffortModels': ['gpt-5.5'],
         'codexModelReasoningEfforts': {
           'gpt-5.5': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
         },
@@ -963,6 +964,7 @@ void main() {
       ]);
       expect(sessionList.claudeModelEfforts['claude-haiku-4-6'], isEmpty);
       expect(sessionList.codexModels, ['gpt-5.5']);
+      expect(sessionList.codexFallbackEffortModels, {'gpt-5.5'});
       expect(sessionList.codexModelReasoningEfforts['gpt-5.5'], [
         'low',
         'medium',

@@ -11,7 +11,7 @@ async function fixture() {
     conversationId: id + "-permanent", status: "running", lastMessage: "private-" + id,
     owned: false, provider: id === "three" ? "claude" : "codex", canSend: false, checkedAt: 1,
   }));
-  const bot = { id: "assistant", name: "Ada", provider: "codex", role: "", memory: "" } as BotRecord;
+  const bot = { id: "assistant", name: "Ada", provider: "codex", model: "gpt-dynamic", effort: "low", role: "", memory: "" } as BotRecord;
   const process = Object.assign(new EventEmitter(), {
     start: vi.fn(), stop: vi.fn(), waitUntilReady: async () => {},
     realtime: vi.fn(async (name: string, _args?: any) => {
@@ -36,7 +36,9 @@ describe("voice isolation", () => {
   it("starts a dedicated thread, limits context to selected targets and requires explicit Claude sharing", async () => {
     const { call, process, result, host } = await fixture();
     expect(result.targets).toEqual(["one"]);
-    expect(process.start).toHaveBeenCalledWith("/project", expect.objectContaining({ threadId: undefined }));
+    expect(process.start).toHaveBeenCalledWith("/project", expect.objectContaining({
+      threadId: undefined, model: "gpt-dynamic", modelReasoningEffort: "low",
+    }));
     expect(host.read).toHaveBeenCalledExactlyOnceWith("one");
     expect(JSON.stringify(process.realtime.mock.calls)).not.toContain("private-two");
     await expect(call.update({ targets: ["three"], shareClaude: [] })).rejects.toThrow();

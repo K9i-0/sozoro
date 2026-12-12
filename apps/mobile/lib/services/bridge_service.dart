@@ -162,6 +162,7 @@ class BridgeService implements BridgeServiceBase {
   Map<String, List<String>> _claudeModelEfforts = {};
   List<String> _codexModels = [];
   Map<String, List<String>> _codexModelReasoningEfforts = {};
+  Set<String> _codexFallbackEffortModels = const {};
   Map<String, List<String>> _codexModelServiceTiers = {};
   Map<String, List<CodexSpeed>> _codexModelServiceTierMetadata = {};
   List<String> _codexProfiles = [];
@@ -854,6 +855,9 @@ class BridgeService implements BridgeServiceBase {
   List<ClaudeModelOption> get claudeModelOptions => _claudeModelOptions;
   Map<String, List<String>> get claudeModelEfforts => _claudeModelEfforts;
   List<String> get codexModels => _codexModels;
+
+  /// Models whose effort choices are estimates for older session clients.
+  Set<String> get codexFallbackEffortModels => _codexFallbackEffortModels;
   Map<String, List<String>> get codexModelReasoningEfforts =>
       _codexModelReasoningEfforts;
   Map<String, List<String>> get codexModelServiceTiers =>
@@ -1196,6 +1200,7 @@ class BridgeService implements BridgeServiceBase {
                 :final claudeModelEfforts,
                 :final codexModels,
                 :final codexModelReasoningEfforts,
+                :final codexFallbackEffortModels,
                 :final codexModelServiceTiers,
                 :final codexModelServiceTierMetadata,
                 :final codexProfiles,
@@ -1214,6 +1219,7 @@ class BridgeService implements BridgeServiceBase {
                 _claudeModelEfforts = claudeModelEfforts;
                 _codexModels = codexModels;
                 _codexModelReasoningEfforts = codexModelReasoningEfforts;
+                _codexFallbackEffortModels = codexFallbackEffortModels;
                 _codexModelServiceTiers = codexModelServiceTiers;
                 _codexModelServiceTierMetadata = codexModelServiceTierMetadata;
                 _codexProfiles = codexProfiles;
@@ -2049,6 +2055,7 @@ class BridgeService implements BridgeServiceBase {
     _claudeModelEfforts = const {};
     _codexModels = const [];
     _codexModelReasoningEfforts = const {};
+    _codexFallbackEffortModels = const {};
     _codexModelServiceTiers = const {};
     _codexModelServiceTierMetadata = const {};
     _codexProfiles = const [];
