@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.223.0] - 2026-12-13
+
+### Added
+
+- Choose a bot's model and reasoning level from the options available for Codex or Antigravity. Both start at Default. With Bridge 1.143.0, you can change them without interrupting a reply or call.
+- Give a bot its first task to establish its role. Review what it remembers about your preferences and assigned projects, and remove individual memories from the bot editor.
+- Preview Codex Pets before choosing an icon. Search for projects and folders, or create and edit multi-folder projects while setting up a bot.
+
+### Changed
+
+- Create your first bot directly from the Stories row. Chat and request cards make it easier to follow delegated work, send a follow-up and read the worker's original reply.
+- Bridge 1.143.0 enables bots by default. They stay hidden on each device until you choose Stories or Bottom tabs in Settings → Appearance → Bot display.
+
+### Fixed
+
+- Keep bot editors in a centered dialog on wide screens and keep the live status indicator clear of the edit button.
+- Keep the provider selector compact when the keyboard is open on small screens.
+
 ## [1.222.0] - 2026-12-12
 
 ### Added
