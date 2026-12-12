@@ -165,6 +165,36 @@ void main() {
       supportsAntigravity: true,
     );
 
+    testWidgets(
+      'three provider tabs leave room for the form above a keyboard',
+      (tester) async {
+        final bridge = _CatalogBridge(const ['gpt-6-astra']);
+        addTearDown(bridge.dispose);
+        await _pumpSheet(
+          tester,
+          bridge: bridge,
+          initialParams: NewSessionParams(projectPath: '/workspace/app'),
+          visibleTabs: withAntigravity,
+          onResult: (_) {},
+        );
+        tester.view.physicalSize = const Size(320, 568);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 236);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pumpAndSettle();
+        final centers = {
+          for (final tab in withAntigravity)
+            tester
+                .getCenter(find.byKey(ValueKey('new_session_tab_${tab.value}')))
+                .dy,
+        };
+        expect(centers, hasLength(1));
+        expect(tester.getSize(find.byType(PageView)).height, greaterThan(48));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('is hidden without the Bridge capability', (tester) async {
       final bridge = _CatalogBridge(const ['gpt-6-astra']);
       addTearDown(bridge.dispose);

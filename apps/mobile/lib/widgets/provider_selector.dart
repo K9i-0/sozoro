@@ -11,12 +11,17 @@ class ProviderSelector extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onChanged,
+    this.allowStacking = false,
   });
 
   final String keyPrefix;
   final List<Provider> options;
   final Provider selected;
   final ValueChanged<Provider> onChanged;
+
+  /// Only a scrolling form can grow vertically. Keep the fixed header of the
+  /// new session sheet on one row, even when the keyboard is open.
+  final bool allowStacking;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +38,7 @@ class ProviderSelector extends StatelessWidget {
           builder: (context, constraints) {
             final scale = MediaQuery.textScalerOf(context).scale(13);
             final stacked =
+                allowStacking &&
                 constraints.maxWidth / options.length < 28 + 5 * scale;
             return Flex(
               direction: stacked ? Axis.vertical : Axis.horizontal,

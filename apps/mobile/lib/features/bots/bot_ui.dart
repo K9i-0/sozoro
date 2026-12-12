@@ -277,6 +277,7 @@ class BotProviderSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ProviderSelector(
     keyPrefix: 'bot_provider',
+    allowStacking: true,
     options: const [Provider.codex, Provider.antigravity],
     selected: providerFromRaw(value),
     onChanged: (provider) {

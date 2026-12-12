@@ -138,18 +138,17 @@ class NewSessionSheetActions extends StatelessWidget {
                   elevation: 0,
                 ),
                 onPressed: canStart ? onStart : null,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Start with ${provider.label}',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
-                      ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Start with ${provider.label}',
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
