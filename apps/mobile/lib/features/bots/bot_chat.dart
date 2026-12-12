@@ -5,7 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../services/notification_service.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
+import 'bot_avatar.dart';
 import 'bot_calls.dart';
 import 'bot_client.dart';
 import 'bot_editor.dart';
@@ -199,21 +202,32 @@ class _BotChatScreenState extends State<BotChatScreen>
               tooltip: MaterialLocalizations.of(context).showMenuTooltip,
               items: [
                 MenuItemButton(
+                  leadingIcon: const Icon(Icons.edit_outlined, size: 20),
                   onPressed: () => _menu('edit'),
                   child: Text(l.botEdit),
                 ),
                 if (state.canWatch)
                   MenuItemButton(
+                    leadingIcon: const Icon(
+                      Icons.notifications_none_rounded,
+                      size: 20,
+                    ),
                     onPressed: () => _menu('watch'),
                     child: Text('${l.botWatches} (${thread.watches.length})'),
                   ),
                 MenuItemButton(
+                  leadingIcon: const Icon(Icons.restart_alt_rounded, size: 20),
                   onPressed: thread.bot.busy || thread.bot.calling
                       ? null
                       : () => _menu('reset'),
                   child: Text(l.botReset),
                 ),
                 MenuItemButton(
+                  leadingIcon: const Icon(Icons.delete_outline, size: 20),
+                  style: MenuItemButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                    iconColor: Theme.of(context).colorScheme.error,
+                  ),
                   onPressed: () => _menu('delete'),
                   child: Text(l.botDelete),
                 ),
@@ -237,6 +251,7 @@ class _BotChatScreenState extends State<BotChatScreen>
                   child: Column(
                     children: [
                       _Assignments(thread: thread, jump: _jump),
+                      const Divider(height: 1, thickness: .5),
                       if (state.error != null)
                         BotErrorBanner(state.error!, retry: _cubit.refresh),
                       Expanded(
@@ -322,16 +337,19 @@ class _Assignments extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.read<BotCubit>().state;
     final l = AppLocalizations.of(context);
-    final projects = state.assigned(thread.bot).map((p) => p.name).join(', ');
+    final projects = state.assigned(thread.bot).map((p) => p.name).join(' · ');
+    final theme = Theme.of(context);
+    final secondary = botSecondaryText(context);
+    final colors = theme.colorScheme;
     final pending = thread.operations
         .where((op) => op.pending)
         .toList()
         .reversed;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
+    return SizedBox(
+      width: double.infinity,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
           children: [
             for (final op in pending)
@@ -340,10 +358,19 @@ class _Assignments extends StatelessWidget {
                 child: ActionChip(
                   key: ValueKey('bot_pending_${op.id}'),
                   visualDensity: VisualDensity.compact,
+                  backgroundColor: colors.primary.withValues(alpha: .08),
+                  side: BorderSide(
+                    color: colors.primary.withValues(alpha: .18),
+                  ),
+                  shape: const StadiumBorder(),
+                  labelStyle: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.primary,
+                  ),
                   avatar: Icon(
                     op.approval || op.proposed
                         ? Icons.pending_actions
                         : Icons.schedule,
+                    color: colors.primary,
                     size: 16,
                   ),
                   label: ConstrainedBox(
@@ -362,12 +389,78 @@ class _Assignments extends StatelessWidget {
                   onPressed: () => jump(op.id),
                 ),
               ),
-            TextButton.icon(
-              icon: const Icon(Icons.folder_outlined, size: 16),
+            TextButton(
+              key: const ValueKey('bot_assignments'),
+              style: TextButton.styleFrom(
+                foregroundColor: secondary,
+                textStyle: theme.textTheme.labelMedium,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
               onPressed: () => editBot(context, existing: thread.bot),
-              label: Text(projects.isEmpty ? l.botNoProjects : projects),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.folder_outlined, size: 16),
+                  const SizedBox(width: 6),
+                  Text(projects.isEmpty ? l.botNoProjects : projects),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded, size: 16),
+                ],
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FirstConversation extends StatelessWidget {
+  const _FirstConversation({required this.bot});
+  final BotProfile bot;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final intro = bot.role.isNotEmpty
+        ? [bot.name, bot.role]
+        : bot.autoMemory
+        ? l.botFirstTask.split('\n')
+        : [bot.name, l.botIntro];
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(child: BotAvatar(bot: bot, size: 88)),
+              const SizedBox(height: 18),
+              Text(
+                intro.first,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (intro.length > 1) ...[
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 282),
+                  child: Text(
+                    intro.skip(1).join('\n'),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      height: 1.6,
+                      color: botSecondaryText(context),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -393,22 +486,7 @@ class _Timeline extends StatelessWidget {
         (id: op.id, at: op.createdAt, value: op),
       for (final post in thread.posts) (id: post.id, at: post.at, value: post),
     ]..sort((a, b) => a.at.compareTo(b.at));
-    if (items.isEmpty) {
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
-          child: Text(
-            thread.bot.role.isNotEmpty
-                ? thread.bot.role
-                : thread.bot.autoMemory
-                ? AppLocalizations.of(context).botFirstTask
-                : AppLocalizations.of(context).botIntro,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-        ),
-      );
-    }
+    if (items.isEmpty) return _FirstConversation(bot: thread.bot);
     final index = items.indexWhere((item) => item.id == focus);
     Widget entry(int i) {
       final item = items[i];
@@ -469,16 +547,13 @@ class _Post extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final user = post.role == 'user';
+    final appColors = theme.extension<AppColors>();
     final op = thread.operation(post.operationId);
-    Widget sourceLink(BotSource source) => TextButton.icon(
+    Widget sourceLink(BotSource source) => BotLink(
       key: ValueKey('bot_source_${post.id}_${source.id}'),
       onPressed: () => openBotSource(context, source, thread),
-      icon: const Icon(Icons.link, size: 16),
-      label: Text(
-        '${source.uniqueLabel} · ${botTime(source.checkedAt)}',
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-      ),
+      icon: Icons.link,
+      label: '${source.uniqueLabel} · ${botTime(source.checkedAt)}',
     );
     final watch = thread.watches.where((w) => w.id == post.watchId).firstOrNull;
     if (post.role == 'voice') {
@@ -497,83 +572,105 @@ class _Post extends StatelessWidget {
         children: [SelectableText(post.text)],
       );
     }
-    return Align(
-      alignment: user ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: user ? 560 : 740),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-        decoration: BoxDecoration(
-          color: user ? colors.primaryContainer : colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!user)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  [
-                    thread.bot.name,
-                    if (post.role == 'watch')
-                      (watch?.spec['name'] as String? ?? l.botWatches),
-                    if (op != null) op.target?.name ?? l.botReply,
-                    botTime(post.at, date: false),
-                  ].join(' · '),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            if (post.role == 'failure')
-              BotErrorBanner(post.text)
-            else if (user)
-              SelectableText(
-                post.text,
-                style: TextStyle(color: colors.onPrimaryContainer),
-              )
-            else
-              CcpocketMarkdown(data: post.text),
-            if (post.remembered.isNotEmpty)
-              TextButton.icon(
-                key: ValueKey('bot_remembered_${post.id}'),
-                onPressed: () =>
-                    editBot(context, existing: thread.bot, showMemory: true),
-                icon: const Icon(Icons.auto_stories_outlined, size: 16),
-                label: Text(l.botRemembered),
-              ),
-            if (post.sources.length > 3)
-              Material(
-                type: MaterialType.transparency,
-                child: ExpansionTile(
-                  dense: true,
-                  tilePadding: EdgeInsets.zero,
-                  title: Text(
-                    '${l.botSource} (${post.sources.length})',
-                    style: theme.textTheme.labelLarge,
-                  ),
-                  children: post.sources.map(sourceLink).toList(),
-                ),
-              )
-            else
-              ...post.sources.map(sourceLink),
-            if (op != null)
-              Wrap(
-                children: [
-                  TextButton(
-                    onPressed: () => jump(op.id),
-                    child: Text(l.botViewRequest),
-                  ),
-                  if (op.reply != null)
-                    TextButton(
-                      key: ValueKey('bot_report_original_${op.id}'),
-                      onPressed: () => viewOriginal(context, op),
-                      child: Text(l.botViewOriginal),
+    return LayoutBuilder(
+      builder: (context, constraints) => Align(
+        alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: user
+                ? (constraints.maxWidth * AppSpacing.maxBubbleWidthFraction)
+                      .clamp(0.0, 560.0)
+                : 740,
+          ),
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.bubblePaddingH,
+            AppSpacing.bubblePaddingV,
+            AppSpacing.bubblePaddingH,
+            op != null || post.remembered.isNotEmpty || post.sources.isNotEmpty
+                ? 2
+                : AppSpacing.bubblePaddingV,
+          ),
+          decoration: BoxDecoration(
+            color: user
+                ? appColors?.userBubble ?? colors.surfaceContainerHighest
+                : colors.surfaceContainerHigh,
+            borderRadius: user
+                ? AppSpacing.userBubbleBorderRadius
+                : AppSpacing.assistantBubbleBorderRadius,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!user)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    [
+                      thread.bot.name,
+                      if (post.role == 'watch')
+                        (watch?.spec['name'] as String? ?? l.botWatches),
+                      if (op != null) op.target?.name ?? l.botReply,
+                      botTime(post.at, date: false),
+                    ].join(' · '),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: botSecondaryText(context),
                     ),
-                ],
-              ),
-          ],
+                  ),
+                ),
+              if (post.role == 'failure')
+                BotErrorBanner(post.text)
+              else if (user)
+                SelectableText(
+                  post.text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: appColors?.userBubbleText ?? colors.onSurface,
+                  ),
+                )
+              else
+                CcpocketMarkdown(data: post.text),
+              if (post.remembered.isNotEmpty)
+                BotLink(
+                  key: ValueKey('bot_remembered_${post.id}'),
+                  onPressed: () =>
+                      editBot(context, existing: thread.bot, showMemory: true),
+                  icon: Icons.auto_stories_outlined,
+                  label: l.botRemembered,
+                ),
+              if (post.sources.length > 3)
+                Material(
+                  type: MaterialType.transparency,
+                  child: ExpansionTile(
+                    dense: true,
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(
+                      '${l.botSource} (${post.sources.length})',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    children: post.sources.map(sourceLink).toList(),
+                  ),
+                )
+              else
+                ...post.sources.map(sourceLink),
+              if (op != null)
+                Wrap(
+                  children: [
+                    BotLink(
+                      icon: Icons.arrow_upward_rounded,
+                      onPressed: () => jump(op.id),
+                      label: l.botViewRequest,
+                    ),
+                    if (op.reply != null)
+                      BotLink(
+                        key: ValueKey('bot_report_original_${op.id}'),
+                        icon: Icons.article_outlined,
+                        onPressed: () => viewOriginal(context, op),
+                        label: l.botViewOriginal,
+                      ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -672,6 +769,19 @@ class _ComposerState extends State<_Composer> {
     final l = AppLocalizations.of(context);
     final bot = widget.thread.bot;
     final cubit = context.read<BotCubit>();
+    final colors = Theme.of(context).colorScheme;
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(24),
+      borderSide: BorderSide(color: colors.outlineVariant),
+    );
+    final draftEmpty = _text.text.trim().isEmpty;
+    final canSend = !_sending && !draftEmpty;
+    final actionStyle = IconButton.styleFrom(
+      minimumSize: const Size.square(36),
+      fixedSize: const Size.square(36),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
     final claude = widget.thread.targets.where((t) => t.isClaude).toList();
     return Material(
       color: Theme.of(context).colorScheme.surface,
@@ -699,8 +809,14 @@ class _ComposerState extends State<_Composer> {
                   key: const ValueKey('bot_delegate'),
                   tooltip: l.botRequest,
                   onPressed: widget.onRequest,
-                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  style: IconButton.styleFrom(
+                    backgroundColor: colors.surfaceContainerHigh,
+                    side: BorderSide(color: colors.outlineVariant),
+                    foregroundColor: colors.onSurface,
+                  ),
+                  icon: const Icon(Icons.add_rounded),
                 ),
+                const SizedBox(width: 4),
                 if (bot.isCodex && claude.isNotEmpty)
                   _ChatMenu(
                     key: const ValueKey('bot_share_claude'),
@@ -732,32 +848,48 @@ class _ComposerState extends State<_Composer> {
                         horizontal: 14,
                         vertical: 10,
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide.none,
+                      hintStyle: TextStyle(color: botSecondaryText(context)),
+                      enabledBorder: border,
+                      focusedBorder: border.copyWith(
+                        borderSide: BorderSide(color: colors.primary),
+                      ),
+                      suffixIcon: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: bot.busy && draftEmpty
+                            ? IconButton.filledTonal(
+                                key: const ValueKey('bot_interrupt'),
+                                tooltip: l.stop,
+                                style: actionStyle.copyWith(
+                                  backgroundColor: WidgetStatePropertyAll(
+                                    colors.error.withValues(alpha: .12),
+                                  ),
+                                ),
+                                icon: Icon(
+                                  Icons.stop_rounded,
+                                  color: colors.error,
+                                ),
+                                onPressed: () => botAction(context, () async {
+                                  await cubit.send('interrupt', id: bot.id);
+                                }),
+                              )
+                            : IconButton.filled(
+                                key: const ValueKey('bot_send'),
+                                tooltip: l.send,
+                                style: actionStyle,
+                                icon: Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 22,
+                                  color: canSend
+                                      ? colors.onPrimary
+                                      : botSecondaryText(context),
+                                ),
+                                onPressed: canSend ? _send : null,
+                              ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                if (bot.busy && _text.text.trim().isEmpty)
-                  IconButton.filledTonal(
-                    key: const ValueKey('bot_interrupt'),
-                    tooltip: l.stop,
-                    icon: const Icon(Icons.stop_rounded),
-                    onPressed: () => botAction(context, () async {
-                      await cubit.send('interrupt', id: bot.id);
-                    }),
-                  )
-                else
-                  IconButton.filled(
-                    key: const ValueKey('bot_send'),
-                    tooltip: l.send,
-                    icon: const Icon(Icons.arrow_upward_rounded),
-                    onPressed: _sending || _text.text.trim().isEmpty
-                        ? null
-                        : _send,
-                  ),
               ],
             ),
           ],

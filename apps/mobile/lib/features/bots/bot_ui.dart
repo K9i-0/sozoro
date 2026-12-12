@@ -286,6 +286,42 @@ class BotProviderSelector extends StatelessWidget {
   );
 }
 
+/// Secondary links in the transcript. Execution and approval keep their own
+/// prominent buttons.
+class BotLink extends StatelessWidget {
+  const BotLink({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.emphasized = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onPressed;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return TextButton.icon(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: emphasized
+            ? theme.colorScheme.primary
+            : botSecondaryText(context),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        minimumSize: const Size(44, 44),
+        textStyle: theme.textTheme.labelMedium,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: Icon(icon, size: 16),
+      label: Text(label),
+    );
+  }
+}
+
 class BotSection extends StatelessWidget {
   const BotSection(this.title, {super.key, this.trailing});
   final String title;

@@ -6,6 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/provider_style.dart';
 import 'bot_client.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
@@ -131,6 +133,10 @@ class _RequestComposerState extends State<_RequestComposer> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = botSecondaryText(context);
+    final labelStyle = TextStyle(color: secondary);
     final state = context.watch<BotCubit>().state;
     final thread = state.threads[widget.thread.bot.id] ?? widget.thread;
     final projects = state.assigned(thread.bot);
@@ -184,6 +190,17 @@ class _RequestComposerState extends State<_RequestComposer> {
             const SizedBox(height: 16),
             SegmentedButton<bool>(
               showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                backgroundColor: colors.surfaceContainerHigh,
+                selectedBackgroundColor: colors.primary.withValues(alpha: .10),
+                foregroundColor: secondary,
+                selectedForegroundColor: colors.primary,
+                side: BorderSide(color: colors.outlineVariant),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: theme.textTheme.labelLarge,
+              ),
               segments: [
                 ButtonSegment(value: true, label: Text(l.botNewWorker)),
                 ButtonSegment(value: false, label: Text(l.botToSession)),
@@ -202,7 +219,10 @@ class _RequestComposerState extends State<_RequestComposer> {
                 DropdownButtonFormField<String>(
                   key: ValueKey(('bot_request_project', project)),
                   initialValue: project,
-                  decoration: InputDecoration(labelText: l.botProjects),
+                  decoration: InputDecoration(
+                    labelText: l.botProjects,
+                    labelStyle: labelStyle,
+                  ),
                   isExpanded: true,
                   items: [
                     for (final p in projects)
@@ -225,7 +245,7 @@ class _RequestComposerState extends State<_RequestComposer> {
               SwitchListTile.adaptive(
                 key: const ValueKey('bot_worktree'),
                 contentPadding: EdgeInsets.zero,
-                title: Text(l.botWorktree),
+                title: Text(l.botWorktree, style: theme.textTheme.titleSmall),
                 subtitle: Text(
                   projects
                           .where((p) => p.id == project)
@@ -233,8 +253,7 @@ class _RequestComposerState extends State<_RequestComposer> {
                           ?.roots
                           .join('\n') ??
                       '',
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(color: secondary),
                 ),
                 value: _worktree,
                 onChanged: (value) => setState(() => _worktree = value),
@@ -246,14 +265,36 @@ class _RequestComposerState extends State<_RequestComposer> {
                 key: ValueKey(('bot_destination', target?.id)),
                 initialValue: target?.id,
                 isExpanded: true,
-                decoration: InputDecoration(labelText: l.botDestination),
+                decoration: InputDecoration(
+                  labelText: l.botDestination,
+                  labelStyle: labelStyle,
+                ),
+                selectedItemBuilder: (context) => [
+                  for (final t in targets)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        t.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                itemHeight: null,
                 items: [
                   for (final t in targets)
                     DropdownMenuItem(
                       value: t.id,
-                      child: Text(
-                        t.uniqueLabel,
-                        overflow: TextOverflow.ellipsis,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(t.label),
+                            _RequestMeta(provider: t.provider, target: t),
+                          ],
+                        ),
                       ),
                     ),
                 ],
@@ -264,35 +305,55 @@ class _RequestComposerState extends State<_RequestComposer> {
               ),
               if (target != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    [
-                      botProviderName(target.provider),
-                      target.id,
-                      if (waiting) l.botSent,
-                    ].join(' · '),
-                    style: Theme.of(context).textTheme.bodySmall,
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+                  child: _RequestMeta(
+                    provider: target.provider,
+                    target: target,
+                    // Long selected names can hide even an ID suffix.
+                    alwaysShowId: true,
+                    detail: waiting ? l.botSent : null,
                   ),
                 ),
-              for (final action in actions)
-                ListTile(
-                  key: ValueKey('bot_request_$action'),
-                  contentPadding: EdgeInsets.zero,
-                  selected: kind == action,
-                  leading: Icon(
-                    kind == action
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_off,
+              if (actions.isNotEmpty)
+                Material(
+                  borderRadius: BorderRadius.circular(12),
+                  color: colors.surfaceContainerHigh,
+                  clipBehavior: Clip.antiAlias,
+                  child: RadioGroup<String>(
+                    groupValue: kind,
+                    onChanged: (action) => setState(() => _kind = action),
+                    child: Column(
+                      children: [
+                        for (final action in actions)
+                          RadioListTile<String>(
+                            key: ValueKey('bot_request_$action'),
+                            value: action,
+                            contentPadding: const EdgeInsetsDirectional.only(
+                              start: 4,
+                              end: 12,
+                            ),
+                            title: Text(
+                              action == 'send' && running
+                                  ? l.botQueue
+                                  : operationName(l, action),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: action == 'stop'
+                                    ? colors.error
+                                    : colors.onSurface,
+                              ),
+                            ),
+                            subtitle: action == 'supplement' && waiting
+                                ? Text(
+                                    l.botSupplementHint,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: secondary,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ),
                   ),
-                  title: Text(
-                    action == 'send' && running
-                        ? l.botQueue
-                        : operationName(l, action),
-                  ),
-                  subtitle: action == 'supplement' && waiting
-                      ? Text(l.botSupplementHint)
-                      : null,
-                  onTap: () => setState(() => _kind = action),
                 ),
               if (_kind != null && !actions.contains(_kind))
                 BotErrorBanner(
@@ -315,6 +376,7 @@ class _RequestComposerState extends State<_RequestComposer> {
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   labelText: l.botPrompt,
+                  labelStyle: labelStyle,
                   alignLabelWithHint: true,
                   counterText: '',
                   border: const OutlineInputBorder(),
@@ -373,8 +435,12 @@ Future<void> viewOriginal(BuildContext context, BotOperation operation) async {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              title: Text(operation.target?.uniqueLabel ?? l.botReply),
-              subtitle: Text(botTime(operation.updatedAt)),
+              title: Text(operation.target?.label ?? l.botReply),
+              subtitle: _RequestMeta(
+                provider: operation.target?.provider,
+                target: operation.target,
+                detail: botTime(operation.updatedAt),
+              ),
               trailing: IconButton(
                 tooltip: l.copy,
                 icon: const Icon(Icons.copy_rounded),
@@ -398,6 +464,157 @@ Future<void> viewOriginal(BuildContext context, BotOperation operation) async {
       ),
     ),
   );
+}
+
+class _RequestMeta extends StatelessWidget {
+  const _RequestMeta({
+    required this.provider,
+    this.target,
+    this.detail,
+    this.alwaysShowId = false,
+  });
+  final bool alwaysShowId;
+  final String? provider;
+  final BotSource? target;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: botSecondaryText(context));
+    final raw = provider;
+    final source = target;
+    final info = detail;
+    final logo = raw == null ? null : providerFromRaw(raw);
+    return Wrap(
+      spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (raw != null && logo != null)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ProviderIcon(
+                logo,
+                color: providerStyleFor(context, logo).foreground,
+                size: 13,
+              ),
+              const SizedBox(width: 4),
+              Flexible(child: Text(botProviderName(raw), style: style)),
+            ],
+          ),
+        if (source != null &&
+            (alwaysShowId || source.uniqueLabel != source.label))
+          Text(source.id, style: style),
+        if (info != null) Text(info, style: style),
+      ],
+    );
+  }
+}
+
+class _RequestHeader extends StatelessWidget {
+  const _RequestHeader({
+    required this.operation,
+    required this.title,
+    required this.icon,
+    required this.onOpen,
+  });
+
+  final BotOperation operation;
+  final String title;
+  final IconData icon;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final op = operation;
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final secondary = botSecondaryText(context);
+    final colors = theme.colorScheme;
+    final statusColor = switch (op.status) {
+      'failure' => colors.error,
+      'done' ||
+      'reply' => theme.extension<AppColors>()?.statusPlan ?? colors.secondary,
+      _ when op.pending => colors.primary,
+      _ => secondary,
+    };
+    final target = op.target;
+    final label = target?.label ?? op.project;
+    final provider = target?.provider ?? op.action['provider'] as String?;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 8,
+          overflowSpacing: 6,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 17, color: secondary),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                shape: const StadiumBorder(),
+                color: statusColor.withValues(alpha: .1),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                child: Text(
+                  operationStatus(l, op),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (label != null)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: onOpen == null ? 6 : 0),
+            child: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 6,
+              children: [
+                Text(label, style: theme.textTheme.bodyMedium),
+                if (onOpen != null)
+                  BotLink(
+                    key: ValueKey('bot_open_worker_${op.id}'),
+                    icon: Icons.open_in_new_rounded,
+                    label: op.approval ? l.botOpenApproval : l.botOpenWorker,
+                    emphasized: op.approval,
+                    onPressed: onOpen!,
+                  ),
+              ],
+            ),
+          )
+        else
+          const SizedBox(height: 8),
+        _RequestMeta(
+          provider: provider,
+          target: target,
+          detail: botTime(op.createdAt),
+        ),
+      ],
+    );
+  }
 }
 
 class BotRequestCard extends StatelessWidget {
@@ -426,23 +643,25 @@ class BotRequestCard extends StatelessWidget {
               thread.target(op.target?.id ?? '')?.status == 'running'
         ? l.botQueue
         : operationName(l, op.kind);
-    final color = op.status == 'failure'
-        ? colors.error
-        : op.pending
-        ? colors.primary
-        : colors.onSurfaceVariant;
     final target = op.target;
-    final project = target?.uniqueLabel ?? op.project;
+    final liveTarget = target != null && op.live
+        ? thread.target(target.id)
+        : null;
+    final running = liveTarget?.status == 'running';
+    final canSend =
+        !op.proposed &&
+        liveTarget != null &&
+        liveTarget.canSend &&
+        (!thread.waitingFor(liveTarget.id) || running);
     final id = thread.bot.id;
     final watch = thread.watches.where((w) => w.id == a['watchId']).firstOrNull;
-    final provider = target?.provider ?? a['provider'] as String?;
     final prompt = a['prompt'] as String?;
     final report = op.reportId;
     final hasReport = report != null && thread.posts.any((m) => m.id == report);
     final isWatch = op.kind.toLowerCase().contains('watch');
     return Material(
       key: ValueKey('bot_operation_${op.id}'),
-      color: colors.surfaceContainerLow,
+      color: colors.surfaceContainerHigh,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(
@@ -454,43 +673,19 @@ class BotRequestCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(
-                  isWatch
-                      ? Icons.notifications_active_outlined
-                      : op.voice
-                      ? Icons.call_outlined
-                      : Icons.account_tree_outlined,
-                  size: 17,
-                  color: color,
-                ),
-                const SizedBox(width: 7),
-                Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    operationStatus(l, op),
-                    textAlign: TextAlign.end,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
+            _RequestHeader(
+              operation: op,
+              title: title,
+              icon: isWatch
+                  ? Icons.notifications_active_outlined
+                  : op.voice
+                  ? Icons.call_outlined
+                  : Icons.account_tree_outlined,
+              onOpen: op.live && target != null
+                  ? () => openBotSource(context, target, thread)
+                  : null,
             ),
-            const SizedBox(height: 7),
-            Text(
-              [
-                ?project,
-                if (provider != null) botProviderName(provider),
-                botTime(op.createdAt),
-              ].join(' · '),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
+            const SizedBox(height: 4),
             if (op.kind == 'watch')
               WatchDetails(
                 spec: a['watch'] as BotJson,
@@ -504,25 +699,54 @@ class BotRequestCard extends StatelessWidget {
               )
             else ...[
               if (op.kind == 'start') ...[
-                if (op.proposed) ...[
-                  if (a['useWorktree'] == true)
-                    Text(l.botWorktree, style: theme.textTheme.labelMedium),
-                  SelectableText(
-                    op.roots.join('\n'),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ] else if (op.roots.isNotEmpty || op.worktree != null)
+                if (op.proposed)
+                  Container(
+                    margin: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          a['useWorktree'] == true
+                              ? l.botWorktree
+                              : l.botWorkLocation,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: botSecondaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        SelectableText(
+                          op.roots.join('\n'),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  )
+                else if (op.roots.isNotEmpty || op.worktree != null)
                   ExpansionTile(
                     key: ValueKey('bot_location_${op.id}'),
                     dense: true,
                     tilePadding: EdgeInsets.zero,
                     minTileHeight: 38,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    iconColor: botSecondaryText(context),
+                    collapsedIconColor: botSecondaryText(context),
                     expandedCrossAxisAlignment: CrossAxisAlignment.start,
                     title: Text(
                       a['useWorktree'] == true
                           ? l.botWorktree
                           : l.botWorkLocation,
-                      style: theme.textTheme.labelMedium,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: botSecondaryText(context),
+                      ),
                     ),
                     children: [
                       SelectableText(
@@ -534,7 +758,7 @@ class BotRequestCard extends StatelessWidget {
               ],
               if (prompt != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.only(top: 6, bottom: 4),
                   child: SelectableText(prompt),
                 ),
             ],
@@ -549,64 +773,58 @@ class BotRequestCard extends StatelessWidget {
                 child: BotErrorBanner(op.error!),
               ),
             if (op.proposed && op.expiresAt != null)
-              Text(
-                '⌛ ${botTime(op.expiresAt!)}',
-                style: theme.textTheme.labelSmall,
-              ),
-            if (op.reply != null || hasReport) ...[
-              const Divider(height: 16),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 6,
+              Row(
                 children: [
-                  if (op.reply != null)
-                    TextButton.icon(
-                      key: ValueKey('bot_original_${op.id}'),
-                      onPressed: () => viewOriginal(context, op),
-                      icon: const Icon(Icons.reply_rounded, size: 18),
-                      label: Text(l.botViewOriginal),
-                    ),
-                  if (hasReport)
-                    TextButton(
-                      onPressed: () => jump(report),
-                      child: Text(l.botViewReport),
-                    ),
-                ],
-              ),
-            ],
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 6,
-              children: [
-                if (op.live && target != null)
-                  TextButton(
-                    onPressed: () => openBotSource(context, target, thread),
+                  Icon(
+                    Icons.hourglass_bottom_rounded,
+                    size: 13,
+                    color: botSecondaryText(context),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
                     child: Text(
-                      op.approval ? l.botOpenApproval : l.botOpenWorker,
+                      botTime(op.expiresAt!),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: botSecondaryText(context),
+                      ),
                     ),
                   ),
-                if (!op.proposed &&
-                    op.live &&
-                    target != null &&
-                    thread.target(target.id)?.canSend == true &&
-                    (!thread.waitingFor(target.id) ||
-                        thread.target(target.id)?.status == 'running'))
-                  TextButton(
+                ],
+              ),
+            if (op.reply != null || hasReport || canSend || op.proposed)
+              const Divider(height: 16, thickness: .5),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [
+                if (op.reply != null)
+                  BotLink(
+                    key: ValueKey('bot_original_${op.id}'),
+                    onPressed: () => viewOriginal(context, op),
+                    icon: Icons.article_outlined,
+                    label: l.botViewOriginal,
+                  ),
+                if (hasReport)
+                  BotLink(
+                    onPressed: () => jump(report),
+                    icon: Icons.arrow_downward_rounded,
+                    label: l.botViewReport,
+                  ),
+                if (canSend)
+                  BotLink(
+                    icon: running ? Icons.bolt_outlined : Icons.add_rounded,
+                    emphasized: true,
                     onPressed: () async {
                       final sent = await composeRequest(
                         context,
                         thread,
-                        target: target.id,
-                        supplement:
-                            thread.target(target.id)?.status == 'running',
+                        target: liveTarget.id,
+                        supplement: running,
                       );
                       if (sent != null && context.mounted) jump(null);
                     },
-                    child: Text(
-                      thread.target(target.id)?.status == 'running'
-                          ? l.botSupplement
-                          : l.botRequest,
-                    ),
+                    label: running ? l.botSupplement : l.botRequest,
                   ),
                 if (op.proposed) ...[
                   TextButton(

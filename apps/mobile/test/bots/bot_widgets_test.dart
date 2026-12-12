@@ -382,6 +382,51 @@ void main() {
     expect(find.text('model-a'), findsNothing);
   });
 
+  testWidgets('small screens with large text keep bot actions in reach', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    cubit.empty();
+    await tester.pumpWidget(_app(cubit, const BotStories(embedded: true)));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_first'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_name').hitTestable(), findsOneWidget);
+    final codex = tester.getRect(_key('bot_provider_codex'));
+    final agy = tester.getRect(_key('bot_provider_antigravity'));
+    expect(codex.bottom, lessThanOrEqualTo(agy.top));
+    await tester.ensureVisible(_key('bot_project_project'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_project_project').hitTestable(), findsOneWidget);
+
+    cubit.show(_thread(status: 'sent', worker: 'running'));
+    await tester.pumpWidget(_app(cubit, const BotsScreen()));
+    await tester.pumpAndSettle();
+    expect(_key('bot_edit_bot').hitTestable(), findsOneWidget);
+    await tester.pumpWidget(_chat(cubit));
+    await tester.pumpAndSettle();
+    expect(_key('bot_pending_request').hitTestable(), findsOneWidget);
+    expect(_key('bot_chat_input').hitTestable(), findsOneWidget);
+    await tester.tap(_key('bot_delegate'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_worktree'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      _key('bot_execute'),
+      180,
+      scrollable: find
+          .ancestor(of: _key('bot_worktree'), matching: find.byType(Scrollable))
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(_key('bot_execute').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('first bot occupies the same story slot and opens the editor', (
     tester,
   ) async {
@@ -947,6 +992,31 @@ void main() {
     await tester.enterText(_key('bot_request_text'), 'Add this');
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a long selected destination always shows its worker ID', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.reset);
+    cubit.show(
+      BotThread({
+        'bot': _bot,
+        'targets': [
+          {
+            ..._worker,
+            'name': 'codex-worker',
+            'projectName':
+                'A very long project name that will truncate the worker',
+            'status': 'running',
+          },
+        ],
+      }),
+    );
+    await openRequest(tester);
+    expect(find.text('worker').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'a pending reply allows just a supplement and owner stop, retry preserves operation id',
