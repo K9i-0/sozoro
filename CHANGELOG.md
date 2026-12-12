@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.222.0] - 2026-12-12
+
+### Added
+
+- Ask bots about project progress, delegate work to Codex or Antigravity sessions, and set up watches for changes. Enable bots on Bridge 1.142.0, then choose Stories or Bottom tabs under Settings → Appearance → Bot display. Bots are hidden by default.
+- Send a follow-up to a running worker while you wait for its reply. Read the bot's summary in chat, open the full reply on the request card, or tap the small bot icon beside a worker's project to return to the request.
+- Try voice calls with Codex bots on a Bridge with experimental calls enabled and a supported Codex account.
+- Answer optional questions from Claude and Antigravity in chat while the agent continues working.
+
+### Changed
+
+- Show extended reasoning levels and the Persistent mode control by default on supported Codex models. Saved preferences still apply. Starting a Persistent task can use substantially more tokens.
+- Keep optional Codex questions in the conversation and give required questions and approvals priority.
+
+### Fixed
+
+- Avoid duplicate Codex questions after restoring a conversation.
+- Refresh plan usage every five minutes while the app is connected in the foreground.
+
 ## [1.221.0] - 2026-12-12
 
 ### Added
