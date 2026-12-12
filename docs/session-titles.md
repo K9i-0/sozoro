@@ -28,8 +28,13 @@ auto-generating one from the first user message") and returns the title from
 The Bridge reads these lines:
 
 - **Session lists** (`sessions-index.ts`). `name` is the user's name
-  (`custom-title`), or else Claude's title. Claude's title is looked for in
-  the head and tail already read, then in a tail read that grows to 128KB.
+  (`custom-title`), or else Claude's title. The list reads the first 16KB
+  and last 8KB of each transcript. When that tail has no `custom-title` line,
+  no timestamped message, or no title, the Bridge reads the last 128KB once
+  and takes the newest user's name, Claude's title and activity time from it.
+  The activity time is the last user or assistant row, or else the newest
+  timestamped row. The file's mtime is not used: renames and metadata appends
+  change it.
 - **Running sessions** (`session.ts`). While a session has no name, the Bridge
   looks the title up after assistant messages and at the end of a turn, and
   sets it as the session's name. `nameIsClaudeTitle` marks such a name.

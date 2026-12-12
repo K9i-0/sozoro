@@ -610,6 +610,10 @@ interface ParsedClaudeChunks {
   customTitle: string | undefined;
   /** Claude's own title for the session, when the head or tail holds one. */
   aiTitle: string | undefined;
+  /** The separate tail had a custom-title line (set only when a tail was given). */
+  tailCustomTitleFound?: boolean;
+  /** The separate tail had a timestamped message row. */
+  tailTimestampFound?: boolean;
 }
 
 function parseFromChunks(
@@ -632,6 +636,15 @@ function parseFromChunks(
   let headFoundProjectPath = false;
   let headFoundGitBranch = false;
   let isInternalAutoRename = false;
+  // undefined = no custom-title line seen yet; "" = the title was cleared.
+  // Tracking the two separately keeps an older non-empty title from
+  // resurrecting a title the user cleared at the end of the transcript.
+  let tailCustomTitle: string | undefined;
+  // The newest timestamp is found at the first timestamped message in
+  // reverse. Keep scanning past it for a title line: a cleared title can sit
+  // before the last message in the tail, and stopping early would let an
+  // older head title survive a title the user cleared.
+  let tailTimestampFound = false;
   // Claude repeats its title through the transcript; the newest one wins.
   const aiTitle =
     (tail ? extractClaudeAiTitleFromText(tail) : undefined) ??
@@ -712,6 +725,7 @@ function parseFromChunks(
       headFoundGitBranch,
       customTitle,
       aiTitle,
+      ...(tail ? { tailCustomTitleFound: tailCustomTitle !== undefined, tailTimestampFound } : {}),
     };
   }
 
@@ -721,15 +735,6 @@ function parseFromChunks(
 
     // Find last timestamp and last user prompt from tail (scan in reverse)
     let lastUserLine: string | null = null;
-    // undefined = no custom-title line seen yet; "" = the title was cleared.
-    // Tracking the two separately keeps an older non-empty title from
-    // resurrecting a title the user cleared at the end of the transcript.
-    let tailCustomTitle: string | undefined;
-    // The newest timestamp is found at the first timestamped message in
-    // reverse. Keep scanning past it for a title line: a cleared title can sit
-    // before the last message in the tail, and stopping early would let an
-    // older head title survive a title the user cleared.
-    let tailTimestampFound = false;
     for (let i = tailLines.length - 1; i >= 0; i--) {
       const line = tailLines[i];
       if (!line.trim()) continue;
@@ -812,6 +817,7 @@ function parseFromChunks(
       headFoundGitBranch,
       customTitle,
       aiTitle,
+      ...(tail ? { tailCustomTitleFound: tailCustomTitle !== undefined, tailTimestampFound } : {}),
     };
   }
 
@@ -823,6 +829,7 @@ function parseFromChunks(
       headFoundGitBranch,
       customTitle,
       aiTitle,
+      ...(tail ? { tailCustomTitleFound: tailCustomTitle !== undefined, tailTimestampFound } : {}),
     };
   }
 
@@ -846,6 +853,7 @@ function parseFromChunks(
     headFoundGitBranch,
     customTitle,
     aiTitle,
+    ...(tail ? { tailCustomTitleFound: tailCustomTitle !== undefined, tailTimestampFound } : {}),
   };
 }
 
@@ -892,13 +900,35 @@ async function parseClaudeJsonlChunksFast(
     const cleanTail = firstNewline >= 0 ? tailRaw.slice(firstNewline + 1) : "";
 
     parsedChunks = parseFromChunks(sessionId, headStr, cleanTail);
-    // Claude's title is usually further from the end than TAIL_BYTES. Look
-    // for it only when the session has no name yet.
-    if (parsedChunks.entry && !parsedChunks.entry.name) {
-      const aiTitle = await findClaudeAiTitleInTail(fh, fileSize, TAIL_BYTES * 2);
-      if (aiTitle) {
-        parsedChunks.aiTitle = aiTitle;
-        parsedChunks.entry.name = aiTitle;
+    const entry = parsedChunks.entry;
+    // Large rows can push the newest custom title, Claude's own title and
+    // the last message row out of the 8KB tail. Read a wider tail once when
+    // any of them is missing.
+    if (
+      entry
+      && (
+        !parsedChunks.tailCustomTitleFound
+        || !parsedChunks.tailTimestampFound
+        || !entry.name
+      )
+    ) {
+      const wideTail = await readClaudeWideTail(fh, fileSize);
+      if (!parsedChunks.tailCustomTitleFound) {
+        const customTitle = extractClaudeCustomTitleFromText(wideTail);
+        // A title in the wide tail is newer than any title in the head.
+        if (customTitle !== undefined) parsedChunks.customTitle = customTitle;
+      }
+      if (!parsedChunks.tailTimestampFound) {
+        const modified = newestClaudeTimestampInText(wideTail);
+        if (modified && modified > entry.modified) entry.modified = modified;
+      }
+      parsedChunks.aiTitle =
+        extractClaudeAiTitleFromText(wideTail) ?? parsedChunks.aiTitle;
+      const name = parsedChunks.customTitle || parsedChunks.aiTitle;
+      if (name) {
+        entry.name = name;
+      } else {
+        delete entry.name;
       }
     }
   } finally {
@@ -2122,6 +2152,40 @@ function extractClaudeAiTitleFromText(text: string): string | undefined {
 const AI_TITLE_MAX_TAIL = 131072; // 128KB
 
 /**
+ * Read up to AI_TITLE_MAX_TAIL from the end of a transcript, dropping the
+ * first partial line when the read does not reach the start of the file.
+ */
+async function readClaudeWideTail(fh: FileHandle, fileSize: number): Promise<string> {
+  const readSize = Math.min(fileSize, AI_TITLE_MAX_TAIL);
+  const buf = Buffer.alloc(readSize);
+  await fh.read(buf, 0, readSize, fileSize - readSize);
+  const raw = buf.toString("utf-8");
+  if (readSize >= fileSize) return raw;
+  const firstNewline = raw.indexOf("\n");
+  return firstNewline >= 0 ? raw.slice(firstNewline + 1) : "";
+}
+
+/**
+ * The newest activity time in [text]: the timestamp of the last user or
+ * assistant row, else the newest timestamp of any row.
+ */
+function newestClaudeTimestampInText(text: string): string | undefined {
+  const lines = text.split("\n");
+  let newestAny: string | undefined;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    const tsMatch = line.match(RE_TIMESTAMP);
+    if (!tsMatch) continue;
+    if (RE_TYPE_USER.test(line) || RE_TYPE_ASSISTANT.test(line)) {
+      return tsMatch[1];
+    }
+    if (!newestAny || tsMatch[1] > newestAny) newestAny = tsMatch[1];
+  }
+  return newestAny;
+}
+
+/**
  * Find Claude's own title near the end of a transcript. Claude repeats the
  * title after each turn, so the tail holds it; the read grows from
  * [startBytes] up to AI_TITLE_MAX_TAIL because large tool results can push it
@@ -2189,7 +2253,11 @@ async function getClaudeJsonlCustomTitle(filePath: string): Promise<string | und
     // Custom titles are last-wins: a cleared title in the tail overrides a
     // title written near the start of the transcript. Return the value as-is
     // so callers can tell a cleared title ("") from an absent one (undefined).
-    return extractClaudeCustomTitleFromText(cleanTail) ?? headTitle;
+    const tailTitle = extractClaudeCustomTitleFromText(cleanTail);
+    if (tailTitle !== undefined) return tailTitle;
+    // Large rows can push the newest title out of the 8KB tail.
+    return extractClaudeCustomTitleFromText(await readClaudeWideTail(fh, fileSize))
+      ?? headTitle;
   } finally {
     await fh.close();
   }

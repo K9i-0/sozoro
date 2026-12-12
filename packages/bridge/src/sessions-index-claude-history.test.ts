@@ -6,6 +6,7 @@ import {
   getSessionHistory,
   scanJsonlDir,
   getClaudeSessionName,
+  getAllRecentSessions,
 } from "./sessions-index.js";
 
 const PROJECT = "/tmp/hp-project";
@@ -78,5 +79,85 @@ describe("Claude custom titles with escapes", () => {
       JSON.stringify({ type: "custom-title", customTitle: "plain", sessionId: "s1" }),
     ].join("\n") + "\n");
     expect(await getClaudeSessionName(PROJECT, "s1")).toBe("plain");
+  });
+});
+
+describe("Claude metadata beyond the 8KB tail", () => {
+  const home = useTempHome();
+  const filler = (sid: string, n: number, tag: string) =>
+    Array.from({ length: n }, (_, i) =>
+      assistantLine(sid, `${tag}${i}:${"x".repeat(1024)}`, "2026-12-01T00:10:00.000Z"));
+  const writeTitled = (after: number, title = "My name") =>
+    writeFileSync(join(home.dir(), "s1.jsonl"), [
+      userLine("s1", "hello", "2026-12-01T00:00:00.000Z"),
+      ...filler("s1", 20, "h"), // pushes the title past the 16KB head
+      JSON.stringify({ type: "custom-title", customTitle: title, sessionId: "s1" }),
+      ...filler("s1", after, "t"),
+      JSON.stringify({ type: "ai-title", aiTitle: "Claude title", sessionId: "s1" }),
+    ].join("\n") + "\n");
+
+  it("keeps the user's name when its line is 20KB from the end", async () => {
+    writeTitled(20);
+    expect((await scanJsonlDir(home.dir()))[0]?.name).toBe("My name");
+    expect(await getClaudeSessionName(PROJECT, "s1")).toBe("My name");
+    expect(await scanJsonlDir(home.dir(), { namedOnly: true })).toHaveLength(1);
+    const recent = await getAllRecentSessions({ namedOnly: true, provider: "claude" } as never);
+    expect(recent.sessions.map((s) => s.sessionId)).toEqual(["s1"]);
+  });
+
+  it("honours a title cleared 20KB from the end over a head title", async () => {
+    writeFileSync(join(home.dir(), "s1.jsonl"), [
+      userLine("s1", "hello", "2026-12-01T00:00:00.000Z"),
+      JSON.stringify({ type: "custom-title", customTitle: "Old name", sessionId: "s1" }),
+      ...filler("s1", 20, "h"),
+      JSON.stringify({ type: "custom-title", customTitle: "", sessionId: "s1" }),
+      ...filler("s1", 20, "t"),
+    ].join("\n") + "\n");
+    expect((await scanJsonlDir(home.dir()))[0]?.name).toBeUndefined();
+    expect(await getClaudeSessionName(PROJECT, "s1")).toBeUndefined();
+  });
+
+  const T0 = "2026-12-01T00:00:00.000Z";
+  const T1 = "2026-12-01T01:00:00.000Z";
+  const T2 = "2026-12-01T02:00:00.000Z";
+  const padding = (sid: string) =>
+    Array.from({ length: 20 }, (_, i) => JSON.stringify({
+      type: "attachment", sessionId: sid, timestamp: T1,
+      attachment: { type: "environment", pad: `${i}${"p".repeat(1024)}` },
+    }));
+
+  it("dates the session by its last message when that row is 20KB long", async () => {
+    writeFileSync(join(home.dir(), "s1.jsonl"), [
+      userLine("s1", "hello", T0),
+      assistantLine("s1", "short", T0),
+      ...padding("s1"),
+      userLine("s1", "later", T2),
+      assistantLine("s1", "y".repeat(20000), T2),
+      JSON.stringify({ type: "last-prompt", lastPrompt: "later", sessionId: "s1" }),
+      JSON.stringify({ type: "ai-title", aiTitle: "t", sessionId: "s1" }),
+    ].join("\n") + "\n");
+    expect((await scanJsonlDir(home.dir()))[0].modified).toBe(T2);
+    const recent = await getAllRecentSessions({ provider: "claude" } as never);
+    expect(recent.sessions[0].modified).toBe(T2);
+  });
+
+  it("prefers the last message row over newer non-message rows", async () => {
+    writeFileSync(join(home.dir(), "s1.jsonl"), [
+      userLine("s1", "hello", T0),
+      assistantLine("s1", "short", T0),
+      ...padding("s1"),
+      ...padding("s1").map((line) => line.replace(T1, T2)),
+    ].join("\n") + "\n");
+    expect((await scanJsonlDir(home.dir()))[0].modified).toBe(T0);
+  });
+
+  it("falls back to the newest timestamped row when no message is in the wide tail", async () => {
+    writeFileSync(join(home.dir(), "s1.jsonl"), [
+      userLine("s1", "hello", T0),
+      assistantLine("s1", "short", T0),
+      ...Array.from({ length: 7 }, () => padding("s1")).flat(),
+      ...padding("s1").map((line) => line.replace(T1, T2)),
+    ].join("\n") + "\n");
+    expect((await scanJsonlDir(home.dir()))[0].modified).toBe(T2);
   });
 });
