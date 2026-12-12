@@ -656,11 +656,24 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     httpServer.close();
   });
 
-  it("correlates bot requests, limits invalidations to compatible clients and disables live", async () => {
+  it.each(["0", "false"])("keeps bots disabled with BRIDGE_BOTS=%s", value => {
     const dir = mkdtempSync(join(tmpdir(), "sozoro-bots-ws-"));
     vi.stubEnv("SOZORO_BOTS_DIR", dir);
-    vi.stubEnv("BRIDGE_BOTS", "1");
-    vi.stubEnv("BRIDGE_BOT_CALLS", "0");
+    vi.stubEnv("BRIDGE_BOTS", value);
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    try {
+      expect(bridge.bots.capabilities).toEqual([]);
+    } finally {
+      bridge.close();
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  it("enables bots by default, limits invalidations to compatible clients and disables live", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sozoro-bots-ws-"));
+    vi.stubEnv("SOZORO_BOTS_DIR", dir);
+    vi.stubEnv("BRIDGE_BOTS", undefined);
+    vi.stubEnv("BRIDGE_BOT_CALLS", undefined);
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     vi.spyOn(bridge as any, "refreshConnectionMetadata").mockImplementation(() => {});
     httpServer.listen(0, "127.0.0.1");

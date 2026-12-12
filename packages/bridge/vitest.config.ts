@@ -8,7 +8,8 @@ export default defineConfig({
     // The suites are written without it; the ones that cover it turn it on.
     // Reading the session environment starts the developer's login shell; the
     // suites run on the test process environment instead.
-    env: { BRIDGE_SESSION_MESSAGING: "0", BRIDGE_SESSION_SHELL_ENV: "0" },
+    // Only bot tests with an isolated store should resume scheduled checks.
+    env: { BRIDGE_BOTS: "0", BRIDGE_SESSION_MESSAGING: "0", BRIDGE_SESSION_SHELL_ENV: "0" },
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

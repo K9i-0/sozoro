@@ -80,6 +80,29 @@ async function fixture() {
 }
 
 describe("bot coordination", () => {
+  it("keeps an unused Bridge idle and schedules checks only while bots exist", async () => {
+    vi.useFakeTimers();
+    const { service, server, request, config, root } = await fixture();
+    expect(vi.getTimerCount()).toBe(1);
+    service.setEnabled(false);
+    expect(vi.getTimerCount()).toBe(0);
+    service.setEnabled(true);
+    expect(vi.getTimerCount()).toBe(1);
+    const empty = new BotStore(join(root, "empty"));
+    const idle = new BotService(server, empty);
+    const save = vi.spyOn(empty, "save");
+    idle.setEnabled(true);
+    expect(vi.getTimerCount()).toBe(1);
+    idle.setEnabled(false);
+    expect(save).not.toHaveBeenCalled();
+    await request({ op: "create", config });
+    expect(vi.getTimerCount()).toBe(1);
+    for (const bot of [...service.store.bots]) {
+      await request({ op: "delete", botId: bot.id, version: bot.version });
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("scopes live targets by all roots and allows Claude only by explicit id for Codex", async () => {
     const { bot, service, command, server, config, root, store } = await fixture();
     const targets = service.scope.targets(bot);

@@ -385,6 +385,19 @@ describe("applyLiveBridgeSettings", () => {
     expect(applied.fileSettings).toEqual({ sessionMessaging: true });
   });
 
+  it("defaults bots on and preserves a saved opt-out unless overridden by the environment", () => {
+    const env: NodeJS.ProcessEnv = {};
+    const defaults = applyBridgeConfig({}, env);
+    expect(defaults.settings.bots).toEqual({ value: true, source: "default" });
+    const saved = applyBridgeConfig({ bots: false }, env);
+    expect(saved.settings.bots).toEqual({ value: false, source: "file" });
+    expect(env.BRIDGE_BOTS).toBe("0");
+    expect(applyBridgeConfig({ bots: true }, { BRIDGE_BOTS: "false" }).settings.bots)
+      .toEqual({ value: false, source: "env" });
+    expect(applyBridgeConfig({ bots: false }, { BRIDGE_BOTS: "1" }).settings.bots)
+      .toEqual({ value: true, source: "env" });
+  });
+
   it("has session messaging on unless the environment or the file turns it off", () => {
     const resolve = (file: Record<string, boolean>, env: NodeJS.ProcessEnv) => {
       const applied = applyBridgeConfig(file, env, "/home/u");
@@ -423,7 +436,7 @@ describe("applyLiveBridgeSettings", () => {
       resolve({ sessionMessaging: true }, { BRIDGE_SESSION_MESSAGING: "0" }).on,
     ).toBe(false);
 
-    // The other boolean settings stay off unless set.
+    // These boolean settings stay off unless set.
     const others = applyBridgeConfig({}, {}, "/home/u").settings;
     expect(others.sessionMessagingExcludeAntigravity.value).toBe(false);
     expect(others.disableTerminal.value).toBe(false);

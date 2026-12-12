@@ -78,16 +78,27 @@ export class BotService {
     if (enabled) {
       if (!this.store.available) return;
       this.server.sessionManager.setSessionDeliveryBlocked(isHandoffInProgress);
-      this.store.recover(Date.now());
+      if (this.store.bots.length || this.store.operations.length) {
+        this.store.recover(Date.now());
+      }
       this.active = true;
       this.reconcileScope();
-      this.timer = setInterval(() => this.tick(), 2000);
-      this.timer.unref();
+      this.syncTimer();
     } else {
       this.active = false;
-      clearInterval(this.timer);
+      this.syncTimer();
       for (const bot of this.store.bots) this.stop(bot);
-      this.store.save();
+      if (this.store.bots.length) this.store.save();
+    }
+  }
+
+  private syncTimer() {
+    if (!this.active || !this.store.bots.length) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    } else if (!this.timer) {
+      this.timer = setInterval(() => this.tick(), 2000);
+      this.timer.unref();
     }
   }
 
@@ -272,6 +283,7 @@ export class BotService {
     if (cmd.op === "create") {
       bot.scopeKey = this.scope.key(bot);
       this.store.bots.push(bot);
+      this.syncTimer();
     } else {
       this.reconcileScope();
     }
@@ -319,6 +331,7 @@ export class BotService {
         requireBot(bot.version === cmd.version, "version_conflict");
         this.stop(bot);
         this.store.bots.splice(this.store.bots.indexOf(bot), 1);
+        this.syncTimer();
         // Keep operation ids and worker provenance, not private prompts.
         for (const op of this.store.operations) {
           if (op.botId !== bot.id) continue;

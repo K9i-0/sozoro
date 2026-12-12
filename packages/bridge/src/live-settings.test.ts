@@ -38,6 +38,21 @@ function save(server: LiveSettingsServer, saved: BridgeSettings) {
 }
 
 describe("applyLiveSetting", () => {
+  it("disables bots and restores the default live when the override is removed", () => {
+    const server = { ...fakeServer(), bots: { setEnabled: vi.fn() } };
+    const env: NodeJS.ProcessEnv = {};
+    const config = applyBridgeConfig({}, env);
+    const apply = (settings: BridgeSettings) =>
+      applyLiveBridgeSettings(config, settings, change => applyLiveSetting(server, change), env);
+    expect(apply({ bots: false })).toEqual(["bots"]);
+    expect(env.BRIDGE_BOTS).toBe("0");
+    expect(apply({})).toEqual(["bots"]);
+    expect(env.BRIDGE_BOTS).toBeUndefined();
+    expect(config.settings.bots).toEqual({ value: true, source: "default" });
+    expect(server.bots.setEnabled.mock.calls).toEqual([[false], [true]]);
+    expect(server.broadcastSessionList).toHaveBeenCalledTimes(2);
+  });
+
   it("changes what the path checks allow, and tells the clients", () => {
     const server = fakeServer();
     const ws = server as unknown as BridgeWebSocketServer;

@@ -869,7 +869,7 @@ export class BridgeWebSocketServer {
     this.bots = new BotService(this);
     this.archiveStore.privateThreads = this.bots.store.privateThreads;
     this.archiveStore.privacyUnknown = this.bots.store.privacyUnknown;
-    this.bots.setEnabled(process.env.BRIDGE_BOTS === "1");
+    this.bots.setEnabled(envFlagDefaultOn(process.env.BRIDGE_BOTS));
     // On unless turned off (BRIDGE_SESSION_MESSAGING=0, or the config file).
     if (envFlagDefaultOn(process.env.BRIDGE_SESSION_MESSAGING)) {
       this.enableSessionMessaging({

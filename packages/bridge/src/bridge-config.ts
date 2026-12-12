@@ -92,7 +92,7 @@ export const BRIDGE_SETTINGS: readonly BridgeSettingDefinition[] = [
     env: "BRIDGE_CODEX_SHARED_APP_SERVER_URL",
     type: "wsUrl",
   },
-  { key: "bots", env: "BRIDGE_BOTS", type: "boolean" },
+  { key: "bots", env: "BRIDGE_BOTS", type: "boolean", defaultTrue: true },
   { key: "codexAssistModel", env: "BRIDGE_CODEX_ASSIST_MODEL", type: "string" },
   {
     key: "codexAssistReasoningEffort",
