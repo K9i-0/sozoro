@@ -60,8 +60,10 @@ background subagent that runs `sleep 25` in a background shell):
   consecutive turns on purpose.
 - **Stop.** Between turns, `interrupt` on a Claude session with background
   tasks calls the SDK's `stopTask` for each task. During a turn it interrupts
-  the turn as before. The chat screen's background bar shows a stop button
-  only between turns.
+  only the turn: the Bridge declares `perTaskStopAffordance`, so the CLI
+  spares running background agents and workflows (without it the CLI kills
+  them on interrupt). They stay in the background set and are stopped from
+  the chat screen's background bar, which shows a stop button between turns.
 
 ## Codex
 

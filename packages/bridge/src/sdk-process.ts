@@ -1430,6 +1430,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         },
         includePartialMessages: true,
         agentProgressSummaries: true,
+        // The app stops background tasks with stopTask, so an interrupt
+        // mid-turn ends only the turn instead of killing them.
+        perTaskStopAffordance: true,
         canUseTool: this.handleCanUseTool.bind(this),
         ...(options?.sessionTools
           ? buildSessionToolServer(options.sessionTools)

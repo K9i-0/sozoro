@@ -1616,6 +1616,7 @@ describe("SdkProcess Claude authentication", () => {
       preset: "claude_code",
     });
     // Armed so the app can switch the running session to bypassPermissions.
+    expect(mockSdkQuery.mock.calls[0][0].options.perTaskStopAffordance).toBe(true);
     if (canArmBypassPermissions()) {
       expect(mockSdkQuery.mock.calls[0][0].options.allowDangerouslySkipPermissions).toBe(true);
     }
