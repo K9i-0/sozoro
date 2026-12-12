@@ -590,6 +590,11 @@ class _SessionListScreenState extends State<SessionListScreen>
     if (bridge.isConnected && bridge.lastUsageResult == null) {
       bridge.requestUsage();
     }
+    _usageTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (_wasBackgrounded) return;
+      final currentBridge = context.read<BridgeService>();
+      if (currentBridge.isConnected) currentBridge.requestUsage();
+    });
     // The Antigravity filter option follows a capability that arrives after
     // connecting and can change while connected.
     _antigravitySub = bridge.antigravityAvailabilityChanged.listen((_) {
@@ -1075,6 +1080,7 @@ class _SessionListScreenState extends State<SessionListScreen>
   }
 
   bool _wasBackgrounded = false;
+  late final Timer _usageTimer;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -1100,6 +1106,7 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   @override
   void dispose() {
+    _usageTimer.cancel();
     final shell = _attachedShell;
     if (shell != null) {
       shell.newSessionHandler = null;

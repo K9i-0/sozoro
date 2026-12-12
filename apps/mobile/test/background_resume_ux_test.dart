@@ -40,6 +40,12 @@ class _PausedBridgeStub extends BridgeService {
   final _connController = StreamController<BridgeConnectionState>.broadcast();
   BridgeConnectionState _state;
   bool _paused;
+  int usageRequests = 0;
+
+  @override
+  void requestUsage({bool refreshAntigravity = false}) {
+    usageRequests++;
+  }
 
   _PausedBridgeStub({
     BridgeConnectionState initialState = BridgeConnectionState.connected,
@@ -475,6 +481,10 @@ void main() {
         );
         await pumpUi(tester);
 
+        final initialRequests = bridge.usageRequests;
+        await tester.pump(const Duration(minutes: 5));
+        expect(bridge.usageRequests, initialRequests + 1);
+
         shellKey.currentState!.openSetupGuideCenter();
         await pumpUi(tester);
         expect(find.byType(SetupGuideScreen), findsOneWidget);
@@ -488,6 +498,10 @@ void main() {
         await pumpUi(tester);
         expect(find.byType(SetupGuideScreen), findsOneWidget);
         expect(find.byType(ConnectForm), findsNothing);
+
+        final pausedRequests = bridge.usageRequests;
+        await tester.pump(const Duration(minutes: 5));
+        expect(bridge.usageRequests, pausedRequests);
 
         // Returning to foreground (fast reconnect) keeps overlay intact.
         bridge.emitState(
