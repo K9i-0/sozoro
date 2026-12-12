@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.139.1] - 2026-12-12
+
+### Fixed
+
+- Codex sessions could disconnect at startup when the remote plugin catalog exceeded the Bridge's 64 Mi-character response limit. Plugin completion now queries only local marketplaces.
+
 ## [1.139.0] - 2026-12-12
 
 ### Added
