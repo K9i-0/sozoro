@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { setAntigravityApiKey } from "./antigravity-process.js";
 import type { LiveBridgeSettingChange } from "./bridge-config.js";
 import {
+  defaultReadOnlyDirectories,
   parseAllowedDirectories,
   parseReadOnlyDirectories,
 } from "./path-utils.js";
@@ -40,7 +41,11 @@ export function applyLiveSetting(
       server.broadcastSessionList();
       return true;
     case "readOnlyDirs":
-      server.readOnlyDirs = parseReadOnlyDirectories(change.envValue, platform);
+      server.readOnlyDirs = parseReadOnlyDirectories(
+        change.envValue,
+        platform,
+        defaultReadOnlyDirectories(platform, home),
+      );
       return true;
     case "fileDownloadAllowAllPaths":
       server.fileDownloadAllowAllPaths = change.value === true;

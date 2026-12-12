@@ -1,3 +1,4 @@
+import { homedir, tmpdir } from "node:os";
 import { posix, win32 } from "node:path";
 
 function getPathApi(platform: NodeJS.Platform) {
@@ -95,17 +96,57 @@ export function directoryListWarnings(
 }
 
 /**
+ * Default read-only directories for file preview, download, and reveal:
+ * temporary folders and Antigravity's artifact (`brain`) directories for both
+ * the default Google-login profile and the Bridge's API-key profile.
+ */
+export function defaultReadOnlyDirectories(
+  platform: NodeJS.Platform = process.platform,
+  home = homedir(),
+  tempDir?: string,
+): string[] {
+  const pathApi = getPathApi(platform);
+  const dirs: string[] = [];
+  if (platform === "darwin") {
+    // On macOS /tmp is a symlink to /private/tmp and agents report either
+    // spelling; the Bridge checks the path as written first.
+    dirs.push("/tmp", "/private/tmp");
+  } else if (platform === "win32") {
+    const resolvedTmp =
+      tempDir ??
+      (platform === process.platform
+        ? tmpdir()
+        : pathApi.join(home, "AppData", "Local", "Temp"));
+    if (resolvedTmp) dirs.push(resolvedTmp);
+  } else {
+    dirs.push("/tmp");
+  }
+  dirs.push(
+    pathApi.join(home, ".gemini", "antigravity-cli", "brain"),
+    pathApi.join(home, ".gemini", "antigravity-cli-ccpocket-apikey", "brain"),
+  );
+  return Array.from(new Set(dirs.map((dir) => resolvePlatformPath(dir, platform))));
+}
+
+/**
  * Parses BRIDGE_READONLY_DIRS: extra roots whose files may be previewed,
  * downloaded, and revealed, but never used as a project or write target.
- * Unset means no extra roots. "*" is rejected so a typo cannot expose the
- * whole filesystem.
+ * Unset falls back to [defaultDirs] (empty when omitted). The exact token
+ * "none" explicitly disables all read-only roots. "*" is rejected so a typo
+ * cannot expose the whole filesystem.
  */
 export function parseReadOnlyDirectories(
   input: string | undefined,
   platform: NodeJS.Platform = process.platform,
+  defaultDirs: readonly string[] = [],
 ): string[] {
   const raw = input?.trim();
-  if (!raw) return [];
+  if (!raw) {
+    return defaultDirs.map((dir) => resolvePlatformPath(dir, platform));
+  }
+  if (raw.toLowerCase() === "none") {
+    return [];
+  }
 
   const entries = raw.split(",").map((dir) => dir.trim()).filter(Boolean);
   if (entries.length === 0) {
@@ -114,6 +155,11 @@ export function parseReadOnlyDirectories(
   if (entries.includes("*")) {
     throw new Error(
       "BRIDGE_READONLY_DIRS must be a comma-separated path list ('*' is not supported)",
+    );
+  }
+  if (entries.some((dir) => dir.toLowerCase() === "none")) {
+    throw new Error(
+      "BRIDGE_READONLY_DIRS must be either 'none' or a comma-separated path list",
     );
   }
   return entries.map((dir) => resolvePlatformPath(dir, platform));

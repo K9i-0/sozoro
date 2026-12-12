@@ -44,6 +44,7 @@ import {
   PromptHistoryStore,
 } from "./prompt-history-store.js";
 import {
+  defaultReadOnlyDirectories,
   directoryListWarnings,
   parseAllowedDirectories,
   parseReadOnlyDirectories,
@@ -96,6 +97,7 @@ export async function startServer() {
   const READONLY_DIRS = parseReadOnlyDirectories(
     process.env.BRIDGE_READONLY_DIRS,
     process.platform,
+    defaultReadOnlyDirectories(process.platform, homedir()),
   );
 
   console.log("[bridge] Starting Sozoro Bridge server...");

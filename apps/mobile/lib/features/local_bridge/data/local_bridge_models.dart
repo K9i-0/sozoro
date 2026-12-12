@@ -88,6 +88,7 @@ class LocalBridgeSetting {
     this.configured = false,
     this.fileConfigured = false,
     this.live = false,
+    this.allowEmpty = false,
   });
 
   factory LocalBridgeSetting.fromJson(Map<String, Object?> json) =>
@@ -114,6 +115,7 @@ class LocalBridgeSetting {
         configured: _bool(json['configured']),
         fileConfigured: _bool(json['fileConfigured']),
         live: _bool(json['live']),
+        allowEmpty: _bool(json['allowEmpty']),
       );
 
   static Object? _normalize(Object? value) =>
@@ -139,6 +141,10 @@ class LocalBridgeSetting {
   /// Saving a new value changes the running Bridge. False (also for a Bridge
   /// too old to say) means the value waits for a restart.
   final bool live;
+
+  /// Whether a `dirs` setting accepts saving an empty list (`[]`) to disable
+  /// its default directories. False for older Bridges that expect `null`.
+  final bool allowEmpty;
 
   /// An environment variable wins over the config file, so the UI cannot
   /// change this setting.

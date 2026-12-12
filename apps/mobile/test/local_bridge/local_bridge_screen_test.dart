@@ -242,6 +242,50 @@ void main() {
     expect(bridge.fileSettings.containsKey('readOnlyDirs'), isFalse);
   });
 
+  testWidgets(
+    'saves an explicit empty list for readOnlyDirs and resets back to defaults',
+    (tester) async {
+      final bridge = FakeLocalBridge()
+        ..defaultReadOnlyDirs = [
+          '/tmp',
+          '/home/u/.gemini/antigravity-cli/brain',
+        ]
+        ..readOnlyDirsAllowEmpty = true
+        ..liveSettings = {'readOnlyDirs'};
+      await pumpScreen(tester, bridge);
+
+      await tester.tap(key('local_bridge_setting_tile:readOnlyDirs'));
+      await tester.pumpAndSettle();
+      expect(key('local_bridge_folder_row:/tmp'), findsOneWidget);
+      expect(
+        key('local_bridge_folder_row:/home/u/.gemini/antigravity-cli/brain'),
+        findsOneWidget,
+      );
+
+      // Removing every folder saves [] so the default roots can be turned off.
+      await tester.tap(key('local_bridge_folder_remove:/tmp'));
+      await tester.pump();
+      await tester.tap(
+        key('local_bridge_folder_remove:/home/u/.gemini/antigravity-cli/brain'),
+      );
+      await tester.pump();
+      await tester.tap(key('local_bridge_setting_apply_button'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('local_bridge_save_button'));
+      await tester.pumpAndSettle();
+      expect(bridge.fileSettings['readOnlyDirs'], isEmpty);
+
+      // Reset to default sends null, removing the file override.
+      await tester.tap(key('local_bridge_setting_tile:readOnlyDirs'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('local_bridge_setting_reset_button'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('local_bridge_save_button'));
+      await tester.pumpAndSettle();
+      expect(bridge.fileSettings.containsKey('readOnlyDirs'), isFalse);
+    },
+  );
+
   testWidgets('connects this app over loopback with the pairing token', (
     tester,
   ) async {

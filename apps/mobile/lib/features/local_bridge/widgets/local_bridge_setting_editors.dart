@@ -162,6 +162,7 @@ class FoldersSettingDialog extends StatefulWidget {
     this.description,
     this.allowAll = false,
     this.allowEmpty = false,
+    this.saveEmptyAsList = false,
     this.suggestions = const [],
     this.pickFolder,
   });
@@ -171,8 +172,12 @@ class FoldersSettingDialog extends StatefulWidget {
   final List<String> initialValue;
   final bool allowAll;
 
-  /// An empty list is a valid result; it resets the setting.
+  /// An empty list is a valid result.
   final bool allowEmpty;
+
+  /// Save an empty list as `[]` instead of resetting (`null`), so settings with
+  /// non-empty defaults (like `readOnlyDirs`) can be explicitly cleared.
+  final bool saveEmptyAsList;
   final List<FolderSuggestion> suggestions;
 
   /// Folder picker; defaults to the native panel.
@@ -218,7 +223,9 @@ class _FoldersSettingDialogState extends State<FoldersSettingDialog> {
   void _apply() {
     final Object? value = _all
         ? const ['*']
-        : (_folders.isEmpty ? null : [..._folders]);
+        : _folders.isEmpty
+        ? (widget.saveEmptyAsList ? const <String>[] : null)
+        : [..._folders];
     Navigator.of(context).pop(SettingEdit(value));
   }
 

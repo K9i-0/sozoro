@@ -103,7 +103,7 @@ Flutter App ←WebSocket→ websocket.ts ←→ session.ts ─┤
 | `BRIDGE_HOST` | `0.0.0.0` | バインドアドレス |
 | `BRIDGE_API_KEY` | (なし) | APIキー認証 (設定時に有効化) |
 | `BRIDGE_ALLOWED_DIRS` | `$HOME` | 許可するプロジェクトディレクトリ (カンマ区切り) |
-| `BRIDGE_READONLY_DIRS` | 未設定 | ファイルのプレビュー・ダウンロード・Finder表示だけを許可する追加ディレクトリ (カンマ区切り、例: `/tmp,/private/tmp`)。プロジェクト・アップロード先・Git操作には使えない |
+| `BRIDGE_READONLY_DIRS` | 一時フォルダ（`/tmp`、macOS は `/private/tmp` も、Windows は `os.tmpdir()`）+ Antigravity の `brain`（`~/.gemini/antigravity-cli/brain`, `~/.gemini/antigravity-cli-ccpocket-apikey/brain`） | ファイルのプレビュー・ダウンロード・Finder表示だけを許可する追加ディレクトリ (カンマ区切り)。`none` で明示無効化。プロジェクト・アップロード先・Git操作には使えない |
 | `BRIDGE_DISABLE_TERMINAL` | (なし) | `1` でリモートターミナルを無効化（既定は有効）。詳細は [design/terminal.md](design/terminal.md) |
 | `BRIDGE_SESSION_SHELL_ENV` | (なし) | `0` でセッション開始時のログインシェル環境の取り直しを無効化（既定は有効、macOS / Linux）。詳細は [session-shell-env.md](session-shell-env.md) |
 | `BRIDGE_TERMINAL_MAX_SESSIONS` | `8` | 同時に開けるターミナル数 |

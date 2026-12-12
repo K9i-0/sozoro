@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultReadOnlyDirectories,
   directoryListWarnings,
   isPathWithinAllowedDirectory,
   normalizePlatformPath,
@@ -131,13 +132,45 @@ describe("path-utils", () => {
     expect(directoryListWarnings("BRIDGE_ALLOWED_DIRS", "*")).toEqual([]);
   });
 
-  it("parses read-only directories and rejects a star", () => {
+  it("builds platform default read-only directories for tmp and Antigravity brain", () => {
+    expect(defaultReadOnlyDirectories("darwin", "/Users/alice")).toEqual([
+      "/tmp",
+      "/private/tmp",
+      "/Users/alice/.gemini/antigravity-cli/brain",
+      "/Users/alice/.gemini/antigravity-cli-ccpocket-apikey/brain",
+    ]);
+    expect(defaultReadOnlyDirectories("linux", "/home/alice")).toEqual([
+      "/tmp",
+      "/home/alice/.gemini/antigravity-cli/brain",
+      "/home/alice/.gemini/antigravity-cli-ccpocket-apikey/brain",
+    ]);
+    expect(
+      defaultReadOnlyDirectories("win32", "C:\\Users\\alice", "C:\\Temp"),
+    ).toEqual([
+      "C:\\Temp",
+      "C:\\Users\\alice\\.gemini\\antigravity-cli\\brain",
+      "C:\\Users\\alice\\.gemini\\antigravity-cli-ccpocket-apikey\\brain",
+    ]);
+  });
+
+  it("parses read-only directories, defaults, none, and rejects a star", () => {
     expect(parseReadOnlyDirectories(undefined, "linux")).toEqual([]);
     expect(parseReadOnlyDirectories("  ", "linux")).toEqual([]);
+    expect(
+      parseReadOnlyDirectories(undefined, "linux", ["/tmp", "/home/alice/.gemini/antigravity-cli/brain"]),
+    ).toEqual(["/tmp", "/home/alice/.gemini/antigravity-cli/brain"]);
+    expect(
+      parseReadOnlyDirectories("none", "linux", ["/tmp"]),
+    ).toEqual([]);
+    expect(
+      parseReadOnlyDirectories(" NONE ", "linux", ["/tmp"]),
+    ).toEqual([]);
     expect(parseReadOnlyDirectories("/tmp, /private/tmp", "linux"))
       .toEqual(["/tmp", "/private/tmp"]);
     expect(() => parseReadOnlyDirectories("*", "linux"))
       .toThrow("'*' is not supported");
+    expect(() => parseReadOnlyDirectories("none, /tmp", "linux"))
+      .toThrow("either 'none'");
     expect(() => parseReadOnlyDirectories(",", "linux"))
       .toThrow("at least one path");
   });

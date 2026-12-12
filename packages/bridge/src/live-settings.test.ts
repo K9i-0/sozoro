@@ -26,13 +26,14 @@ function fakeServer() {
 
 function save(server: LiveSettingsServer, saved: BridgeSettings) {
   const env: NodeJS.ProcessEnv = {};
-  const applied = applyBridgeConfig({}, env, "/home/u");
+  const applied = applyBridgeConfig({}, env, "/home/u", "darwin");
   return applyLiveBridgeSettings(
     applied,
     saved,
     (change) => applyLiveSetting(server, change, "darwin", "/home/u"),
     env,
     "/home/u",
+    "darwin",
   );
 }
 
@@ -65,6 +66,50 @@ describe("applyLiveSetting", () => {
     save(server, { allowedDirs: ["*"] });
     expect(server.allowedDirs).toEqual([]);
     expect(isPathAllowed(ws, "/anywhere")).toBe(true);
+  });
+
+  it("can explicitly clear readOnlyDirs and reset back to defaults live", () => {
+    const server = fakeServer();
+    const ws = server as unknown as BridgeWebSocketServer;
+    const env: NodeJS.ProcessEnv = {};
+    const applied = applyBridgeConfig({}, env, "/home/u", "darwin");
+
+    // Explicitly clearing readOnlyDirs disables the default roots.
+    applyLiveBridgeSettings(
+      applied,
+      { allowedDirs: ["/work/a"], readOnlyDirs: [] },
+      (change) => applyLiveSetting(server, change, "darwin", "/home/u"),
+      env,
+      "/home/u",
+      "darwin",
+    );
+    expect(env.BRIDGE_READONLY_DIRS).toBe("none");
+    expect(server.readOnlyDirs).toEqual([]);
+    expect(isPathReadable(ws, "/tmp/notes.md")).toBe(false);
+    expect(
+      isPathReadable(
+        ws,
+        "/home/u/.gemini/antigravity-cli/brain/s1/learning_proposal.md",
+      ),
+    ).toBe(false);
+
+    // Removing the saved setting restores the default tmp + Antigravity roots.
+    applyLiveBridgeSettings(
+      applied,
+      { allowedDirs: ["/work/a"] },
+      (change) => applyLiveSetting(server, change, "darwin", "/home/u"),
+      env,
+      "/home/u",
+      "darwin",
+    );
+    expect(env.BRIDGE_READONLY_DIRS).toBeUndefined();
+    expect(isPathReadable(ws, "/tmp/notes.md")).toBe(true);
+    expect(
+      isPathReadable(
+        ws,
+        "/home/u/.gemini/antigravity-cli/brain/s1/learning_proposal.md",
+      ),
+    ).toBe(true);
   });
 
   it("replaces the Antigravity key new sessions use", () => {
