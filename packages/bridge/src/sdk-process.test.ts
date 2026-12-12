@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  canArmBypassPermissions,
   buildAskUserAnswers,
   resolvePermissionMode,
   ACCEPT_EDITS_AUTO_APPROVE,
@@ -97,6 +98,18 @@ describe("ACCEPT_EDITS_AUTO_APPROVE", () => {
   });
 });
 
+
+describe("canArmBypassPermissions", () => {
+  it("arms non-root processes", () => {
+    expect(canArmBypassPermissions(501, {})).toBe(true);
+    expect(canArmBypassPermissions(undefined, {})).toBe(true);
+  });
+
+  it("arms root only inside a sandbox", () => {
+    expect(canArmBypassPermissions(0, {})).toBe(false);
+    expect(canArmBypassPermissions(0, { IS_SANDBOX: "1" })).toBe(true);
+  });
+});
 
 describe("isFileEditToolName", () => {
   it("returns true for file mutation tools", () => {
@@ -1602,6 +1615,10 @@ describe("SdkProcess Claude authentication", () => {
       type: "preset",
       preset: "claude_code",
     });
+    // Armed so the app can switch the running session to bypassPermissions.
+    if (canArmBypassPermissions()) {
+      expect(mockSdkQuery.mock.calls[0][0].options.allowDangerouslySkipPermissions).toBe(true);
+    }
     expect(proc.sessionId).toBe("bedrock-session");
     expect(messages).toContainEqual(expect.objectContaining({
       type: "system",

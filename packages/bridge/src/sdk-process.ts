@@ -538,6 +538,15 @@ function claudeAssistantErrorMessage(error: unknown): ServerMessage | null {
   return { type: "error", ...details };
 }
 
+/** Whether Claude Code accepts allowDangerouslySkipPermissions here. */
+export function canArmBypassPermissions(
+  uid: number | undefined = process.getuid?.(),
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (uid !== 0) return true;
+  return Boolean(env.IS_SANDBOX);
+}
+
 function hasAutoModeUncheckedDenial(result: Record<string, unknown>): boolean {
   return Array.isArray(result.permission_denials)
     && result.permission_denials.some((denial) =>
@@ -1383,6 +1392,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         // conversation in the directory, which can be another session.
         continue: options?.sessionId ? undefined : options?.continueMode,
         permissionMode: this._permissionMode ?? "default",
+        // Lets the app switch a running session to bypassPermissions. Claude
+        // Code refuses this flag for root outside a sandbox, so skip it there.
+        ...(canArmBypassPermissions() ? { allowDangerouslySkipPermissions: true } : {}),
         ...(options?.model ? { model: options.model } : {}),
         ...thinkingOptions,
         ...(thinkingOptions.thinking?.display

@@ -451,6 +451,7 @@ export async function handleSetPermissionMode(
         type: "error",
         sessionId: msg.sessionId,
         message: `Failed to set permission mode: ${errorMessageOf(err)}`,
+        errorCode: "set_permission_mode_rejected",
       });
     });
 }
