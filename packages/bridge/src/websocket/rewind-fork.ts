@@ -426,6 +426,7 @@ export async function forkClaudeSession(
       sessionId: claudeSessionId,
       forkSession: true,
       resumeSessionAt: targetUuid,
+      ...sdkProcess.startLimits,
       ...(permissionMode ? { permissionMode } : {}),
       ...(settings.model ? { model: settings.model } : {}),
       ...(settings.effort ? { effort: settings.effort } : {}),

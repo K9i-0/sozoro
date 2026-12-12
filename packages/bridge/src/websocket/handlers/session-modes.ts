@@ -516,6 +516,7 @@ export async function handleSetSandboxMode(
     // Use the user's selected settings (alias, effort, fast mode) rather
     // than the resolved runtime model id, matching fork behavior.
     const settings = (session.process as SdkProcess).settings ?? {};
+    const startLimits = (session.process as SdkProcess).startLimits;
     const workspace = workspaceForRuntimeSession(server, session);
 
     server.destroySession(oldSessionId);
@@ -527,6 +528,7 @@ export async function handleSetSandboxMode(
       projectPath,
       {
         sessionId: claudeSessionId,
+        ...startLimits,
         permissionMode,
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.effort ? { effort: settings.effort } : {}),

@@ -56,6 +56,7 @@ export async function handleApprove(
       ? (sdkProc.modeBeforePlan ?? "default")
       : sdkProc.permissionMode;
     const settings = sdkProc.settings ?? {};
+    const startLimits = sdkProc.startLimits;
     const sandboxEnabled = session.sandboxEnabled;
     const worktreePath = session.worktreePath;
     const worktreeBranch = session.worktreeBranch;
@@ -68,6 +69,7 @@ export async function handleApprove(
       projectPath,
       {
         ...(claudeSessionId ? { sessionId: claudeSessionId } : {}),
+        ...startLimits,
         permissionMode,
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.effort ? { effort: settings.effort } : {}),

@@ -129,7 +129,14 @@ vi.mock("./sdk-process.js", () => ({
       return pending ? [pending] : [];
     });
     public getPendingPermission = vi.fn(() => undefined);
-    public start = vi.fn((_: string, __?: unknown) => {});
+    public startLimits: Record<string, unknown> = {};
+    public start = vi.fn((_: string, options?: Record<string, unknown>) => {
+      const { fallbackModel, maxTurns, maxBudgetUsd } = options ?? {};
+      this.startLimits = Object.fromEntries(
+        Object.entries({ fallbackModel, maxTurns, maxBudgetUsd })
+          .filter(([, value]) => value != null),
+      );
+    });
     public stop = vi.fn(() => {});
     public rewindFiles = vi.fn(async () => ({ canRewind: false }));
     public status = "idle";
@@ -3297,5 +3304,44 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
       "assistant",
       "system",
     ]);
+  });
+});
+
+describe("Claude restarts keep spawn-time limits", () => {
+  const limits = { fallbackModel: "sonnet", maxTurns: 8, maxBudgetUsd: 1 };
+
+  it("rewindConversation carries fallbackModel, maxTurns and maxBudgetUsd", () => {
+    const manager = new SessionManager(() => {});
+    const id = manager.create("/tmp/rewind", { ...limits });
+    expect(sdkInstances.at(-1)!.start).toHaveBeenCalledWith(
+      "/tmp/rewind",
+      expect.objectContaining(limits),
+    );
+    const session = manager.get(id)!;
+    session.claudeSessionId = "claude-session-1";
+    session.history.push(
+      { type: "user_input", text: "first", userMessageUuid: "user-1" } as ServerMessage,
+      {
+        type: "assistant",
+        message: { role: "assistant", content: [] },
+        messageUuid: "assistant-1",
+      } as unknown as ServerMessage,
+      { type: "user_input", text: "second", userMessageUuid: "user-2" } as ServerMessage,
+    );
+    (sdkInstances.at(-1) as unknown as { settings: unknown }).settings = {};
+
+    const onReady = vi.fn();
+    manager.rewindConversation(id, "user-2", onReady);
+
+    expect(onReady).toHaveBeenCalled();
+    expect(sdkInstances.at(-1)!.start).toHaveBeenLastCalledWith(
+      "/tmp/rewind",
+      expect.objectContaining({
+        sessionId: "claude-session-1",
+        resumeSessionAt: "assistant-1",
+        ...limits,
+      }),
+    );
+    manager.destroyAll();
   });
 });

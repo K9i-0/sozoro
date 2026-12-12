@@ -3200,6 +3200,7 @@ export class SessionManager {
     const sessionTools = this.messenger?.toolsFor(session.id);
     return {
       ...(sessionTools ? { sessionTools } : {}),
+      ...sdkProcess.startLimits,
       permissionMode: sdkProcess.permissionMode,
       ...(session.sandboxEnabled != null
         ? { sandboxEnabled: session.sandboxEnabled }

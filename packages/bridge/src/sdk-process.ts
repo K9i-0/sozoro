@@ -370,6 +370,9 @@ export function resolvePermissionMode(
   return requested ?? current;
 }
 
+/** Start-only limits that cannot change while the session runs. */
+export type StartLimits = Pick<StartOptions, "fallbackModel" | "maxTurns" | "maxBudgetUsd">;
+
 export interface StartOptions {
   sessionId?: string;
   continueMode?: boolean;
@@ -1129,11 +1132,17 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   private _sessionId: string | null = null;
   private pendingPermissions = new Map<string, PendingPermission>();
   private _permissionMode: PermissionMode | undefined;
+  private _startLimits: StartLimits = {};
   private permissionModeGeneration = 0;
   private permissionModeUpdates: Promise<void> = Promise.resolve();
   get permissionMode(): PermissionMode | undefined { return this._permissionMode; }
   private _modeBeforePlan: PermissionMode | undefined;
   /** The last mode other than plan; what a session returns to after a plan. */
+  /** Limits the session started with; restarts carry them over. */
+  get startLimits(): StartLimits {
+    return { ...this._startLimits };
+  }
+
   get modeBeforePlan(): PermissionMode | undefined { return this._modeBeforePlan; }
   private assignPermissionMode(mode: PermissionMode | undefined): void {
     this._permissionMode = mode;
@@ -1291,6 +1300,11 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     }
 
     this._projectPath = projectPath;
+    this._startLimits = {
+      ...(options?.fallbackModel ? { fallbackModel: options.fallbackModel } : {}),
+      ...(options?.maxTurns != null ? { maxTurns: options.maxTurns } : {}),
+      ...(options?.maxBudgetUsd != null ? { maxBudgetUsd: options.maxBudgetUsd } : {}),
+    };
 
     if (!existsSync(projectPath)) {
       try {
