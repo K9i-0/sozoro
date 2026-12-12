@@ -10935,6 +10935,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const sessionId = created.sessionId as string;
     const session = (bridge as any).sessionManager.get(sessionId);
     session.claudeSessionId = "claude-session-1";
+    session.process.permissionMode = "plan";
+    session.process.modeBeforePlan = "acceptEdits";
     (session.process.getPendingPermission as ReturnType<typeof vi.fn>).mockReturnValue({
       toolUseId: "tool-exit-1",
       toolName: "ExitPlanMode",
@@ -10960,9 +10962,12 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const newSession = (bridge as any).sessionManager.get(sessions[0].id);
     expect(newSession.startOptions).toMatchObject({
       sessionId: "claude-session-1",
-      continueMode: true,
       initialInput: "original plan text",
+      // Leaves plan mode for the mode used before planning.
+      permissionMode: "acceptEdits",
     });
+    // resume and continue together make the CLI load another conversation.
+    expect(newSession.startOptions.continueMode).toBeUndefined();
     const clearContextCreated = broadcastSpy.mock.calls
       .map((call: unknown[]) => call[0] as Record<string, unknown>)
       .find(
@@ -11075,7 +11080,6 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const newSession = (bridge as any).sessionManager.get(sessions[0].id);
     expect(newSession.startOptions).toMatchObject({
       sessionId: "claude-session-1",
-      continueMode: true,
       model: "opus",
       effort: "xhigh",
       fastMode: true,

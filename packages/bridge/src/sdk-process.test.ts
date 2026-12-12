@@ -3762,3 +3762,13 @@ describe("Claude live activity, parallel tool results, and session recap", () =>
     ]);
   });
 });
+
+describe("SdkProcess.modeBeforePlan", () => {
+  it("remembers the last mode other than plan", async () => {
+    const proc = new SdkProcess();
+    await proc.setPermissionMode("acceptEdits");
+    await proc.setPermissionMode("plan");
+    expect(proc.permissionMode).toBe("plan");
+    expect(proc.modeBeforePlan).toBe("acceptEdits");
+  });
+});

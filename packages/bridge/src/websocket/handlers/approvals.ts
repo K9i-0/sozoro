@@ -50,7 +50,11 @@ export async function handleApprove(
     // Capture session properties before destroy.
     const claudeSessionId = session.claudeSessionId;
     const projectPath = session.projectPath;
-    const permissionMode = sdkProc.permissionMode;
+    // Approving the plan leaves plan mode, as in Claude Code: resume in the
+    // mode the session had before planning.
+    const permissionMode = sdkProc.permissionMode === "plan"
+      ? (sdkProc.modeBeforePlan ?? "default")
+      : sdkProc.permissionMode;
     const settings = sdkProc.settings ?? {};
     const sandboxEnabled = session.sandboxEnabled;
     const worktreePath = session.worktreePath;
@@ -63,12 +67,7 @@ export async function handleApprove(
     const newId = server.sessionManager.create(
       projectPath,
       {
-        ...(claudeSessionId
-          ? {
-              sessionId: claudeSessionId,
-              continueMode: true,
-            }
-          : {}),
+        ...(claudeSessionId ? { sessionId: claudeSessionId } : {}),
         permissionMode,
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.effort ? { effort: settings.effort } : {}),

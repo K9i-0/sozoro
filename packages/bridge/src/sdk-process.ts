@@ -1098,6 +1098,13 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   private permissionModeGeneration = 0;
   private permissionModeUpdates: Promise<void> = Promise.resolve();
   get permissionMode(): PermissionMode | undefined { return this._permissionMode; }
+  private _modeBeforePlan: PermissionMode | undefined;
+  /** The last mode other than plan; what a session returns to after a plan. */
+  get modeBeforePlan(): PermissionMode | undefined { return this._modeBeforePlan; }
+  private assignPermissionMode(mode: PermissionMode | undefined): void {
+    this._permissionMode = mode;
+    if (mode !== undefined && mode !== "plan") this._modeBeforePlan = mode;
+  }
   private _model: string | undefined;
   get model(): string | undefined { return this._model; }
   private _settings: ClaudeSessionSettings = {};
@@ -1269,10 +1276,10 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     this.denyAllPendingPermissions("Session restarted");
     this.permissionModeGeneration += 1;
     this.permissionModeUpdates = Promise.resolve();
-    this._permissionMode = resolvePermissionMode(
+    this.assignPermissionMode(resolvePermissionMode(
       this._permissionMode,
       options?.permissionMode,
-    );
+    ));
     this.toolCallsSinceLastResult = 0;
     this.fileEditsSinceLastResult = 0;
     this.pendingAssistantError = null;
@@ -1316,7 +1323,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   }
 
   private startSdkQuery(projectPath: string, options?: StartOptions): void {
-    console.log(`[sdk-process] Starting SDK query (cwd: ${projectPath}, mode: ${this._permissionMode ?? "default"}${options?.sessionId ? `, resume: ${options.sessionId}` : ""}${options?.continueMode ? ", continue: true" : ""})`);
+    console.log(`[sdk-process] Starting SDK query (cwd: ${projectPath}, mode: ${this._permissionMode ?? "default"}${options?.sessionId ? `, resume: ${options.sessionId}` : ""}${options?.continueMode && !options?.sessionId ? ", continue: true" : ""})`);
 
     // In -p mode with --input-format stream-json, Claude CLI won't emit
     // system/init until the first user input. Set a fallback timeout to
@@ -1347,7 +1354,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
           ? { additionalDirectories: options.additionalDirectories }
           : {}),
         resume: options?.sessionId,
-        continue: options?.continueMode,
+        // With both flags the CLI ignores resume and loads the newest
+        // conversation in the directory, which can be another session.
+        continue: options?.sessionId ? undefined : options?.continueMode,
         permissionMode: this._permissionMode ?? "default",
         ...(options?.model ? { model: options.model } : {}),
         ...thinkingOptions,
@@ -1661,7 +1670,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     );
     if (modeUpdate && this._permissionMode !== modeUpdate.mode) {
       console.log(`[sdk-process] Permission mode changed: ${this._permissionMode} → ${modeUpdate.mode} (always-approved)`);
-      this._permissionMode = modeUpdate.mode as PermissionMode;
+      this.assignPermissionMode(modeUpdate.mode as PermissionMode);
       this.emitMessage({
         type: "system",
         subtype: "set_permission_mode",
@@ -1744,7 +1753,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
           return;
         }
       }
-      this._permissionMode = mode;
+      this.assignPermissionMode(mode);
       this.emitMessage({
         type: "system",
         subtype: "set_permission_mode",
@@ -2227,7 +2236,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
           const newMode = sys.permissionMode as PermissionMode;
           if (newMode !== this._permissionMode) {
             console.log(`[sdk-process] Permission mode changed: ${this._permissionMode} → ${newMode}`);
-            this._permissionMode = newMode;
+            this.assignPermissionMode(newMode);
             this.emitMessage({
               type: "system",
               subtype: "set_permission_mode",
