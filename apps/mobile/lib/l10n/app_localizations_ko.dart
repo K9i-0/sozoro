@@ -6360,4 +6360,16 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get botOpenApproval => '승인 화면 열기';
+
+  @override
+  String get botSetDestination => '이 대상으로 설정';
+
+  @override
+  String get botInstructionHint => '작업 세션에 보낼 지시를 입력…';
+
+  @override
+  String get botShowFullPrompt => '전체 보기';
+
+  @override
+  String get botCollapsePrompt => '접기';
 }

@@ -6248,4 +6248,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get botOpenApproval => '打开审批页面';
+
+  @override
+  String get botSetDestination => '设为目标';
+
+  @override
+  String get botInstructionHint => '输入给工作会话的指令…';
+
+  @override
+  String get botShowFullPrompt => '展开全文';
+
+  @override
+  String get botCollapsePrompt => '收起';
 }

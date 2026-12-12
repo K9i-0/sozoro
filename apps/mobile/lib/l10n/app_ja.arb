@@ -2627,5 +2627,9 @@
   "botLatest": "最新のメッセージへ",
   "botSupplementTitle": "補足",
   "botWorkLocation": "作業場所",
-  "botOpenApproval": "承認画面を開く"
+  "botOpenApproval": "承認画面を開く",
+  "botSetDestination": "この宛先に設定",
+  "botInstructionHint": "worker への指示を入力…",
+  "botShowFullPrompt": "全文を見る",
+  "botCollapsePrompt": "折りたたむ"
 }

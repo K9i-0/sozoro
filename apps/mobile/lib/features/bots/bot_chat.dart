@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,9 +9,10 @@ import '../../services/notification_service.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
+import '../../widgets/shared_low_fps_clock.dart';
 import 'bot_avatar.dart';
 import 'bot_calls.dart';
-import 'bot_client.dart';
+import 'bot_composer.dart';
 import 'bot_editor.dart';
 import 'bot_identity.dart';
 import 'bot_models.dart';
@@ -50,7 +52,7 @@ class _BotChatScreenState extends State<BotChatScreen>
   }
 
   String? _marked;
-  final _draft = _ChatDraft();
+  final _draft = BotChatDraft();
   final _scroll = ScrollController();
   bool _atEnd = true;
   bool _foreground = true;
@@ -78,10 +80,44 @@ class _BotChatScreenState extends State<BotChatScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cubit.unwatch(widget.id);
-    _draft.text.dispose();
+    _draft.dispose();
     _scroll.dispose();
     NotificationService.instance.clearActiveSession(owner: this);
     super.dispose();
+  }
+
+  void _setInstruction(BotInstructionTarget? target) {
+    setState(() {
+      _draft.instruction = target;
+      if (target != null) {
+        _draft.shared = null;
+        _draft.messageId = null;
+      }
+    });
+    if (target != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _draft.requestFocus();
+      });
+    }
+  }
+
+  Future<void> _pickRequestTarget(
+    BotThread thread, {
+    BotInstructionTarget? initial,
+  }) async {
+    final result = await selectRequestTarget(context, thread, initial: initial);
+    if (!mounted || result == null) return;
+    switch (result) {
+      case BotTargetSelected(:final target):
+        _setInstruction(target);
+      case BotTargetStopped(:final targetId):
+        if (_draft.instruction case BotSessionTarget(targetId: final current)
+            when current == targetId) {
+          setState(() => _draft.instruction = null);
+        }
+        await _cubit.load(widget.id);
+        if (mounted) _jump(null);
+    }
   }
 
   Future<void> _jumpAfter(Future<String?> result, {bool latest = false}) async {
@@ -260,6 +296,7 @@ class _BotChatScreenState extends State<BotChatScreen>
                           focus: _focus,
                           jump: _jump,
                           scroll: _scroll,
+                          onInstruct: _setInstruction,
                         ),
                       ),
                       if (_focus != null || !_atEnd)
@@ -276,14 +313,16 @@ class _BotChatScreenState extends State<BotChatScreen>
                                 : l.botUnread,
                           ),
                         ),
-                      _Composer(
+                      BotComposer(
                         thread: thread,
                         draft: _draft,
                         onSent: () => _jump(null),
-                        onRequest: () => _jumpAfter(
-                          composeRequest(context, thread),
-                          latest: true,
+                        onRequestTarget: () => _pickRequestTarget(thread),
+                        onEditTarget: () => _pickRequestTarget(
+                          thread,
+                          initial: _draft.instruction,
                         ),
+                        onClearTarget: () => _setInstruction(null),
                       ),
                     ],
                   ),
@@ -473,11 +512,13 @@ class _Timeline extends StatelessWidget {
     required this.focus,
     required this.jump,
     required this.scroll,
+    required this.onInstruct,
   });
   final ScrollController scroll;
   final BotThread thread;
   final String? focus;
   final ValueChanged<String?> jump;
+  final ValueChanged<BotInstructionTarget> onInstruct;
 
   @override
   Widget build(BuildContext context) {
@@ -486,7 +527,8 @@ class _Timeline extends StatelessWidget {
         (id: op.id, at: op.createdAt, value: op),
       for (final post in thread.posts) (id: post.id, at: post.at, value: post),
     ]..sort((a, b) => a.at.compareTo(b.at));
-    if (items.isEmpty) return _FirstConversation(bot: thread.bot);
+    final showBusy = thread.bot.busy;
+    if (items.isEmpty && !showBusy) return _FirstConversation(bot: thread.bot);
     final index = items.indexWhere((item) => item.id == focus);
     Widget entry(int i) {
       final item = items[i];
@@ -498,25 +540,37 @@ class _Timeline extends StatelessWidget {
                 thread: thread,
                 operation: item.value as BotOperation,
                 jump: jump,
+                onInstruct: onInstruct,
               )
             : _Post(thread: thread, post: item.value as BotPost, jump: jump),
       );
     }
 
+    Widget busyEntry() => Padding(
+      padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
+      child: _BotBusyIndicator(bot: thread.bot),
+    );
+
     if (index == -1) {
+      final totalCount = items.length + (showBusy ? 1 : 0);
       return ListView.builder(
         key: ValueKey(('bot_timeline', thread.bot.id)),
         reverse: true,
         controller: scroll,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: items.length,
-        itemBuilder: (_, i) => entry(items.length - 1 - i),
+        itemCount: totalCount,
+        itemBuilder: (_, i) {
+          if (showBusy && i == 0) return busyEntry();
+          final offset = showBusy ? i - 1 : i;
+          return entry(items.length - 1 - offset);
+        },
       );
     }
     // Center slivers let an arbitrary older request open at the top, with
     // scroll in both directions, without laying out every previous bubble.
     final center = ValueKey(('bot_focus', focus));
+    final trailingCount = items.length - index;
     return CustomScrollView(
       key: ValueKey(('timeline', focus)),
       center: center,
@@ -528,10 +582,143 @@ class _Timeline extends StatelessWidget {
         ),
         SliverList.builder(
           key: center,
-          itemCount: items.length - index,
-          itemBuilder: (_, i) => entry(index + i),
+          itemCount: trailingCount + (showBusy ? 1 : 0),
+          itemBuilder: (_, i) {
+            if (showBusy && i == trailingCount) return busyEntry();
+            return entry(index + i);
+          },
         ),
       ],
+    );
+  }
+}
+
+class _BotBusyIndicator extends StatelessWidget {
+  const _BotBusyIndicator({required this.bot});
+  final BotProfile bot;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = botSecondaryText(context);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        key: const ValueKey('bot_busy_indicator'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHigh,
+          borderRadius: AppSpacing.assistantBubbleBorderRadius,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(child: BotAvatar.inline(bot: bot)),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                '${bot.name} · ${l.botBusy}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(color: secondary),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _BusyDots(color: secondary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BusyDots extends StatefulWidget {
+  const _BusyDots({required this.color});
+  final Color color;
+
+  @override
+  State<_BusyDots> createState() => _BusyDotsState();
+}
+
+class _BusyDotsState extends State<_BusyDots>
+    with SingleTickerProviderStateMixin {
+  static const _cycle = Duration(milliseconds: 1200);
+
+  AnimationController? _controller;
+  SharedClockAnimation? _clockAnimation;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final active = shouldAnimateStatus(context);
+    if (useLowFpsStatusAnimations) {
+      _controller?.dispose();
+      _controller = null;
+      _clockAnimation ??= SharedClockAnimation(
+        clock: SharedAnimationClock.instance,
+        evaluator: (clock) => clock.phase(_cycle),
+        idleValue: 0,
+      );
+      _clockAnimation!.setActive(active);
+    } else {
+      _clockAnimation?.dispose();
+      _clockAnimation = null;
+      if (active) {
+        _controller ??= AnimationController(vsync: this, duration: _cycle);
+        if (!_controller!.isAnimating) _controller!.repeat();
+      } else if (_controller != null) {
+        _controller!.stop();
+        _controller!.reset();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    _clockAnimation?.dispose();
+    super.dispose();
+  }
+
+  double _opacityFor(double phase, int index) {
+    final shifted = (phase - index * 0.2) % 1.0;
+    final wave = 0.5 - 0.5 * math.cos(shifted * 2 * math.pi);
+    return 0.3 + 0.7 * wave;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = _clockAnimation ?? _controller;
+    Widget dots(double phase) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < 3; i++)
+          Padding(
+            padding: EdgeInsets.only(left: i == 0 ? 0 : 3),
+            child: Opacity(
+              opacity: animation == null ? 0.6 : _opacityFor(phase, i),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  shape: BoxShape.circle,
+                ),
+                child: const SizedBox(width: 5, height: 5),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    if (animation == null) return dots(0);
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (_, _) => dots(animation.value),
     );
   }
 }
@@ -671,228 +858,6 @@ class _Post extends StatelessWidget {
                 ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ChatDraft {
-  final text = TextEditingController();
-  String? messageId;
-  String? shared;
-}
-
-class _Composer extends StatefulWidget {
-  const _Composer({
-    required this.thread,
-    required this.draft,
-    required this.onRequest,
-    required this.onSent,
-  });
-  final _ChatDraft draft;
-  final BotThread thread;
-  final VoidCallback onRequest, onSent;
-  @override
-  State<_Composer> createState() => _ComposerState();
-}
-
-class _ComposerState extends State<_Composer> {
-  TextEditingController get _text => widget.draft.text;
-  String? get _shared => widget.draft.shared;
-  set _shared(String? value) => widget.draft.shared = value;
-  String? get _messageId => widget.draft.messageId;
-  set _messageId(String? value) => widget.draft.messageId = value;
-  String? _error;
-  bool _sending = false;
-  Future<void> _send() async {
-    final content = _text.text.trim();
-    if (_sending || content.isEmpty) return;
-    final shared = _shared;
-    final bot = widget.thread.bot;
-    if (shared != null && widget.thread.target(shared)?.isClaude != true) {
-      setState(() => _error = 'scope_changed');
-      return;
-    }
-    final cubit = context.read<BotCubit>();
-    final id = _messageId ??= botId();
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    try {
-      await cubit.send(
-        'chat',
-        id: bot.id,
-        args: {
-          'messageId': id,
-          'text': content,
-          if (shared != null) 'shareClaude': [shared],
-        },
-      );
-      if (!mounted) return;
-      setState(() {
-        _text.clear();
-        _messageId = null;
-        _shared = null;
-      });
-      widget.onSent();
-    } catch (e) {
-      if (mounted) setState(() => _error = botErrorCode(e));
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  Future<void> _shareClaude(String id) async {
-    if (!mounted) return;
-    final source = widget.thread.target(id);
-    if (source == null || !source.isClaude) return;
-    final l = AppLocalizations.of(context);
-    final ok = await confirmBot(
-      context,
-      title: l.botClaudeShare,
-      body:
-          '${l.botClaudeHint}\n${widget.thread.bot.name}\n\n${source.uniqueLabel}',
-      action: l.botShare,
-    );
-    if (mounted && ok) {
-      setState(() {
-        _shared = id;
-        _messageId = null;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final bot = widget.thread.bot;
-    final cubit = context.read<BotCubit>();
-    final colors = Theme.of(context).colorScheme;
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(24),
-      borderSide: BorderSide(color: colors.outlineVariant),
-    );
-    final draftEmpty = _text.text.trim().isEmpty;
-    final canSend = !_sending && !draftEmpty;
-    final actionStyle = IconButton.styleFrom(
-      minimumSize: const Size.square(36),
-      fixedSize: const Size.square(36),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.padded,
-    );
-    final claude = widget.thread.targets.where((t) => t.isClaude).toList();
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_error != null) BotErrorBanner(_error!),
-            if (_shared != null)
-              InputChip(
-                label: Text(
-                  '${widget.thread.target(_shared!)?.uniqueLabel ?? _shared} → Codex · ${bot.name}',
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onDeleted: () => setState(() {
-                  _shared = null;
-                  _messageId = null;
-                }),
-              ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                IconButton(
-                  key: const ValueKey('bot_delegate'),
-                  tooltip: l.botRequest,
-                  onPressed: widget.onRequest,
-                  style: IconButton.styleFrom(
-                    backgroundColor: colors.surfaceContainerHigh,
-                    side: BorderSide(color: colors.outlineVariant),
-                    foregroundColor: colors.onSurface,
-                  ),
-                  icon: const Icon(Icons.add_rounded),
-                ),
-                const SizedBox(width: 4),
-                if (bot.isCodex && claude.isNotEmpty)
-                  _ChatMenu(
-                    key: const ValueKey('bot_share_claude'),
-                    tooltip: l.botClaudeShare,
-                    icon: Icons.link,
-                    items: [
-                      for (final source in claude)
-                        MenuItemButton(
-                          onPressed: () => _shareClaude(source.id),
-                          child: Text('Claude · ${source.uniqueLabel}'),
-                        ),
-                    ],
-                  ),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('bot_chat_input'),
-                    controller: _text,
-                    minLines: 1,
-                    maxLines: 5,
-                    readOnly: _sending,
-                    maxLength: 12000,
-                    textCapitalization: TextCapitalization.sentences,
-                    onChanged: (_) => setState(() => _messageId = null),
-                    decoration: InputDecoration(
-                      hintText: l.botAsk,
-                      counterText: '',
-                      filled: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      hintStyle: TextStyle(color: botSecondaryText(context)),
-                      enabledBorder: border,
-                      focusedBorder: border.copyWith(
-                        borderSide: BorderSide(color: colors.primary),
-                      ),
-                      suffixIcon: Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: bot.busy && draftEmpty
-                            ? IconButton.filledTonal(
-                                key: const ValueKey('bot_interrupt'),
-                                tooltip: l.stop,
-                                style: actionStyle.copyWith(
-                                  backgroundColor: WidgetStatePropertyAll(
-                                    colors.error.withValues(alpha: .12),
-                                  ),
-                                ),
-                                icon: Icon(
-                                  Icons.stop_rounded,
-                                  color: colors.error,
-                                ),
-                                onPressed: () => botAction(context, () async {
-                                  await cubit.send('interrupt', id: bot.id);
-                                }),
-                              )
-                            : IconButton.filled(
-                                key: const ValueKey('bot_send'),
-                                tooltip: l.send,
-                                style: actionStyle,
-                                icon: Icon(
-                                  Icons.arrow_upward_rounded,
-                                  size: 22,
-                                  color: canSend
-                                      ? colors.onPrimary
-                                      : botSecondaryText(context),
-                                ),
-                                onPressed: canSend ? _send : null,
-                              ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );

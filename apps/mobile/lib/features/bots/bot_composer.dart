@@ -1,0 +1,1655 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../hooks/use_list_auto_complete.dart';
+import '../../hooks/use_voice_input.dart';
+import '../../l10n/app_localizations.dart';
+import '../../services/bridge_service.dart';
+import '../../services/prompt_history_service.dart';
+import '../../theme/provider_style.dart';
+import '../../utils/composer_tokens.dart';
+import '../../utils/file_mention_matcher.dart';
+import '../../utils/keyboard_shortcut_matchers.dart';
+import '../../utils/ordered_list_editing.dart';
+import '../../utils/platform_helper.dart';
+import '../../utils/session_mentions.dart';
+import '../../widgets/desktop_palette.dart';
+import '../../widgets/file_mention_overlay.dart';
+import '../../widgets/slash_command_sheet.dart' show SlashCommand;
+import '../prompt_history/prompt_history_recall.dart';
+import '../prompt_history/widgets/prompt_history_sheet.dart';
+import '../settings/state/settings_cubit.dart';
+import 'bot_client.dart';
+import 'bot_models.dart';
+import 'bot_requests.dart';
+import 'bot_ui.dart';
+import 'state/bot_cubit.dart';
+
+/// Persistent draft state for [BotChatScreen] that survives reconnects.
+class BotChatDraft {
+  final text = ComposerTextEditingController();
+  final focusRequests = ValueNotifier<int>(0);
+  String? messageId;
+  String? shared;
+  BotInstructionTarget? instruction;
+  final instructionIds = <String, String>{};
+
+  void requestFocus() {
+    focusRequests.value++;
+  }
+
+  void dispose() {
+    text.dispose();
+    focusRequests.dispose();
+  }
+}
+
+/// Builds `@` completion candidates for a Bot's visible sessions/workers,
+/// sorting `owned == true` workers first and disambiguating duplicate names.
+List<SlashCommand> botTargetMentionCandidates(
+  List<BotSource> targets,
+  AppLocalizations l,
+) {
+  if (targets.isEmpty) return const [];
+  final ordered = [
+    ...targets.where((t) => t.owned),
+    ...targets.where((t) => !t.owned),
+  ];
+  String labelFor(BotSource source) {
+    final trimmed = source.name.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    return '${providerFromRaw(source.provider).value}-${source.id}';
+  }
+
+  final counts = <String, int>{};
+  for (final target in ordered) {
+    final key = labelFor(target).toLowerCase();
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+
+  String? statusLabel(String? status) => switch (status) {
+    'idle' => l.liteModeIdle,
+    'running' => l.liteModeRunning,
+    'starting' => l.liteModeStarting,
+    'waiting_approval' => l.liteModeWaiting,
+    'compacting' => l.liteModeCompacting,
+    final raw? when raw.isNotEmpty => raw,
+    _ => null,
+  };
+
+  return [
+    for (final target in ordered)
+      SlashCommand(
+        command: counts[labelFor(target).toLowerCase()]! > 1
+            ? '@${labelFor(target)} (${target.id})'
+            : '@${labelFor(target)}',
+        description: [
+          botProviderName(target.provider),
+          if (target.project.isNotEmpty) target.project,
+          ?statusLabel(target.status),
+        ].join(' · '),
+        icon: Icons.forum_outlined,
+      ),
+  ];
+}
+
+/// Unified 2-row composer for Bot chat and worker instruction mode.
+class BotComposer extends HookWidget {
+  const BotComposer({
+    super.key,
+    required this.thread,
+    required this.draft,
+    required this.onSent,
+    required this.onRequestTarget,
+    required this.onEditTarget,
+    required this.onClearTarget,
+  });
+
+  final BotThread thread;
+  final BotChatDraft draft;
+  final VoidCallback onSent;
+  final VoidCallback onRequestTarget;
+  final VoidCallback onEditTarget;
+  final VoidCallback onClearTarget;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final cubit = context.read<BotCubit>();
+    final botState = context.watch<BotCubit>().state;
+    final settings = context.watch<SettingsCubit?>()?.state;
+    final bridge = context.read<BridgeService?>();
+    final promptHistory = context.read<PromptHistoryService?>();
+
+    final controller = draft.text;
+    final bot = thread.bot;
+    final instruction = draft.instruction;
+    final inInstructionMode = instruction != null;
+    final validationError = instruction == null
+        ? null
+        : validateBotInstructionTarget(instruction, thread, botState);
+    final instructionProjectPath = instruction == null
+        ? null
+        : resolveBotInstructionProjectPath(instruction, botState, bridge);
+
+    // Local transient UI state.
+    final hasInputText = useState(controller.text.trim().isNotEmpty);
+    final canDedent = useState(_currentLineHasLeadingSpaces(controller));
+    final isInMentionContext = useState(false);
+    final sending = useState(false);
+    final sendError = useState<String?>(null);
+    final sharedId = useState<String?>(inInstructionMode ? null : draft.shared);
+
+    // Keep sharedId synced when switching modes or re-mounting with a draft.
+    useEffect(() {
+      if (inInstructionMode) {
+        draft.shared = null;
+        if (sharedId.value != null) sharedId.value = null;
+      } else if (sharedId.value != draft.shared) {
+        sharedId.value = draft.shared;
+      }
+      sendError.value = null;
+      return null;
+    }, [instruction]);
+
+    // Input assists: markdown list continuation & voice input.
+    useListAutoComplete(controller);
+    final voice = useVoiceInput(controller);
+    final indentSize = settings?.indentSize ?? 2;
+
+    // File list for the target worker's project in instruction mode.
+    final projectFiles = useState<List<String>>(const []);
+    useEffect(() {
+      if (bridge == null ||
+          instructionProjectPath == null ||
+          instructionProjectPath.isEmpty) {
+        projectFiles.value = const [];
+        return null;
+      }
+      projectFiles.value = bridge.fileListForProject(instructionProjectPath);
+      final sub = bridge
+          .fileListMessagesForProject(instructionProjectPath)
+          .listen((message) {
+            projectFiles.value = message.files;
+          });
+      bridge.requestFileList(instructionProjectPath);
+      return sub.cancel;
+    }, [bridge, instructionProjectPath]);
+
+    // Session mention candidates in normal chat mode.
+    final sessionMentions = useMemoized(
+      () => inInstructionMode
+          ? const <SlashCommand>[]
+          : botTargetMentionCandidates(thread.targets, l),
+      [
+        inInstructionMode,
+        for (final t in thread.targets)
+          Object.hash(t.id, t.name, t.provider, t.project, t.status, t.owned),
+        l.localeName,
+      ],
+    );
+
+    // Token highlighting config switches between session mentions and files.
+    final tokenConfig = inInstructionMode
+        ? ComposerTokenConfig(
+            provider: providerFromRaw(instruction.provider),
+            dollarTrigger: false,
+            fileMentions: projectFiles.value.toSet(),
+          )
+        : ComposerTokenConfig(
+            provider: providerFromRaw(bot.provider),
+            dollarTrigger: false,
+            sessionMentions: sessionMentions.map((c) => c.command).toSet(),
+          );
+    controller.updateTokenState(
+      config: tokenConfig,
+      palette: ComposerTokenPalette.fromTheme(theme),
+    );
+
+    // Completion overlay state.
+    final mentionPortalController = useMemoized(OverlayPortalController.new);
+    final layerLink = useMemoized(LayerLink.new);
+    final filteredSessions = useState<List<SlashCommand>>(const []);
+    final filteredFiles = useState<List<String>>(const []);
+    final completionVisible = useState(false);
+    final selectedCompletionIndex = useState(0);
+    final previousTextRef = useRef(controller.text);
+    final allowCompletionRef = useRef(false);
+
+    void showCompletion(int count) {
+      if (count <= 0) {
+        _setPortalVisibility(mentionPortalController, visible: false);
+        completionVisible.value = false;
+        selectedCompletionIndex.value = 0;
+        return;
+      }
+      completionVisible.value = true;
+      selectedCompletionIndex.value = 0;
+      _setPortalVisibility(mentionPortalController, visible: true);
+    }
+
+    void hideCompletion() {
+      allowCompletionRef.value = false;
+      _setPortalVisibility(mentionPortalController, visible: false);
+      completionVisible.value = false;
+      selectedCompletionIndex.value = 0;
+    }
+
+    // Dismiss stale completion overlay when switching mode/project.
+    useEffect(() {
+      hideCompletion();
+      return null;
+    }, [inInstructionMode, instructionProjectPath]);
+
+    // Text & completion listener.
+    useEffect(() {
+      var active = true;
+
+      void onChange() {
+        final text = controller.text;
+        final selection = controller.selection;
+        final textChanged = text != previousTextRef.value;
+        previousTextRef.value = text;
+
+        if (textChanged) {
+          draft.messageId = null;
+          if (sendError.value != null) sendError.value = null;
+        }
+
+        final trimmed = text.trim().isNotEmpty;
+        if (trimmed != hasInputText.value) hasInputText.value = trimmed;
+
+        final dedentable = _currentLineHasLeadingSpaces(controller);
+        if (dedentable != canDedent.value) canDedent.value = dedentable;
+
+        if (!selection.isValid || !selection.isCollapsed) {
+          if (isInMentionContext.value) isInMentionContext.value = false;
+          hideCompletion();
+          return;
+        }
+
+        final cursorPos = selection.baseOffset;
+        final mentionQuery = _extractMentionQuery(text, cursorPos);
+        final inMention = mentionQuery != null;
+        if (inMention != isInMentionContext.value) {
+          isInMentionContext.value = inMention;
+        }
+
+        if (textChanged) {
+          allowCompletionRef.value = mentionQuery != null;
+        } else if (!allowCompletionRef.value && !completionVisible.value) {
+          return;
+        }
+
+        if (mentionQuery == null) {
+          filteredSessions.value = const [];
+          filteredFiles.value = const [];
+          hideCompletion();
+          return;
+        }
+
+        final q = mentionQuery.toLowerCase();
+        if (inInstructionMode) {
+          final files = projectFiles.value;
+          if (files.isEmpty) {
+            filteredSessions.value = const [];
+            filteredFiles.value = const [];
+            _setPortalVisibility(mentionPortalController, visible: false);
+            completionVisible.value = false;
+            return;
+          }
+          final scored =
+              files
+                  .map((f) => (file: f, score: scoreFileMentionPath(f, q)))
+                  .where((e) => e.score >= 0)
+                  .toList()
+                ..sort((a, b) {
+                  final cmp = a.score.compareTo(b.score);
+                  return cmp != 0
+                      ? cmp
+                      : a.file.length.compareTo(b.file.length);
+                });
+          final top = scored.take(15).map((e) => e.file).toList();
+          filteredSessions.value = const [];
+          filteredFiles.value = top;
+          showCompletion(top.length);
+        } else {
+          if (sessionMentions.isEmpty) {
+            filteredSessions.value = const [];
+            filteredFiles.value = const [];
+            _setPortalVisibility(mentionPortalController, visible: false);
+            completionVisible.value = false;
+            return;
+          }
+          final matched = filterSessionMentions(sessionMentions, q);
+          filteredSessions.value = matched;
+          filteredFiles.value = const [];
+          showCompletion(matched.length);
+        }
+      }
+
+      controller.addListener(onChange);
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (active && context.mounted) onChange();
+      });
+      return () {
+        active = false;
+        controller.removeListener(onChange);
+      };
+    }, [controller, inInstructionMode, sessionMentions, projectFiles.value]);
+
+    void onSessionMentionSelected(SlashCommand item) {
+      hideCompletion();
+      _replaceActiveTriggerQuery(
+        controller,
+        trigger: '@',
+        replacement: '${item.command} ',
+      );
+    }
+
+    void onFileMentionSelected(String filePath) {
+      hideCompletion();
+      _replaceActiveTriggerQuery(
+        controller,
+        trigger: '@',
+        replacement: '@$filePath ',
+      );
+    }
+
+    int completionCount() =>
+        filteredSessions.value.length + filteredFiles.value.length;
+
+    void moveCompletionSelection(int delta) {
+      final count = completionCount();
+      if (count <= 0) return;
+      final current = selectedCompletionIndex.value.clamp(0, count - 1);
+      selectedCompletionIndex.value = (current + delta + count) % count;
+    }
+
+    bool selectActiveCompletion() {
+      if (!completionVisible.value) return false;
+      final count = completionCount();
+      if (count <= 0) {
+        hideCompletion();
+        return false;
+      }
+      final index = selectedCompletionIndex.value.clamp(0, count - 1);
+      if (index < filteredSessions.value.length) {
+        onSessionMentionSelected(filteredSessions.value[index]);
+      } else {
+        onFileMentionSelected(
+          filteredFiles.value[index - filteredSessions.value.length],
+        );
+      }
+      return true;
+    }
+
+    KeyEventResult handleCompletionKeyEvent(KeyEvent event) {
+      if (!completionVisible.value) return KeyEventResult.ignored;
+      if (!controller.selection.isValid || !controller.selection.isCollapsed) {
+        hideCompletion();
+        return KeyEventResult.ignored;
+      }
+      final key = event.logicalKey;
+      final hardware = HardwareKeyboard.instance;
+      if (isNextItemKey(event)) {
+        moveCompletionSelection(1);
+        return KeyEventResult.handled;
+      }
+      if (isPreviousItemKey(event)) {
+        moveCompletionSelection(-1);
+        return KeyEventResult.handled;
+      }
+      if (isControlLetterPress(
+        event,
+        key: LogicalKeyboardKey.keyA,
+        controlCharacter: 0x01,
+      )) {
+        if (completionCount() > 0) selectedCompletionIndex.value = 0;
+        return KeyEventResult.handled;
+      }
+      if (isControlLetterPress(
+        event,
+        key: LogicalKeyboardKey.keyE,
+        controlCharacter: 0x05,
+      )) {
+        final count = completionCount();
+        if (count > 0) selectedCompletionIndex.value = count - 1;
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.tab ||
+          ((key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.numpadEnter) &&
+              !hardware.isShiftPressed)) {
+        selectActiveCompletion();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.escape) {
+        hideCompletion();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    // Prompt history recall (↑ / ↓) and sheet.
+    final historySheetOpen = useRef(false);
+    final historyRecall = useMemoized(
+      () => promptHistory == null
+          ? null
+          : PromptHistoryRecall(
+              loadEntries: () async {
+                final hasProject =
+                    instructionProjectPath?.trim().isNotEmpty == true ||
+                    instruction?.projectId?.trim().isNotEmpty == true;
+                final entries = await promptHistory.getPrompts(
+                  sort: PromptSortOrder.recency,
+                  filters: PromptHistoryFilters(currentProjectOnly: hasProject),
+                  currentProjectPath: instructionProjectPath,
+                  currentProjectId: instruction?.projectId,
+                  limit: 200,
+                );
+                return [for (final entry in entries) entry.text];
+              },
+            ),
+      [promptHistory, bot.id, instructionProjectPath, instruction?.projectId],
+    );
+
+    KeyEventResult handleHistoryRecallKeyEvent(KeyEvent event) {
+      final recall = historyRecall;
+      if (recall == null) return KeyEventResult.ignored;
+      final older = isPreviousItemKey(event);
+      if (!older && !isNextItemKey(event)) return KeyEventResult.ignored;
+      final text = controller.text;
+      if (!recall.canStep(text, older: older) ||
+          !controller.selection.isCollapsed) {
+        return KeyEventResult.ignored;
+      }
+      unawaited(() async {
+        final next = await recall.step(text, older: older);
+        if (next == null || !context.mounted) return;
+        if (controller.text != text) return;
+        controller.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: next.length),
+        );
+        hideCompletion();
+      }());
+      return KeyEventResult.handled;
+    }
+
+    void showPromptHistory() {
+      if (promptHistory == null) return;
+      if (historySheetOpen.value) {
+        Navigator.of(context).maybePop();
+        return;
+      }
+      historySheetOpen.value = true;
+      Widget history({required bool palette}) => PromptHistorySheet(
+        service: promptHistory,
+        bridgeService: bridge,
+        palette: palette,
+        currentProjectPath: instructionProjectPath,
+        currentProjectId: instruction?.projectId,
+        currentBridgeId:
+            bridge?.promptHistoryBridgeId ??
+            promptHistory.bridgeIdForUrl(bridge?.lastUrl),
+        onSelect: (text) {
+          controller.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+          hideCompletion();
+          if (isDesktopPlatform) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) draft.requestFocus();
+            });
+          }
+        },
+      );
+      final closed = isDesktopPlatform
+          ? showDesktopPalette<void>(
+              context: context,
+              builder: (_) => history(palette: true),
+            )
+          : showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              constraints: const BoxConstraints(),
+              builder: (_) =>
+                  _BotPromptHistorySheetFrame(child: history(palette: false)),
+            );
+      closed.whenComplete(() => historySheetOpen.value = false);
+    }
+
+    void indent() {
+      _applyIndent(controller, ' ' * indentSize, isIndent: true);
+      canDedent.value = _currentLineHasLeadingSpaces(controller);
+    }
+
+    void dedent() {
+      _applyIndent(controller, ' ' * indentSize, isIndent: false);
+      canDedent.value = _currentLineHasLeadingSpaces(controller);
+    }
+
+    void insertMention() {
+      allowCompletionRef.value = true;
+      _insertTrigger(controller, '@');
+      draft.requestFocus();
+    }
+
+    Future<void> shareClaude(String id) async {
+      if (!context.mounted || inInstructionMode) return;
+      final source = thread.target(id);
+      if (source == null || !source.isClaude) return;
+      final ok = await confirmBot(
+        context,
+        title: l.botClaudeShare,
+        body: '${l.botClaudeHint}\n${bot.name}\n\n${source.uniqueLabel}',
+        action: l.botShare,
+      );
+      if (context.mounted && ok) {
+        draft.shared = id;
+        draft.messageId = null;
+        sharedId.value = id;
+      }
+    }
+
+    Future<void> send() async {
+      final content = controller.text.trim();
+      if (sending.value || content.isEmpty) return;
+
+      if (instruction != null) {
+        final invalid = validateBotInstructionTarget(
+          instruction,
+          thread,
+          cubit.state,
+        );
+        if (invalid != null) {
+          sendError.value = invalid;
+          return;
+        }
+        final action = instruction.buildAction(content);
+        final expected = instruction.buildExpected();
+        final id = draft.instructionIds.putIfAbsent(
+          jsonEncode([action, expected]),
+          botId,
+        );
+        sending.value = true;
+        sendError.value = null;
+        try {
+          await cubit.execute(bot.id, id, action, expected: expected);
+          if (!context.mounted) return;
+          hideCompletion();
+          controller.clear();
+          draft.messageId = null;
+          draft.shared = null;
+          draft.instructionIds.clear();
+          sharedId.value = null;
+          onClearTarget();
+          if (promptHistory != null) {
+            unawaited(
+              promptHistory.recordPrompt(
+                content,
+                projectPath: instructionProjectPath ?? '',
+                bridgeService: bridge,
+              ),
+            );
+          }
+          onSent();
+        } catch (e) {
+          if (context.mounted) sendError.value = botErrorCode(e);
+        } finally {
+          if (context.mounted) sending.value = false;
+        }
+        return;
+      }
+
+      // Normal Bot chat message.
+      final shared = draft.shared;
+      if (shared != null && thread.target(shared)?.isClaude != true) {
+        sendError.value = 'scope_changed';
+        return;
+      }
+      final id = draft.messageId ??= botId();
+      sending.value = true;
+      sendError.value = null;
+      try {
+        await cubit.send(
+          'chat',
+          id: bot.id,
+          args: {
+            'messageId': id,
+            'text': content,
+            if (shared != null) 'shareClaude': [shared],
+          },
+        );
+        if (!context.mounted) return;
+        hideCompletion();
+        controller.clear();
+        draft.messageId = null;
+        draft.shared = null;
+        sharedId.value = null;
+        if (promptHistory != null) {
+          unawaited(
+            promptHistory.recordPrompt(
+              content,
+              projectPath: '',
+              bridgeService: bridge,
+            ),
+          );
+        }
+        onSent();
+      } catch (e) {
+        if (context.mounted) sendError.value = botErrorCode(e);
+      } finally {
+        if (context.mounted) sending.value = false;
+      }
+    }
+
+    final draftEmpty = !hasInputText.value;
+    final canSend =
+        !sending.value &&
+        !draftEmpty &&
+        (!inInstructionMode || validationError == null);
+    final claudeSources = inInstructionMode
+        ? const <BotSource>[]
+        : thread.targets.where((t) => t.isClaude).toList();
+    final showVoice =
+        !(settings?.hideVoiceInput ?? false) &&
+        voice.isAvailable &&
+        ((draftEmpty && !bot.busy) || voice.isRecording);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final composerWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : screenWidth;
+        final overlayWidth = (composerWidth - 16).clamp(0.0, screenWidth);
+
+        return OverlayPortal(
+          controller: mentionPortalController,
+          overlayChildBuilder: (_) => Positioned(
+            left: 0,
+            top: 0,
+            child: CompositedTransformFollower(
+              link: layerLink,
+              targetAnchor: Alignment.topLeft,
+              followerAnchor: Alignment.bottomLeft,
+              offset: const Offset(8, 0),
+              child: SizedBox(
+                width: overlayWidth,
+                child: TextFieldTapRegion(
+                  child: FileMentionOverlay(
+                    filteredPlugins: filteredSessions.value,
+                    filteredFiles: filteredFiles.value,
+                    selectedIndex: selectedCompletionIndex.value,
+                    onSelectPlugin: onSessionMentionSelected,
+                    onSelect: onFileMentionSelected,
+                    onDismiss: hideCompletion,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          child: CompositedTransformTarget(
+            link: layerLink,
+            child: Material(
+              color: colors.surface,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (validationError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: BotErrorBanner(validationError),
+                      )
+                    else if (sendError.value != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: BotErrorBanner(sendError.value!),
+                      ),
+                    if (instruction != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: _BotInstructionBar(
+                          target: instruction,
+                          thread: thread,
+                          invalid: validationError != null,
+                          onEdit: onEditTarget,
+                          onClear: () {
+                            sendError.value = null;
+                            onClearTarget();
+                          },
+                        ),
+                      ),
+                    if (!inInstructionMode && sharedId.value != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: InputChip(
+                            label: Text(
+                              '${thread.target(sharedId.value!)?.uniqueLabel ?? sharedId.value} → Codex · ${bot.name}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onDeleted: () {
+                              draft.shared = null;
+                              draft.messageId = null;
+                              sharedId.value = null;
+                            },
+                          ),
+                        ),
+                      ),
+                    _BotInputTextField(
+                      controller: controller,
+                      focusRequests: draft.focusRequests,
+                      readOnly: sending.value,
+                      inInstructionMode: inInstructionMode,
+                      hasValidationError: validationError != null,
+                      hintText: inInstructionMode
+                          ? l.botInstructionHint
+                          : l.botAsk,
+                      canSend: canSend,
+                      onSend: send,
+                      onIndent: indent,
+                      onDedent: dedent,
+                      onCompletionKeyEvent: (event) {
+                        final result = handleCompletionKeyEvent(event);
+                        if (result != KeyEventResult.ignored) return result;
+                        return handleHistoryRecallKeyEvent(event);
+                      },
+                      onFocusChanged: (hasFocus) {
+                        if (!hasFocus) hideCompletion();
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                    TextFieldTapRegion(
+                      child: _BotComposerToolbar(
+                        inInstructionMode: inInstructionMode,
+                        bot: bot,
+                        draftEmpty: draftEmpty,
+                        canSend: canSend,
+                        canDedent: canDedent.value,
+                        isInMentionContext: isInMentionContext.value,
+                        showHistory: promptHistory != null,
+                        showVoice: showVoice,
+                        isRecording: voice.isRecording,
+                        claudeSources: claudeSources,
+                        onRequestTarget: onRequestTarget,
+                        onDedent: dedent,
+                        onIndent: indent,
+                        onMention: insertMention,
+                        onShowPromptHistory: showPromptHistory,
+                        onShareClaude: shareClaude,
+                        onToggleVoice: voice.toggle,
+                        onSend: send,
+                        onInterrupt: () => botAction(context, () async {
+                          await cubit.send('interrupt', id: bot.id);
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _BotInstructionBar extends StatelessWidget {
+  const _BotInstructionBar({
+    required this.target,
+    required this.thread,
+    required this.invalid,
+    required this.onEdit,
+    required this.onClear,
+  });
+
+  final BotInstructionTarget target;
+  final BotThread thread;
+  final bool invalid;
+  final VoidCallback onEdit;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = invalid ? colors.error : colors.primary;
+    final logo = providerFromRaw(target.provider);
+
+    final String summary;
+    final bool showWorktreeBadge;
+    switch (target) {
+      case BotStartWorkerTarget(:final projectName, :final useWorktree):
+        summary = '${l.botNewWorker} · $projectName';
+        showWorktreeBadge = useWorktree;
+      case BotSessionTarget(:final label, :final kind, :final targetId):
+        final liveRunning = thread.target(targetId)?.status == 'running';
+        final actionLabel = kind == 'supplement'
+            ? l.botSupplementTitle
+            : (kind == 'send' && liveRunning ? l.botQueue : l.botSend);
+        summary = '$label · $actionLabel';
+        showWorktreeBadge = false;
+    }
+
+    return Material(
+      key: const ValueKey('bot_instruction_bar'),
+      color: accent.withValues(alpha: 0.08),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: accent.withValues(alpha: 0.35)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: onEdit,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+                child: Row(
+                  children: [
+                    ProviderIcon(
+                      logo,
+                      color: providerStyleFor(context, logo).foreground,
+                      size: 15,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: invalid ? colors.error : colors.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (showWorktreeBadge) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          l.worktree,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 14,
+                      color: botSecondaryText(context),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('bot_instruction_clear'),
+            tooltip: l.cancel,
+            onPressed: onClear,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
+            icon: Icon(
+              Icons.close_rounded,
+              size: 17,
+              color: botSecondaryText(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BotInputTextField extends StatefulWidget {
+  const _BotInputTextField({
+    required this.controller,
+    required this.focusRequests,
+    required this.readOnly,
+    required this.inInstructionMode,
+    required this.hasValidationError,
+    required this.hintText,
+    required this.canSend,
+    required this.onSend,
+    required this.onIndent,
+    required this.onDedent,
+    required this.onCompletionKeyEvent,
+    required this.onFocusChanged,
+  });
+
+  final TextEditingController controller;
+  final Listenable focusRequests;
+  final bool readOnly;
+  final bool inInstructionMode;
+  final bool hasValidationError;
+  final String hintText;
+  final bool canSend;
+  final VoidCallback onSend;
+  final VoidCallback onIndent;
+  final VoidCallback onDedent;
+  final KeyEventResult Function(KeyEvent event) onCompletionKeyEvent;
+  final ValueChanged<bool> onFocusChanged;
+
+  @override
+  State<_BotInputTextField> createState() => _BotInputTextFieldState();
+}
+
+class _BotInputTextFieldState extends State<_BotInputTextField> {
+  late final FocusNode _focusNode;
+  late final ScrollController _scrollController;
+  late final UndoHistoryController _undoController;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(onKeyEvent: _handleKeyEvent);
+    _scrollController = ScrollController();
+    _undoController = UndoHistoryController();
+    _focusNode.addListener(_handleFocusChanged);
+    widget.focusRequests.addListener(_focusNode.requestFocus);
+  }
+
+  @override
+  void didUpdateWidget(covariant _BotInputTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.focusRequests, widget.focusRequests)) {
+      oldWidget.focusRequests.removeListener(_focusNode.requestFocus);
+      widget.focusRequests.addListener(_focusNode.requestFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.focusRequests.removeListener(_focusNode.requestFocus);
+    _focusNode.removeListener(_handleFocusChanged);
+    _focusNode.dispose();
+    _scrollController.dispose();
+    _undoController.dispose();
+    super.dispose();
+  }
+
+  void _handleFocusChanged() {
+    widget.onFocusChanged(_focusNode.hasFocus);
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final composing = widget.controller.value.composing;
+    final isImeComposing = composing.isValid && !composing.isCollapsed;
+    if (!isImeComposing) {
+      final completionResult = widget.onCompletionKeyEvent(event);
+      if (completionResult == KeyEventResult.handled) {
+        return completionResult;
+      }
+    }
+    if (!isDesktopPlatform) return KeyEventResult.ignored;
+
+    final hardware = HardwareKeyboard.instance;
+    final isModifier = hardware.isMetaPressed || hardware.isControlPressed;
+
+    // Tab / Shift+Tab: indent / dedent.
+    if (event.logicalKey == LogicalKeyboardKey.tab && !isModifier) {
+      if (isImeComposing) return KeyEventResult.ignored;
+      if (hardware.isShiftPressed) {
+        widget.onDedent();
+      } else {
+        widget.onIndent();
+      }
+      return KeyEventResult.handled;
+    }
+
+    if (event.logicalKey != LogicalKeyboardKey.enter &&
+        event.logicalKey != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    if (isModifier || hardware.isAltPressed || isImeComposing) {
+      return KeyEventResult.ignored;
+    }
+    if (hardware.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (widget.canSend) {
+      widget.onSend();
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final accent = widget.hasValidationError
+        ? colors.error.withValues(alpha: 0.7)
+        : colors.primary.withValues(alpha: 0.6);
+    final enabledBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(20),
+      borderSide: BorderSide(
+        color: widget.inInstructionMode ? accent : colors.outlineVariant,
+        width: widget.inInstructionMode ? 1.2 : 0.8,
+      ),
+    );
+    final focusedBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(20),
+      borderSide: BorderSide(
+        color: widget.inInstructionMode
+            ? accent
+            : colors.primary.withValues(alpha: 0.55),
+        width: 1.5,
+      ),
+    );
+
+    return Scrollbar(
+      controller: _scrollController,
+      child: TextField(
+        key: const ValueKey('bot_chat_input'),
+        focusNode: _focusNode,
+        controller: widget.controller,
+        scrollController: _scrollController,
+        undoController: _undoController,
+        minLines: 1,
+        maxLines: isDesktopPlatform ? 10 : 6,
+        readOnly: widget.readOnly,
+        maxLength: 12000,
+        keyboardType: TextInputType.multiline,
+        textInputAction: TextInputAction.newline,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          counterText: '',
+          filled: true,
+          fillColor: colors.surfaceContainerLow,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
+          hintStyle: TextStyle(color: botSecondaryText(context)),
+          enabledBorder: enabledBorder,
+          focusedBorder: focusedBorder,
+        ),
+      ),
+    );
+  }
+}
+
+class _BotComposerToolbar extends StatelessWidget {
+  const _BotComposerToolbar({
+    required this.inInstructionMode,
+    required this.bot,
+    required this.draftEmpty,
+    required this.canSend,
+    required this.canDedent,
+    required this.isInMentionContext,
+    required this.showHistory,
+    required this.showVoice,
+    required this.isRecording,
+    required this.claudeSources,
+    required this.onRequestTarget,
+    required this.onDedent,
+    required this.onIndent,
+    required this.onMention,
+    required this.onShowPromptHistory,
+    required this.onShareClaude,
+    required this.onToggleVoice,
+    required this.onSend,
+    required this.onInterrupt,
+  });
+
+  final bool inInstructionMode;
+  final BotProfile bot;
+  final bool draftEmpty;
+  final bool canSend;
+  final bool canDedent;
+  final bool isInMentionContext;
+  final bool showHistory;
+  final bool showVoice;
+  final bool isRecording;
+  final List<BotSource> claudeSources;
+  final VoidCallback onRequestTarget;
+  final VoidCallback onDedent;
+  final VoidCallback onIndent;
+  final VoidCallback onMention;
+  final VoidCallback onShowPromptHistory;
+  final ValueChanged<String> onShareClaude;
+  final VoidCallback onToggleVoice;
+  final VoidCallback onSend;
+  final VoidCallback onInterrupt;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final secondary = botSecondaryText(context);
+    final actionStyle = IconButton.styleFrom(
+      minimumSize: const Size.square(36),
+      fixedSize: const Size.square(36),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
+
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _BotToolbarIconButton(
+                  buttonKey: const ValueKey('bot_delegate'),
+                  tooltip: l.botRequest,
+                  onTap: onRequestTarget,
+                  backgroundColor: inInstructionMode
+                      ? colors.primary.withValues(alpha: 0.14)
+                      : colors.surfaceContainerHigh,
+                  borderColor: inInstructionMode
+                      ? colors.primary.withValues(alpha: 0.4)
+                      : colors.outlineVariant,
+                  child: Icon(
+                    Icons.add_rounded,
+                    size: 20,
+                    color: inInstructionMode
+                        ? colors.primary
+                        : colors.onSurface,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                _BotToolbarIconButton(
+                  buttonKey: const ValueKey('bot_dedent_button'),
+                  tooltip: l.tooltipDedent,
+                  onTap: onDedent,
+                  enabled: canDedent,
+                  child: Icon(
+                    Icons.format_indent_decrease,
+                    size: 18,
+                    color: canDedent
+                        ? colors.onSurfaceVariant
+                        : colors.onSurfaceVariant.withValues(alpha: 0.38),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                _BotToolbarIconButton(
+                  buttonKey: const ValueKey('bot_indent_button'),
+                  tooltip: l.tooltipIndent,
+                  onTap: onIndent,
+                  child: Icon(
+                    Icons.format_indent_increase,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                _BotToolbarIconButton(
+                  buttonKey: const ValueKey('bot_mention_button'),
+                  tooltip: l.tooltipMention,
+                  onTap: onMention,
+                  enabled: !isInMentionContext,
+                  child: Text(
+                    '@',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: !isInMentionContext
+                          ? colors.onSurfaceVariant
+                          : colors.onSurfaceVariant.withValues(alpha: 0.38),
+                    ),
+                  ),
+                ),
+                if (showHistory) ...[
+                  const SizedBox(width: 2),
+                  _BotToolbarIconButton(
+                    buttonKey: const ValueKey('bot_prompt_history_button'),
+                    tooltip: l.tooltipPromptHistory,
+                    onTap: onShowPromptHistory,
+                    child: Icon(
+                      Icons.history,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (!inInstructionMode &&
+                    bot.isCodex &&
+                    claudeSources.isNotEmpty) ...[
+                  const SizedBox(width: 2),
+                  _BotShareClaudeMenu(
+                    sources: claudeSources,
+                    onSelect: onShareClaude,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        if (showVoice) ...[
+          _BotToolbarIconButton(
+            buttonKey: const ValueKey('bot_voice_button'),
+            tooltip: isRecording ? l.tooltipStopRecording : l.tooltipVoiceInput,
+            onTap: onToggleVoice,
+            backgroundColor: isRecording ? colors.error : null,
+            child: Icon(
+              isRecording ? Icons.stop : Icons.mic,
+              size: 18,
+              color: isRecording ? colors.onError : colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+        if (!inInstructionMode && bot.busy && draftEmpty)
+          IconButton.filledTonal(
+            key: const ValueKey('bot_interrupt'),
+            tooltip: l.stop,
+            style: actionStyle.copyWith(
+              backgroundColor: WidgetStatePropertyAll(
+                colors.error.withValues(alpha: .12),
+              ),
+            ),
+            icon: Icon(Icons.stop_rounded, color: colors.error),
+            onPressed: onInterrupt,
+          )
+        else
+          IconButton.filled(
+            key: const ValueKey('bot_send'),
+            tooltip: l.send,
+            style: actionStyle,
+            icon: Icon(
+              Icons.arrow_upward_rounded,
+              size: 20,
+              color: canSend ? colors.onPrimary : secondary,
+            ),
+            onPressed: canSend ? onSend : null,
+          ),
+      ],
+    );
+  }
+}
+
+class _BotToolbarIconButton extends StatelessWidget {
+  const _BotToolbarIconButton({
+    required this.tooltip,
+    required this.child,
+    this.buttonKey,
+    this.onTap,
+    this.backgroundColor,
+    this.borderColor,
+    this.enabled = true,
+  });
+
+  final String tooltip;
+  final Widget child;
+  final Key? buttonKey;
+  final VoidCallback? onTap;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: backgroundColor ?? Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: borderColor == null
+              ? BorderSide.none
+              : BorderSide(color: borderColor!),
+        ),
+        child: InkWell(
+          key: buttonKey,
+          borderRadius: BorderRadius.circular(18),
+          hoverColor: colors.onSurface.withValues(alpha: 0.06),
+          onTap: enabled ? onTap : null,
+          child: SizedBox(width: 36, height: 36, child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotShareClaudeMenu extends StatelessWidget {
+  const _BotShareClaudeMenu({required this.sources, required this.onSelect});
+
+  final List<BotSource> sources;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      menuChildren: [
+        for (final source in sources)
+          MenuItemButton(
+            onPressed: () => onSelect(source.id),
+            child: Text('Claude · ${source.uniqueLabel}'),
+          ),
+      ],
+      builder: (context, controller, _) => PopScope(
+        canPop: !controller.isOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && controller.isOpen) controller.close();
+        },
+        child: IconButton(
+          key: const ValueKey('bot_share_claude'),
+          tooltip: l.botClaudeShare,
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+          padding: EdgeInsets.zero,
+          icon: Semantics(
+            expanded: controller.isOpen,
+            child: const Icon(Icons.link, size: 18),
+          ),
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotPromptHistorySheetFrame extends StatelessWidget {
+  const _BotPromptHistorySheetFrame({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final inset = media.viewInsets.bottom;
+    final screen = media.size.height;
+    final wanted = screen * 0.7 + inset;
+    final available = screen - media.viewPadding.top - 16;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: wanted < available ? wanted : available,
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: inset),
+        child: child,
+      ),
+    );
+  }
+}
+
+String? _extractMentionQuery(String text, int cursorPos) {
+  if (cursorPos < 0 || cursorPos > text.length) return null;
+  final beforeCursor = text.substring(0, cursorPos);
+  final triggerIndex = beforeCursor.lastIndexOf('@');
+  if (triggerIndex < 0) return null;
+  if (triggerIndex > 0 &&
+      !RegExp(r'[\s(\[{:,;]').hasMatch(beforeCursor[triggerIndex - 1])) {
+    return null;
+  }
+  final query = beforeCursor.substring(triggerIndex + 1);
+  if (query.contains(RegExp(r'\s'))) return null;
+  return query;
+}
+
+void _insertTrigger(TextEditingController controller, String trigger) {
+  final text = controller.text;
+  final cursorPos = controller.selection.baseOffset;
+  final pos = cursorPos < 0 ? text.length : cursorPos.clamp(0, text.length);
+  final before = text.substring(0, pos);
+  final after = text.substring(pos);
+  final needSpace = before.isNotEmpty && !RegExp(r'\s$').hasMatch(before);
+  final insertion = needSpace ? ' $trigger' : trigger;
+  controller.value = TextEditingValue(
+    text: '$before$insertion$after',
+    selection: TextSelection.collapsed(offset: pos + insertion.length),
+  );
+}
+
+void _replaceActiveTriggerQuery(
+  TextEditingController controller, {
+  required String trigger,
+  required String replacement,
+}) {
+  final text = controller.text;
+  final cursorPos = controller.selection.baseOffset;
+  final pos = cursorPos < 0 ? text.length : cursorPos.clamp(0, text.length);
+  final before = text.substring(0, pos);
+  final triggerIndex = before.lastIndexOf(trigger);
+  if (triggerIndex < 0) {
+    _insertTrigger(controller, trigger);
+    return;
+  }
+  final after = text.substring(pos);
+  final nextText = '${before.substring(0, triggerIndex)}$replacement$after';
+  final nextOffset = triggerIndex + replacement.length;
+  controller.value = TextEditingValue(
+    text: nextText,
+    selection: TextSelection.collapsed(offset: nextOffset),
+  );
+}
+
+void _setPortalVisibility(
+  OverlayPortalController controller, {
+  required bool visible,
+}) {
+  void update() {
+    if (visible) {
+      controller.show();
+    } else {
+      controller.hide();
+    }
+  }
+
+  if (WidgetsBinding.instance.schedulerPhase ==
+      SchedulerPhase.persistentCallbacks) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => update());
+    return;
+  }
+  update();
+}
+
+bool _currentLineHasLeadingSpaces(TextEditingController controller) {
+  final text = controller.text;
+  if (text.isEmpty) return false;
+  final cursorPos = controller.selection.baseOffset;
+  if (cursorPos < 0 || cursorPos > text.length) return false;
+  final beforeCursor = text.substring(0, cursorPos);
+  final lineStart = beforeCursor.lastIndexOf('\n') + 1;
+  final lineEnd = text.indexOf('\n', lineStart);
+  final line = text.substring(lineStart, lineEnd < 0 ? text.length : lineEnd);
+  return line.startsWith(' ');
+}
+
+void _applyIndent(
+  TextEditingController controller,
+  String spaces, {
+  required bool isIndent,
+}) {
+  final text = controller.text;
+  final selection = controller.selection;
+  if (!selection.isValid) return;
+
+  final selStart = selection.start.clamp(0, text.length);
+  final selEnd = selection.end.clamp(0, text.length);
+  final firstLineStart = text.substring(0, selStart).lastIndexOf('\n') + 1;
+  final effectiveSelectionEnd =
+      !selection.isCollapsed &&
+          selEnd > selStart &&
+          text.codeUnitAt(selEnd - 1) == 10
+      ? selEnd - 1
+      : selEnd;
+  final lastLineEnd = text.indexOf('\n', effectiveSelectionEnd);
+  var endPos = lastLineEnd < 0 ? text.length : lastLineEnd;
+  endPos = _extendThroughListDescendants(text, endPos, isIndent: isIndent);
+
+  final block = text.substring(firstLineStart, endPos);
+  final lines = block.split('\n');
+  final modifiedLines = <String>[];
+  final offsetEdits = <_BotTextOffsetEdit>[];
+  var charsSoFar = firstLineStart;
+
+  for (final line in lines) {
+    String newLine;
+    if (isIndent) {
+      newLine = '$spaces$line';
+      offsetEdits.add(
+        _BotTextOffsetEdit(
+          start: charsSoFar,
+          end: charsSoFar,
+          replacementLength: spaces.length,
+        ),
+      );
+    } else {
+      var removeCount = 0;
+      for (var j = 0; j < spaces.length && j < line.length; j++) {
+        if (line[j] == ' ') {
+          removeCount++;
+        } else {
+          break;
+        }
+      }
+      newLine = line.substring(removeCount);
+      if (removeCount > 0) {
+        offsetEdits.add(
+          _BotTextOffsetEdit(
+            start: charsSoFar,
+            end: charsSoFar + removeCount,
+            replacementLength: 0,
+          ),
+        );
+      }
+    }
+    modifiedLines.add(newLine);
+    charsSoFar += line.length + 1;
+  }
+
+  final newBlock = modifiedLines.join('\n');
+  final newText =
+      text.substring(0, firstLineStart) + newBlock + text.substring(endPos);
+  final newBaseOffset = _transformOffset(
+    selection.baseOffset,
+    offsetEdits,
+  ).clamp(0, newText.length);
+  final newExtentOffset = _transformOffset(
+    selection.extentOffset,
+    offsetEdits,
+  ).clamp(0, newText.length);
+
+  var nextValue = TextEditingValue(
+    text: newText,
+    selection: selection.isCollapsed
+        ? TextSelection.collapsed(offset: newBaseOffset)
+        : TextSelection(
+            baseOffset: newBaseOffset,
+            extentOffset: newExtentOffset,
+            affinity: selection.affinity,
+            isDirectional: selection.isDirectional,
+          ),
+  );
+  if (newBlock != block) {
+    nextValue = renumberOrderedListsInRange(
+      nextValue,
+      startOffset: firstLineStart,
+      endOffset: firstLineStart + newBlock.length,
+      fenceReferenceText: text,
+    );
+  }
+  controller.value = nextValue;
+}
+
+int _extendThroughListDescendants(
+  String text,
+  int end, {
+  required bool isIndent,
+}) {
+  if (end <= 0) return end;
+  final lastLineStart = text.lastIndexOf('\n', end - 1) + 1;
+  final parentIndent = _listIndent(text.substring(lastLineStart, end));
+  if (parentIndent == null || (!isIndent && parentIndent == 0)) return end;
+
+  var extendedEnd = end;
+  while (extendedEnd < text.length) {
+    final childStart = extendedEnd + 1;
+    final childEnd = text.indexOf('\n', childStart);
+    final resolvedEnd = childEnd < 0 ? text.length : childEnd;
+    final childLine = text.substring(childStart, resolvedEnd);
+    if (childLine.trim().isEmpty) break;
+    final childIndent = _listIndent(childLine) ?? _leadingSpaceCount(childLine);
+    if (childIndent <= parentIndent) break;
+    extendedEnd = resolvedEnd;
+  }
+  return extendedEnd;
+}
+
+int? _listIndent(String line) {
+  final match = RegExp(r'^( *)(?:\d+[.)]|[-*+])[ \t]+').firstMatch(line);
+  return match?.group(1)!.length;
+}
+
+int _leadingSpaceCount(String line) {
+  var count = 0;
+  while (count < line.length && line.codeUnitAt(count) == 32) {
+    count++;
+  }
+  return count;
+}
+
+int _transformOffset(int offset, List<_BotTextOffsetEdit> edits) {
+  final descending = [...edits]..sort((a, b) => b.start.compareTo(a.start));
+  var transformed = offset;
+  for (final edit in descending) {
+    if (edit.start == edit.end) {
+      if (transformed >= edit.start) transformed += edit.replacementLength;
+      continue;
+    }
+    if (transformed <= edit.start) continue;
+    if (transformed >= edit.end) {
+      transformed += edit.replacementLength - (edit.end - edit.start);
+    } else {
+      transformed = edit.start;
+    }
+  }
+  return transformed;
+}
+
+class _BotTextOffsetEdit {
+  const _BotTextOffsetEdit({
+    required this.start,
+    required this.end,
+    required this.replacementLength,
+  });
+
+  final int start;
+  final int end;
+  final int replacementLength;
+}

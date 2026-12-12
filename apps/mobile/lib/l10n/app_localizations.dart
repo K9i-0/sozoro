@@ -11752,6 +11752,30 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'承認画面を開く'**
   String get botOpenApproval;
+
+  /// No description provided for @botSetDestination.
+  ///
+  /// In ja, this message translates to:
+  /// **'この宛先に設定'**
+  String get botSetDestination;
+
+  /// No description provided for @botInstructionHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'worker への指示を入力…'**
+  String get botInstructionHint;
+
+  /// No description provided for @botShowFullPrompt.
+  ///
+  /// In ja, this message translates to:
+  /// **'全文を見る'**
+  String get botShowFullPrompt;
+
+  /// No description provided for @botCollapsePrompt.
+  ///
+  /// In ja, this message translates to:
+  /// **'折りたたむ'**
+  String get botCollapsePrompt;
 }
 
 class _AppLocalizationsDelegate

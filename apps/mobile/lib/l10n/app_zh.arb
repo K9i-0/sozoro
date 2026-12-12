@@ -2406,5 +2406,9 @@
   "botLatest": "回到最新消息",
   "botSupplementTitle": "补充",
   "botWorkLocation": "工作目录",
-  "botOpenApproval": "打开审批页面"
+  "botOpenApproval": "打开审批页面",
+  "botSetDestination": "设为目标",
+  "botInstructionHint": "输入给工作会话的指令…",
+  "botShowFullPrompt": "展开全文",
+  "botCollapsePrompt": "收起"
 }

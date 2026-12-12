@@ -2266,5 +2266,9 @@
   "botLatest": "최신 메시지로",
   "botSupplementTitle": "보충",
   "botWorkLocation": "작업 폴더",
-  "botOpenApproval": "승인 화면 열기"
+  "botOpenApproval": "승인 화면 열기",
+  "botSetDestination": "이 대상으로 설정",
+  "botInstructionHint": "작업 세션에 보낼 지시를 입력…",
+  "botShowFullPrompt": "전체 보기",
+  "botCollapsePrompt": "접기"
 }

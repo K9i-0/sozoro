@@ -6569,4 +6569,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botOpenApproval => 'Review approval';
+
+  @override
+  String get botSetDestination => 'Set destination';
+
+  @override
+  String get botInstructionHint => 'Write instructions for the worker…';
+
+  @override
+  String get botShowFullPrompt => 'Show all';
+
+  @override
+  String get botCollapsePrompt => 'Collapse';
 }

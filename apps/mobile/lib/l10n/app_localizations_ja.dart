@@ -6320,4 +6320,16 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get botOpenApproval => '承認画面を開く';
+
+  @override
+  String get botSetDestination => 'この宛先に設定';
+
+  @override
+  String get botInstructionHint => 'worker への指示を入力…';
+
+  @override
+  String get botShowFullPrompt => '全文を見る';
+
+  @override
+  String get botCollapsePrompt => '折りたたむ';
 }

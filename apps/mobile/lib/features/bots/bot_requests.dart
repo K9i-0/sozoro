@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../services/bridge_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import 'bot_client.dart';
@@ -13,6 +14,232 @@ import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'bot_watches.dart';
 import 'state/bot_cubit.dart';
+import 'state/bot_state.dart';
+
+/// Immutable destination selected for the unified Bot composer's worker
+/// instruction mode.
+@immutable
+sealed class BotInstructionTarget {
+  const BotInstructionTarget();
+
+  String get provider;
+  String? get projectId;
+
+  /// Build the bridge `action` payload for [BotCubit.execute].
+  BotJson buildAction(String prompt);
+
+  /// Build the `expected` snapshot for [BotCubit.execute].
+  BotJson buildExpected();
+}
+
+/// Starts a new worker session in the selected project.
+@immutable
+final class BotStartWorkerTarget extends BotInstructionTarget {
+  const BotStartWorkerTarget({
+    required this.projectId,
+    required this.projectName,
+    required this.roots,
+    required this.provider,
+    required this.useWorktree,
+  });
+
+  @override
+  final String projectId;
+  final String projectName;
+  final List<String> roots;
+  @override
+  final String provider;
+  final bool useWorktree;
+
+  @override
+  BotJson buildAction(String prompt) => {
+    'kind': 'start',
+    'projectId': projectId,
+    'provider': provider,
+    'useWorktree': useWorktree,
+    'prompt': prompt,
+  };
+
+  @override
+  BotJson buildExpected() => {'roots': roots};
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotStartWorkerTarget &&
+          other.projectId == projectId &&
+          other.projectName == projectName &&
+          listEquals(other.roots, roots) &&
+          other.provider == provider &&
+          other.useWorktree == useWorktree;
+
+  @override
+  int get hashCode => Object.hash(
+    projectId,
+    projectName,
+    Object.hashAll(roots),
+    provider,
+    useWorktree,
+  );
+}
+
+/// Sends a request or immediate supplement to an existing session.
+@immutable
+final class BotSessionTarget extends BotInstructionTarget {
+  const BotSessionTarget({
+    required this.targetId,
+    required this.kind,
+    required this.provider,
+    required this.conversationId,
+    required this.projectId,
+    required this.label,
+  });
+
+  final String targetId;
+
+  /// Either `'send'` or `'supplement'`.
+  final String kind;
+  @override
+  final String provider;
+  final String? conversationId;
+  @override
+  final String? projectId;
+  final String label;
+
+  @override
+  BotJson buildAction(String prompt) => {
+    'kind': kind,
+    'targetId': targetId,
+    'prompt': prompt,
+  };
+
+  @override
+  BotJson buildExpected() => {
+    'provider': provider,
+    'conversationId': ?conversationId,
+    'projectId': ?projectId,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotSessionTarget &&
+          other.targetId == targetId &&
+          other.kind == kind &&
+          other.provider == provider &&
+          other.conversationId == conversationId &&
+          other.projectId == projectId &&
+          other.label == label;
+
+  @override
+  int get hashCode =>
+      Object.hash(targetId, kind, provider, conversationId, projectId, label);
+}
+
+/// Result returned by [selectRequestTarget].
+@immutable
+sealed class BotTargetPickerResult {
+  const BotTargetPickerResult();
+}
+
+/// User selected a destination to feed into the unified composer.
+@immutable
+final class BotTargetSelected extends BotTargetPickerResult {
+  const BotTargetSelected(this.target);
+  final BotInstructionTarget target;
+}
+
+/// User directly stopped an owned worker from the sheet.
+@immutable
+final class BotTargetStopped extends BotTargetPickerResult {
+  const BotTargetStopped(this.operationId, {required this.targetId});
+  final String operationId;
+  final String targetId;
+}
+
+/// Validates [target] against the live [thread] and [state].
+///
+/// Returns `null` when sending is allowed, or a Bot error code (`scope_changed`,
+/// `supplement_refused`, `disconnected`) when the destination/mode is no longer
+/// valid. Preserves the safety rule that a running worker becoming idle must
+/// never silently turn a `supplement` into a `send`.
+String? validateBotInstructionTarget(
+  BotInstructionTarget target,
+  BotThread thread,
+  BotState state,
+) {
+  if (!state.visible) return 'disconnected';
+  switch (target) {
+    case BotStartWorkerTarget():
+      final matched = state
+          .assigned(thread.bot)
+          .any(
+            (p) =>
+                p.id == target.projectId && listEquals(p.roots, target.roots),
+          );
+      return matched ? null : 'scope_changed';
+    case BotSessionTarget():
+      final live = thread.targets
+          .where(
+            (t) =>
+                t.canSend &&
+                t.id == target.targetId &&
+                t.provider == target.provider &&
+                t.conversationId == target.conversationId &&
+                t.projectId == target.projectId,
+          )
+          .firstOrNull;
+      if (live == null) return 'scope_changed';
+      final waiting = thread.waitingFor(live.id);
+      final running = live.status == 'running';
+      if (target.kind == 'supplement') {
+        return running ? null : 'supplement_refused';
+      }
+      if (target.kind == 'send') {
+        return waiting ? 'scope_changed' : null;
+      }
+      return 'scope_changed';
+  }
+}
+
+/// Resolves the project directory path for `@` file mention completion while
+/// [target] is active in the composer.
+String? resolveBotInstructionProjectPath(
+  BotInstructionTarget target,
+  BotState state,
+  BridgeService? bridge,
+) {
+  switch (target) {
+    case BotStartWorkerTarget():
+      final liveProject = state.projects
+          .where((p) => p.id == target.projectId)
+          .firstOrNull;
+      final roots = liveProject?.roots ?? target.roots;
+      final first = roots.firstOrNull?.trim();
+      return first != null && first.isNotEmpty ? first : null;
+    case BotSessionTarget():
+      if (bridge != null) {
+        final session = bridge.sessions
+            .where(
+              (s) => s.id == target.targetId && s.provider == target.provider,
+            )
+            .firstOrNull;
+        if (session != null) {
+          final worktree = session.worktreePath?.trim();
+          if (worktree != null && worktree.isNotEmpty) return worktree;
+          final projectPath = session.projectPath.trim();
+          if (projectPath.isNotEmpty) return projectPath;
+        }
+      }
+      final projectId = target.projectId;
+      if (projectId == null) return null;
+      final project = state.projects
+          .where((p) => p.id == projectId)
+          .firstOrNull;
+      final first = project?.roots.firstOrNull?.trim();
+      return first != null && first.isNotEmpty ? first : null;
+  }
+}
 
 String operationName(AppLocalizations l, String kind) => switch (kind) {
   'start' => l.botNewWorker,
@@ -44,90 +271,180 @@ String operationStatus(AppLocalizations l, BotOperation op) {
   };
 }
 
-Future<String?> composeRequest(
+/// Opens the worker destination & action picker bottom sheet.
+Future<BotTargetPickerResult?> selectRequestTarget(
   BuildContext context,
   BotThread thread, {
-  String? target,
+  BotInstructionTarget? initial,
+  String? targetId,
   bool supplement = false,
-}) => showModalBottomSheet<String>(
+}) => showModalBottomSheet<BotTargetPickerResult>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (context) =>
-      _RequestComposer(thread: thread, target: target, supplement: supplement),
+  builder: (context) => BotTargetPickerSheet(
+    thread: thread,
+    initial: initial,
+    targetId: targetId,
+    supplement: supplement,
+  ),
 );
 
-class _RequestComposer extends StatefulWidget {
-  const _RequestComposer({
+/// Compatibility wrapper forwarding to [selectRequestTarget].
+Future<BotTargetPickerResult?> composeRequest(
+  BuildContext context,
+  BotThread thread, {
+  String? target,
+  bool supplement = false,
+}) => selectRequestTarget(
+  context,
+  thread,
+  targetId: target,
+  supplement: supplement,
+);
+
+/// Bottom sheet for choosing a worker destination (start new worker vs
+/// existing session + action) to feed into the unified chat composer, or
+/// directly stopping an owned worker.
+class BotTargetPickerSheet extends StatefulWidget {
+  const BotTargetPickerSheet({
+    super.key,
     required this.thread,
-    this.target,
-    required this.supplement,
+    this.initial,
+    this.targetId,
+    this.supplement = false,
   });
-  final bool supplement;
+
   final BotThread thread;
-  final String? target;
+  final BotInstructionTarget? initial;
+  final String? targetId;
+  final bool supplement;
+
   @override
-  State<_RequestComposer> createState() => _RequestComposerState();
+  State<BotTargetPickerSheet> createState() => _BotTargetPickerSheetState();
 }
 
-class _RequestComposerState extends State<_RequestComposer> {
-  final _text = TextEditingController();
-  final _ids = <String, String>{};
-  late String _provider = widget.thread.bot.provider;
+class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
+  final _stopIds = <String, String>{};
+  late String _provider;
   BotProject? _project;
   BotSource? _target;
-  late bool _start = widget.target == null;
+  bool _missingInitialTarget = false;
+  late bool _start;
   bool _worktree = false;
-  late String? _kind = widget.supplement ? 'supplement' : null;
+  String? _kind;
   String? _error;
-  bool _sending = false;
+  bool _stopping = false;
 
   @override
   void initState() {
     super.initState();
     final thread = widget.thread;
-    _project = context.read<BotCubit>().state.assigned(thread.bot).firstOrNull;
-    _target = widget.target == null
-        ? thread.targets.where((t) => t.canSend).firstOrNull
-        : thread.target(widget.target!);
+    final assigned = context.read<BotCubit>().state.assigned(thread.bot);
+    final initial = widget.initial;
+    switch (initial) {
+      case BotStartWorkerTarget():
+        _start = true;
+        _provider = initial.provider;
+        _worktree = initial.useWorktree;
+        _project =
+            assigned
+                .where(
+                  (p) =>
+                      p.id == initial.projectId &&
+                      listEquals(p.roots, initial.roots),
+                )
+                .firstOrNull ??
+            BotProject({
+              'id': initial.projectId,
+              'name': initial.projectName,
+              'roots': initial.roots,
+            });
+        _target = thread.targets.where((t) => t.canSend).firstOrNull;
+        _kind = null;
+      case BotSessionTarget():
+        _start = false;
+        _provider = thread.bot.provider;
+        _project = assigned.firstOrNull;
+        final live = thread.target(initial.targetId);
+        if (live != null &&
+            live.provider == initial.provider &&
+            live.conversationId == initial.conversationId &&
+            live.projectId == initial.projectId) {
+          _target = live;
+        } else {
+          _target = null;
+          _missingInitialTarget = true;
+        }
+        _kind = initial.kind;
+      case null:
+        _start = widget.targetId == null;
+        _provider = thread.bot.provider;
+        _project = assigned.firstOrNull;
+        _target = widget.targetId == null
+            ? thread.targets.where((t) => t.canSend).firstOrNull
+            : thread.target(widget.targetId!);
+        _kind = widget.supplement ? 'supplement' : null;
+    }
   }
 
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send(BotJson action) async {
-    if (_sending) return;
+  Future<void> _executeStop(BotSource target) async {
+    if (_stopping) return;
     final cubit = context.read<BotCubit>();
-    // An acknowledgement can disappear after the worker has started.
-    // Retrying unchanged text and destination reuses its original id.
+    final action = <String, dynamic>{'kind': 'stop', 'targetId': target.id};
     final expected = <String, dynamic>{
-      if (_start) 'roots': _project!.roots,
-      if (!_start) ...{
-        'provider': _target!.provider,
-        'conversationId': ?_target!.conversationId,
-        'projectId': ?_target!.projectId,
-      },
+      'provider': target.provider,
+      'conversationId': ?target.conversationId,
+      'projectId': ?target.projectId,
     };
-    final id = _ids.putIfAbsent(jsonEncode([action, expected]), botId);
+    final id = _stopIds.putIfAbsent(jsonEncode([action, expected]), botId);
     setState(() {
-      _sending = true;
+      _stopping = true;
       _error = null;
     });
     try {
       await cubit.execute(widget.thread.bot.id, id, action, expected: expected);
-      if (mounted) Navigator.pop(context, id);
+      if (mounted) {
+        Navigator.pop(context, BotTargetStopped(id, targetId: target.id));
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
-          _sending = false;
+          _stopping = false;
           _error = botErrorCode(error);
         });
       }
     }
+  }
+
+  void _confirmSelection({
+    required BotProject? project,
+    required BotSource? target,
+    required String kind,
+  }) {
+    final BotInstructionTarget selected;
+    if (_start) {
+      final p = project!;
+      selected = BotStartWorkerTarget(
+        projectId: p.id,
+        projectName: p.name,
+        roots: List<String>.unmodifiable(p.roots),
+        provider: _provider,
+        useWorktree: _worktree,
+      );
+    } else {
+      final t = target!;
+      selected = BotSessionTarget(
+        targetId: t.id,
+        kind: kind,
+        provider: t.provider,
+        conversationId: t.conversationId,
+        projectId: t.projectId,
+        label: t.label,
+      );
+    }
+    Navigator.pop(context, BotTargetSelected(selected));
   }
 
   @override
@@ -140,12 +457,12 @@ class _RequestComposerState extends State<_RequestComposer> {
     final state = context.watch<BotCubit>().state;
     final thread = state.threads[widget.thread.bot.id] ?? widget.thread;
     final projects = state.assigned(thread.bot);
-    final project = projects
+    final matchedProject = projects
         .where(
           (p) => p.id == _project?.id && listEquals(p.roots, _project?.roots),
         )
-        .firstOrNull
-        ?.id;
+        .firstOrNull;
+    final project = matchedProject?.id;
     final targets = thread.targets.where((t) => t.canSend).toList();
     final target = targets
         .where(
@@ -167,17 +484,13 @@ class _RequestComposerState extends State<_RequestComposer> {
     // supplement into a new request. Require a deliberate change of mode.
     final kind = _start ? 'start' : _kind ?? (!waiting ? 'send' : null);
     final stop = kind == 'stop';
-    final valid = _start
-        ? projects.any((p) => p.id == project)
-        : actions.contains(kind);
-    final label = kind == 'send' && running
-        ? l.botQueue
-        : operationName(l, kind ?? '');
-    final ready =
-        valid &&
-        state.visible &&
-        !_sending &&
-        (stop || _text.text.trim().isNotEmpty);
+    final valid = _start ? matchedProject != null : actions.contains(kind);
+    final ready = valid && state.visible && !_stopping;
+    final showScopeChanged =
+        (_start && _project != null && matchedProject == null) ||
+        (!_start &&
+            (_missingInitialTarget || _target != null) &&
+            target == null);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -186,7 +499,7 @@ class _RequestComposerState extends State<_RequestComposer> {
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           children: [
-            Text(l.botRequest, style: Theme.of(context).textTheme.titleLarge),
+            Text(l.botRequest, style: theme.textTheme.titleLarge),
             const SizedBox(height: 16),
             SegmentedButton<bool>(
               showSelectedIcon: false,
@@ -209,6 +522,7 @@ class _RequestComposerState extends State<_RequestComposer> {
               onSelectionChanged: (value) => setState(() {
                 _start = value.first;
                 _kind = null;
+                _error = null;
               }),
             ),
             const SizedBox(height: 16),
@@ -247,12 +561,7 @@ class _RequestComposerState extends State<_RequestComposer> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(l.botWorktree, style: theme.textTheme.titleSmall),
                 subtitle: Text(
-                  projects
-                          .where((p) => p.id == project)
-                          .firstOrNull
-                          ?.roots
-                          .join('\n') ??
-                      '',
+                  matchedProject?.roots.join('\n') ?? '',
                   style: theme.textTheme.bodySmall?.copyWith(color: secondary),
                 ),
                 value: _worktree,
@@ -300,7 +609,9 @@ class _RequestComposerState extends State<_RequestComposer> {
                 ],
                 onChanged: (value) => setState(() {
                   _target = thread.target(value!);
+                  _missingInitialTarget = false;
                   _kind = null;
+                  _error = null;
                 }),
               ),
               if (target != null)
@@ -321,7 +632,10 @@ class _RequestComposerState extends State<_RequestComposer> {
                   clipBehavior: Clip.antiAlias,
                   child: RadioGroup<String>(
                     groupValue: kind,
-                    onChanged: (action) => setState(() => _kind = action),
+                    onChanged: (action) => setState(() {
+                      _kind = action;
+                      _error = null;
+                    }),
                     child: Column(
                       children: [
                         for (final action in actions)
@@ -355,60 +669,46 @@ class _RequestComposerState extends State<_RequestComposer> {
                     ),
                   ),
                 ),
-              if (_kind != null && !actions.contains(_kind))
-                BotErrorBanner(
-                  _kind == 'supplement'
-                      ? 'supplement_refused'
-                      : 'scope_changed',
+              if (_kind != null && target != null && !actions.contains(_kind))
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: BotErrorBanner(
+                    _kind == 'supplement'
+                        ? 'supplement_refused'
+                        : 'scope_changed',
+                  ),
                 ),
             ],
-            if ((_start && _project != null && project == null) ||
-                (!_start && _target != null && target == null))
-              const BotErrorBanner('scope_changed'),
-            if (!stop) ...[
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('bot_request_text'),
-                controller: _text,
-                minLines: 3,
-                maxLines: 8,
-                maxLength: 12000,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: l.botPrompt,
-                  labelStyle: labelStyle,
-                  alignLabelWithHint: true,
-                  counterText: '',
-                  border: const OutlineInputBorder(),
-                ),
+            if (showScopeChanged)
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: BotErrorBanner('scope_changed'),
               ),
-            ],
-            if (_error != null) BotErrorBanner(_error!),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: BotErrorBanner(_error!),
+              ),
             const SizedBox(height: 16),
             FilledButton.icon(
               key: const ValueKey('bot_execute'),
               style: stop
-                  ? FilledButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.error,
-                    )
+                  ? FilledButton.styleFrom(backgroundColor: colors.error)
                   : null,
               onPressed: !ready
                   ? null
-                  : () => _send({
-                      'kind': kind,
-                      if (_start) ...{
-                        'projectId': project,
-                        'provider': _provider,
-                        'useWorktree': _worktree,
-                      } else
-                        'targetId': target!.id,
-                      if (!stop) 'prompt': _text.text.trim(),
-                    }),
+                  : stop
+                  ? () => _executeStop(target!)
+                  : () => _confirmSelection(
+                      project: matchedProject,
+                      target: target,
+                      kind: kind!,
+                    ),
               icon: Icon(
-                stop ? Icons.stop_circle_outlined : Icons.send_rounded,
+                stop ? Icons.stop_circle_outlined : Icons.check_rounded,
                 size: 18,
               ),
-              label: Text(_start ? l.botApprove : label),
+              label: Text(stop ? l.botStopWorker : l.botSetDestination),
             ),
           ],
         ),
@@ -617,16 +917,90 @@ class _RequestHeader extends StatelessWidget {
   }
 }
 
+/// Renders a request prompt, collapsing long prompts on non-proposed
+/// operations with a compact expand/collapse toggle.
+class _RequestPrompt extends StatefulWidget {
+  const _RequestPrompt({
+    required this.operationId,
+    required this.prompt,
+    required this.collapsible,
+  });
+
+  final String operationId;
+  final String prompt;
+  final bool collapsible;
+
+  static const _maxCollapsedChars = 180;
+  static const _maxCollapsedNewlines = 3;
+
+  static bool isLongPrompt(String text) =>
+      text.length > _maxCollapsedChars ||
+      '\n'.allMatches(text).length >= _maxCollapsedNewlines;
+
+  @override
+  State<_RequestPrompt> createState() => _RequestPromptState();
+}
+
+class _RequestPromptState extends State<_RequestPrompt> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final canCollapse =
+        widget.collapsible && _RequestPrompt.isLongPrompt(widget.prompt);
+    if (!canCollapse) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        child: SelectableText(widget.prompt),
+      );
+    }
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_expanded)
+            SelectableText(widget.prompt)
+          else
+            Text(widget.prompt, maxLines: 3, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          TextButton.icon(
+            key: ValueKey('bot_prompt_toggle_${widget.operationId}'),
+            style: TextButton.styleFrom(
+              foregroundColor: botSecondaryText(context),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: theme.textTheme.labelMedium,
+            ),
+            onPressed: () => setState(() => _expanded = !_expanded),
+            icon: Icon(
+              _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+              size: 16,
+            ),
+            label: Text(_expanded ? l.botCollapsePrompt : l.botShowFullPrompt),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class BotRequestCard extends StatelessWidget {
   const BotRequestCard({
     super.key,
     required this.thread,
     required this.operation,
     required this.jump,
+    this.onInstruct,
   });
+
   final BotThread thread;
   final BotOperation operation;
   final ValueChanged<String?> jump;
+  final ValueChanged<BotInstructionTarget>? onInstruct;
 
   @override
   Widget build(BuildContext context) {
@@ -757,9 +1131,10 @@ class BotRequestCard extends StatelessWidget {
                   ),
               ],
               if (prompt != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, bottom: 4),
-                  child: SelectableText(prompt),
+                _RequestPrompt(
+                  operationId: op.id,
+                  prompt: prompt,
+                  collapsible: !op.proposed,
                 ),
             ],
             if (op.status == 'unknown')
@@ -813,16 +1188,19 @@ class BotRequestCard extends StatelessWidget {
                   ),
                 if (canSend)
                   BotLink(
+                    key: ValueKey('bot_instruct_${op.id}'),
                     icon: running ? Icons.bolt_outlined : Icons.add_rounded,
                     emphasized: true,
-                    onPressed: () async {
-                      final sent = await composeRequest(
-                        context,
-                        thread,
-                        target: liveTarget.id,
-                        supplement: running,
+                    onPressed: () {
+                      final instruction = BotSessionTarget(
+                        targetId: liveTarget.id,
+                        kind: running ? 'supplement' : 'send',
+                        provider: liveTarget.provider,
+                        conversationId: liveTarget.conversationId,
+                        projectId: liveTarget.projectId,
+                        label: liveTarget.label,
                       );
-                      if (sent != null && context.mounted) jump(null);
+                      onInstruct?.call(instruction);
                     },
                     label: running ? l.botSupplement : l.botRequest,
                   ),

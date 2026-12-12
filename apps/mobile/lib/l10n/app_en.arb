@@ -2399,5 +2399,9 @@
   "botLatest": "Latest messages",
   "botSupplementTitle": "Follow-up",
   "botWorkLocation": "Working directory",
-  "botOpenApproval": "Review approval"
+  "botOpenApproval": "Review approval",
+  "botSetDestination": "Set destination",
+  "botInstructionHint": "Write instructions for the worker…",
+  "botShowFullPrompt": "Show all",
+  "botCollapsePrompt": "Collapse"
 }
