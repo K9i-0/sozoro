@@ -349,6 +349,9 @@ void main() {
       await tester.tap(find.text('create'));
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(BotEditor)).width, 580);
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.tap(_key('bot_select_projects'));
+      await tester.pumpAndSettle();
       expect(_key('bot_manage_projects'), findsOneWidget);
       expect(_key('bot_project_project'), findsOneWidget);
       await tester.tap(_key('bot_project_f'));
@@ -357,6 +360,9 @@ void main() {
         tester.widget<CheckboxListTile>(_key('bot_project_f')).value,
         isTrue,
       );
+      await tester.tap(_key('bot_project_picker_done'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_selected_project_f'), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget);
       await tester.tap(_key('bot_icon'));
       await tester.pumpAndSettle();
@@ -642,24 +648,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('A'), findsOneWidget);
     expect(tester.widget<TextButton>(save).onPressed, isNotNull);
+    await tester.tap(_key('bot_select_projects'));
+    await tester.pumpAndSettle();
     await tester.tap(_key('bot_project_project'));
     await tester.pumpAndSettle();
     final search = _key('bot_project_search');
     await tester.enterText(search, 'LIB-6');
     await tester.pumpAndSettle();
     expect(_key('bot_project_project'), findsNothing);
-    expect(find.text('担当プロジェクト · 1'), findsOneWidget);
+    expect(tester.widget<Text>(_key('bot_project_picker_count')).data, '1');
     await tester.tap(_key('bot_project_p6'));
     await tester.enterText(search, 'missing');
     await tester.pumpAndSettle();
     expect(find.text('一致するプロジェクトがありません'), findsOneWidget);
     await tester.tap(_key('bot_project_search_clear'));
     await tester.pumpAndSettle();
-    expect(find.text('担当プロジェクト · 2'), findsOneWidget);
+    expect(tester.widget<Text>(_key('bot_project_picker_count')).data, '2');
     expect(
       tester.widget<CheckboxListTile>(_key('bot_project_project')).value,
       isTrue,
     );
+    await tester.tap(_key('bot_project_picker_done'));
+    await tester.pumpAndSettle();
+    expect(find.text('担当プロジェクト · 2'), findsOneWidget);
+    expect(_key('bot_selected_project_project'), findsOneWidget);
+    expect(_key('bot_selected_project_p6'), findsOneWidget);
+    expect(find.text('A'), findsOneWidget);
     await tester.tap(_key('bot_provider_antigravity'));
     await tester.pumpAndSettle();
     expect(find.text('A'), findsNothing);
@@ -684,14 +698,18 @@ void main() {
     final agy = tester.getRect(_key('bot_provider_antigravity'));
     expect(codex.bottom, lessThanOrEqualTo(agy.top));
     await tester.scrollUntilVisible(
-      _key('bot_project_project'),
+      _key('bot_select_projects'),
       150,
       scrollable: find
           .ancestor(of: _key('bot_model'), matching: find.byType(Scrollable))
           .first,
     );
     await tester.pumpAndSettle();
+    expect(_key('bot_select_projects').hitTestable(), findsOneWidget);
+    await tester.tap(_key('bot_select_projects'));
+    await tester.pumpAndSettle();
     expect(_key('bot_project_project').hitTestable(), findsOneWidget);
+    expect(_key('bot_project_picker_done').hitTestable(), findsOneWidget);
 
     cubit.show(_thread(status: 'sent', worker: 'running'));
     await tester.pumpWidget(_app(cubit, const BotsScreen()));
@@ -1259,16 +1277,16 @@ void main() {
     expect(find.text('Draft'), findsNothing);
   });
 
-  Future<void> openRequest(WidgetTester tester) async {
+  Future<void> openTargetPicker(WidgetTester tester) async {
     await tester.pumpWidget(
       _app(
         cubit,
         Builder(
           builder: (context) => TextButton(
-            onPressed: () => composeRequest(
+            onPressed: () => selectRequestTarget(
               context,
               cubit.state.threads['bot']!,
-              target: 'worker',
+              targetId: 'worker',
               supplement: true,
             ),
             child: const Text('Compose'),
@@ -1277,8 +1295,6 @@ void main() {
       ),
     );
     await tester.tap(find.text('Compose'));
-    await tester.pumpAndSettle();
-    await tester.enterText(_key('bot_request_text'), 'Add this');
     await tester.pumpAndSettle();
   }
 
@@ -1302,21 +1318,60 @@ void main() {
         ],
       }),
     );
-    await openRequest(tester);
+    await openTargetPicker(tester);
     expect(find.text('worker').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
+    'target picker shortens home paths in display while preserving raw roots in expected payload',
+    (tester) async {
+      cubit.projects([
+        BotProject({
+          'id': 'project',
+          'name': 'App',
+          'roots': ['/Users/alice/workspace/app'],
+        }),
+      ]);
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_delegate'));
+      await tester.pumpAndSettle();
+      expect(find.text('~/workspace/app'), findsOneWidget);
+      expect(find.text('/Users/alice/workspace/app'), findsNothing);
+      await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('bot_chat_input'), 'Check build');
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single['expected'], {
+        'roots': ['/Users/alice/workspace/app'],
+      });
+    },
+  );
+
+  testWidgets(
     'a pending reply allows just a supplement and owner stop, retry preserves operation id',
     (tester) async {
       cubit.show(_thread(status: 'sent', worker: 'running'));
-      await openRequest(tester);
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_delegate'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('既存のセッション'));
+      await tester.pumpAndSettle();
       expect(_key('bot_request_send'), findsNothing);
       expect(_key('bot_request_supplement'), findsOneWidget);
       expect(_key('bot_request_stop'), findsOneWidget);
-      cubit.failWith = 'timeout';
+      await tester.tap(_key('bot_request_supplement'));
+      await tester.pumpAndSettle();
       await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('bot_chat_input'), 'Add this');
+      await tester.pumpAndSettle();
+      cubit.failWith = 'timeout';
+      await tester.tap(_key('bot_send'));
       await tester.pumpAndSettle();
       expect(cubit.commands.single['action'], {
         'kind': 'supplement',
@@ -1329,8 +1384,7 @@ void main() {
         'projectId': 'project',
       });
       cubit.failWith = null;
-      await tester.ensureVisible(_key('bot_execute'));
-      await tester.tap(_key('bot_execute'));
+      await tester.tap(_key('bot_send'));
       await tester.pumpAndSettle();
       expect(cubit.commands, hasLength(2));
       expect(
@@ -1345,8 +1399,25 @@ void main() {
     'worker finishing while composing cannot silently change supplement to send',
     (tester) async {
       cubit.show(_thread(status: 'sent', worker: 'running'));
-      await openRequest(tester);
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_delegate'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('既存のセッション'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_request_supplement'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('bot_chat_input'), 'Add this');
+      await tester.pumpAndSettle();
+
       cubit.show(_thread(status: 'reply'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(_key('bot_send')).onPressed, isNull);
+      expect(cubit.commands, isEmpty);
+
+      await tester.tap(_key('bot_instruction_bar'));
       await tester.pumpAndSettle();
       expect(_key('bot_request_supplement'), findsNothing);
       expect(_key('bot_request_send'), findsOneWidget);
@@ -1355,9 +1426,12 @@ void main() {
         isNull,
       );
       expect(cubit.commands, isEmpty);
+
       await tester.tap(_key('bot_request_send'));
       await tester.pumpAndSettle();
       await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_send'));
       await tester.pumpAndSettle();
       expect(cubit.commands.single['action'], {
         'kind': 'send',

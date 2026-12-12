@@ -11,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import 'bot_client.dart';
 import 'bot_models.dart';
+import 'bot_project_picker.dart';
 import 'bot_ui.dart';
 import 'bot_watches.dart';
 import 'state/bot_cubit.dart';
@@ -291,19 +292,6 @@ Future<BotTargetPickerResult?> selectRequestTarget(
   ),
 );
 
-/// Compatibility wrapper forwarding to [selectRequestTarget].
-Future<BotTargetPickerResult?> composeRequest(
-  BuildContext context,
-  BotThread thread, {
-  String? target,
-  bool supplement = false,
-}) => selectRequestTarget(
-  context,
-  thread,
-  targetId: target,
-  supplement: supplement,
-);
-
 /// Bottom sheet for choosing a worker destination (start new worker vs
 /// existing session + action) to feed into the unified chat composer, or
 /// directly stopping an owned worker.
@@ -561,7 +549,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(l.botWorktree, style: theme.textTheme.titleSmall),
                 subtitle: Text(
-                  matchedProject?.roots.join('\n') ?? '',
+                  matchedProject?.roots.map(shortenHomePath).join('\n') ?? '',
                   style: theme.textTheme.bodySmall?.copyWith(color: secondary),
                 ),
                 value: _worktree,
