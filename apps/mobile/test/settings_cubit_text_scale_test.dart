@@ -126,28 +126,31 @@ void main() {
       await restored.close();
     });
 
-    test('extended Codex Efforts default off and persist', () async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final cubit = SettingsCubit(prefs);
+    test(
+      'Codex effort and Persistent controls default on and persist',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final cubit = SettingsCubit(prefs);
 
-      expect(cubit.state.showExtendedCodexEfforts, isFalse);
+        expect(cubit.state.showExtendedCodexEfforts, isTrue);
 
-      cubit.setShowExtendedCodexEfforts(true);
-      expect(cubit.state.showCodexPersistent, isFalse);
-      cubit.setShowCodexPersistent(true);
+        cubit.setShowExtendedCodexEfforts(false);
+        expect(cubit.state.showCodexPersistent, isTrue);
+        cubit.setShowCodexPersistent(false);
 
-      expect(cubit.state.showExtendedCodexEfforts, isTrue);
-      expect(prefs.getBool('settings_show_extended_codex_efforts'), isTrue);
+        expect(cubit.state.showExtendedCodexEfforts, isFalse);
+        expect(prefs.getBool('settings_show_extended_codex_efforts'), isFalse);
 
-      await cubit.close();
+        await cubit.close();
 
-      final restored = SettingsCubit(prefs);
-      expect(restored.state.showExtendedCodexEfforts, isTrue);
-      expect(restored.state.showCodexPersistent, isTrue);
+        final restored = SettingsCubit(prefs);
+        expect(restored.state.showExtendedCodexEfforts, isFalse);
+        expect(restored.state.showCodexPersistent, isFalse);
 
-      await restored.close();
-    });
+        await restored.close();
+      },
+    );
 
     test('persists enabled agents through new session tabs', () async {
       SharedPreferences.setMockInitialValues({});

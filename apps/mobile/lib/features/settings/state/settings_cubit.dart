@@ -274,8 +274,8 @@ class SettingsCubit extends Cubit<SettingsState> {
     final autoRenameCodexSessions =
         prefs.getBool(_keyAutoRenameCodexSessions) ?? true;
     final showExtendedCodexEfforts =
-        prefs.getBool(_keyShowExtendedCodexEfforts) ?? false;
-    final showCodexPersistent = prefs.getBool(_keyShowCodexPersistent) ?? false;
+        prefs.getBool(_keyShowExtendedCodexEfforts) ?? true;
+    final showCodexPersistent = prefs.getBool(_keyShowCodexPersistent) ?? true;
     final defaultInputDelivery =
         InputDelivery.fromValue(prefs.getString(_keyDefaultInputDelivery)) ??
         InputDelivery.queue;
