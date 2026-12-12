@@ -64,6 +64,34 @@ String botStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
   _ => l.botReady,
 };
 
+String botStoryStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
+  BotProfile(calling: true) => l.botConnected,
+  BotProfile(error: final e?) when e.isNotEmpty => l.botError,
+  BotProfile(waiting: true) => l.botWaiting,
+  BotProfile(busy: true) => l.botBusy,
+  BotProfile(unread: final id?) when id.isNotEmpty => l.botUnreadShort,
+  _ => l.botReady,
+};
+
+Color botStoryStatusColor(BuildContext context, BotProfile bot) {
+  final colors = Theme.of(context).colorScheme;
+  return switch (bot) {
+    BotProfile(calling: true) => colors.primary,
+    BotProfile(error: final e?) when e.isNotEmpty => colors.error,
+    BotProfile(waiting: true) => colors.tertiary,
+    BotProfile(busy: true) => colors.primary,
+    BotProfile(unread: final id?) when id.isNotEmpty => colors.primary,
+    _ => botSecondaryText(context),
+  };
+}
+
+bool botStoryStatusEmphasized(BotProfile bot) =>
+    bot.calling ||
+    (bot.error?.isNotEmpty ?? false) ||
+    bot.waiting ||
+    bot.busy ||
+    (bot.unread?.isNotEmpty ?? false);
+
 String botError(AppLocalizations l, String code) => switch (code) {
   'unsupported' => l.botUpdate,
   'unsupported_effort' => l.botEffortUnavailable,

@@ -2289,6 +2289,7 @@
   "botWaiting": "Review needed",
   "botError": "Error",
   "botUnread": "Unread report",
+  "botUnreadShort": "Unread",
   "botWorkers": "Workers",
   "botRemoved": "Deleted bot",
   "botOrigin": "Open original request",

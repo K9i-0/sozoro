@@ -2296,6 +2296,7 @@
   "botWaiting": "待确认",
   "botError": "出错",
   "botUnread": "未读报告",
+  "botUnreadShort": "未读",
   "botWorkers": "工作会话",
   "botRemoved": "已删除的 Bot",
   "botOrigin": "打开原始请求",

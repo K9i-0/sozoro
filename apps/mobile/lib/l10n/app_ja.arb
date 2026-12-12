@@ -2517,6 +2517,7 @@
   "botWaiting": "確認待ち",
   "botError": "エラー",
   "botUnread": "未読の報告",
+  "botUnreadShort": "未読",
   "botWorkers": "担当 worker",
   "botRemoved": "削除済みの Bot",
   "botOrigin": "起動元の依頼を開く",

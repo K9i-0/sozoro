@@ -6028,6 +6028,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botUnread => '읽지 않은 보고';
 
   @override
+  String get botUnreadShort => '안 읽음';
+
+  @override
   String get botWorkers => '담당 작업 세션';
 
   @override

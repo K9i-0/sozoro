@@ -11087,6 +11087,12 @@ abstract class AppLocalizations {
   /// **'未読の報告'**
   String get botUnread;
 
+  /// No description provided for @botUnreadShort.
+  ///
+  /// In ja, this message translates to:
+  /// **'未読'**
+  String get botUnreadShort;
+
   /// No description provided for @botWorkers.
   ///
   /// In ja, this message translates to:

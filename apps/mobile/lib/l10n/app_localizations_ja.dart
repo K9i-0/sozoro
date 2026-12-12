@@ -5987,6 +5987,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botUnread => '未読の報告';
 
   @override
+  String get botUnreadShort => '未読';
+
+  @override
   String get botWorkers => '担当 worker';
 
   @override

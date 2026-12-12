@@ -33,10 +33,11 @@ class BotStories extends StatelessWidget {
     final first = state.bots.isEmpty;
     final scaler = MediaQuery.textScalerOf(context);
     final labelSize = scaler.scale(12);
+    final statusSize = scaler.scale(10);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: SizedBox(
-        height: 62 + labelSize * 1.4,
+        height: 64 + labelSize * 1.4 + statusSize * 1.35,
         child: ListView.builder(
           key: const ValueKey('bot_stories'),
           scrollDirection: Axis.horizontal,
@@ -61,6 +62,10 @@ class BotStories extends StatelessWidget {
                   botStatus(l, bot),
                   if (bot.calling) l.botConnected,
                 ].join(' · '),
+                statusLabel: botStoryStatus(l, bot),
+                statusColor: botStoryStatusColor(context, bot),
+                statusEmphasized: botStoryStatusEmphasized(bot),
+                statusKey: ValueKey('bot_story_status_${bot.id}'),
                 unread: bot.unread != null,
                 onTap: () => openBots(context, id: bot.id),
                 child: BotAvatar(bot: bot, size: 50),
@@ -90,11 +95,19 @@ class _Story extends StatelessWidget {
     required this.child,
     required this.onTap,
     this.status,
+    this.statusLabel,
+    this.statusColor,
+    this.statusEmphasized = false,
+    this.statusKey,
     this.unread = false,
   });
 
   final String label;
   final String? status;
+  final String? statusLabel;
+  final Color? statusColor;
+  final bool statusEmphasized;
+  final Key? statusKey;
   final Widget child;
   final VoidCallback onTap;
   final bool unread;
@@ -113,28 +126,52 @@ class _Story extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              child,
-              const SizedBox(height: 5),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    height: 1.35,
-                    letterSpacing: 0,
-                    color: status == null
-                        ? botSecondaryText(context)
-                        : theme.colorScheme.onSurface,
-                    fontWeight: unread ? FontWeight.w700 : null,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                child,
+                const SizedBox(height: 5),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      height: 1.35,
+                      letterSpacing: 0,
+                      color: status == null
+                          ? botSecondaryText(context)
+                          : theme.colorScheme.onSurface,
+                      fontWeight: unread ? FontWeight.w700 : null,
+                    ),
                   ),
                 ),
-              ),
-            ],
+                if (statusLabel != null) ...[
+                  const SizedBox(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Text(
+                      statusLabel!,
+                      key: statusKey,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10,
+                        height: 1.25,
+                        letterSpacing: 0,
+                        color: statusColor ?? botSecondaryText(context),
+                        fontWeight: statusEmphasized
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
@@ -336,46 +373,136 @@ class _BotCard extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(Icons.folder_outlined, size: 15, color: secondary),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      projects.isEmpty ? l.botNoProjects : projects,
-                      maxLines: projects.isEmpty ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: secondary,
-                      ),
-                    ),
-                  ),
-                  if (bot.workers > 0) ...[
-                    const SizedBox(width: 10),
-                    Tooltip(
-                      message: '${l.botWorkers} ${bot.workers}',
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.account_tree_outlined,
-                            size: 14,
-                            color: secondary,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            '${bot.workers}',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: secondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+              _BotCardFooter(bot: bot, projects: projects),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotCardFooter extends StatelessWidget {
+  const _BotCardFooter({required this.bot, required this.projects});
+
+  final BotProfile bot;
+  final String projects;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final secondary = botSecondaryText(context);
+    final badges = <Widget>[
+      if (bot.workers > 0)
+        _BotMetaBadge(
+          key: ValueKey('bot_card_workers_${bot.id}'),
+          icon: Icons.account_tree_outlined,
+          count: bot.workers,
+          tooltip: '${l.botWorkers} ${bot.workers}',
+          color: secondary,
+        ),
+      if (bot.pending > 0)
+        _BotMetaBadge(
+          key: ValueKey('bot_card_pending_${bot.id}'),
+          icon: Icons.pending_actions_rounded,
+          count: bot.pending,
+          tooltip: '${l.botPending} ${bot.pending}',
+          color: bot.waiting ? theme.colorScheme.primary : secondary,
+          emphasized: bot.waiting,
+        ),
+      if (bot.watchCount > 0)
+        _BotMetaBadge(
+          key: ValueKey('bot_card_watches_${bot.id}'),
+          icon: Icons.notifications_none_rounded,
+          count: bot.watchCount,
+          tooltip: '${l.botWatches} ${bot.watchCount}',
+          color: secondary,
+        ),
+    ];
+
+    final projectRow = Row(
+      children: [
+        Icon(Icons.folder_outlined, size: 15, color: secondary),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            projects.isEmpty ? l.botNoProjects : projects,
+            maxLines: projects.isEmpty ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(color: secondary),
+          ),
+        ),
+      ],
+    );
+
+    if (badges.isEmpty) return projectRow;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final estimatedBadgesWidth =
+            badges.length * (18 + scaler.scale(24)) + (badges.length - 1) * 10;
+        final stack = constraints.maxWidth - estimatedBadgesWidth < 96;
+        if (stack) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              projectRow,
+              const SizedBox(height: 6),
+              Wrap(spacing: 10, runSpacing: 4, children: badges),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: projectRow),
+            const SizedBox(width: 10),
+            for (var i = 0; i < badges.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              badges[i],
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _BotMetaBadge extends StatelessWidget {
+  const _BotMetaBadge({
+    super.key,
+    required this.icon,
+    required this.count,
+    required this.tooltip,
+    required this.color,
+    this.emphasized = false,
+  });
+
+  final IconData icon;
+  final int count;
+  final String tooltip;
+  final Color color;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium?.copyWith(
+      color: color,
+      fontWeight: emphasized ? FontWeight.w600 : null,
+    );
+    return Semantics(
+      label: tooltip,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: tooltip,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Text('$count', style: style),
+          ],
         ),
       ),
     );

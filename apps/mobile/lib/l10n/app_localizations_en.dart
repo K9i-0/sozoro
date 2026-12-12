@@ -6223,6 +6223,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botUnread => 'Unread report';
 
   @override
+  String get botUnreadShort => 'Unread';
+
+  @override
   String get botWorkers => 'Workers';
 
   @override

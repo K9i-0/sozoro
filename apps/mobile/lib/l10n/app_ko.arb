@@ -2156,6 +2156,7 @@
   "botWaiting": "확인 대기",
   "botError": "오류",
   "botUnread": "읽지 않은 보고",
+  "botUnreadShort": "안 읽음",
   "botWorkers": "담당 작업 세션",
   "botRemoved": "삭제된 Bot",
   "botOrigin": "원래 요청 열기",

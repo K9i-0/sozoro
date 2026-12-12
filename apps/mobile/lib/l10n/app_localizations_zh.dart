@@ -5916,6 +5916,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botUnread => '未读报告';
 
   @override
+  String get botUnreadShort => '未读';
+
+  @override
   String get botWorkers => '工作会话';
 
   @override
