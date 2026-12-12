@@ -10,13 +10,17 @@ import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
 
 class BotAvatar extends StatefulWidget {
-  const BotAvatar({
-    super.key,
-    this.bot,
-    this.preview,
-    this.size = 48,
-    this.plain = false,
-  });
+  const BotAvatar({super.key, this.bot, this.preview, this.size = 48})
+    : plain = false;
+
+  /// A static sender icon for a message or a session's project label.
+  const BotAvatar.inline({super.key, required this.bot})
+    : size = inlineSize,
+      plain = true,
+      preview = null;
+
+  static const inlineSize = 17.0;
+
   final BotProfile? bot;
   final BotArtwork? preview;
   final double size;

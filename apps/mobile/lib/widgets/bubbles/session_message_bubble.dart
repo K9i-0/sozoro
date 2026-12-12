@@ -143,7 +143,7 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
                     if (bot == null)
                       ProviderIcon(provider, size: 14, color: accent)
                     else
-                      BotAvatar(bot: bot, size: 18, plain: true),
+                      BotAvatar.inline(bot: bot),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(

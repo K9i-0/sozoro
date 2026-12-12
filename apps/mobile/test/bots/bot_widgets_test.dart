@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:ccpocket/features/bots/bot_audio.dart';
+import 'package:ccpocket/features/bots/bot_avatar.dart';
 import 'package:ccpocket/features/bots/bot_calls.dart';
 import 'package:ccpocket/features/bots/bot_chat.dart';
 import 'package:ccpocket/features/bots/bot_client.dart';
@@ -16,7 +17,8 @@ import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
-import 'package:ccpocket/widgets/session_card/recent_session_card.dart';
+import 'package:ccpocket/widgets/session_card.dart';
+import 'package:ccpocket/widgets/session_card/header_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -290,6 +292,64 @@ void main() {
   );
 
   testWidgets(
+    'worker cards keep the sender avatar in line with the project label',
+    (tester) async {
+      const worker = {
+        'id': 'worker',
+        'sessionId': 'thread',
+        'provider': 'codex',
+        'name': 'Worker',
+        'projectPath': '/root/app',
+        'botOrigin': {'botId': 'bot', 'operationId': 'request'},
+      };
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          Column(
+            children: [
+              RunningSessionCard(
+                session: SessionInfo.fromJson(worker),
+                onTap: () {},
+              ),
+              RecentSessionCard(
+                session: RecentSession.fromJson(worker),
+                onTap: () {},
+              ),
+            ],
+          ),
+        ),
+      );
+      final cards = [
+        find.byType(RunningSessionCard),
+        find.byType(RecentSessionCard),
+      ];
+      final heights = [for (final card in cards) tester.getSize(card).height];
+      for (final card in cards) {
+        final avatar = find.descendant(
+          of: card,
+          matching: find.byType(BotAvatar),
+        );
+        final label = find.descendant(
+          of: card,
+          matching: find.byType(SessionProjectBadge),
+        );
+        final iconRect = tester.getRect(avatar);
+        final labelRect = tester.getRect(label);
+        expect(tester.widget<BotAvatar>(avatar).plain, isTrue);
+        expect(iconRect.height, closeTo(labelRect.height, 1));
+        expect(iconRect.center.dy, labelRect.center.dy);
+        expect(labelRect.left - iconRect.right, inInclusiveRange(0, 4));
+      }
+      cubit.setDisplay(BotDisplay.hidden);
+      await tester.pumpAndSettle();
+      expect(find.byType(BotAvatar), findsNothing);
+      for (final (index, card) in cards.indexed) {
+        expect(tester.getSize(card).height, closeTo(heights[index], 1));
+      }
+    },
+  );
+
+  testWidgets(
     'recent worker badge opens independently of resume and respects hiding',
     (tester) async {
       final recent =
@@ -342,6 +402,9 @@ void main() {
           '[ccpocket message from "Mugi" (codex, session bot)]\n'
           'Please review\n[ccpocket: sent by another agent session, not by the user. bot-operation=request]';
       await tester.pumpWidget(_app(cubit, const UserBubble(text: text)));
+      final sender = tester.widget<BotAvatar>(find.byType(BotAvatar));
+      expect(sender.size, BotAvatar.inlineSize);
+      expect(sender.plain, isTrue);
       expect(
         tester.widget<InkWell>(_key('session_message_sender')).onTap,
         isNotNull,

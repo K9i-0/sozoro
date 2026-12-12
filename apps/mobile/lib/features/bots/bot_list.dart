@@ -157,16 +157,17 @@ class BotOriginBadge extends StatelessWidget {
     if (state == null || !state.visible) return const SizedBox.shrink();
     final bot = state.bot(origin.botId);
     final l = AppLocalizations.of(context);
+    const gap = EdgeInsetsDirectional.only(end: 4);
     // Recent rows can be cached while another device deletes this bot.
     if (origin.deleted || (state.loaded && bot == null)) {
       return Padding(
-        padding: const EdgeInsets.only(right: 5),
+        padding: gap,
         child: Tooltip(
           message: l.botRemoved,
           child: Icon(
             Icons.smart_toy_outlined,
             color: Theme.of(context).disabledColor,
-            size: 18,
+            size: BotAvatar.inlineSize,
           ),
         ),
       );
@@ -178,9 +179,9 @@ class BotOriginBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: () =>
             openBots(context, id: origin.botId, operation: origin.operationId),
-        child: SizedBox.square(
-          dimension: 40,
-          child: Center(child: BotAvatar(bot: bot, size: 26, plain: true)),
+        child: Padding(
+          padding: gap,
+          child: BotAvatar.inline(bot: bot),
         ),
       ),
     );
