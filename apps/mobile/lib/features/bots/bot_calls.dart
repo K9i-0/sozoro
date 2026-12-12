@@ -150,7 +150,7 @@ Future<List<String>?> _confirmSharing(
       l.botClaudeHint,
       bot.name,
       '',
-      ...claude.map(_sessionName),
+      for (final session in claude) '${_sessionTitle(session)} · ${session.id}',
     ].join('\n'),
     action: l.botShare,
   );
@@ -158,9 +158,21 @@ Future<List<String>?> _confirmSharing(
 }
 
 String providerFromSession(SessionInfo session) => session.provider ?? 'claude';
-String _sessionName(SessionInfo session) => [
-  session.workspace?.projectName ?? session.projectPath.split('/').last,
+String _sessionTitle(SessionInfo session) => [
+  session.projectName,
   if (session.name?.isNotEmpty ?? false) session.name,
+].join(' · ');
+
+String _sessionDetails(AppLocalizations l, SessionInfo session) => [
+  botProviderName(providerFromSession(session)),
+  switch (session.status) {
+    'idle' => l.liteModeIdle,
+    'running' => l.liteModeRunning,
+    'starting' => l.liteModeStarting,
+    'waiting_approval' => l.liteModeWaiting,
+    'compacting' => l.liteModeCompacting,
+    _ => session.status,
+  },
   session.id,
 ].join(' · ');
 
@@ -207,10 +219,8 @@ Future<List<String>?> _select(BuildContext context, {BotCallState? call}) {
                     for (final session in sessions)
                       CheckboxListTile(
                         key: ValueKey('bot_target_${session.id}'),
-                        title: Text(_sessionName(session)),
-                        subtitle: Text(
-                          '${botProviderName(providerFromSession(session))} · ${session.status}',
-                        ),
+                        title: Text(_sessionTitle(session)),
+                        subtitle: Text(_sessionDetails(l, session)),
                         value: selected.contains(session.id),
                         onChanged: (checked) => update(() {
                           if (checked == true) {

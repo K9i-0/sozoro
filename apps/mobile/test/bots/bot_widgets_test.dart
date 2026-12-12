@@ -235,6 +235,61 @@ void main() {
   );
 
   testWidgets(
+    'call targets with the same name show their status and distinct IDs',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      for (final (id, status) in [
+        ('a1', 'idle'),
+        ('a2', 'running'),
+        ('a3', 'stopped'),
+      ]) {
+        bridge.sessions.add(
+          SessionInfo.fromJson({
+            'id': id,
+            'provider': 'codex',
+            'name': 'Review',
+            'projectPath': r'C:\Work\App',
+            'status': status,
+          }),
+        );
+      }
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          RepositoryProvider<BridgeService>.value(
+            value: bridge,
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => selectSessionsForCall(context),
+                child: const Text('Select'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+      expect(find.text('App · Review'), findsNWidgets(2));
+      expect(find.text('Codex · 待機中 · a1'), findsOneWidget);
+      expect(find.text('Codex · 実行中 · a2'), findsOneWidget);
+      expect(_key('bot_target_a3'), findsNothing);
+      await tester.tap(_key('bot_target_a2'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CheckboxListTile>(_key('bot_target_a1')).value,
+        isFalse,
+      );
+      expect(
+        tester.widget<CheckboxListTile>(_key('bot_target_a2')).value,
+        isTrue,
+      );
+      expect(find.text('通話 · 1'), findsOneWidget);
+      expect(cubit.commands, isEmpty);
+    },
+  );
+
+  testWidgets(
     'recent worker badge opens independently of resume and respects hiding',
     (tester) async {
       final recent =
