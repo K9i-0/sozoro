@@ -6221,6 +6221,7 @@ class RecentSessionSearchMatch {
 
 class RecentSession {
   final String sessionId;
+  final BotOrigin? botOrigin;
   final String? provider;
   final String? rawPermissionMode;
 
@@ -6258,6 +6259,7 @@ class RecentSession {
 
   const RecentSession({
     required this.sessionId,
+    this.botOrigin,
     this.provider,
     this.rawPermissionMode,
     this.name,
@@ -6362,6 +6364,7 @@ class RecentSession {
         _ => null,
       },
       searchMatch: RecentSessionSearchMatch.tryParse(json['searchMatch']),
+      botOrigin: BotOrigin.tryParse(json['botOrigin']),
     );
   }
 
@@ -6396,6 +6399,7 @@ class RecentSession {
       provider: provider,
       rawPermissionMode: rawPermissionMode,
       name: clearName ? null : (name ?? this.name),
+      botOrigin: botOrigin,
       agentNickname: agentNickname,
       agentRole: agentRole,
       summary: summary,
@@ -6431,6 +6435,7 @@ class RecentSession {
   }) {
     return RecentSession(
       sessionId: sessionId,
+      botOrigin: botOrigin,
       provider: provider,
       rawPermissionMode: rawPermissionMode,
       name: name,
@@ -6537,6 +6542,9 @@ class BotOrigin {
   final String operationId;
   final String? name;
   final bool deleted;
+
+  static BotOrigin? tryParse(Object? value) =>
+      value is Map<String, dynamic> ? BotOrigin.fromJson(value) : null;
 
   factory BotOrigin.fromJson(Map<String, dynamic> json) => BotOrigin(
     botId: json['botId'] as String,
@@ -6843,10 +6851,7 @@ class SessionInfo {
       backgroundTaskCount: json['backgroundTaskCount'] as int? ?? 0,
       backgroundAgentCount: json['backgroundAgentCount'] as int? ?? 0,
       terminalCount: json['terminalCount'] as int? ?? 0,
-      botOrigin: switch (json['botOrigin']) {
-        final Map<String, dynamic> origin => BotOrigin.fromJson(origin),
-        _ => null,
-      },
+      botOrigin: BotOrigin.tryParse(json['botOrigin']),
       workspace: switch (json['workspace']) {
         final Map workspace => SessionWorkspaceInfo.fromJson(
           Map<String, dynamic>.from(workspace),

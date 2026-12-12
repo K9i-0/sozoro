@@ -85,8 +85,13 @@ export class BotScope {
     if (live && (!live.target?.conversationId ||
         live.target.conversationId === session.claudeSessionId)) return live;
     if (!session.claudeSessionId) return;
-    return this.store.operations.find(op => op.action.kind === "start" &&
-      op.target?.provider === session.provider && op.target.conversationId === session.claudeSessionId);
+    return this.store.worker(session.provider, session.claudeSessionId);
+  }
+
+  originLabel(origin?: BotOperation) {
+    if (!origin) return;
+    const owner = this.store.bots.find(item => item.id === origin.botId);
+    return { botId: origin.botId, operationId: origin.id, name: owner?.name, deleted: !owner };
   }
 
   targets(bot: BotRecord, claude: ReadonlySet<string> = new Set(), catalog = false): BotTarget[] {

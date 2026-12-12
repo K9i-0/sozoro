@@ -41,6 +41,7 @@ export class BotStore {
   private readonly file: string;
   private readonly index: string;
   private indexed = -1;
+  private workerIndex?: Map<string, BotOperation>;
   readonly available: boolean;
   readonly privacyUnknown: boolean;
 
@@ -111,6 +112,20 @@ export class BotStore {
     this.save();
   }
 
+  /** Index by provider and durable thread id. History pages can contain
+   * hundreds of entries and must not rescan the ledger for each row. */
+  worker(provider: string, conversationId: string): BotOperation | undefined {
+    if (!this.workerIndex) {
+      this.workerIndex = new Map();
+      for (const op of this.operations) {
+        if (op.action.kind === "start" && op.target?.conversationId) {
+          this.workerIndex.set(op.target.provider + ":" + op.target.conversationId, op);
+        }
+      }
+    }
+    return this.workerIndex.get(provider + ":" + conversationId);
+  }
+
   bot(id: string): BotRecord {
     const bot = this.bots.find((item) => item.id === id);
     requireBot(bot, "bot_not_found");
@@ -133,6 +148,7 @@ export class BotStore {
 
   save(): void {
     requireBot(this.available, "invalid_store");
+    this.workerIndex = undefined;
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     if (this.indexed !== this.privateThreads.size) {
       atomicWrite(this.index, JSON.stringify([...this.privateThreads]));

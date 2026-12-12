@@ -565,8 +565,12 @@ export function enrichRecentSessionWorkspace(
     provider,
     providerSessionId,
   );
+  const botOrigin = server.bots?.scope.originLabel(
+    server.bots.store.worker(provider, providerSessionId),
+  );
   return {
     ...value,
+    ...(botOrigin ? { botOrigin } : {}),
     workspace: workspace ?? {
       kind: "unassigned",
       rootPaths: projectPath ? [projectPath] : [],

@@ -53,8 +53,7 @@ export function runtimeSessionWithWorkspace(
   const workspace = session
     ? workspaceForRuntimeSession(server, session)
     : undefined;
-  const origin = session && server.bots?.scope.origin(session);
-  const owner = origin && server.bots.store.bots.find(item => item.id === origin.botId);
+  const botOrigin = session && server.bots?.scope.originLabel(server.bots.scope.origin(session));
   const terminalCount = terminalCountForSession(
     server,
     summary,
@@ -62,8 +61,7 @@ export function runtimeSessionWithWorkspace(
   );
   return {
     ...summary,
-    ...(origin ? { botOrigin: { botId: origin.botId, operationId: origin.id,
-      name: owner?.name, deleted: !owner } } : {}),
+    ...(botOrigin ? { botOrigin } : {}),
     ...(workspace ? { workspace } : {}),
     ...(terminalCount > 0 ? { terminalCount } : {}),
   };

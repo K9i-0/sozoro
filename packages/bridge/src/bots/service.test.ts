@@ -7,6 +7,7 @@ import type { WebSocket } from "ws";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import type { SessionMessengerHost, SessionToolHost } from "../session-messaging.js";
 import { isPathAllowed, prepareFileDownload } from "../websocket/file-access.js";
+import { enrichRecentSessionWorkspace } from "../websocket/recent-sessions.js";
 import { BotService } from "./service.js";
 import { BotStore } from "./store.js";
 import { WorkerMailbox } from "./worker-mailbox.js";
@@ -265,6 +266,7 @@ describe("bot coordination", () => {
       provider: worker.provider, conversationId: worker.claudeSessionId, sessionId: "old",
     }, status: "reply" };
     store.operations.push(op as typeof store.operations[number]);
+    store.save();
     expect(service.scope.targets(bot)[0]).toMatchObject({ canSend: true, owned: true });
     expect(service.scope.targets({ ...bot, id: randomUUID() })[0]).toMatchObject({ canSend: false, owned: false });
     worker.claudeSessionId = "fork";
@@ -273,6 +275,33 @@ describe("bot coordination", () => {
     await command("delete", { version: bot.version });
     expect(store.bots).toHaveLength(0);
     expect(service.scope.origin(worker as never)).toBe(op);
+  });
+
+  it("links a stopped worker by provider and thread, including after restart or bot deletion", async () => {
+    const { server, store, home, bot, command } = await fixture();
+    Object.assign(server.workspaceStore!, { resolveRecentWorkspace: () => undefined });
+    const row = { provider: "codex", sessionId: "saved-thread", projectPath: home };
+    const view = (entry = row) => enrichRecentSessionWorkspace(server, entry);
+    expect(view()).not.toHaveProperty("botOrigin");
+    store.operations.push({
+      id: "initial", botId: bot.id, createdAt: 1, updatedAt: 2, status: "reply",
+      action: { kind: "start", provider: "codex", projectId: "project", prompt: "Private task", useWorktree: false },
+      target: { provider: "codex", conversationId: row.sessionId, sessionId: "gone", name: "Task",
+        projectId: "project", projectName: "Project", checkedAt: 2 },
+    });
+    store.save();
+    expect(view()).toMatchObject({
+      botOrigin: { botId: bot.id, operationId: "initial", name: bot.name, deleted: false },
+    });
+    expect(JSON.stringify(view())).not.toContain("Private task");
+    expect(view({ ...row, provider: "antigravity" })).not.toHaveProperty("botOrigin");
+    expect(view({ ...row, sessionId: "fork" })).not.toHaveProperty("botOrigin");
+    expect(view({ ...row, sessionId: "gone" })).not.toHaveProperty("botOrigin");
+    await command("delete", { version: bot.version });
+    const reloaded = new BotService(server, new BotStore(store.root));
+    Object.assign(server, { bots: reloaded });
+    expect(view()).toMatchObject({ botOrigin: { botId: bot.id, operationId: "initial", deleted: true } });
+    expect(JSON.stringify(view())).not.toContain("Alice");
   });
 
   it("only claims an unread report with the right message id and opts in to pushes per device", async () => {
