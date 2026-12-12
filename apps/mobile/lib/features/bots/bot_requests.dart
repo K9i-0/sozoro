@@ -218,17 +218,9 @@ class _RequestComposerState extends State<_RequestComposer> {
                   ),
                 ),
               BotSection(l.botProvider),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'codex', label: Text('Codex')),
-                  ButtonSegment(
-                    value: 'antigravity',
-                    label: Text('Antigravity'),
-                  ),
-                ],
-                selected: {_provider},
-                onSelectionChanged: (value) =>
-                    setState(() => _provider = value.first),
+              BotProviderSelector(
+                value: _provider,
+                onChanged: (value) => setState(() => _provider = value),
               ),
               SwitchListTile.adaptive(
                 key: const ValueKey('bot_worktree'),

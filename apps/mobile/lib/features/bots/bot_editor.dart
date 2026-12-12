@@ -415,17 +415,10 @@ class _BotEditorState extends State<BotEditor> {
                       ],
                       BotSection(l.botProvider),
                       if (bot == null)
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(value: 'codex', label: Text('Codex')),
-                            ButtonSegment(
-                              value: 'antigravity',
-                              label: Text('Antigravity'),
-                            ),
-                          ],
-                          selected: {_provider},
-                          onSelectionChanged: (set) => setState(() {
-                            _provider = set.first;
+                        BotProviderSelector(
+                          value: _provider,
+                          onChanged: (provider) => setState(() {
+                            _provider = provider;
                             _model.clear();
                           }),
                         )

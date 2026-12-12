@@ -3,9 +3,11 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/messages.dart' show Provider;
 import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import '../../services/bridge_service.dart';
+import '../../widgets/provider_selector.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../settings/state/settings_cubit.dart';
 import '../workspace/workspace_layout_metrics.dart';
@@ -260,6 +262,27 @@ class BotScreenUnavailable extends StatelessWidget {
       ),
     );
   }
+}
+
+class BotProviderSelector extends StatelessWidget {
+  const BotProviderSelector({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => ProviderSelector(
+    keyPrefix: 'bot_provider',
+    options: const [Provider.codex, Provider.antigravity],
+    selected: providerFromRaw(value),
+    onChanged: (provider) {
+      if (provider.value != value) onChanged(provider.value);
+    },
+  );
 }
 
 class BotSection extends StatelessWidget {
