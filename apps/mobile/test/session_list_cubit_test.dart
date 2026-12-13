@@ -202,6 +202,8 @@ class MockBridgeService extends BridgeService {
   }
 
   bool supportsFilters = false;
+  @override
+  bool get supportsRecentSessionOrigin => supportsFilters;
   final _filtersAvailable = StreamController<void>.broadcast();
 
   @override
@@ -295,6 +297,65 @@ void main() {
   });
 
   group('SessionListCubit', () {
+    test('failed origin switch cannot expose the previous list', () async {
+      mockBridge.supportsFilters = true;
+      mockBridge.emitSessions([
+        _session(id: 'old', projectPath: '/a'),
+      ], hasMore: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.sessions, hasLength(1));
+      cubit.selectRecentOrigin(const RecentOrigin.bot('abc'));
+      mockBridge.emitRecentSessionsFailure();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.sessions, isEmpty);
+      expect(cubit.state.hasMore, isFalse);
+    });
+
+    test('restores independent origins by bridge and never persists temporary expansion', () async {
+      mockBridge.supportsFilters = true;
+      mockBridge.mockLastUrl = 'ws://one:8766?token=private';
+      mockBridge.emitConnected();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.runningManualOnly, isFalse);
+      expect(cubit.state.recentOrigin, RecentOrigin.all);
+      cubit.setRunningManualOnly(true);
+      cubit.toggleWorkersExpanded();
+      expect(cubit.state.workersExpanded, isTrue);
+      cubit.setProjectFilters({'project:a', 'project:b'});
+      cubit.togglePinnedOnly();
+      cubit.selectRecentOrigin(const RecentOrigin.bot('abc'));
+      expect(mockBridge.lastExtraFilters.originBotId, 'abc');
+      expect(mockBridge.lastExtraFilters.sessionOrigin, 'worker');
+      expect(mockBridge.lastExtraFilters.pinnedOnly, isTrue);
+      expect(mockBridge.lastExtraFilters.projectKeys, [
+        'project:a',
+        'project:b',
+      ]);
+      mockBridge.emitBridgeCleared();
+      mockBridge.mockLastUrl = 'ws://two:8766';
+      mockBridge.emitConnected();
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.runningManualOnly, isFalse);
+      expect(cubit.state.workersExpanded, isFalse);
+      expect(cubit.state.recentOrigin, RecentOrigin.all);
+      cubit.selectRecentOrigin(RecentOrigin.manual);
+      expect(mockBridge.lastExtraFilters.originBotId, isNull);
+      await Future<void>.delayed(Duration.zero);
+      await cubit.close();
+      mockBridge.mockLastUrl = 'ws://one:8766?token=changed';
+      cubit = SessionListCubit(bridge: mockBridge);
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.runningManualOnly, isTrue);
+      expect(cubit.state.workersExpanded, isFalse);
+      expect(cubit.state.recentOrigin, const RecentOrigin.bot('abc'));
+      cubit.clearFilters();
+      expect(cubit.state.recentOrigin, RecentOrigin.all);
+      expect(cubit.state.runningManualOnly, isTrue);
+      mockBridge.mockLastUrl = 'ws://two:8766';
+      cubit.refresh();
+      expect(mockBridge.lastExtraFilters.sessionOrigin, 'manual');
+    });
+
     test('prioritizePinned keeps stable priority buckets', () {
       final ordered = prioritizePinned(
         const ['normal-a', 'project-pinned', 'session-pinned', 'normal-b'],

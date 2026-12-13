@@ -1379,7 +1379,43 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(catalog.protocolCapabilities).toContain(
         "recent_sessions_filters_v1",
       );
+      expect(catalog.protocolCapabilities).toContain("recent_session_origin_v1");
       bridge.close();
+    });
+
+    it("pages worker origins across providers and applies pins, project and bot filters before slicing", async () => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer, workspaceStore: workspaceStore as any });
+      try {
+        const internal = bridge as any;
+        internal.antigravityAvailable = true;
+        const rows = fixtureSessions.map(row => ({ ...row, provider: "codex" }));
+        getAllRecentSessionsMock.mockImplementation(async (options: any) => {
+          const filtered = rows.filter(options.sessionFilter);
+          return { sessions: filtered.slice(0, options.limit), hasMore: false };
+        });
+        vi.spyOn(bridge, "listRecentAntigravitySessions").mockResolvedValue(
+          [1, 2].map(i => ({ ...rows[i], provider: "antigravity", sessionId: "agy" + i,
+            modified: "2026-10-2" + (9 - i) + "T00:00:00Z" })) as any,
+        );
+        vi.spyOn(bridge.bots.store, "worker").mockImplementation((_, id) =>
+          id === "a-new" ? undefined : { botId: id === "b-mid" ? "other" : "removed", id } as any);
+        const request = { provider: undefined, includeAntigravity: true, sessionOrigin: "worker", originBotId: "removed" };
+        const first = await list(bridge, { ...request, limit: 2 });
+        expect(ids(first)).toEqual(["c-old", "proj"]);
+        expect(first.hasMore).toBe(true);
+        expect(first.sessions[0].botOrigin.deleted).toBe(true);
+        const next = await list(bridge, { ...request, offset: 2, limit: 2 });
+        expect(ids(next)).toEqual(["agy1", "agy2"]);
+        expect(next.hasMore).toBe(false);
+        expect(ids(await list(bridge, { ...request, projectId: "project-x", requestScope: "project" }))).toEqual(["proj"]);
+        expect(ids(await list(bridge, { ...request, pinnedOnly: true, pinnedSessions: [
+          { provider: "codex", sessionId: "b-mid" }, { provider: "antigravity", sessionId: "agy2" },
+        ] }))).toEqual(["agy2"]);
+        expect(ids(await list(bridge, { provider: "codex", sessionOrigin: "manual" }))).toEqual(["a-new"]);
+        expect(ids(await list(bridge, { provider: "codex", sessionOrigin: "worker" }))).toEqual(["b-mid", "c-old", "proj"]);
+      } finally {
+        bridge.close();
+      }
     });
 
     describe("Antigravity", () => {
@@ -2147,6 +2183,12 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       // First page: base budget; next page of the same query: depth + budget;
       // a different query never inherits the depth.
       expect(maxFiles).toEqual([400, 800, 400]);
+      (bridge as any).antigravityAvailable = true;
+      vi.spyOn(bridge, "listRecentAntigravitySessions").mockResolvedValue([]);
+      const merged = { ...query, provider: undefined, includeAntigravity: true, sessionOrigin: "worker" };
+      await list(bridge, merged);
+      await list(bridge, { ...merged, offset: 3 });
+      expect(getAllRecentSessionsMock.mock.calls.at(-1)![0].contentSearchLimits.maxFiles).toBe(800);
       bridge.close();
     });
 
@@ -2343,6 +2385,10 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         { modifiedAfter: "2026-11-01T00:00:00.000Z" },
         { modifiedBefore: "2026-11-01T00:00:00.000Z" },
         { modifiedBefore: "2026-11-01T00:00:00.000Z", dateField: "created" },
+        { sessionOrigin: "manual" },
+        { sessionOrigin: "worker" },
+        { sessionOrigin: "worker", originBotId: "a" },
+        { sessionOrigin: "worker", originBotId: "b" },
         { pinnedOnly: true, pinnedSessions: [{ provider: "claude", sessionId: "x" }] },
         { pinnedOnly: true, pinnedSessions: [{ provider: "claude", sessionId: "y" }] },
         { pinnedOnly: true, pinnedProjects: [{ projectPath: "/tmp/a" }] },

@@ -219,3 +219,37 @@ class RecentSessionFilters {
 }
 
 enum RecentPinMode { pinnedFirst, pinnedOnly, newestFirst }
+
+/// Omitted on the wire for an unrestricted listing. Bot IDs are local to a
+/// Bridge and independent of a bot's current name or visibility.
+@immutable
+class RecentOrigin {
+  static const all = RecentOrigin._(null);
+  static const manual = RecentOrigin._('manual');
+  static const workers = RecentOrigin._('worker');
+
+  const RecentOrigin._(this.kind) : botId = null;
+  const RecentOrigin.bot(String id) : kind = 'worker', botId = id;
+
+  final String? kind;
+  final String? botId;
+
+  String get preference => botId == null ? kind ?? 'all' : 'bot:$botId';
+
+  static RecentOrigin restore(String? value) {
+    if (value == 'manual') return manual;
+    if (value == 'worker') return workers;
+    if (value != null && value.startsWith('bot:')) {
+      final id = value.substring(4);
+      if (id.trim().isNotEmpty && id.length <= 128) return RecentOrigin.bot(id);
+    }
+    return all;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecentOrigin && kind == other.kind && botId == other.botId;
+
+  @override
+  int get hashCode => Object.hash(kind, botId);
+}

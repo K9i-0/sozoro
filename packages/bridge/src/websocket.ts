@@ -2814,6 +2814,27 @@ export class BridgeWebSocketServer {
           : pinnedOnlyExtras),
       };
     }
+    // Origin-aware clients page the combined timeline, including older
+    // Antigravity workers. Earlier clients count Claude/Codex offsets only.
+    if (msg.sessionOrigin && !msg.provider && msg.includeAntigravity && this.antigravityAvailable) {
+      const offset = msg.offset ?? 0;
+      const limit = msg.limit ?? 20;
+      const [indexed, agy] = await Promise.all([
+        this.listRecentClaudeAndCodexSessions({
+          ...msg, offset: 0, limit: offset + limit,
+          pinnedSessions: offset && !msg.pinnedOnly ? undefined : msg.pinnedSessions,
+        }, offset),
+        listFilteredAntigravitySessions(this, msg),
+      ]);
+      const merged = mergeRecentSessionPages([...indexed.sessions, ...agy.sessions]);
+      return {
+        sessions: merged.slice(offset, offset + limit),
+        hasMore: indexed.hasMore || merged.length > offset + limit,
+        ...(indexed.pinnedSessions || agy.pinnedSessions ? {
+          pinnedSessions: mergeRecentSessionPages([...(indexed.pinnedSessions ?? []), ...(agy.pinnedSessions ?? [])]),
+        } : {}),
+      };
+    }
     const listing = await this.listRecentClaudeAndCodexSessions(msg);
     // Antigravity rows join the first page: its list is small and the
     // other providers page on their own offsets.
@@ -2845,6 +2866,9 @@ export class BridgeWebSocketServer {
 
   private async listRecentClaudeAndCodexSessions(
     msg: Extract<ClientMessage, { type: "list_recent_sessions" }>,
+    // A merged timeline fetches a prefix, but content scans must keep
+    // advancing from the actual page requested by the client.
+    searchOffset = msg.offset ?? 0,
   ): Promise<RecentSessionsListing> {
     const pinnedKeys = pinnedSessionKeysForRecentRequest(msg);
     const listProjects = () => this.workspaceStore?.listProjects() ?? [];
@@ -2919,7 +2943,7 @@ export class BridgeWebSocketServer {
       ? recentSessionsCoalescingKey({ ...msg, offset: 0, limit: undefined })
       : undefined;
     const maxFiles = depthKey
-      ? this.contentSearchMaxFiles(depthKey, offset)
+      ? this.contentSearchMaxFiles(depthKey, searchOffset)
       : undefined;
     const indexed = await listWorkspaceFilteredIndexedSessions(
       this,

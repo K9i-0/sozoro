@@ -74,6 +74,7 @@ class _Harness {
         'pinnedSessions': ?pinnedSessions,
         'offset': request['offset'],
         'requestScope': request['requestScope'],
+        'projectPath': ?request['projectPath'],
         'requestId': request['requestId'],
       }),
     );
@@ -251,6 +252,87 @@ void main() {
     }) as RecentSessionsMessage;
     expect(legacy.pinnedSessions, isNull);
   });
+
+  test('origin filter pages all providers and survives project requests and changes', () async {
+    final harness = await _Harness.start(
+      capabilities: const [
+        'recent_sessions_filters_v1',
+        'recent_session_origin_v1',
+        'antigravity_v1',
+      ],
+    );
+    addTearDown(harness.close);
+    final bridge = harness.bridge;
+    bridge.switchFilter(
+      searchQuery: 'test',
+      extraFilters: const RecentSessionsExtraFilters(
+        sessionOrigin: 'worker',
+        originBotId: 'id1',
+        searchContent: true,
+      ),
+    );
+    final first = await harness.nextRequest();
+    expect(first['sessionOrigin'], 'worker');
+    expect(first['originBotId'], 'id1');
+    expect(first['searchContent'], true);
+    await harness.respond(
+      first,
+      sessions: [
+        _session('c', provider: 'codex'),
+        _session('a', provider: 'antigravity'),
+      ],
+    );
+    bridge.loadMoreRecentSessions(
+      projectPath: '/tmp/project',
+      offset: 2,
+      requestScope: 'project',
+    );
+    final project = await harness.nextRequest();
+    expect(project['originBotId'], 'id1');
+    await harness.respond(project, sessions: [_session('extra')]);
+    bridge.loadMoreRecentSessions();
+    final next = await harness.nextRequest();
+    expect(next['offset'], 2);
+    expect(next['originBotId'], 'id1');
+    for (final id in ['id2', 'id3']) {
+      bridge.switchFilter(
+        extraFilters: RecentSessionsExtraFilters(
+          sessionOrigin: 'worker',
+          originBotId: id,
+        ),
+      );
+      final changed = await harness.nextRequest();
+      expect(changed['originBotId'], id);
+      expect(changed['offset'], 0);
+    }
+  });
+
+  test(
+    'old bridges omit origin and request a refresh on late support',
+    () async {
+      final harness = await _Harness.start(
+        capabilities: const ['recent_sessions_filters_v1'],
+      );
+      addTearDown(harness.close);
+      harness.bridge.switchFilter(
+        extraFilters: const RecentSessionsExtraFilters(
+          sessionOrigin: 'worker',
+          originBotId: 'abc',
+          pinnedOnly: true,
+        ),
+      );
+      final first = await harness.nextRequest();
+      expect(first['pinnedOnly'], true);
+      expect(first.containsKey('originBotId'), false);
+      expect(first.containsKey('sessionOrigin'), false);
+      final announced = harness.bridge.recentSessionFiltersAvailable.first;
+      await harness.announce(const [
+        'recent_sessions_filters_v1',
+        'recent_session_origin_v1',
+      ]);
+      await announced.timeout(const Duration(seconds: 1));
+    },
+  );
 
   group('recent_sessions_filters_v1', () {
     const extra = RecentSessionsExtraFilters(

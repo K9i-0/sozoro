@@ -6093,6 +6093,29 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botUnreadShort => '안 읽음';
 
   @override
+  String get sessionOrigin => '시작 방식';
+
+  @override
+  String get sessionManualOnly => '수동만';
+
+  @override
+  String get sessionWorkersOnly => '워커만';
+
+  @override
+  String showHiddenWorkers(int count) {
+    return '숨겨진 워커 $count개 표시';
+  }
+
+  @override
+  String get hideWorkersAgain => '워커 다시 숨기기';
+
+  @override
+  String get botWorkerHistory => '이 Bot의 기록';
+
+  @override
+  String get workerAttentionVisible => '확인이 필요한 워커는 계속 표시됩니다';
+
+  @override
   String get botWorkers => '담당 작업 세션';
 
   @override

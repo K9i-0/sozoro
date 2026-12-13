@@ -159,6 +159,7 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "claude_fork_v1",
   "message_edit_v1",
   "recent_sessions_filters_v1",
+  "recent_session_origin_v1",
   "context_compaction_v1",
   "shared_state_v1",
   "session_handoff_v1",

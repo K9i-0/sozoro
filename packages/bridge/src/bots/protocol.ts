@@ -390,6 +390,7 @@ export interface BotRecord extends BotConfig {
   watches: BotWatch[];
   schedules: BotSchedule[];
   unread?: string;
+  unreadWorkerFailure?: string;
   error?: string;
   busy?: boolean;
   limitedUntil?: number;

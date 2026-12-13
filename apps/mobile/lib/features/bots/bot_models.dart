@@ -63,6 +63,8 @@ class BotProfile {
       icon = json['icon']?['revision'] as String?,
       lastMessage = json['lastMessage'] as String?,
       unread = json['unread'] as String?,
+      workerIssueId = json['workerIssueId'] as String?,
+      workerIssueStatus = json['workerIssueStatus'] as String?,
       reportSessionId = json['reportSessionId'] as String?,
       error = json['error'] as String?,
       busy = json['busy'] == true,
@@ -78,13 +80,15 @@ class BotProfile {
 
   final String id, name, provider, model, effort, role, persona, memory;
   final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
+  final String? workerIssueId, workerIssueStatus;
   final int version, workers, pending, watchCount, scheduleCount;
   final bool busy, waiting, calling, autoMemory, sozoroAssistant;
   final List<BotNote> notes;
   final List<String> projectIds, sessionIds;
 
   bool get isCodex => provider == 'codex';
-  bool get needsAttention => waiting || unread != null || error != null;
+  bool get needsAttention =>
+      workerIssueId != null || waiting || unread != null || error != null;
   String get providerName => botProviderName(provider);
 
   /// Use plain text for the short card preview. The full report uses Markdown.

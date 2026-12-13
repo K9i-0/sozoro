@@ -152,6 +152,70 @@ class SessionListCubit extends Cubit<SessionListState> {
   /// selection immediately.
   final Map<String, Set<String>> _projectKeysByBridge = {};
   String? _loadedProjectBridgeKey;
+  late SharedPreferences _prefs;
+  // Keep early edits while the initial preference read is in flight.
+  final _runningByBridge = <String, bool>{};
+  final _originByBridge = <String, RecentOrigin>{};
+
+  bool _runningFor(String key) =>
+      _runningByBridge[key] ??
+      _prefs.getBool('running_manual_v1.$key') ??
+      false;
+  RecentOrigin _originFor(String key) =>
+      _originByBridge[key] ??
+      RecentOrigin.restore(_prefs.getString('recent_origin_v1.$key'));
+
+  void setRunningManualOnly(bool value) {
+    final key = _currentBridgeKey;
+    emit(state.copyWith(runningManualOnly: value, workersExpanded: false));
+    if (key == null) return;
+    _runningByBridge[key] = value;
+    _filterPersistQueue = _filterPersistQueue.then((_) async {
+      await _preferencesLoaded;
+      await _prefs.setBool('running_manual_v1.$key', value);
+    });
+  }
+
+  void toggleWorkersExpanded() {
+    if (state.runningManualOnly) {
+      emit(state.copyWith(workersExpanded: !state.workersExpanded));
+    }
+  }
+
+  void _saveOrigin(RecentOrigin origin) {
+    final key = _currentBridgeKey;
+    if (key == null) return;
+    _originByBridge[key] = origin;
+    _filterPersistQueue = _filterPersistQueue.then((_) async {
+      await _preferencesLoaded;
+      await _prefs.setString('recent_origin_v1.$key', origin.preference);
+    });
+  }
+
+  // A failed or delayed first page must never leave rows from another Bot.
+  SessionListState _forOrigin(RecentOrigin origin, {bool force = false}) =>
+      !force && origin == state.recentOrigin
+      ? state
+      : state.copyWith(
+          sessions: const [],
+          hasMore: false,
+          exhaustedProjectPaths: const {},
+          accumulatedProjectPaths: const {},
+          isLoadingMore: false,
+          loadingProjectPaths: const {},
+          projectSessionDisplayLimits: const {},
+          recentOrigin: origin,
+        );
+
+  void selectRecentOrigin(RecentOrigin origin) {
+    if (origin != RecentOrigin.all && !_bridge.supportsRecentSessionOrigin) {
+      return;
+    }
+    _searchDebounce?.cancel();
+    _saveOrigin(origin);
+    emit(_forOrigin(origin, force: true).copyWith(isInitialLoading: true));
+    _requestWithCurrentFilters();
+  }
 
   /// Guards against an asynchronous initial preference load overwriting filter
   /// edits the user made right after startup.
@@ -181,10 +245,19 @@ class SessionListCubit extends Cubit<SessionListState> {
     // filters; ask again once the Bridge announces them.
     _filtersAvailableSub = _bridge.recentSessionFiltersAvailable.listen((_) {
       if (!isClosed &&
-          state.filters.hasEffectiveFilters(
-            hasSearchQuery: state.searchQuery.isNotEmpty,
-          )) {
-        if (!state.isInitialLoading && state.sessions.isEmpty) {
+          (state.recentOrigin != RecentOrigin.all ||
+              state.filters.hasEffectiveFilters(
+                hasSearchQuery: state.searchQuery.isNotEmpty,
+              ))) {
+        if (state.recentOrigin != RecentOrigin.all &&
+            _bridge.supportsRecentSessionOrigin) {
+          emit(
+            _forOrigin(
+              state.recentOrigin,
+              force: true,
+            ).copyWith(isInitialLoading: true),
+          );
+        } else if (!state.isInitialLoading && state.sessions.isEmpty) {
           emit(state.copyWith(isInitialLoading: true));
         }
         _requestWithCurrentFilters();
@@ -232,15 +305,19 @@ class SessionListCubit extends Cubit<SessionListState> {
     _projectFiltersTouched = false;
     final restoredProjects =
         _projectKeysByBridge[bridgeKey] ?? const <String>{};
-    if (!setEquals(state.filters.projectKeys, restoredProjects)) {
-      emit(
-        state.copyWith(
-          filters: state.filters.copyWith(projectKeys: restoredProjects),
-        ),
-      );
-      return true;
-    }
-    return false;
+    final origin = _originFor(bridgeKey);
+    final changed =
+        state.recentOrigin != origin ||
+        !setEquals(state.filters.projectKeys, restoredProjects);
+    emit(
+      _forOrigin(origin).copyWith(
+        filters: state.filters.copyWith(projectKeys: restoredProjects),
+        runningManualOnly: _runningFor(bridgeKey),
+        workersExpanded: false,
+        recentOrigin: origin,
+      ),
+    );
+    return changed;
   }
 
   /// Ask the Bridge for its pins, offering this device's pins as the seed
@@ -313,6 +390,7 @@ class SessionListCubit extends Cubit<SessionListState> {
 
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
+    _prefs = prefs;
     final providerStr = prefs.getString('session_list_provider');
     final namedOnly = prefs.getBool('session_list_named_only');
     final commonFilters = _filterStore.loadCommonFilters(prefs);
@@ -386,21 +464,29 @@ class SessionListCubit extends Cubit<SessionListState> {
             pinnedOnly: prevFilters.pinnedOnly,
           );
 
-    final filtersAffectRequest = _filtersDifferForRequest(
-      prevProvider: prevProvider,
-      nextProvider: nextProvider,
-      prevNamedOnly: prevNamedOnly,
-      nextNamedOnly: nextNamedOnly,
-      prevFilters: prevFilters,
-      nextFilters: nextFilters,
-      hasSearchQuery: state.searchQuery.isNotEmpty,
-    );
+    final nextOrigin = currentBridgeKey == null
+        ? state.recentOrigin
+        : _originFor(currentBridgeKey);
+    final filtersAffectRequest =
+        nextOrigin != state.recentOrigin ||
+        _filtersDifferForRequest(
+          prevProvider: prevProvider,
+          nextProvider: nextProvider,
+          prevNamedOnly: prevNamedOnly,
+          nextNamedOnly: nextNamedOnly,
+          prevFilters: prevFilters,
+          nextFilters: nextFilters,
+          hasSearchQuery: state.searchQuery.isNotEmpty,
+        );
 
     final shouldReRequest =
         _hasRequestedList &&
         (pinnedSessionKeys.isNotEmpty || filtersAffectRequest);
     emit(
-      state.copyWith(
+      _forOrigin(nextOrigin).copyWith(
+        runningManualOnly: currentBridgeKey == null
+            ? state.runningManualOnly
+            : _runningFor(currentBridgeKey),
         providerFilter: nextProvider,
         namedOnly: nextNamedOnly,
         prioritizePinnedRecentSessions: _pinOrderTouched
@@ -488,6 +574,9 @@ class SessionListCubit extends Cubit<SessionListState> {
           exhaustedProjectPaths: const {},
           projectSessionDisplayLimits: const {},
           filters: state.filters.copyWith(projectKeys: const {}),
+          recentOrigin: RecentOrigin.all,
+          runningManualOnly: false,
+          workersExpanded: false,
         ),
       );
       return;
@@ -667,11 +756,13 @@ class SessionListCubit extends Cubit<SessionListState> {
     _namedOnlyTouched = true;
     _commonFiltersTouched = true;
     _projectFiltersTouched = true;
+    _saveOrigin(RecentOrigin.all);
     const cleared = RecentSessionFilters();
     emit(
-      state.copyWith(
+      _forOrigin(RecentOrigin.all).copyWith(
         searchQuery: '',
         filters: cleared,
+        recentOrigin: RecentOrigin.all,
         namedOnly: false,
         isInitialLoading: true,
       ),
@@ -964,6 +1055,9 @@ class SessionListCubit extends Cubit<SessionListState> {
         isLoadingMore: false,
         isInitialLoading: true,
         filters: state.filters.copyWith(projectKeys: const {}),
+        recentOrigin: RecentOrigin.all,
+        runningManualOnly: false,
+        workersExpanded: false,
       ),
     );
   }
@@ -1020,6 +1114,8 @@ class SessionListCubit extends Cubit<SessionListState> {
             dateFilter != null && filters.dateField == RecentDateField.created
             ? 'created'
             : null,
+        sessionOrigin: state.recentOrigin.kind,
+        originBotId: state.recentOrigin.botId,
         pinnedOnly: filters.pinnedOnly,
         // Pinned only means pinned sessions; favorite projects are a
         // shortcut in the project picker, not part of this filter.

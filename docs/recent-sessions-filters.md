@@ -238,3 +238,28 @@ Implementation notes (Bridge):
   - Saved filters are kept intact even when connecting to an older Bridge
     without `recent_sessions_filters_v1` or when a saved project is absent from
     the current listing.
+
+## Launch origin
+
+Bridges advertising `recent_session_origin_v1` accept optional
+`sessionOrigin` (`manual` or `worker`) on `list_recent_sessions`. Omission
+means all sessions. Only `worker` accepts an optional `originBotId` for an
+exact ID match. The key is the provider and durable conversation ID of a
+recorded Bot start. Deleting a Bot or resuming a conversation preserves
+that origin. A later Bot send or resume alone cannot establish it.
+Sessions without a start record count as manual.
+
+The predicate intersects existing filters before pagination and applies
+to pinned extras. Origin-filtered mixed pages include Antigravity in the
+sorted timeline and offset. Count only the main page rows toward the next
+offset. Project pages and pinned extras do not advance that cursor.
+The unfiltered protocol retains its first-page Antigravity merge.
+Responses expose `hasMore`, without a total count.
+
+The app saves Running and history selections separately per Bridge, both
+defaulting to all. On older Bridges the history selection is inactive and
+an update hint is available. Running uses available session metadata.
+Temporary expansion is local to the current view. Live workers needing
+attention stay visible. Optional `botOrigin.issue` and Bot summary fields
+`workerIssueId` and `workerIssueStatus` surface failures and interruptions
+even when a worker has left Running.

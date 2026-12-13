@@ -138,6 +138,7 @@ Widget _buildHomeContent({
   VoidCallback? onDismissMacOSNativeAppBanner,
   ValueChanged<String?>? onSelectProject,
   ValueChanged<String>? onLoadMoreProject,
+  void Function(String, String, {bool clearContext})? onApprove,
   required SessionListCubit cubit,
   required DraftService draftService,
   required RevenueCatService revenueCatService,
@@ -192,6 +193,7 @@ Widget _buildHomeContent({
               approvalPolicy,
               approvalsReviewer,
             }) {},
+            onApprovePermission: onApprove,
             onStopSession: (_) {},
             onResumeSession: (_) {},
             onLongPressRecentSession: (_, _) {},
@@ -251,6 +253,102 @@ void main() {
     mockBridge.dispose();
     await revenueCatService.dispose();
   });
+
+  testWidgets('history shortcut scrolls past a long Running list', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _buildHomeContent(
+        sessions: List.generate(30, (i) => _runningSession(id: 'live-$i')),
+        recentSessions: [_session(id: 'older')],
+        cubit: cubit,
+        draftService: draftService,
+        revenueCatService: revenueCatService,
+        supportBannerService: supportBannerService,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final history = find.byKey(const ValueKey('search_button')).hitTestable();
+    expect(history, findsNothing);
+    tester.state<HomeContentState>(find.byType(HomeContent)).revealHistory();
+    await tester.pumpAndSettle();
+    expect(history, findsOneWidget);
+  });
+
+  testWidgets(
+    'hides even pinned workers, keeps approvals actionable, dedupes history and expands temporarily',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(500, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SessionInfo worker(String id, {bool approve = false, String? issue}) =>
+          SessionInfo.fromJson({
+            'id': id,
+            'provider': 'codex',
+            'claudeSessionId': 'thread-$id',
+            'projectPath': '/tmp/test',
+            'status': approve ? 'waiting_approval' : 'idle',
+            'botOrigin': {
+              'botId': 'bot',
+              'operationId': 'start-$id',
+              'issue': ?issue,
+            },
+            if (approve)
+              'pendingPermission': {
+                'toolName': 'Bash',
+                'toolUseId': 'req',
+                'input': {'command': 'test'},
+              },
+          });
+      String? approved;
+      final hidden = worker('hidden');
+      await tester.pumpWidget(
+        _buildHomeContent(
+          cubit: cubit,
+          draftService: draftService,
+          revenueCatService: revenueCatService,
+          supportBannerService: supportBannerService,
+          sessions: [
+            _runningSession(id: 'manual'),
+            hidden,
+            worker('review', approve: true),
+            worker('interrupted', issue: 'unknown'),
+            worker('failed', issue: 'failure'),
+          ],
+          pinnedSessionKeys: {runningSessionPinKey(hidden)!},
+          prioritizePinnedRunningSessions: true,
+          recentSessions: [
+            _session(id: 'thread-hidden'),
+            _session(id: 'older'),
+          ],
+          onApprove: (id, tool, {bool clearContext = false}) =>
+              approved = '$id/$tool',
+        ),
+      );
+      await tester.pump();
+      Finder key(String id) => find.byKey(ValueKey(id));
+      expect(key('running_session_hidden'), findsOneWidget);
+      await tester.tap(key('running_origin_filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Manual only'));
+      await tester.pumpAndSettle();
+      expect(key('running_session_hidden'), findsNothing);
+      expect(find.text('test prompt for thread-hidden'), findsNothing);
+      expect(find.text('test prompt for older'), findsOneWidget);
+      for (final id in ['review', 'interrupted', 'failed', 'manual']) {
+        expect(key('running_session_$id'), findsOneWidget);
+      }
+      await tester.tap(key('approve_button'));
+      await tester.pump();
+      expect(approved, 'review/req');
+      await tester.tap(key('running_workers_toggle'));
+      await tester.pump();
+      expect(key('running_session_hidden'), findsOneWidget);
+      expect(cubit.state.runningManualOnly, true);
+      await tester.tap(key('running_workers_toggle'));
+      await tester.pump();
+      expect(key('running_session_hidden'), findsNothing);
+    },
+  );
 
   group('HomeContent skeleton', () {
     testWidgets('lists a workspace Project with no loaded recent session', (

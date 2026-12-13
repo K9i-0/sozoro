@@ -53,6 +53,7 @@ import 'services/clipboard_connect_helper.dart';
 import 'services/codex_project_profile_store.dart';
 import 'state/archive_request_tracker.dart';
 import 'state/session_list_cubit.dart';
+import 'widgets/worker_visibility.dart';
 import 'state/session_list_state.dart';
 import 'services/session_start_defaults_store.dart';
 import 'widgets/connect_form.dart';
@@ -1109,6 +1110,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     if (shell != null) {
       shell.newSessionHandler = null;
       shell.openSearchHandler = null;
+      shell.revealHistoryHandler = null;
       shell.refreshHandler = null;
       shell.disconnectHandler = null;
       shell.selectSessionByIndexHandler = null;
@@ -1265,15 +1267,16 @@ class _SessionListScreenState extends State<SessionListScreen>
     }
 
     // Must match the running sessions order HomeContent shows.
+    final visible = visibleRunningSessions(sessions, slState);
     final orderedRunning =
         context.read<SettingsCubit>().state.prioritizePinnedRunningSessions
         ? prioritizePinned(
-            sessions,
+            visible,
             isPinned: isRunningPinned,
             isProjectPinned: (session) =>
                 slState.pinnedProjectPaths.contains(session.workspaceGroupKey),
           )
-        : sessions;
+        : visible;
     if (index < orderedRunning.length) {
       final session = orderedRunning[index];
       _navigateToChat(
@@ -2454,6 +2457,8 @@ class _SessionListScreenState extends State<SessionListScreen>
     _attachedShell = shell;
     if (shell != null) {
       shell.newSessionHandler = showConnectedUI ? _showNewSessionDialog : null;
+      shell.revealHistoryHandler = () =>
+          _homeContentKey.currentState?.revealHistory();
       shell.openSearchHandler = showConnectedUI
           ? () => _homeContentKey.currentState?.openSearch()
           : null;

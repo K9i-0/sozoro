@@ -13,6 +13,9 @@ import '../../services/bridge_service.dart';
 import '../../widgets/provider_selector.dart';
 import '../chat_session/widgets/reconnect_banner.dart'
     show kReconnectIndicatorDelay;
+import '../session_list/state/recent_session_filters.dart';
+import '../session_list/state/session_list_cubit.dart';
+import '../session_list/widgets/recent_session_filter_sheets.dart';
 import '../session_list/widgets/session_reconnect_banner.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../settings/state/settings_cubit.dart';
@@ -240,6 +243,17 @@ Future<bool> confirmBot(
         ),
       ) ??
       false;
+}
+
+void openWorkerHistory(BuildContext context, String botId) {
+  if (!context.read<BridgeService>().supportsRecentSessionOrigin) {
+    showRecentBridgeUpdateHint(context);
+    return;
+  }
+  context.read<SessionListCubit>().selectRecentOrigin(RecentOrigin.bot(botId));
+  final shell =
+      WorkspaceShellScreen.maybeOf(context) ?? WorkspaceShellScreen.activeShell;
+  shell?.revealHistory();
 }
 
 void openBots(BuildContext context, {String? id, String? operation}) {

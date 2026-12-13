@@ -6293,6 +6293,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botUnreadShort => 'Unread';
 
   @override
+  String get sessionOrigin => 'Origin';
+
+  @override
+  String get sessionManualOnly => 'Manual only';
+
+  @override
+  String get sessionWorkersOnly => 'Workers only';
+
+  @override
+  String showHiddenWorkers(int count) {
+    return 'Show $count hidden workers';
+  }
+
+  @override
+  String get hideWorkersAgain => 'Hide workers again';
+
+  @override
+  String get botWorkerHistory => 'History for this bot';
+
+  @override
+  String get workerAttentionVisible => 'Workers needing attention stay visible';
+
+  @override
   String get botWorkers => 'Workers';
 
   @override

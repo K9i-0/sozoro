@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../constants/app_constants.dart';
 import '../../bots/bot_list.dart';
+import '../../bots/state/bot_cubit.dart';
+import 'worker_visibility.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../models/offline_pending_action.dart';
@@ -286,6 +288,13 @@ class HomeContent extends StatefulWidget {
 }
 
 class HomeContentState extends State<HomeContent> {
+  final _historyAnchor = GlobalKey();
+
+  void revealHistory() {
+    final anchor = _historyAnchor.currentContext;
+    if (anchor != null) Scrollable.ensureVisible(anchor);
+  }
+
   static const _displayModePreferenceKey = 'session_list_display_mode';
   static const _groupRecentSessionsPreferenceKey =
       'session_list_group_recent_sessions';
@@ -618,6 +627,13 @@ class HomeContentState extends State<HomeContent> {
   Widget _buildContent(BuildContext context) {
     final l = AppLocalizations.of(context);
     final appColors = Theme.of(context).extension<AppColors>()!;
+    final cubit = context.watch<SessionListCubit?>();
+    final listState = cubit?.state ?? const SessionListState();
+    final botState = context.watch<BotCubit?>()?.state;
+    final supportsOrigin =
+        context.read<BridgeService?>()?.supportsRecentSessionOrigin ?? false;
+    final origin = supportsOrigin ? listState.recentOrigin : RecentOrigin.all;
+    final running = visibleRunningSessions(widget.sessions, listState);
     final hasPendingActions = widget.offlinePendingActions.isNotEmpty;
     final hasRunningSessions = widget.sessions.isNotEmpty || hasPendingActions;
     final hasRecentSessions = widget.recentSessions.isNotEmpty;
@@ -673,7 +689,7 @@ class HomeContentState extends State<HomeContent> {
       ),
       _ => null,
     };
-    final hasActiveRunningSession = widget.sessions.any(
+    final hasActiveRunningSession = running.any(
       (session) => session.visualStatus.animate,
     );
     final runningSessionsHeader = Column(
@@ -689,6 +705,12 @@ class HomeContentState extends State<HomeContent> {
           animate: hasActiveRunningSession,
           recordWidth: true,
         ),
+        if (cubit != null)
+          WorkerVisibility(
+            sessions: widget.sessions,
+            cubit: cubit,
+            bots: botState?.bots ?? const [],
+          ),
       ],
     );
 
@@ -813,9 +835,11 @@ class HomeContentState extends State<HomeContent> {
     final selectedProjectKeys = widget.filters.projectKeys.isNotEmpty
         ? widget.filters.projectKeys
         : {?widget.currentProjectFilter};
-    final hasEffectiveFilters = widget.filters.hasEffectiveFilters(
-      hasSearchQuery: widget.searchQuery.isNotEmpty,
-    );
+    final hasEffectiveFilters =
+        origin != RecentOrigin.all ||
+        widget.filters.hasEffectiveFilters(
+          hasSearchQuery: widget.searchQuery.isNotEmpty,
+        );
     final hasActiveFilter =
         selectedProjectKeys.isNotEmpty ||
         widget.providerFilter != ProviderFilter.all ||
@@ -854,12 +878,12 @@ class HomeContentState extends State<HomeContent> {
             .toList();
     final runningSessions = widget.prioritizePinnedRunningSessions
         ? prioritizePinned(
-            widget.sessions,
+            running,
             isPinned: isRunningPinned,
             isProjectPinned: (session) =>
                 widget.pinnedProjectPaths.contains(session.workspaceGroupKey),
           )
-        : widget.sessions;
+        : running;
     final projectOptions = prioritizePinned(
       projectFilterNames.entries,
       isPinned: (entry) => widget.pinnedProjectPaths.contains(entry.key),
@@ -1124,6 +1148,9 @@ class HomeContentState extends State<HomeContent> {
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 16)),
               if (showRecentSection) ...[
+                SliverToBoxAdapter(
+                  child: SizedBox(key: _historyAnchor, height: 1),
+                ),
                 SliverList.list(
                   children: [
                     SectionHeader(
@@ -1176,6 +1203,13 @@ class HomeContentState extends State<HomeContent> {
                     ),
                     const SizedBox(height: 8),
                     SessionFilterBar(
+                      origin: origin,
+                      bots: {
+                        for (final bot in botState?.bots ?? const [])
+                          bot.id: bot.name,
+                      },
+                      onOriginSelected: cubit?.selectRecentOrigin,
+                      supportsOrigin: supportsOrigin,
                       filters: widget.filters.projectKeys.isEmpty
                           ? widget.filters.copyWith(
                               projectKeys: selectedProjectKeys,

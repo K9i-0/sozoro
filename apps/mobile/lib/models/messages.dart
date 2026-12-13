@@ -6550,7 +6550,9 @@ class BotOrigin {
     required this.operationId,
     this.name,
     this.deleted = false,
+    this.issue,
   });
+  final String? issue;
   final String botId;
   final String operationId;
   final String? name;
@@ -6564,6 +6566,7 @@ class BotOrigin {
     operationId: json['operationId'] as String,
     name: json['name'] as String?,
     deleted: json['deleted'] == true,
+    issue: json['issue'] as String?,
   );
 }
 
@@ -7426,6 +7429,8 @@ class ClientMessage {
     String? modifiedAfter,
     String? modifiedBefore,
     String? dateField,
+    String? sessionOrigin,
+    String? originBotId,
     bool? pinnedOnly,
     List<RecentProjectFilter>? pinnedProjects,
     bool? searchContent,
@@ -7453,6 +7458,8 @@ class ClientMessage {
       'modifiedAfter': ?modifiedAfter,
       'modifiedBefore': ?modifiedBefore,
       'dateField': ?dateField,
+      'sessionOrigin': ?sessionOrigin,
+      'originBotId': ?originBotId,
       'pinnedOnly': ?pinnedOnly,
       if (pinnedProjects != null && pinnedProjects.isNotEmpty)
         'pinnedProjects': [for (final f in pinnedProjects) f.toJson()],

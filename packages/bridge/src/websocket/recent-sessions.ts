@@ -143,6 +143,8 @@ export function recentSessionsCoalescingKey(
     modifiedAfter: msg.modifiedAfter ?? null,
     modifiedBefore: msg.modifiedBefore ?? null,
     dateField: msg.dateField ?? null,
+    sessionOrigin: msg.sessionOrigin ?? null,
+    originBotId: msg.originBotId ?? null,
     pinnedOnly: msg.pinnedOnly ?? null,
     pinnedOnlySessions: pinnedOnlyKeys ? [...pinnedOnlyKeys].sort() : null,
     pinnedProjects: msg.pinnedOnly ? sortedFilters(msg.pinnedProjects) : null,
@@ -171,6 +173,7 @@ export function recentSessionsFiltersRequested(
   msg: ListRecentSessionsMessage,
 ): boolean {
   return (
+    msg.sessionOrigin !== undefined ||
     effectiveRecentProjectFilters(msg) !== undefined ||
     msg.modifiedAfter !== undefined ||
     msg.modifiedBefore !== undefined ||
@@ -204,6 +207,7 @@ export function buildRecentSessionPredicate(
   pinnedKeys?: ReadonlySet<string>,
 ): (session: unknown) => boolean {
   type Probe = {
+    botOrigin?: { botId: string };
     provider?: unknown;
     sessionId?: unknown;
     projectPath?: unknown;
@@ -255,6 +259,11 @@ export function buildRecentSessionPredicate(
 
   return (session: unknown): boolean => {
     const value = (session ?? {}) as Probe;
+    // Only a recorded worker start establishes provenance. A later message
+    // from a Bot must not reclassify an ordinary conversation.
+    if (msg.sessionOrigin === "manual" && value.botOrigin) return false;
+    if (msg.sessionOrigin === "worker" && !value.botOrigin) return false;
+    if (msg.originBotId !== undefined && value.botOrigin?.botId !== msg.originBotId) return false;
     if (!matchesScope(value)) return false;
     if (
       projectFilterMatchers &&

@@ -1002,6 +1002,17 @@ describe("parseClientMessage", () => {
     }
   });
 
+  it("validates origin filters and only accepts a bot id for workers", () => {
+    const parse = (sessionOrigin?: unknown, originBotId?: unknown) =>
+      parseClientMessage(JSON.stringify({ type: "list_recent_sessions", sessionOrigin, originBotId }));
+    expect(parse("manual")).toMatchObject({ sessionOrigin: "manual" });
+    expect(parse("worker", "abc")).toMatchObject({ sessionOrigin: "worker", originBotId: "abc" });
+    for (const args of [["other"], [null], [undefined, "id"], ["manual", "id"], ["worker", 4],
+      ["worker", ""], ["worker", " ".repeat(4)], ["worker", "a".repeat(129)]]) {
+      expect(parse(...args)).toBeNull();
+    }
+  });
+
   it("parses list_recent_sessions filter fields", () => {
     const fields = {
       projectFilters: [
