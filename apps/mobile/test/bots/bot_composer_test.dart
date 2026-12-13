@@ -570,6 +570,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(_key('bot_share_projects'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('作成・編集するときだけ'), findsOneWidget);
+    await tester.tap(_key('bot_project_extra'));
+    await tester.tap(_key('bot_project_picker_done'));
+    await tester.pumpAndSettle();
+    expect(find.text('管理用に一時共有 · Extra'), findsOneWidget);
+    tester.widget<InputChip>(_key('bot_shared_projects')).onDeleted!();
+    await tester.pumpAndSettle();
+    expect(_key('bot_shared_projects'), findsNothing);
+    await tester.tap(_key('bot_share_projects'));
+    await tester.pumpAndSettle();
     await tester.tap(_key('bot_project_extra'));
     await tester.pumpAndSettle();
     await tester.tap(_key('bot_project_picker_done'));

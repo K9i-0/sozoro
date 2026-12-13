@@ -6171,7 +6171,34 @@ class AppLocalizationsEn extends AppLocalizations {
       'Get help and change the theme or Bot display on this device. Explicit settings requests apply immediately.';
 
   @override
-  String get botShareOnce => 'Share projects for this request';
+  String get botShareOnce => 'Share for setup';
+
+  @override
+  String get botAssignProjects => 'Assign projects';
+
+  @override
+  String get botUnassignedHelp =>
+      'Ask about using Sozoro. To check progress or delegate work, assign a project first.';
+
+  @override
+  String get botHelpExample => 'What can I do with Sozoro?';
+
+  @override
+  String get botWorkExample =>
+      'Summarize recent work in your assigned projects';
+
+  @override
+  String get botShareOnceHint =>
+      'This shares your selection for creating or editing a multi-project in this message only. To delegate work, assign a project to the bot.';
+
+  @override
+  String get botProjectFolder => 'Folder';
+
+  @override
+  String get botProjectMulti => 'Multi-project';
+
+  @override
+  String get botUnassignedHint => 'Message the bot…';
 
   @override
   String get botProjectImpact =>
@@ -6186,7 +6213,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botNoProjects =>
-      'No projects assigned. No sessions can be read or contacted.';
+      'No projects assigned. Assign one to check sessions or delegate work.';
 
   @override
   String get botSearchProjects => 'Search by name or path';
@@ -6195,7 +6222,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botNoProjectMatches => 'No matching projects';
 
   @override
-  String get botProjectHint => 'Add projects under Manage.';
+  String get botProjectHint =>
+      'Open Manage → Create multi-project and add one or more folders. Then come back here and select the project.';
 
   @override
   String get botForgetProject =>

@@ -10994,8 +10994,56 @@ abstract class AppLocalizations {
   /// No description provided for @botShareOnce.
   ///
   /// In ja, this message translates to:
-  /// **'プロジェクトを今回だけ共有'**
+  /// **'管理用に一時共有'**
   String get botShareOnce;
+
+  /// No description provided for @botAssignProjects.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当を設定'**
+  String get botAssignProjects;
+
+  /// No description provided for @botUnassignedHelp.
+  ///
+  /// In ja, this message translates to:
+  /// **'Sozoroの使い方を相談できます。進捗を聞いたり作業を頼んだりするには、担当プロジェクトを設定してください。'**
+  String get botUnassignedHelp;
+
+  /// No description provided for @botHelpExample.
+  ///
+  /// In ja, this message translates to:
+  /// **'Sozoroで何ができる？'**
+  String get botHelpExample;
+
+  /// No description provided for @botWorkExample.
+  ///
+  /// In ja, this message translates to:
+  /// **'担当プロジェクトの最近の作業をまとめて'**
+  String get botWorkExample;
+
+  /// No description provided for @botShareOnceHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'このメッセージでマルチプロジェクトを作成・編集するときだけ使います。作業の依頼には、Botの担当を設定してください。'**
+  String get botShareOnceHint;
+
+  /// No description provided for @botProjectFolder.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダ'**
+  String get botProjectFolder;
+
+  /// No description provided for @botProjectMulti.
+  ///
+  /// In ja, this message translates to:
+  /// **'マルチプロジェクト'**
+  String get botProjectMulti;
+
+  /// No description provided for @botUnassignedHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'メッセージを入力…'**
+  String get botUnassignedHint;
 
   /// No description provided for @botProjectImpact.
   ///
@@ -11018,7 +11066,7 @@ abstract class AppLocalizations {
   /// No description provided for @botNoProjects.
   ///
   /// In ja, this message translates to:
-  /// **'担当なし。参照・委任できるセッションはありません。'**
+  /// **'担当なし。セッションの確認や作業の依頼には担当が必要です。'**
   String get botNoProjects;
 
   /// No description provided for @botSearchProjects.
@@ -11036,7 +11084,7 @@ abstract class AppLocalizations {
   /// No description provided for @botProjectHint.
   ///
   /// In ja, this message translates to:
-  /// **'「管理」からプロジェクトを追加できます。'**
+  /// **'「管理」→「マルチプロジェクトを作成」で、フォルダを1つから追加できます。作成後、ここに戻って選んでください。'**
   String get botProjectHint;
 
   /// No description provided for @botForgetProject.

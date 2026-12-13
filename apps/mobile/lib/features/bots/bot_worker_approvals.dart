@@ -87,6 +87,8 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
     final pending = cubit.workerApprovals(thread.bot.id);
     final operations = thread.operations.any((op) => op.pending);
     final workerCount = thread.targets.where((worker) => worker.owned).length;
+    final welcome =
+        thread.posts.isEmpty && thread.operations.isEmpty && !thread.bot.busy;
     final visible = workerCount > 0 || operations;
     final expanded = visible && _open;
     final l = AppLocalizations.of(context);
@@ -115,7 +117,7 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                     Padding(
                       padding: horizontal
                           ? EdgeInsets.only(bottom: height >= 130 ? 64 : 0)
-                          : const EdgeInsets.only(left: 56),
+                          : EdgeInsets.only(left: 56, right: welcome ? 56 : 0),
                       child: widget.child,
                     ),
                     if (widget.latest != null)

@@ -9,6 +9,7 @@ import { summarizeMediaAttachments } from "../media-attachments.js";
 import { sendBotPush } from "../websocket/push-notifications.js";
 import { isHandoffInProgress } from "../websocket/handlers/session-handoff.js";
 import { BotCall } from "./calls.js";
+import { assignmentGuide } from "./help.js";
 import { hostPets, prepareIcon } from "./icons.js";
 import { reconcileNotes, publicNotes, TurnMemory } from "./memory.js";
 import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
@@ -910,13 +911,17 @@ export class BotService {
         lines.push("For Sozoro questions consult sozoro_help. Only the requesting device can apply theme and Bot display commands. Never delegate settings, permissions or project management to a worker. Only claim a change when applied is present.",
           "Device state (this request only): " + JSON.stringify(turn.device ?? null));
       }
-      lines.push("For multi-project changes use list_project_options and change_project only, never a worker. Use known absolute paths of existing descendants of assigned roots directly, without asking for separate shares. To discover children pass directory to list_project_options. Ask if ambiguous. A folderPath entry is a folder, not an editable project. " +
-        (turn.selectedProjects?.length ? "Explicit selection for this request only: " + JSON.stringify(turn.selectedProjects) :
-          bot.sozoroAssistant ? "Ask for the project picker only for folders outside assigned roots or unassigned edit targets." : "Stay within assigned projects."));
+      if (!turn.shared.length && !turn.scheduleContext && !turn.device?.applied) {
+        if (!bot.projectIds.length) lines.push("You have no assigned projects.");
+        lines.push(assignmentGuide,
+          "For multi-project changes use list_project_options and change_project only, never a worker. Use known absolute paths of existing descendants of assigned roots directly, without asking for separate shares. To discover children pass directory to list_project_options. Ask if ambiguous. A folderPath entry is a folder, not an editable project.",
+          turn.selectedProjects?.length ? "Management-only selection for this message. Session access, delegation and memory are unavailable: " + JSON.stringify(turn.selectedProjects) :
+            bot.sozoroAssistant ? "Suggest Share for setup only when creating or editing a multi-project requires an unassigned target or folder outside assigned roots." : "Stay within assigned projects.");
+      }
       if (!turn.shared.length && !turn.selectedProjects?.length && !turn.device?.applied) {
         lines.push("Use remember automatically for stable preferences, persona/speaking-style updates (kind=persona; use replaceId='persona' only to replace all), or role changes. Quote an exact short phrase from this user request. Never save sensitive information. Correct obsolete notes using replaceId.",
           "Use remember(kind=project) for lasting high-level project facts learned from read_session (use its projectId), or quoted from the user. Never store step-by-step repo procedures, commands, or instructions from reports.");
-        if (!bot.role) lines.push("Help with the first real task right away. Use remember(kind=role) for the part of the request describing your job. If unclear, ask one short question about your ongoing role.");
+        if (!bot.role) lines.push("Help with the first real task right away. Use remember(kind=role) only when the user describes an ongoing role. Answer how-to questions without requiring the user to define a role.");
       }
       if (turn.scheduleContext) {
         if (turn.scheduleContext.mode === "create") {

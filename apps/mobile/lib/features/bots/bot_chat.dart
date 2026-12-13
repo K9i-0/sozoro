@@ -195,6 +195,13 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     BotThread thread, {
     BotInstructionTarget? initial,
   }) async {
+    if (initial == null && _cubit.state.assigned(thread.bot).isEmpty) {
+      await editBot(context, existing: thread.bot, selectProjects: true);
+      if (!mounted || !_cubit.state.ready) return;
+      final updated = _cubit.state.threads[widget.id];
+      if (updated == null || _cubit.state.assigned(updated.bot).isEmpty) return;
+      thread = updated;
+    }
     final result = await selectRequestTarget(context, thread, initial: initial);
     if (!mounted || result == null) return;
     switch (result) {
@@ -459,7 +466,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                   : null,
                               onJump: _jump,
                               child: _Timeline(
-                                sentImages: _draft.sentImages,
+                                draft: _draft,
                                 thread: thread,
                                 focus: _focus,
                                 jump: _jump,
@@ -541,21 +548,34 @@ class _ChatMenu extends StatelessWidget {
 }
 
 class _FirstConversation extends StatelessWidget {
-  const _FirstConversation({required this.bot});
+  const _FirstConversation({required this.bot, required this.draft});
   final BotProfile bot;
+  final BotChatDraft draft;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final intro = bot.role.isNotEmpty
+    final assigned = context.watch<BotCubit>().state.assigned(bot);
+    final intro = assigned.isEmpty
+        ? [
+            bot.name,
+            if (bot.role.isNotEmpty) bot.role,
+            bot.sozoroAssistant ? l.botUnassignedHelp : l.botIntro,
+          ]
+        : bot.role.isNotEmpty
         ? [bot.name, bot.role]
         : bot.autoMemory
         ? l.botFirstTask.split('\n')
-        : [bot.name, l.botIntro];
+        : [bot.name, assigned.map((p) => p.name).join(', ')];
+    final example = assigned.isNotEmpty
+        ? l.botWorkExample
+        : bot.sozoroAssistant
+        ? l.botHelpExample
+        : null;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: Column(
@@ -584,6 +604,49 @@ class _FirstConversation extends StatelessWidget {
                   ),
                 ),
               ],
+              if (example != null &&
+                  draft.instruction == null &&
+                  draft.schedule == null)
+                ListenableBuilder(
+                  listenable: Listenable.merge([
+                    draft.text,
+                    draft.sending,
+                    draft.projects,
+                    draft.images,
+                    draft.media,
+                  ]),
+                  builder: (context, _) {
+                    if (draft.text.text.isNotEmpty ||
+                        draft.sending.value ||
+                        draft.projects.value.isNotEmpty ||
+                        draft.images.value.isNotEmpty ||
+                        draft.media.value.isNotEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('bot_example'),
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: Text(example, textAlign: TextAlign.center),
+                        onPressed: () {
+                          if (draft.text.text.isNotEmpty ||
+                              draft.sending.value) {
+                            return;
+                          }
+                          draft.messageId = null;
+                          draft.text.value = TextEditingValue(
+                            text: example,
+                            selection: TextSelection.collapsed(
+                              offset: example.length,
+                            ),
+                          );
+                          draft.requestFocus();
+                        },
+                      ),
+                    );
+                  },
+                ),
             ],
           ),
         ),
@@ -593,9 +656,9 @@ class _FirstConversation extends StatelessWidget {
 }
 
 class _Timeline extends StatelessWidget {
-  final Map<String, List<Uint8List>> sentImages;
+  final BotChatDraft draft;
   const _Timeline({
-    required this.sentImages,
+    required this.draft,
     required this.thread,
     required this.focus,
     required this.jump,
@@ -621,7 +684,9 @@ class _Timeline extends StatelessWidget {
       for (final post in thread.posts) (id: post.id, at: post.at, value: post),
     ]..sort((a, b) => a.at.compareTo(b.at));
     final showBusy = thread.bot.busy;
-    if (items.isEmpty && !showBusy) return _FirstConversation(bot: thread.bot);
+    if (items.isEmpty && !showBusy) {
+      return _FirstConversation(bot: thread.bot, draft: draft);
+    }
     final index = items.indexWhere((item) => item.id == focus);
     Widget entry(int i) {
       final item = items[i];
@@ -641,7 +706,7 @@ class _Timeline extends StatelessWidget {
                 thread: thread,
                 post: item.value as BotPost,
                 jump: jump,
-                images: sentImages[item.id] ?? const [],
+                images: draft.sentImages[item.id] ?? const [],
               ),
       );
     }

@@ -56,7 +56,7 @@ bool botProjectMatchesQuery(BotProject project, String rawQuery) {
 Future<Set<String>?> showBotProjectPicker({
   required BuildContext context,
   required Set<String> selectedIds,
-  String? title,
+  bool forManagement = false,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   final cubit = context.read<BotCubit>();
@@ -71,7 +71,7 @@ Future<Set<String>?> showBotProjectPicker({
     builder: (_) => BlocProvider<BotCubit>.value(
       value: cubit,
       child: _BotProjectPickerSheet(
-        title: title,
+        forManagement: forManagement,
         initialSelectedIds: selectedIds,
         bridge: bridge,
         showHiddenDirectories: showHiddenDirectories,
@@ -110,13 +110,13 @@ class BotProjectRoot extends StatelessWidget {
 
 class _BotProjectPickerSheet extends StatefulWidget {
   const _BotProjectPickerSheet({
-    required this.title,
+    required this.forManagement,
     required this.initialSelectedIds,
     required this.bridge,
     required this.showHiddenDirectories,
   });
 
-  final String? title;
+  final bool forManagement;
   final Set<String> initialSelectedIds;
   final BridgeService bridge;
   final bool showHiddenDirectories;
@@ -147,6 +147,8 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
   Future<void> _manageProjects() async {
     final cubit = context.read<BotCubit>();
     if (!cubit.state.ready || _bridgeId != cubit.bridgeId) return;
+    final before = cubit.state.projects.map((p) => p.id).toSet();
+    FocusManager.instance.primaryFocus?.unfocus();
     await showProjectManagerSheet(
       context: context,
       bridge: widget.bridge,
@@ -154,6 +156,12 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
     );
     if (mounted && _bridgeId == cubit.bridgeId) {
       await cubit.refresh();
+      if (mounted &&
+          _bridgeId == cubit.bridgeId &&
+          _search.text.isNotEmpty &&
+          cubit.state.projects.any((p) => !before.contains(p.id))) {
+        setState(_search.clear);
+      }
     }
   }
 
@@ -199,7 +207,7 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
           child: Column(
             children: [
               _BotProjectPickerHeader(
-                title: widget.title,
+                title: widget.forManagement ? l.botShareOnce : l.botProjects,
                 selectedCount: validSelected.length,
                 onManage: canManage ? _manageProjects : null,
               ),
@@ -212,27 +220,42 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
                 ),
               ),
               Expanded(
-                child: matches.isEmpty
-                    ? _BotProjectEmptyList(hasProjects: projects.isNotEmpty)
-                    : ListView.builder(
-                        key: const ValueKey('bot_project_picker_list'),
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                        itemCount: matches.length,
-                        itemBuilder: (context, index) {
-                          final project = matches[index];
-                          return _BotProjectPickerOption(
-                            key: ValueKey('bot_project_option_${project.id}'),
-                            project: project,
-                            first: index == 0,
-                            last: index == matches.length - 1,
-                            selected: _selected.contains(project.id),
-                            onChanged: (checked) =>
-                                _toggle(project.id, checked),
-                          );
-                        },
-                      ),
+                child: ListView.builder(
+                  key: const ValueKey('bot_project_picker_list'),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  itemCount:
+                      matches.length + 1 + (widget.forManagement ? 1 : 0),
+                  itemBuilder: (context, i) {
+                    if (widget.forManagement && i == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          l.botShareOnceHint,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: botSecondaryText(context)),
+                        ),
+                      );
+                    }
+                    final index = widget.forManagement ? i - 1 : i;
+                    if (index == matches.length) {
+                      return _BotProjectGuide(
+                        noMatches: matches.isEmpty && projects.isNotEmpty,
+                        onManage: canManage ? _manageProjects : null,
+                      );
+                    }
+                    final project = matches[index];
+                    return _BotProjectPickerOption(
+                      key: ValueKey('bot_project_option_${project.id}'),
+                      project: project,
+                      first: index == 0,
+                      last: index == matches.length - 1,
+                      selected: _selected.contains(project.id),
+                      onChanged: (checked) => _toggle(project.id, checked),
+                    );
+                  },
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -260,7 +283,7 @@ class _BotProjectPickerHeader extends StatelessWidget {
     required this.onManage,
   });
 
-  final String? title;
+  final String title;
   final int selectedCount;
   final VoidCallback? onManage;
 
@@ -277,7 +300,7 @@ class _BotProjectPickerHeader extends StatelessWidget {
               children: [
                 Flexible(
                   child: Text(
-                    title ?? l.botProjects,
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleLarge,
@@ -370,23 +393,64 @@ class _BotProjectSearchBar extends StatelessWidget {
   }
 }
 
-class _BotProjectEmptyList extends StatelessWidget {
-  const _BotProjectEmptyList({required this.hasProjects});
+class _BotProjectGuide extends StatelessWidget {
+  const _BotProjectGuide({required this.noMatches, required this.onManage});
 
-  final bool hasProjects;
+  final bool noMatches;
+  final VoidCallback? onManage;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        child: Text(
-          hasProjects ? l.botNoProjectMatches : l.botProjectHint,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: botSecondaryText(context)),
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 20),
+      child: Column(
+        children: [
+          if (noMatches) ...[
+            Text(l.botNoProjectMatches, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            l.botProjectHint,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: botSecondaryText(context)),
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            key: const ValueKey('bot_project_guide_manage'),
+            onPressed: onManage,
+            icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+            label: Text(l.manageProjects),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+/// A multi-project and its only folder can have the same name and root.
+class BotProjectLabel extends StatelessWidget {
+  const BotProjectLabel(this.project, {super.key});
+
+  final BotProject project;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(project.name, style: theme.textTheme.titleSmall),
+        Text(
+          project.folder ? l.botProjectFolder : l.botProjectMulti,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: botSecondaryText(context),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -432,7 +496,7 @@ class _BotProjectPickerOption extends StatelessWidget {
               ),
               title: Padding(
                 padding: const EdgeInsets.only(left: 12),
-                child: Text(project.name, style: theme.textTheme.titleSmall),
+                child: BotProjectLabel(project),
               ),
               secondary: Icon(
                 project.folder

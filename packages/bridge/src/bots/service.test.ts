@@ -945,6 +945,27 @@ describe("Sozoro assistant and multi-project actions", () => {
       .toMatchObject({ bot: { sozoroAssistant: true } });
   });
 
+  it("guides first-time work to assignment, keeping setup shares management-only", async () => {
+    const { edit, chat, run, other, bot } = await setup();
+    await edit(true, []);
+    const help = await chat("Can you inspect my README?", t => t.call("sozoro_help", {})) as { text: string };
+    const guide = JSON.parse(help.text).assignments;
+    expect(guide).toContain("管理 → マルチプロジェクトを作成");
+    expect(guide).toContain("完了 → 保存");
+    expect(guide).toContain("cannot grant access to files, sessions or workers");
+    expect(run.mock.calls.at(-1)![0]).toContain(guide);
+    expect(run.mock.calls.at(-1)![0]).toContain("no assigned projects");
+
+    const selectedProjects = [{ id: "other", name: "Other", roots: [other] }];
+    const offered = await chat("Read it now", async t => t.definitions.map(d => d.name), { selectedProjects });
+    expect(offered).toEqual(["list_project_options", "change_project", "sozoro_help"]);
+    expect(run.mock.calls.at(-1)![0]).toContain("Management-only selection");
+    expect(bot.projectIds).toEqual([]);
+    await edit(false);
+    await chat("Progress?", t => t.call("list_sessions", {}));
+    expect(run.mock.calls.at(-1)![0]).not.toContain("no assigned projects");
+  });
+
   it("restricts regular bots to assigned trees and auto-runs only explicit assigned renames", async () => {
     const { edit, chat, command, home, other, workspace, store } = await setup();
     await edit(false);

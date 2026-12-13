@@ -5979,7 +5979,33 @@ class AppLocalizationsKo extends AppLocalizations {
       '사용법을 안내하고 이 기기의 테마와 Bot 표시를 변경합니다. 명확한 설정 요청은 즉시 적용됩니다.';
 
   @override
-  String get botShareOnce => '이번 요청에만 프로젝트 공유';
+  String get botShareOnce => '관리용 임시 공유';
+
+  @override
+  String get botAssignProjects => '담당 설정';
+
+  @override
+  String get botUnassignedHelp =>
+      'Sozoro 사용법을 물어보세요. 진행 상황을 확인하거나 작업을 맡기려면 담당 프로젝트를 먼저 설정하세요.';
+
+  @override
+  String get botHelpExample => 'Sozoro로 무엇을 할 수 있나요?';
+
+  @override
+  String get botWorkExample => '담당 프로젝트의 최근 작업을 요약해 줘';
+
+  @override
+  String get botShareOnceHint =>
+      '이 메시지에서 멀티 프로젝트를 만들거나 편집할 때만 사용해요. 작업을 맡기려면 Bot의 담당 프로젝트를 설정하세요.';
+
+  @override
+  String get botProjectFolder => '폴더';
+
+  @override
+  String get botProjectMulti => '멀티 프로젝트';
+
+  @override
+  String get botUnassignedHint => '메시지 입력…';
 
   @override
   String get botProjectImpact =>
@@ -5992,7 +6018,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botProjects => '담당 프로젝트';
 
   @override
-  String get botNoProjects => '담당 없음. 참조하거나 의뢰할 수 있는 세션이 없습니다.';
+  String get botNoProjects => '담당 없음. 세션을 확인하거나 작업을 맡기려면 담당 프로젝트가 필요해요.';
 
   @override
   String get botSearchProjects => '이름 또는 경로로 검색';
@@ -6001,7 +6027,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botNoProjectMatches => '일치하는 프로젝트가 없습니다';
 
   @override
-  String get botProjectHint => '관리에서 프로젝트를 추가할 수 있습니다.';
+  String get botProjectHint =>
+      '관리 → 멀티 프로젝트 만들기에서 폴더를 하나 이상 추가한 다음, 여기로 돌아와 프로젝트를 선택하세요.';
 
   @override
   String get botForgetProject => '담당에서 제외한 프로젝트의 기억은 삭제됩니다.';

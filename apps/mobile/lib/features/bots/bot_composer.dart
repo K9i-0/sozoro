@@ -32,6 +32,7 @@ import '../prompt_history/widgets/prompt_history_sheet.dart';
 import '../settings/state/settings_cubit.dart';
 import 'bot_client.dart';
 import 'bot_device_settings.dart';
+import 'bot_editor.dart';
 import 'bot_project_picker.dart';
 import 'bot_models.dart';
 import 'bot_requests.dart';
@@ -857,6 +858,7 @@ class BotComposer extends HookWidget {
     }
 
     final draftEmpty = !hasInputText.value && !hasFiles;
+    final assigned = botState.assigned(bot);
     final canSend =
         botState.ready &&
         !sending.value &&
@@ -971,39 +973,15 @@ class BotComposer extends HookWidget {
                             ),
                           ),
                         ),
-                      if (assistantChat && bridge != null)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            key: const ValueKey('bot_share_projects'),
-                            icon: const Icon(
-                              Icons.create_new_folder_outlined,
-                              size: 16,
-                            ),
-                            label: Text(
-                              selection.value.isEmpty
-                                  ? l.botShareOnce
-                                  : '${l.botShareOnce} · ${selection.value.map((p) => p.name).join(', ')}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onPressed: sending.value || !botState.ready
-                                ? null
-                                : () async {
-                                    final ids = await showBotProjectPicker(
-                                      context: context,
-                                      title: l.botShareOnce,
-                                      selectedIds: selection.value
-                                          .map((p) => p.id)
-                                          .toSet(),
-                                    );
-                                    if (!context.mounted || ids == null) return;
-                                    selection.value = cubit.state.projects
-                                        .where((p) => ids.contains(p.id))
-                                        .toList();
-                                    draft.messageId = null;
-                                  },
-                          ),
+                      if (bridge != null &&
+                          chatMode &&
+                          sharedId.value == null &&
+                          (assistantChat || assigned.isEmpty))
+                        _BotProjectActions(
+                          bot: bot,
+                          draft: draft,
+                          assigned: assigned,
+                          enabled: botState.ready && !sending.value,
                         ),
                       if (hasFiles)
                         IgnorePointer(
@@ -1047,7 +1025,10 @@ class BotComposer extends HookWidget {
                                   l.botScheduleCreateHint,
                                 BotEditScheduleTarget() =>
                                   l.botScheduleEditHint,
-                                null => l.botAsk,
+                                null =>
+                                  assigned.isEmpty
+                                      ? l.botUnassignedHint
+                                      : l.botAsk,
                               },
                         canSend: canSend,
                         onSend: send,
@@ -1119,6 +1100,95 @@ class BotComposer extends HookWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _BotProjectActions extends StatelessWidget {
+  const _BotProjectActions({
+    required this.bot,
+    required this.draft,
+    required this.assigned,
+    required this.enabled,
+  });
+
+  final BotProfile bot;
+  final BotChatDraft draft;
+  final List<BotProject> assigned;
+  final bool enabled;
+
+  Future<void> _share(BuildContext context) async {
+    final cubit = context.read<BotCubit>();
+    final ids = await showBotProjectPicker(
+      context: context,
+      forManagement: true,
+      selectedIds: draft.projects.value.map((p) => p.id).toSet(),
+    );
+    if (!context.mounted || ids == null || !cubit.state.ready) return;
+    draft.projects.value = cubit.state.projects
+        .where((p) => ids.contains(p.id))
+        .toList();
+    draft.messageId = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final shared = draft.projects.value;
+    if (bot.sozoroAssistant && shared.isNotEmpty) {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: InputChip(
+          key: const ValueKey('bot_shared_projects'),
+          label: Text(
+            '${l.botShareOnce} · ${shared.map((p) => p.name).join(', ')}',
+            overflow: TextOverflow.ellipsis,
+          ),
+          onPressed: enabled ? () => _share(context) : null,
+          onDeleted: draft.sending.value
+              ? null
+              : () {
+                  draft.projects.value = const [];
+                  draft.messageId = null;
+                },
+        ),
+      );
+    }
+    return Row(
+      children: [
+        Flexible(
+          child: TextButton.icon(
+            key: const ValueKey('bot_assign_projects'),
+            icon: const Icon(Icons.folder_outlined, size: 16),
+            label: Text(
+              assigned.isEmpty
+                  ? l.botAssignProjects
+                  : assigned.map((p) => p.name).join(', '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onPressed: enabled
+                ? () => editBot(context, existing: bot, selectProjects: true)
+                : null,
+          ),
+        ),
+        if (bot.sozoroAssistant)
+          Flexible(
+            child: TextButton.icon(
+              key: const ValueKey('bot_share_projects'),
+              icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+              label: Text(
+                l.botShareOnce,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: botSecondaryText(context),
+              ),
+              onPressed: enabled ? () => _share(context) : null,
+            ),
+          ),
+      ],
     );
   }
 }

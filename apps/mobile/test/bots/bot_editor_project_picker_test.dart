@@ -566,6 +566,53 @@ void main() {
     );
 
     testWidgets(
+      'first assignment guides to Manage and distinguishes matching folders',
+      (tester) async {
+        cubit.setLoaded();
+        await tester.pumpWidget(
+          _wrapApp(
+            bridge: bridge,
+            cubit: cubit,
+            settings: settings,
+            workspaceProjects: workspaceProjects,
+            child: const BotEditor(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(_key('bot_projects_empty'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('マルチプロジェクトを作成'), findsOneWidget);
+        await tester.enterText(_key('bot_project_search'), 'missing');
+        await tester.pumpAndSettle();
+        cubit.projectsOnRefresh = [
+          for (final folder in [false, true])
+            BotProject({
+              'id': folder ? 'folder' : 'multi',
+              'name': 'Weather',
+              if (folder) 'folderPath': '/work/weather',
+              'roots': ['/work/weather'],
+            }),
+        ];
+        await tester.tap(_key('bot_project_guide_manage'));
+        await tester.pumpAndSettle();
+        expect(_key('project_create_button'), findsOneWidget);
+        await tester.tap(_key('project_sheet_close_button'));
+        await tester.pumpAndSettle();
+        expect(find.text('Weather'), findsNWidgets(2));
+        expect(find.text('マルチプロジェクト'), findsOneWidget);
+        expect(find.text('フォルダ'), findsOneWidget);
+        expect(_key('bot_project_picker_count'), findsNothing);
+        await tester.tap(_key('bot_project_multi'));
+        await tester.tap(_key('bot_project_picker_done'));
+        await tester.pumpAndSettle();
+        expect(_key('bot_selected_project_folder'), findsNothing);
+        expect(_key('bot_selected_project_multi'), findsOneWidget);
+        expect(find.text('マルチプロジェクト'), findsOneWidget);
+        expect(cubit.commands, isEmpty);
+      },
+    );
+
+    testWidgets(
       'small screen with large text scale renders editor and picker without overflow',
       (tester) async {
         tester.view.devicePixelRatio = 1;

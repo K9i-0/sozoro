@@ -499,11 +499,18 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
                     labelStyle: labelStyle,
                   ),
                   isExpanded: true,
+                  itemHeight: null,
                   items: [
                     for (final p in projects)
                       DropdownMenuItem(
                         value: p.id,
-                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                        child:
+                            projects.any(
+                              (other) =>
+                                  other.id != p.id && other.name == p.name,
+                            )
+                            ? BotProjectLabel(p)
+                            : Text(p.name, overflow: TextOverflow.ellipsis),
                       ),
                   ],
                   onChanged: (value) => setState(

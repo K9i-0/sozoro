@@ -365,6 +365,77 @@ void main() {
   });
 
   testWidgets(
+    'first chat offers real help and saves assignments only on review',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      cubit.show(
+        BotThread({
+          'bot': {
+            ..._bot,
+            'projectIds': [],
+            'notes': [],
+            'sozoroAssistant': true,
+          },
+        }),
+      );
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sozoroの使い方'), findsOneWidget);
+      expect(find.textContaining('どんな仕事'), findsNothing);
+      expect(tester.getCenter(_key('bot_example')).dx, closeTo(195, 1));
+      await tester.tap(_key('bot_example'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sozoroで何ができる？'), findsOneWidget);
+      expect(_key('bot_example'), findsNothing);
+      expect(cubit.commands, isEmpty);
+      await tester.enterText(_key('bot_chat_input'), 'READMEを調べて');
+      await tester.tap(_key('bot_delegate'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_project_project'), findsOneWidget);
+      expect(_key('bot_worktree'), findsNothing);
+      await tester.tap(_key('bot_project_picker_done'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_save'), findsNothing);
+      expect(find.text('READMEを調べて'), findsOneWidget);
+      await tester.tap(_key('bot_assign_projects'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_project_project'));
+      await tester.tap(_key('bot_project_picker_done'));
+      await tester.pumpAndSettle();
+      expect(
+        _key('bot_selected_project_project').hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.textContaining('担当を変更すると'), findsOneWidget);
+      expect(cubit.commands, isEmpty);
+      await tester.tap(_key('bot_save'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single['op'], 'update');
+      expect(cubit.commands.single['config']['projectIds'], ['project']);
+      expect(find.text('READMEを調べて'), findsOneWidget);
+    },
+  );
+
+  testWidgets('assigned bot suggests a progress question without sending it', (
+    tester,
+  ) async {
+    cubit.show(
+      BotThread({
+        'bot': {..._bot, 'notes': []},
+      }),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_example'));
+    await tester.pumpAndSettle();
+    expect(find.text('担当プロジェクトの最近の作業をまとめて'), findsOneWidget);
+    expect(cubit.commands, isEmpty);
+    expect(_key('bot_share_projects'), findsNothing);
+  });
+
+  testWidgets(
     'first task and memory updates lead to review and selective deletion',
     (tester) async {
       final profile = {..._bot, 'notes': []};

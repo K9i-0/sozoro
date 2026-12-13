@@ -5940,7 +5940,33 @@ class AppLocalizationsJa extends AppLocalizations {
       '使い方の案内と、この端末のテーマ・Bot表示の変更ができます。明確な設定依頼はすぐに反映します。';
 
   @override
-  String get botShareOnce => 'プロジェクトを今回だけ共有';
+  String get botShareOnce => '管理用に一時共有';
+
+  @override
+  String get botAssignProjects => '担当を設定';
+
+  @override
+  String get botUnassignedHelp =>
+      'Sozoroの使い方を相談できます。進捗を聞いたり作業を頼んだりするには、担当プロジェクトを設定してください。';
+
+  @override
+  String get botHelpExample => 'Sozoroで何ができる？';
+
+  @override
+  String get botWorkExample => '担当プロジェクトの最近の作業をまとめて';
+
+  @override
+  String get botShareOnceHint =>
+      'このメッセージでマルチプロジェクトを作成・編集するときだけ使います。作業の依頼には、Botの担当を設定してください。';
+
+  @override
+  String get botProjectFolder => 'フォルダ';
+
+  @override
+  String get botProjectMulti => 'マルチプロジェクト';
+
+  @override
+  String get botUnassignedHint => 'メッセージを入力…';
 
   @override
   String get botProjectImpact =>
@@ -5953,7 +5979,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botProjects => '担当プロジェクト';
 
   @override
-  String get botNoProjects => '担当なし。参照・委任できるセッションはありません。';
+  String get botNoProjects => '担当なし。セッションの確認や作業の依頼には担当が必要です。';
 
   @override
   String get botSearchProjects => '名前やパスで検索';
@@ -5962,7 +5988,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botNoProjectMatches => '一致するプロジェクトがありません';
 
   @override
-  String get botProjectHint => '「管理」からプロジェクトを追加できます。';
+  String get botProjectHint =>
+      '「管理」→「マルチプロジェクトを作成」で、フォルダを1つから追加できます。作成後、ここに戻って選んでください。';
 
   @override
   String get botForgetProject => '担当を外したプロジェクトの記憶は削除されます。';

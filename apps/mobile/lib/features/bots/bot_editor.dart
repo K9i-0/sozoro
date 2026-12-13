@@ -22,6 +22,7 @@ Future<void> editBot(
   String? provider,
   bool showMemory = false,
   bool showPersona = false,
+  bool selectProjects = false,
 }) async {
   final cubit = context.read<BotCubit>();
   final bridgeId = cubit.bridgeId;
@@ -29,6 +30,7 @@ Future<void> editBot(
   if (!context.mounted || bridgeId != cubit.bridgeId || !cubit.state.ready) {
     return;
   }
+  Set<String>? initialProjects;
   if (existing != null) {
     await cubit.load(existing.id);
     if (!context.mounted || bridgeId != cubit.bridgeId || !cubit.state.ready) {
@@ -40,6 +42,20 @@ Future<void> editBot(
       return;
     }
     existing = detail.bot;
+    if (selectProjects) {
+      final current = existing.projectIds.toSet();
+      initialProjects = await showBotProjectPicker(
+        context: context,
+        selectedIds: current,
+      );
+      if (!context.mounted ||
+          bridgeId != cubit.bridgeId ||
+          !cubit.state.ready ||
+          initialProjects == null ||
+          setEquals(current, initialProjects)) {
+        return;
+      }
+    }
   }
   if (!context.mounted) return;
   final id = await showBotEditor<String>(
@@ -49,6 +65,7 @@ Future<void> editBot(
       provider: provider,
       showMemory: showMemory,
       showPersona: showPersona,
+      initialProjects: initialProjects,
     ),
   );
   if (id == null) return;
@@ -63,9 +80,11 @@ class BotEditor extends StatefulWidget {
     this.provider,
     this.showMemory = false,
     this.showPersona = false,
+    this.initialProjects,
   });
   final bool showMemory;
   final bool showPersona;
+  final Set<String>? initialProjects;
   final BotProfile? bot;
   final String? provider;
   @override
@@ -77,12 +96,15 @@ class _BotEditorState extends State<BotEditor> {
   late final _persona = TextEditingController(text: widget.bot?.persona ?? '');
   late final _personaFocus = FocusNode();
   final _personaKey = GlobalKey();
+  final _projectsKey = GlobalKey();
   late String _model = widget.bot?.model ?? '';
   late String _effort = widget.bot?.effort ?? '';
   final _forget = <String>{};
 
   late String _provider = widget.bot?.provider ?? widget.provider ?? 'codex';
-  late final _selected = <String>{...?widget.bot?.projectIds};
+  late final _selected = <String>{
+    ...?widget.initialProjects ?? widget.bot?.projectIds,
+  };
   late final String? _bridgeId;
   late bool _assistant;
   bool _saving = false;
@@ -92,10 +114,11 @@ class _BotEditorState extends State<BotEditor> {
     _bridgeId = context.read<BotCubit>().bridgeId;
     _assistant =
         widget.bot?.sozoroAssistant ?? context.read<BotCubit>().firstBot;
-    if (widget.showPersona) {
+    if (widget.showPersona || widget.initialProjects != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final ctx = _personaKey.currentContext;
+        final ctx =
+            (widget.showPersona ? _personaKey : _projectsKey).currentContext;
         if (ctx != null) {
           Scrollable.ensureVisible(
             ctx,
@@ -103,7 +126,8 @@ class _BotEditorState extends State<BotEditor> {
             alignment: 0.2,
           );
         }
-        if (context.read<BotCubit>().state.canSetPersona) {
+        if (widget.showPersona &&
+            context.read<BotCubit>().state.canSetPersona) {
           _personaFocus.requestFocus();
         }
       });
@@ -396,148 +420,152 @@ class _BotEditorState extends State<BotEditor> {
                     ),
                   ),
                 Expanded(
-                  child: ListView(
+                  child: SingleChildScrollView(
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-                    children: [
-                      Row(
-                        children: [
-                          avatar,
-                          const SizedBox(width: 16),
-                          Expanded(child: name),
-                        ],
-                      ),
-                      BotSection(l.botProvider),
-                      if (bot == null)
-                        BotProviderSelector(
-                          value: _provider,
-                          onChanged: (provider) => setState(() {
-                            _provider = provider;
-                            _model = '';
-                            _effort = '';
-                            _error = null;
-                          }),
-                        )
-                      else
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         Row(
                           children: [
-                            ProviderIcon(
-                              provider,
-                              color: providerStyleFor(
-                                context,
-                                provider,
-                              ).foreground,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(bot.providerName),
+                            avatar,
+                            const SizedBox(width: 16),
+                            Expanded(child: name),
                           ],
                         ),
-                      const SizedBox(height: 12),
-                      BotModelPicker(
-                        key: ValueKey(provider),
-                        provider: provider,
-                        model: _model,
-                        effort: _effort,
-                        canSetEffort: state.canSetEffort,
-                        onChanged: enabled
-                            ? (model, effort) => setState(() {
-                                _model = model;
-                                _effort = effort;
-                                _error = null;
-                              })
-                            : null,
-                      ),
-                      if (deferred)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            l.botModelDeferred,
-                            style: Theme.of(context).textTheme.bodySmall,
+                        BotSection(l.botProvider),
+                        if (bot == null)
+                          BotProviderSelector(
+                            value: _provider,
+                            onChanged: (provider) => setState(() {
+                              _provider = provider;
+                              _model = '';
+                              _effort = '';
+                              _error = null;
+                            }),
+                          )
+                        else
+                          Row(
+                            children: [
+                              ProviderIcon(
+                                provider,
+                                color: providerStyleFor(
+                                  context,
+                                  provider,
+                                ).foreground,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(bot.providerName),
+                            ],
                           ),
-                        ),
-                      if (state.canSetPersona) ...[
-                        BotSection(l.botPersona),
-                        KeyedSubtree(
-                          key: _personaKey,
-                          child: TextField(
-                            key: const ValueKey('bot_persona'),
-                            controller: _persona,
-                            focusNode: _personaFocus,
-                            enabled: enabled,
-                            minLines: 3,
-                            maxLines: 8,
-                            maxLength: 12000,
-                            keyboardType: TextInputType.multiline,
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: InputDecoration(
-                              hintText: l.botPersonaHint,
-                              hintMaxLines: 4,
-                              alignLabelWithHint: true,
-                              border: const OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (bot != null && bot.notes.isNotEmpty)
-                        _BotMemory(
-                          notes: bot.notes,
-                          projects: projects,
-                          initiallyExpanded: widget.showMemory,
-                          removed: _forget,
-                          onToggle: !enabled
-                              ? null
-                              : (id) => setState(() {
-                                  if (!_forget.add(id)) _forget.remove(id);
-                                }),
-                        ),
-                      BotSection(
-                        selectedProjects.isEmpty
-                            ? l.botProjects
-                            : '${l.botProjects} · ${selectedProjects.length}',
-                        trailing: TextButton.icon(
-                          key: const ValueKey('bot_select_projects'),
-                          icon: const Icon(Icons.checklist_rounded, size: 18),
-                          label: Text(l.selectDirectory),
-                          onPressed: enabled ? _selectProjects : null,
-                        ),
-                      ),
-                      if (selectedProjects.isEmpty)
-                        _EmptyProjectsCard(
-                          onTap: enabled ? _selectProjects : null,
-                        )
-                      else
-                        _SelectedProjectsCard(
-                          projects: selectedProjects,
-                          onRemove: enabled
-                              ? (id) => setState(() {
-                                  _selected.remove(id);
+                        const SizedBox(height: 12),
+                        BotModelPicker(
+                          key: ValueKey(provider),
+                          provider: provider,
+                          model: _model,
+                          effort: _effort,
+                          canSetEffort: state.canSetEffort,
+                          onChanged: enabled
+                              ? (model, effort) => setState(() {
+                                  _model = model;
+                                  _effort = effort;
                                   _error = null;
                                 })
                               : null,
                         ),
-                      SwitchListTile.adaptive(
-                        key: const ValueKey('bot_sozoro_assistant'),
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(l.botAssistant),
-                        subtitle: Text(l.botAssistantHint),
-                        value: _assistant,
-                        onChanged: enabled
-                            ? (value) => setState(() => _assistant = value)
-                            : null,
-                      ),
-                      if (bot != null &&
-                          !setEquals(selected, bot.projectIds.toSet())) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          l.botScopeChange,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.tertiary,
+                        if (deferred)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              l.botModelDeferred,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        if (state.canSetPersona) ...[
+                          BotSection(l.botPersona),
+                          KeyedSubtree(
+                            key: _personaKey,
+                            child: TextField(
+                              key: const ValueKey('bot_persona'),
+                              controller: _persona,
+                              focusNode: _personaFocus,
+                              enabled: enabled,
+                              minLines: 3,
+                              maxLines: 8,
+                              maxLength: 12000,
+                              keyboardType: TextInputType.multiline,
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: InputDecoration(
+                                hintText: l.botPersonaHint,
+                                hintMaxLines: 4,
+                                alignLabelWithHint: true,
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (bot != null && bot.notes.isNotEmpty)
+                          _BotMemory(
+                            notes: bot.notes,
+                            projects: projects,
+                            initiallyExpanded: widget.showMemory,
+                            removed: _forget,
+                            onToggle: !enabled
+                                ? null
+                                : (id) => setState(() {
+                                    if (!_forget.add(id)) _forget.remove(id);
+                                  }),
+                          ),
+                        BotSection(
+                          selectedProjects.isEmpty
+                              ? l.botProjects
+                              : '${l.botProjects} · ${selectedProjects.length}',
+                          key: _projectsKey,
+                          trailing: TextButton.icon(
+                            key: const ValueKey('bot_select_projects'),
+                            icon: const Icon(Icons.checklist_rounded, size: 18),
+                            label: Text(l.selectDirectory),
+                            onPressed: enabled ? _selectProjects : null,
                           ),
                         ),
+                        if (selectedProjects.isEmpty)
+                          _EmptyProjectsCard(
+                            onTap: enabled ? _selectProjects : null,
+                          )
+                        else
+                          _SelectedProjectsCard(
+                            projects: selectedProjects,
+                            onRemove: enabled
+                                ? (id) => setState(() {
+                                    _selected.remove(id);
+                                    _error = null;
+                                  })
+                                : null,
+                          ),
+                        SwitchListTile.adaptive(
+                          key: const ValueKey('bot_sozoro_assistant'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(l.botAssistant),
+                          subtitle: Text(l.botAssistantHint),
+                          value: _assistant,
+                          onChanged: enabled
+                              ? (value) => setState(() => _assistant = value)
+                              : null,
+                        ),
+                        if (bot != null &&
+                            !setEquals(selected, bot.projectIds.toSet())) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            l.botScopeChange,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.tertiary,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -663,23 +691,9 @@ class _EmptyProjectsCard extends StatelessWidget {
               Icon(Icons.folder_outlined, color: secondary, size: 20),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l.botNoProjects,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: secondary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l.botIntro,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: secondary,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  l.botNoProjects,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: secondary),
                 ),
               ),
               const SizedBox(width: 8),
@@ -744,7 +758,7 @@ class _SelectedProjectRow extends StatelessWidget {
         ),
         title: Padding(
           padding: const EdgeInsets.only(left: 12),
-          child: Text(project.name, style: theme.textTheme.titleSmall),
+          child: BotProjectLabel(project),
         ),
         subtitle: project.roots.isEmpty
             ? null

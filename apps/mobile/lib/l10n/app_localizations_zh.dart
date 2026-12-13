@@ -5868,7 +5868,31 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botAssistantHint => '了解使用方法，更改此设备上的主题和 Bot 显示方式。明确的设置请求会立即生效。';
 
   @override
-  String get botShareOnce => '仅本次共享项目';
+  String get botShareOnce => '临时共享以便管理';
+
+  @override
+  String get botAssignProjects => '分配项目';
+
+  @override
+  String get botUnassignedHelp => '可以询问 Sozoro 的使用方法。如需了解进度或委派工作，请先分配项目。';
+
+  @override
+  String get botHelpExample => 'Sozoro 能做什么？';
+
+  @override
+  String get botWorkExample => '总结一下所负责项目的近期工作';
+
+  @override
+  String get botShareOnceHint => '仅供本条消息创建或编辑多项目时使用。如需委派工作，请为 Bot 分配项目。';
+
+  @override
+  String get botProjectFolder => '文件夹';
+
+  @override
+  String get botProjectMulti => '多项目';
+
+  @override
+  String get botUnassignedHint => '输入消息…';
 
   @override
   String get botProjectImpact =>
@@ -5881,7 +5905,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botProjects => '负责的项目';
 
   @override
-  String get botNoProjects => '未分配项目，无法查看或联系会话。';
+  String get botNoProjects => '未分配项目。请先分配项目，再查看会话或委派工作。';
 
   @override
   String get botSearchProjects => '按名称或路径搜索';
@@ -5890,7 +5914,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botNoProjectMatches => '没有匹配的项目';
 
   @override
-  String get botProjectHint => '可在“管理”中添加项目。';
+  String get botProjectHint => '在“管理”→“创建多项目”中添加一个或多个文件夹，然后返回此处选择项目。';
 
   @override
   String get botForgetProject => '移除项目也会删除该项目的记忆。';
