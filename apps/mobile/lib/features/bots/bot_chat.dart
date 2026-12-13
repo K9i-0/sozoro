@@ -376,6 +376,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     final toolbarHeight = bot == null
         ? kToolbarHeight
         : BotChatIdentity.height(context);
+    final headerHeight = toolbarHeight + MediaQuery.paddingOf(context).top;
     final quickActions = [
       if (bot != null && bot.isCodex && state.canCall)
         MenuItemButton(
@@ -397,6 +398,10 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
       key: ValueKey('bot_chat_${widget.id}'),
       appBar: AppBar(
         automaticallyImplyLeading: false,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         leading: Align(
           alignment: Alignment.topCenter,
           child: BackButton(onPressed: widget.onBack),
@@ -405,8 +410,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
         title: bot == null ? const Text('Bots') : null,
         flexibleSpace: bot == null
             ? null
-            : SafeArea(
-                bottom: false,
+            : BotChatHeader(
                 child: BotChatIdentity(
                   bot: bot,
                   avatarWrapper: thread == null
@@ -563,6 +567,9 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                   : null,
                               onJump: _jump,
                               child: _Timeline(
+                                headerInset: bannerLimit == 0
+                                    ? headerHeight
+                                    : 0,
                                 draft: _draft,
                                 thread: thread,
                                 focus: _focus,
@@ -837,7 +844,9 @@ class _Timeline extends StatelessWidget {
   static const _bottomInset = 64.0;
 
   final BotChatDraft draft;
+  final double headerInset;
   const _Timeline({
+    required this.headerInset,
     required this.draft,
     required this.thread,
     required this.focus,
@@ -900,44 +909,67 @@ class _Timeline extends StatelessWidget {
       child: _BotBusyIndicator(bot: thread.bot),
     );
 
-    if (index == -1) {
-      final totalCount = items.length + (showBusy ? 1 : 0);
-      return ListView.builder(
-        key: ValueKey(('bot_timeline', thread.bot.id)),
-        reverse: true,
-        controller: scroll,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.only(top: 8, bottom: _bottomInset),
-        itemCount: totalCount,
-        itemBuilder: (_, i) {
-          if (showBusy && i == 0) return busyEntry();
-          final offset = showBusy ? i - 1 : i;
-          return entry(items.length - 1 - offset);
-        },
-      );
-    }
-    // Center slivers let an arbitrary older request open at the top, with
-    // scroll in both directions, without laying out every previous bubble.
-    final center = ValueKey(('bot_focus', focus));
-    final trailingCount = items.length - index;
-    return CustomScrollView(
-      key: ValueKey(('timeline', focus)),
-      center: center,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      slivers: [
-        SliverList.builder(
-          itemCount: index,
-          itemBuilder: (_, i) => entry(index - 1 - i),
+    // Extend only the scroll viewport behind the toolbar. Keep the composer,
+    // worker panel, hit testing and empty state within the unobscured body.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          top: -headerInset,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              if (index == -1) {
+                final totalCount = items.length + (showBusy ? 1 : 0);
+                return ListView.builder(
+                  key: ValueKey(('bot_timeline', thread.bot.id)),
+                  reverse: true,
+                  controller: scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.only(
+                    top: headerInset + 8,
+                    bottom: _bottomInset,
+                  ),
+                  itemCount: totalCount,
+                  itemBuilder: (_, i) {
+                    if (showBusy && i == 0) return busyEntry();
+                    final offset = showBusy ? i - 1 : i;
+                    return entry(items.length - 1 - offset);
+                  },
+                );
+              }
+              // Center slivers let an arbitrary older request open at the top, with
+              // scroll in both directions, without laying out every previous bubble.
+              final center = ValueKey(('bot_focus', focus));
+              final trailingCount = items.length - index;
+              return CustomScrollView(
+                key: ValueKey(('timeline', focus)),
+                center: center,
+                anchor: box.maxHeight == 0 ? 0 : headerInset / box.maxHeight,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  SliverToBoxAdapter(child: SizedBox(height: headerInset)),
+                  SliverList.builder(
+                    itemCount: index,
+                    itemBuilder: (_, i) => entry(index - 1 - i),
+                  ),
+                  SliverList.builder(
+                    key: center,
+                    itemCount: trailingCount + (showBusy ? 1 : 0),
+                    itemBuilder: (_, i) {
+                      if (showBusy && i == trailingCount) return busyEntry();
+                      return entry(index + i);
+                    },
+                  ),
+                  const SliverToBoxAdapter(
+                    child: SizedBox(height: _bottomInset),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
-        SliverList.builder(
-          key: center,
-          itemCount: trailingCount + (showBusy ? 1 : 0),
-          itemBuilder: (_, i) {
-            if (showBusy && i == trailingCount) return busyEntry();
-            return entry(index + i);
-          },
-        ),
-        const SliverToBoxAdapter(child: SizedBox(height: _bottomInset)),
       ],
     );
   }
