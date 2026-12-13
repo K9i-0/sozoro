@@ -222,38 +222,40 @@ String? validateBotInstructionTarget(
 /// [target] is active in the composer.
 String? resolveBotInstructionProjectPath(
   BotInstructionTarget target,
+  String botId,
   BotState state,
   BridgeService? bridge,
 ) {
+  final bot = state.bot(botId);
+  if (bot == null) return null;
+  final project = state
+      .assigned(bot)
+      .where((p) => p.id == target.projectId)
+      .firstOrNull;
+  if (project == null) return null;
   switch (target) {
     case BotStartWorkerTarget():
-      final liveProject = state.projects
-          .where((p) => p.id == target.projectId)
-          .firstOrNull;
-      final roots = liveProject?.roots ?? target.roots;
-      final first = roots.firstOrNull?.trim();
+      if (!listEquals(project.roots, target.roots)) return null;
+      final first = project.roots.firstOrNull?.trim();
       return first != null && first.isNotEmpty ? first : null;
     case BotSessionTarget():
-      if (bridge != null) {
-        final session = bridge.sessions
-            .where(
-              (s) => s.id == target.targetId && s.provider == target.provider,
-            )
-            .firstOrNull;
-        if (session != null) {
-          final worktree = session.worktreePath?.trim();
-          if (worktree != null && worktree.isNotEmpty) return worktree;
-          final projectPath = session.projectPath.trim();
-          if (projectPath.isNotEmpty) return projectPath;
-        }
-      }
-      final projectId = target.projectId;
-      if (projectId == null) return null;
-      final project = state.projects
-          .where((p) => p.id == projectId)
+      // Runtime sessions and the Bot thread arrive independently. Never
+      // substitute the main checkout for a missing or replaced worker.
+      final session = bridge?.sessions
+          .where((s) => s.id == target.targetId)
           .firstOrNull;
-      final first = project?.roots.firstOrNull?.trim();
-      return first != null && first.isNotEmpty ? first : null;
+      if (session == null ||
+          session.provider != target.provider ||
+          session.claudeSessionId != target.conversationId ||
+          !project.roots.contains(session.projectPath) ||
+          (session.workspace?.projectId != null &&
+              session.workspace?.projectId != target.projectId)) {
+        return null;
+      }
+      final worktree = session.worktreePath;
+      return worktree != null && worktree.isNotEmpty
+          ? worktree
+          : session.projectPath;
   }
 }
 
@@ -702,49 +704,64 @@ Future<void> viewOriginal(
   final l = AppLocalizations.of(context);
   final reply = operation.reply;
   if (reply == null) return;
+  final cubit = context.read<BotCubit>();
+  final sourceBridge = cubit.bridgeId;
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     useSafeArea: true,
     isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .78,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(operation.target?.label ?? l.botReply),
-              subtitle: _RequestMeta(
-                provider: operation.target?.provider,
-                target: operation.target,
-                detail: botTime(operation.updatedAt),
+    builder: (context) => BlocListener<BotCubit, BotState>(
+      listenWhen: (_, next) =>
+          !next.visible ||
+          cubit.bridgeId != sourceBridge ||
+          next.threads[botId]?.operation(operation.id) == null,
+      listener: (context, _) {
+        final route = ModalRoute.of(context);
+        if (route != null && route.isActive) {
+          Navigator.of(context).removeRoute(route);
+        }
+      },
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .78,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(operation.target?.label ?? l.botReply),
+                subtitle: _RequestMeta(
+                  provider: operation.target?.provider,
+                  target: operation.target,
+                  detail: botTime(operation.updatedAt),
+                ),
+                trailing: IconButton(
+                  tooltip: l.copy,
+                  icon: const Icon(Icons.copy_rounded),
+                  onPressed: () =>
+                      Clipboard.setData(ClipboardData(text: reply)),
+                ),
               ),
-              trailing: IconButton(
-                tooltip: l.copy,
-                icon: const Icon(Icons.copy_rounded),
-                onPressed: () => Clipboard.setData(ClipboardData(text: reply)),
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: SelectionArea(
-                    key: const ValueKey('bot_original_text'),
-                    child: BotMarkdown(
-                      botId: botId,
-                      text: reply,
-                      operation: operation,
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SelectionArea(
+                      key: const ValueKey('bot_original_text'),
+                      child: BotMarkdown(
+                        botId: botId,
+                        text: reply,
+                        operation: operation,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

@@ -65,7 +65,7 @@ class BridgeService implements BridgeServiceBase {
   final Map<String, _FileListScopeState> _fileListScopeStates = {};
   final Map<String, String> _pendingFileListProjectsByRequestId = {};
   final Map<String, String> _latestFileListRequestIdsByProject = {};
-  final Map<String, String> _queuedLegacyFileListProjects = {};
+  final Map<String, _FileListRequest> _queuedLegacyFileListProjects = {};
   final _projectHistoryController = StreamController<List<String>>.broadcast();
   final _projectsController = StreamController<ProjectsMessage>.broadcast();
   final _codexAutoReviewPolicyController = StreamController<bool>.broadcast();
@@ -649,6 +649,15 @@ class BridgeService implements BridgeServiceBase {
       _fileListScopeState(projectPath).controller.stream;
   List<String> fileListForProject(String projectPath) =>
       _fileListScopeStates[projectPath]?.message.files ?? const [];
+
+  /// A reconnect to the same URL may reach another Bridge. Surfaces that
+  /// revalidate their access on reconnect must wait for a fresh index.
+  List<String> currentFileListForProject(String projectPath) {
+    final scope = _fileListScopeStates[projectPath];
+    if (scope == null || scope.epoch != _connectionEpoch) return const [];
+    return scope.message.files;
+  }
+
   Set<String> ignoredFilesForProject(String projectPath) =>
       _fileListScopeStates[projectPath]?.message.ignoredFiles ?? const {};
   Map<String, int> fileModificationTimesForProject(String projectPath) =>
@@ -1365,6 +1374,7 @@ class BridgeService implements BridgeServiceBase {
                 final projectPath = accepted.projectPath;
                 if (projectPath != null) {
                   final state = _fileListScopeState(projectPath);
+                  state.epoch = epoch;
                   state.message = accepted;
                   state.controller.add(accepted);
                 }
@@ -5046,30 +5056,51 @@ class BridgeService implements BridgeServiceBase {
     requestProjectFileList(projectPath);
   }
 
-  String requestProjectFileList(String projectPath) {
-    final requestId = createProjectRequestId('file-list');
+  String requestProjectFileList(String projectPath, {bool liveOnly = false}) {
+    final request = (
+      id: createProjectRequestId('file-list'),
+      liveOnly: liveOnly,
+    );
+    if (liveOnly && !_canRequestLiveFiles) return request.id;
     if (!supportsProjectRequestCorrelation &&
         _pendingFileListProjectsByRequestId.isNotEmpty) {
-      _queuedLegacyFileListProjects[projectPath] = requestId;
-      return requestId;
+      _queuedLegacyFileListProjects[projectPath] = request;
+      return request.id;
     }
-    _sendProjectFileListRequest(projectPath, requestId);
-    return requestId;
+    _sendProjectFileListRequest(projectPath, request);
+    return request.id;
   }
 
-  void _sendProjectFileListRequest(String projectPath, String requestId) {
+  bool get _canRequestLiveFiles =>
+      !_disposed &&
+      isConnected &&
+      _channel != null &&
+      _protocolCompatibility?.isCompatible == true;
+
+  void _sendProjectFileListRequest(
+    String projectPath,
+    _FileListRequest request,
+  ) {
+    if (request.liveOnly && !_canRequestLiveFiles) return;
+    final requestId = request.id;
     _pendingFileListProjectsByRequestId[requestId] = projectPath;
     final previous = _latestFileListRequestIdsByProject[projectPath];
     if (previous != null) {
       _pendingFileListProjectsByRequestId.remove(previous);
     }
     _latestFileListRequestIdsByProject[projectPath] = requestId;
-    send(
-      ClientMessage.listFiles(
-        projectPath,
-        requestId: projectRequestIdForWire(requestId),
-      ),
+    final message = ClientMessage.listFiles(
+      projectPath,
+      requestId: projectRequestIdForWire(requestId),
     );
+    if (!request.liveOnly) {
+      send(message);
+    } else if (_writeConnected(message, allowQueue: false)) {
+      onOutgoingMessage?.call(message);
+    } else {
+      _pendingFileListProjectsByRequestId.remove(requestId);
+      _latestFileListRequestIdsByProject.remove(projectPath);
+    }
   }
 
   void _dispatchNextLegacyFileListRequest() {
@@ -5096,11 +5127,11 @@ class BridgeService implements BridgeServiceBase {
       latestRequestIdsByProject: _latestFileListRequestIdsByProject,
     );
     if (resolved == null) return null;
-    final replacementRequestId = _queuedLegacyFileListProjects.remove(
+    final replacement = _queuedLegacyFileListProjects.remove(
       resolved.projectPath,
     );
-    if (replacementRequestId != null) {
-      _sendProjectFileListRequest(resolved.projectPath, replacementRequestId);
+    if (replacement != null) {
+      _sendProjectFileListRequest(resolved.projectPath, replacement);
       return null;
     }
     final accepted = FileListMessage(
@@ -5966,12 +5997,15 @@ class _GalleryScopeState {
   List<GalleryImage> images = const [];
 }
 
+typedef _FileListRequest = ({String id, bool liveOnly});
+
 class _FileListScopeState {
   _FileListScopeState(this.projectPath);
 
   final String projectPath;
   final StreamController<FileListMessage> controller =
       StreamController<FileListMessage>.broadcast();
+  int? epoch;
   FileListMessage message = const FileListMessage(files: []);
 }
 

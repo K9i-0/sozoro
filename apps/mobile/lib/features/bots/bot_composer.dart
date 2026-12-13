@@ -218,9 +218,17 @@ class BotComposer extends HookWidget {
     final validationError = instruction == null || botState.restoring
         ? null
         : validateBotInstructionTarget(instruction, thread, botState);
-    final instructionProjectPath = instruction == null
+    // The cached file index may belong to an earlier connection at this
+    // address. Resubscribe only after confirming the draft's destination.
+    final instructionProjectPath =
+        instruction == null || !botState.ready || validationError != null
         ? null
-        : resolveBotInstructionProjectPath(instruction, botState, bridge);
+        : resolveBotInstructionProjectPath(
+            instruction,
+            bot.id,
+            botState,
+            bridge,
+          );
 
     // Local transient UI state.
     final hasInputText = useState(controller.text.trim().isNotEmpty);
@@ -276,15 +284,17 @@ class BotComposer extends HookWidget {
         projectFiles.value = const [];
         return null;
       }
-      projectFiles.value = bridge.fileListForProject(instructionProjectPath);
+      projectFiles.value = bridge.currentFileListForProject(
+        instructionProjectPath,
+      );
       final sub = bridge
           .fileListMessagesForProject(instructionProjectPath)
           .listen((message) {
             projectFiles.value = message.files;
           });
-      bridge.requestFileList(instructionProjectPath);
+      bridge.requestProjectFileList(instructionProjectPath, liveOnly: true);
       return sub.cancel;
-    }, [bridge, instructionProjectPath]);
+    }, [bridge, bridge?.connectionEpoch, instructionProjectPath]);
 
     // Session mention candidates in normal chat mode.
     final sessionMentions = useMemoized(
@@ -345,11 +355,12 @@ class BotComposer extends HookWidget {
       selectedCompletionIndex.value = 0;
     }
 
-    // Dismiss stale completion overlay when switching mode/project.
+    // Changing the destination cancels completion. Losing its file index
+    // during recovery just suspends the active query until fresh files arrive.
     useEffect(() {
       hideCompletion();
       return null;
-    }, [inInstructionMode, instructionProjectPath]);
+    }, [instruction, validationError]);
 
     // Text & completion listener.
     useEffect(() {

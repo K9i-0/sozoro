@@ -43,8 +43,14 @@ class BotMarkdown extends HookWidget {
       else if (bot != null)
         for (final project in cubit.state.assigned(bot)) ...project.roots,
     }.where((path) => path.isNotEmpty).toList();
-    final root = _possiblePath.hasMatch(text) ? roots.singleOrNull : null;
-    final list = useStream(
+    final sourceBridge = useRef(cubit.bridgeId).value;
+    final ready = cubit.state.ready && cubit.bridgeId == sourceBridge;
+    final root = ready && _possiblePath.hasMatch(text)
+        ? roots.singleOrNull
+        : null;
+    // Rebuild on project events, but never reuse the previous socket's data
+    // if the entire reconnect completes between two frames.
+    useStream(
       root == null ? null : bridge.fileListMessagesForProject(root),
       preserveState: false,
     );
@@ -53,22 +59,23 @@ class BotMarkdown extends HookWidget {
         cubit.ensureReportFiles(botId, op.id, root);
       }
       return null;
-    }, [cubit, cubit.state.ready, botId, op, root]);
+    }, [cubit, bridge.connectionEpoch, botId, op, root]);
     final files = root == null
         ? const <String>[]
-        : list.data?.files ?? bridge.fileListForProject(root);
+        : bridge.currentFileListForProject(root);
     return CcpocketMarkdown(
       data: text,
       useChatLinkHandler: true,
       useChatImageBuilder: true,
       knownPathSuffixes: FilePathSyntax.cachedSuffixSet(files),
-      onFileTap: (path) => _open(context, bridge, roots, path),
+      onFileTap: (path) => _open(context, bridge, sourceBridge, roots, path),
     );
   }
 
   Future<void> _open(
     BuildContext context,
     BridgeService bridge,
+    String? sourceBridge,
     List<String> roots,
     String path,
   ) async {
@@ -95,7 +102,10 @@ class BotMarkdown extends HookWidget {
             ),
           );
     if (!context.mounted || root == null) return;
-    if (!bridge.isConnected) {
+    final cubit = context.read<BotCubit>();
+    if (!bridge.isConnected ||
+        !cubit.state.ready ||
+        cubit.bridgeId != sourceBridge) {
       AppToast.of(context).show(l.botDisconnected);
       return;
     }
@@ -104,7 +114,7 @@ class BotMarkdown extends HookWidget {
       bridge: bridge,
       projectPath: root,
       filePath: path,
-      projectFiles: bridge.fileListForProject(root),
+      projectFiles: bridge.currentFileListForProject(root),
     );
   }
 }

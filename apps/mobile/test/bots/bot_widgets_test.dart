@@ -115,10 +115,13 @@ class _CatalogBridge extends BridgeService {
   @override
   Stream<FileContentMessage> get fileContent => responses.stream;
   @override
-  void requestFileList(String projectPath) => fileRequests.add(projectPath);
+  String requestProjectFileList(String projectPath, {bool liveOnly = false}) {
+    fileRequests.add(projectPath);
+    return 'request-${fileRequests.length}';
+  }
 
   @override
-  List<String> fileListForProject(String projectPath) =>
+  List<String> currentFileListForProject(String projectPath) =>
       files[projectPath] ?? const [];
 
   @override
@@ -399,6 +402,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(bridge.fileRequests, isEmpty);
       expect(bridge.reads, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'an open original stays during recovery and closes when its Bot disappears',
+    (tester) async {
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_report_original_request'));
+      await tester.pumpAndSettle();
+      cubit.restoring(true);
+      await tester.pumpAndSettle();
+      expect(_key('bot_original_text'), findsOneWidget);
+      cubit.disconnect();
+      await tester.pumpAndSettle();
+      expect(_key('bot_original_text'), findsNothing);
     },
   );
 

@@ -76,6 +76,7 @@ class BotCubit extends Cubit<BotState> {
               s.provider,
               s.name,
               s.projectPath,
+              s.worktreePath,
               s.workspace?.projectId,
               s.pendingPermission?.toolUseId,
             ),
@@ -281,7 +282,11 @@ class BotCubit extends Cubit<BotState> {
   /// Visible summaries and their original replies share one file list. Refresh
   /// it after newer work, never by following a path found in message text.
   void ensureReportFiles(String botId, String operationId, String root) {
-    if (!state.ready || !bridge.isConnected || bridgeId != _reportedBridgeId) {
+    final live = bridge;
+    if (!state.ready ||
+        live is! BridgeService ||
+        !live.isConnected ||
+        bridgeId != _reportedBridgeId) {
       return;
     }
     final current = state.threads[botId]?.operation(operationId);
@@ -302,7 +307,7 @@ class BotCubit extends Cubit<BotState> {
     if (!assigned) return;
     if ((_reportFileStamps[root] ?? -1) >= current.updatedAt) return;
     _reportFileStamps[root] = current.updatedAt;
-    bridge.requestFileList(root);
+    live.requestProjectFileList(root, liveOnly: true);
   }
 
   void _schedule() {

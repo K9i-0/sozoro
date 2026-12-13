@@ -25,6 +25,7 @@ const _bot = {'id': 'b', 'name': 'Mugi', 'version': 1, 'provider': 'codex'};
 class _Fixture {
   late WebSocket peer;
   final requests = <String, BotJson>{};
+  final fileRequests = <BotJson>[];
   final reports = <BotProfile>[];
   late final bridge = BridgeService(
     channelFactory: (_) {
@@ -33,6 +34,7 @@ class _Fixture {
       server.events.listen((event) {
         if (event is! TextDataReceived) return;
         final data = jsonDecode(event.text) as BotJson;
+        if (data['type'] == 'list_files') fileRequests.add(data);
         if (data['type'] != 'bot_request') return;
         final op = data['command']['op'] as String;
         requests[op] = data;
@@ -43,12 +45,19 @@ class _Fixture {
   );
   late final BotCubit cubit;
 
-  void announce({String id = 'home', bool supportsBots = true}) {
+  void announce({
+    String id = 'home',
+    bool supportsBots = true,
+    bool correlation = false,
+  }) {
     peer.sendText(
       jsonEncode({
         'type': 'session_list',
         'bridgeInstanceId': id,
-        'protocolCapabilities': [if (supportsBots) 'bots_v1'],
+        'protocolCapabilities': [
+          if (supportsBots) 'bots_v1',
+          if (correlation) 'project_request_correlation_v1',
+        ],
         'sessions': [],
       }),
     );
@@ -437,6 +446,57 @@ void main() {
     expect(find.text('Deleted bot'), findsOneWidget);
     expect(f.cubit.state.threads, isEmpty);
   });
+
+  testWidgets(
+    'live project files and pending legacy reads stay on the original socket',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      const root = '/shared';
+      final bridge = f.bridge;
+      bridge.requestProjectFileList(root, liveOnly: true);
+      await tester.pump();
+      expect(f.fileRequests.single['projectPath'], root);
+      f.peer.sendText(
+        jsonEncode({
+          'type': 'file_list',
+          'files': ['old.dart'],
+        }),
+      );
+      await tester.pump();
+      expect(bridge.currentFileListForProject(root), ['old.dart']);
+      bridge.requestProjectFileList('/pending', liveOnly: true);
+      bridge.requestProjectFileList('/queued', liveOnly: true);
+      await tester.pump();
+      expect(f.fileRequests, hasLength(2));
+      await f.suspend(tester);
+      expect(bridge.currentFileListForProject(root), isEmpty);
+      bridge.requestProjectFileList('/offline', liveOnly: true);
+      await f.resume(tester);
+      bridge.requestProjectFileList('/before-handshake', liveOnly: true);
+      f.announce(id: 'other', correlation: true);
+      await tester.pump();
+      await tester.pump();
+      expect(bridge.currentFileListForProject(root), isEmpty);
+      expect(f.fileRequests, hasLength(2));
+      final id = bridge.requestProjectFileList(root, liveOnly: true);
+      await tester.pump();
+      expect(f.fileRequests.last['requestId'], id);
+      expect(f.fileRequests, hasLength(3));
+      f.peer.sendText(
+        jsonEncode({
+          'type': 'file_list',
+          'projectPath': root,
+          'requestId': id,
+          'files': ['new.dart'],
+        }),
+      );
+      await tester.pump();
+      expect(bridge.currentFileListForProject(root), ['new.dart']);
+      bridge.disconnect();
+      await tester.pump();
+    },
+  );
 
   testWidgets(
     'does not expose a draft on another instance at the same address',

@@ -51,6 +51,9 @@ class _TestBridge extends BridgeService {
   final Map<String, List<String>> filesByProject = {};
   final Map<String, StreamController<FileListMessage>> _fileControllers = {};
   final List<String> requestedFileListPaths = [];
+  @override
+  int connectionEpoch = 1;
+  bool delayFiles = false;
 
   void setFiles(String projectPath, List<String> files) {
     filesByProject[projectPath] = files;
@@ -73,10 +76,11 @@ class _TestBridge extends BridgeService {
   }
 
   @override
-  void requestFileList(String projectPath) {
+  String requestProjectFileList(String projectPath, {bool liveOnly = false}) {
+    expect(liveOnly, isTrue);
     requestedFileListPaths.add(projectPath);
     final files = filesByProject[projectPath];
-    if (files != null) {
+    if (!delayFiles && files != null) {
       Future<void>.microtask(() {
         final controller = _fileControllers[projectPath];
         if (controller != null && !controller.isClosed) {
@@ -86,6 +90,7 @@ class _TestBridge extends BridgeService {
         }
       });
     }
+    return 'files-${requestedFileListPaths.length}';
   }
 
   @override
@@ -104,6 +109,8 @@ class _TestBotCubit extends BotCubit {
   final List<BotJson> commands = [];
   String? failWith;
   Completer<void>? chatAck;
+
+  void restoring(bool value) => emit(state.copyWith(restoring: value));
 
   void show(
     BotThread thread, {
@@ -1280,6 +1287,101 @@ void main() {
   });
 
   group('@-mention switching & token highlighting', () {
+    for (final immediate in [false, true]) {
+      testWidgets(
+        'a draft reloads worker files after reconnect only for the same conversation (immediate: $immediate)',
+        (tester) async {
+          const root = '/root/app';
+          bridge.sessions.add(
+            SessionInfo.fromJson({
+              'id': 'worker',
+              'provider': 'codex',
+              'claudeSessionId': 'thread',
+              'projectPath': root,
+            }),
+          );
+          bridge.setFiles(root, ['before.dart']);
+          await tester.pumpWidget(_wrapApp(cubit, bridge));
+          await tester.pumpAndSettle();
+          await tester.tap(_key('bot_instruct_op1'));
+          await tester.pumpAndSettle();
+          await tester.enterText(_key('bot_chat_input'), 'Check ');
+          await tester.tap(_key('bot_mention_button'));
+          await tester.pumpAndSettle();
+          expect(bridge.requestedFileListPaths, [root]);
+          expect(find.text('before.dart'), findsOneWidget);
+
+          cubit.restoring(true);
+          bridge.connectionEpoch++;
+          bridge.delayFiles = true;
+          if (!immediate) {
+            await tester.pumpAndSettle();
+            expect(bridge.requestedFileListPaths, [root]);
+            expect(find.text('before.dart'), findsNothing);
+            expect(find.text('Check @'), findsOneWidget);
+          }
+          cubit.restoring(false);
+          await tester.pumpAndSettle();
+          expect(bridge.requestedFileListPaths, [root, root]);
+          expect(find.text('before.dart'), findsNothing);
+          bridge.setFiles(root, ['after.dart']);
+          await tester.pumpAndSettle();
+          expect(find.text('after.dart'), findsOneWidget);
+          expect(find.text('before.dart'), findsNothing);
+
+          cubit.restoring(true);
+          await tester.pumpAndSettle();
+          expect(find.text('after.dart'), findsNothing);
+          cubit.show(
+            _buildThread(
+              targets: [
+                {..._worker, 'conversationId': 'replaced'},
+              ],
+            ),
+          );
+          cubit.restoring(false);
+          await tester.pumpAndSettle();
+          expect(bridge.requestedFileListPaths, [root, root]);
+          expect(cubit.commands, isEmpty);
+        },
+      );
+    }
+
+    for (final conflict in [
+      'conversation',
+      'project',
+      'provider',
+      'path',
+      'missing',
+    ]) {
+      testWidgets('no file suggestions for an unverified worker ($conflict)', (
+        tester,
+      ) async {
+        if (conflict != 'missing') {
+          bridge.sessions.add(
+            SessionInfo.fromJson({
+              'id': 'worker',
+              'provider': conflict == 'provider' ? 'antigravity' : 'codex',
+              'claudeSessionId': conflict == 'conversation'
+                  ? 'unrelated'
+                  : 'thread',
+              'workspace': {
+                'projectId': conflict == 'project' ? 'other' : 'project',
+              },
+              'projectPath': conflict == 'path' ? '/unrelated' : '/root/app',
+              'worktreePath': '/unrelated/worktree',
+              'status': 'idle',
+            }),
+          );
+        }
+        await tester.pumpWidget(_wrapApp(cubit, bridge));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('bot_instruct_op1'));
+        await tester.pumpAndSettle();
+        expect(bridge.requestedFileListPaths, isEmpty);
+      });
+    }
+
     testWidgets(
       'normal chat @-mention lists owned workers first, disambiguates duplicates, and highlights session token',
       (tester) async {
@@ -1384,6 +1486,7 @@ void main() {
             'id': 'worker',
             'provider': 'codex',
             'name': 'Review',
+            'claudeSessionId': 'thread',
             'projectPath': '/root/app',
             'worktreePath': '/worktrees/app-fix',
             'status': 'idle',
