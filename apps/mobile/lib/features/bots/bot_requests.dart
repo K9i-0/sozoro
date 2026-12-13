@@ -836,7 +836,7 @@ class _RequestHeader extends StatelessWidget {
     final secondary = botSecondaryText(context);
     final colors = theme.colorScheme;
     final statusColor = switch (op.status) {
-      'failure' => colors.error,
+      'failure' when !op.issueDismissed => colors.error,
       'done' ||
       'reply' => theme.extension<AppColors>()?.statusPlan ?? colors.secondary,
       _ when op.pending => colors.primary,
@@ -1251,6 +1251,13 @@ class BotRequestCard extends StatelessWidget {
                   collapsible: !op.proposed,
                 ),
             ],
+            if (op.issueDismissed)
+              Text(
+                op.status == 'unknown'
+                    ? l.botRequestUnknown
+                    : l.botRequestFailed,
+                style: theme.textTheme.bodySmall,
+              ),
             if (op.status == 'unknown')
               Text(
                 op.isInterruptedByRestart
@@ -1258,11 +1265,16 @@ class BotRequestCard extends StatelessWidget {
                     : '${l.botLastChecked} ${botTime(op.updatedAt)}',
                 style: theme.textTheme.bodySmall,
               ),
-            if (op.error != null)
+            if (op.issueDismissed && op.error != null)
+              Text(botError(l, op.error!), style: theme.textTheme.bodySmall)
+            else if (op.error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: BotErrorBanner(op.error!),
               ),
+            if (!op.issueDismissed &&
+                (op.status == 'unknown' || op.status == 'failure'))
+              ResolveWorkerIssue(bot: thread.bot, operation: op),
             if (op.proposed && op.expiresAt != null)
               Row(
                 children: [

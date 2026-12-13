@@ -66,6 +66,7 @@ class BotProfile {
       unread = json['unread'] as String?,
       issueToken = json['issueToken'] as String?,
       errorId = json['errorId'] as String?,
+      workerIssueToken = json['workerIssueToken'] as String?,
       workerIssueId = json['workerIssueId'] as String?,
       workerIssueStatus = json['workerIssueStatus'] as String?,
       reportSessionId = json['reportSessionId'] as String?,
@@ -84,7 +85,7 @@ class BotProfile {
 
   final String id, name, provider, model, effort, role, persona, memory;
   final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
-  final String? issueToken, errorId;
+  final String? issueToken, errorId, workerIssueToken;
   final String? workerIssueId, workerIssueStatus, interruptedReason;
   final int version, workers, pending, watchCount, scheduleCount;
   final bool autoCloseWorkers;
@@ -179,6 +180,8 @@ class BotOperation {
       error = json['error'] as String?,
       live = json['live'] == true,
       voice = json['voice'] == true,
+      issueDismissed = json['issueDismissed'] == true,
+      workerIssueToken = json['workerIssueToken'] as String?,
       approval = json['approval'] == true,
       executionMode = json['executionMode'] as String?,
       interruptedReason = json['interruptedReason'] as String?,
@@ -198,7 +201,8 @@ class BotOperation {
   final int? expiresAt;
   final List<String> roots;
   final BotSource? target;
-  final bool live, approval, voice, reconnected;
+  final bool live, approval, voice, reconnected, issueDismissed;
+  final String? workerIssueToken;
   final BotJson? check;
   String get kind => action['kind'] as String;
   bool get isAuto => executionMode == 'auto';

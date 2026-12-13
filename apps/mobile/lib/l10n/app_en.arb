@@ -2353,6 +2353,8 @@
   "botExpired": "Expired",
   "botRequestUnknown": "Request outcome unknown",
   "botRequestFailed": "Request failed",
+  "botMarkResolved": "Mark as resolved",
+  "botResolved": "Resolved",
   "botMarkReviewed": "Mark as reviewed",
   "botUnknown": "Check status",
   "botFailed": "Failed",

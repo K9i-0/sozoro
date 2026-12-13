@@ -573,7 +573,13 @@ class _BotIssueRow extends StatelessWidget {
             ],
           ),
         ),
-        if (bot.issueToken case final token?)
+        if (operation != null)
+          ResolveWorkerIssue(
+            key: ValueKey('bot_dismiss_issue_${bot.id}'),
+            bot: bot,
+            compact: true,
+          )
+        else if (bot.issueToken case final token?)
           IconButton(
             key: ValueKey('bot_dismiss_issue_${bot.id}'),
             tooltip: l.botMarkReviewed,

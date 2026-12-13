@@ -736,40 +736,53 @@ class _AttentionLinks extends StatelessWidget {
     return Column(
       children: [
         for (final op in [...reviews, ?issue])
-          TextButton(
-            key: ValueKey('bot_attention_${op.id}'),
-            onPressed: () => jump(op.id),
-            child: Row(
-              children: [
-                Icon(
-                  op == issue
-                      ? Icons.priority_high_rounded
-                      : Icons.more_horiz_rounded,
-                  size: 18,
-                  color: op == issue
-                      ? Theme.of(context).colorScheme.error
-                      : Theme.of(context).colorScheme.tertiary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    [
-                      if (op == issue)
-                        bot.workerProblem(l)
-                      else if (op.proposed)
-                        l.botWaiting
-                      else
-                        l.botApproval,
-                      op.target?.name ?? operationName(l, op.kind),
-                      botTime(op.updatedAt),
-                    ].join(' · '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: ValueKey('bot_attention_${op.id}'),
+                  onPressed: () => jump(op.id),
+                  child: Row(
+                    children: [
+                      Icon(
+                        op == issue
+                            ? Icons.priority_high_rounded
+                            : Icons.more_horiz_rounded,
+                        size: 18,
+                        color: op == issue
+                            ? Theme.of(context).colorScheme.error
+                            : Theme.of(context).colorScheme.tertiary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          [
+                            if (op == issue)
+                              bot.workerProblem(l)
+                            else if (op.proposed)
+                              l.botWaiting
+                            else
+                              l.botApproval,
+                            op.target?.name ?? operationName(l, op.kind),
+                            botTime(op.updatedAt),
+                          ].join(' · '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, size: 16),
+                    ],
                   ),
                 ),
-                const Icon(Icons.chevron_right, size: 16),
-              ],
-            ),
+              ),
+              if (op == issue)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * .43,
+                  ),
+                  child: ResolveWorkerIssue(bot: bot, operation: op),
+                ),
+            ],
           ),
       ],
     );

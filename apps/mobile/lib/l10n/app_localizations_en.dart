@@ -6428,6 +6428,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botRequestFailed => 'Request failed';
 
   @override
+  String get botMarkResolved => 'Mark as resolved';
+
+  @override
+  String get botResolved => 'Resolved';
+
+  @override
   String get botMarkReviewed => 'Mark as reviewed';
 
   @override

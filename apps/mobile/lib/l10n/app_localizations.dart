@@ -11471,6 +11471,18 @@ abstract class AppLocalizations {
   /// **'依頼失敗'**
   String get botRequestFailed;
 
+  /// No description provided for @botMarkResolved.
+  ///
+  /// In ja, this message translates to:
+  /// **'解決済みにする'**
+  String get botMarkResolved;
+
+  /// No description provided for @botResolved.
+  ///
+  /// In ja, this message translates to:
+  /// **'解決済み'**
+  String get botResolved;
+
   /// No description provided for @botMarkReviewed.
   ///
   /// In ja, this message translates to:

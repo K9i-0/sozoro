@@ -220,7 +220,9 @@ export class BotStore {
   }
 
   workerIssue(provider: string, conversationId: string) {
-    const status = this.workerEntry(provider, conversationId)?.latest.status;
+    const latest = this.workerEntry(provider, conversationId)?.latest;
+    if (!latest || latest.issueDismissed) return undefined;
+    const status = latest.status;
     return status === "failure" || status === "unknown" ? status : undefined;
   }
 

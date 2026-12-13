@@ -172,7 +172,7 @@ export const commandSchema = z.discriminatedUnion("op", [
     forget: z.array(z.uuid()).max(64).optional() }),
   z.strictObject({ op: z.literal("delete"), botId, version }),
   z.strictObject({ op: z.literal("reset"), botId, version }),
-  z.strictObject({ op: z.literal("dismissIssue"), botId, token: id }),
+  z.strictObject({ op: z.literal("dismissIssue"), botId, token: id, operationId: id.optional() }),
   z.strictObject({ op: z.literal("read"), botId, messageId: id }),
   z.strictObject({
     op: z.literal("chat"), botId, text: prompt, messageId: id,
@@ -259,6 +259,7 @@ export interface BotPastSession {
   originalPrompt?: string;
   lastOperationId?: string;
   lastOperationStatus?: BotOperation["status"];
+  issueDismissed?: true;
   interruptedReason?: "bridge_restart" | "bot_disabled";
   summary?: string;
   lastMessage?: string;

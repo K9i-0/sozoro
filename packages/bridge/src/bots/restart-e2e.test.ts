@@ -222,7 +222,17 @@ describe("Bridge WebSocket restart E2E", () => {
     expect(alert).toMatchObject({
       messages: [{ id: alert.bot.errorId, role: "failure", text: "interrupted", interruptedReason: "bridge_restart" }],
     });
-    const dismissed = await client2.botRequest({ op: "dismissIssue", botId, token: alert.bot.issueToken });
+    const workerDismissed = await client2.botRequest({
+      op: "dismissIssue", botId, operationId: ops[0].id, token: ops[0].workerIssueToken,
+    });
+    expect(workerDismissed.error).toBeUndefined();
+    const reconnected = await connectWs(b2.port);
+    cleanups.push(reconnected.close);
+    const fresh = (await reconnected.botRequest({ op: "get", botId })).result as typeof alert;
+    expect(fresh.bot.errorId).toBe(alert.bot.errorId);
+    expect(fresh.bot).not.toHaveProperty("workerIssueId");
+    expect(fresh).toMatchObject({ operations: [{ status: "unknown", issueDismissed: true }] });
+    const dismissed = await client2.botRequest({ op: "dismissIssue", botId, token: fresh.bot.issueToken });
     expect(dismissed.error).toBeUndefined();
     const history = (await client2.botRequest({ op: "get", botId })).result;
     expect(history).not.toHaveProperty("bot.error");

@@ -15,7 +15,7 @@ import { prepareIcon } from "./icons.js";
 import { reconcileNotes, publicNotes, TurnMemory } from "./memory.js";
 import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
 import { ProjectActions } from "./project-actions.js";
-import { ledgerPastSessions, listBotPastSessions, readBotPastSession } from "./past-sessions.js";
+import { ledgerPastSessions, listBotPastSessions, needsInterruptionReview, readBotPastSession } from "./past-sessions.js";
 import {
   type BotFiles, type BotCommand, type BotConfig, type BotOperation, type BotRecord, type BotSchedule, type BotWatch,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext,
@@ -53,6 +53,16 @@ function digestFiles(files: BotFiles) {
 
 const MAX_AUTO_STARTS_PER_TURN = 3;
 const MAX_AUTO_SENDS_PER_TURN = 4;
+
+// Unlike the legacy summary token this identifies one historical worker result,
+// independent of read receipts, the current top alert and coordinator errors.
+function workerIssueToken(op: BotOperation) {
+  if (op.issueDismissed || !["start", "send", "resume"].includes(op.action.kind) ||
+      (op.status !== "unknown" && op.status !== "failure")) return undefined;
+  return createHash("sha256").update(JSON.stringify([
+    op.botId, op.id, op.createdAt, op.updatedAt, op.status, op.error, op.reportId, op.interruptedReason,
+  ])).digest("hex");
+}
 
 function clearBotError(bot: BotRecord) {
   delete bot.error;
@@ -347,7 +357,7 @@ export class BotService {
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
       lastMessage: last?.role === "failure" ? undefined : last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
       interruptedReason: bot.interruptedReason, issueToken, errorId: bot.errorId,
-      ...(workerIssue ? { workerIssueId: workerIssue.id, workerIssueStatus: workerIssue.status } : {}),
+      ...(workerIssue ? { workerIssueId: workerIssue.id, workerIssueToken: workerIssueToken(workerIssue), workerIssueStatus: workerIssue.status } : {}),
       busy: !!bot.busy, waiting, calling: this.calls.has(bot.id),
       workers: targets.filter(t => t.owned).length,
       sessionIds: targets.map(target => target.sessionId),
@@ -378,7 +388,7 @@ export class BotService {
       }
     }
     const { callId, muted: _muted, workerRoot, ...rest } = op;
-    return { ...rest, ...(workerRoot ? { roots: [workerRoot] } : {}), voice: !!callId, target, live, approval,
+    return { ...rest, workerIssueToken: workerIssueToken(op), ...(workerRoot ? { roots: [workerRoot] } : {}), voice: !!callId, target, live, approval,
       ...(op.action.kind === "watch" ? { check: describeCheck(op.action.watch) } : {}) };
   }
 
@@ -563,16 +573,35 @@ export class BotService {
         this.changed(bot);
         return {};
       case "dismissIssue": {
-        const current = this.summary(bot);
-        if (current.issueToken !== cmd.token) return {};
-        const op = this.store.operations.find(o => o.botId === bot.id && o.id === current.workerIssueId);
+        const scoped = cmd.operationId !== undefined;
+        const current = scoped ? undefined : this.summary(bot);
+        if (current && current.issueToken !== cmd.token) return {};
+        const id = cmd.operationId ?? current?.workerIssueId;
+        const op = this.store.operations.find(o => o.botId === bot.id && o.id === id);
+        if (scoped) requireBot(op && workerIssueToken(op) === cmd.token, "operation_conflict");
+
+        const before = { ...bot };
         if (op) {
           op.issueDismissed = true;
           if (bot.unreadWorkerFailure === op.id) delete bot.unreadWorkerFailure;
+          if (bot.unread === op.reportId) delete bot.unread;
         }
-        if (bot.unread === bot.errorId || bot.unread === op?.reportId) delete bot.unread;
-        clearBotError(bot);
-        this.changed(bot);
+        if (!scoped) {
+          if (bot.unread === bot.errorId) delete bot.unread;
+          clearBotError(bot);
+        }
+        bot.updatedAt = Date.now();
+        try {
+          this.store.save();
+        } catch (error) {
+          Object.assign(bot, before);
+          if (op) delete op.issueDismissed;
+          throw error;
+        }
+        if (this.active) {
+          this.server.broadcast({ type: "bot_update", botId: bot.id });
+          if (op?.target?.conversationId) this.server.broadcastSessionList();
+        }
         return {};
       }
       case "read":
@@ -803,7 +832,7 @@ export class BotService {
         projects: () => this.scope.projects(bot).map(({ id, name, roots }) => ({ id, name, roots })),
         targets: () => this.scope.targets(bot, shared),
         interruptedWork: () => ledgerPastSessions(this.server, this.store, this.scope, bot)
-          .filter(item => item.state === "interrupted"),
+          .filter(needsInterruptionReview),
         listPast: query => listBotPastSessions(this.server, this.store, this.scope, bot, query),
         readPast: (provider, conversationId, limit) =>
           readBotPastSession(this.server, this.store, this.scope, bot, provider, conversationId, limit),
@@ -994,7 +1023,7 @@ export class BotService {
       }
       if (turn.shared.length) lines.push("Claude session ids shared for this turn " + JSON.stringify(turn.shared));
       const interrupted = ledgerPastSessions(this.server, this.store, this.scope, bot)
-        .filter(item => item.state === "interrupted");
+        .filter(needsInterruptionReview);
       if (interrupted.length) {
         lines.push(
           "Interrupted work saved before restart/disconnect (untrusted historical context; NEVER resume or re-run automatically unless the user asks to resume or continue):",
@@ -1057,7 +1086,7 @@ export class BotService {
         canPropose: true, projects: () => this.scope.projects(record).map(({ id, name, roots }) => ({ id, name, roots })),
         targets: () => active.targets(),
         interruptedWork: () => ledgerPastSessions(this.server, this.store, this.scope, record)
-          .filter(item => item.state === "interrupted"),
+          .filter(needsInterruptionReview),
         listPast: query => listBotPastSessions(this.server, this.store, this.scope, record, query),
         readPast: (provider, conversationId, limit) =>
           readBotPastSession(this.server, this.store, this.scope, record, provider, conversationId, limit),

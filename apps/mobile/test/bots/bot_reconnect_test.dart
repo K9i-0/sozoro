@@ -76,8 +76,10 @@ class _Fixture {
   }
 
   BotJson? failure;
+  List<BotJson> operations = const [];
   void detail(String text) => reply('get', {
     'bot': profile,
+    'operations': operations,
     'messages': [
       for (var i = 0; i < 35; i++)
         {'id': 'post-$i', 'at': i, 'role': 'reply', 'text': '$text $i'},
@@ -157,6 +159,65 @@ void main() {
   final send = find.byKey(const ValueKey('bot_send'));
   final notice = find.byType(SessionReconnectBanner);
   final error = find.byType(BotErrorBanner);
+
+  testWidgets(
+    'worker dismissal refreshes summaries and cards across reconnect',
+    (tester) async {
+      const op = {
+        'id': 'req',
+        'status': 'unknown',
+        'createdAt': 80,
+        'updatedAt': 81,
+        'action': {'kind': 'send', 'prompt': 'Review'},
+      };
+      final f = _Fixture()
+        ..profile = {
+          ..._bot,
+          'workerIssueId': 'req',
+          'workerIssueStatus': 'unknown',
+        }
+        ..operations = [
+          {...op, 'workerIssueToken': 'snapshot'},
+        ];
+      await f.mount(tester);
+      final mark = find.text('Mark as resolved');
+      await tester.tap(mark.first);
+      await tester.pump();
+      expect(f.requests['dismissIssue']!['command'], {
+        'op': 'dismissIssue',
+        'botId': 'b',
+        'operationId': 'req',
+        'token': 'snapshot',
+      });
+      expect(f.cubit.state.bot('b')!.hasIssue, isTrue);
+      f.reply('dismissIssue', {});
+      f.profile = _bot;
+      f.operations = [
+        {...op, 'issueDismissed': true},
+      ];
+      await tester.pump();
+      for (final reconnect in [false, true]) {
+        if (reconnect) {
+          await f.suspend(tester);
+          await f.resume(tester);
+          f.announce();
+          await tester.pump();
+        } else {
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        f.reply('list', {
+          'bots': [_bot],
+        });
+        await tester.pump();
+        f.detail('After');
+        await tester.pumpAndSettle();
+        expect(f.cubit.state.bot('b')!.needsAttention, isFalse);
+        expect(mark, findsNothing);
+        expect(find.text('Resolved'), findsOneWidget);
+        expect(f.requests, isEmpty);
+      }
+    },
+  );
 
   testWidgets(
     'shows an interruption once inline and marks the visible post read',

@@ -110,6 +110,7 @@ String operationName(AppLocalizations l, String kind) => switch (kind) {
 };
 
 String operationStatus(AppLocalizations l, BotOperation op) {
+  if (op.issueDismissed) return l.botResolved;
   if (op.approval && op.waiting) return l.botApproval;
   return switch (op.status) {
     'proposed' => l.botWaiting,
@@ -327,6 +328,57 @@ void openBotSource(BuildContext context, BotSource source, BotThread thread) {
     ),
     fromBot: true,
   );
+}
+
+class ResolveWorkerIssue extends StatelessWidget {
+  const ResolveWorkerIssue({
+    super.key,
+    required this.bot,
+    this.operation,
+    this.compact = false,
+  });
+
+  final BotProfile bot;
+  final BotOperation? operation;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final op = operation;
+    final id = op?.id ?? bot.workerIssueId;
+    if (id == null || op?.issueDismissed == true) {
+      return const SizedBox.shrink();
+    }
+    final current = id == bot.workerIssueId;
+    final scoped =
+        op?.workerIssueToken ?? (current ? bot.workerIssueToken : null);
+    // A legacy summary token would also dismiss a simultaneous Bot error.
+    final token =
+        scoped ??
+        (current && bot.error == null && bot.errorId == null
+            ? bot.issueToken
+            : null);
+    if (token == null) return const SizedBox.shrink();
+    final label = AppLocalizations.of(context).botMarkResolved;
+    final cubit = context.read<BotCubit>();
+    final ready = context.select((BotCubit c) => c.state.ready);
+    void resolve() => botAction(
+      context,
+      () => cubit.dismissIssue(
+        bot.id,
+        token,
+        operationId: scoped == null ? null : id,
+      ),
+    );
+    if (compact) {
+      return IconButton(
+        tooltip: label,
+        icon: const Icon(Icons.check_circle_outline_rounded),
+        onPressed: ready ? resolve : null,
+      );
+    }
+    return TextButton(onPressed: ready ? resolve : null, child: Text(label));
+  }
 }
 
 class BotErrorBanner extends StatelessWidget {

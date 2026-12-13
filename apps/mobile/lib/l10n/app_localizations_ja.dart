@@ -6184,6 +6184,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botRequestFailed => '依頼失敗';
 
   @override
+  String get botMarkResolved => '解決済みにする';
+
+  @override
+  String get botResolved => '解決済み';
+
+  @override
   String get botMarkReviewed => '確認済みにする';
 
   @override

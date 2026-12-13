@@ -513,6 +513,20 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
     });
     await env.command("read", { messageId: env.bot.unread });
     expect((await env.command("get")).bot).not.toHaveProperty("workerIssueId");
+    const [card] = (await env.command("get")).operations as { id: string; workerIssueToken: string }[];
+    await env.command("dismissIssue", { operationId: card.id, token: card.workerIssueToken });
+    const results: unknown[] = [];
+    env.run.mockImplementationOnce(async (_prompt, tools) => {
+      results.push(JSON.parse((await tools.call("list_sessions", {})).text).interruptedWork);
+      results.push(JSON.parse((await tools.call("list_past_sessions", { incompleteOnly: true })).text).sessions);
+      results.push(JSON.parse((await tools.call("list_past_sessions", {})).text).sessions);
+      return "Checked";
+    });
+    await env.command("chat", { messageId: "after", text: "Check again" });
+    await vi.waitFor(() => expect(env.bot.busy).toBe(false));
+    expect(results).toMatchObject([undefined, [], [{
+      lastOperationId: card.id, lastOperationStatus: "failure", issueDismissed: true,
+    }]]);
   });
 
   it("reproduces the Bridge restart incident: does NOT auto-rerun on restart, finds the single interrupted Codex/Agy worker when live list is empty, reads history, resumes original conversation, re-binds id, and blocks re-running completed work", async () => {

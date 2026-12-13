@@ -140,6 +140,66 @@ describe("completed worker sessions", () => {
 });
 
 describe("bot issue acknowledgement", () => {
+  it("resolves only the chosen worker alert across restarts and retains subsequent failures", async () => {
+    const { bot, store, command, server, run, deliver } = await fixture();
+    const first = {
+      id: "first", botId: bot.id, status: "unknown", createdAt: 1, updatedAt: 2,
+      action: { kind: "start", provider: "codex", projectId: "project", prompt: "Work", useWorktree: false },
+      target: { sessionId: "worker", conversationId: "worker-thread", provider: "codex",
+        projectName: "Project", projectId: "project", checkedAt: 1, name: "Work" },
+    } as const;
+    store.operations.push({ ...first });
+    store.save();
+    const { workerIssueToken: token } = (await command("get")).bot as { workerIssueToken: string };
+    const args = { operationId: first.id, token };
+    expect(store.workerIssue("codex", "worker-thread")).toBe("unknown");
+    bot.error = "interrupted";
+    bot.errorId = bot.unread = "other";
+    bot.messages.push({ id: "other", role: "failure", text: "interrupted", at: 3 });
+    store.operations.push({ ...first, id: "second", target: undefined, status: "failure" });
+    bot.unreadWorkerFailure = "second";
+    await expect(command("dismissIssue", { ...args, operationId: "second" })).rejects.toThrow("operation_conflict");
+    await command("dismissIssue", args);
+    expect(server.broadcastSessionList).toHaveBeenCalled();
+    expect((await command("get"))).toMatchObject({
+      bot: { workerIssueId: "second", errorId: "other", unread: "other" },
+      operations: [{ status: "unknown", issueDismissed: true }, { status: "failure" }],
+    });
+    expect(run).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+    const saved = new BotStore(store.root);
+    saved.recover(100);
+    expect(saved.workerIssue("codex", "worker-thread")).toBeUndefined();
+    expect(saved.operations[0]).toEqual({ ...first, issueDismissed: true });
+    saved.operations.push({ ...first, action: { kind: "send", targetId: "worker", prompt: "Again" },
+      id: "third", status: "failure" });
+    saved.save();
+    expect(saved.workerIssue("codex", "worker-thread")).toBe("failure");
+  });
+
+  it("rejects a changed result and rolls back dismissal on a failed save", async () => {
+    const { bot, store, command, message } = await fixture();
+    store.operations.push({ id: "op", botId: bot.id, action: { ...message.action, kind: "send" },
+      status: "unknown", createdAt: 1, updatedAt: 2 });
+    const args = async () => ({
+      operationId: "op",
+      token: ((await command("get")).operations as { workerIssueToken: string }[])[0].workerIssueToken,
+    });
+    const stale = await args();
+    Object.assign(store.operations[0], { status: "failure", error: "worker_failed", reportId: "msg" });
+    bot.unreadWorkerFailure = "op";
+    bot.unread = "msg";
+    await expect(command("dismissIssue", stale)).rejects.toThrow("operation_conflict");
+    const current = await args();
+    vi.spyOn(store, "save").mockImplementationOnce(() => { throw new Error("disk"); });
+    await expect(command("dismissIssue", current)).rejects.toThrow("disk");
+    expect((await command("get")).bot).toMatchObject({ workerIssueId: "op", unread: "msg" });
+    await command("dismissIssue", current);
+    expect((await command("get")).bot).not.toHaveProperty("workerIssueId");
+    expect(bot.unread).toBeUndefined();
+    expect(store.operations[0]).toMatchObject({ status: "failure", error: "worker_failed", issueDismissed: true });
+  });
+
   it("clears only the displayed failure and preserves history across restarts", async () => {
     const { bot, command, run, store } = await fixture();
     const fail = async (messageId: string) => {

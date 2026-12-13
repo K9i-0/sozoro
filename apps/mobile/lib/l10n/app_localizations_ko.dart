@@ -6226,6 +6226,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botRequestFailed => '요청 실패';
 
   @override
+  String get botMarkResolved => '해결됨으로 표시';
+
+  @override
+  String get botResolved => '해결됨';
+
+  @override
   String get botMarkReviewed => '확인 완료로 표시';
 
   @override

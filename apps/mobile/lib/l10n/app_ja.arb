@@ -2581,6 +2581,8 @@
   "botExpired": "期限切れ",
   "botRequestUnknown": "依頼の結果不明",
   "botRequestFailed": "依頼失敗",
+  "botMarkResolved": "解決済みにする",
+  "botResolved": "解決済み",
   "botMarkReviewed": "確認済みにする",
   "botUnknown": "要確認",
   "botFailed": "失敗",

@@ -136,6 +136,7 @@ void main() {
         'error': 'interrupted',
         'interruptedReason': 'bridge_restart',
         'issueToken': 'snapshot',
+        'workerIssueToken': 'worker-only',
         'workerIssueId': 'operation',
         'workerIssueStatus': 'unknown',
       }),
@@ -153,7 +154,8 @@ void main() {
     expect(cubit.sent, {
       'op': 'dismissIssue',
       'botId': 'issue',
-      'token': 'snapshot',
+      'token': 'worker-only',
+      'operationId': 'operation',
     });
     expect(find.byType(BotsScreen), findsOneWidget);
   });

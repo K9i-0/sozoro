@@ -2220,6 +2220,8 @@
   "botExpired": "만료됨",
   "botRequestUnknown": "요청 결과 알 수 없음",
   "botRequestFailed": "요청 실패",
+  "botMarkResolved": "해결됨으로 표시",
+  "botResolved": "해결됨",
   "botMarkReviewed": "확인 완료로 표시",
   "botUnknown": "확인 필요",
   "botFailed": "실패",

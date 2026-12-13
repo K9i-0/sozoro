@@ -63,6 +63,7 @@ BotThread _thread({
   bool unread = false,
   List<BotJson> additional = const [],
   bool approval = false,
+  BotJson issueFields = const {},
   int updatedAt = 10,
   List<String> roots = const ['/root/app'],
   String? worktree = '/work/app',
@@ -85,6 +86,7 @@ BotThread _thread({
       {
         'id': 'request',
         'status': status,
+        ...issueFields,
         'target': target,
         'live': true,
         'approval': approval,
@@ -1616,6 +1618,117 @@ void main() {
     expect(cubit.commands.first['shareClaude'], ['worker']);
     expect(cubit.commands.last, isNot(contains('shareClaude')));
   });
+
+  testWidgets('resolves only the displayed worker from the alert or card', (
+    tester,
+  ) async {
+    cubit.show(
+      _thread(
+        status: 'unknown',
+        profile: const {
+          'workerIssueId': 'request',
+          'workerIssueStatus': 'unknown',
+          'issueToken': 'summary',
+        },
+        issueFields: const {'workerIssueToken': 'exact'},
+      ),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    final resolve = find.text('解決済みにする');
+    expect(resolve, findsNWidgets(2));
+    cubit.failWith = 'operation_conflict';
+    await tester.tap(resolve.first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('別の端末で変更'), findsOneWidget);
+    expect(find.text('要確認'), findsOneWidget);
+    cubit.failWith = null;
+    await tester.ensureVisible(resolve.last);
+    await tester.tap(resolve.last);
+    await tester.pumpAndSettle();
+    const command = {
+      'op': 'dismissIssue',
+      'botId': 'bot',
+      'operationId': 'request',
+      'token': 'exact',
+    };
+    expect(cubit.commands, [command, command]);
+    cubit.show(
+      _thread(status: 'unknown', issueFields: const {'issueDismissed': true}),
+    );
+    await tester.pumpAndSettle();
+    expect(resolve, findsNothing);
+    expect(_key('bot_attention_request'), findsNothing);
+    expect(find.text('要確認'), findsNothing);
+    expect(find.text('解決済み'), findsOneWidget);
+    expect(find.text('依頼の結果不明'), findsOneWidget);
+  });
+
+  testWidgets('resolves a read failure from its card without a summary alert', (
+    tester,
+  ) async {
+    cubit.show(
+      _thread(
+        status: 'failure',
+        issueFields: const {'workerIssueToken': 'failed'},
+      ),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    await tester.tap(find.text('解決済みにする'));
+    await tester.pumpAndSettle();
+    expect(cubit.commands.single, {
+      'op': 'dismissIssue',
+      'botId': 'bot',
+      'operationId': 'request',
+      'token': 'failed',
+    });
+    cubit.show(
+      _thread(status: 'failure', issueFields: const {'issueDismissed': true}),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('解決済み'), findsOneWidget);
+    expect(find.text('依頼失敗'), findsOneWidget);
+  });
+
+  testWidgets('legacy dismissal is available only for an isolated alert', (
+    tester,
+  ) async {
+    const issue = {
+      'workerIssueId': 'request',
+      'workerIssueStatus': 'unknown',
+      'issueToken': 'legacy',
+    };
+    cubit.show(
+      _thread(
+        status: 'unknown',
+        profile: {...issue, 'error': 'interrupted', 'errorId': 'other'},
+      ),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    expect(find.text('解決済みにする'), findsNothing);
+    cubit.show(_thread(status: 'unknown', profile: issue));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('解決済みにする').first);
+    await tester.pumpAndSettle();
+    expect(cubit.commands.single, {
+      'op': 'dismissIssue',
+      'botId': 'bot',
+      'token': 'legacy',
+    });
+  });
+
+  test(
+    'invalidates closed chat details when resolving from the list',
+    () async {
+      cubit.show(
+        _thread(
+          status: 'unknown',
+          issueFields: const {'workerIssueToken': 'snapshot'},
+        ),
+      );
+      await cubit.dismissIssue('bot', 'snapshot', operationId: 'request');
+      expect(cubit.state.threads, isEmpty);
+    },
+  );
 
   testWidgets('worker issue remains actionable as bot finishes, then clears', (
     tester,

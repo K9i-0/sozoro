@@ -89,6 +89,7 @@ class BotCubit extends Cubit<BotState> {
       }),
       bridge.messages.listen((message) {
         if (message is BotUpdateMessage) {
+          _invalidateClosedThread(message.botId);
           if (message.callId != null &&
               message.callId == state.activeCall?.id &&
               message.botId == state.activeCall?.botId) {
@@ -442,6 +443,37 @@ class BotCubit extends Cubit<BotState> {
     }
     if (op != 'pets' && op != 'preview' && op != 'dryRunSchedule') _schedule();
     return result;
+  }
+
+  // A closed chat is not refreshed by the normal list + watched loads.
+  void _invalidateClosedThread(String id) {
+    if (_watching.containsKey(id) || state.activeCall?.botId == id) return;
+    // Leave explicit loads (e.g. opening the editor) in flight.
+    if (state.threads.containsKey(id)) {
+      emit(state.copyWith(threads: Map.of(state.threads)..remove(id)));
+    }
+  }
+
+  Future<void> dismissIssue(
+    String id,
+    String token, {
+    String? operationId,
+  }) async {
+    if (!state.ready || !_acting.add(token)) return;
+    try {
+      await send(
+        'dismissIssue',
+        id: id,
+        args: {'token': token, 'operationId': ?operationId},
+      );
+      _invalidateClosedThread(id);
+    } catch (_) {
+      // Refresh stale tokens and uncertain outcomes without retrying the write.
+      if (!isClosed) _schedule();
+      rethrow;
+    } finally {
+      _acting.remove(token);
+    }
   }
 
   Future<void> execute(

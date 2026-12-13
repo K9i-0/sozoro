@@ -222,7 +222,8 @@ Bridge はユーザー入力、音声、他セッションからの連絡、ス�
 - Bridge の通常終了時、または異常終了後の `BotStore.recover()` で、 `waitingForReply` だった依頼を `status: "unknown"`, `interruptedReason: "bridge_restart"`, `previousStatus` 付きで保存する。**再起動だけで無条件に作業を再実行しない。**
 - 処理中の Bot には従来の `error: "interrupted"` に加え、任意の `interruptedReason` を返す。Bridge 終了時は `bridge_restart`、Bot 無効化時は `bot_disabled` とする。旧 Bridge や既存の記録で理由がない場合は中断とだけ表示する。中断の記録は復旧時に一度だけチャットの `failure` メッセージに残し、理由も保存する。
 - Bot のエラーは対応する `errorId` のメッセージを既読にしたとき、次の処理開始時、または会話リセット時に解除する。チャットでは該当の投稿がある場合、上部の警告を重ねない。
-- Bot 一覧の × は `issueToken` があるときだけ表示し、`bot_request` の `dismissIssue` に `botId` と `token` を送る。Bridge は表示時のエラーとワーカー依頼が一致する場合のみ警告を閉じ、全端末に反映する。履歴、依頼の実行状態、再開可否、他の報告の未読は維持する。旧 Bridge には新しいコマンドを送らない。
+- チャット上部・依頼カード・一覧のワーカー警告から「解決済みにする」を選ぶと、既存の `dismissIssue` に `botId`、`operationId`、該当する `workerIssueToken` を `token` として送る。Bridge は対象の依頼と結果が一致する場合だけ `issueDismissed` を保存し、Bot とセッション一覧を更新する。競合時は `operation_conflict` で再取得する。既読後の失敗にもカードから操作できる。履歴、実行結果、再開可否、Bot 自身のエラーや他の未読は維持する。
+- 旧クライアント向けに `operationId` を省略した一括解除は維持する。旧 Bridge の `issueToken` は Bot エラーと依頼をまとめて解除するため、新アプリでは警告が単独のときだけ利用する。
 - 再起動直後にライブ一覧が空でも、`list_sessions` の `interruptedWork` と `list_past_sessions` / `read_past_session` により、Bot 台帳（`state.json`）とプロバイダー履歴から担当範囲内の過去セッション（Bot・プロジェクト・プロバイダー・永続会話 ID・元依頼・進捗・未完了状態）を復元できる。
 - ユーザーが「途中だった作業を再開して」と頼んだ場合、候補が一意なら説明や `@` 指定を求めず `resume_session` で元会話を再開・続行する。複数候補があれば候補と進捗を提示して選択のみ求める。元会話を復元できない場合（`conversation_id_missing` / `resume_unavailable` / `workspace_missing` 等）は理由と `handoffContext` に基づく引継ぎ案を示す。
 

@@ -252,6 +252,7 @@ export function ledgerPastSessions(
       ...(originalPrompt ? { originalPrompt } : {}),
       lastOperationId: latest.id,
       lastOperationStatus: latest.status,
+      ...(latest.issueDismissed ? { issueDismissed: true } : {}),
       ...(latest.interruptedReason ? { interruptedReason: latest.interruptedReason } : {}),
       ...(lastMessage ? { lastMessage } : {}),
       updatedAt: latest.updatedAt,
@@ -346,6 +347,10 @@ async function fetchProviderHistory(
   return rows;
 }
 
+export function needsInterruptionReview(item: BotPastSession) {
+  return item.state === "interrupted" && !item.issueDismissed;
+}
+
 function stateRank(state: BotPastSession["state"]): number {
   switch (state) {
     case "interrupted": return 0;
@@ -436,7 +441,7 @@ export async function listBotPastSessions(
     if (options.projectId && item.projectId !== options.projectId) return false;
     if (options.provider && item.provider !== options.provider) return false;
     if (options.incompleteOnly) {
-      const isIncomplete = item.state === "interrupted" ||
+      const isIncomplete = needsInterruptionReview(item) ||
         (item.state === "live" && item.liveStatus !== "idle");
       if (!isIncomplete) return false;
     }

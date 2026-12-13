@@ -6110,6 +6110,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botRequestFailed => '请求失败';
 
   @override
+  String get botMarkResolved => '标为已解决';
+
+  @override
+  String get botResolved => '已解决';
+
+  @override
   String get botMarkReviewed => '标为已确认';
 
   @override
