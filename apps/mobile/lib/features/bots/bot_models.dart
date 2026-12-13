@@ -163,18 +163,29 @@ class BotOperation {
       live = json['live'] == true,
       voice = json['voice'] == true,
       approval = json['approval'] == true,
+      executionMode = json['executionMode'] as String?,
+      interruptedReason = json['interruptedReason'] as String?,
+      reconnected = json['reconnected'] == true,
       check = json['check'] as BotJson?;
 
   final String id, status;
   final BotJson action;
-  final String? project, worktree, reportId, reply, error;
+  final String? project,
+      worktree,
+      reportId,
+      reply,
+      error,
+      executionMode,
+      interruptedReason;
   final int createdAt, updatedAt;
   final int? expiresAt;
   final List<String> roots;
   final BotSource? target;
-  final bool live, approval, voice;
+  final bool live, approval, voice, reconnected;
   final BotJson? check;
   String get kind => action['kind'] as String;
+  bool get isAuto => executionMode == 'auto';
+  bool get isInterruptedByRestart => interruptedReason == 'bridge_restart';
   bool get proposed => status == 'proposed';
   bool get waiting =>
       const {'starting', 'queued', 'sent', 'deferred'}.contains(status);

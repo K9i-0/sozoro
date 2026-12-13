@@ -139,10 +139,30 @@ export class BotStore {
       }
     }
     for (const operation of this.operations) {
-      if (waitingForReply(operation)) operation.status = "unknown";
+      if (waitingForReply(operation)) {
+        operation.previousStatus ??= operation.status;
+        operation.interruptedReason = "bridge_restart";
+        operation.status = "unknown";
+      }
       if (operation.status === "proposed") operation.status = "expired";
     }
     this.save();
+  }
+
+  /** Latest executed operation by this bot targeting a durable conversation. */
+  latestForConversation(botId: string, provider: string, conversationId: string): BotOperation | undefined {
+    for (let i = this.operations.length - 1; i >= 0; i--) {
+      const op = this.operations[i];
+      if (op.botId !== botId) continue;
+      if (op.status === "proposed" || op.status === "cancelled" || op.status === "expired") continue;
+      if (op.target?.provider === provider && op.target.conversationId === conversationId) {
+        return op;
+      }
+      if (op.action.kind === "resume" && op.action.provider === provider && op.action.conversationId === conversationId) {
+        return op;
+      }
+    }
+    return undefined;
   }
 
   /** Index by provider and durable thread id. History pages can contain

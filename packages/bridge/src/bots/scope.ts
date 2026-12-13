@@ -42,6 +42,60 @@ export class BotScope {
     return real && this.allowedReal(real) ? real : undefined;
   }
 
+  allowedPath(path: string): string | undefined {
+    return this.allowed(path);
+  }
+
+  isAllowedWorktree(projectRoot: string, worktreePath: string): boolean {
+    const primary = this.allowed(projectRoot);
+    const worktree = this.allowed(worktreePath);
+    if (!primary || !worktree) return false;
+    return dirname(worktree) === resolve(worktreesRoot(primary));
+  }
+
+  matchProject(
+    bot: BotRecord,
+    projectPath: string,
+    extraPaths: string[] = [],
+    assignmentProjectId?: string,
+    worktreePath?: string,
+  ): BotProject | undefined {
+    const projects = this.projects(bot);
+    const roots = new Set(projects.flatMap(project => project.roots));
+    if (!roots.size) return undefined;
+    const primary = this.allowed(projectPath);
+    if (!primary || !roots.has(primary)) return undefined;
+    const extra = extraPaths.map(path => this.allowed(path));
+    const matches = projects.filter(p =>
+      (!assignmentProjectId || p.id === assignmentProjectId) &&
+      p.roots.includes(primary) &&
+      extra.every(path => path && p.roots.includes(path)),
+    );
+    const project = matches.find(p => p.folderPath) ?? matches[0];
+    if (!project) return undefined;
+    if (worktreePath && !this.isAllowedWorktree(primary, worktreePath)) {
+      return undefined;
+    }
+    return project;
+  }
+
+  previouslyAuthorized(bot: BotRecord, provider: "antigravity" | "codex", conversationId: string, projectId: string): boolean {
+    const project = this.projects(bot).find(p => p.id === projectId);
+    if (!project) return false;
+    for (let i = this.store.operations.length - 1; i >= 0; i--) {
+      const op = this.store.operations[i];
+      if (op.botId !== bot.id) continue;
+      if (op.status === "proposed" || op.status === "cancelled" || op.status === "expired") continue;
+      const matchesTarget = op.target?.provider === provider && op.target.conversationId === conversationId &&
+        op.target.projectId === projectId;
+      const matchesResume = op.action.kind === "resume" && op.action.provider === provider &&
+        op.action.conversationId === conversationId && op.action.projectId === projectId;
+      if (!matchesTarget && !matchesResume) continue;
+      if (sameRoots(op.roots, project.roots)) return true;
+    }
+    return false;
+  }
+
   private recent = new Set<string>();
 
   rememberRecent(sessions: unknown[]) {
@@ -162,12 +216,15 @@ export class BotScope {
         if (!worktree || dirname(worktree) !== resolve(worktreesRoot(primary))) continue;
       }
       const owned = this.origin(session)?.botId === bot.id;
+      const previouslyAuthorized = owned || (!!session.claudeSessionId &&
+        (session.provider === "codex" || session.provider === "antigravity") &&
+        this.previouslyAuthorized(bot, session.provider, session.claudeSessionId, project.id));
       const canSend = session.provider !== "claude" && (owned || (!!manager.sessionMessenger &&
         (session.provider !== "antigravity" || manager.relaysSessionToolsToAntigravity)));
       targets.push({
         sessionId: session.id, provider: session.provider, conversationId: session.claudeSessionId,
         projectId: project.id, projectName: project.name, name: session.name?.trim() || session.provider + "-" + session.id,
-        status: session.status, checkedAt: Date.now(), owned, canSend,
+        status: session.status, checkedAt: Date.now(), owned, canSend, previouslyAuthorized,
         ...(!catalog || session.provider !== "claude" ? { lastMessage: summary.lastMessage?.slice(0, 800) } : {}),
       });
     }

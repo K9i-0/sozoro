@@ -6250,6 +6250,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botOpenApproval => '打开审批页面';
 
   @override
+  String get botResumeWorker => '恢复工作会话';
+
+  @override
+  String get botAutoExecuted => '自动';
+
+  @override
+  String get botReconnected => '已重连';
+
+  @override
+  String get botInterruptedByRestart => '因 Bridge 重启而中断';
+
+  @override
+  String get botResumeAction => '恢复';
+
+  @override
+  String get botResumeFailed => '无法恢复原对话。可基于已保存的上下文继续。';
+
+  @override
+  String get botAlreadyCompleted => '此请求已完成。';
+
+  @override
   String get botSetDestination => '设为目标';
 
   @override

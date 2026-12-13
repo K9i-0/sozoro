@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { WebSocket } from "ws";
+import type { AntigravityStartOptions } from "../../antigravity-process.js";
 import type { CodexStartOptions } from "../../codex-process.js";
 import type { ClientMessage } from "../../parser.js";
 import type { ResolvedWorkspace } from "../../workspace-store.js";
 import { resolvePlatformPath } from "../../path-utils.js";
+import { worktreeExists } from "../../worktree.js";
 import { normalizeCodexPermissionsMode } from "../../codex-permissions.js";
 import {
   normalizeCodexApprovalPolicy,
@@ -32,6 +35,7 @@ import {
   persistPendingSessionWorkspace,
 } from "../workspaces.js";
 import { codexServiceTierError, withCodexAutoReviewPolicy } from "../models.js";
+import { getCodexThreadHistory } from "../session-history.js";
 
 /** Options of a start the Bridge issues itself; clients cannot send them. */
 export interface InternalStartOptions {
@@ -100,7 +104,14 @@ function createFromStart(
   server: BridgeWebSocketServer,
   msg: StartMessage,
   report: (error: Record<string, unknown>) => void,
-  internal: InternalStartOptions & { botWorker?: boolean },
+  internal: InternalStartOptions & {
+    botWorker?: boolean;
+    pastMessages?: unknown[];
+    antigravityResume?: Pick<
+      AntigravityStartOptions,
+      "modeBeforePlan" | "compactions" | "permissionGrants"
+    >;
+  },
   { projectPath, resolvedWorkspace }: NonNullable<ReturnType<typeof resolveStart>>,
 ) {
   try {
@@ -236,7 +247,7 @@ function createFromStart(
               sessionId: server.sessionManager.create(
                 projectPath,
                 {},
-                undefined,
+                internal.pastMessages,
                 {
                   useWorktree: msg.useWorktree,
                   worktreeBranch: msg.worktreeBranch,
@@ -250,6 +261,13 @@ function createFromStart(
                   model: msg.model,
                   thoughtLevel: msg.effort,
                   permissionMode: antigravityPermissionMode,
+                  ...(internal.antigravityResume
+                    ? {
+                        modeBeforePlan: internal.antigravityResume.modeBeforePlan,
+                        compactions: internal.antigravityResume.compactions,
+                        permissionGrants: internal.antigravityResume.permissionGrants,
+                      }
+                    : {}),
                   additionalDirectories: additionalWritableRoots.roots,
                 },
               ),
@@ -267,7 +285,7 @@ function createFromStart(
             sessionId: server.sessionManager.create(
               projectPath,
               { autoRename: msg.autoRename },
-              undefined,
+              internal.pastMessages,
               {
                 useWorktree: msg.useWorktree,
                 worktreeBranch: msg.worktreeBranch,
@@ -365,7 +383,7 @@ function workerPermissions(
   server: BridgeWebSocketServer,
   provider: "codex" | "antigravity",
 ): Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
-  const saved = server.sharedStateStore.get(`session_start_defaults.${provider}`);
+  const saved = server.sharedStateStore?.get?.(`session_start_defaults.${provider}`);
   const defaults = saved && typeof saved === "object" && !Array.isArray(saved)
     && saved.provider === provider ? saved : undefined;
   if (provider === "codex") {
@@ -406,6 +424,107 @@ export function createBotWorker(
   if (!resolved) throw new Error("Invalid worker workspace.");
   const created = createFromStart(server, msg, () => {}, { botWorker: true }, resolved);
   if (!created?.createdSession) throw new Error("Worker could not start.");
+  return created.createdSession;
+}
+
+/** Resume a stopped Codex or Antigravity conversation as a bot worker. */
+export async function resumeBotWorker(
+  server: BridgeWebSocketServer,
+  action: {
+    provider: "codex" | "antigravity";
+    projectId: string;
+    conversationId: string;
+  },
+  folder?: string,
+  savedWorktreePath?: string,
+) {
+  if (!action.projectId || !action.conversationId || !["codex", "antigravity"].includes(action.provider)) {
+    throw new Error("Missing worker project, provider, or conversationId.");
+  }
+  const wtMapping = server.worktreeStore?.get?.(action.conversationId);
+  let existingWorktreePath: string | undefined;
+  let worktreeBranch: string | undefined;
+  let useWorktree = false;
+  if (wtMapping && worktreeExists(wtMapping.worktreePath) && isPathAllowed(server, wtMapping.worktreePath)) {
+    existingWorktreePath = wtMapping.worktreePath;
+    worktreeBranch = wtMapping.worktreeBranch;
+  } else if (savedWorktreePath && worktreeExists(savedWorktreePath) && isPathAllowed(server, savedWorktreePath)) {
+    existingWorktreePath = savedWorktreePath;
+  } else if (wtMapping?.worktreeBranch && action.provider === "codex") {
+    useWorktree = true;
+    worktreeBranch = wtMapping.worktreeBranch;
+  }
+
+  const remembered = action.provider === "antigravity"
+    ? server.antigravityStore?.get?.(action.conversationId)
+    : undefined;
+  const permissions = workerPermissions(server, action.provider);
+  const msg: StartMessage = {
+    type: "start",
+    projectId: folder ? undefined : action.projectId,
+    projectPath: folder ?? ".",
+    provider: action.provider,
+    sessionId: action.conversationId,
+    ...(action.provider === "antigravity"
+      ? {
+          model: remembered?.model,
+          permissionMode: remembered?.permissionMode ?? permissions.permissionMode,
+        }
+      : permissions),
+    ...(existingWorktreePath ? { existingWorktreePath } : {}),
+    ...(worktreeBranch ? { worktreeBranch } : {}),
+    ...(useWorktree ? { useWorktree: true } : {}),
+    networkAccessEnabled: false,
+  };
+  const resolved = resolveStart(server, msg, () => {});
+  if (!resolved) throw new Error("Invalid worker workspace.");
+  if (!existsSync(existingWorktreePath ?? resolved.projectPath)) {
+    throw new Error("workspace_missing");
+  }
+
+  let pastMessages: unknown[] | undefined;
+  if (action.provider === "codex") {
+    try {
+      pastMessages = await getCodexThreadHistory(
+        server,
+        action.conversationId,
+        resolved.projectPath,
+      );
+    } catch {
+      // Best-effort preload; thread/resume still restores the conversation.
+    }
+  }
+
+  const created = createFromStart(
+    server,
+    msg,
+    () => {},
+    {
+      botWorker: true,
+      name: remembered?.name,
+      pastMessages,
+      antigravityResume: remembered
+        ? {
+            modeBeforePlan: remembered.modeBeforePlan,
+            compactions: remembered.compactions,
+            permissionGrants: remembered.permissionGrants,
+          }
+        : undefined,
+    },
+    resolved,
+  );
+  if (!created?.createdSession) throw new Error("Worker could not resume.");
+  if (action.provider === "codex" && pastMessages) {
+    created.createdSession.codexInitialHistoryPending = true;
+  }
+  if (action.provider === "codex") {
+    await loadAndSetSessionName(
+      created.createdSession,
+      "codex",
+      resolved.projectPath,
+      action.conversationId,
+    ).catch(() => {});
+  }
   return created.createdSession;
 }
 

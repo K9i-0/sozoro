@@ -637,7 +637,10 @@ describe("bot coordination", () => {
 describe("bot persona (bot_persona_v1)", () => {
   it("persists SOUL.md, preserves persona when omitted by legacy clients, clears on empty string, and injects into prompts", async () => {
     const { bot, command, config, request, run, store, workers, message, service } = await fixture();
-    expect(service.capabilities).toEqual(["bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_persona_v1", "bot_schedules_v1"]);
+    expect(service.capabilities).toEqual([
+      "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_persona_v1", "bot_schedules_v1",
+      "bot_auto_delegate_v1", "bot_resume_v1",
+    ]);
     expect(await request({ op: "list" })).toMatchObject({ bots: [{ persona: "" }] });
     expect(readFileSync(join(store.folder(bot.id), "SOUL.md"), "utf8")).toBe("");
 

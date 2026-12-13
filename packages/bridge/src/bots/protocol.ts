@@ -100,6 +100,10 @@ export const actionSpec = z.discriminatedUnion("kind", [
     kind: z.literal("start"), projectId: id, provider, prompt,
     useWorktree: z.boolean(),
   }),
+  z.strictObject({
+    kind: z.literal("resume"), projectId: id, provider, conversationId: id,
+    prompt: prompt.optional(), sourceOperationId: id.optional(),
+  }),
   z.strictObject({ kind: z.enum(["send", "supplement"]), targetId: id, prompt }),
   z.strictObject({ kind: z.literal("stop"), targetId: id }),
   z.strictObject({
@@ -195,6 +199,30 @@ export interface BotTarget extends BotSource {
   lastMessage?: string;
   owned: boolean;
   canSend: boolean;
+  previouslyAuthorized?: boolean;
+}
+
+export interface BotPastSession {
+  provider: "antigravity" | "codex";
+  conversationId?: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  worktreePath?: string;
+  liveSessionId?: string;
+  liveStatus?: string;
+  owned: boolean;
+  previouslyAuthorized: boolean;
+  state: "live" | "interrupted" | "completed" | "stopped";
+  originalPrompt?: string;
+  lastOperationId?: string;
+  lastOperationStatus?: BotOperation["status"];
+  interruptedReason?: "bridge_restart" | "bot_disabled";
+  summary?: string;
+  lastMessage?: string;
+  updatedAt: number;
+  restorable: boolean;
+  unrecoverableReason?: string;
 }
 
 export interface BotMessage {
@@ -230,6 +258,10 @@ export interface BotOperation {
   /** Bridge-generated, never the public client call id. */
   callId?: string;
   muted?: boolean;
+  executionMode?: "manual" | "auto";
+  interruptedReason?: "bridge_restart" | "bot_disabled";
+  previousStatus?: BotOperation["status"];
+  reconnected?: boolean;
 }
 
 export interface BotWatch {

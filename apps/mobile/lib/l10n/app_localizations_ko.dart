@@ -6362,6 +6362,27 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botOpenApproval => '승인 화면 열기';
 
   @override
+  String get botResumeWorker => '워커 재개';
+
+  @override
+  String get botAutoExecuted => '자동';
+
+  @override
+  String get botReconnected => '재연결';
+
+  @override
+  String get botInterruptedByRestart => 'Bridge 재시작으로 중단됨';
+
+  @override
+  String get botResumeAction => '재개';
+
+  @override
+  String get botResumeFailed => '원래 대화를 복원하지 못했습니다. 저장된 맥락으로 이어갈 수 있습니다.';
+
+  @override
+  String get botAlreadyCompleted => '이 요청은 이미 완료되었습니다.';
+
+  @override
   String get botSetDestination => '이 대상으로 설정';
 
   @override

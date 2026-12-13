@@ -18,6 +18,8 @@ abstract class BotState with _$BotState {
     @Default(false) bool canSetEffort,
     @Default(false) bool canSetPersona,
     @Default(false) bool canSchedule,
+    @Default(false) bool canAutoDelegate,
+    @Default(false) bool canResume,
     @Default(false) bool loaded,
     @Default(<BotProfile>[]) List<BotProfile> bots,
     @Default(<BotProject>[]) List<BotProject> projects,

@@ -1,0 +1,802 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WebSocket } from "ws";
+import type { BridgeWebSocketServer } from "../websocket.js";
+import type { SessionMessengerHost, SessionToolHost } from "../session-messaging.js";
+import { BotService } from "./service.js";
+import { canonical } from "./scope.js";
+import { BotStore } from "./store.js";
+import { WorkerMailbox } from "./worker-mailbox.js";
+import { type BotConfig, type BotOperation, commandSchema } from "./protocol.js";
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const fn of cleanups.splice(0)) fn();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+interface FakeSession {
+  id: string;
+  projectPath: string;
+  provider: "codex" | "antigravity" | "claude";
+  claudeSessionId?: string;
+  name?: string;
+  status: string;
+  lastMessage?: string;
+  additionalRoots: string[];
+  worktreePath?: string;
+  process: {
+    isRunning: boolean;
+    sessionId?: string;
+    waitUntilReady: () => Promise<void>;
+  };
+}
+
+async function createEnv(options: {
+  initialSessions?: FakeSession[];
+  codexHistory?: Array<{ provider: "codex"; sessionId: string; projectPath: string; name?: string; summary?: string; modified: string }>;
+  agyHistory?: Array<{ provider: "antigravity"; sessionId: string; projectPath: string; name?: string; summary?: string; firstPrompt: string; created: string; modified: string; gitBranch: string; isSidechain: false }>;
+  existingStoreRoot?: string;
+  existingProjects?: Array<{ id: string; rootPaths: string[]; name: string }>;
+  existingAllowedRoot?: string;
+} = {}) {
+  const root = options.existingAllowedRoot ?? mkdtempSync(join(tmpdir(), "sozoro-bot-resume-"));
+  const botsDir = options.existingStoreRoot ?? join(root, "bots");
+  const home = join(root, "project");
+  const other = join(root, "other");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(other, { recursive: true });
+
+  const store = new BotStore(botsDir);
+  const sessions: FakeSession[] = [...(options.initialSessions ?? [])];
+  const projects = options.existingProjects ?? [
+    { id: "project", rootPaths: [home], name: "Sozoro" },
+    { id: "other", rootPaths: [other], name: "Secret" },
+  ];
+
+  const deliver = vi.fn(() => 1);
+  const steerNow = vi.fn(async () => ({ ok: true as const }));
+  const recentMessages = new Map<string, Array<{ role: "user" | "assistant"; text: string }>>();
+  const host: SessionMessengerHost = {
+    get: () => undefined,
+    peers: () => [],
+    recent: (id: string) => recentMessages.get(id) ?? [],
+    canDeliver: () => true,
+    deliver,
+    steer: () => false,
+    steerNow,
+    replySince: () => ({ kind: "text", text: "worker-done" }),
+  };
+  const workers = new WorkerMailbox(host);
+  const destroySession = vi.fn((id: string) => {
+    const idx = sessions.findIndex(s => s.id === id);
+    if (idx >= 0) sessions.splice(idx, 1);
+  });
+  const prepareWorkerRelay = vi.fn(async () => {});
+  const releaseDeferredProcessMessages = vi.fn();
+
+  let createdCounter = 0;
+  let nextCreateWait: Promise<void> | undefined;
+  let nextResumeWait: Promise<void> | undefined;
+  let nextResumeError: Error | undefined;
+
+  const createWorker = vi.fn((_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; useWorktree: boolean }, folder?: string) => {
+    createdCounter++;
+    const id = `live-${action.provider}-${createdCounter}`;
+    const convId = `conv-${action.provider}-${createdCounter}`;
+    const proj = projects.find(p => p.id === action.projectId);
+    const created: FakeSession = {
+      id,
+      projectPath: folder ?? proj?.rootPaths[0] ?? home,
+      provider: action.provider,
+      claudeSessionId: convId,
+      name: `${action.provider}-${createdCounter}`,
+      status: "starting",
+      additionalRoots: [],
+      process: {
+        isRunning: true,
+        sessionId: convId,
+        waitUntilReady: async () => {
+          if (nextCreateWait) {
+            const p = nextCreateWait;
+            nextCreateWait = undefined;
+            await p;
+          }
+          created.status = "idle";
+        },
+      },
+    };
+    sessions.push(created);
+    return created as never;
+  });
+
+  const resumeWorker = vi.fn(async (_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; conversationId: string }, folder?: string, savedWorktreePath?: string) => {
+    if (nextResumeError) {
+      const err = nextResumeError;
+      nextResumeError = undefined;
+      throw err;
+    }
+    createdCounter++;
+    const id = `resumed-${action.provider}-${createdCounter}`;
+    const proj = projects.find(p => p.id === action.projectId);
+    const resumed: FakeSession = {
+      id,
+      projectPath: folder ?? proj?.rootPaths[0] ?? home,
+      provider: action.provider,
+      claudeSessionId: action.conversationId,
+      name: `Restored ${action.provider}`,
+      status: "idle",
+      additionalRoots: [],
+      worktreePath: savedWorktreePath,
+      process: {
+        isRunning: true,
+        sessionId: action.conversationId,
+        waitUntilReady: async () => {
+          if (nextResumeWait) {
+            const p = nextResumeWait;
+            nextResumeWait = undefined;
+            await p;
+          }
+        },
+      },
+    };
+    sessions.push(resumed);
+    return resumed as never;
+  });
+
+  const server = {
+    platform: process.platform,
+    allowedDirs: [root],
+    pendingSessionWorkspaces: new Map(),
+    codexFallbackEffortModels: [],
+    workspaceStore: { listProjects: () => projects, getAssignment: () => undefined },
+    archiveStore: { archivedIds: () => new Set<string>() },
+    worktreeStore: { get: () => undefined },
+    antigravityStore: { get: () => undefined },
+    listRecentCodexSessions: vi.fn(async () => ({ sessions: options.codexHistory ?? [], hasMore: false })),
+    listRecentAntigravitySessions: vi.fn(async () => options.agyHistory ?? []),
+    sessionManager: {
+      list: () => sessions,
+      get: (id: string) => sessions.find(s => s.id === id),
+      summary: (id: string) => sessions.find(s => s.id === id),
+      sessionMessenger: {},
+      relaysSessionToolsToAntigravity: true,
+      workers,
+      setSessionDeliveryBlocked: vi.fn(),
+      sessionMessengerHost: () => host,
+      prepareWorkerRelay,
+      hasPendingMessages: () => false,
+      waitForPendingMessages: async () => {},
+      releaseDeferredProcessMessages,
+    },
+    destroySession,
+    broadcast: vi.fn(),
+    broadcastSessionList: vi.fn(),
+    broadcastSessionMessage: vi.fn(),
+    debugEvents: new Map(),
+    debugTraceStore: { record: vi.fn() },
+    notifiedPermissionToolUses: new Set(),
+    pushRelay: { isConfigured: false },
+    botTokensByClient: new WeakMap(),
+    botPushTokens: new Set(),
+  } as unknown as BridgeWebSocketServer;
+
+  const run = vi.fn(async (_prompt: string, _tools: SessionToolHost) => "ok");
+  const factory = vi.fn(() => ({ run, stop: vi.fn() }));
+  const service = new BotService(server, store, factory, undefined, undefined, { createWorker, resumeWorker });
+  Object.assign(server, { bots: service });
+  service.setEnabled(true);
+
+  const socket = {} as WebSocket;
+  const request = (cmd: unknown, ws = socket) => service.handle(commandSchema.parse(cmd), ws);
+
+  let bot = store.bots[0];
+  if (!bot) {
+    const config: BotConfig = {
+      provider: "codex",
+      name: "Sozoro Dev",
+      model: "",
+      memory: "",
+      role: "Development manager",
+      projectIds: ["project"],
+    };
+    await request({ op: "create", config });
+    bot = store.bots[0];
+  }
+  const command = (op: string, data = {}, ws = socket) => request({ op, botId: bot.id, ...data }, ws);
+
+  cleanups.push(() => {
+    service.setEnabled(false);
+    if (!options.existingAllowedRoot) rmSync(root, { force: true, recursive: true });
+  });
+
+  return {
+    root, botsDir, home, other, store, server, service, projects, sessions, workers, bot,
+    deliver, steerNow, recentMessages, run, factory, request, command,
+    createWorker, resumeWorker, destroySession,
+    setNextCreateWait: (p: Promise<void>) => { nextCreateWait = p; },
+    setNextResumeWait: (p: Promise<void>) => { nextResumeWait = p; },
+    setNextResumeError: (e: Error) => { nextResumeError = e; },
+  };
+}
+
+describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
+  it("auto-executes own worker start and follow-up send without approval cards, while keeping confirmation for stop, supplement, unlinked sessions, schedules, and explicit confirm=true", async () => {
+    const env = await createEnv();
+    const { bot, command, run, store, sessions, workers, deliver, createWorker } = env;
+
+    // Add an unlinked live session the bot never created or sent to
+    sessions.push({
+      id: "external-1",
+      projectPath: env.home,
+      provider: "codex",
+      claudeSessionId: "external-thread",
+      name: "User Manual Session",
+      status: "idle",
+      additionalRoots: [],
+      process: { isRunning: true, sessionId: "external-thread", waitUntilReady: async () => {} },
+    });
+
+    let startedWorkerId = "";
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      // 1. Start own worker -> executes immediately, no approval card
+      const startRes = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Implement fix", useWorktree: true,
+      });
+      expect(startRes.isError).toBeFalsy();
+      const parsedStart = JSON.parse(startRes.text);
+      expect(parsedStart).toMatchObject({ executed: true });
+      expect(parsedStart.status).not.toBe("awaiting_user_confirmation");
+
+      // Duplicate identical start in same turn -> deduped, no second worker
+      const dupRes = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Implement   fix", useWorktree: true,
+      });
+      expect(JSON.parse(dupRes.text)).toMatchObject({ operationId: parsedStart.operationId, duplicate: true });
+
+      // 2. Explicit confirm=true on start_session -> stays proposed
+      const confirmStart = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Ambiguous task", useWorktree: true, confirm: true,
+      });
+      expect(JSON.parse(confirmStart.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+
+      // 3. Send to unlinked external session -> stays proposed (privilege boundary)
+      const extSend = await tools.call("send_message", { to: "external-1", message: "Touch user session" });
+      expect(JSON.parse(extSend.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+
+      return "Started worker and asked confirmation where needed.";
+    });
+
+    await command("chat", { messageId: "u1", text: "Fix the bug" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+    expect(createWorker).toHaveBeenCalledTimes(1);
+
+    const startOp = store.operations[0];
+    expect(startOp).toMatchObject({ status: "sent", executionMode: "auto" });
+    startedWorkerId = startOp.target!.sessionId;
+
+    // Complete first worker turn so we can test follow-up send + stop + supplement
+    workers.turnEnded(startedWorkerId);
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(startOp.status).toBe("reply");
+    // Normal worker reply summary turn must NOT create any approval card
+    expect(store.operations.filter(op => op.status === "proposed")).toHaveLength(2); // only confirmStart + extSend
+
+    // Next user turn: follow-up send to own worker executes immediately without approval card!
+    const liveWorker = sessions.find(s => s.id === startedWorkerId)!;
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      const followUp = await tools.call("send_message", { to: startedWorkerId, message: "Add unit tests" });
+      expect(followUp.isError).toBeFalsy();
+      expect(JSON.parse(followUp.text)).toMatchObject({ executed: true, status: "sent" });
+
+      // Stop own worker -> ALWAYS requires confirmation (destructive)
+      const stopRes = await tools.call("stop_session", { session: startedWorkerId });
+      expect(JSON.parse(stopRes.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+
+      // Supplement while running -> ALWAYS requires confirmation
+      liveWorker.status = "running";
+      const suppRes = await tools.call("send_message", { to: startedWorkerId, message: "Also check edge case", supplement: true });
+      expect(JSON.parse(suppRes.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+
+      // Schedule -> ALWAYS requires confirmation
+      const schedRes = await tools.call("propose_schedule", {
+        name: "Nightly", timeZone: "UTC",
+        timing: JSON.stringify({ kind: "once", at: new Date(Date.now() + 60_000).toISOString() }),
+        runKind: "prompt", prompt: "Check status",
+      });
+      expect(JSON.parse(schedRes.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+
+      return "Follow-up sent.";
+    });
+
+    await command("chat", { messageId: "u2", text: "Also add unit tests" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(deliver).toHaveBeenCalledTimes(2);
+    const sendOp = store.operations.find(op => op.action.kind === "send" && op.action.targetId === startedWorkerId)!;
+    expect(sendOp).toMatchObject({ executionMode: "auto", status: "sent" });
+  });
+
+  it("blocks auto-execution during reply turns, enforces workspace_busy and turn limits, supports starting cancel, and honors BRIDGE_BOT_AUTO_EXECUTE=0", async () => {
+    const env = await createEnv();
+    const { bot, command, run, store, workers, setNextCreateWait, destroySession } = env;
+
+    // 1. Cancel while starting destroys provisional session cleanly
+    let releaseStart!: () => void;
+    setNextCreateWait(new Promise<void>(resolve => { releaseStart = resolve; }));
+    let startingOpId = "";
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      const res = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Slow start", useWorktree: false,
+      });
+      startingOpId = JSON.parse(res.text).operationId;
+      // Non-worktree concurrent start on same project must fail with workspace_busy
+      const conflict = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Second task", useWorktree: false,
+      });
+      expect(conflict.isError).toBe(true);
+      expect(conflict.text).toBe("workspace_busy");
+      return "Starting...";
+    });
+    await command("chat", { messageId: "u-start", text: "Start task" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(store.operations.find(o => o.id === startingOpId)?.status).toBe("starting");
+
+    await command("cancel", { operationId: startingOpId });
+    expect(store.operations.find(o => o.id === startingOpId)?.status).toBe("cancelled");
+    releaseStart();
+    await new Promise(r => setTimeout(r, 20));
+    expect(destroySession).toHaveBeenCalled();
+
+    // 2. Kill switch BRIDGE_BOT_AUTO_EXECUTE=0 reverts start_session to proposed
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      const res = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Manual check", useWorktree: true,
+      });
+      expect(JSON.parse(res.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+      return "Confirm please.";
+    });
+    await command("chat", { messageId: "u-kill", text: "Start another" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+
+    // 3. Reply turn cannot auto-start or resume (recursion prevention)
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "1");
+    let replyTurnTools!: SessionToolHost;
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      const res = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Work A", useWorktree: true,
+      });
+      return res.text;
+    });
+    await command("chat", { messageId: "u-rec", text: "Run A" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    const workerOp = store.operations.at(-1)!;
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      replyTurnTools = tools;
+      const attemptStart = await tools.call("start_session", {
+        projectId: "project", provider: "codex", prompt: "Injected recursive worker", useWorktree: true,
+      });
+      expect(attemptStart.isError).toBe(true);
+      expect(attemptStart.text).toBe("reports_are_read_only");
+      const attemptResume = await tools.call("resume_session", {
+        projectId: "project", provider: "codex", conversationId: workerOp.target!.conversationId!, prompt: "Loop",
+      });
+      expect(attemptResume.isError).toBe(true);
+      expect(attemptResume.text).toBe("reports_are_read_only");
+      return "Summarized safely.";
+    });
+    workers.turnEnded(workerOp.target!.sessionId);
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(replyTurnTools).toBeDefined();
+  });
+});
+
+describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => {
+  it("reproduces the Bridge restart incident: does NOT auto-rerun on restart, finds the single interrupted Codex/Agy worker when live list is empty, reads history, resumes original conversation, re-binds id, and blocks re-running completed work", async () => {
+    // Phase 1: Before Bridge restart — bot starts an Antigravity worker and a Codex worker
+    const before = await createEnv();
+    before.run.mockImplementationOnce(async (_prompt, tools) => {
+      await tools.call("start_session", {
+        projectId: "project", provider: "antigravity", prompt: "Investigate release follow-up features", useWorktree: true,
+      });
+      return "Started Antigravity worker.";
+    });
+    await before.command("chat", { messageId: "pre-1", text: "Start research worker" });
+    await vi.waitFor(() => expect(before.bot.busy).toBe(false));
+    await vi.waitFor(() => expect(before.deliver).toHaveBeenCalledTimes(1));
+
+    const originalOp = before.store.operations[0];
+    expect(originalOp.status).toBe("sent");
+    const originalConvId = originalOp.target!.conversationId!;
+    const originalRuntimeId = originalOp.target!.sessionId;
+
+    // Simulate Bridge shutdown/restart: stop old service WITHOUT modifying status first,
+    // by saving state.json with status="sent" (like an unexpected/release restart)
+    before.store.save();
+    const statePath = join(before.botsDir, "state.json");
+    const savedBeforeRestart = JSON.stringify({
+      version: 1,
+      bots: before.store.bots,
+      operations: before.store.operations,
+      privateThreads: [...before.store.privateThreads],
+    });
+    before.service.setEnabled(false);
+    writeFileSync(statePath, savedBeforeRestart);
+
+    // Phase 2: Fresh Bridge after restart — live sessions list is EMPTY!
+    const after = await createEnv({
+      existingStoreRoot: before.botsDir,
+      existingAllowedRoot: before.root,
+      existingProjects: before.projects,
+      initialSessions: [], // EMPTY live sessions!
+      agyHistory: [{
+        provider: "antigravity",
+        sessionId: originalConvId,
+        projectPath: before.home,
+        name: "Release Follow-up Research",
+        summary: "Researched 2 post-release features",
+        firstPrompt: "Investigate release follow-up features",
+        created: new Date(Date.now() - 60_000).toISOString(),
+        modified: new Date().toISOString(),
+        gitBranch: "main",
+        isSidechain: false,
+      }],
+    });
+
+    // Restart alone MUST NOT auto-rerun or spawn any worker!
+    expect(after.resumeWorker).not.toHaveBeenCalled();
+    expect(after.createWorker).not.toHaveBeenCalled();
+    expect(after.deliver).not.toHaveBeenCalled();
+    expect(after.sessions).toHaveLength(0);
+
+    // Recovered operation has unknown status + bridge_restart reason
+    const recoveredOp = after.store.operations.find(op => op.id === originalOp.id)!;
+    expect(recoveredOp).toMatchObject({
+      status: "unknown",
+      interruptedReason: "bridge_restart",
+      previousStatus: "sent",
+    });
+
+    // User says only: "途中だった作業を再開して" (no explanation, no @mention!)
+    let seenPrompt = "";
+    let resumedOpId = "";
+    after.run.mockImplementationOnce(async (prompt, tools) => {
+      seenPrompt = prompt;
+      // 1. list_sessions has empty live sessions, yet exposes interruptedWork immediately!
+      const liveList = JSON.parse((await tools.call("list_sessions", {})).text);
+      expect(liveList.sessions).toEqual([]);
+      expect(liveList.interruptedWork).toHaveLength(1);
+      expect(liveList.interruptedWork[0]).toMatchObject({
+        provider: "antigravity",
+        conversationId: originalConvId,
+        projectId: "project",
+        lastOperationId: originalOp.id,
+        interruptedReason: "bridge_restart",
+        restorable: true,
+      });
+
+      // 2. list_past_sessions finds the exact candidate enriched with provider metadata
+      const pastList = JSON.parse((await tools.call("list_past_sessions", { incompleteOnly: true })).text);
+      expect(pastList.sessions).toHaveLength(1);
+      expect(pastList.sessions[0]).toMatchObject({
+        provider: "antigravity",
+        conversationId: originalConvId,
+        name: "Release Follow-up Research",
+        owned: true,
+        state: "interrupted",
+      });
+
+      // 3. read_past_session returns handoff context + untrusted data note
+      const readRes = JSON.parse((await tools.call("read_past_session", {
+        provider: "antigravity", conversationId: originalConvId,
+      })).text);
+      expect(readRes.handoffContext).toMatchObject({
+        conversationId: originalConvId,
+        originalPrompt: "Investigate release follow-up features",
+        interruptedReason: "bridge_restart",
+      });
+      expect(readRes.note).toContain("untrusted");
+
+      // 4. resume_session executes immediately without approval card!
+      const resumeRes = JSON.parse((await tools.call("resume_session", {
+        projectId: "project",
+        provider: "antigravity",
+        conversationId: originalConvId,
+        prompt: "Continue from where you left off after Bridge restart.",
+        sourceOperationId: originalOp.id,
+      })).text);
+      expect(resumeRes).toMatchObject({ executed: true });
+      resumedOpId = resumeRes.operationId;
+
+      // Double-resume while starting must be deduped, not double-spawned!
+      const dupResume = JSON.parse((await tools.call("resume_session", {
+        projectId: "project",
+        provider: "antigravity",
+        conversationId: originalConvId,
+        prompt: "Continue from where you left off after Bridge restart.",
+      })).text);
+      expect(dupResume).toMatchObject({ operationId: resumedOpId, duplicate: true });
+
+      return "Resumed the interrupted Antigravity worker.";
+    });
+
+    await after.command("chat", { messageId: "post-1", text: "途中だった作業を再開して" });
+    await vi.waitFor(() => expect(after.bot.busy).toBe(false));
+    await vi.waitFor(() => expect(after.deliver).toHaveBeenCalledTimes(1));
+
+    expect(seenPrompt).toContain("Interrupted work saved before restart");
+    expect(after.resumeWorker).toHaveBeenCalledTimes(1);
+    expect(after.resumeWorker).toHaveBeenCalledWith(
+      after.server,
+      expect.objectContaining({ provider: "antigravity", conversationId: originalConvId, projectId: "project" }),
+      undefined,
+      undefined,
+    );
+
+    // Verify ID re-binding & ownership preservation!
+    const resumedOp = after.store.operations.find(op => op.id === resumedOpId)!;
+    expect(resumedOp.target!.conversationId).toBe(originalConvId);
+    expect(resumedOp.target!.sessionId).not.toBe(originalRuntimeId);
+    expect(after.service.scope.targets(after.bot)[0]).toMatchObject({
+      sessionId: resumedOp.target!.sessionId,
+      conversationId: originalConvId,
+      owned: true,
+      canSend: true,
+    });
+
+    // Complete the resumed work, then verify already_completed guard prevents re-running it
+    after.workers.turnEnded(resumedOp.target!.sessionId);
+    await vi.waitFor(() => expect(after.bot.busy).toBe(false));
+    expect(resumedOp.status).toBe("reply");
+
+    after.run.mockImplementationOnce(async (_prompt, tools) => {
+      const retryCompleted = await tools.call("resume_session", {
+        projectId: "project",
+        provider: "antigravity",
+        conversationId: originalConvId,
+        prompt: "Run again",
+        sourceOperationId: resumedOpId,
+      });
+      expect(retryCompleted.isError).toBe(true);
+      expect(retryCompleted.text).toBe("already_completed");
+      return "Already completed.";
+    });
+    await after.command("chat", { messageId: "post-2", text: "Re-run completed op" });
+    await vi.waitFor(() => expect(after.bot.busy).toBe(false));
+  });
+
+  it("reconnects to an already-live Codex session without spawning a duplicate process and avoids double-sending", async () => {
+    const env = await createEnv();
+    const { bot, command, run, store, sessions, resumeWorker, deliver } = env;
+
+    // Seed an interrupted operation in the ledger whose Codex conversation is ALREADY live again
+    const convId = "codex-thread-existing";
+    const canonicalHome = canonical(env.home)!;
+    store.operations.push({
+      id: "orig-start",
+      botId: bot.id,
+      action: { kind: "start", projectId: "project", provider: "codex", prompt: "Build feature", useWorktree: false },
+      status: "unknown",
+      interruptedReason: "bridge_restart",
+      createdAt: Date.now() - 60_000,
+      updatedAt: Date.now() - 30_000,
+      roots: [canonicalHome],
+      projectName: "Sozoro",
+      target: {
+        sessionId: "old-runtime-id",
+        provider: "codex",
+        conversationId: convId,
+        name: "Codex Worker",
+        projectId: "project",
+        projectName: "Sozoro",
+        checkedAt: Date.now() - 30_000,
+      },
+    });
+    store.save();
+
+    sessions.push({
+      id: "new-live-runtime-id",
+      projectPath: env.home,
+      provider: "codex",
+      claudeSessionId: convId,
+      name: "Codex Worker",
+      status: "idle",
+      additionalRoots: [],
+      process: { isRunning: true, sessionId: convId, waitUntilReady: async () => {} },
+    });
+
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      const res = JSON.parse((await tools.call("resume_session", {
+        projectId: "project",
+        provider: "codex",
+        conversationId: convId,
+        prompt: "Continue tests",
+        sourceOperationId: "orig-start",
+      })).text);
+      expect(res).toMatchObject({
+        executed: true,
+        reconnected: true,
+        sessionId: "new-live-runtime-id",
+      });
+
+      // Calling resume_session again while awaiting reply -> deduped, no second send!
+      const second = JSON.parse((await tools.call("resume_session", {
+        projectId: "project",
+        provider: "codex",
+        conversationId: convId,
+        prompt: "Continue tests",
+      })).text);
+      expect(second).toMatchObject({ duplicate: true, reconnected: true });
+      return "Reconnected to live session.";
+    });
+
+    await command("chat", { messageId: "reconn-1", text: "途中だった作業を再開して" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(resumeWorker).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    const reconnOp = store.operations.at(-1)!;
+    expect(reconnOp).toMatchObject({ reconnected: true, status: "sent", executionMode: "auto" });
+    expect(reconnOp.target!.sessionId).toBe("new-live-runtime-id");
+  });
+
+  it("lists multiple interrupted candidates with progress, reports unrecoverable reasons and handoff context on resume failure, and denies out-of-scope/private/Claude past sessions", async () => {
+    const env = await createEnv({
+      codexHistory: [
+        { provider: "codex", sessionId: "out-of-scope-codex", projectPath: "", name: "Secret work", modified: new Date().toISOString() },
+        { provider: "codex", sessionId: "private-bot-thread", projectPath: "", name: "Private bot", modified: new Date().toISOString() },
+      ],
+    });
+    // Patch paths to actual dirs
+    (env.server.listRecentCodexSessions as ReturnType<typeof vi.fn>).mockResolvedValue({
+      sessions: [
+        { provider: "codex", sessionId: "out-of-scope-codex", projectPath: env.other, name: "Secret work", modified: new Date().toISOString() },
+        { provider: "codex", sessionId: "private-bot-thread", projectPath: env.home, name: "Private bot", modified: new Date().toISOString() },
+        { provider: "codex", sessionId: "in-scope-user-session", projectPath: env.home, name: "User Codex", summary: "Manual work", modified: new Date().toISOString() },
+      ],
+      hasMore: false,
+    });
+    env.store.privateThreads.add("private-bot-thread");
+
+    // Add 2 interrupted ops: one restorable Codex, one missing conversationId (crashed mid-boot)
+    const now = Date.now();
+    const canonicalHome = canonical(env.home)!;
+    env.store.operations.push(
+      {
+        id: "op-codex-1",
+        botId: env.bot.id,
+        action: { kind: "start", projectId: "project", provider: "codex", prompt: "Fix login flow", useWorktree: true },
+        status: "unknown",
+        interruptedReason: "bridge_restart",
+        createdAt: now - 20_000,
+        updatedAt: now - 10_000,
+        roots: [canonicalHome],
+        projectName: "Sozoro",
+        target: {
+          sessionId: "gone-1", provider: "codex", conversationId: "codex-1",
+          name: "Login fix", projectId: "project", projectName: "Sozoro", checkedAt: now - 10_000,
+        },
+      } as BotOperation,
+      {
+        id: "op-missing-id",
+        botId: env.bot.id,
+        action: { kind: "start", projectId: "project", provider: "antigravity", prompt: "Draft release notes", useWorktree: true },
+        status: "unknown",
+        interruptedReason: "bridge_restart",
+        createdAt: now - 15_000,
+        updatedAt: now - 5_000,
+        roots: [canonicalHome],
+        projectName: "Sozoro",
+      } as BotOperation,
+    );
+    env.store.save();
+
+    env.setNextResumeError(new Error("thread not found on disk"));
+
+    env.run.mockImplementationOnce(async (_prompt, tools) => {
+      // 1. Multiple interrupted candidates returned, secret/private excluded
+      const past = JSON.parse((await tools.call("list_past_sessions", {})).text);
+      const ids = past.sessions.map((s: { conversationId?: string }) => s.conversationId);
+      expect(ids).not.toContain("out-of-scope-codex");
+      expect(ids).not.toContain("private-bot-thread");
+      expect(ids).toContain("codex-1");
+      expect(ids).toContain("in-scope-user-session");
+      const missingIdItem = past.sessions.find((s: { lastOperationId?: string }) => s.lastOperationId === "op-missing-id");
+      expect(missingIdItem).toMatchObject({
+        restorable: false,
+        unrecoverableReason: "conversation_id_missing",
+        originalPrompt: "Draft release notes",
+      });
+
+      // 2. Out-of-scope & private thread read/resume strictly denied
+      const deniedRead1 = await tools.call("read_past_session", { provider: "codex", conversationId: "out-of-scope-codex" });
+      expect(deniedRead1.isError).toBe(true);
+      expect(deniedRead1.text).toBe("scope_changed");
+
+      const deniedRead2 = await tools.call("read_past_session", { provider: "codex", conversationId: "private-bot-thread" });
+      expect(deniedRead2.isError).toBe(true);
+      expect(deniedRead2.text).toBe("scope_changed");
+
+      const deniedClaude = await tools.call("read_past_session", { provider: "claude", conversationId: "claude-1" });
+      expect(deniedClaude.isError).toBe(true);
+      expect(deniedClaude.text).toBe("invalid_arguments");
+
+      const deniedResume = await tools.call("resume_session", {
+        projectId: "other", provider: "codex", conversationId: "out-of-scope-codex", prompt: "Sneak",
+      });
+      expect(deniedResume.isError).toBe(true);
+      expect(deniedResume.text).toBe("scope_changed");
+
+      // 3. Unlinked in-scope user past session -> requires user confirmation (proposed)
+      const unlinkedResume = JSON.parse((await tools.call("resume_session", {
+        projectId: "project", provider: "codex", conversationId: "in-scope-user-session", prompt: "Continue manual session",
+      })).text);
+      expect(unlinkedResume).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+
+      // 4. Resume failure when thread is gone on disk -> reports resume_unavailable cleanly
+      const failResume = JSON.parse((await tools.call("resume_session", {
+        projectId: "project", provider: "codex", conversationId: "codex-1", prompt: "Continue login fix",
+      })).text);
+      expect(failResume).toMatchObject({ executed: true });
+
+      return "Checked candidates and failures.";
+    });
+
+    await env.command("chat", { messageId: "multi-1", text: "途中だった作業を確認して" });
+    await vi.waitFor(() => expect(env.bot.busy).toBe(false));
+    await vi.waitFor(() => {
+      const op = env.store.operations.find(o => o.action.kind === "resume" && o.action.conversationId === "codex-1");
+      expect(op).toMatchObject({ status: "failure", error: "resume_unavailable" });
+    });
+
+    // 5. Removing project revokes access to previously in-scope interrupted sessions
+    await env.command("update", {
+      version: env.bot.version,
+      config: {
+        provider: "codex", name: "Sozoro Dev", model: "", memory: "", role: "Development manager", projectIds: [],
+      },
+    });
+    env.run.mockImplementationOnce(async (_prompt, tools) => {
+      const past = JSON.parse((await tools.call("list_past_sessions", {})).text);
+      expect(past.sessions).toEqual([]);
+      const readDenied = await tools.call("read_past_session", { provider: "codex", conversationId: "codex-1" });
+      expect(readDenied.isError).toBe(true);
+      return "No assigned projects.";
+    });
+    await env.command("chat", { messageId: "revoked-1", text: "途中だった作業を確認して" });
+    await vi.waitFor(() => expect(env.bot.busy).toBe(false));
+  });
+
+  it("remains compatible with legacy state.json lacking new operation metadata fields", () => {
+    const root = mkdtempSync(join(tmpdir(), "sozoro-bot-legacy-"));
+    cleanups.push(() => rmSync(root, { force: true, recursive: true }));
+    const botId = randomUUID();
+    writeFileSync(join(root, "state.json"), JSON.stringify({
+      version: 1,
+      bots: [{
+        id: botId, version: 1, name: "Legacy Bot", provider: "codex", model: "",
+        projectIds: ["p1"], role: "", memory: "", updatedAt: 1,
+        messages: [], watches: [], schedules: [],
+      }],
+      operations: [{
+        id: "legacy-op", botId,
+        action: { kind: "start", projectId: "p1", provider: "codex", prompt: "Old task", useWorktree: false },
+        status: "sent", createdAt: 1, updatedAt: 2,
+      }],
+      privateThreads: [],
+    }));
+    const store = new BotStore(root);
+    expect(store.available).toBe(true);
+    store.recover(Date.now());
+    expect(store.operations[0]).toMatchObject({
+      id: "legacy-op",
+      status: "unknown",
+      previousStatus: "sent",
+      interruptedReason: "bridge_restart",
+    });
+  });
+});

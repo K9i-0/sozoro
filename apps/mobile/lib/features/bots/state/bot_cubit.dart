@@ -126,6 +126,8 @@ class BotCubit extends Cubit<BotState> {
         canSetEffort: keepSupport && state.canSetEffort,
         canSetPersona: keepSupport && state.canSetPersona,
         canSchedule: keepSupport && state.canSchedule,
+        canAutoDelegate: keepSupport && state.canAutoDelegate,
+        canResume: keepSupport && state.canResume,
       ),
     );
   }
@@ -148,6 +150,8 @@ class BotCubit extends Cubit<BotState> {
         canSetEffort: flags.contains('bot_effort_v1'),
         canSetPersona: flags.contains('bot_persona_v1'),
         canSchedule: flags.contains('bot_schedules_v1'),
+        canAutoDelegate: flags.contains('bot_auto_delegate_v1'),
+        canResume: flags.contains('bot_resume_v1'),
       ),
     );
     if (enable) {

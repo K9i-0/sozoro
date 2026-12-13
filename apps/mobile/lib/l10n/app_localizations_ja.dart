@@ -6322,6 +6322,27 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botOpenApproval => '承認画面を開く';
 
   @override
+  String get botResumeWorker => 'worker を再開';
+
+  @override
+  String get botAutoExecuted => '自動';
+
+  @override
+  String get botReconnected => '再接続';
+
+  @override
+  String get botInterruptedByRestart => 'Bridge の再起動により中断';
+
+  @override
+  String get botResumeAction => '再開';
+
+  @override
+  String get botResumeFailed => '元の会話を復元できませんでした。保存済みの内容から引き継げます。';
+
+  @override
+  String get botAlreadyCompleted => 'この依頼はすでに完了しています。';
+
+  @override
   String get botSetDestination => 'この宛先に設定';
 
   @override

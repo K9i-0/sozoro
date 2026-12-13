@@ -13,6 +13,7 @@ Flutter アプリのリリースを行う。
 
 - main ブランチで作業中であること
 - 未コミットの変更がないこと
+- Bridge とアプリを同時にリリースする場合は、先に `release-bridge` を完了していること（`release-bridge` が `apps/mobile/lib/constants/app_constants.dart` の `expectedBridgeVersion` を更新するため、Bridge 先行でないとアプリのビルドに新しい期待バージョンが含まれず、npm 上の最新 Bridge との整合もずれる。Bridge 側にも未リリースの変更があり同時リリース対象なら、アプリのバージョン更新やタグ作成より先に Bridge リリースを終わらせる）
 
 指定済みのバージョン・対象を優先する。未指定の項目は以下の既定ルールで決定し、決定内容と理由を報告してリリースを進める。リリース依頼に含まれるコミット・push・タグ作成に追加の承認を求めない。
 
