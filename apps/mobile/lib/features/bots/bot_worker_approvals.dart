@@ -122,7 +122,10 @@ class _ReviewSheetState extends State<_ReviewSheet> {
     final cubit = context.watch<BotCubit>();
     final pending = cubit.workerApprovals(widget.botId);
     final selected = _selection;
-    final valid = selected != null && pending.any(selected.matches);
+    final current = selected == null
+        ? null
+        : pending.where(selected.matches).firstOrNull;
+    final valid = selected != null && current != null;
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return Padding(
@@ -158,6 +161,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                     ? _ReviewDetails(
                         key: ObjectKey(selected),
                         approval: selected,
+                        name: current.name,
                         onDecision: (decision, [answer]) =>
                             _respond(selected, decision, answer),
                       )
@@ -178,7 +182,9 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                                 key: ValueKey(
                                   'worker_review_${item.worker.id}',
                                 ),
-                                title: Text(item.worker.label),
+                                title: Text(
+                                  '${item.worker.project} · ${item.name}',
+                                ),
                                 subtitle: Text(
                                   [
                                     '${botProviderName(item.worker.provider)} · ${item.worker.id}',
@@ -208,9 +214,11 @@ class _ReviewDetails extends StatelessWidget {
   const _ReviewDetails({
     super.key,
     required this.approval,
+    required this.name,
     required this.onDecision,
   });
   final WorkerApproval approval;
+  final String name;
   final void Function(WorkerDecision decision, [String? answer]) onDecision;
 
   @override
@@ -226,7 +234,7 @@ class _ReviewDetails extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(worker.name, style: theme.textTheme.titleLarge),
+        Text(name, style: theme.textTheme.titleLarge),
         const SizedBox(height: 4),
         Text(
           '$provider · ${worker.project} · ${worker.id}',

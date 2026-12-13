@@ -142,7 +142,7 @@ export async function handleHandoffSession(
           history,
         });
       } catch (err) {
-        console.warn(`[ws] handoff: could not save the transcript: ${err}`);
+        console.warn(`[ws] could not save the transcript: ${err}`);
       }
     }
     const prompt = buildHandoffPrompt({
@@ -387,7 +387,7 @@ function noteFromHistory(session: SessionInfo, requestSeq: number): NoteOutcome 
  * transcript does not exist before the first turn. So a failed attempt is
  * repeated until it succeeds or the wait is over.
  */
-async function persistSessionName(
+export async function persistSessionName(
   server: BridgeWebSocketServer,
   sessionId: string,
   name: string,
@@ -405,8 +405,8 @@ async function persistSessionName(
         : undefined);
     if (providerSessionId) {
       try {
-        if (session.process instanceof CodexProcess) {
-          await session.process.renameThread(name);
+        if (session.provider === "codex") {
+          await (session.process as CodexProcess).renameThread(name);
           return;
         }
         if (session.provider === "antigravity") {

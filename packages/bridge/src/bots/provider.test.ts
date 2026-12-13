@@ -92,6 +92,8 @@ it("describes delegation tool prompts around intent and boundaries rather than r
     sources: new Map(),
   });
   const byName = new Map(host.definitions.map(def => [def.name, def]));
+  expect(byName.get("start_session")?.params.workerName?.required).toBe(false);
+  expect(INSTRUCTIONS).toContain("Otherwise omit workerName");
   expect(byName.get("start_session")?.params.prompt?.description).toContain("Goal, scope, user constraints, non-goals");
   expect(byName.get("start_session")?.params.prompt?.description).toContain("Leave repo-internal procedures to the worker's judgment");
   expect(byName.get("send_message")?.params.message?.description).toContain("Goal, user constraints, non-goals");

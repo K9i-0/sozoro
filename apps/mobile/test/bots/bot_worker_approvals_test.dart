@@ -204,6 +204,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a rename updates an open review without changing its request', (
+    tester,
+  ) async {
+    await mount(tester, [
+      {..._worker('a'), 'name': 'bot画面改善太郎'},
+    ]);
+    await tap(tester, 'bot_worker_approvals');
+    expect(find.text('bot画面改善太郎'), findsOneWidget);
+    publish([
+      {..._worker('a'), 'name': '手動改名'},
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('手動改名'), findsOneWidget);
+    expect(find.text('bot画面改善太郎'), findsNothing);
+    await tap(tester, 'worker_approve');
+    expect(actions, [
+      {'type': 'approve', 'id': 'shared', 'sessionId': 'a'},
+    ]);
+  });
+
   testWidgets(
     'dismiss, send chat and answer workers out of order despite new arrivals',
     (tester) async {

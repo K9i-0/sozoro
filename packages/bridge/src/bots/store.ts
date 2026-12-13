@@ -182,6 +182,19 @@ export class BotStore {
     return this.workerIndex.get(provider + ":" + conversationId);
   }
 
+  // Keep the fallback for offline cards and resume in sync with manual edits.
+  renameWorker(provider: string, conversationId: string, name: string | null): void {
+    const worker = this.worker(provider, conversationId);
+    if (!worker || !this.bots.some(bot => bot.id === worker.botId)) return;
+    for (const op of this.operations) {
+      const target = op.target;
+      if (op.botId === worker.botId && target?.provider === provider && target.conversationId === conversationId) {
+        target.name = name || `${provider}-${target.sessionId}`;
+      }
+    }
+    this.save();
+  }
+
   bot(id: string): BotRecord {
     const bot = this.bots.find((item) => item.id === id);
     requireBot(bot, "bot_not_found");

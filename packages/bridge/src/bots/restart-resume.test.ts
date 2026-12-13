@@ -32,6 +32,7 @@ interface FakeSession {
   process: {
     isRunning: boolean;
     sessionId?: string;
+    renameThread?: (name: string) => Promise<void>;
     waitUntilReady: () => Promise<void>;
   };
 }
@@ -100,6 +101,7 @@ async function createEnv(options: {
       process: {
         isRunning: true,
         sessionId: convId,
+        renameThread: vi.fn(async () => {}),
         waitUntilReady: async () => {
           if (nextCreateWait) {
             const p = nextCreateWait;
@@ -156,11 +158,15 @@ async function createEnv(options: {
     workspaceStore: { listProjects: () => projects, getAssignment: () => undefined },
     archiveStore: { archivedIds: () => new Set<string>() },
     worktreeStore: { get: () => undefined },
-    antigravityStore: { get: () => undefined },
+    antigravityStore: { get: () => undefined, setName: vi.fn(async () => {}) },
     listRecentCodexSessions: vi.fn(async () => ({ sessions: options.codexHistory ?? [], hasMore: false })),
     listRecentAntigravitySessions: vi.fn(async () => options.agyHistory ?? []),
     sessionManager: {
       list: () => sessions,
+      renameSession(id: string, name: string) {
+        sessions.find(s => s.id === id)!.name = name;
+        return true;
+      },
       get: (id: string) => sessions.find(s => s.id === id),
       summary: (id: string) => sessions.find(s => s.id === id),
       sessionMessenger: {},
@@ -223,6 +229,95 @@ async function createEnv(options: {
     setNextResumeError: (e: Error) => { nextResumeError = e; },
   };
 }
+
+describe("bot worker display names", () => {
+  it.each([
+    [undefined, "Sozoro Dev worker1", "Sozoro Dev worker2"],
+    [" bot画面改善太郎 ", "bot画面改善太郎", "bot画面改善太郎 (2)"],
+  ])("reserves unique titles before concurrent startups complete (%s)", async (workerName, first, second) => {
+    const { command, run, sessions, store, deliver, setNextCreateWait } = await createEnv();
+    let release!: () => void;
+    setNextCreateWait(new Promise<void>(resolve => { release = resolve; }));
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      await Promise.all(["task A", "task B"].map(prompt => tools.call("start_session", {
+        projectId: "project", provider: "codex", useWorktree: true, prompt, workerName,
+      })));
+      return "ok";
+    });
+    await command("chat", { messageId: "names", text: "Start two workers" });
+    await vi.waitFor(() => expect(sessions).toHaveLength(2));
+    expect(sessions.map(s => s.name)).toEqual([first, second]);
+    release();
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(2));
+    expect(sessions[0].process.renameThread).toHaveBeenCalledWith(first);
+    expect(sessions[1].process.renameThread).toHaveBeenCalledWith(second);
+    store.renameWorker("codex", sessions[0].claudeSessionId!, "手動改名");
+    expect(store.operations.map(op => op.target?.name)).toEqual(["手動改名", second]);
+    expect(store.operations.map(op => op.target?.sessionId)).toEqual(sessions.map(s => s.id));
+  });
+
+  it("passes a remembered scoped naming preference to the next worker turn", async () => {
+    const { command, run, sessions, bot, deliver } = await createEnv();
+    const preference = "Sozoroでは今後ワーカー名を作業内容＋太郎にして";
+    run.mockImplementationOnce(async (_, tools) => {
+      await tools.call("remember", { kind: "preference", text: preference });
+      return "覚えました";
+    });
+    await command("chat", { messageId: "style", text: preference });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.notes?.map(n => n.text)).toContain(preference);
+    let context = "";
+    run.mockImplementationOnce(async (prompt, tools) => {
+      context = prompt;
+      await tools.call("start_session", {
+        projectId: "project", provider: "codex", useWorktree: true,
+        prompt: "Improve bot UI", workerName: "bot画面改善太郎",
+      });
+      return "ok";
+    });
+    await command("chat", { messageId: "next", text: "bot画面を改善して" });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+    expect(context).toContain(preference);
+    expect(sessions[0].name).toBe("bot画面改善太郎");
+  });
+
+  it("rejects multiline, deceptive or overlong titles before starting a worker", async () => {
+    const { command, run, createWorker, bot } = await createEnv();
+    const errors: boolean[] = [];
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      for (const workerName of ["a\nb", "a\u202Eb", "x".repeat(81)]) {
+        const response = await tools.call("start_session", {
+          projectId: "project", provider: "codex", useWorktree: true, prompt: "task", workerName,
+        });
+        errors.push(!!response.isError);
+      }
+      return "ok";
+    });
+    await command("chat", { messageId: "invalid", text: "start" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(errors).toEqual([true, true, true]);
+    expect(createWorker).not.toHaveBeenCalled();
+  });
+
+  it("never retries an initial name over a manual rename", async () => {
+    const { command, run, sessions, deliver, setNextCreateWait, server } = await createEnv();
+    let release!: () => void;
+    setNextCreateWait(new Promise<void>(resolve => { release = resolve; }));
+    run.mockImplementationOnce(async (_prompt, tools) => {
+      await tools.call("start_session", {
+        projectId: "project", provider: "codex", useWorktree: true, prompt: "task",
+      });
+      return "ok";
+    });
+    await command("chat", { messageId: "rename", text: "start" });
+    await vi.waitFor(() => expect(sessions).toHaveLength(1));
+    server.sessionManager.renameSession(sessions[0].id, "手動改名");
+    release();
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+    expect(sessions[0].process.renameThread).not.toHaveBeenCalled();
+    expect(sessions[0].name).toBe("手動改名");
+  });
+});
 
 describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
   it("auto-executes own worker start and follow-up send without approval cards, while keeping confirmation for stop, supplement, unlinked sessions, schedules, and explicit confirm=true", async () => {
@@ -412,6 +507,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
 
     const originalOp = before.store.operations[0];
     expect(originalOp.status).toBe("sent");
+    expect(before.server.antigravityStore.setName).toHaveBeenCalledWith(originalOp.target!.conversationId, "Sozoro Dev worker1");
     const originalConvId = originalOp.target!.conversationId!;
     const originalRuntimeId = originalOp.target!.sessionId;
 
@@ -541,6 +637,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
     // Verify ID re-binding & ownership preservation!
     const resumedOp = after.store.operations.find(op => op.id === resumedOpId)!;
     expect(resumedOp.target!.conversationId).toBe(originalConvId);
+    expect(resumedOp.target!.name).toBe("Restored antigravity");
     expect(resumedOp.target!.sessionId).not.toBe(originalRuntimeId);
     expect(after.service.scope.targets(after.bot)[0]).toMatchObject({
       sessionId: resumedOp.target!.sessionId,

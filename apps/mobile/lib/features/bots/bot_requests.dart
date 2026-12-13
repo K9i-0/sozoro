@@ -832,7 +832,12 @@ class _RequestHeader extends StatelessWidget {
       _ => secondary,
     };
     final target = op.target;
-    final label = target?.label ?? op.project;
+    final proposedName = op.action['workerName'] as String?;
+    final label =
+        target?.label ??
+        (proposedName == null
+            ? op.project
+            : [if (op.project != null) op.project, proposedName].join(' · '));
     final provider = target?.provider ?? op.action['provider'] as String?;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

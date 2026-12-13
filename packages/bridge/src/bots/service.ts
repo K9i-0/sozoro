@@ -487,6 +487,7 @@ export class BotService {
         for (const op of this.store.operations) {
           if (op.botId !== bot.id) continue;
           delete op.reply;
+          if (op.action.kind === "start") delete op.action.workerName;
           if ("prompt" in op.action) op.action.prompt = "";
           if (op.action.kind === "watch") op.action.watch.name = "";
           if (op.action.kind === "schedule") {

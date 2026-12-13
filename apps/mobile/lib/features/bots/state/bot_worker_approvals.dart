@@ -17,6 +17,11 @@ class WorkerApproval {
   final PermissionRequestMessage request;
   final int _generation, _epoch;
 
+  String get name {
+    final live = session.name?.trim();
+    return live == null || live.isEmpty ? worker.name : live;
+  }
+
   bool matches(WorkerApproval other) =>
       _generation == other._generation &&
       _epoch == other._epoch &&
