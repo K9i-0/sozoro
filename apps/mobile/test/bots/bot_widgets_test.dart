@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ccpocket/features/bots/bot_audio.dart';
 import 'package:ccpocket/features/bots/bot_avatar.dart';
@@ -13,6 +14,7 @@ import 'package:ccpocket/features/bots/bot_settings_tile.dart';
 import 'package:ccpocket/features/bots/bot_tabs.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/bots/state/bot_state.dart';
+import 'package:ccpocket/features/file_peek/file_peek_sheet.dart';
 import 'package:ccpocket/features/session_list/widgets/session_list_loading_view.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
@@ -51,6 +53,8 @@ const _worker = <String, dynamic>{
 
 BotThread _thread({
   String status = 'reply',
+  String summary = 'A short summary',
+  String original = 'Unabridged worker answer',
   String worker = 'idle',
   bool unread = false,
   List<BotJson> additional = const [],
@@ -67,7 +71,7 @@ BotThread _thread({
           'at': 42,
           'role': 'reply',
           'operationId': 'request',
-          'text': 'A short summary',
+          'text': summary,
         },
     ],
     'operations': [
@@ -87,10 +91,7 @@ BotThread _thread({
           'provider': 'codex',
           'useWorktree': true,
         },
-        if (status == 'reply') ...{
-          'reply': 'Unabridged worker answer',
-          'reportId': 'report',
-        },
+        if (status == 'reply') ...{'reply': original, 'reportId': 'report'},
       },
       ...additional,
     ],
@@ -100,6 +101,22 @@ BotThread _thread({
 /// Feed rendered domain states directly. WebSocket delivery is covered by
 /// the Bridge integration tests and the device scenario.
 class _CatalogBridge extends BridgeService {
+  final reads = <BotJson>[];
+  final responses = StreamController<FileContentMessage>.broadcast();
+  bool online = false;
+  @override
+  bool get isConnected => online;
+  @override
+  Stream<FileContentMessage> get fileContent => responses.stream;
+  @override
+  void send(ClientMessage message) {
+    if (message.type == 'read_file') {
+      reads.add(jsonDecode(message.toJson()) as BotJson);
+    } else {
+      super.send(message);
+    }
+  }
+
   final lists = StreamController<List<SessionInfo>>.broadcast();
   final catalogs = StreamController<AntigravityCatalogMessage>.broadcast();
   int requests = 0;
@@ -128,6 +145,7 @@ class _CatalogBridge extends BridgeService {
 
   @override
   void dispose() {
+    responses.close();
     lists.close();
     catalogs.close();
     super.dispose();
@@ -264,6 +282,86 @@ void main() {
   tearDown(() async {
     await cubit.close();
     bridge.dispose();
+  });
+
+  const path = '/Users/example/Downloads/sozoro-bot-workers-05.png';
+  for (final original in [false, true]) {
+    testWidgets(
+      'opens a worker image from ${original ? "original" : "summary"}',
+      (tester) async {
+        bridge.online = true;
+        cubit.show(
+          _thread(
+            summary: original ? 'See the original' : '[Comparison]($path)',
+            original: '![Comparison]($path)',
+          ),
+        );
+        await tester.pumpWidget(_chat(cubit));
+        await tester.pumpAndSettle();
+        if (original) {
+          await tester.tap(_key('bot_report_original_request'));
+          await tester.pumpAndSettle();
+        }
+        expect(bridge.reads, isEmpty);
+        await tester.tap(
+          original
+              ? _key('markdown_image_chip')
+              : find.text('Comparison', findRichText: true),
+        );
+        await tester.pump();
+        final read = bridge.reads.single;
+        expect(read['projectPath'], '/work/app');
+        expect(read['filePath'], path);
+        bridge.responses.add(
+          FileContentMessage(
+            projectPath: '/work/app',
+            filePath: path,
+            requestId: read['requestId'] as String?,
+            content: '',
+            kind: 'image',
+            mimeType: 'image/png',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(FilePeekImage), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('direct Bot link shows the Bridge denial', (tester) async {
+    bridge.online = true;
+    cubit.show(
+      BotThread({
+        'bot': _bot,
+        'messages': [
+          {
+            'id': 'direct',
+            'role': 'assistant',
+            'at': 42,
+            'text': '[Denied](file://$path)',
+          },
+        ],
+      }),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Denied', findRichText: true));
+    await tester.pump();
+    final read = bridge.reads.single;
+    expect(read['projectPath'], '/root/app');
+    expect(read['filePath'], path);
+    bridge.responses.add(
+      FileContentMessage(
+        projectPath: '/root/app',
+        filePath: path,
+        requestId: read['requestId'] as String?,
+        content: '',
+        error: 'Path not allowed',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Path not allowed'), findsOneWidget);
   });
 
   testWidgets(
@@ -1270,7 +1368,10 @@ void main() {
         tester.getCenter(_key('bot_original_request')).dy,
         closeTo(tester.getCenter(find.text('報告を見る')).dy, 1),
       );
-      expect(find.text('Unabridged worker answer'), findsNothing);
+      expect(
+        find.text('Unabridged worker answer', findRichText: true),
+        findsNothing,
+      );
       expect(find.textContaining('/work/app'), findsNothing);
       await tester.tap(_key('bot_location_request'));
       await tester.pumpAndSettle();
@@ -1289,7 +1390,10 @@ void main() {
       await tester.tap(_key('bot_report_original_request'));
       await tester.pumpAndSettle();
       expect(_key('bot_original_text'), findsOneWidget);
-      expect(find.text('Unabridged worker answer'), findsOneWidget);
+      expect(
+        find.text('Unabridged worker answer', findRichText: true),
+        findsOneWidget,
+      );
       expect(cubit.commands, hasLength(1));
     },
   );

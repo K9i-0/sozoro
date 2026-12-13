@@ -10,6 +10,7 @@ import '../../services/bridge_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import 'bot_client.dart';
+import 'bot_markdown.dart';
 import 'bot_models.dart';
 import 'bot_project_picker.dart';
 import 'bot_schedules.dart';
@@ -743,9 +744,9 @@ Future<void> viewOriginal(BuildContext context, BotOperation operation) async {
                 padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
                 child: SizedBox(
                   width: double.infinity,
-                  child: SelectableText(
-                    reply,
+                  child: SelectionArea(
                     key: const ValueKey('bot_original_text'),
+                    child: BotMarkdown(text: reply, operation: operation),
                   ),
                 ),
               ),

@@ -10,13 +10,13 @@ import '../../services/notification_service.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/bubbles/image_preview.dart';
-import '../../widgets/markdown/ccpocket_markdown.dart';
 import '../../widgets/shared_low_fps_clock.dart';
 import 'bot_avatar.dart';
 import 'bot_calls.dart';
 import 'bot_composer.dart';
 import 'bot_editor.dart';
 import 'bot_identity.dart';
+import 'bot_markdown.dart';
 import 'bot_models.dart';
 import 'bot_requests.dart';
 import 'bot_schedules.dart';
@@ -962,7 +962,11 @@ class _Post extends StatelessWidget {
                   ),
                 )
               else
-                CcpocketMarkdown(data: post.text),
+                BotMarkdown(
+                  text: post.text,
+                  operation: op,
+                  projects: context.read<BotCubit>().state.assigned(thread.bot),
+                ),
               if (post.rememberedPersona || post.rememberedMemory)
                 Wrap(
                   spacing: 4,
