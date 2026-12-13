@@ -2108,6 +2108,50 @@ void main() {
         .getTranslation()
         .x;
 
+    testWidgets('pets use one centered cell without the circular image mask', (
+      tester,
+    ) async {
+      debugUseLowFpsStatusAnimationsOverride = false;
+      final avatar = find.byType(BotAvatar);
+      Finder inside(Type type) =>
+          find.descendant(of: avatar, matching: find.byType(type));
+      for (final size in [BotAvatar.inlineSize, 50.0, 66.0]) {
+        await tester.pumpWidget(
+          _app(
+            cubit,
+            Center(
+              child: BotAvatar(
+                size: size,
+                preview: BotArtwork(png, animated: true),
+              ),
+            ),
+          ),
+        );
+        expect(inside(ClipOval), findsNothing);
+        expect(inside(ColoredBox), findsNothing);
+        final frame = tester.getRect(inside(ClipRect));
+        expect(frame.center, tester.getCenter(avatar));
+        expect(frame.height, size);
+        expect(frame.width, closeTo(size * 192 / 208, .001));
+        final image = tester.widget<Image>(inside(Image));
+        expect(image.width, closeTo(frame.width * 8, .001));
+        expect(image.filterQuality, FilterQuality.low);
+        expect(spriteX(tester), 0);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(spriteX(tester), closeTo(-frame.width, .001));
+      }
+
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          Center(child: BotAvatar(preview: BotArtwork(png, animated: false))),
+        ),
+      );
+      expect(inside(ClipOval), findsOneWidget);
+      expect(inside(ColoredBox), findsOneWidget);
+      expect(tester.widget<Image>(inside(Image)).fit, BoxFit.cover);
+    });
+
     testWidgets('idle pets rest after a few loops on the shared clock', (
       tester,
     ) async {

@@ -175,45 +175,47 @@ class _BotAvatarState extends State<BotAvatar> {
                       ? Border.all(color: colors.primary, width: 2)
                       : null,
                 ),
-                child: Padding(
-                  padding: EdgeInsets.all(ring ? 4 : 1),
-                  child: ClipOval(
-                    child: ColoredBox(
-                      color: Color.alphaBlend(
-                        tint.withValues(alpha: .14),
-                        colors.surface,
+                child: FutureBuilder<BotArtwork>(
+                  key: ValueKey((bot?.id, bot?.icon, bot?.iconKind)),
+                  future: _art,
+                  builder: (context, snapshot) {
+                    final image = widget.preview ?? snapshot.data;
+                    if (image != null && image.animated) {
+                      return Padding(
+                        padding: EdgeInsets.all(ring ? 4 : 0),
+                        child: _PetSprite(
+                          art: image,
+                          row: error
+                              ? 5
+                              : waiting
+                              ? 6
+                              : busy
+                              ? 7
+                              : 0,
+                          jump: _jump,
+                          still: widget.plain,
+                        ),
+                      );
+                    }
+                    return Padding(
+                      padding: EdgeInsets.all(ring ? 4 : 1),
+                      child: ClipOval(
+                        child: ColoredBox(
+                          color: Color.alphaBlend(
+                            tint.withValues(alpha: .14),
+                            colors.surface,
+                          ),
+                          child: image == null
+                              ? BotIcon(
+                                  BotGlyph.bot,
+                                  color: tint,
+                                  size: size * .54,
+                                )
+                              : Image.memory(image.bytes, fit: BoxFit.cover),
+                        ),
                       ),
-                      child: FutureBuilder<BotArtwork>(
-                        key: ValueKey((bot?.id, bot?.icon, bot?.iconKind)),
-                        future: _art,
-                        builder: (context, snapshot) {
-                          final image = widget.preview ?? snapshot.data;
-                          if (image == null) {
-                            return BotIcon(
-                              BotGlyph.bot,
-                              color: tint,
-                              size: size * .54,
-                            );
-                          }
-                          if (!image.animated) {
-                            return Image.memory(image.bytes, fit: BoxFit.cover);
-                          }
-                          return _PetSprite(
-                            art: image,
-                            row: error
-                                ? 5
-                                : waiting
-                                ? 6
-                                : busy
-                                ? 7
-                                : 0,
-                            jump: _jump,
-                            still: widget.plain,
-                          );
-                        },
-                      ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -471,22 +473,34 @@ class _PetSpriteState extends State<_PetSprite> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, constraints) {
-      final cell = constraints.maxHeight;
-      final width = cell * 192 / 208;
-      return ClipRect(
-        child: OverflowBox(
-          alignment: Alignment.topLeft,
-          minWidth: 0,
-          maxWidth: double.infinity,
-          minHeight: 0,
-          maxHeight: double.infinity,
-          child: Transform.translate(
-            offset: Offset((cell - width) / 2 - _frame * width, -_row * cell),
-            child: Image.memory(
-              widget.art.bytes,
-              width: width * 8,
-              fit: BoxFit.fitWidth,
-              gaplessPlayback: true,
+      // Clip to one 192×208 frame. A square viewport would expose both
+      // neighbouring columns in the space beside the centered frame.
+      final frame = applyBoxFit(
+        BoxFit.contain,
+        const Size(192, 208),
+        constraints.biggest,
+      ).destination;
+      return Center(
+        child: SizedBox.fromSize(
+          size: frame,
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              minWidth: 0,
+              maxWidth: double.infinity,
+              minHeight: 0,
+              maxHeight: double.infinity,
+              child: Transform.translate(
+                offset: Offset(-_frame * frame.width, -_row * frame.height),
+                child: Image.memory(
+                  widget.art.bytes,
+                  width: frame.width * 8,
+                  fit: BoxFit.fitWidth,
+                  // Avoid mipmaps that blend pixels across cell boundaries.
+                  filterQuality: FilterQuality.low,
+                  gaplessPlayback: true,
+                ),
+              ),
             ),
           ),
         ),
