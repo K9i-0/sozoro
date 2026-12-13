@@ -360,27 +360,26 @@ class _BotChatScreenState extends State<BotChatScreen>
                   constraints: const BoxConstraints(maxWidth: 820),
                   child: Column(
                     children: [
-                      Row(
-                        children: [
-                          BotWorkerApprovalButton(botId: widget.id),
-                          Expanded(
-                            child: _Assignments(thread: thread, jump: _jump),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 1, thickness: .5),
                       if (state.error != null)
                         BotErrorBanner(state.error!, retry: _cubit.refresh),
                       Expanded(
-                        child: _Timeline(
-                          sentImages: _draft.sentImages,
+                        child: BotWorkerPanel(
+                          key: ValueKey(widget.id),
                           thread: thread,
-                          focus: _focus,
-                          jump: _jump,
-                          scroll: _scroll,
-                          onInstruct: _setInstruction,
-                          onScheduleApproved: _handleScheduleApproved,
-                          onSendScheduleError: _handleSendScheduleError,
+                          operations: _PendingOperations(
+                            thread: thread,
+                            jump: _jump,
+                          ),
+                          child: _Timeline(
+                            sentImages: _draft.sentImages,
+                            thread: thread,
+                            focus: _focus,
+                            jump: _jump,
+                            scroll: _scroll,
+                            onInstruct: _setInstruction,
+                            onScheduleApproved: _handleScheduleApproved,
+                            onSendScheduleError: _handleSendScheduleError,
+                          ),
                         ),
                       ),
                       if (_focus != null || !_atEnd)
@@ -455,17 +454,14 @@ class _ChatMenu extends StatelessWidget {
   }
 }
 
-class _Assignments extends StatelessWidget {
-  const _Assignments({required this.thread, required this.jump});
+class _PendingOperations extends StatelessWidget {
+  const _PendingOperations({required this.thread, required this.jump});
   final BotThread thread;
   final ValueChanged<String> jump;
   @override
   Widget build(BuildContext context) {
-    final state = context.read<BotCubit>().state;
     final l = AppLocalizations.of(context);
-    final projects = state.assigned(thread.bot).map((p) => p.name).join(' · ');
     final theme = Theme.of(context);
-    final secondary = botSecondaryText(context);
     final colors = theme.colorScheme;
     final pending = thread.operations
         .where((op) => op.pending)
@@ -515,25 +511,6 @@ class _Assignments extends StatelessWidget {
                   onPressed: () => jump(op.id),
                 ),
               ),
-            TextButton(
-              key: const ValueKey('bot_assignments'),
-              style: TextButton.styleFrom(
-                foregroundColor: secondary,
-                textStyle: theme.textTheme.labelMedium,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-              ),
-              onPressed: () => editBot(context, existing: thread.bot),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.folder_outlined, size: 16),
-                  const SizedBox(width: 6),
-                  Text(projects.isEmpty ? l.botNoProjects : projects),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right_rounded, size: 16),
-                ],
-              ),
-            ),
           ],
         ),
       ),

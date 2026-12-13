@@ -1135,7 +1135,7 @@ class BotRequestCard extends StatelessWidget {
                                 .firstOrNull
                           : null;
                       if (approval != null) {
-                        showWorkerApprovals(context, id, approval);
+                        WorkerReviewRequested(approval).dispatch(context);
                       } else {
                         openBotSource(context, target, thread);
                       }
