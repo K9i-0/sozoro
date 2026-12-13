@@ -137,15 +137,11 @@ class DiffImageViewer extends HookWidget {
     final l = AppLocalizations.of(context);
     final fileName = file.filePath.split('/').last;
     final chrome = resolveStandalonePaneChrome(context);
-    final mediaPadding = MediaQuery.paddingOf(context);
-    final topLabelInset =
-        mediaPadding.top + (chromeVisible.value ? kToolbarHeight : 0);
 
     void toggleChrome() => chromeVisible.value = !chromeVisible.value;
 
     return Scaffold(
       backgroundColor: Colors.black,
-      extendBodyBehindAppBar: true,
       appBar: chromeVisible.value
           ? chrome.wrapAppBar(
               AppBar(
@@ -185,72 +181,57 @@ class DiffImageViewer extends HookWidget {
               ),
             )
           : null,
-      body: Stack(
-        children: [
-          // Main content
-          Positioned.fill(
-            child: _hasBothSides
-                ? switch (compareMode.value) {
-                    DiffCompareMode.sideBySide => _SideBySideContent(
-                      oldBytes: imageData.oldBytes,
-                      newBytes: imageData.newBytes,
-                      isSvg: imageData.isSvg,
-                      topLabelInset: topLabelInset,
-                      onTap: toggleChrome,
-                    ),
-                    DiffCompareMode.slider => _SliderContent(
-                      oldBytes: imageData.oldBytes!,
-                      newBytes: imageData.newBytes!,
-                      isSvg: imageData.isSvg,
-                      topLabelInset: topLabelInset,
-                      onTap: toggleChrome,
-                    ),
-                    DiffCompareMode.overlay => _OverlayContent(
-                      oldBytes: imageData.oldBytes!,
-                      newBytes: imageData.newBytes!,
-                      isSvg: imageData.isSvg,
-                      opacity: overlayOpacity.value,
-                      onTap: toggleChrome,
-                    ),
-                    DiffCompareMode.toggle => _ToggleContent(
-                      oldBytes: imageData.oldBytes!,
-                      newBytes: imageData.newBytes!,
-                      isSvg: imageData.isSvg,
-                      topLabelInset: topLabelInset,
-                    ),
-                  }
-                : _SingleImageContent(
-                    bytes: imageData.newBytes ?? imageData.oldBytes,
-                    isSvg: imageData.isSvg,
-                    label: file.isNewFile
-                        ? l.diffNewFile
-                        : file.isDeleted
-                        ? l.diffDeleted
-                        : null,
-                    topLabelInset: topLabelInset,
-                    onTap: toggleChrome,
-                  ),
-          ),
-
-          // Bottom bar
-          if (chromeVisible.value)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _BottomBar(
-                mode: compareMode.value,
-                onModeChanged: (m) => compareMode.value = m,
-                showModeSelector: _hasBothSides,
-                imageData: imageData,
-                overlayOpacity: compareMode.value == DiffCompareMode.overlay
-                    ? overlayOpacity.value
+      body: SafeArea(
+        child: _hasBothSides
+            ? switch (compareMode.value) {
+                DiffCompareMode.sideBySide => _SideBySideContent(
+                  oldBytes: imageData.oldBytes,
+                  newBytes: imageData.newBytes,
+                  isSvg: imageData.isSvg,
+                  onTap: toggleChrome,
+                ),
+                DiffCompareMode.slider => _SliderContent(
+                  oldBytes: imageData.oldBytes!,
+                  newBytes: imageData.newBytes!,
+                  isSvg: imageData.isSvg,
+                  onTap: toggleChrome,
+                ),
+                DiffCompareMode.overlay => _OverlayContent(
+                  oldBytes: imageData.oldBytes!,
+                  newBytes: imageData.newBytes!,
+                  isSvg: imageData.isSvg,
+                  opacity: overlayOpacity.value,
+                  onTap: toggleChrome,
+                ),
+                DiffCompareMode.toggle => _ToggleContent(
+                  oldBytes: imageData.oldBytes!,
+                  newBytes: imageData.newBytes!,
+                  isSvg: imageData.isSvg,
+                ),
+              }
+            : _SingleImageContent(
+                bytes: imageData.newBytes ?? imageData.oldBytes,
+                isSvg: imageData.isSvg,
+                label: file.isNewFile
+                    ? l.diffNewFile
+                    : file.isDeleted
+                    ? l.diffDeleted
                     : null,
-                onOpacityChanged: (v) => overlayOpacity.value = v,
+                onTap: toggleChrome,
               ),
-            ),
-        ],
       ),
+      bottomNavigationBar: !chromeVisible.value
+          ? null
+          : _BottomBar(
+              mode: compareMode.value,
+              onModeChanged: (m) => compareMode.value = m,
+              showModeSelector: _hasBothSides,
+              imageData: imageData,
+              overlayOpacity: compareMode.value == DiffCompareMode.overlay
+                  ? overlayOpacity.value
+                  : null,
+              onOpacityChanged: (v) => overlayOpacity.value = v,
+            ),
     );
   }
 }
@@ -263,14 +244,12 @@ class _SideBySideContent extends StatefulWidget {
   final Uint8List? oldBytes;
   final Uint8List? newBytes;
   final bool isSvg;
-  final double topLabelInset;
   final VoidCallback onTap;
 
   const _SideBySideContent({
     required this.oldBytes,
     required this.newBytes,
     required this.isSvg,
-    required this.topLabelInset,
     required this.onTap,
   });
 
@@ -357,7 +336,6 @@ class _SideBySideContentState extends State<_SideBySideContent> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final mediaPadding = MediaQuery.paddingOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final viewportAspectRatio = constraints.maxHeight > 0
@@ -376,8 +354,6 @@ class _SideBySideContentState extends State<_SideBySideContent> {
                   bytes: widget.oldBytes,
                   isSvg: widget.isSvg,
                   label: l.diffBefore,
-                  topLabelInset: widget.topLabelInset,
-                  leftLabelInset: mediaPadding.left,
                   onTap: widget.onTap,
                 ),
               ),
@@ -387,8 +363,6 @@ class _SideBySideContentState extends State<_SideBySideContent> {
                   bytes: widget.newBytes,
                   isSvg: widget.isSvg,
                   label: l.diffAfter,
-                  topLabelInset: 0,
-                  leftLabelInset: mediaPadding.left,
                   onTap: widget.onTap,
                 ),
               ),
@@ -403,8 +377,6 @@ class _SideBySideContentState extends State<_SideBySideContent> {
                 bytes: widget.oldBytes,
                 isSvg: widget.isSvg,
                 label: l.diffBefore,
-                topLabelInset: widget.topLabelInset,
-                leftLabelInset: mediaPadding.left,
                 onTap: widget.onTap,
               ),
             ),
@@ -418,8 +390,6 @@ class _SideBySideContentState extends State<_SideBySideContent> {
                 bytes: widget.newBytes,
                 isSvg: widget.isSvg,
                 label: l.diffAfter,
-                topLabelInset: widget.topLabelInset,
-                leftLabelInset: 0,
                 onTap: widget.onTap,
               ),
             ),
@@ -438,14 +408,12 @@ class _SliderContent extends StatefulWidget {
   final Uint8List oldBytes;
   final Uint8List newBytes;
   final bool isSvg;
-  final double topLabelInset;
   final VoidCallback onTap;
 
   const _SliderContent({
     required this.oldBytes,
     required this.newBytes,
     required this.isSvg,
-    required this.topLabelInset,
     required this.onTap,
   });
 
@@ -538,15 +506,15 @@ class _SliderContentState extends State<_SliderContent> {
                   ),
                   // Before/After labels at top
                   Positioned(
-                    left: MediaQuery.paddingOf(context).left + 8,
-                    top: widget.topLabelInset + 8,
+                    left: 8,
+                    top: 8,
                     child: _ModeLabel(
                       text: AppLocalizations.of(context).diffBefore,
                     ),
                   ),
                   Positioned(
-                    right: MediaQuery.paddingOf(context).right + 8,
-                    top: widget.topLabelInset + 8,
+                    right: 8,
+                    top: 8,
                     child: _ModeLabel(
                       text: AppLocalizations.of(context).diffAfter,
                     ),
@@ -582,13 +550,11 @@ class _ToggleContent extends StatefulWidget {
   final Uint8List oldBytes;
   final Uint8List newBytes;
   final bool isSvg;
-  final double topLabelInset;
 
   const _ToggleContent({
     required this.oldBytes,
     required this.newBytes,
     required this.isSvg,
-    required this.topLabelInset,
   });
 
   @override
@@ -673,15 +639,11 @@ class _ToggleContentState extends State<_ToggleContent>
             ),
           ),
           // Current state label
-          Positioned(
-            left: MediaQuery.paddingOf(context).left + 8,
-            top: widget.topLabelInset + 8,
-            child: _ModeLabel(text: label),
-          ),
+          Positioned(left: 8, top: 8, child: _ModeLabel(text: label)),
           // Tap hint
           Positioned(
-            right: MediaQuery.paddingOf(context).right + 8,
-            top: widget.topLabelInset + 8,
+            right: 8,
+            top: 8,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
@@ -822,14 +784,12 @@ class _SingleImageContent extends StatelessWidget {
   final Uint8List? bytes;
   final bool isSvg;
   final String? label;
-  final double topLabelInset;
   final VoidCallback onTap;
 
   const _SingleImageContent({
     required this.bytes,
     required this.isSvg,
     this.label,
-    required this.topLabelInset,
     required this.onTap,
   });
 
@@ -839,8 +799,6 @@ class _SingleImageContent extends StatelessWidget {
       bytes: bytes,
       isSvg: isSvg,
       label: label,
-      topLabelInset: topLabelInset,
-      leftLabelInset: MediaQuery.paddingOf(context).left,
       onTap: onTap,
     );
   }
@@ -854,16 +812,12 @@ class _ZoomableMemoryImage extends StatefulWidget {
   final Uint8List? bytes;
   final bool isSvg;
   final String? label;
-  final double topLabelInset;
-  final double leftLabelInset;
   final VoidCallback? onTap;
 
   const _ZoomableMemoryImage({
     required this.bytes,
     required this.isSvg,
     this.label,
-    this.topLabelInset = 0,
-    this.leftLabelInset = 0,
     this.onTap,
   });
 
@@ -962,11 +916,7 @@ class _ZoomableMemoryImageState extends State<_ZoomableMemoryImage>
             ),
           ),
           if (widget.label != null)
-            Positioned(
-              left: widget.leftLabelInset + 8,
-              top: widget.topLabelInset + 8,
-              child: _ModeLabel(text: widget.label!),
-            ),
+            Positioned(left: 8, top: 8, child: _ModeLabel(text: widget.label!)),
         ],
       ),
     );

@@ -169,6 +169,8 @@ class _GeneratedImagePreviewScreenState
   Widget build(BuildContext context) {
     final chrome = resolveStandalonePaneChrome(context);
     final currentItem = widget.items[_currentIndex];
+    final showDetails =
+        _chromeVisible && MediaQuery.viewInsetsOf(context).bottom == 0;
     final bridge = widget.bridge;
     final revealPath = _finderRevealPath(currentItem.savedPath);
     return Focus(
@@ -176,7 +178,6 @@ class _GeneratedImagePreviewScreenState
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         backgroundColor: Colors.black,
-        extendBodyBehindAppBar: true,
         appBar: _chromeVisible
             ? chrome.wrapAppBar(
                 AppBar(
@@ -251,61 +252,77 @@ class _GeneratedImagePreviewScreenState
                   ),
                 ),
               ),
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            PageView.builder(
-              key: const ValueKey('generated_image_page_view'),
-              controller: _pageController,
-              physics: const NeverScrollableScrollPhysics(),
-              allowImplicitScrolling: true,
-              itemCount: widget.items.length,
-              onPageChanged: _onPageChanged,
-              itemBuilder: (context, index) {
-                final item = widget.items[index];
-                return GeneratedImagePreviewPage(
-                  key: ValueKey(item.id),
-                  item: item,
-                  onTap: _toggleChrome,
-                  onSwipePrevious: index > 0
-                      ? () => _goToPage(index - 1)
-                      : null,
-                  onSwipeNext: index < widget.items.length - 1
-                      ? () => _goToPage(index + 1)
-                      : null,
-                );
-              },
-            ),
-            if (_chromeVisible) ...[
-              _PreviewNavigationButton(
-                buttonKey: const ValueKey('generated_image_previous_button'),
-                alignment: Alignment.centerLeft,
-                icon: Icons.chevron_left,
-                tooltip: AppLocalizations.of(context).previousImage,
-                onPressed: _currentIndex > 0
-                    ? () => _goToPage(_currentIndex - 1)
-                    : null,
-              ),
-              _PreviewNavigationButton(
-                buttonKey: const ValueKey('generated_image_next_button'),
-                alignment: Alignment.centerRight,
-                icon: Icons.chevron_right,
-                tooltip: AppLocalizations.of(context).nextImage,
-                onPressed: _currentIndex < widget.items.length - 1
-                    ? () => _goToPage(_currentIndex + 1)
-                    : null,
-              ),
-              if (MediaQuery.viewInsetsOf(context).bottom == 0)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: GeneratedImageDetailsPanel(
-                    item: currentItem,
-                    expanded: _detailsExpanded,
-                    onToggleExpanded: _toggleDetails,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, bounds) => Column(
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      PageView.builder(
+                        key: const ValueKey('generated_image_page_view'),
+                        controller: _pageController,
+                        physics: const NeverScrollableScrollPhysics(),
+                        allowImplicitScrolling: true,
+                        itemCount: widget.items.length,
+                        onPageChanged: _onPageChanged,
+                        itemBuilder: (context, index) {
+                          final item = widget.items[index];
+                          return GeneratedImagePreviewPage(
+                            key: ValueKey(item.id),
+                            item: item,
+                            onTap: _toggleChrome,
+                            onSwipePrevious: index > 0
+                                ? () => _goToPage(index - 1)
+                                : null,
+                            onSwipeNext: index < widget.items.length - 1
+                                ? () => _goToPage(index + 1)
+                                : null,
+                          );
+                        },
+                      ),
+                      if (_chromeVisible) ...[
+                        _PreviewNavigationButton(
+                          buttonKey: const ValueKey(
+                            'generated_image_previous_button',
+                          ),
+                          alignment: Alignment.centerLeft,
+                          icon: Icons.chevron_left,
+                          tooltip: AppLocalizations.of(context).previousImage,
+                          onPressed: _currentIndex > 0
+                              ? () => _goToPage(_currentIndex - 1)
+                              : null,
+                        ),
+                        _PreviewNavigationButton(
+                          buttonKey: const ValueKey(
+                            'generated_image_next_button',
+                          ),
+                          alignment: Alignment.centerRight,
+                          icon: Icons.chevron_right,
+                          tooltip: AppLocalizations.of(context).nextImage,
+                          onPressed: _currentIndex < widget.items.length - 1
+                              ? () => _goToPage(_currentIndex + 1)
+                              : null,
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-            ],
-          ],
+                if (showDetails)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: bounds.maxHeight / 2,
+                    ),
+                    child: GeneratedImageDetailsPanel(
+                      item: currentItem,
+                      expanded: _detailsExpanded,
+                      onToggleExpanded: _toggleDetails,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

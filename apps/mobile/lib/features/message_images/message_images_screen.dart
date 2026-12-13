@@ -140,13 +140,15 @@ class _MessageImagesScreenState extends State<MessageImagesScreen> {
               ),
             )
           : null,
-      body: _MessageImagesContent(
-        feedback: widget.feedback,
-        loading: _loading,
-        error: _error,
-        images: _images,
-        httpBaseUrl: widget.httpBaseUrl,
-        onRetry: _requestImages,
+      body: SafeArea(
+        child: _MessageImagesContent(
+          feedback: widget.feedback,
+          loading: _loading,
+          error: _error,
+          images: _images,
+          httpBaseUrl: widget.httpBaseUrl,
+          onRetry: _requestImages,
+        ),
       ),
     );
   }

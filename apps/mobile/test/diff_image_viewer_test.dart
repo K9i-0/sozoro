@@ -146,6 +146,16 @@ void main() {
           const ValueKey('diff_image_side_by_side_vertical'),
         );
         expect(layout, findsOneWidget);
+        final viewport = tester.getRect(layout);
+        expect(viewport.top, padding.top + kToolbarHeight);
+        expect(viewport.left, padding.left);
+        expect(viewport.right, size.width - padding.right);
+        expect(
+          viewport.bottom,
+          tester
+              .getRect(find.byKey(const ValueKey('diff_image_bottom_bar')))
+              .top,
+        );
 
         final beforeRect = tester.getRect(
           find.descendant(of: layout, matching: find.text('Before')),
@@ -220,6 +230,16 @@ void main() {
           const ValueKey('diff_image_side_by_side_horizontal'),
         );
         expect(layout, findsOneWidget);
+        final viewport = tester.getRect(layout);
+        expect(viewport.top, padding.top + kToolbarHeight);
+        expect(viewport.left, padding.left);
+        expect(viewport.right, size.width - padding.right);
+        expect(
+          viewport.bottom,
+          tester
+              .getRect(find.byKey(const ValueKey('diff_image_bottom_bar')))
+              .top,
+        );
 
         final beforeRect = tester.getRect(
           find.descendant(of: layout, matching: find.text('Before')),

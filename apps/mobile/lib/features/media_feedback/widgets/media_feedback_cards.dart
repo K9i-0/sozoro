@@ -124,11 +124,13 @@ class _FeedbackFilePreviewState extends State<_FeedbackFilePreview> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.media.label)),
-    body: FilePeekContent(
-      bridge: widget.bridge,
-      projectPath: widget.media.projectPath!,
-      filePath: widget.media.path!,
-      scrollController: _scroll,
+    body: SafeArea(
+      child: FilePeekContent(
+        bridge: widget.bridge,
+        projectPath: widget.media.projectPath!,
+        filePath: widget.media.path!,
+        scrollController: _scroll,
+      ),
     ),
   );
 }

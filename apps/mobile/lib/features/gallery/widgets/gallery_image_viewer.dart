@@ -101,7 +101,6 @@ class GalleryImageViewer extends HookWidget {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      extendBodyBehindAppBar: true,
       appBar: chromeVisible.value
           ? chrome.wrapAppBar(
               AppBar(
@@ -137,64 +136,54 @@ class GalleryImageViewer extends HookWidget {
               ),
             )
           : null,
-      body: Stack(
-        children: [
-          // PageView locks scrolling only while the active image is zoomed so
-          // unzoomed swipes track the finger smoothly while zoomed drags pan
-          // freely across the image.
-          PageView.builder(
-            controller: pageController,
-            physics: isZoomed.value
-                ? const NeverScrollableScrollPhysics()
-                : null,
-            itemCount: imageList.value.length,
-            onPageChanged: (index) {
-              currentPage.value = index;
-              isZoomed.value = false;
-            },
-            itemBuilder: (context, index) {
-              final image = imageList.value[index];
-              final imageUrl = '$httpBaseUrl${image.url}';
-              return ZoomableImageViewer(
-                key: ValueKey(image.id),
-                minScale: 1.0,
-                onTap: () => chromeVisible.value = !chromeVisible.value,
-                onZoomChanged: (zoomed) {
-                  if (index == currentPage.value) {
-                    isZoomed.value = zoomed;
-                  }
+      bottomNavigationBar: chromeVisible.value
+          ? _ImageInfoOverlay(image: currentImage)
+          : null,
+      body: SafeArea(
+        // PageView locks scrolling only while the active image is zoomed so
+        // unzoomed swipes track the finger smoothly while zoomed drags pan
+        // freely across the image.
+        child: PageView.builder(
+          controller: pageController,
+          physics: isZoomed.value ? const NeverScrollableScrollPhysics() : null,
+          itemCount: imageList.value.length,
+          onPageChanged: (index) {
+            currentPage.value = index;
+            isZoomed.value = false;
+          },
+          itemBuilder: (context, index) {
+            final image = imageList.value[index];
+            final imageUrl = '$httpBaseUrl${image.url}';
+            return ZoomableImageViewer(
+              key: ValueKey(image.id),
+              minScale: 1.0,
+              onTap: () => chromeVisible.value = !chromeVisible.value,
+              onZoomChanged: (zoomed) {
+                if (index == currentPage.value) {
+                  isZoomed.value = zoomed;
+                }
+              },
+              child: CachedNetworkImage(
+                url: imageUrl,
+                fit: BoxFit.contain,
+                cacheMaxAge: _kCacheMaxAge,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  );
                 },
-                child: CachedNetworkImage(
-                  url: imageUrl,
-                  fit: BoxFit.contain,
-                  cacheMaxAge: _kCacheMaxAge,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return const Center(
-                      child: CircularProgressIndicator(color: Colors.white),
-                    );
-                  },
-                  errorBuilder: (_, _, _) => const Center(
-                    child: Icon(
-                      Icons.broken_image,
-                      color: Colors.white54,
-                      size: 48,
-                    ),
+                errorBuilder: (_, _, _) => const Center(
+                  child: Icon(
+                    Icons.broken_image,
+                    color: Colors.white54,
+                    size: 48,
                   ),
                 ),
-              );
-            },
-          ),
-
-          // Bottom info overlay
-          if (chromeVisible.value)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _ImageInfoOverlay(image: currentImage),
-            ),
-        ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

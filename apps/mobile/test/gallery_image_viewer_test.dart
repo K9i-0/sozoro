@@ -189,10 +189,18 @@ void main() {
     final overlayRect = tester.getRect(
       find.byKey(const ValueKey('gallery_image_info_overlay')),
     );
+    final viewport = tester.getRect(find.byType(PageView));
+    expect(viewport, Rect.fromLTRB(59, kToolbarHeight, 793, overlayRect.top));
     expect(overlayRect.left, 0);
     expect(overlayRect.right, landscapeSize.width);
 
     final projectLabelRect = tester.getRect(find.text('project'));
     expect(projectLabelRect.left, greaterThanOrEqualTo(landscapePadding.left));
+    await tester.tap(find.byType(PageView));
+    await _pumpAnimation(tester);
+    expect(
+      tester.getRect(find.byType(PageView)),
+      const Rect.fromLTRB(59, 0, 793, 372),
+    );
   });
 }

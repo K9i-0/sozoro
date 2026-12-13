@@ -9,6 +9,7 @@ import '../state/media_feedback_state.dart';
 class MediaFeedbackEditor extends StatefulWidget {
   final MediaFeedbackBinding binding;
   final FeedbackMedia media;
+  final bool compact;
   final Duration Function()? position;
   final VoidCallback? onPause;
   final ValueChanged<Duration>? onSeek;
@@ -16,6 +17,7 @@ class MediaFeedbackEditor extends StatefulWidget {
     super.key,
     required this.binding,
     required this.media,
+    this.compact = false,
     this.position,
     this.onPause,
     this.onSeek,
@@ -158,52 +160,66 @@ class _MediaFeedbackEditorState extends State<MediaFeedbackEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface,
-    child: SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: BlocConsumer<MediaFeedbackCubit, MediaFeedbackState>(
-          bloc: widget.binding.cubit,
-          listener: _syncEditor,
-          builder: (context, state) {
-            final entries = _entries;
-            final changedSource = entries.any(
-              (entry) =>
-                  entry.media.modifiedAt != null &&
-                  widget.media.modifiedAt != null &&
-                  entry.media.modifiedAt != widget.media.modifiedAt,
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (changedSource)
-                  _ChangedSourceNotice(onAccept: _acceptSource),
-                if (widget.media.isVideo)
-                  _VideoFeedbackComments(
-                    entries: entries,
-                    onBegin: _begin,
-                    onEdit: _edit,
-                    onRemove: _remove,
-                    onSeek: widget.onSeek,
+  Widget build(BuildContext context) {
+    // In a Scaffold bottom bar the keyboard inset is still present. Embedded
+    // file previews receive the available height from their parent instead.
+    final compact =
+        !widget.media.isVideo &&
+        (widget.compact ||
+            MediaQuery.sizeOf(context).height -
+                    MediaQuery.viewInsetsOf(context).bottom <
+                240);
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: compact ? 0 : 8,
+          ),
+          child: BlocConsumer<MediaFeedbackCubit, MediaFeedbackState>(
+            bloc: widget.binding.cubit,
+            listener: _syncEditor,
+            builder: (context, state) {
+              final entries = _entries;
+              final changedSource = entries.any(
+                (entry) =>
+                    entry.media.modifiedAt != null &&
+                    widget.media.modifiedAt != null &&
+                    entry.media.modifiedAt != widget.media.modifiedAt,
+              );
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (changedSource)
+                    _ChangedSourceNotice(onAccept: _acceptSource),
+                  if (widget.media.isVideo)
+                    _VideoFeedbackComments(
+                      entries: entries,
+                      onBegin: _begin,
+                      onEdit: _edit,
+                      onRemove: _remove,
+                      onSeek: widget.onSeek,
+                    ),
+                  _FeedbackComposer(
+                    compact: compact,
+                    controller: _text,
+                    focusNode: _focus,
+                    isVideo: widget.media.isVideo,
+                    positionMs: _positionMs,
+                    onChanged: _save,
+                    onDone: _finish,
+                    onClearPosition: _clearPosition,
                   ),
-                _FeedbackComposer(
-                  controller: _text,
-                  focusNode: _focus,
-                  isVideo: widget.media.isVideo,
-                  positionMs: _positionMs,
-                  onChanged: _save,
-                  onDone: _finish,
-                  onClearPosition: _clearPosition,
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ChangedSourceNotice extends StatelessWidget {
@@ -324,6 +340,7 @@ class _FeedbackCommentTile extends StatelessWidget {
 }
 
 class _FeedbackComposer extends StatelessWidget {
+  final bool compact;
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool isVideo;
@@ -332,6 +349,7 @@ class _FeedbackComposer extends StatelessWidget {
   final VoidCallback onDone;
   final VoidCallback onClearPosition;
   const _FeedbackComposer({
+    required this.compact,
     required this.controller,
     required this.focusNode,
     required this.isVideo,
@@ -367,6 +385,12 @@ class _FeedbackComposer extends StatelessWidget {
                 maxLines: 3,
                 onChanged: onChanged,
                 decoration: InputDecoration(
+                  constraints: compact
+                      ? const BoxConstraints(maxHeight: 60)
+                      : null,
+                  contentPadding: compact
+                      ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+                      : null,
                   isDense: true,
                   hintText: isVideo
                       ? l.mediaFeedbackVideoHint
@@ -383,16 +407,17 @@ class _FeedbackComposer extends StatelessWidget {
             ),
           ],
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              l.mediaFeedbackSendHint,
-              style: Theme.of(context).textTheme.labelSmall,
+        if (!compact)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                l.mediaFeedbackSendHint,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
             ),
           ),
-        ),
       ],
     );
   }

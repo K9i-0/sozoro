@@ -237,7 +237,6 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
     final chrome = resolveStandalonePaneChrome(context);
     return Scaffold(
       backgroundColor: Colors.black,
-      extendBodyBehindAppBar: true,
       appBar: !_chromeVisible
           ? null
           : chrome.wrapAppBar(
@@ -277,31 +276,33 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
                 media: feedbackMedia,
               ),
             ),
-      body: ZoomableImageViewer(
-        key: const ValueKey('full_screen_image_viewer'),
-        onTap: _toggleChrome,
-        child: bytes != null
-            ? isSvg
-                  ? SvgPicture.memory(bytes, fit: BoxFit.contain)
-                  : Image.memory(bytes, fit: BoxFit.contain)
-            : CachedNetworkImage(
-                url: url!,
-                fit: BoxFit.contain,
-                cacheMaxAge: _kCacheMaxAge,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return const Center(
-                    child: CircularProgressIndicator(color: Colors.white),
-                  );
-                },
-                errorBuilder: (_, _, _) => const Center(
-                  child: Icon(
-                    Icons.broken_image,
-                    color: Colors.white54,
-                    size: 48,
+      body: SafeArea(
+        child: ZoomableImageViewer(
+          key: const ValueKey('full_screen_image_viewer'),
+          onTap: _toggleChrome,
+          child: bytes != null
+              ? isSvg
+                    ? SvgPicture.memory(bytes, fit: BoxFit.contain)
+                    : Image.memory(bytes, fit: BoxFit.contain)
+              : CachedNetworkImage(
+                  url: url!,
+                  fit: BoxFit.contain,
+                  cacheMaxAge: _kCacheMaxAge,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    );
+                  },
+                  errorBuilder: (_, _, _) => const Center(
+                    child: Icon(
+                      Icons.broken_image,
+                      color: Colors.white54,
+                      size: 48,
+                    ),
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }

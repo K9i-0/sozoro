@@ -23,6 +23,10 @@ void main() {
         addTearDown(cubit.close);
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1;
+        tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+        tester.view.viewPadding = tester.view.padding;
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetViewInsets);
@@ -30,12 +34,24 @@ void main() {
           _wrapItems(_items, feedback: MediaFeedbackBinding(cubit, 'session')),
         );
         await tester.pumpAndSettle();
+        final pages = find.byKey(const ValueKey('generated_image_page_view'));
+        final panel = find.byKey(
+          const ValueKey('generated_image_details_panel'),
+        );
+        expect(tester.getRect(pages).top, 59 + kToolbarHeight);
+        expect(tester.getRect(pages).bottom, tester.getRect(panel).top);
         await tester.enterText(
           find.byKey(const ValueKey('media_feedback_input')),
           'Blue background',
         );
+        tester.view.padding = const FakeViewPadding(top: 59);
         tester.view.viewInsets = const FakeViewPadding(bottom: 300);
         await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(
+          tester.getRect(pages).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byType(TextField)).top),
+        );
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
         expect(find.text('1 / 3'), findsOneWidget);

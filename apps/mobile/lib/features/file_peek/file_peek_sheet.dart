@@ -448,9 +448,12 @@ class FilePeekContentState extends State<FilePeekContent> {
     final isMedia = _result?.kind == 'audio' || _result?.kind == 'video';
     final canPreviewHtml = isHtml && supportsEmbeddedHtmlPreview;
 
-    return Column(
-      children: [
-        // Header
+    return _FilePeekLayout(
+      feedback: !_loading && _result?.error == null && isImage
+          ? feedback
+          : null,
+      media: feedbackMedia,
+      header: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
           child: Row(
@@ -592,71 +595,99 @@ class FilePeekContentState extends State<FilePeekContent> {
             ),
           ),
         const Divider(height: 1),
-        // Content
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator.adaptive())
-              : _result?.error != null
-              ? FilePeekError(error: _result!.error!, onRetry: _loadFile)
-              : isPdf
-              ? FilePeekPdfPreview(
-                  pdfUrl: resolveFilePeekMediaUrl(
-                    widget.bridge.httpBaseUrl,
-                    _result?.mediaUrl,
-                  ),
-                  onRetry: _loadFile,
-                )
-              : _result?.kind == 'image'
-              ? FilePeekImage(
-                  result: _result!,
-                  imageUrl: resolveFilePeekMediaUrl(
-                    widget.bridge.httpBaseUrl,
-                    _result?.mediaUrl,
-                  ),
-                )
-              : isModel
-              ? FilePeekModelPreview(
-                  modelUrl: resolveFilePeekMediaUrl(
-                    widget.bridge.httpBaseUrl,
-                    _result?.mediaUrl,
-                  ),
-                )
-              : isMedia
-              ? FilePeekMediaPreview(
-                  mediaUrl: resolveFilePeekMediaUrl(
-                    widget.bridge.httpBaseUrl,
-                    _result?.mediaUrl,
-                  ),
-                  feedback: feedback,
-                  feedbackMedia: feedbackMedia,
-                  isVideo: _result?.kind == 'video',
-                  formatLabel: mediaFileExtensionForPath(widget.filePath)
-                      ?.toUpperCase(),
-                )
-              : (canPreviewHtml && !_showRaw)
-              ? HtmlFilePreview(html: _result!.content)
-              : (isMarkdown && !_showRaw)
-              ? FilePeekMarkdown(
-                  content: _result!.content,
-                  controller: widget.scrollController,
-                )
-              : FilePeekCode(
-                  content: _result!.content,
-                  language: _result!.language,
-                  initialLine: widget.initialLine,
-                  controller: widget.scrollController,
-                ),
-        ),
-        if (!_loading &&
-            _result?.error == null &&
-            _result?.kind == 'image' &&
-            feedback != null)
-          MediaFeedbackEditor(
-            key: ValueKey(feedbackMedia.key),
-            binding: feedback,
-            media: feedbackMedia,
-          ),
       ],
+      child: _loading
+          ? const Center(child: CircularProgressIndicator.adaptive())
+          : _result?.error != null
+          ? FilePeekError(error: _result!.error!, onRetry: _loadFile)
+          : isPdf
+          ? FilePeekPdfPreview(
+              pdfUrl: resolveFilePeekMediaUrl(
+                widget.bridge.httpBaseUrl,
+                _result?.mediaUrl,
+              ),
+              onRetry: _loadFile,
+            )
+          : _result?.kind == 'image'
+          ? FilePeekImage(
+              result: _result!,
+              imageUrl: resolveFilePeekMediaUrl(
+                widget.bridge.httpBaseUrl,
+                _result?.mediaUrl,
+              ),
+            )
+          : isModel
+          ? FilePeekModelPreview(
+              modelUrl: resolveFilePeekMediaUrl(
+                widget.bridge.httpBaseUrl,
+                _result?.mediaUrl,
+              ),
+            )
+          : isMedia
+          ? FilePeekMediaPreview(
+              mediaUrl: resolveFilePeekMediaUrl(
+                widget.bridge.httpBaseUrl,
+                _result?.mediaUrl,
+              ),
+              feedback: feedback,
+              feedbackMedia: feedbackMedia,
+              isVideo: _result?.kind == 'video',
+              formatLabel: mediaFileExtensionForPath(widget.filePath)
+                  ?.toUpperCase(),
+            )
+          : (canPreviewHtml && !_showRaw)
+          ? HtmlFilePreview(html: _result!.content)
+          : (isMarkdown && !_showRaw)
+          ? FilePeekMarkdown(
+              content: _result!.content,
+              controller: widget.scrollController,
+            )
+          : FilePeekCode(
+              content: _result!.content,
+              language: _result!.language,
+              initialLine: widget.initialLine,
+              controller: widget.scrollController,
+            ),
+    );
+  }
+}
+
+class _FilePeekLayout extends StatelessWidget {
+  const _FilePeekLayout({
+    required this.header,
+    required this.child,
+    required this.feedback,
+    required this.media,
+  });
+
+  final List<Widget> header;
+  final Widget child;
+  final MediaFeedbackBinding? feedback;
+  final FeedbackMedia media;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Expanded(child: child);
+    final binding = feedback;
+    if (binding == null) return Column(children: [...header, content]);
+    // The browser (or feedback route) already provides a close button. Keep
+    // the image and editor visible when a landscape keyboard leaves little room.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 220;
+        return Column(
+          children: [
+            if (!compact) ...header,
+            content,
+            MediaFeedbackEditor(
+              key: ValueKey(media.key),
+              binding: binding,
+              media: media,
+              compact: compact,
+            ),
+          ],
+        );
+      },
     );
   }
 }

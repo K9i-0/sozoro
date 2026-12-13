@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:ccpocket/features/media_feedback/media_feedback_scope.dart';
+import 'package:ccpocket/features/media_feedback/state/media_feedback_cubit.dart';
 import 'package:ccpocket/features/file_browser/file_browser_history.dart';
 import 'package:ccpocket/features/file_browser/file_browser_reference.dart';
 import 'package:ccpocket/features/file_browser/file_browser_view.dart';
@@ -521,6 +523,78 @@ void main() {
       bridge.dispose();
     },
   );
+
+  testWidgets('landscape image instructions fit above the keyboard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.padding = const FakeViewPadding(
+      left: 59,
+      right: 59,
+      bottom: 21,
+    );
+    tester.view.viewPadding = tester.view.padding;
+    addTearDown(tester.view.reset);
+    final bridge = BrowserTestBridge();
+    final feedback = MediaFeedbackCubit(await SharedPreferences.getInstance());
+    final cubit = FileBrowserCubit(
+      bridge: bridge,
+      projectPath: '/project',
+      initialFiles: ['shot.svg'],
+      initialTarget: 'shot.svg',
+    );
+    addTearDown(bridge.dispose);
+    addTearDown(cubit.close);
+    addTearDown(feedback.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: MediaFeedbackScope(
+          binding: MediaFeedbackBinding(feedback, 'chat'),
+          child: BlocProvider.value(
+            value: cubit,
+            child: FileBrowserView(onClose: () {}),
+          ),
+        ),
+      ),
+    );
+    bridge.directory('', files: ['shot.svg']);
+    bridge.contents.add(
+      FileContentMessage(
+        filePath: 'shot.svg',
+        content: '',
+        kind: 'image',
+        mimeType: 'image/svg+xml',
+        base64: base64Encode(
+          utf8.encode(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="200"><rect width="90" height="200"/></svg>',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final preview = find.byKey(const ValueKey('file_peek_image_preview'));
+    final input = find.byKey(const ValueKey('media_feedback_input'));
+    expect(tester.getRect(preview).left, 59);
+    expect(tester.getRect(preview).right, 785);
+    await tester.enterText(input, 'one\ntwo\nthree');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    tester.view.padding = const FakeViewPadding(left: 59, right: 59);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(preview).height, greaterThan(0));
+    expect(
+      tester.getRect(preview).bottom,
+      lessThanOrEqualTo(tester.getRect(input).top),
+    );
+    expect(tester.getRect(input).bottom, lessThanOrEqualTo(160));
+    expect(
+      find.byKey(const ValueKey('file_peek_close_button')),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
     'file loading timeout exposes retry and renders the requested line',

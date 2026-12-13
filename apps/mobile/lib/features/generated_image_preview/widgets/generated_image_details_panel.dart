@@ -17,37 +17,19 @@ class GeneratedImageDetailsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.44;
-    return Container(
+    return Padding(
       key: const ValueKey('generated_image_details_panel'),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Color(0xE6000000), Colors.black],
-          stops: [0, 0.2, 1],
-        ),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 32, 20, 0),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 10),
-        child: AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.bottomCenter,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: SingleChildScrollView(
-              physics: expanded || !item.hasDetails
-                  ? const ClampingScrollPhysics()
-                  : const NeverScrollableScrollPhysics(),
-              child: _DetailsContent(
-                item: item,
-                expanded: expanded,
-                onToggleExpanded: onToggleExpanded,
-              ),
-            ),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomCenter,
+        child: SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: _DetailsContent(
+            item: item,
+            expanded: expanded,
+            onToggleExpanded: onToggleExpanded,
           ),
         ),
       ),
