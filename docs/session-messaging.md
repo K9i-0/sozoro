@@ -95,9 +95,9 @@
 
 | プロバイダー | 渡し方 | 承認 |
 |---|---|---|
-| Claude | Agent SDK のプロセス内 MCP サーバー（`createSdkMcpServer`）。ツール名は `mcp__ccpocket__<名前>` | `allowedTools` で事前に許可する。`canUseTool` は呼ばれず、権限承認のフローを通らない |
+| Claude | Agent SDK のプロセス内 MCP サーバー（`createSdkMcpServer`）。ツール名は `mcp__sozoro__<名前>` | `allowedTools` で事前に許可する。`canUseTool` は呼ばれず、権限承認のフローを通らない |
 | Codex | `thread/start` の `dynamicTools`（実験的）。呼び出しは `item/tool/call` リクエストで Bridge に届く | 承認に回らない（`untrusted` / `on-request` / `never` で確認） |
-| Antigravity | `session/new` / `session/load` の `mcpServers` に stdio の MCP サーバー（中継スクリプト）を渡す | agy は毎回承認に回す。Bridge が渡したサーバーの形（`mcp_ccpocket_<名前>`）で届き、渡したツール名と一致する呼び出しだけ、Bridge が自動で承認する。ユーザー自身の agy 設定にある同名のサーバー（`call_mcp_tool` で届く）は承認しない |
+| Antigravity | `session/new` / `session/load` の `mcpServers` に stdio の MCP サーバー（中継スクリプト）を渡す | agy は毎回承認に回す。Bridge が渡したサーバーの形（`mcp_sozoro_<名前>`）で届き、渡したツール名と一致する呼び出しだけ、Bridge が自動で承認する。ユーザー自身の agy 設定にある同名のサーバー（`call_mcp_tool` で届く）は承認しない |
 
 確認した挙動（2026-12-01）:
 
@@ -109,7 +109,7 @@
 - **Antigravity**（agy 1.5.20、APIキーと Google ログインの両方）:
   - `session/new` の `mcpServers` に渡した stdio サーバーが `args` と `env` つきで起動され、モデルから呼べた。
   - `initialize` 応答に `mcpCapabilities` がないので、HTTP / SSE のサーバーは使えない前提にする。
-  - ツール呼び出しは `name: "mcp_<サーバー名>_<ツール名>"`、`kind: "other"` で届き、引数は `rawInput` に `toolSummary` と並んで入る。設定ファイルの MCP サーバー（`call_mcp_tool`）とは形が違う。Bridge は `mcp__ccpocket__<ツール名>` に直して配信する。
+  - ツール呼び出しは `name: "mcp_<サーバー名>_<ツール名>"`、`kind: "other"` で届き、引数は `rawInput` に `toolSummary` と並んで入る。設定ファイルの MCP サーバー（`call_mcp_tool`）とは形が違う。Bridge は `mcp__sozoro__<ツール名>` に直して配信する（過去ログの `mcp_ccpocket_<ツール名>` も互換のため引き続き認識する）。
   - `tools/call` の `_meta` に `antigravity.google/conversation_id` が入る。
 
 ### Antigravity への中継
@@ -247,7 +247,7 @@ A と B が延々と往復するのを止めるための仕組み。返事（`re
   - `send_message` は「〇〇へ送信」の見出しと本文。宛先が ID で書かれていても、動いているセッションなら名前で出し、タップでそのセッションを開く。`expect_reply: false` には「返信不要」を添える。
   - `list_sessions` は「他のセッションを確認」の1行。
   - `send_message` の「届いた・待ちに入った」という通常の結果と、`list_sessions` の結果（エージェント向けの一覧）は出さない。`send_message` の保留や宛先違いなどの結果は、通常のツール結果として出す。
-  - Bridge はどのプロバイダーでも `mcp__ccpocket__<名前>` という名前で配信する。Codex の動的ツール（`send_message`）と agy の `mcp_ccpocket_<名前>` は、この名前に直す。
+  - Bridge はどのプロバイダーでも `mcp__sozoro__<名前>` という名前で配信する。Codex の動的ツール（`send_message`）と agy の `mcp_sozoro_<名前>` は、この名前に直す。アプリと Bridge の受信側は過去履歴や旧 Bridge との互換のため旧名 `mcp__ccpocket__<名前>` も引き続き受け入れる（一方、旧版アプリ＋新版 Bridge では専用カード・Lite モード分類が効かず通常のツール呼び出し表示になる）。
   - `read_session` は「〇〇の発言を確認」、`reply_later` は「返信を保留」の1行。読んだ内容と保留の案内（どちらもエージェント向け）は出さない。失敗の結果は通常のツール結果として出す。これらを知らない古いアプリでは、通常のツール呼び出しとして出る。
 - **表示モード**: セッション間メッセージのツールは「サブエージェント」の項目に入れる（swarm の会話と同じ扱い）。おすすめの設定（その他のツールを隠す）でも表示される。Bridge 側の配信フィルター（`performance-mode.ts`）とアプリ側の表示フィルター（`lite_mode_projection.dart`）の両方で同じ分類にしている。受け取った側のカードは、表示モードに関係なく常に出す。
 - **受信箱**: 待っているメッセージがあるあいだ、入力欄の上に帯を出す（[session_inbox_panel.dart](../apps/mobile/lib/features/chat_session/widgets/session_inbox_panel.dart)）。

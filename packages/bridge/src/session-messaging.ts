@@ -32,8 +32,8 @@ export interface SessionToolHost {
   call(name: string, args: Record<string, unknown>): Promise<SessionToolResult>;
 }
 
-/** MCP server name; Claude sees the tools as `mcp__<server>__<name>`. */
-export const SESSION_TOOL_SERVER_NAME = "ccpocket";
+/** MCP server name; Claude sees the tools as `mcp__sozoro__<name>`. */
+export const SESSION_TOOL_SERVER_NAME = "sozoro";
 
 /** Current and legacy MCP server names accepted when reading transcripts and filtering tools. */
 export const SESSION_TOOL_SERVER_NAMES = ["sozoro", "ccpocket"] as const;
@@ -99,7 +99,7 @@ export const SESSION_TOOL_DEFINITIONS: readonly SessionToolDefinition[] = [
 
 /**
  * The name a session tool call is shown under, the same for every agent:
- * `mcp__ccpocket__<tool>`, which is what Claude calls it. Clients show these
+ * `mcp__sozoro__<tool>`, which is what Claude calls it. Clients show these
  * calls as their own cards and count them as agent conversation, like
  * subagent calls. Undefined for other tools.
  */

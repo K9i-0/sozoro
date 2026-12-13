@@ -1313,7 +1313,7 @@ describe("AntigravityProcess MCP tools", () => {
 
   describe("the Bridge's session tools", () => {
     const sessionToolServer = {
-      name: "ccpocket",
+      name: "sozoro",
       command: "/usr/bin/node",
       args: ["/relay.mjs"],
       env: [{ name: "CCPOCKET_SESSION_TOOLS_TOKEN", value: "t" }],
@@ -1323,9 +1323,9 @@ describe("AntigravityProcess MCP tools", () => {
     // reported as `mcp_<server>_<tool>`, kind other.
     const ownCall = (toolCallId: string, tool: string, args: Json = {}): Json => ({
       toolCallId,
-      name: `mcp_ccpocket_${tool}`,
+      name: `mcp_sozoro_${tool}`,
       kind: "other",
-      title: `Run mcp_ccpocket_${tool}`,
+      title: `Run mcp_sozoro_${tool}`,
       rawInput: { toolSummary: "Summary", ...(args as Record<string, Json>) },
     });
 
@@ -1336,7 +1336,7 @@ describe("AntigravityProcess MCP tools", () => {
       ).toMatchObject({
         mcpServers: [
           {
-            name: "ccpocket",
+            name: "sozoro",
             command: "/usr/bin/node",
             args: ["/relay.mjs"],
             env: [{ name: "CCPOCKET_SESSION_TOOLS_TOKEN", value: "t" }],
@@ -1361,7 +1361,7 @@ describe("AntigravityProcess MCP tools", () => {
         {
           type: "tool_use",
           id: "t1",
-          name: "mcp__ccpocket__send_message",
+          name: "mcp__sozoro__send_message",
           input: { to: "b", message: "hi" },
         },
       ]);
@@ -1388,7 +1388,7 @@ describe("AntigravityProcess MCP tools", () => {
         name: "call_mcp_tool",
         kind: "execute",
         title: "MCP Tool send_message",
-        rawInput: { ServerName: "ccpocket", ToolName: "send_message", Arguments: {} },
+        rawInput: { ServerName: "sozoro", ToolName: "send_message", Arguments: {} },
       });
       expect(ofType(messages, "permission_request")).toHaveLength(2);
 
@@ -3450,7 +3450,7 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
 
   it("opts sessionToolServer into eagerMcpServers on session/new, session/load, and session/fork (agy 1.5.26+)", async () => {
     const serverSpec = {
-      name: "ccpocket",
+      name: "sozoro",
       command: "node",
       args: ["relay.js"],
       env: [{ name: "TOKEN", value: "abc" }],
@@ -3482,13 +3482,13 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
 
     const newReq = started.transport.written.find((m) => m.method === "session/new");
     expect((newReq?.params as Record<string, unknown>)?._meta).toEqual({
-      antigravity: { eagerMcpServers: ["ccpocket"] },
+      antigravity: { eagerMcpServers: ["sozoro"] },
     });
 
     await started.proc.forkSession();
     const forkReq = started.transport.written.find((m) => m.method === "session/fork");
     expect((forkReq?.params as Record<string, unknown>)?._meta).toEqual({
-      antigravity: { eagerMcpServers: ["ccpocket"] },
+      antigravity: { eagerMcpServers: ["sozoro"] },
     });
     started.proc.stop();
 
@@ -3506,7 +3506,7 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
     );
     const loadReq = loaded.transport.written.find((m) => m.method === "session/load");
     expect((loadReq?.params as Record<string, unknown>)?._meta).toEqual({
-      antigravity: { eagerMcpServers: ["ccpocket"] },
+      antigravity: { eagerMcpServers: ["sozoro"] },
     });
     loaded.proc.stop();
   });

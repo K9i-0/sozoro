@@ -54,19 +54,19 @@ describe("buildSessionToolServer", () => {
   it("allows the Bridge's own tools up front, outside the permission flow", () => {
     const built = buildSessionToolServer(host);
     expect(built.allowedTools).toEqual([
-      "mcp__ccpocket__list_sessions",
-      "mcp__ccpocket__send_message",
+      "mcp__sozoro__list_sessions",
+      "mcp__sozoro__send_message",
     ]);
-    expect(Object.keys(built.mcpServers)).toEqual(["ccpocket"]);
-    expect(built.mcpServers.ccpocket).toMatchObject({
+    expect(Object.keys(built.mcpServers)).toEqual(["sozoro"]);
+    expect(built.mcpServers.sozoro).toMatchObject({
       type: "sdk",
-      name: "ccpocket",
+      name: "sozoro",
     });
   });
 
   it("makes a new server for every query", () => {
-    expect(buildSessionToolServer(host).mcpServers.ccpocket.instance).not.toBe(
-      buildSessionToolServer(host).mcpServers.ccpocket.instance,
+    expect(buildSessionToolServer(host).mcpServers.sozoro.instance).not.toBe(
+      buildSessionToolServer(host).mcpServers.sozoro.instance,
     );
   });
 });

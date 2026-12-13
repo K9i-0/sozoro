@@ -17,6 +17,7 @@ them would need data migration on user machines for no visible gain.
 | macOS app bundle `CC Pocket.app`, DMG `CC-Pocket-macos-v*.dmg` | `Sozoro.app`, `Sozoro-macos-v*.dmg` | |
 | Homebrew cask `cc-pocket` | `sozoro` | Renamed in homebrew-cask by its contributors. `cask_renames.json` maps the old name, so `brew install --cask cc-pocket` and existing installs keep working |
 | GitHub repository `K9i-0/ccpocket` | `K9i-0/sozoro` | Done as a separate step; see "Repository rename" |
+| MCP session tools server `ccpocket` (`mcp__ccpocket__*`) | `sozoro` (`mcp__sozoro__*`) | Bridge and app continue accepting legacy `mcp__ccpocket__*` / `mcp_ccpocket_*` names for historical transcripts and older Bridges. Transcript markers `[ccpocket …]` stay unchanged |
 
 ## What stays (do not rename)
 
@@ -34,9 +35,11 @@ them would need data migration on user machines for no visible gain.
   it, `ccpocket.db`, `_ccpocketOriginBridgeInstanceId`.
 - Service names: launchd `com.ccpocket.bridge`, systemd unit `ccpocket-bridge`,
   SMAppService `com.k9i.ccpocket.bridge-agent`.
-- MCP server and tool names `mcp__ccpocket__*` (Codex stores tool names in
-  saved threads), the transcript markers `[ccpocket …]`, the header
-  `x-ccpocket-pairing-secret`.
+- The transcript markers `[ccpocket …]` and the header
+  `x-ccpocket-pairing-secret`. (The session-tools MCP server name was renamed
+  to `sozoro` / `mcp__sozoro__*`, while Bridge and app receivers keep accepting
+  `mcp__ccpocket__*` and `mcp_ccpocket_*` for historical transcripts and older
+  Bridges.)
 - Dart package name `ccpocket` (`package:ccpocket/…`), MethodChannel names,
   Kotlin/Swift package paths.
 - Cloudflare Worker name `ccpocket-site`, GitHub Environment

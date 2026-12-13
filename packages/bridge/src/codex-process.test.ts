@@ -4012,12 +4012,12 @@ describe("CodexProcess (app-server)", () => {
     expect(messages[0].message.content[0]).toEqual({
       type: "tool_use",
       id: "dyn_send",
-      name: "mcp__ccpocket__send_message",
+      name: "mcp__sozoro__send_message",
       input: { to: "Render", message: "Scene 1 is ready" },
     });
     expect(messages.find((msg) => msg.type === "tool_result")).toMatchObject({
       toolUseId: "dyn_send",
-      toolName: "mcp__ccpocket__send_message",
+      toolName: "mcp__sozoro__send_message",
       // Plain text, without the status lines other dynamic tools get.
       content: 'Delivered to "Render"',
     });

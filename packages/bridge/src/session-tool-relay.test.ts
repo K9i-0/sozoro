@@ -77,7 +77,7 @@ describe("SessionToolRelay", () => {
 
   it("serves the tools to the relay script over MCP", async () => {
     const { call, registered } = await setup();
-    expect(registered.server.name).toBe("ccpocket");
+    expect(registered.server.name).toBe("sozoro");
     expect(registered.server.toolNames).toEqual([
       "list_sessions",
       "send_message",
@@ -90,6 +90,7 @@ describe("SessionToolRelay", () => {
     expect(init.result).toMatchObject({
       protocolVersion: "2025-06-18",
       capabilities: { tools: {} },
+      serverInfo: { name: "sozoro", version: "1.0.0" },
     });
 
     const listed = await request("tools/list");
