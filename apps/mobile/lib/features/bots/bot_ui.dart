@@ -108,12 +108,16 @@ String botError(AppLocalizations l, String code) => switch (code) {
   'worktree_denied' => l.botWorktreeError,
   'version_conflict' ||
   'watch_changed' ||
+  'schedule_changed' ||
   'operation_conflict' => l.botConflict,
   'invalid_arguments' => l.botInputError,
   'bot_worker_limit' || 'bridge_worker_limit' => l.botLimit,
   'supplement_refused' => l.botRefused,
   'invalid_schedule' || 'invalid_condition' => l.botWatchInvalid,
+  'schedule_limit' => l.botScheduleLimit,
+  'script_tampered' => l.botScriptTampered,
   'check_failed' ||
+  'script_failed' ||
   'output_limit' ||
   'auth_required' ||
   'command_missing' ||

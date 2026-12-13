@@ -1134,7 +1134,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(_key('bot_chat_menu'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('見張り (0)'));
+    await tester.tap(find.text('スケジュール (0)'));
     await tester.pumpAndSettle();
     expect(_key('bot_watch_add'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
@@ -1453,7 +1453,7 @@ void main() {
     }
 
     await tap(_key('bot_chat_menu'));
-    await tap(find.text('見張り (0)'));
+    await tap(find.text('スケジュール (0)'));
     await tap(_key('bot_watch_add'));
     await tap(_key('bot_watch_check'));
     await tap(find.text('CI の実行状況').last);

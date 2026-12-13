@@ -351,14 +351,14 @@ void main() {
             matching: find.byType(Tooltip),
           ),
         );
-        expect(activeWatchesTooltip.message, '見張り 4');
+        expect(activeWatchesTooltip.message, 'スケジュール 4');
         final activeWatchesIcon = tester.widget<Icon>(
           find.descendant(
             of: _key('bot_card_watches_active'),
             matching: find.byType(Icon),
           ),
         );
-        expect(activeWatchesIcon.icon, Icons.notifications_none_rounded);
+        expect(activeWatchesIcon.icon, Icons.event_repeat_rounded);
 
         // Non-waiting bot with pending shows subtle color.
         final queuedPendingIcon = tester.widget<Icon>(

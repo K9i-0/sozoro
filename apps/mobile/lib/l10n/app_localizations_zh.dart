@@ -5787,7 +5787,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botBridge => '启用 Bot';
 
   @override
-  String get botBridgeDetail => '允许咨询、委派和监控所负责的项目。显示方式按设备设置。';
+  String get botBridgeDetail => '允许所负责项目的咨询、委派和定时任务。显示方式按设备设置。';
 
   @override
   String get botHidden => '隐藏';
@@ -5805,7 +5805,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botPaneHint => '多窗格布局使用故事栏。';
 
   @override
-  String get botHiddenHint => '在此设备隐藏入口和报告通知。监控和工作会话的审批通知继续运行。';
+  String get botHiddenHint => '在此设备隐藏入口和报告通知。定时任务和工作会话的审批通知继续运行。';
 
   @override
   String get botNotEnabled => '请在连接的 Bridge 上启用 Bot。';
@@ -5934,14 +5934,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botReset => '重置对话';
 
   @override
-  String get botResetHint => '清除聊天和待执行的提议。保留角色、记忆、既有请求和监控。';
+  String get botResetHint => '清除聊天和待执行的提议。保留角色、记忆、既有请求和定时任务。';
 
   @override
   String get botDelete => '删除 Bot';
 
   @override
   String get botDeleteHint =>
-      '停止此 Bot、通话和监控，并从 Bridge 删除对话、记忆和图标。保留工作会话和 worktree。';
+      '停止此 Bot、通话和定时任务，并从 Bridge 删除对话、记忆和图标。保留工作会话和 worktree。';
 
   @override
   String get botPending => '待处理请求';
@@ -6091,19 +6091,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botVoice => '通话记录';
 
   @override
-  String get botWatches => '监控';
+  String get botWatches => '定时任务';
 
   @override
-  String get botNewWatch => '添加监控';
+  String get botNewWatch => '新建定时任务';
 
   @override
-  String get botEditWatch => '编辑监控';
+  String get botEditWatch => '编辑定时任务';
 
   @override
-  String get botWatchHint => 'Bot 按时执行批准的检查，在需要时报告。';
+  String get botWatchHint => '按计划自动运行已批准的脚本或提示词，并在需要时汇报。';
 
   @override
-  String get botWatchApprove => '批准此检查';
+  String get botWatchApprove => '批准此定时任务';
 
   @override
   String get botWatchCheck => '检查内容';
@@ -6139,7 +6139,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botWatchResume => '恢复';
 
   @override
-  String get botWatchRemove => '删除监控';
+  String get botWatchRemove => '删除定时任务';
 
   @override
   String get botWatchChange => '输出有变化时';
@@ -6260,4 +6260,206 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get botCollapsePrompt => '收起';
+
+  @override
+  String get botPersona => '人设';
+
+  @override
+  String get botPersonaHint => '可自由填写语气、称呼与性格\n例：亲切礼貌，先说结论，回复简洁';
+
+  @override
+  String get botPersonaUpdated => '已更新人设';
+
+  @override
+  String get botScheduleMode => '定时任务';
+
+  @override
+  String get botScheduleNew => '新建定时任务';
+
+  @override
+  String get botScheduleCreateAction => '创建新定时任务';
+
+  @override
+  String get botScheduleEditPrefix => '编辑';
+
+  @override
+  String get botScheduleCreateHint => '用对话描述要创建的定时任务…（例：工作日早上9点检查未处理PR）';
+
+  @override
+  String get botScheduleEditHint => '描述要如何修改此定时任务…（例：加上周五，仅在有输出时汇报）';
+
+  @override
+  String get botSchedulePickerEmpty => '暂无现有定时任务';
+
+  @override
+  String get botSchedulePickerExisting => '通过对话修改现有定时任务';
+
+  @override
+  String get botScheduleTiming => '执行时间';
+
+  @override
+  String get botScheduleOnce => '仅一次';
+
+  @override
+  String get botScheduleWeekly => '每周';
+
+  @override
+  String get botScheduleMonthly => '每月';
+
+  @override
+  String get botScheduleInterval => '固定间隔';
+
+  @override
+  String get botScheduleEveryDay => '每天';
+
+  @override
+  String get botScheduleWeekdays => '工作日';
+
+  @override
+  String get botScheduleWeekends => '周末';
+
+  @override
+  String get botScheduleAddTime => '添加时间';
+
+  @override
+  String get botScheduleMonthEnd => '月末';
+
+  @override
+  String botScheduleDayOfMonth(int day) {
+    return '$day日';
+  }
+
+  @override
+  String botScheduleEveryMinutes(int minutes) {
+    return '每 $minutes 分钟';
+  }
+
+  @override
+  String botScheduleEveryHours(int hours) {
+    return '每 $hours 小时';
+  }
+
+  @override
+  String get botScheduleUnitMinutes => '分钟';
+
+  @override
+  String get botScheduleUnitHours => '小时';
+
+  @override
+  String get botScheduleDateTime => '执行日期与时间';
+
+  @override
+  String get botScheduleTimeZone => '时区';
+
+  @override
+  String get botWeekdaySun => '日';
+
+  @override
+  String get botWeekdayMon => '一';
+
+  @override
+  String get botWeekdayTue => '二';
+
+  @override
+  String get botWeekdayWed => '三';
+
+  @override
+  String get botWeekdayThu => '四';
+
+  @override
+  String get botWeekdayFri => '五';
+
+  @override
+  String get botWeekdaySat => '六';
+
+  @override
+  String get botScheduleProjectNone => '不指定';
+
+  @override
+  String get botScheduleRunType => '执行内容';
+
+  @override
+  String get botScheduleScript => '脚本';
+
+  @override
+  String get botSchedulePromptOnly => '提示词';
+
+  @override
+  String get botScheduleRuntime => '运行时';
+
+  @override
+  String get botScheduleTrigger => '汇报条件';
+
+  @override
+  String get botScheduleTriggerAlways => '每次汇报';
+
+  @override
+  String get botScheduleTriggerOnChange => '有变化时';
+
+  @override
+  String get botScheduleTriggerOnOutput => '有输出时';
+
+  @override
+  String get botScheduleTriggerOnAlert => '告警（恢复前仅报一次）';
+
+  @override
+  String get botSchedulePromptLabel => '给 Bot 的提示词';
+
+  @override
+  String get botScheduleScriptLabel => '脚本';
+
+  @override
+  String get botScheduleTestRun => '测试运行';
+
+  @override
+  String get botScheduleTestRunNow => '立即测试运行';
+
+  @override
+  String get botScheduleTesting => '测试运行中…';
+
+  @override
+  String get botScheduleTestPassed => '成功';
+
+  @override
+  String get botScheduleTestFailed => '失败';
+
+  @override
+  String botScheduleExitCode(int code) {
+    return '退出码 $code';
+  }
+
+  @override
+  String get botScheduleNoOutput => '无输出';
+
+  @override
+  String get botScheduleTruncated => '部分输出已截断';
+
+  @override
+  String get botScheduleSendErrorToBot => '发送错误给 Bot 修复';
+
+  @override
+  String get botScheduleAskBotToRevise => '让 Bot 修改';
+
+  @override
+  String get botScheduleCreateInChat => '在对话中创建定时任务';
+
+  @override
+  String botScheduleConsecutiveFailures(int count) {
+    return '连续失败 $count 次';
+  }
+
+  @override
+  String get botScheduleEmpty => '暂无定时任务。在对话中告诉 Bot（如“工作日早上9点检查PR”）即可创建。';
+
+  @override
+  String get botScheduleShowScript => '显示脚本';
+
+  @override
+  String get botScheduleHideScript => '隐藏脚本';
+
+  @override
+  String get botScheduleLimit => '已达到定时任务数量上限，请先删除不需要的定时任务。';
+
+  @override
+  String get botScriptTampered => '脚本完整性校验失败，已中止执行。请重新保存该定时任务。';
 }

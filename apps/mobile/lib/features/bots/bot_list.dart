@@ -414,7 +414,7 @@ class _BotCardFooter extends StatelessWidget {
       if (bot.watchCount > 0)
         _BotMetaBadge(
           key: ValueKey('bot_card_watches_${bot.id}'),
-          icon: Icons.notifications_none_rounded,
+          icon: Icons.event_repeat_rounded,
           count: bot.watchCount,
           tooltip: '${l.botWatches} ${bot.watchCount}',
           color: secondary,

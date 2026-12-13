@@ -6085,7 +6085,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botBridgeDetail =>
-      'Allow consultation, delegation and watches for assigned projects. Choose visibility on each device.';
+      'Allow consultation, delegation and schedules for assigned projects. Choose visibility on each device.';
 
   @override
   String get botHidden => 'Hidden';
@@ -6104,7 +6104,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botHiddenHint =>
-      'Hide bot entries and reports on this device. Watches and worker approvals continue.';
+      'Hide bot entries and reports on this device. Schedules and worker approvals continue.';
 
   @override
   String get botNotEnabled =>
@@ -6242,14 +6242,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botResetHint =>
-      'Clear the chat and expire proposals. Keep the role, memory, prior requests and watches.';
+      'Clear the chat and expire proposals. Keep the role, memory, prior requests and schedules.';
 
   @override
   String get botDelete => 'Delete bot';
 
   @override
   String get botDeleteHint =>
-      'Stop this bot, calls and watches and delete its chat, memory and icon on Bridge. Workers and worktrees remain.';
+      'Stop this bot, calls and schedules and delete its chat, memory and icon on Bridge. Workers and worktrees remain.';
 
   @override
   String get botPending => 'Pending requests';
@@ -6403,20 +6403,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botVoice => 'Call transcript';
 
   @override
-  String get botWatches => 'Watches';
+  String get botWatches => 'Schedules';
 
   @override
-  String get botNewWatch => 'Add watch';
+  String get botNewWatch => 'New schedule';
 
   @override
-  String get botEditWatch => 'Edit watch';
+  String get botEditWatch => 'Edit schedule';
 
   @override
   String get botWatchHint =>
-      'This bot runs approved checks on schedule and reports when needed.';
+      'Run approved scripts or prompts on a schedule and report when needed.';
 
   @override
-  String get botWatchApprove => 'Approve this check';
+  String get botWatchApprove => 'Approve schedule';
 
   @override
   String get botWatchCheck => 'Check';
@@ -6452,7 +6452,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botWatchResume => 'Resume';
 
   @override
-  String get botWatchRemove => 'Remove watch';
+  String get botWatchRemove => 'Delete schedule';
 
   @override
   String get botWatchChange => 'When the output changes';
@@ -6581,4 +6581,212 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botCollapsePrompt => 'Collapse';
+
+  @override
+  String get botPersona => 'Persona';
+
+  @override
+  String get botPersonaHint =>
+      'Describe speaking tone, personality, pronouns, or how to address you\ne.g. Warm and concise, leads with conclusions';
+
+  @override
+  String get botPersonaUpdated => 'Persona updated';
+
+  @override
+  String get botScheduleMode => 'Schedule';
+
+  @override
+  String get botScheduleNew => 'New schedule';
+
+  @override
+  String get botScheduleCreateAction => 'Create new schedule';
+
+  @override
+  String get botScheduleEditPrefix => 'Edit';
+
+  @override
+  String get botScheduleCreateHint =>
+      'Describe the schedule to create… (e.g. Check open PRs weekdays at 9:00)';
+
+  @override
+  String get botScheduleEditHint =>
+      'Describe how to update this schedule… (e.g. Also run on Fridays, report only on output)';
+
+  @override
+  String get botSchedulePickerEmpty => 'No existing schedules';
+
+  @override
+  String get botSchedulePickerExisting => 'Edit an existing schedule via chat';
+
+  @override
+  String get botScheduleTiming => 'Timing';
+
+  @override
+  String get botScheduleOnce => 'Once';
+
+  @override
+  String get botScheduleWeekly => 'Weekly';
+
+  @override
+  String get botScheduleMonthly => 'Monthly';
+
+  @override
+  String get botScheduleInterval => 'Interval';
+
+  @override
+  String get botScheduleEveryDay => 'Every day';
+
+  @override
+  String get botScheduleWeekdays => 'Weekdays';
+
+  @override
+  String get botScheduleWeekends => 'Weekends';
+
+  @override
+  String get botScheduleAddTime => 'Add time';
+
+  @override
+  String get botScheduleMonthEnd => 'Month end';
+
+  @override
+  String botScheduleDayOfMonth(int day) {
+    return 'Day $day';
+  }
+
+  @override
+  String botScheduleEveryMinutes(int minutes) {
+    return 'Every $minutes min';
+  }
+
+  @override
+  String botScheduleEveryHours(int hours) {
+    return 'Every $hours hr';
+  }
+
+  @override
+  String get botScheduleUnitMinutes => 'min';
+
+  @override
+  String get botScheduleUnitHours => 'hr';
+
+  @override
+  String get botScheduleDateTime => 'Date & time';
+
+  @override
+  String get botScheduleTimeZone => 'Time zone';
+
+  @override
+  String get botWeekdaySun => 'Sun';
+
+  @override
+  String get botWeekdayMon => 'Mon';
+
+  @override
+  String get botWeekdayTue => 'Tue';
+
+  @override
+  String get botWeekdayWed => 'Wed';
+
+  @override
+  String get botWeekdayThu => 'Thu';
+
+  @override
+  String get botWeekdayFri => 'Fri';
+
+  @override
+  String get botWeekdaySat => 'Sat';
+
+  @override
+  String get botScheduleProjectNone => 'None';
+
+  @override
+  String get botScheduleRunType => 'Action';
+
+  @override
+  String get botScheduleScript => 'Script';
+
+  @override
+  String get botSchedulePromptOnly => 'Prompt';
+
+  @override
+  String get botScheduleRuntime => 'Runtime';
+
+  @override
+  String get botScheduleTrigger => 'Report condition';
+
+  @override
+  String get botScheduleTriggerAlways => 'Always report';
+
+  @override
+  String get botScheduleTriggerOnChange => 'On change';
+
+  @override
+  String get botScheduleTriggerOnOutput => 'On output';
+
+  @override
+  String get botScheduleTriggerOnAlert => 'Alert (once until recovered)';
+
+  @override
+  String get botSchedulePromptLabel => 'Prompt for Bot';
+
+  @override
+  String get botScheduleScriptLabel => 'Script';
+
+  @override
+  String get botScheduleTestRun => 'Test run';
+
+  @override
+  String get botScheduleTestRunNow => 'Test run now';
+
+  @override
+  String get botScheduleTesting => 'Testing…';
+
+  @override
+  String get botScheduleTestPassed => 'Passed';
+
+  @override
+  String get botScheduleTestFailed => 'Failed';
+
+  @override
+  String botScheduleExitCode(int code) {
+    return 'Exit code $code';
+  }
+
+  @override
+  String get botScheduleNoOutput => 'No output';
+
+  @override
+  String get botScheduleTruncated => 'Output truncated';
+
+  @override
+  String get botScheduleSendErrorToBot => 'Send error to Bot to fix';
+
+  @override
+  String get botScheduleAskBotToRevise => 'Ask Bot to revise';
+
+  @override
+  String get botScheduleCreateInChat => 'Create schedule in chat';
+
+  @override
+  String botScheduleConsecutiveFailures(int count) {
+    return '$count consecutive failures';
+  }
+
+  @override
+  String get botScheduleEmpty =>
+      'No schedules yet. Just ask the Bot in chat (e.g. \"Check open PRs every weekday at 9:00\") to create one.';
+
+  @override
+  String get botScheduleShowScript => 'Show script';
+
+  @override
+  String get botScheduleHideScript => 'Hide script';
+
+  @override
+  String get botScheduleLimit =>
+      'Schedule limit reached. Delete an unused schedule first.';
+
+  @override
+  String get botScriptTampered =>
+      'Script integrity check failed and execution was blocked. Re-save the schedule.';
 }

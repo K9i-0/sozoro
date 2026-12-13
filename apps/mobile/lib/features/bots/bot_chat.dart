@@ -17,6 +17,7 @@ import 'bot_editor.dart';
 import 'bot_identity.dart';
 import 'bot_models.dart';
 import 'bot_requests.dart';
+import 'bot_schedules.dart';
 import 'bot_ui.dart';
 import 'bot_watches.dart';
 import 'state/bot_cubit.dart';
@@ -90,6 +91,7 @@ class _BotChatScreenState extends State<BotChatScreen>
     setState(() {
       _draft.instruction = target;
       if (target != null) {
+        _draft.schedule = null;
         _draft.shared = null;
         _draft.messageId = null;
       }
@@ -99,6 +101,59 @@ class _BotChatScreenState extends State<BotChatScreen>
         if (mounted) _draft.requestFocus();
       });
     }
+  }
+
+  void _setSchedule(BotScheduleTarget? target) {
+    setState(() {
+      _draft.schedule = target;
+      if (target != null) {
+        _draft.instruction = null;
+        _draft.messageId = null;
+      }
+    });
+    if (target != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _draft.requestFocus();
+      });
+    }
+  }
+
+  Future<void> _pickScheduleTarget(BotThread thread) async {
+    final result = await selectScheduleTarget(
+      context,
+      thread,
+      current: _draft.schedule,
+    );
+    if (!mounted || result == null) return;
+    _setSchedule(result);
+  }
+
+  void _handleScheduleApproved(BotOperation op) {
+    final current = _draft.schedule;
+    if (current == null) return;
+    final opScheduleId = op.action['scheduleId'] as String?;
+    final matches = switch (current) {
+      BotNewScheduleTarget() => opScheduleId == null,
+      BotEditScheduleTarget(:final scheduleId) => opScheduleId == scheduleId,
+    };
+    if (matches && mounted) {
+      setState(() => _draft.schedule = null);
+    }
+  }
+
+  void _handleSendScheduleError(String errorPrompt, BotScheduleTarget target) {
+    setState(() {
+      _draft.instruction = null;
+      _draft.schedule = target;
+      _draft.messageId = null;
+      _draft.text.value = TextEditingValue(
+        text: errorPrompt,
+        selection: TextSelection.collapsed(offset: errorPrompt.length),
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _draft.requestFocus();
+    });
   }
 
   Future<void> _pickRequestTarget(
@@ -142,7 +197,21 @@ class _BotChatScreenState extends State<BotChatScreen>
     final l = AppLocalizations.of(context);
     final bot = thread.bot;
     if (value == 'edit') return editBot(context, existing: bot);
-    if (value == 'watch') return _jumpAfter(manageWatches(context, thread));
+    if (value == 'watch') {
+      if (_cubit.state.canSchedule) {
+        final result = await manageSchedules(context, thread);
+        if (!mounted || result == null) return;
+        switch (result) {
+          case BotScheduleStartChat(:final target):
+            _setSchedule(target);
+          case BotScheduleJumpOperation(:final operationId):
+            await _cubit.load(widget.id);
+            if (mounted) _jump(operationId);
+        }
+        return;
+      }
+      return _jumpAfter(manageWatches(context, thread));
+    }
     final delete = value == 'delete';
     final confirmed = await confirmBot(
       context,
@@ -242,14 +311,16 @@ class _BotChatScreenState extends State<BotChatScreen>
                   onPressed: () => _menu('edit'),
                   child: Text(l.botEdit),
                 ),
-                if (state.canWatch)
+                if (state.canManageSchedules)
                   MenuItemButton(
                     leadingIcon: const Icon(
-                      Icons.notifications_none_rounded,
+                      Icons.event_repeat_rounded,
                       size: 20,
                     ),
                     onPressed: () => _menu('watch'),
-                    child: Text('${l.botWatches} (${thread.watches.length})'),
+                    child: Text(
+                      '${l.botWatches} (${state.canSchedule ? thread.schedules.length : thread.watches.length})',
+                    ),
                   ),
                 MenuItemButton(
                   leadingIcon: const Icon(Icons.restart_alt_rounded, size: 20),
@@ -297,6 +368,8 @@ class _BotChatScreenState extends State<BotChatScreen>
                           jump: _jump,
                           scroll: _scroll,
                           onInstruct: _setInstruction,
+                          onScheduleApproved: _handleScheduleApproved,
+                          onSendScheduleError: _handleSendScheduleError,
                         ),
                       ),
                       if (_focus != null || !_atEnd)
@@ -323,6 +396,9 @@ class _BotChatScreenState extends State<BotChatScreen>
                           initial: _draft.instruction,
                         ),
                         onClearTarget: () => _setInstruction(null),
+                        onRequestSchedule: () => _pickScheduleTarget(thread),
+                        onEditSchedule: () => _pickScheduleTarget(thread),
+                        onClearSchedule: () => _setSchedule(null),
                       ),
                     ],
                   ),
@@ -513,12 +589,17 @@ class _Timeline extends StatelessWidget {
     required this.jump,
     required this.scroll,
     required this.onInstruct,
+    this.onScheduleApproved,
+    this.onSendScheduleError,
   });
   final ScrollController scroll;
   final BotThread thread;
   final String? focus;
   final ValueChanged<String?> jump;
   final ValueChanged<BotInstructionTarget> onInstruct;
+  final ValueChanged<BotOperation>? onScheduleApproved;
+  final void Function(String errorPrompt, BotScheduleTarget target)?
+  onSendScheduleError;
 
   @override
   Widget build(BuildContext context) {
@@ -541,6 +622,8 @@ class _Timeline extends StatelessWidget {
                 operation: item.value as BotOperation,
                 jump: jump,
                 onInstruct: onInstruct,
+                onScheduleApproved: onScheduleApproved,
+                onSendScheduleError: onSendScheduleError,
               )
             : _Post(thread: thread, post: item.value as BotPost, jump: jump),
       );
@@ -742,7 +825,13 @@ class _Post extends StatelessWidget {
       icon: Icons.link,
       label: '${source.uniqueLabel} · ${botTime(source.checkedAt)}',
     );
+    final schedule = thread.schedule(post.scheduleId);
     final watch = thread.watches.where((w) => w.id == post.watchId).firstOrNull;
+    final scheduleName = schedule?.spec.name ?? watch?.spec['name'] as String?;
+    final isSchedulePost =
+        post.role == 'watch' ||
+        (post.role == 'failure' &&
+            (post.scheduleId != null || post.watchId != null));
     if (post.role == 'voice') {
       return ExpansionTile(
         dense: true,
@@ -795,8 +884,7 @@ class _Post extends StatelessWidget {
                   child: Text(
                     [
                       thread.bot.name,
-                      if (post.role == 'watch')
-                        (watch?.spec['name'] as String? ?? l.botWatches),
+                      if (isSchedulePost) (scheduleName ?? l.botWatches),
                       if (op != null) op.target?.name ?? l.botReply,
                       botTime(post.at, date: false),
                     ].join(' · '),
@@ -816,13 +904,33 @@ class _Post extends StatelessWidget {
                 )
               else
                 CcpocketMarkdown(data: post.text),
-              if (post.remembered.isNotEmpty)
-                BotLink(
-                  key: ValueKey('bot_remembered_${post.id}'),
-                  onPressed: () =>
-                      editBot(context, existing: thread.bot, showMemory: true),
-                  icon: Icons.auto_stories_outlined,
-                  label: l.botRemembered,
+              if (post.rememberedPersona || post.rememberedMemory)
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    if (post.rememberedPersona)
+                      BotLink(
+                        key: ValueKey('bot_remembered_persona_${post.id}'),
+                        onPressed: () => editBot(
+                          context,
+                          existing: thread.bot,
+                          showPersona: true,
+                        ),
+                        icon: Icons.face_retouching_natural_outlined,
+                        label: l.botPersonaUpdated,
+                      ),
+                    if (post.rememberedMemory)
+                      BotLink(
+                        key: ValueKey('bot_remembered_${post.id}'),
+                        onPressed: () => editBot(
+                          context,
+                          existing: thread.bot,
+                          showMemory: true,
+                        ),
+                        icon: Icons.auto_stories_outlined,
+                        label: l.botRemembered,
+                      ),
+                  ],
                 ),
               if (post.sources.length > 3)
                 Material(

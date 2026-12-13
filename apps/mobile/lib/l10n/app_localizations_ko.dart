@@ -5895,7 +5895,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botBridge => 'Bot 활성화';
 
   @override
-  String get botBridgeDetail => '담당 프로젝트의 상담, 위임, 모니터링을 허용합니다. 표시는 기기별로 설정합니다.';
+  String get botBridgeDetail => '담당 프로젝트의 상담, 위임, 스케줄을 허용합니다. 표시는 기기별로 설정합니다.';
 
   @override
   String get botHidden => '숨기기';
@@ -5913,7 +5913,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botPaneHint => '멀티 패널에서는 스토리로 표시합니다.';
 
   @override
-  String get botHiddenHint => '이 기기에서 Bot과 보고 알림을 숨깁니다. 모니터링과 작업 승인 알림은 계속됩니다.';
+  String get botHiddenHint => '이 기기에서 Bot과 보고 알림을 숨깁니다. 스케줄과 작업 승인 알림은 계속됩니다.';
 
   @override
   String get botNotEnabled => '연결된 Bridge에서 Bot을 활성화하세요.';
@@ -6046,14 +6046,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botReset => '대화 초기화';
 
   @override
-  String get botResetHint => '대화 기록과 미실행 제안을 지웁니다. 역할, 기억, 기존 요청, 모니터링은 유지됩니다.';
+  String get botResetHint => '대화 기록과 미실행 제안을 지웁니다. 역할, 기억, 기존 요청, 스케줄은 유지됩니다.';
 
   @override
   String get botDelete => 'Bot 삭제';
 
   @override
   String get botDeleteHint =>
-      'Bot과 통화, 모니터링을 중지하고 Bridge의 대화, 기억 및 아이콘을 삭제합니다. 작업 세션과 worktree는 유지됩니다.';
+      'Bot과 통화, 스케줄을 중지하고 Bridge의 대화, 기억 및 아이콘을 삭제합니다. 작업 세션과 worktree는 유지됩니다.';
 
   @override
   String get botPending => '진행 중인 요청';
@@ -6203,19 +6203,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botVoice => '통화 기록';
 
   @override
-  String get botWatches => '모니터링';
+  String get botWatches => '스케줄';
 
   @override
-  String get botNewWatch => '모니터링 추가';
+  String get botNewWatch => '새 스케줄';
 
   @override
-  String get botEditWatch => '모니터링 편집';
+  String get botEditWatch => '스케줄 편집';
 
   @override
-  String get botWatchHint => '이 Bot이 지정된 시간에 확인하고 필요할 때만 보고합니다.';
+  String get botWatchHint => '정해진 시간에 승인된 스크립트나 프롬프트를 자동 실행하고 필요할 때 보고합니다.';
 
   @override
-  String get botWatchApprove => '이대로 승인';
+  String get botWatchApprove => '이 스케줄 승인';
 
   @override
   String get botWatchCheck => '확인할 내용';
@@ -6251,7 +6251,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botWatchResume => '재개';
 
   @override
-  String get botWatchRemove => '모니터링 삭제';
+  String get botWatchRemove => '스케줄 삭제';
 
   @override
   String get botWatchChange => '출력이 바뀔 때';
@@ -6372,4 +6372,211 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get botCollapsePrompt => '접기';
+
+  @override
+  String get botPersona => '성격';
+
+  @override
+  String get botPersonaHint =>
+      '말투, 1인칭, 호칭, 성격 등을 자유롭게 적을 수 있습니다\n예: 친근한 존댓말. 결론부터 간결하게 전달';
+
+  @override
+  String get botPersonaUpdated => '성격을 업데이트했어요';
+
+  @override
+  String get botScheduleMode => '스케줄';
+
+  @override
+  String get botScheduleNew => '새 스케줄';
+
+  @override
+  String get botScheduleCreateAction => '새 스케줄 만들기';
+
+  @override
+  String get botScheduleEditPrefix => '편집';
+
+  @override
+  String get botScheduleCreateHint =>
+      '만들고 싶은 스케줄을 대화로 알려주세요… (예: 평일 오전 9시에 열린 PR 확인)';
+
+  @override
+  String get botScheduleEditHint =>
+      '이 스케줄의 변경 내용을 알려주세요… (예: 금요일도 추가하고 출력이 있을 때만 보고)';
+
+  @override
+  String get botSchedulePickerEmpty => '기존 스케줄이 없습니다';
+
+  @override
+  String get botSchedulePickerExisting => '기존 스케줄을 대화로 수정';
+
+  @override
+  String get botScheduleTiming => '실행 시점';
+
+  @override
+  String get botScheduleOnce => '한 번만';
+
+  @override
+  String get botScheduleWeekly => '매주';
+
+  @override
+  String get botScheduleMonthly => '매월';
+
+  @override
+  String get botScheduleInterval => '일정 간격';
+
+  @override
+  String get botScheduleEveryDay => '매일';
+
+  @override
+  String get botScheduleWeekdays => '평일';
+
+  @override
+  String get botScheduleWeekends => '주말';
+
+  @override
+  String get botScheduleAddTime => '시간 추가';
+
+  @override
+  String get botScheduleMonthEnd => '말일';
+
+  @override
+  String botScheduleDayOfMonth(int day) {
+    return '$day일';
+  }
+
+  @override
+  String botScheduleEveryMinutes(int minutes) {
+    return '$minutes분마다';
+  }
+
+  @override
+  String botScheduleEveryHours(int hours) {
+    return '$hours시간마다';
+  }
+
+  @override
+  String get botScheduleUnitMinutes => '분';
+
+  @override
+  String get botScheduleUnitHours => '시간';
+
+  @override
+  String get botScheduleDateTime => '실행 일시';
+
+  @override
+  String get botScheduleTimeZone => '시간대';
+
+  @override
+  String get botWeekdaySun => '일';
+
+  @override
+  String get botWeekdayMon => '월';
+
+  @override
+  String get botWeekdayTue => '화';
+
+  @override
+  String get botWeekdayWed => '수';
+
+  @override
+  String get botWeekdayThu => '목';
+
+  @override
+  String get botWeekdayFri => '금';
+
+  @override
+  String get botWeekdaySat => '토';
+
+  @override
+  String get botScheduleProjectNone => '지정 안 함';
+
+  @override
+  String get botScheduleRunType => '실행 내용';
+
+  @override
+  String get botScheduleScript => '스크립트';
+
+  @override
+  String get botSchedulePromptOnly => '프롬프트';
+
+  @override
+  String get botScheduleRuntime => '런타임';
+
+  @override
+  String get botScheduleTrigger => '보고 조건';
+
+  @override
+  String get botScheduleTriggerAlways => '매번 보고';
+
+  @override
+  String get botScheduleTriggerOnChange => '변경 시';
+
+  @override
+  String get botScheduleTriggerOnOutput => '출력 시';
+
+  @override
+  String get botScheduleTriggerOnAlert => '알림 (복구까지 1회)';
+
+  @override
+  String get botSchedulePromptLabel => 'Bot 지시(프롬프트)';
+
+  @override
+  String get botScheduleScriptLabel => '스크립트';
+
+  @override
+  String get botScheduleTestRun => '테스트 실행';
+
+  @override
+  String get botScheduleTestRunNow => '지금 테스트 실행';
+
+  @override
+  String get botScheduleTesting => '테스트 실행 중…';
+
+  @override
+  String get botScheduleTestPassed => '성공';
+
+  @override
+  String get botScheduleTestFailed => '실패';
+
+  @override
+  String botScheduleExitCode(int code) {
+    return '종료 코드 $code';
+  }
+
+  @override
+  String get botScheduleNoOutput => '출력 없음';
+
+  @override
+  String get botScheduleTruncated => '출력 일부가 생략되었습니다';
+
+  @override
+  String get botScheduleSendErrorToBot => '오류를 Bot에게 보내 수정';
+
+  @override
+  String get botScheduleAskBotToRevise => 'Bot에게 수정 요청';
+
+  @override
+  String get botScheduleCreateInChat => '대화로 스케줄 만들기';
+
+  @override
+  String botScheduleConsecutiveFailures(int count) {
+    return '연속 실패 $count회';
+  }
+
+  @override
+  String get botScheduleEmpty =>
+      '아직 스케줄이 없습니다. 채팅에서 \"평일 오전 9시에 PR 확인해 줘\"처럼 말하면 만들 수 있습니다.';
+
+  @override
+  String get botScheduleShowScript => '스크립트 보기';
+
+  @override
+  String get botScheduleHideScript => '스크립트 숨기기';
+
+  @override
+  String get botScheduleLimit => '등록 가능한 스케줄 한도에 도달했습니다. 필요 없는 스케줄을 삭제하세요.';
+
+  @override
+  String get botScriptTampered =>
+      '스크립트 무결성을 확인할 수 없어 실행이 중단되었습니다. 스케줄을 다시 저장하세요.';
 }

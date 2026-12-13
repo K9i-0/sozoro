@@ -21,6 +21,7 @@ Future<void> editBot(
   BotProfile? existing,
   String? provider,
   bool showMemory = false,
+  bool showPersona = false,
 }) async {
   final cubit = context.read<BotCubit>();
   final bridgeId = cubit.bridgeId;
@@ -39,7 +40,12 @@ Future<void> editBot(
   if (!context.mounted) return;
   final id = await showBotEditor<String>(
     context,
-    BotEditor(bot: existing, provider: provider, showMemory: showMemory),
+    BotEditor(
+      bot: existing,
+      provider: provider,
+      showMemory: showMemory,
+      showPersona: showPersona,
+    ),
   );
   if (id == null) return;
   await cubit.refresh();
@@ -52,8 +58,10 @@ class BotEditor extends StatefulWidget {
     this.bot,
     this.provider,
     this.showMemory = false,
+    this.showPersona = false,
   });
   final bool showMemory;
+  final bool showPersona;
   final BotProfile? bot;
   final String? provider;
   @override
@@ -62,6 +70,9 @@ class BotEditor extends StatefulWidget {
 
 class _BotEditorState extends State<BotEditor> {
   late final _name = TextEditingController(text: widget.bot?.name);
+  late final _persona = TextEditingController(text: widget.bot?.persona ?? '');
+  late final _personaFocus = FocusNode();
+  final _personaKey = GlobalKey();
   late String _model = widget.bot?.model ?? '';
   late String _effort = widget.bot?.effort ?? '';
   final _forget = <String>{};
@@ -74,6 +85,22 @@ class _BotEditorState extends State<BotEditor> {
   void initState() {
     super.initState();
     _bridgeId = context.read<BotCubit>().bridgeId;
+    if (widget.showPersona) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final ctx = _personaKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 220),
+            alignment: 0.2,
+          );
+        }
+        if (context.read<BotCubit>().state.canSetPersona) {
+          _personaFocus.requestFocus();
+        }
+      });
+    }
   }
 
   bool _canEdit(BotCubit cubit) {
@@ -94,6 +121,8 @@ class _BotEditorState extends State<BotEditor> {
   @override
   void dispose() {
     _name.dispose();
+    _persona.dispose();
+    _personaFocus.dispose();
     super.dispose();
   }
 
@@ -149,6 +178,7 @@ class _BotEditorState extends State<BotEditor> {
             'name': _name.text.trim(),
             'model': _model,
             if (cubit.state.canSetEffort) 'effort': _effort,
+            if (cubit.state.canSetPersona) 'persona': _persona.text.trim(),
             'role': _forget.contains('role') ? '' : bot?.role ?? '',
             'memory': _forget.contains('memory') ? '' : bot?.memory ?? '',
             'provider': _provider,
@@ -415,6 +445,29 @@ class _BotEditorState extends State<BotEditor> {
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
+                      if (state.canSetPersona) ...[
+                        BotSection(l.botPersona),
+                        KeyedSubtree(
+                          key: _personaKey,
+                          child: TextField(
+                            key: const ValueKey('bot_persona'),
+                            controller: _persona,
+                            focusNode: _personaFocus,
+                            enabled: enabled,
+                            minLines: 3,
+                            maxLines: 8,
+                            maxLength: 12000,
+                            keyboardType: TextInputType.multiline,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: InputDecoration(
+                              hintText: l.botPersonaHint,
+                              hintMaxLines: 4,
+                              alignLabelWithHint: true,
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
                       if (bot != null && bot.notes.isNotEmpty)
                         _BotMemory(
                           notes: bot.notes,

@@ -12,6 +12,7 @@ import '../../theme/provider_style.dart';
 import 'bot_client.dart';
 import 'bot_models.dart';
 import 'bot_project_picker.dart';
+import 'bot_schedules.dart';
 import 'bot_ui.dart';
 import 'bot_watches.dart';
 import 'state/bot_cubit.dart';
@@ -247,10 +248,10 @@ String operationName(AppLocalizations l, String kind) => switch (kind) {
   'send' => l.botSend,
   'supplement' => l.botSupplement,
   'stop' => l.botStopWorker,
-  'pauseWatch' => l.botWatchPause,
-  'resumeWatch' => l.botWatchResume,
-  'removeWatch' => l.botWatchRemove,
-  'watch' => l.botWatches,
+  'pauseWatch' || 'pauseSchedule' => l.botWatchPause,
+  'resumeWatch' || 'resumeSchedule' => l.botWatchResume,
+  'removeWatch' || 'removeSchedule' => l.botWatchRemove,
+  'watch' || 'schedule' => l.botWatches,
   _ => l.botRequest,
 };
 
@@ -983,12 +984,17 @@ class BotRequestCard extends StatelessWidget {
     required this.operation,
     required this.jump,
     this.onInstruct,
+    this.onScheduleApproved,
+    this.onSendScheduleError,
   });
 
   final BotThread thread;
   final BotOperation operation;
   final ValueChanged<String?> jump;
   final ValueChanged<BotInstructionTarget>? onInstruct;
+  final ValueChanged<BotOperation>? onScheduleApproved;
+  final void Function(String errorPrompt, BotScheduleTarget target)?
+  onSendScheduleError;
 
   @override
   Widget build(BuildContext context) {
@@ -1017,10 +1023,16 @@ class BotRequestCard extends StatelessWidget {
         (!thread.waitingFor(liveTarget.id) || running);
     final id = thread.bot.id;
     final watch = thread.watches.where((w) => w.id == a['watchId']).firstOrNull;
+    final schedule = thread.schedule(a['scheduleId'] as String?);
     final prompt = a['prompt'] as String?;
     final report = op.reportId;
     final hasReport = report != null && thread.posts.any((m) => m.id == report);
-    final isWatch = op.kind.toLowerCase().contains('watch');
+    final isScheduleAction =
+        op.kind == 'schedule' ||
+        op.kind == 'pauseSchedule' ||
+        op.kind == 'resumeSchedule' ||
+        op.kind == 'removeSchedule';
+    final isWatch = op.kind.toLowerCase().contains('watch') || isScheduleAction;
     return Material(
       key: ValueKey('bot_operation_${op.id}'),
       color: colors.surfaceContainerHigh,
@@ -1038,7 +1050,9 @@ class BotRequestCard extends StatelessWidget {
             _RequestHeader(
               operation: op,
               title: title,
-              icon: isWatch
+              icon: isScheduleAction
+                  ? Icons.event_repeat_rounded
+                  : isWatch
                   ? Icons.notifications_active_outlined
                   : op.voice
                   ? Icons.call_outlined
@@ -1048,7 +1062,26 @@ class BotRequestCard extends StatelessWidget {
                   : null,
             ),
             const SizedBox(height: 4),
-            if (op.kind == 'watch')
+            if (op.kind == 'schedule' && a['schedule'] is BotJson)
+              ScheduleProposalDetails(
+                botId: id,
+                operationId: op.id,
+                spec: ScheduleSpec.fromJson(a['schedule'] as BotJson),
+                roots: op.roots,
+                proposed: op.proposed,
+                projectName: op.project,
+                scheduleId: a['scheduleId'] as String?,
+                onSendErrorToComposer: onSendScheduleError,
+              )
+            else if (isScheduleAction)
+              Text(
+                (a['scheduleName'] ??
+                        schedule?.spec.name ??
+                        a['scheduleId'] ??
+                        l.botWatches)
+                    .toString(),
+              )
+            else if (op.kind == 'watch')
               WatchDetails(
                 spec: a['watch'] as BotJson,
                 check: op.check!,
@@ -1206,8 +1239,12 @@ class BotRequestCard extends StatelessWidget {
                   ),
                   FilledButton(
                     key: ValueKey('bot_approve_${op.id}'),
-                    onPressed: () =>
-                        botAction(context, () => cubit.execute(id, op.id, a)),
+                    onPressed: () => botAction(context, () async {
+                      await cubit.execute(id, op.id, a);
+                      if (op.kind == 'schedule') {
+                        onScheduleApproved?.call(op);
+                      }
+                    }),
                     child: Text(
                       isWatch
                           ? l.botWatchApprove

@@ -10832,7 +10832,7 @@ abstract class AppLocalizations {
   /// No description provided for @botBridgeDetail.
   ///
   /// In ja, this message translates to:
-  /// **'担当プロジェクトの相談・委任・見張りを許可します。各端末の表示は別に設定します。'**
+  /// **'担当プロジェクトの相談・委任・スケジュールを許可します。各端末の表示は別に設定します。'**
   String get botBridgeDetail;
 
   /// No description provided for @botHidden.
@@ -10868,7 +10868,7 @@ abstract class AppLocalizations {
   /// No description provided for @botHiddenHint.
   ///
   /// In ja, this message translates to:
-  /// **'この端末の入口と報告通知を隠します。見張りと worker の承認通知は継続します。'**
+  /// **'この端末の入口と報告通知を隠します。スケジュールと worker の承認通知は継続します。'**
   String get botHiddenHint;
 
   /// No description provided for @botNotEnabled.
@@ -11126,7 +11126,7 @@ abstract class AppLocalizations {
   /// No description provided for @botResetHint.
   ///
   /// In ja, this message translates to:
-  /// **'チャット履歴と未実行の提案を消します。役割・記憶、実行済みの依頼、見張りは残ります。'**
+  /// **'チャット履歴と未実行の提案を消します。役割・記憶、実行済みの依頼、スケジュールは残ります。'**
   String get botResetHint;
 
   /// No description provided for @botDelete.
@@ -11138,7 +11138,7 @@ abstract class AppLocalizations {
   /// No description provided for @botDeleteHint.
   ///
   /// In ja, this message translates to:
-  /// **'この Bot、通話、見張りを停止し、Bridge の会話・記憶・アイコンを削除します。worker と worktree は残ります。'**
+  /// **'この Bot、通話、スケジュールを停止し、Bridge の会話・記憶・アイコンを削除します。worker と worktree は残ります。'**
   String get botDeleteHint;
 
   /// No description provided for @botPending.
@@ -11438,31 +11438,31 @@ abstract class AppLocalizations {
   /// No description provided for @botWatches.
   ///
   /// In ja, this message translates to:
-  /// **'見張り'**
+  /// **'スケジュール'**
   String get botWatches;
 
   /// No description provided for @botNewWatch.
   ///
   /// In ja, this message translates to:
-  /// **'見張りを追加'**
+  /// **'スケジュールを作成'**
   String get botNewWatch;
 
   /// No description provided for @botEditWatch.
   ///
   /// In ja, this message translates to:
-  /// **'見張りを編集'**
+  /// **'スケジュールを編集'**
   String get botEditWatch;
 
   /// No description provided for @botWatchHint.
   ///
   /// In ja, this message translates to:
-  /// **'この Bot が決まった時刻に確認し、必要なときだけ報告します。'**
+  /// **'決まった日時にスクリプトやプロンプトを自動実行し、結果に応じて報告します。'**
   String get botWatchHint;
 
   /// No description provided for @botWatchApprove.
   ///
   /// In ja, this message translates to:
-  /// **'この内容で承認'**
+  /// **'このスケジュールを承認'**
   String get botWatchApprove;
 
   /// No description provided for @botWatchCheck.
@@ -11534,7 +11534,7 @@ abstract class AppLocalizations {
   /// No description provided for @botWatchRemove.
   ///
   /// In ja, this message translates to:
-  /// **'見張りを削除'**
+  /// **'スケジュールを削除'**
   String get botWatchRemove;
 
   /// No description provided for @botWatchChange.
@@ -11776,6 +11776,390 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'折りたたむ'**
   String get botCollapsePrompt;
+
+  /// No description provided for @botPersona.
+  ///
+  /// In ja, this message translates to:
+  /// **'人格'**
+  String get botPersona;
+
+  /// No description provided for @botPersonaHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'口調・一人称・呼び方などを自由に書けます\n例：親しみやすい丁寧語。一人称は「私」。結論から簡潔に伝える'**
+  String get botPersonaHint;
+
+  /// No description provided for @botPersonaUpdated.
+  ///
+  /// In ja, this message translates to:
+  /// **'人格を更新しました'**
+  String get botPersonaUpdated;
+
+  /// No description provided for @botScheduleMode.
+  ///
+  /// In ja, this message translates to:
+  /// **'スケジュール'**
+  String get botScheduleMode;
+
+  /// No description provided for @botScheduleNew.
+  ///
+  /// In ja, this message translates to:
+  /// **'新規スケジュール'**
+  String get botScheduleNew;
+
+  /// No description provided for @botScheduleCreateAction.
+  ///
+  /// In ja, this message translates to:
+  /// **'新規スケジュールを作成'**
+  String get botScheduleCreateAction;
+
+  /// No description provided for @botScheduleEditPrefix.
+  ///
+  /// In ja, this message translates to:
+  /// **'編集'**
+  String get botScheduleEditPrefix;
+
+  /// No description provided for @botScheduleCreateHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'作りたいスケジュールを会話で伝える…（例：平日の朝9時に未対応PRを確認して）'**
+  String get botScheduleCreateHint;
+
+  /// No description provided for @botScheduleEditHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'このスケジュールの変更内容を伝える…（例：金曜も追加して、出力がある時だけ報告）'**
+  String get botScheduleEditHint;
+
+  /// No description provided for @botSchedulePickerEmpty.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存のスケジュールはありません'**
+  String get botSchedulePickerEmpty;
+
+  /// No description provided for @botSchedulePickerExisting.
+  ///
+  /// In ja, this message translates to:
+  /// **'既存のスケジュールを会話で修正'**
+  String get botSchedulePickerExisting;
+
+  /// No description provided for @botScheduleTiming.
+  ///
+  /// In ja, this message translates to:
+  /// **'実行タイミング'**
+  String get botScheduleTiming;
+
+  /// No description provided for @botScheduleOnce.
+  ///
+  /// In ja, this message translates to:
+  /// **'1回だけ'**
+  String get botScheduleOnce;
+
+  /// No description provided for @botScheduleWeekly.
+  ///
+  /// In ja, this message translates to:
+  /// **'毎週'**
+  String get botScheduleWeekly;
+
+  /// No description provided for @botScheduleMonthly.
+  ///
+  /// In ja, this message translates to:
+  /// **'毎月'**
+  String get botScheduleMonthly;
+
+  /// No description provided for @botScheduleInterval.
+  ///
+  /// In ja, this message translates to:
+  /// **'一定間隔'**
+  String get botScheduleInterval;
+
+  /// No description provided for @botScheduleEveryDay.
+  ///
+  /// In ja, this message translates to:
+  /// **'毎日'**
+  String get botScheduleEveryDay;
+
+  /// No description provided for @botScheduleWeekdays.
+  ///
+  /// In ja, this message translates to:
+  /// **'平日'**
+  String get botScheduleWeekdays;
+
+  /// No description provided for @botScheduleWeekends.
+  ///
+  /// In ja, this message translates to:
+  /// **'週末'**
+  String get botScheduleWeekends;
+
+  /// No description provided for @botScheduleAddTime.
+  ///
+  /// In ja, this message translates to:
+  /// **'時刻を追加'**
+  String get botScheduleAddTime;
+
+  /// No description provided for @botScheduleMonthEnd.
+  ///
+  /// In ja, this message translates to:
+  /// **'月末'**
+  String get botScheduleMonthEnd;
+
+  /// No description provided for @botScheduleDayOfMonth.
+  ///
+  /// In ja, this message translates to:
+  /// **'{day}日'**
+  String botScheduleDayOfMonth(int day);
+
+  /// No description provided for @botScheduleEveryMinutes.
+  ///
+  /// In ja, this message translates to:
+  /// **'{minutes}分ごと'**
+  String botScheduleEveryMinutes(int minutes);
+
+  /// No description provided for @botScheduleEveryHours.
+  ///
+  /// In ja, this message translates to:
+  /// **'{hours}時間ごと'**
+  String botScheduleEveryHours(int hours);
+
+  /// No description provided for @botScheduleUnitMinutes.
+  ///
+  /// In ja, this message translates to:
+  /// **'分'**
+  String get botScheduleUnitMinutes;
+
+  /// No description provided for @botScheduleUnitHours.
+  ///
+  /// In ja, this message translates to:
+  /// **'時間'**
+  String get botScheduleUnitHours;
+
+  /// No description provided for @botScheduleDateTime.
+  ///
+  /// In ja, this message translates to:
+  /// **'実行日時'**
+  String get botScheduleDateTime;
+
+  /// No description provided for @botScheduleTimeZone.
+  ///
+  /// In ja, this message translates to:
+  /// **'タイムゾーン'**
+  String get botScheduleTimeZone;
+
+  /// No description provided for @botWeekdaySun.
+  ///
+  /// In ja, this message translates to:
+  /// **'日'**
+  String get botWeekdaySun;
+
+  /// No description provided for @botWeekdayMon.
+  ///
+  /// In ja, this message translates to:
+  /// **'月'**
+  String get botWeekdayMon;
+
+  /// No description provided for @botWeekdayTue.
+  ///
+  /// In ja, this message translates to:
+  /// **'火'**
+  String get botWeekdayTue;
+
+  /// No description provided for @botWeekdayWed.
+  ///
+  /// In ja, this message translates to:
+  /// **'水'**
+  String get botWeekdayWed;
+
+  /// No description provided for @botWeekdayThu.
+  ///
+  /// In ja, this message translates to:
+  /// **'木'**
+  String get botWeekdayThu;
+
+  /// No description provided for @botWeekdayFri.
+  ///
+  /// In ja, this message translates to:
+  /// **'金'**
+  String get botWeekdayFri;
+
+  /// No description provided for @botWeekdaySat.
+  ///
+  /// In ja, this message translates to:
+  /// **'土'**
+  String get botWeekdaySat;
+
+  /// No description provided for @botScheduleProjectNone.
+  ///
+  /// In ja, this message translates to:
+  /// **'指定なし'**
+  String get botScheduleProjectNone;
+
+  /// No description provided for @botScheduleRunType.
+  ///
+  /// In ja, this message translates to:
+  /// **'実行内容'**
+  String get botScheduleRunType;
+
+  /// No description provided for @botScheduleScript.
+  ///
+  /// In ja, this message translates to:
+  /// **'スクリプト'**
+  String get botScheduleScript;
+
+  /// No description provided for @botSchedulePromptOnly.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロンプト'**
+  String get botSchedulePromptOnly;
+
+  /// No description provided for @botScheduleRuntime.
+  ///
+  /// In ja, this message translates to:
+  /// **'ランタイム'**
+  String get botScheduleRuntime;
+
+  /// No description provided for @botScheduleTrigger.
+  ///
+  /// In ja, this message translates to:
+  /// **'報告条件'**
+  String get botScheduleTrigger;
+
+  /// No description provided for @botScheduleTriggerAlways.
+  ///
+  /// In ja, this message translates to:
+  /// **'毎回報告'**
+  String get botScheduleTriggerAlways;
+
+  /// No description provided for @botScheduleTriggerOnChange.
+  ///
+  /// In ja, this message translates to:
+  /// **'変化あり'**
+  String get botScheduleTriggerOnChange;
+
+  /// No description provided for @botScheduleTriggerOnOutput.
+  ///
+  /// In ja, this message translates to:
+  /// **'出力あり'**
+  String get botScheduleTriggerOnOutput;
+
+  /// No description provided for @botScheduleTriggerOnAlert.
+  ///
+  /// In ja, this message translates to:
+  /// **'アラート（回復まで1回）'**
+  String get botScheduleTriggerOnAlert;
+
+  /// No description provided for @botSchedulePromptLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot への指示（プロンプト）'**
+  String get botSchedulePromptLabel;
+
+  /// No description provided for @botScheduleScriptLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'スクリプト'**
+  String get botScheduleScriptLabel;
+
+  /// No description provided for @botScheduleTestRun.
+  ///
+  /// In ja, this message translates to:
+  /// **'テスト実行'**
+  String get botScheduleTestRun;
+
+  /// No description provided for @botScheduleTestRunNow.
+  ///
+  /// In ja, this message translates to:
+  /// **'今すぐテスト実行'**
+  String get botScheduleTestRunNow;
+
+  /// No description provided for @botScheduleTesting.
+  ///
+  /// In ja, this message translates to:
+  /// **'テスト実行中…'**
+  String get botScheduleTesting;
+
+  /// No description provided for @botScheduleTestPassed.
+  ///
+  /// In ja, this message translates to:
+  /// **'成功'**
+  String get botScheduleTestPassed;
+
+  /// No description provided for @botScheduleTestFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'失敗'**
+  String get botScheduleTestFailed;
+
+  /// No description provided for @botScheduleExitCode.
+  ///
+  /// In ja, this message translates to:
+  /// **'終了コード {code}'**
+  String botScheduleExitCode(int code);
+
+  /// No description provided for @botScheduleNoOutput.
+  ///
+  /// In ja, this message translates to:
+  /// **'出力なし'**
+  String get botScheduleNoOutput;
+
+  /// No description provided for @botScheduleTruncated.
+  ///
+  /// In ja, this message translates to:
+  /// **'出力の一部を省略しました'**
+  String get botScheduleTruncated;
+
+  /// No description provided for @botScheduleSendErrorToBot.
+  ///
+  /// In ja, this message translates to:
+  /// **'エラーを Bot に送って修正'**
+  String get botScheduleSendErrorToBot;
+
+  /// No description provided for @botScheduleAskBotToRevise.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot に修正を頼む'**
+  String get botScheduleAskBotToRevise;
+
+  /// No description provided for @botScheduleCreateInChat.
+  ///
+  /// In ja, this message translates to:
+  /// **'会話でスケジュールを作成'**
+  String get botScheduleCreateInChat;
+
+  /// No description provided for @botScheduleConsecutiveFailures.
+  ///
+  /// In ja, this message translates to:
+  /// **'連続失敗 {count}回'**
+  String botScheduleConsecutiveFailures(int count);
+
+  /// No description provided for @botScheduleEmpty.
+  ///
+  /// In ja, this message translates to:
+  /// **'スケジュールはまだありません。チャットで「平日の朝9時に〇〇を確認して」のように伝えるだけで作成できます。'**
+  String get botScheduleEmpty;
+
+  /// No description provided for @botScheduleShowScript.
+  ///
+  /// In ja, this message translates to:
+  /// **'スクリプトを表示'**
+  String get botScheduleShowScript;
+
+  /// No description provided for @botScheduleHideScript.
+  ///
+  /// In ja, this message translates to:
+  /// **'スクリプトを隠す'**
+  String get botScheduleHideScript;
+
+  /// No description provided for @botScheduleLimit.
+  ///
+  /// In ja, this message translates to:
+  /// **'登録できるスケジュールの上限に達しました。不要なスケジュールを削除してください。'**
+  String get botScheduleLimit;
+
+  /// No description provided for @botScriptTampered.
+  ///
+  /// In ja, this message translates to:
+  /// **'スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。'**
+  String get botScriptTampered;
 }
 
 class _AppLocalizationsDelegate

@@ -124,6 +124,8 @@ class BotCubit extends Cubit<BotState> {
         canCall: keepSupport && state.canCall,
         canWatch: keepSupport && state.canWatch,
         canSetEffort: keepSupport && state.canSetEffort,
+        canSetPersona: keepSupport && state.canSetPersona,
+        canSchedule: keepSupport && state.canSchedule,
       ),
     );
   }
@@ -144,6 +146,8 @@ class BotCubit extends Cubit<BotState> {
         canCall: calls,
         canWatch: flags.contains('bot_watches_v1'),
         canSetEffort: flags.contains('bot_effort_v1'),
+        canSetPersona: flags.contains('bot_persona_v1'),
+        canSchedule: flags.contains('bot_schedules_v1'),
       ),
     );
     if (enable) {
@@ -283,7 +287,7 @@ class BotCubit extends Cubit<BotState> {
     if (generation != _generation || isClosed) {
       throw const BotException('disconnected');
     }
-    if (op != 'pets' && op != 'preview') _schedule();
+    if (op != 'pets' && op != 'preview' && op != 'dryRunSchedule') _schedule();
     return result;
   }
 

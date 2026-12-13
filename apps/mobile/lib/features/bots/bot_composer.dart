@@ -28,6 +28,7 @@ import '../settings/state/settings_cubit.dart';
 import 'bot_client.dart';
 import 'bot_models.dart';
 import 'bot_requests.dart';
+import 'bot_schedules.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
 
@@ -38,6 +39,7 @@ class BotChatDraft {
   String? messageId;
   String? shared;
   BotInstructionTarget? instruction;
+  BotScheduleTarget? schedule;
   final instructionIds = <String, String>{};
 
   void requestFocus() {
@@ -109,6 +111,9 @@ class BotComposer extends HookWidget {
     required this.onRequestTarget,
     required this.onEditTarget,
     required this.onClearTarget,
+    this.onRequestSchedule,
+    this.onEditSchedule,
+    this.onClearSchedule,
   });
 
   final BotThread thread;
@@ -117,6 +122,9 @@ class BotComposer extends HookWidget {
   final VoidCallback onRequestTarget;
   final VoidCallback onEditTarget;
   final VoidCallback onClearTarget;
+  final VoidCallback? onRequestSchedule;
+  final VoidCallback? onEditSchedule;
+  final VoidCallback? onClearSchedule;
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +140,11 @@ class BotComposer extends HookWidget {
     final controller = draft.text;
     final bot = thread.bot;
     final instruction = draft.instruction;
+    final schedule = instruction == null && botState.canSchedule
+        ? draft.schedule
+        : null;
     final inInstructionMode = instruction != null;
+    final inScheduleMode = schedule != null;
     final validationError = instruction == null
         ? null
         : validateBotInstructionTarget(instruction, thread, botState);
@@ -158,7 +170,7 @@ class BotComposer extends HookWidget {
       }
       sendError.value = null;
       return null;
-    }, [instruction]);
+    }, [instruction, schedule]);
 
     // Input assists: markdown list continuation & voice input.
     useListAutoComplete(controller);
@@ -629,6 +641,8 @@ class BotComposer extends HookWidget {
             'messageId': id,
             'text': content,
             if (shared != null) 'shareClaude': [shared],
+            if (schedule != null)
+              'scheduleContext': schedule.toScheduleContext(),
           },
         );
         if (!context.mounted) return;
@@ -733,6 +747,19 @@ class BotComposer extends HookWidget {
                             onClearTarget();
                           },
                         ),
+                      )
+                    else if (schedule != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: _BotScheduleBar(
+                          target: schedule,
+                          thread: thread,
+                          onEdit: onEditSchedule ?? onRequestSchedule ?? () {},
+                          onClear: () {
+                            sendError.value = null;
+                            onClearSchedule?.call();
+                          },
+                        ),
                       ),
                     if (!inInstructionMode && sharedId.value != null)
                       Padding(
@@ -756,11 +783,15 @@ class BotComposer extends HookWidget {
                       controller: controller,
                       focusRequests: draft.focusRequests,
                       readOnly: sending.value,
-                      inInstructionMode: inInstructionMode,
+                      inInstructionMode: inInstructionMode || inScheduleMode,
                       hasValidationError: validationError != null,
                       hintText: inInstructionMode
                           ? l.botInstructionHint
-                          : l.botAsk,
+                          : switch (schedule) {
+                              BotNewScheduleTarget() => l.botScheduleCreateHint,
+                              BotEditScheduleTarget() => l.botScheduleEditHint,
+                              null => l.botAsk,
+                            },
                       canSend: canSend,
                       onSend: send,
                       onIndent: indent,
@@ -778,6 +809,9 @@ class BotComposer extends HookWidget {
                     TextFieldTapRegion(
                       child: _BotComposerToolbar(
                         inInstructionMode: inInstructionMode,
+                        inScheduleMode: inScheduleMode,
+                        canSchedule:
+                            botState.canSchedule && onRequestSchedule != null,
                         bot: bot,
                         draftEmpty: draftEmpty,
                         canSend: canSend,
@@ -788,6 +822,7 @@ class BotComposer extends HookWidget {
                         isRecording: voice.isRecording,
                         claudeSources: claudeSources,
                         onRequestTarget: onRequestTarget,
+                        onRequestSchedule: onRequestSchedule,
                         onDedent: dedent,
                         onIndent: indent,
                         onMention: insertMention,
@@ -916,6 +951,92 @@ class _BotInstructionBar extends StatelessWidget {
           ),
           IconButton(
             key: const ValueKey('bot_instruction_clear'),
+            tooltip: l.cancel,
+            onPressed: onClear,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
+            icon: Icon(
+              Icons.close_rounded,
+              size: 17,
+              color: botSecondaryText(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BotScheduleBar extends StatelessWidget {
+  const _BotScheduleBar({
+    required this.target,
+    required this.thread,
+    required this.onEdit,
+    required this.onClear,
+  });
+
+  final BotScheduleTarget target;
+  final BotThread thread;
+  final VoidCallback onEdit;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = colors.primary;
+
+    final String summary = switch (target) {
+      BotNewScheduleTarget() => l.botScheduleNew,
+      BotEditScheduleTarget(:final scheduleId, :final name) =>
+        '${l.botScheduleEditPrefix}: ${thread.schedule(scheduleId)?.spec.name ?? name}',
+    };
+
+    return Material(
+      key: const ValueKey('bot_schedule_bar'),
+      color: accent.withValues(alpha: 0.08),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: accent.withValues(alpha: 0.35)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: onEdit,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+                child: Row(
+                  children: [
+                    Icon(Icons.event_repeat_rounded, size: 15, color: accent),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.swap_horiz_rounded,
+                      size: 15,
+                      color: botSecondaryText(context),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('bot_schedule_clear'),
             tooltip: l.cancel,
             onPressed: onClear,
             visualDensity: VisualDensity.compact,
@@ -1108,6 +1229,8 @@ class _BotInputTextFieldState extends State<_BotInputTextField> {
 class _BotComposerToolbar extends StatelessWidget {
   const _BotComposerToolbar({
     required this.inInstructionMode,
+    required this.inScheduleMode,
+    required this.canSchedule,
     required this.bot,
     required this.draftEmpty,
     required this.canSend,
@@ -1118,6 +1241,7 @@ class _BotComposerToolbar extends StatelessWidget {
     required this.isRecording,
     required this.claudeSources,
     required this.onRequestTarget,
+    required this.onRequestSchedule,
     required this.onDedent,
     required this.onIndent,
     required this.onMention,
@@ -1129,6 +1253,8 @@ class _BotComposerToolbar extends StatelessWidget {
   });
 
   final bool inInstructionMode;
+  final bool inScheduleMode;
+  final bool canSchedule;
   final BotProfile bot;
   final bool draftEmpty;
   final bool canSend;
@@ -1139,6 +1265,7 @@ class _BotComposerToolbar extends StatelessWidget {
   final bool isRecording;
   final List<BotSource> claudeSources;
   final VoidCallback onRequestTarget;
+  final VoidCallback? onRequestSchedule;
   final VoidCallback onDedent;
   final VoidCallback onIndent;
   final VoidCallback onMention;
@@ -1186,6 +1313,27 @@ class _BotComposerToolbar extends StatelessWidget {
                         : colors.onSurface,
                   ),
                 ),
+                if (canSchedule) ...[
+                  const SizedBox(width: 4),
+                  _BotToolbarIconButton(
+                    buttonKey: const ValueKey('bot_schedule_mode_button'),
+                    tooltip: l.botScheduleMode,
+                    onTap: onRequestSchedule,
+                    backgroundColor: inScheduleMode
+                        ? colors.primary.withValues(alpha: 0.14)
+                        : null,
+                    borderColor: inScheduleMode
+                        ? colors.primary.withValues(alpha: 0.4)
+                        : null,
+                    child: Icon(
+                      Icons.event_repeat_rounded,
+                      size: 18,
+                      color: inScheduleMode
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 4),
                 _BotToolbarIconButton(
                   buttonKey: const ValueKey('bot_dedent_button'),

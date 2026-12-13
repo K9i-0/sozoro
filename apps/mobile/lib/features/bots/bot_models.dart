@@ -43,6 +43,7 @@ class BotProfile {
       effort = json['effort'] as String? ?? '',
       projectIds = botIds(json['projectIds']),
       role = json['role'] as String? ?? '',
+      persona = json['persona'] as String? ?? '',
       memory = json['memory'] as String? ?? '',
       autoMemory = json.containsKey('notes'),
       notes = [
@@ -67,12 +68,15 @@ class BotProfile {
       calling = json['calling'] == true,
       workers = json['workers'] as int? ?? 0,
       pending = json['pending'] as int? ?? 0,
-      watchCount = json['watchCount'] as int? ?? 0,
+      watchCount =
+          (json['watchCount'] as int?) ?? (json['scheduleCount'] as int? ?? 0),
+      scheduleCount =
+          (json['scheduleCount'] as int?) ?? (json['watchCount'] as int? ?? 0),
       sessionIds = botIds(json['sessionIds']);
 
-  final String id, name, provider, model, effort, role, memory;
+  final String id, name, provider, model, effort, role, persona, memory;
   final String? lastMessage, icon, unread, reportSessionId, error;
-  final int version, workers, pending, watchCount;
+  final int version, workers, pending, watchCount, scheduleCount;
   final bool busy, waiting, calling, autoMemory;
   final List<BotNote> notes;
   final List<String> projectIds, sessionIds;
@@ -126,14 +130,17 @@ class BotPost {
       at = json['at'] as int,
       operationId = json['operationId'] as String?,
       watchId = json['watchId'] as String?,
+      scheduleId = json['scheduleId'] as String? ?? json['watchId'] as String?,
       speaker = json['speaker'] as String?,
       remembered = botIds(json['remembered']),
       sources = botRows(json['sources']).map(BotSource.new).toList();
   final String id, text, role;
-  final String? operationId, watchId, speaker;
+  final String? operationId, watchId, scheduleId, speaker;
   final List<String> remembered;
   final int at;
   final List<BotSource> sources;
+  bool get rememberedPersona => remembered.contains('persona');
+  bool get rememberedMemory => remembered.any((id) => id != 'persona');
 }
 
 class BotOperation {
@@ -195,21 +202,278 @@ class BotWatch {
   final List<String> roots;
 }
 
+int? _parseEpochMs(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final parsed = DateTime.tryParse(value);
+    if (parsed != null) return parsed.millisecondsSinceEpoch;
+  }
+  return null;
+}
+
+List<int> _parseIntList(Object? value) => (value as List? ?? const [])
+    .whereType<num>()
+    .map((n) => n.toInt())
+    .toList();
+
+sealed class ScheduleTiming {
+  const ScheduleTiming();
+
+  String get kind;
+  BotJson toJson();
+
+  factory ScheduleTiming.fromJson(BotJson json) {
+    final kind = json['kind'] as String? ?? 'once';
+    return switch (kind) {
+      'interval' => IntervalScheduleTiming(
+        everyMinutes: (json['everyMinutes'] as num?)?.toInt() ?? 60,
+        startAt: _parseEpochMs(json['startAt']),
+      ),
+      'weekly' => WeeklyScheduleTiming(
+        days: _parseIntList(json['days']),
+        times: botIds(json['times']),
+      ),
+      'monthly' => MonthlyScheduleTiming(
+        dayOfMonth: (json['dayOfMonth'] as num?)?.toInt() ?? 1,
+        times: botIds(json['times']),
+      ),
+      _ => OnceScheduleTiming(
+        at:
+            _parseEpochMs(json['at']) ??
+            DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch,
+      ),
+    };
+  }
+}
+
+final class OnceScheduleTiming extends ScheduleTiming {
+  const OnceScheduleTiming({required this.at});
+  final int at;
+
+  @override
+  String get kind => 'once';
+
+  @override
+  BotJson toJson() => {'kind': 'once', 'at': at};
+}
+
+final class IntervalScheduleTiming extends ScheduleTiming {
+  const IntervalScheduleTiming({required this.everyMinutes, this.startAt});
+  final int everyMinutes;
+  final int? startAt;
+
+  @override
+  String get kind => 'interval';
+
+  @override
+  BotJson toJson() => {
+    'kind': 'interval',
+    'everyMinutes': everyMinutes,
+    'startAt': ?startAt,
+  };
+}
+
+final class WeeklyScheduleTiming extends ScheduleTiming {
+  const WeeklyScheduleTiming({required this.days, required this.times});
+
+  /// 0 = Sunday .. 6 = Saturday.
+  final List<int> days;
+
+  /// List of "HH:MM" strings.
+  final List<String> times;
+
+  @override
+  String get kind => 'weekly';
+
+  @override
+  BotJson toJson() => {'kind': 'weekly', 'days': days, 'times': times};
+}
+
+final class MonthlyScheduleTiming extends ScheduleTiming {
+  const MonthlyScheduleTiming({required this.dayOfMonth, required this.times});
+
+  /// 1..31 or -1 for last day of month.
+  final int dayOfMonth;
+
+  /// List of "HH:MM" strings.
+  final List<String> times;
+
+  @override
+  String get kind => 'monthly';
+
+  @override
+  BotJson toJson() => {
+    'kind': 'monthly',
+    'dayOfMonth': dayOfMonth,
+    'times': times,
+  };
+}
+
+sealed class ScheduleRun {
+  const ScheduleRun();
+
+  String get kind;
+  BotJson toJson();
+
+  factory ScheduleRun.fromJson(BotJson json) {
+    final kind = json['kind'] as String? ?? 'prompt';
+    if (kind == 'script') {
+      return ScriptScheduleRun(
+        runtime: json['runtime'] as String? ?? 'bash',
+        script: json['script'] as String? ?? '',
+        prompt: json['prompt'] as String?,
+        trigger: json['trigger'] as String? ?? 'on_output',
+        timeoutSec: (json['timeoutSec'] as num?)?.toInt(),
+      );
+    }
+    return PromptScheduleRun(prompt: json['prompt'] as String? ?? '');
+  }
+}
+
+final class ScriptScheduleRun extends ScheduleRun {
+  const ScriptScheduleRun({
+    required this.runtime,
+    required this.script,
+    this.prompt,
+    required this.trigger,
+    this.timeoutSec,
+  });
+
+  /// "bash" | "node" | "python3"
+  final String runtime;
+  final String script;
+  final String? prompt;
+
+  /// "always" | "on_change" | "on_output" | "on_alert"
+  final String trigger;
+  final int? timeoutSec;
+
+  @override
+  String get kind => 'script';
+
+  @override
+  BotJson toJson() => {
+    'kind': 'script',
+    'runtime': runtime,
+    'script': script,
+    if (prompt != null && prompt!.trim().isNotEmpty) 'prompt': prompt,
+    'trigger': trigger,
+    'timeoutSec': ?timeoutSec,
+  };
+}
+
+final class PromptScheduleRun extends ScheduleRun {
+  const PromptScheduleRun({required this.prompt});
+  final String prompt;
+
+  @override
+  String get kind => 'prompt';
+
+  @override
+  BotJson toJson() => {'kind': 'prompt', 'prompt': prompt};
+}
+
+class ScheduleSpec {
+  const ScheduleSpec({
+    required this.name,
+    this.projectId,
+    required this.timeZone,
+    required this.timing,
+    required this.run,
+  });
+
+  factory ScheduleSpec.fromJson(BotJson json) => ScheduleSpec(
+    name: json['name'] as String? ?? '',
+    projectId: json['projectId'] as String?,
+    timeZone: json['timeZone'] as String? ?? 'UTC',
+    timing: ScheduleTiming.fromJson(
+      (json['timing'] as BotJson?) ?? const <String, dynamic>{},
+    ),
+    run: ScheduleRun.fromJson(
+      (json['run'] as BotJson?) ?? const <String, dynamic>{},
+    ),
+  );
+
+  final String name;
+  final String? projectId;
+  final String timeZone;
+  final ScheduleTiming timing;
+  final ScheduleRun run;
+
+  BotJson toJson() => {
+    'name': name,
+    if (projectId != null && projectId!.isNotEmpty) 'projectId': projectId,
+    'timeZone': timeZone,
+    'timing': timing.toJson(),
+    'run': run.toJson(),
+  };
+}
+
+class BotSchedule {
+  BotSchedule(BotJson json)
+    : id = json['id'] as String,
+      version = (json['version'] as num?)?.toInt() ?? 1,
+      spec = ScheduleSpec.fromJson(
+        (json['spec'] as BotJson?) ?? const <String, dynamic>{},
+      ),
+      roots = botIds(json['roots']),
+      nextAt = _parseEpochMs(json['nextAt']),
+      state = json['state'] as String? ?? 'active',
+      lastRun = _parseEpochMs(json['lastRun']),
+      lastSuccess = _parseEpochMs(json['lastSuccess']),
+      consecutiveFailures = (json['consecutiveFailures'] as num?)?.toInt() ?? 0,
+      pending =
+          json['pending'] == true ||
+          (json['pending'] != null && json['pending'] != false),
+      error = json['error'] as String?,
+      lastOutputPreview = json['lastOutputPreview'] as String?;
+
+  final String id, state;
+  final int version, consecutiveFailures;
+  final int? nextAt, lastRun, lastSuccess;
+  final String? error, lastOutputPreview;
+  final bool pending;
+  final ScheduleSpec spec;
+  final List<String> roots;
+}
+
+class ScheduleDryRunResult {
+  ScheduleDryRunResult(BotJson json)
+    : ok = json['ok'] == true,
+      exitCode = (json['exitCode'] as num?)?.toInt(),
+      stdout = json['stdout'] as String? ?? '',
+      stderr = json['stderr'] as String? ?? '',
+      durationMs = (json['durationMs'] as num?)?.toInt() ?? 0,
+      error = json['error'] as String?,
+      truncated = json['truncated'] == true;
+
+  final bool ok, truncated;
+  final int? exitCode;
+  final int durationMs;
+  final String stdout, stderr;
+  final String? error;
+}
+
 class BotThread {
   BotThread(BotJson json)
     : bot = BotProfile(json['bot'] as BotJson),
       posts = botRows(json['messages']).map(BotPost.new).toList(),
       targets = botRows(json['targets']).map(BotSource.new).toList(),
       operations = botRows(json['operations']).map(BotOperation.new).toList(),
+      schedules = botRows(json['schedules']).map(BotSchedule.new).toList(),
       watches = botRows(json['watches']).map(BotWatch.new).toList();
   final BotProfile bot;
   final List<BotPost> posts;
   final List<BotSource> targets;
   final List<BotOperation> operations;
+  final List<BotSchedule> schedules;
   final List<BotWatch> watches;
   BotSource? target(String id) => targets.where((t) => t.id == id).firstOrNull;
   BotOperation? operation(String? id) =>
       operations.where((op) => op.id == id).firstOrNull;
+  BotSchedule? schedule(String? id) =>
+      id == null ? null : schedules.where((s) => s.id == id).firstOrNull;
   bool waitingFor(String id) =>
       operations.any((op) => op.waiting && op.target?.id == id);
 }

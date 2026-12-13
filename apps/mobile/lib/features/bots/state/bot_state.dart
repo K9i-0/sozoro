@@ -16,6 +16,8 @@ abstract class BotState with _$BotState {
     @Default(false) bool canCall,
     @Default(false) bool canWatch,
     @Default(false) bool canSetEffort,
+    @Default(false) bool canSetPersona,
+    @Default(false) bool canSchedule,
     @Default(false) bool loaded,
     @Default(<BotProfile>[]) List<BotProfile> bots,
     @Default(<BotProject>[]) List<BotProject> projects,
@@ -26,6 +28,7 @@ abstract class BotState with _$BotState {
   }) = _BotState;
 
   bool get visible => supported && display != BotDisplay.hidden;
+  bool get canManageSchedules => canSchedule || canWatch;
   // The first list after a reconnect or a display change is a snapshot.
   // Only newly arrived reports are eligible for local notifications.
   Iterable<BotProfile> newReportsSince(BotState before) sync* {
