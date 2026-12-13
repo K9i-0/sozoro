@@ -39,6 +39,16 @@ class SessionCallButton extends StatelessWidget {
 class BotCallButton extends StatelessWidget {
   const BotCallButton({super.key, required this.bot});
   final BotProfile bot;
+
+  // Menu items run after their overlay closes. Use the host screen's context.
+  static VoidCallback? action(BuildContext context, BotProfile bot) {
+    final cubit = context.watch<BotCubit>();
+    if (!cubit.state.ready || cubit.state.activeCall != null || bot.calling) {
+      return null;
+    }
+    return () => botAction(context, () => cubit.call(bot.id, [], []));
+  }
+
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<BotCubit>();
@@ -47,10 +57,7 @@ class BotCallButton extends StatelessWidget {
     return IconButton(
       key: ValueKey('bot_call_${bot.id}'),
       tooltip: bot.calling ? l.botConnected : l.botCall,
-      onPressed:
-          !cubit.state.ready || cubit.state.activeCall != null || bot.calling
-          ? null
-          : () => botAction(context, () => cubit.call(bot.id, [], [])),
+      onPressed: action(context, bot),
       icon: Icon(bot.calling ? Icons.call_rounded : Icons.call_outlined),
     );
   }
