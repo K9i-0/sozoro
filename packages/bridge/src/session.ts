@@ -65,7 +65,6 @@ import { createWorktree, worktreeExists } from "./worktree.js";
 import {
   SESSION_MESSAGE_HEADER,
   SessionMessenger,
-  type SessionMessengerHost,
   type SessionTranscriptEntry,
   type SessionInboxState,
   type SessionMessengerOptions,
@@ -75,7 +74,8 @@ import {
 } from "./session-messaging.js";
 import { nextCodexUserTurnUuid } from "./websocket/shared.js";
 import { SessionToolRelay } from "./session-tool-relay.js";
-import { WorkerMailbox } from "./bots/worker-mailbox.js";
+import type { WorkerImages } from "./bots/worker-images.js";
+import { WorkerMailbox, type WorkerHost } from "./bots/worker-mailbox.js";
 import { resolveSessionEnv } from "./session-shell-env.js";
 import type { WorktreeStore } from "./worktree-store.js";
 import {
@@ -1638,7 +1638,7 @@ export class SessionManager {
     this.sessionDeliveryBlocked = blocked;
   }
 
-  sessionMessengerHost(worker = false): SessionMessengerHost {
+  sessionMessengerHost(worker = false): WorkerHost {
     return {
       get: (sessionId) => {
         const session = this.sessions.get(sessionId);
@@ -1656,6 +1656,16 @@ export class SessionManager {
       canDeliver: (sessionId) => {
         const session = this.sessions.get(sessionId);
         return session !== undefined && this.canStartAgentTurn(session);
+      },
+      deliverImages: (id, text, images) => {
+        const session = this.sessions.get(id);
+        if (!worker || !session || !this.canStartAgentTurn(session) || !this.acceptsWorkerImages(session)) return;
+        return this.startAgentTurn(session, text, images);
+      },
+      steerImages: async (id, text, images) => {
+        const session = this.sessions.get(id);
+        if (!worker || !session || !this.acceptsWorkerImages(session)) return { ok: false };
+        return this.steerAgentInputNow(session, text, images);
       },
       deliver: (sessionId, text) => {
         const session = this.sessions.get(sessionId);
@@ -1916,6 +1926,7 @@ export class SessionManager {
   private async steerAgentInputNow(
     session: SessionInfo,
     text: string,
+    images?: WorkerImages,
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!this.isSessionPublished(session.id)) {
       return { ok: false, error: "No active session." };
@@ -1937,7 +1948,7 @@ export class SessionManager {
     }
     try {
       if (session.process instanceof CodexProcess) {
-        await session.process.steerInputStructured(text, { unattended: true });
+        await session.process.steerInputStructured(text, { unattended: true, ...(images && { images }) });
       } else if (session.process instanceof SdkProcess) {
         if (!session.process.isTurnActive) {
           return { ok: false, error: "Session is not running a turn." };
@@ -1950,6 +1961,12 @@ export class SessionManager {
           !session.process.isTurnActive
         ) {
           return { ok: false, error: "Session is not running a turn." };
+        }
+        if (images) {
+          const delivery = session.process.steerWorkerImages(text, images);
+          if (!delivery) return { ok: false, error: "Image steer unavailable." };
+          this.recordSteeredAgentInput(session, text);
+          return await delivery ? { ok: true } : { ok: false, error: "Image steer rejected." };
         }
         if (!session.process.sendInput(text)) {
           return { ok: false, error: "Antigravity session is not running." };
@@ -1967,8 +1984,13 @@ export class SessionManager {
     return { ok: true };
   }
 
+  private acceptsWorkerImages(session: SessionInfo): boolean {
+    return session.process instanceof CodexProcess ||
+      (session.process instanceof AntigravityProcess && session.process.supportsImages);
+  }
+
   /** Record `text` as a prompt and start a turn with it. */
-  private startAgentTurn(session: SessionInfo, text: string): number {
+  private startAgentTurn(session: SessionInfo, text: string, images?: WorkerImages): number | undefined {
     if (session.process instanceof AntigravityProcess) {
       session.process.flushPendingOutput();
     }
@@ -1985,9 +2007,12 @@ export class SessionManager {
     this.markPendingCodexUserEcho(session, userMsg);
     this.onMessage(session.id, userMsg);
     if (session.process instanceof CodexProcess) {
-      session.process.sendInputStructured(text, {});
+      if (images && !session.process.isWaitingForInput) return;
+      session.process.sendInputStructured(text, images ? { images } : {});
     } else if (session.process instanceof AntigravityProcess) {
-      session.process.sendInput(text);
+      if (images) {
+        if (!session.process.sendInput(text, images)) return;
+      } else session.process.sendInput(text);
     } else {
       session.process.dispatchInput(text);
     }

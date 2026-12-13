@@ -26,6 +26,7 @@ import {
 } from "./schedule-runner.js";
 import { BotScope, sameRoots } from "./scope.js";
 import { appendBotMessage, atomicWrite, BotStore, waitingForReply } from "./store.js";
+import { TurnImages } from "./worker-images.js";
 import { botTools } from "./tools.js";
 import { describeCheck, type runCheck, WatchRunner } from "./watches.js";
 
@@ -285,6 +286,7 @@ export class BotService {
     this.server.sessionManager.workers.revoke(bot.id);
     for (const op of this.store.operations) {
       if (op.botId !== bot.id) continue;
+      this.operations.releaseImages(op);
       if (op.status === "proposed") op.status = "expired";
       if (waitingForReply(op)) {
         op.previousStatus ??= op.status;
@@ -387,8 +389,9 @@ export class BotService {
         approval = found.status === "waiting_approval";
       }
     }
-    const { callId, muted: _muted, workerRoot, ...rest } = op;
-    return { ...rest, workerIssueToken: workerIssueToken(op), ...(workerRoot ? { roots: [workerRoot] } : {}), voice: !!callId, target, live, approval,
+    const { callId, muted: _muted, workerRoot, imageDigest: _digest, ...rest } = op;
+    const imagePreviews = op.status === "proposed" ? this.operations.previews(op) : undefined;
+    return { ...rest, ...(imagePreviews && { imagePreviews }), workerIssueToken: workerIssueToken(op), ...(workerRoot ? { roots: [workerRoot] } : {}), voice: !!callId, target, live, approval,
       ...(op.action.kind === "watch" ? { check: describeCheck(op.action.watch) } : {}) };
   }
 
@@ -631,7 +634,13 @@ export class BotService {
         if (files) {
           requireBot(!attachments || this.agents.get(bot.id)?.supportsMediaAttachments !== false, "unsupported_media");
           let bytes = encodedSize(files);
-          for (const turn of this.turns.values()) if (turn.via === "user") bytes += encodedSize(turn.files);
+          const active = new Set<NonNullable<BotFiles["images"]>[number]>();
+          for (const turn of this.turns.values()) {
+            if (turn.via !== "user") continue;
+            bytes += encodedSize(turn.files);
+            for (const image of turn.files?.images ?? []) active.add(image);
+          }
+          bytes += this.operations.bufferedImageBytes(active);
           for (const queue of this.queues.values()) {
             for (const turn of queue) if (turn.via === "user") bytes += encodedSize(turn.files);
           }
@@ -811,8 +820,9 @@ export class BotService {
       let autoStartsInTurn = 0;
       let autoSendsInTurn = 0;
       let projectRequested = false;
+      const turnImages = turn.via === "user" && turn.files?.images ? new TurnImages(turn.files.images) : undefined;
       const tools = botTools({
-        assistant, projectsOnly: selected.length > 0,
+        turnImages, assistant, projectsOnly: selected.length > 0,
         projectOptions: direct ? directory => this.projects.options(bot, selected, directory) : undefined,
         changeProject: direct ? async (id, name, roots) => {
           requireBot(!projectRequested, "proposal_limit");
@@ -885,7 +895,10 @@ export class BotService {
         });
         (isolated ? this.summaries : this.agents).set(bot.id, agent);
       }
-      const text = await agent.run(this.prompt(bot, turn), spoken ? {
+      const prompt = this.prompt(bot, turn);
+      const text = await agent.run(turnImages
+        ? "Current imageIds in attachment order: " + turnImages.ids.join(",") + "\n" + prompt
+        : prompt, spoken ? {
         definitions: [], call: async () => ({ isError: true, text: "Unavailable." }),
       } : tools, turn.via === "user" ? turn.files : undefined);
       if (!current()) return;
@@ -958,6 +971,7 @@ export class BotService {
         sendBotPush(this.server, bot, message);
       }
     } finally {
+      if (turn.via === "user") delete turn.files;
       if (this.turns.get(bot) === turn && this.current(bot)) {
         this.summaries.get(bot.id)?.stop();
         this.summaries.delete(bot.id);

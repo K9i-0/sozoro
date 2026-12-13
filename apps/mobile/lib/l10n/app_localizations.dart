@@ -11141,6 +11141,12 @@ abstract class AppLocalizations {
   /// **'Pets のシートを選択'**
   String get botPetFile;
 
+  /// No description provided for @botWorkerImageFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーへの画像の送信を確認できませんでした。画像入力への対応とセッションの状態を確認してください。'**
+  String get botWorkerImageFailed;
+
   /// No description provided for @botPhoto.
   ///
   /// In ja, this message translates to:

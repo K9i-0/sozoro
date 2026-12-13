@@ -3511,6 +3511,24 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
     loaded.proc.stop();
   });
 
+  it("reports an image steer rejected while the original ACP prompt is still active", async () => {
+    const { proc, transport } = await startSession({
+      initialize: { result: { agentCapabilities: { promptCapabilities: { image: true } } } },
+    });
+    proc.sendInput("original");
+    const selected = [{ mimeType: "image/png", base64: "YWJjZA==" }];
+    const delivery = proc.steerWorkerImages("supplement", selected);
+    const request = transport.written.at(-1)!;
+    expect(request.params).toMatchObject({ prompt: [
+      { type: "image", data: selected[0].base64, mimeType: selected[0].mimeType },
+      { type: "text", text: "supplement" },
+    ] });
+    transport.emit("message", { jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "unsupported" } });
+    await expect(delivery).resolves.toBe(false);
+    expect(proc.isTurnActive).toBe(true);
+    proc.stop();
+  });
+
   it("detects promptCapabilities.audio and sends PDF, audio, and video prompt blocks (agy 1.5.27+)", async () => {
     const { proc, transport } = await startSession({
       initialize: {

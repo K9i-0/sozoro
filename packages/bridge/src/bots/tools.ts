@@ -3,6 +3,7 @@ import type { AutoExecuteResult } from "./operations.js";
 import type { PastSessionQuery, PastSessionReadResult } from "./past-sessions.js";
 import { actionSpec, type BotAction, type BotPastSession, type BotSource, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
 import { sozoroHelp } from "./help.js";
+import type { ImageSelection, TurnImages } from "./worker-images.js";
 import { waitingForReply } from "./store.js";
 
 const string = (description: string, required = true): SessionToolParam => ({ type: "string", description, required });
@@ -11,6 +12,7 @@ const project = string("Exact projectId from list_sessions.");
 const schedule = string("Exact schedule id from list_schedules.");
 const ISO_OFFSET_RE = /(?:Z|[+-]\d\d:\d\d)$/;
 
+const imageIds = string("Optional comma-separated IDs of current user images needed by this worker, in order. Omit for none. Requires a prompt or message.", false);
 const definitions: SessionToolDefinition[] = [
   {
     name: "remember",
@@ -58,6 +60,7 @@ const definitions: SessionToolDefinition[] = [
       rootPath: string("Exact path from this project’s list_sessions roots to use only that root, including for a worktree. Omit for the entire project.", false),
       workerName: string("Optional display name (1–80 characters, single line). Only supply for a user-specified name or naming convention. Otherwise omit for automatic numbering.", false),
       useWorktree: { type: "boolean", required: true, description: "Use a new, separate git worktree." },
+      imageIds,
       confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before starting." },
     },
   },
@@ -70,6 +73,7 @@ const definitions: SessionToolDefinition[] = [
       conversationId: string("Exact conversationId from list_sessions or list_past_sessions."),
       prompt: string("Optional continuation goal, user constraints, non-goals, or stop conditions to deliver after resuming/reconnecting (leave repo-internal procedures to the worker). Omit to resume without sending a new turn.", false),
       sourceOperationId: string("Optional lastOperationId of the interrupted operation being resumed (prevents re-running already-completed work).", false),
+      imageIds,
       confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before resuming." },
     },
   },
@@ -82,6 +86,7 @@ const definitions: SessionToolDefinition[] = [
         type: "boolean",
         description: "True only when the user explicitly wants to steer a running turn now without an automatic reply (always requires user confirmation). Otherwise omit for a normal turn with a reply.",
       },
+      imageIds,
       confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before sending." },
     },
   },
@@ -152,7 +157,8 @@ export interface ToolContext {
   readPast?(provider: "codex" | "antigravity", conversationId: string, limit?: number): Promise<PastSessionReadResult>;
   read(id: string): SessionTranscriptEntry[];
   propose(action: BotAction): string;
-  executeAuto?(action: BotAction, options?: { confirm?: boolean }): AutoExecuteResult;
+  turnImages?: TurnImages;
+  executeAuto?(action: BotAction, options?: { confirm?: boolean; selection?: ImageSelection }): AutoExecuteResult;
   schedules(): unknown[];
   sources: Map<string, BotSource>;
   listed?: Map<string, BotSource>;
@@ -249,11 +255,26 @@ export function botTools(context: ToolContext): SessionToolHost {
         if (name === "list_schedules") return { text: JSON.stringify(context.schedules()) };
         requireBot(context.canPropose, "reports_are_read_only");
         requireBot(args.confirm === undefined || typeof args.confirm === "boolean", "invalid_arguments");
-        const parsed = actionSpec.safeParse(toolAction(name, args));
+        const { imageIds, ...rest } = args;
+        requireBot(args.images === undefined && args.imagePaths === undefined && args.attachments === undefined,
+          "invalid_image_ids");
+        const parsed = actionSpec.safeParse(toolAction(name, rest));
         requireBot(parsed.success, "invalid_arguments");
+        let selection: ImageSelection | undefined;
+        if (imageIds !== undefined && imageIds !== "") {
+          requireBot(context.executeAuto && !context.voice && context.turnImages &&
+            typeof imageIds === "string" && imageIds.length <= 128 &&
+            ["start_session", "resume_session", "send_message"].includes(name) &&
+            "prompt" in parsed.data && parsed.data.prompt, "invalid_image_ids");
+          selection = await context.turnImages.select(imageIds);
+          requireBot(context.current(), "interrupted");
+        }
         if (context.executeAuto && !context.voice) {
-          const result = context.executeAuto(parsed.data, { confirm: args.confirm === true });
+          const result = context.executeAuto(parsed.data, { confirm: args.confirm === true, ...(selection && { selection }) });
           if (result.executed) {
+            if (selection && result.operation.status === "failure") {
+              throw new BotError(result.operation.error ?? "worker_image_failed");
+            }
             // The coordinator and worker run concurrently. Reading a fast
             // worker back here would duplicate the separate reply turn.
             const action = result.operation.action;

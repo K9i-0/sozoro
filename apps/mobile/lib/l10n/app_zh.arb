@@ -2305,6 +2305,7 @@
   "botIcon": "更改图标",
   "botHostPet": "Bridge 上的 Codex Pets",
   "botPetFile": "选择 Pets 精灵表",
+  "botWorkerImageFailed": "无法确认图片是否已发送给工作会话。请检查图片支持和会话状态。",
   "botPhoto": "选择静态图片",
   "botPetHint": "透明 PNG 或 WebP，1536 × 1872 或 1536 × 2288，最大 6 MB",
   "botNoPet": "此 Bridge 上没有 Pets。",

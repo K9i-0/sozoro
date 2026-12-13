@@ -2526,6 +2526,7 @@
   "botIcon": "アイコンを変更",
   "botHostPet": "Bridge の Codex Pets",
   "botPetFile": "Pets のシートを選択",
+  "botWorkerImageFailed": "ワーカーへの画像の送信を確認できませんでした。画像入力への対応とセッションの状態を確認してください。",
   "botPhoto": "静止画を選択",
   "botPetHint": "透過 PNG / WebP、1536 × 1872 または 1536 × 2288、6 MB まで",
   "botNoPet": "Bridge に Pets が見つかりません。",

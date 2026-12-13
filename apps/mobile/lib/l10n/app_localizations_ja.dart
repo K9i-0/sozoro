@@ -6018,6 +6018,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botPetFile => 'Pets のシートを選択';
 
   @override
+  String get botWorkerImageFailed =>
+      'ワーカーへの画像の送信を確認できませんでした。画像入力への対応とセッションの状態を確認してください。';
+
+  @override
   String get botPhoto => '静止画を選択';
 
   @override

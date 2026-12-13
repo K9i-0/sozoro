@@ -6059,6 +6059,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botPetFile => 'Pets 시트 선택';
 
   @override
+  String get botWorkerImageFailed =>
+      '작업 세션으로 이미지가 전달되었는지 확인할 수 없습니다. 이미지 지원 여부와 세션 상태를 확인하세요.';
+
+  @override
   String get botPhoto => '이미지 선택';
 
   @override
