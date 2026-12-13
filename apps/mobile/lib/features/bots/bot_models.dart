@@ -88,8 +88,8 @@ class BotProfile {
   final List<String> projectIds, sessionIds;
 
   bool get isCodex => provider == 'codex';
-  bool get needsAttention =>
-      workerIssueId != null || waiting || unread != null || error != null;
+  bool get hasIssue => workerIssueId != null || (error?.isNotEmpty ?? false);
+  bool get needsAttention => hasIssue || waiting || unread != null;
   String get providerName => botProviderName(provider);
 
   /// Use plain text for the short card preview. The full report uses Markdown.

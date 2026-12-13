@@ -1068,6 +1068,9 @@
   "bridgeStatusReconnecting": "再接続中…",
   "showBridgeNameInSessionList": "接続先の名前を表示",
   "showBridgeNameInSessionListSubtitle": "接続中の Mac / PC の名前をセッション一覧のヘッダーに表示します。",
+  "hideRunningWorkers": "実行中のワーカーを隠す",
+  "hideRunningWorkersSubtitle": "この接続先で手動起動したセッションと、要対応のワーカーを表示します。",
+  "noManualRunning": "手動で起動したセッションはありません",
   "prioritizePinnedRunningSessions": "ピン留めした実行中セッションを上に表示",
   "prioritizePinnedRunningSessionsSubtitle": "ピン留めしたセッションと、ピン留めしたプロジェクトのセッションを実行中セッションの先頭に並べます。オフにすると、ピン留めしても並び順は変わりません。",
   "autoRenameCodexSessions": "自動Rename (Codex)",
@@ -2540,17 +2543,7 @@
   "sessionOrigin": "起動元",
   "sessionManualOnly": "手動のみ",
   "sessionWorkersOnly": "ワーカーのみ",
-  "showHiddenWorkers": "ワーカー{count}件を表示",
-  "hideWorkersAgain": "ワーカーを再び隠す",
   "botWorkerHistory": "このBotの履歴",
-  "workerAttentionVisible": "要対応のワーカーは表示されます",
-  "@showHiddenWorkers": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "botWorkers": "担当 worker",
   "botRemoved": "削除済みの Bot",
   "botOrigin": "起動元の依頼を開く",

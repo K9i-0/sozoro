@@ -84,7 +84,7 @@ class BotStories extends StatelessWidget {
                 statusKey: ValueKey('bot_story_status_${bot.id}'),
                 unread: bot.unread != null,
                 onTap: () => openBots(context, id: bot.id),
-                child: BotAvatar(bot: bot, size: 50),
+                child: BotAvatar(bot: bot, size: 50, showError: false),
               );
             }
             final share = index > state.bots.length;
@@ -430,7 +430,9 @@ class _BotCard extends StatelessWidget {
     final theme = Theme.of(context);
     final state = context.read<BotCubit>().state;
     final projects = state.assigned(bot).map((p) => p.name).join(' · ');
-    final preview = bot.error != null ? botProblem(l, bot) : bot.preview;
+    final preview = bot.error != null
+        ? botProblem(l, bot, compact: true)
+        : bot.preview;
     final secondary = botSecondaryText(context);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -471,17 +473,50 @@ class _BotCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (preview != null && preview.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 9),
-                  child: Text(
-                    preview,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+              if (bot.workerIssueId case final operation?)
+                TextButton(
+                  key: ValueKey('worker_issue_${bot.id}'),
+                  onPressed: () =>
+                      openBots(context, id: bot.id, operation: operation),
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          bot.error != null
+                              ? preview!
+                              : bot.workerIssueStatus == 'unknown'
+                              ? l.botInterrupted
+                              : l.botFailed,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        l.botViewRequest,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: secondary,
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, size: 16, color: secondary),
+                    ],
                   ),
-                ),
-              const SizedBox(height: 12),
+                )
+              else ...[
+                if (preview != null && preview.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 9),
+                    child: Text(
+                      preview,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+              ],
               _BotCardFooter(bot: bot, projects: projects),
             ],
           ),

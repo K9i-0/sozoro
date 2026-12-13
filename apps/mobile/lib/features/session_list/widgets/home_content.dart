@@ -698,19 +698,15 @@ class HomeContentState extends State<HomeContent> {
         BotStories(embedded: widget.embedded),
         RunningSessionsHeader(
           label: l.running,
-          emptyLabel: l.noActiveSessions,
+          emptyLabel: widget.sessions.isNotEmpty
+              ? l.noManualRunning
+              : l.noActiveSessions,
           color: appColors.statusOnline,
           usageSummary: usageSummary,
-          showEmptyMessage: !hasRunningSessions,
+          showEmptyMessage: running.isEmpty && !hasPendingActions,
           animate: hasActiveRunningSession,
           recordWidth: true,
         ),
-        if (cubit != null)
-          WorkerVisibility(
-            sessions: widget.sessions,
-            cubit: cubit,
-            bots: botState?.bots ?? const [],
-          ),
       ],
     );
 

@@ -116,6 +116,30 @@ void main() {
     bridge.dispose();
   });
 
+  testWidgets('keeps interruption details and worker links in Bots', (
+    tester,
+  ) async {
+    cubit.setBots([
+      BotProfile({
+        'id': 'issue',
+        'name': 'PdM',
+        'version': 1,
+        'provider': 'codex',
+        'error': 'interrupted',
+        'interruptedReason': 'bridge_restart',
+        'workerIssueId': 'operation',
+        'workerIssueStatus': 'unknown',
+      }),
+    ]);
+    await tester.pumpWidget(_wrap(cubit, const BotStories(embedded: false)));
+    expect(find.text('要確認'), findsOneWidget);
+    expect(find.byIcon(Icons.priority_high_rounded), findsNothing);
+    expect(_key('worker_issue_issue'), findsNothing);
+    await tester.pumpWidget(_wrap(cubit, const BotsScreen()));
+    expect(find.textContaining('Bridge の再起動'), findsOneWidget);
+    expect(_key('worker_issue_issue'), findsOneWidget);
+  });
+
   group('botStoryStatus priority', () {
     test(
       'follows calling > error > waiting > busy > unread > ready (ja/en)',
@@ -139,8 +163,8 @@ void main() {
           busy: true,
           unread: 'msg-1',
         );
-        expect(botStoryStatus(ja, errBot), 'エラー');
-        expect(botStoryStatus(en, errBot), 'Error');
+        expect(botStoryStatus(ja, errBot), '要確認');
+        expect(botStoryStatus(en, errBot), 'Check status');
 
         final waitBot = _profile(waiting: true, busy: true, unread: 'msg-1');
         expect(botStoryStatus(ja, waitBot), '確認待ち');
@@ -199,8 +223,8 @@ void main() {
         expect(statusText('call').data, '通話中');
         expect(statusText('call').style?.color, colors.primary);
 
-        expect(statusText('err').data, 'エラー');
-        expect(statusText('err').style?.color, colors.error);
+        expect(statusText('err').data, '要確認');
+        expect(statusText('err').style?.color, secondary);
 
         expect(statusText('wait').data, '確認待ち');
         expect(statusText('wait').style?.color, colors.tertiary);

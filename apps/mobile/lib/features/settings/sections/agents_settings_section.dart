@@ -10,6 +10,7 @@ import '../../../models/new_session_tab.dart';
 import '../../../services/bridge_service.dart';
 import '../../ai_settings/ai_settings_files_screen.dart';
 import '../../antigravity_permissions/antigravity_permissions_screen.dart';
+import '../../session_list/state/session_list_cubit.dart';
 import '../models/settings_catalog.dart';
 import '../state/settings_cubit.dart';
 import '../state/settings_state.dart';
@@ -43,6 +44,7 @@ class AgentsSettingsSection extends StatelessWidget {
       state.newSessionTabs,
       antigravity: state.showAntigravityTab,
     );
+    final sessions = context.watch<SessionListCubit?>();
     final hasSessionOptions = visibility.codexEnabled;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -239,6 +241,19 @@ class AgentsSettingsSection extends StatelessWidget {
                 subtitle: l.showBridgeNameInSessionListSubtitle,
                 value: state.showBridgeNameInSessionList,
                 onChanged: cubit.setShowBridgeNameInSessionList,
+              ),
+            ),
+            SettingsItem(
+              id: SettingsEntryIds.hideRunningWorkers,
+              child: SettingsSwitchTile(
+                key: const ValueKey('hide_running_workers_toggle'),
+                icon: Icons.account_tree_outlined,
+                title: l.hideRunningWorkers,
+                subtitle: l.hideRunningWorkersSubtitle,
+                value: sessions?.state.runningManualOnly ?? false,
+                onChanged: sessions != null && sessions.canSetRunningManualOnly
+                    ? sessions.setRunningManualOnly
+                    : null,
               ),
             ),
             SettingsItem(

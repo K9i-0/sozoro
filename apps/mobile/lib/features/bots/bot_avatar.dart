@@ -79,12 +79,14 @@ class BotAvatar extends StatefulWidget {
     this.preview,
     this.size = 48,
     this.showStatus = true,
+    this.showError = true,
   }) : plain = false;
 
   /// A static sender icon for a message or a session's project label.
   const BotAvatar.inline({super.key, required this.bot})
     : size = inlineSize,
       plain = true,
+      showError = false,
       showStatus = false,
       preview = null;
 
@@ -95,6 +97,7 @@ class BotAvatar extends StatefulWidget {
   final double size;
   final bool plain;
   final bool showStatus;
+  final bool showError;
 
   @override
   State<BotAvatar> createState() => _BotAvatarState();
@@ -135,7 +138,7 @@ class _BotAvatarState extends State<BotAvatar> {
     final bot = widget.bot;
     final colors = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context);
-    final error = widget.showStatus && bot?.error != null;
+    final error = widget.showStatus && widget.showError && bot?.error != null;
     final waiting = widget.showStatus && bot?.waiting == true;
     final busy = widget.showStatus && bot?.busy == true;
     final size = widget.size;

@@ -76,8 +76,7 @@ String botStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
 
 String botStoryStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
   BotProfile(calling: true) => l.botConnected,
-  BotProfile(error: 'interrupted') => l.botInterruptedShort,
-  BotProfile(error: final e?) when e.isNotEmpty => l.botError,
+  BotProfile(hasIssue: true) => l.botUnknown,
   BotProfile(waiting: true) => l.botWaiting,
   BotProfile(busy: true) => l.botBusy,
   BotProfile(unread: final id?) when id.isNotEmpty => l.botUnreadShort,
@@ -88,7 +87,7 @@ Color botStoryStatusColor(BuildContext context, BotProfile bot) {
   final colors = Theme.of(context).colorScheme;
   return switch (bot) {
     BotProfile(calling: true) => colors.primary,
-    BotProfile(error: final e?) when e.isNotEmpty => colors.error,
+    BotProfile(hasIssue: true) => botSecondaryText(context),
     BotProfile(waiting: true) => colors.tertiary,
     BotProfile(busy: true) => colors.primary,
     BotProfile(unread: final id?) when id.isNotEmpty => colors.primary,
@@ -98,7 +97,7 @@ Color botStoryStatusColor(BuildContext context, BotProfile bot) {
 
 bool botStoryStatusEmphasized(BotProfile bot) =>
     bot.calling ||
-    (bot.error?.isNotEmpty ?? false) ||
+    bot.hasIssue ||
     bot.waiting ||
     bot.busy ||
     (bot.unread?.isNotEmpty ?? false);
@@ -134,13 +133,14 @@ String operationStatus(AppLocalizations l, BotOperation op) {
   };
 }
 
-String botProblem(AppLocalizations l, BotProfile bot) {
+String botProblem(AppLocalizations l, BotProfile bot, {bool compact = false}) {
   if (bot.error != 'interrupted') return botError(l, bot.error!);
   final reason = switch (bot.interruptedReason) {
     'bridge_restart' => l.botInterruptedByRestart,
     'bot_disabled' => l.botInterruptedByDisable,
     _ => l.botInterrupted,
   };
+  if (compact) return reason;
   return '$reason\n${l.botInterruptionHint}';
 }
 

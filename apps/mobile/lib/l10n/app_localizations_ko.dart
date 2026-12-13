@@ -2609,6 +2609,16 @@ class AppLocalizationsKo extends AppLocalizations {
       '연결된 Mac 또는 PC의 이름을 세션 목록 헤더에 표시합니다.';
 
   @override
+  String get hideRunningWorkers => '실행 중 목록에서 워커 숨기기';
+
+  @override
+  String get hideRunningWorkersSubtitle =>
+      '이 Bridge에서 직접 시작한 세션을 표시합니다. 승인 대기나 오류 등 확인이 필요한 워커는 계속 표시됩니다.';
+
+  @override
+  String get noManualRunning => '직접 시작한 실행 중 세션이 없습니다';
+
+  @override
   String get prioritizePinnedRunningSessions => '고정한 실행 중 세션을 위에 표시';
 
   @override
@@ -6102,18 +6112,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sessionWorkersOnly => '워커만';
 
   @override
-  String showHiddenWorkers(int count) {
-    return '숨겨진 워커 $count개 표시';
-  }
-
-  @override
-  String get hideWorkersAgain => '워커 다시 숨기기';
-
-  @override
   String get botWorkerHistory => '이 Bot의 기록';
-
-  @override
-  String get workerAttentionVisible => '확인이 필요한 워커는 계속 표시됩니다';
 
   @override
   String get botWorkers => '담당 작업 세션';

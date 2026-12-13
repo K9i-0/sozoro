@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:ccpocket/features/settings/models/settings_catalog.dart';
+import 'package:ccpocket/features/settings/sections/agents_settings_section.dart';
+import 'package:ccpocket/features/settings/state/settings_cubit.dart';
+
 import 'package:ccpocket/features/session_list/state/recent_session_filters.dart';
 import 'package:ccpocket/features/session_list/state/session_list_cubit.dart';
 import 'package:ccpocket/features/session_list/state/session_list_state.dart';
@@ -24,6 +28,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Minimal mock for BridgeService that satisfies SessionListCubit.
 class _MockBridgeService extends BridgeService {
+  @override
+  String? get lastUrl => 'ws://example.test:8766';
+
   final _recentSessionsController =
       StreamController<List<RecentSession>>.broadcast();
   final _projectHistoryController = StreamController<List<String>>.broadcast();
@@ -254,6 +261,40 @@ void main() {
     await revenueCatService.dispose();
   });
 
+  testWidgets('changes the Running filter in agent settings', (tester) async {
+    final settings = SettingsCubit(await SharedPreferences.getInstance());
+    addTearDown(settings.close);
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider.value(value: settings),
+          BlocProvider.value(value: cubit),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('ja'),
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AgentsSettingsSection(
+                state: settings.state,
+                visibility: const SettingsVisibility(hasBridgeUrl: true),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final toggle = find.byKey(const ValueKey('hide_running_workers_toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(cubit.state.runningManualOnly, isTrue);
+    expect(cubit.state.recentOrigin, RecentOrigin.all);
+  });
+
   testWidgets('history shortcut scrolls past a long Running list', (
     tester,
   ) async {
@@ -276,7 +317,7 @@ void main() {
   });
 
   testWidgets(
-    'hides even pinned workers, keeps approvals actionable, dedupes history and expands temporarily',
+    'hides even pinned workers, keeps approvals actionable, dedupes history and has no inline filter',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(500, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -327,9 +368,9 @@ void main() {
       await tester.pump();
       Finder key(String id) => find.byKey(ValueKey(id));
       expect(key('running_session_hidden'), findsOneWidget);
-      await tester.tap(key('running_origin_filter'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Manual only'));
+      expect(key('running_origin_filter'), findsNothing);
+      expect(key('running_workers_toggle'), findsNothing);
+      cubit.setRunningManualOnly(true);
       await tester.pumpAndSettle();
       expect(key('running_session_hidden'), findsNothing);
       expect(find.text('test prompt for thread-hidden'), findsNothing);
@@ -340,13 +381,9 @@ void main() {
       await tester.tap(key('approve_button'));
       await tester.pump();
       expect(approved, 'review/req');
-      await tester.tap(key('running_workers_toggle'));
+      cubit.setRunningManualOnly(false);
       await tester.pump();
       expect(key('running_session_hidden'), findsOneWidget);
-      expect(cubit.state.runningManualOnly, true);
-      await tester.tap(key('running_workers_toggle'));
-      await tester.pump();
-      expect(key('running_session_hidden'), findsNothing);
     },
   );
 

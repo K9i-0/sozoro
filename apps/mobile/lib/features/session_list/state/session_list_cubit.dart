@@ -165,21 +165,17 @@ class SessionListCubit extends Cubit<SessionListState> {
       _originByBridge[key] ??
       RecentOrigin.restore(_prefs.getString('recent_origin_v1.$key'));
 
+  bool get canSetRunningManualOnly => _currentBridgeKey != null;
+
   void setRunningManualOnly(bool value) {
     final key = _currentBridgeKey;
-    emit(state.copyWith(runningManualOnly: value, workersExpanded: false));
+    emit(state.copyWith(runningManualOnly: value));
     if (key == null) return;
     _runningByBridge[key] = value;
     _filterPersistQueue = _filterPersistQueue.then((_) async {
       await _preferencesLoaded;
       await _prefs.setBool('running_manual_v1.$key', value);
     });
-  }
-
-  void toggleWorkersExpanded() {
-    if (state.runningManualOnly) {
-      emit(state.copyWith(workersExpanded: !state.workersExpanded));
-    }
   }
 
   void _saveOrigin(RecentOrigin origin) {
@@ -313,7 +309,6 @@ class SessionListCubit extends Cubit<SessionListState> {
       _forOrigin(origin).copyWith(
         filters: state.filters.copyWith(projectKeys: restoredProjects),
         runningManualOnly: _runningFor(bridgeKey),
-        workersExpanded: false,
         recentOrigin: origin,
       ),
     );
@@ -576,7 +571,6 @@ class SessionListCubit extends Cubit<SessionListState> {
           filters: state.filters.copyWith(projectKeys: const {}),
           recentOrigin: RecentOrigin.all,
           runningManualOnly: false,
-          workersExpanded: false,
         ),
       );
       return;
@@ -1057,7 +1051,6 @@ class SessionListCubit extends Cubit<SessionListState> {
         filters: state.filters.copyWith(projectKeys: const {}),
         recentOrigin: RecentOrigin.all,
         runningManualOnly: false,
-        workersExpanded: false,
       ),
     );
   }

@@ -60,7 +60,6 @@ abstract class SessionListState with _$SessionListState {
     @Default(false) bool namedOnly,
 
     @Default(false) bool runningManualOnly,
-    @Default(false) bool workersExpanded,
     @Default(RecentOrigin.all) RecentOrigin recentOrigin,
 
     /// Projects (multi-select), period, pinned only and content search.

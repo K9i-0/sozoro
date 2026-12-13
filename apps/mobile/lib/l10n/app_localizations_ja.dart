@@ -2594,6 +2594,15 @@ class AppLocalizationsJa extends AppLocalizations {
       '接続中の Mac / PC の名前をセッション一覧のヘッダーに表示します。';
 
   @override
+  String get hideRunningWorkers => '実行中のワーカーを隠す';
+
+  @override
+  String get hideRunningWorkersSubtitle => 'この接続先で手動起動したセッションと、要対応のワーカーを表示します。';
+
+  @override
+  String get noManualRunning => '手動で起動したセッションはありません';
+
+  @override
   String get prioritizePinnedRunningSessions => 'ピン留めした実行中セッションを上に表示';
 
   @override
@@ -6061,18 +6070,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sessionWorkersOnly => 'ワーカーのみ';
 
   @override
-  String showHiddenWorkers(int count) {
-    return 'ワーカー$count件を表示';
-  }
-
-  @override
-  String get hideWorkersAgain => 'ワーカーを再び隠す';
-
-  @override
   String get botWorkerHistory => 'このBotの履歴';
-
-  @override
-  String get workerAttentionVisible => '要対応のワーカーは表示されます';
 
   @override
   String get botWorkers => '担当 worker';

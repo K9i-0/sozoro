@@ -311,7 +311,7 @@ void main() {
       expect(cubit.state.hasMore, isFalse);
     });
 
-    test('restores independent origins by bridge and never persists temporary expansion', () async {
+    test('restores independent origins by bridge', () async {
       mockBridge.supportsFilters = true;
       mockBridge.mockLastUrl = 'ws://one:8766?token=private';
       mockBridge.emitConnected();
@@ -319,8 +319,6 @@ void main() {
       expect(cubit.state.runningManualOnly, isFalse);
       expect(cubit.state.recentOrigin, RecentOrigin.all);
       cubit.setRunningManualOnly(true);
-      cubit.toggleWorkersExpanded();
-      expect(cubit.state.workersExpanded, isTrue);
       cubit.setProjectFilters({'project:a', 'project:b'});
       cubit.togglePinnedOnly();
       cubit.selectRecentOrigin(const RecentOrigin.bot('abc'));
@@ -336,7 +334,6 @@ void main() {
       mockBridge.emitConnected();
       await Future<void>.delayed(Duration.zero);
       expect(cubit.state.runningManualOnly, isFalse);
-      expect(cubit.state.workersExpanded, isFalse);
       expect(cubit.state.recentOrigin, RecentOrigin.all);
       cubit.selectRecentOrigin(RecentOrigin.manual);
       expect(mockBridge.lastExtraFilters.originBotId, isNull);
@@ -346,7 +343,6 @@ void main() {
       cubit = SessionListCubit(bridge: mockBridge);
       await Future<void>.delayed(Duration.zero);
       expect(cubit.state.runningManualOnly, isTrue);
-      expect(cubit.state.workersExpanded, isFalse);
       expect(cubit.state.recentOrigin, const RecentOrigin.bot('abc'));
       cubit.clearFilters();
       expect(cubit.state.recentOrigin, RecentOrigin.all);

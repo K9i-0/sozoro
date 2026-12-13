@@ -148,6 +148,7 @@ abstract final class SettingsEntryIds {
   static const extendedCodexEfforts = 'extended_codex_efforts';
   static const showHiddenDirectories = 'show_hidden_directories';
   static const showBridgeName = 'show_bridge_name';
+  static const hideRunningWorkers = 'hide_running_workers';
   static const prioritizePinnedRunningSessions =
       'prioritize_pinned_running_sessions';
   static const terminalApp = 'terminal_app';
@@ -467,6 +468,12 @@ final List<SettingsEntry> settingsEntries = [
     category: SettingsCategory.agents,
     title: (l) => l.showBridgeNameInSessionList,
     keywords: 'bridge name session list mac pc マシン名 接続先',
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.hideRunningWorkers,
+    category: SettingsCategory.agents,
+    title: (l) => l.hideRunningWorkers,
+    keywords: 'bot worker running manual filter フィルタ 手動のみ 起動元 ワーカー',
   ),
   SettingsEntry(
     id: SettingsEntryIds.prioritizePinnedRunningSessions,

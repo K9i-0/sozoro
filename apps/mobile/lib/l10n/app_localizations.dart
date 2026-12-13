@@ -4874,6 +4874,24 @@ abstract class AppLocalizations {
   /// **'接続中の Mac / PC の名前をセッション一覧のヘッダーに表示します。'**
   String get showBridgeNameInSessionListSubtitle;
 
+  /// No description provided for @hideRunningWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'実行中のワーカーを隠す'**
+  String get hideRunningWorkers;
+
+  /// No description provided for @hideRunningWorkersSubtitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'この接続先で手動起動したセッションと、要対応のワーカーを表示します。'**
+  String get hideRunningWorkersSubtitle;
+
+  /// No description provided for @noManualRunning.
+  ///
+  /// In ja, this message translates to:
+  /// **'手動で起動したセッションはありません'**
+  String get noManualRunning;
+
   /// No description provided for @prioritizePinnedRunningSessions.
   ///
   /// In ja, this message translates to:
@@ -11225,29 +11243,11 @@ abstract class AppLocalizations {
   /// **'ワーカーのみ'**
   String get sessionWorkersOnly;
 
-  /// No description provided for @showHiddenWorkers.
-  ///
-  /// In ja, this message translates to:
-  /// **'ワーカー{count}件を表示'**
-  String showHiddenWorkers(int count);
-
-  /// No description provided for @hideWorkersAgain.
-  ///
-  /// In ja, this message translates to:
-  /// **'ワーカーを再び隠す'**
-  String get hideWorkersAgain;
-
   /// No description provided for @botWorkerHistory.
   ///
   /// In ja, this message translates to:
   /// **'このBotの履歴'**
   String get botWorkerHistory;
-
-  /// No description provided for @workerAttentionVisible.
-  ///
-  /// In ja, this message translates to:
-  /// **'要対応のワーカーは表示されます'**
-  String get workerAttentionVisible;
 
   /// No description provided for @botWorkers.
   ///

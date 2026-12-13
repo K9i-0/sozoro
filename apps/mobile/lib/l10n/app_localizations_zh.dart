@@ -2563,6 +2563,16 @@ class AppLocalizationsZh extends AppLocalizations {
       '在会话列表顶部显示当前连接的 Mac 或 PC 的名称。';
 
   @override
+  String get hideRunningWorkers => '在运行中隐藏工作会话';
+
+  @override
+  String get hideRunningWorkersSubtitle =>
+      '显示在此 Bridge 上手动启动的会话。需要审批或出现错误等需要关注的工作会话仍会显示。';
+
+  @override
+  String get noManualRunning => '没有正在运行的手动启动会话';
+
+  @override
   String get prioritizePinnedRunningSessions => '置顶的运行中会话优先显示';
 
   @override
@@ -5986,18 +5996,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionWorkersOnly => '仅工作会话';
 
   @override
-  String showHiddenWorkers(int count) {
-    return '显示 $count 个已隐藏的工作会话';
-  }
-
-  @override
-  String get hideWorkersAgain => '再次隐藏工作会话';
-
-  @override
   String get botWorkerHistory => '此 Bot 的历史记录';
-
-  @override
-  String get workerAttentionVisible => '需要处理的工作会话仍会显示';
 
   @override
   String get botWorkers => '工作会话';

@@ -2689,6 +2689,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Show the name of the connected Mac or PC in the session list header.';
 
   @override
+  String get hideRunningWorkers => 'Hide workers in Running';
+
+  @override
+  String get hideRunningWorkersSubtitle =>
+      'Show sessions you started on this Bridge. Workers that need attention, such as approvals or errors, stay visible.';
+
+  @override
+  String get noManualRunning => 'No manually started sessions are running';
+
+  @override
   String get prioritizePinnedRunningSessions => 'Pinned running sessions first';
 
   @override
@@ -6302,18 +6312,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionWorkersOnly => 'Workers only';
 
   @override
-  String showHiddenWorkers(int count) {
-    return 'Show $count hidden workers';
-  }
-
-  @override
-  String get hideWorkersAgain => 'Hide workers again';
-
-  @override
   String get botWorkerHistory => 'History for this bot';
-
-  @override
-  String get workerAttentionVisible => 'Workers needing attention stay visible';
 
   @override
   String get botWorkers => 'Workers';
