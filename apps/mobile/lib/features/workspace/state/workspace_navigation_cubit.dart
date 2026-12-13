@@ -160,6 +160,21 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
 
   void closeSession({int? entry}) {
     if (entry != null && entry != state.sessionEntry) return;
+    // A worker can stop behind its Bot chat. Keep the overlay page (and
+    // its draft/scroll state) while removing the underlying session.
+    if (state.overlay == WorkspaceCenterOverlay.bots) {
+      emit(
+        state.copyWith(
+          selection: null,
+          liveSessionId: null,
+          tool: null,
+          terminal: null,
+          terminalInFront: false,
+          centerInFront: true,
+        ),
+      );
+      return;
+    }
     reset();
   }
 
