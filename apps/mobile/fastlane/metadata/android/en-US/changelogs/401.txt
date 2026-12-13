@@ -1,0 +1,5 @@
+• Bots: delegate to Codex/Antigravity, manage personas, memories, models, and schedules (Bridge 1.143.0+; persona/schedules 1.144.0+)
+• Unified bot composer, Stories status labels, modal project picker, and experimental Codex voice calls
+• 360° panorama viewer and up to 64 MB images in File Peek (Bridge 1.139.0+)
+• Codex Persistent mode; independent Claude turn/task stop (Bridge 1.141.0+); async questions
+• Recent session sort/pin filter; sozoro/ccpocket compatibility & fixes
