@@ -676,6 +676,17 @@ void main() {
         await tester.tap(_key('bot_schedule_edit_sched-1'));
         await tester.pumpAndSettle();
 
+        // All 7 weekday chips stay on a single crisp row.
+        final sunTop = tester.getTopLeft(_key('bot_schedule_day_0')).dy;
+        final satTop = tester.getTopLeft(_key('bot_schedule_day_6')).dy;
+        expect(satTop, closeTo(sunTop, 1.0));
+        expect(
+          tester
+              .widget<ChoiceChip>(_key('bot_schedule_timing_weekly'))
+              .showCheckmark,
+          isFalse,
+        );
+
         // Toggle weekday shortcut (週末) and remove one time (18:00).
         await tester.ensureVisible(_key('bot_schedule_shortcut_weekends'));
         await tester.pumpAndSettle();

@@ -1614,6 +1614,7 @@ class _BotScheduleEditorSheetState extends State<BotScheduleEditorSheet> {
                           ])
                             ChoiceChip(
                               key: ValueKey('bot_schedule_timing_$kind'),
+                              showCheckmark: false,
                               label: Text(label),
                               selected: _timingKind == kind,
                               onSelected: (_) => setState(() {
@@ -1695,6 +1696,7 @@ class _BotScheduleEditorSheetState extends State<BotScheduleEditorSheet> {
                             ])
                               ChoiceChip(
                                 key: ValueKey('bot_schedule_trigger_$trigger'),
+                                showCheckmark: false,
                                 label: Text(scheduleTriggerLabel(l, trigger)),
                                 selected: _trigger == trigger,
                                 onSelected: (_) => setState(() {
@@ -1712,6 +1714,7 @@ class _BotScheduleEditorSheetState extends State<BotScheduleEditorSheet> {
                             for (final rt in const ['bash', 'node', 'python3'])
                               ChoiceChip(
                                 key: ValueKey('bot_schedule_runtime_$rt'),
+                                showCheckmark: false,
                                 label: Text(rt),
                                 selected: _runtime == rt,
                                 onSelected: (_) => setState(() {
@@ -1792,8 +1795,12 @@ class _BotScheduleEditorSheetState extends State<BotScheduleEditorSheet> {
                 child: Row(
                   children: [
                     Expanded(
+                      flex: 3,
                       child: OutlinedButton.icon(
                         key: const ValueKey('bot_schedule_ask_bot'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
                         onPressed: _saving
                             ? null
                             : () => Navigator.pop(
@@ -1809,11 +1816,16 @@ class _BotScheduleEditorSheetState extends State<BotScheduleEditorSheet> {
                           Icons.chat_bubble_outline_rounded,
                           size: 16,
                         ),
-                        label: Text(l.botScheduleAskBotToRevise),
+                        label: Text(
+                          l.botScheduleAskBotToRevise,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
+                      flex: 2,
                       child: FilledButton(
                         key: const ValueKey('bot_schedule_save'),
                         onPressed: _saving ? null : _save,
@@ -1824,7 +1836,11 @@ class _BotScheduleEditorSheetState extends State<BotScheduleEditorSheet> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : Text(l.save),
+                            : Text(
+                                l.save,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                       ),
                     ),
                   ],
@@ -1902,26 +1918,44 @@ class _WeeklyDaysEditor extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+        Row(
           children: [
-            for (var d = 0; d < 7; d++)
-              FilterChip(
-                key: ValueKey('bot_schedule_day_$d'),
-                showCheckmark: false,
-                label: Text(scheduleWeekdayLabel(l, d)),
-                selected: selectedDays.contains(d),
-                onSelected: (selected) {
-                  final next = Set<int>.of(selectedDays);
-                  if (selected) {
-                    next.add(d);
-                  } else if (next.length > 1) {
-                    next.remove(d);
-                  }
-                  onChanged(next);
-                },
+            for (var d = 0; d < 7; d++) ...[
+              if (d > 0) const SizedBox(width: 4),
+              Expanded(
+                child: FilterChip(
+                  key: ValueKey('bot_schedule_day_$d'),
+                  showCheckmark: false,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 6,
+                  ),
+                  labelPadding: EdgeInsets.zero,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  label: SizedBox(
+                    width: double.infinity,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        scheduleWeekdayLabel(l, d),
+                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                  selected: selectedDays.contains(d),
+                  onSelected: (selected) {
+                    final next = Set<int>.of(selectedDays);
+                    if (selected) {
+                      next.add(d);
+                    } else if (next.length > 1) {
+                      next.remove(d);
+                    }
+                    onChanged(next);
+                  },
+                ),
               ),
+            ],
           ],
         ),
       ],
@@ -1962,6 +1996,7 @@ class _MonthlyDayEditor extends StatelessWidget {
         const SizedBox(width: 8),
         ChoiceChip(
           key: const ValueKey('bot_schedule_month_end'),
+          showCheckmark: false,
           label: Text(l.botScheduleMonthEnd),
           selected: dayOfMonth == -1,
           onSelected: (selected) => onChanged(selected ? -1 : 1),
@@ -2052,6 +2087,7 @@ class _IntervalTimingEditor extends StatelessWidget {
             const SizedBox(width: 8),
             ChoiceChip(
               key: const ValueKey('bot_schedule_interval_min'),
+              showCheckmark: false,
               label: Text(l.botScheduleUnitMinutes),
               selected: !isHours,
               onSelected: (_) => onUnitChanged(false),
@@ -2059,6 +2095,7 @@ class _IntervalTimingEditor extends StatelessWidget {
             const SizedBox(width: 6),
             ChoiceChip(
               key: const ValueKey('bot_schedule_interval_hr'),
+              showCheckmark: false,
               label: Text(l.botScheduleUnitHours),
               selected: isHours,
               onSelected: (_) => onUnitChanged(true),
