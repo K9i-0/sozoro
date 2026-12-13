@@ -15,7 +15,6 @@ import { isPathAllowed, isPathReadable } from "./websocket/file-access.js";
 function fakeServer() {
   const server = {
     allowedDirs: ["/home/u"],
-    readOnlyDirs: [] as string[],
     fileDownloadAllowAllPaths: false,
     platform: "darwin" as NodeJS.Platform,
     broadcastSessionList: vi.fn(),
@@ -26,14 +25,13 @@ function fakeServer() {
 
 function save(server: LiveSettingsServer, saved: BridgeSettings) {
   const env: NodeJS.ProcessEnv = {};
-  const applied = applyBridgeConfig({}, env, "/home/u", "darwin");
+  const applied = applyBridgeConfig({}, env, "/home/u");
   return applyLiveBridgeSettings(
     applied,
     saved,
     (change) => applyLiveSetting(server, change, "darwin", "/home/u"),
     env,
     "/home/u",
-    "darwin",
   );
 }
 
@@ -61,13 +59,11 @@ describe("applyLiveSetting", () => {
 
     const keys = save(server, {
       allowedDirs: ["/work/a"],
-      readOnlyDirs: ["/tmp"],
       fileDownloadAllowAllPaths: true,
     });
 
     expect(keys).toEqual([
       "allowedDirs",
-      "readOnlyDirs",
       "fileDownloadAllowAllPaths",
     ]);
     // Narrowing takes effect: the old root is refused right away.
@@ -77,54 +73,15 @@ describe("applyLiveSetting", () => {
     expect(server.fileDownloadAllowAllPaths).toBe(true);
     expect(server.broadcastSessionList).toHaveBeenCalledTimes(1);
 
+    const env: NodeJS.ProcessEnv = {};
+    const applied = applyBridgeConfig({ fileDownloadAllowAllPaths: true }, env);
+    applyLiveBridgeSettings(applied, {}, (change) => applyLiveSetting(server, change), env);
+    expect(isPathReadable(ws, "/tmp/notes.md")).toBe(false);
+
     // "*" lifts the restriction.
     save(server, { allowedDirs: ["*"] });
     expect(server.allowedDirs).toEqual([]);
     expect(isPathAllowed(ws, "/anywhere")).toBe(true);
-  });
-
-  it("can explicitly clear readOnlyDirs and reset back to defaults live", () => {
-    const server = fakeServer();
-    const ws = server as unknown as BridgeWebSocketServer;
-    const env: NodeJS.ProcessEnv = {};
-    const applied = applyBridgeConfig({}, env, "/home/u", "darwin");
-
-    // Explicitly clearing readOnlyDirs disables the default roots.
-    applyLiveBridgeSettings(
-      applied,
-      { allowedDirs: ["/work/a"], readOnlyDirs: [] },
-      (change) => applyLiveSetting(server, change, "darwin", "/home/u"),
-      env,
-      "/home/u",
-      "darwin",
-    );
-    expect(env.BRIDGE_READONLY_DIRS).toBe("none");
-    expect(server.readOnlyDirs).toEqual([]);
-    expect(isPathReadable(ws, "/tmp/notes.md")).toBe(false);
-    expect(
-      isPathReadable(
-        ws,
-        "/home/u/.gemini/antigravity-cli/brain/s1/learning_proposal.md",
-      ),
-    ).toBe(false);
-
-    // Removing the saved setting restores the default tmp + Antigravity roots.
-    applyLiveBridgeSettings(
-      applied,
-      { allowedDirs: ["/work/a"] },
-      (change) => applyLiveSetting(server, change, "darwin", "/home/u"),
-      env,
-      "/home/u",
-      "darwin",
-    );
-    expect(env.BRIDGE_READONLY_DIRS).toBeUndefined();
-    expect(isPathReadable(ws, "/tmp/notes.md")).toBe(true);
-    expect(
-      isPathReadable(
-        ws,
-        "/home/u/.gemini/antigravity-cli/brain/s1/learning_proposal.md",
-      ),
-    ).toBe(true);
   });
 
   it("replaces the Antigravity key new sessions use", () => {

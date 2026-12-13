@@ -1,9 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../settings/widgets/settings_tiles.dart';
-import '../data/local_bridge_client.dart';
 import '../data/local_bridge_models.dart';
 import '../state/local_bridge_state.dart';
 import 'local_bridge_setting_editors.dart';
@@ -59,16 +57,10 @@ final _groups = <_SettingGroupInfo>[
       (l) => l.localBridgeSettingAllowedDirsDesc,
     ),
     LocalBridgeSettingInfo(
-      'readOnlyDirs',
-      Icons.folder_special_outlined,
-      (l) => l.localBridgeSettingReadOnlyDirs,
-      (l) => l.localBridgeSettingReadOnlyDirsDesc,
-    ),
-    LocalBridgeSettingInfo(
       'fileDownloadAllowAllPaths',
-      Icons.download_rounded,
-      (l) => l.localBridgeSettingFileDownloadAllowAllPaths,
-      (l) => l.localBridgeSettingFileDownloadAllowAllPathsDesc,
+      Icons.folder_shared_outlined,
+      (l) => l.localBridgeSettingFileAccess,
+      (l) => l.localBridgeSettingFileAccessDesc,
     ),
   ]),
   _SettingGroupInfo((l) => l.localBridgeGroupAgents, [
@@ -137,36 +129,13 @@ final _groups = <_SettingGroupInfo>[
   ]),
 ];
 
-/// Folders outside projects that agents commonly write files to, offered as
-/// one-tap additions to the view-only folders.
-List<FolderSuggestion> readOnlyFolderSuggestions(
-  AppLocalizations l, {
-  String? home,
-  TargetPlatform? platform,
-}) {
-  final isMac = (platform ?? defaultTargetPlatform) == TargetPlatform.macOS;
-  final userHome = home ?? realHomeDirectory();
-  return [
-    FolderSuggestion(
-      id: 'tmp',
-      title: l.localBridgeFolderSuggestionTmpTitle,
-      description: l.localBridgeFolderSuggestionTmpDesc,
-      // On macOS /tmp is a link to /private/tmp and agents report either
-      // spelling; the Bridge checks the path as written first.
-      paths: ['/tmp', if (isMac) '/private/tmp'],
-    ),
-    FolderSuggestion(
-      id: 'antigravity',
-      title: l.localBridgeFolderSuggestionAntigravityTitle,
-      description: l.localBridgeFolderSuggestionAntigravityDesc,
-      // The default profile, and the one the Bridge uses with an API key.
-      paths: [
-        '$userHome/.gemini/antigravity-cli/brain',
-        '$userHome/.gemini/antigravity-cli-ccpocket-apikey/brain',
-      ],
-    ),
-  ];
-}
+// Older Bridges expose separate preview roots and a download-only switch.
+final _legacyDownload = LocalBridgeSettingInfo(
+  'fileDownloadAllowAllPaths',
+  Icons.download_rounded,
+  (l) => l.localBridgeSettingFileDownloadAllowAllPaths,
+  (l) => l.localBridgeSettingFileDownloadAllowAllPathsDesc,
+);
 
 /// Every Bridge setting the config file can hold, grouped.
 class LocalBridgeSettingsSection extends StatelessWidget {
@@ -194,7 +163,11 @@ class LocalBridgeSettingsSection extends StatelessWidget {
               for (final info in group.settings)
                 if (config.setting(info.key) case final setting?)
                   LocalBridgeSettingTile(
-                    info: info,
+                    info:
+                        info.key == _legacyDownload.key &&
+                            config.setting('readOnlyDirs') != null
+                        ? _legacyDownload
+                        : info,
                     setting: setting,
                     value: state.displayValue(setting),
                     edited: state.edits.containsKey(setting.key),
@@ -273,12 +246,6 @@ class LocalBridgeSettingTile extends StatelessWidget {
           if (value case final List<Object?> dirs) ...dirs.whereType<String>(),
         ],
         allowAll: setting.key == 'allowedDirs',
-        // Only the project folders need at least one entry.
-        allowEmpty: setting.key != 'allowedDirs',
-        saveEmptyAsList: setting.allowEmpty,
-        suggestions: setting.key == 'readOnlyDirs'
-            ? readOnlyFolderSuggestions(l)
-            : const [],
       ),
       LocalBridgeSettingType.enumeration => ChoiceSettingDialog(
         title: title,

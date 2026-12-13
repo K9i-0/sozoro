@@ -86,7 +86,6 @@ function server(options: { history?: string[]; allowed?: string[] } = {}) {
     sessionManager: { list: () => [] },
     platform: process.platform,
     allowedDirs: options.allowed ?? [join(base, "workspace")],
-    readOnlyDirs: [],
     editHomeDirForTest: home,
     send: (_ws: WebSocket, message: Record<string, unknown>) => {
       sent.push(message);

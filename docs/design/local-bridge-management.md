@@ -117,7 +117,7 @@ phase of the Runner target, re-signed by `macos-release.yml`).
     listening socket, authentication of the connections that are already
     open, and the app-server that running Codex sessions share.
   - Live, for everything from the save on: `publicWsUrl`, `allowedDirs`
-    (clients get a new `session_list`), `readOnlyDirs`,
+    (clients get a new `session_list`),
     `fileDownloadAllowAllPaths`, `codexAssistModel`,
     `codexAssistReasoningEffort`.
   - Live, for sessions started after the save: `allowClaudeOAuth`,

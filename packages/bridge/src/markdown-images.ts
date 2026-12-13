@@ -229,7 +229,7 @@ function localPathFromDestination(rawDestination: string): string | null {
 
 export interface AssistantImageResolverOptions {
   imageStore: ImageStore;
-  /** Lexical read-access check (allowed + read-only directories). */
+  /** Lexical read-access check for file previews. */
   isPathReadable: (path: string) => boolean;
   /** Read-access check for a symlink-resolved path. */
   isCanonicalPathReadable: (path: string) => Promise<boolean>;

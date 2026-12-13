@@ -58,54 +58,23 @@ export async function isCanonicalPathAllowed(
   return false;
 }
 
-export function isPathInReadOnlyDir(
-  server: BridgeWebSocketServer,
-  path: string,
-): boolean {
-  if (privateBotPath(server, path)) return false;
-  return server.readOnlyDirs.some(
-    (dir) => isPathWithinAllowedDirectory(path, dir, server.platform),
-  );
-}
-
-export async function isCanonicalPathInReadOnlyDir(
-  server: BridgeWebSocketServer,
-  path: string,
-): Promise<boolean> {
-  if (privateBotPath(server, path)) return false;
-  for (const dir of server.readOnlyDirs) {
-    let canonicalDir = dir;
-    try {
-      canonicalDir = await realpath(dir);
-    } catch {
-      // Keep the configured path when the read-only root cannot be resolved.
-    }
-    if (isPathWithinAllowedDirectory(path, canonicalDir, server.platform)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Read access: allowed directories plus BRIDGE_READONLY_DIRS. Use only for
- * file preview, download, and reveal — never for projects or writes.
- */
+/** Shared by preview, download and reveal. Never use for projects or writes. */
 export function isPathReadable(
   server: BridgeWebSocketServer,
   path: string,
 ): boolean {
-  return isPathAllowed(server, path) || isPathInReadOnlyDir(server, path);
+  return server.fileDownloadAllowAllPaths
+    ? !privateBotPath(server, path)
+    : isPathAllowed(server, path);
 }
 
 export async function isCanonicalPathReadable(
   server: BridgeWebSocketServer,
   path: string,
 ): Promise<boolean> {
-  return (
-    (await isCanonicalPathAllowed(server, path)) ||
-    (await isCanonicalPathInReadOnlyDir(server, path))
-  );
+  return server.fileDownloadAllowAllPaths
+    ? !privateBotPath(server, path)
+    : isCanonicalPathAllowed(server, path);
 }
 
 export function sendFileDownloadError(
@@ -140,9 +109,7 @@ export async function prepareFileDownload(
   const requestedPath = pathApi.resolve(projectPath, request.filePath);
   if (
     !isPathAllowed(server, projectPath) ||
-    privateBotPath(server, requestedPath) ||
-    (!server.fileDownloadAllowAllPaths &&
-      !isPathReadable(server, requestedPath))
+    !isPathReadable(server, requestedPath)
   ) {
     sendFileDownloadError(
       server,
@@ -189,11 +156,7 @@ export async function prepareFileDownload(
     return;
   }
 
-  if (
-    privateBotPath(server, canonicalFilePath) ||
-    (!server.fileDownloadAllowAllPaths &&
-      !(await isCanonicalPathReadable(server, canonicalFilePath)))
-  ) {
+  if (!(await isCanonicalPathReadable(server, canonicalFilePath))) {
     sendFileDownloadError(
       server,
       ws,

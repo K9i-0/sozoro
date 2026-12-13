@@ -201,6 +201,15 @@ export async function handleReadFile(
         });
         return;
       }
+      if (!resolvedFileStat.isFile()) {
+        server.send(ws, {
+          type: "file_content",
+          ...responseMetadata,
+          content: "",
+          error: "Only regular files can be previewed.",
+        });
+        return;
+      }
       const ext = extname(absPath).toLowerCase();
       if (msg.type === "read_model_file") {
         const error =
@@ -496,7 +505,6 @@ async function fileEditScope(
       editHome(server).homeDir,
       editHome(server).env,
     ),
-    // BRIDGE_READONLY_DIRS grants reading only, so it is not consulted here.
     isAllowed: (canonicalPath) => isCanonicalPathAllowed(server, canonicalPath),
   };
 }

@@ -3426,8 +3426,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get finderRevealFailed => '无法在 Finder 中显示文件。请检查文件和 Bridge 连接。';
 
   @override
-  String get finderRevealNotAllowed =>
-      '此位置不在 Bridge 允许的文件夹内。将其添加到 Bridge 设置的“仅允许查看的文件夹”后即可显示。';
+  String get finderRevealNotAllowed => '此位置超出允许范围。请检查 Bridge 设置中的文件访问权限。';
 
   @override
   String get performanceModeBridgeUpdate => '请更新Bridge以减少网络流量。当前仅在界面上隐藏详情。';
@@ -4522,7 +4521,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localBridgeSettingAllowedDirs => '可打开项目的文件夹';
 
   @override
-  String get localBridgeSettingReadOnlyDirs => '仅允许查看的文件夹';
+  String get localBridgeSettingFileAccess => '允许查看和共享所有文件';
+
+  @override
+  String get localBridgeSettingFileAccessDesc =>
+      '已连接的设备可以预览和下载允许范围之外的文件。仅可在同一台 Mac 上通过 Finder 显示。';
 
   @override
   String get localBridgeSettingFileDownloadAllowAllPaths => '允许共享任何文件';
@@ -4709,10 +4712,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '只有这些文件夹内的文件夹可以作为项目打开（默认：主文件夹）';
 
   @override
-  String get localBridgeSettingReadOnlyDirsDesc =>
-      '即使在项目之外，也只允许预览、下载文件以及在 Finder 中显示';
-
-  @override
   String get localBridgeSettingAllowClaudeOAuthDesc =>
       '使用 Claude 订阅而不是 API 密钥运行 Claude Code。请先确认服务条款方面的风险再开启';
 
@@ -4747,25 +4746,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get localBridgeFoldersEmpty => '尚未添加文件夹';
-
-  @override
-  String get localBridgeFolderSuggestionsTitle => '常用文件夹';
-
-  @override
-  String get localBridgeFolderSuggestionAdded => '已添加';
-
-  @override
-  String get localBridgeFolderSuggestionTmpTitle => '临时文件夹';
-
-  @override
-  String get localBridgeFolderSuggestionTmpDesc => '代理经常把截图和生成的文件放在这里';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityTitle => 'Antigravity 产物';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityDesc =>
-      'Antigravity 在这里保存计划文档和生成的图片';
 
   @override
   String get localBridgeUnsavedChanges => '有未保存的更改';

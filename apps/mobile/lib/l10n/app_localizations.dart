@@ -6497,7 +6497,7 @@ abstract class AppLocalizations {
   /// No description provided for @finderRevealNotAllowed.
   ///
   /// In ja, this message translates to:
-  /// **'この場所はBridgeが許可したフォルダの外にあります。Bridge設定の「閲覧のみ許可するフォルダ」に追加すると表示できます。'**
+  /// **'この場所はBridgeの許可範囲外です。Bridge設定でファイルの閲覧範囲を確認してください。'**
   String get finderRevealNotAllowed;
 
   /// No description provided for @performanceModeBridgeUpdate.
@@ -8477,11 +8477,17 @@ abstract class AppLocalizations {
   /// **'プロジェクトを開けるフォルダ'**
   String get localBridgeSettingAllowedDirs;
 
-  /// No description provided for @localBridgeSettingReadOnlyDirs.
+  /// No description provided for @localBridgeSettingFileAccess.
   ///
   /// In ja, this message translates to:
-  /// **'閲覧のみ許可するフォルダ'**
-  String get localBridgeSettingReadOnlyDirs;
+  /// **'すべてのファイルの閲覧・共有を許可'**
+  String get localBridgeSettingFileAccess;
+
+  /// No description provided for @localBridgeSettingFileAccessDesc.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続端末から、許可フォルダ外のファイルもプレビュー・ダウンロードできます。Finderでの表示は同じMacに限ります。'**
+  String get localBridgeSettingFileAccessDesc;
 
   /// No description provided for @localBridgeSettingFileDownloadAllowAllPaths.
   ///
@@ -8825,12 +8831,6 @@ abstract class AppLocalizations {
   /// **'この中にあるフォルダだけをプロジェクトとして開けます（既定: ホームフォルダ）'**
   String get localBridgeSettingAllowedDirsDesc;
 
-  /// No description provided for @localBridgeSettingReadOnlyDirsDesc.
-  ///
-  /// In ja, this message translates to:
-  /// **'プロジェクトの外でも、ファイルのプレビュー・ダウンロード・Finder表示だけを許可します'**
-  String get localBridgeSettingReadOnlyDirsDesc;
-
   /// No description provided for @localBridgeSettingAllowClaudeOAuthDesc.
   ///
   /// In ja, this message translates to:
@@ -8890,42 +8890,6 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'フォルダはまだ登録されていません'**
   String get localBridgeFoldersEmpty;
-
-  /// No description provided for @localBridgeFolderSuggestionsTitle.
-  ///
-  /// In ja, this message translates to:
-  /// **'よく使われるフォルダ'**
-  String get localBridgeFolderSuggestionsTitle;
-
-  /// No description provided for @localBridgeFolderSuggestionAdded.
-  ///
-  /// In ja, this message translates to:
-  /// **'追加済み'**
-  String get localBridgeFolderSuggestionAdded;
-
-  /// No description provided for @localBridgeFolderSuggestionTmpTitle.
-  ///
-  /// In ja, this message translates to:
-  /// **'一時フォルダ'**
-  String get localBridgeFolderSuggestionTmpTitle;
-
-  /// No description provided for @localBridgeFolderSuggestionTmpDesc.
-  ///
-  /// In ja, this message translates to:
-  /// **'エージェントがスクリーンショットや生成したファイルの置き場によく使います'**
-  String get localBridgeFolderSuggestionTmpDesc;
-
-  /// No description provided for @localBridgeFolderSuggestionAntigravityTitle.
-  ///
-  /// In ja, this message translates to:
-  /// **'Antigravityの成果物'**
-  String get localBridgeFolderSuggestionAntigravityTitle;
-
-  /// No description provided for @localBridgeFolderSuggestionAntigravityDesc.
-  ///
-  /// In ja, this message translates to:
-  /// **'Antigravityが計画書や生成した画像を保存します'**
-  String get localBridgeFolderSuggestionAntigravityDesc;
 
   /// No description provided for @localBridgeUnsavedChanges.
   ///

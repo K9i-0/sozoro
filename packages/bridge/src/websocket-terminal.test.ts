@@ -124,7 +124,7 @@ async function connectTerminalClient(ws: WebSocket): Promise<void> {
 }
 
 describe("BridgeWebSocketServer remote terminal", () => {
-  it("advertises terminal_v1, enforces allowedDirs/readOnlyDirs, streams opt-in output, and cleans up", async () => {
+  it("advertises terminal_v1, enforces allowedDirs even with unrestricted previews, streams opt-in output, and cleans up", async () => {
     const allowedDir = await mkdtemp(join(tmpdir(), "sozoro-term-allowed-"));
     const readOnlyDir = await mkdtemp(join(tmpdir(), "sozoro-term-ro-"));
     const httpServer = createServer();
@@ -132,7 +132,7 @@ describe("BridgeWebSocketServer remote terminal", () => {
     const bridge = new BridgeWebSocketServer({
       server: httpServer,
       allowedDirs: [allowedDir],
-      readOnlyDirs: [readOnlyDir],
+      fileDownloadAllowAllPaths: true,
       terminalOutputBatchMs: 5,
       terminalBackendLoader: async () => ({
         spawn: (_file, _args, options) => {
@@ -171,7 +171,7 @@ describe("BridgeWebSocketServer remote terminal", () => {
         }),
       );
 
-      // Rejects readOnlyDirs
+      // Rejects paths outside project roots
       const roPromise = waitForMessage(
         ws,
         (m) => m.type === "terminal_open_result" && m.requestId === "req-ro",

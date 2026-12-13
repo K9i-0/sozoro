@@ -44,10 +44,8 @@ import {
   PromptHistoryStore,
 } from "./prompt-history-store.js";
 import {
-  defaultReadOnlyDirectories,
   directoryListWarnings,
   parseAllowedDirectories,
-  parseReadOnlyDirectories,
 } from "./path-utils.js";
 import { parseBridgePort } from "./bridge-port.js";
 import { listenForStartup } from "./server-listen.js";
@@ -93,13 +91,6 @@ export async function startServer() {
     process.platform,
     [homedir()],
   );
-  // Extra roots for file preview/download/reveal only (never projects).
-  const READONLY_DIRS = parseReadOnlyDirectories(
-    process.env.BRIDGE_READONLY_DIRS,
-    process.platform,
-    defaultReadOnlyDirectories(process.platform, homedir()),
-  );
-
   console.log("[bridge] Starting Sozoro Bridge server...");
 
   const { apiKey: API_KEY, source: apiKeySource } = await resolveApiKey({
@@ -135,19 +126,10 @@ export async function startServer() {
       ALLOWED_DIRS.length > 0 ? ALLOWED_DIRS.join(", ") : "(unrestricted)"
     }`,
   );
-  if (READONLY_DIRS.length > 0) {
-    console.log(`[bridge] Read-only dirs: ${READONLY_DIRS.join(", ")}`);
-  }
-  for (const warning of [
-    ...directoryListWarnings(
-      "BRIDGE_ALLOWED_DIRS",
-      process.env.BRIDGE_ALLOWED_DIRS,
-    ),
-    ...directoryListWarnings(
-      "BRIDGE_READONLY_DIRS",
-      process.env.BRIDGE_READONLY_DIRS,
-    ),
-  ]) {
+  for (const warning of directoryListWarnings(
+    "BRIDGE_ALLOWED_DIRS",
+    process.env.BRIDGE_ALLOWED_DIRS,
+  )) {
     console.warn(`[bridge] WARNING: ${warning}`);
   }
 
@@ -451,7 +433,6 @@ export async function startServer() {
     server: httpServer,
     apiKey: API_KEY,
     allowedDirs: ALLOWED_DIRS,
-    readOnlyDirs: READONLY_DIRS,
     fileDownloadAllowAllPaths: process.env.BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS === "1",
     imageStore,
     mediaStore,

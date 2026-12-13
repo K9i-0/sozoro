@@ -13,7 +13,6 @@ import {
   validateBridgeSettings,
   writeBridgeConfigFile,
 } from "./bridge-config.js";
-import { defaultReadOnlyDirectories } from "./path-utils.js";
 
 async function tempConfigPath(): Promise<string> {
   return join(await mkdtemp(join(tmpdir(), "bridge-config-")), "config.json");
@@ -38,7 +37,6 @@ describe("validateBridgeSettings", () => {
       allowClaudeOAuth: true,
       codexAppServerMode: "managed",
       publicWsUrl: "wss://example.test/bridge",
-      readOnlyDirs: null,
     });
     expect(errors).toEqual({});
     expect(settings).toEqual({
@@ -80,19 +78,22 @@ describe("validateBridgeSettings", () => {
       .toHaveProperty("allowedDirs");
   });
 
-  it("allows an empty list for readOnlyDirs while keeping allowedDirs non-empty", () => {
-    expect(validateBridgeSettings({ readOnlyDirs: [] })).toEqual({
-      settings: { readOnlyDirs: [] },
-      errors: {},
-    });
-    expect(validateBridgeSettings({ readOnlyDirs: ["none"] }).errors)
-      .toHaveProperty("readOnlyDirs");
+  it("requires at least one project path", () => {
     expect(validateBridgeSettings({ allowedDirs: [] }).errors)
       .toHaveProperty("allowedDirs");
   });
 });
 
 describe("config file", () => {
+  it("ignores retired folders and preserves the existing switch", async () => {
+    const path = await tempConfigPath();
+    await writeBridgeConfigFile({ readOnlyDirs: ["/tmp"], fileDownloadAllowAllPaths: true }, path);
+    expect(await readBridgeConfigFile(path)).toEqual({
+      settings: { fileDownloadAllowAllPaths: true },
+      warnings: [],
+    });
+  });
+
   it("round-trips settings in a file only the user can read", async () => {
     const path = await tempConfigPath();
     await writeBridgeConfigFile({ port: 8770, allowedDirs: ["*"] }, path);
@@ -158,10 +159,6 @@ describe("applyBridgeConfig", () => {
       value: "127.0.0.1",
       source: "file",
     });
-    expect(applied.settings.readOnlyDirs).toEqual({
-      value: defaultReadOnlyDirectories(process.platform, "/home/u"),
-      source: "default",
-    });
     expect(applied.settings.codexAppServerMode).toEqual({
       value: "private",
       source: "default",
@@ -169,47 +166,12 @@ describe("applyBridgeConfig", () => {
   });
 
   it("uses the home directory as the default allowed directory", () => {
-    const applied = applyBridgeConfig({}, {}, "/home/u", "darwin");
+    const applied = applyBridgeConfig({}, {}, "/home/u");
     expect(applied.settings.allowedDirs).toEqual({
       value: ["/home/u"],
       source: "default",
     });
-    expect(applied.settings.readOnlyDirs).toEqual({
-      value: [
-        "/tmp",
-        "/private/tmp",
-        "/home/u/.gemini/antigravity-cli/brain",
-        "/home/u/.gemini/antigravity-cli-ccpocket-apikey/brain",
-      ],
-      source: "default",
-    });
     expect(applied.settings.port.value).toBe(8765);
-  });
-
-  it("encodes an explicit empty readOnlyDirs list as BRIDGE_READONLY_DIRS=none", () => {
-    const envFromFile: NodeJS.ProcessEnv = {};
-    const appliedFromFile = applyBridgeConfig(
-      { readOnlyDirs: [] },
-      envFromFile,
-      "/home/u",
-      "linux",
-    );
-    expect(envFromFile.BRIDGE_READONLY_DIRS).toBe("none");
-    expect(appliedFromFile.settings.readOnlyDirs).toEqual({
-      value: [],
-      source: "file",
-    });
-
-    const appliedFromEnv = applyBridgeConfig(
-      {},
-      { BRIDGE_READONLY_DIRS: "none" },
-      "/home/u",
-      "linux",
-    );
-    expect(appliedFromEnv.settings.readOnlyDirs).toEqual({
-      value: [],
-      source: "env",
-    });
   });
 
   it("accepts legacy CCPOCKET_ANTIGRAVITY_API_KEY env var as fallback", () => {
@@ -351,22 +313,20 @@ describe("applyLiveBridgeSettings", () => {
     const view = describeBridgeConfig(applied, saved, "/c.json");
     expect(view.restartRequired).toBe(false);
     expect(view.settings.find((s) => s.key === "allowedDirs")?.live).toBe(true);
-    expect(view.settings.find((s) => s.key === "allowedDirs")?.allowEmpty).toBeUndefined();
-    expect(view.settings.find((s) => s.key === "readOnlyDirs")?.allowEmpty).toBe(true);
     expect(view.settings.find((s) => s.key === "port")?.live).toBe(false);
   });
 
   it("leaves restart-only, refused and env-locked settings pending", () => {
     const env: NodeJS.ProcessEnv = { BRIDGE_ALLOWED_DIRS: "/locked" };
     const applied = applyBridgeConfig({ sessionMessaging: true }, env, "/home/u");
-    const saved = { port: 9001, allowedDirs: ["/other"], readOnlyDirs: ["/ro"] };
+    const saved = { port: 9001, allowedDirs: ["/other"], fileDownloadAllowAllPaths: true };
     const seen: string[] = [];
     const keys = applyLiveBridgeSettings(
       applied,
       saved,
       (change) => {
         seen.push(change.key);
-        if (change.key === "readOnlyDirs") throw new Error("bad path");
+        if (change.key === "fileDownloadAllowAllPaths") throw new Error("bad path");
         // Turning session messaging off needs a restart.
         return change.key !== "sessionMessaging";
       },
@@ -375,7 +335,7 @@ describe("applyLiveBridgeSettings", () => {
     );
 
     expect(keys).toEqual([]);
-    expect(seen.sort()).toEqual(["readOnlyDirs", "sessionMessaging"]);
+    expect(seen.sort()).toEqual(["fileDownloadAllowAllPaths", "sessionMessaging"]);
     expect(env).toEqual({
       BRIDGE_ALLOWED_DIRS: "/locked",
       BRIDGE_SESSION_MESSAGING: "1",

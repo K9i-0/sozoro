@@ -58,8 +58,7 @@ sozoro-bridge --version
 | `BRIDGE_API_KEY` | (generated) | API key clients must present. Without it, a key is generated once and stored in `~/.ccpocket/bridge-api-key` (mode `0600`) |
 | `BRIDGE_INSECURE_NO_AUTH` | (none) | Set to `1` (or pass `--insecure-no-auth`) to disable API key authentication. Not recommended |
 | `BRIDGE_ALLOWED_DIRS` | `$HOME` | Comma-separated list of project directories the Bridge may access; set exactly to `*` to allow any directory |
-| `BRIDGE_READONLY_DIRS` | Temp dir (`/tmp`, plus `/private/tmp` on macOS, or `os.tmpdir()` on Windows) and Antigravity artifact dirs (`~/.gemini/antigravity-cli/brain`, `~/.gemini/antigravity-cli-ccpocket-apikey/brain`) | Comma-separated list of extra directories whose files may be previewed, downloaded, and revealed in Finder from the app. Set to `none` to disable all read-only roots. They cannot be used as projects, upload destinations, or Git targets. `*` is not supported. |
-| `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS` | unset (readable dirs only) | Set exactly to `1` to allow sharing/downloading any regular file readable by the Bridge process, including paths outside `BRIDGE_ALLOWED_DIRS` and `BRIDGE_READONLY_DIRS`. Paths inside `BRIDGE_ALLOWED_DIRS` or `BRIDGE_READONLY_DIRS` work by default (matching file preview). |
+| `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS` | unset (project roots only) | Set to `1` to allow preview, Markdown images, downloads, sharing and same-Mac Finder reveal outside `BRIDGE_ALLOWED_DIRS`. |
 | `BRIDGE_DISABLE_TERMINAL` | (none) | Set to `1` to turn off the remote terminal (shells opened from the app on this machine). On by default; a terminal starts in any directory inside `BRIDGE_ALLOWED_DIRS` |
 | `BRIDGE_SESSION_SHELL_ENV` | Enabled | Each agent session starts with the environment your login shell (zsh, bash or fish) gives in the project directory, so an upgraded or project-pinned tool is picked up without restarting the Bridge. Bridge settings and agent credentials keep the values the Bridge started with. Set to `0` to give sessions the Bridge's own environment. macOS and Linux only |
 | `BRIDGE_TERMINAL_MAX_SESSIONS` | `8` | Maximum number of terminals open at once |
@@ -116,7 +115,6 @@ setups keep working unchanged. The file is read once at startup.
     "host": "0.0.0.0",
     "publicWsUrl": "wss://bridge.example.com",
     "allowedDirs": ["/Users/me/Workspace"],
-    "readOnlyDirs": ["/tmp"],
     "fileDownloadAllowAllPaths": false,
     "insecureNoAuth": false,
     "allowClaudeOAuth": true,
@@ -318,7 +316,6 @@ that affect startup:
 - `BRIDGE_API_KEY` / `--api-key`
 - `BRIDGE_INSECURE_NO_AUTH` / `--insecure-no-auth`
 - `BRIDGE_ALLOWED_DIRS`
-- `BRIDGE_READONLY_DIRS`
 - `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS`
 - `BRIDGE_PUBLIC_WS_URL` / `--public-ws-url`
 - `BRIDGE_ALLOW_CLAUDE_OAUTH`
@@ -516,20 +513,22 @@ the repository root [LICENSE](../../LICENSE).
 
 ### Sharing files by absolute path
 
-Sharing accepts both project-relative and absolute file paths. By default, the
-resolved file (including symlink targets) must stay inside `BRIDGE_ALLOWED_DIRS`
-or `BRIDGE_READONLY_DIRS`—matching file preview and Finder reveal—while the
-selected project itself must still be inside `BRIDGE_ALLOWED_DIRS`.
+Sharing accepts project-relative and absolute file paths. By default, the path
+and its symlink target must stay inside `BRIDGE_ALLOWED_DIRS`. The existing
+`fileDownloadAllowAllPaths` switch also controls previews, Markdown images and
+same-Mac Finder reveal. The Bridge ignores the retired `BRIDGE_READONLY_DIRS`
+and `readOnlyDirs` settings. Temporary and Antigravity folders have no special
+access.
 
-To explicitly allow sharing files from any location:
+To allow viewing and sharing files outside project roots:
 
 ```bash
 BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS=1 npx sozoro-bridge@latest
 ```
 
-This opt-in grants connected clients download access to all regular files readable
-by the Bridge process. The selected project must still be an allowed, existing
-directory. Authentication, download size limits, and capability URLs remain in
-place. Uploads and other file access operations retain their existing rules.
+Connected clients can request regular files readable by the Bridge directly,
+even if an agent never shared them. Private bot storage remains excluded.
+Downloads still require an allowed project. Authentication, size limits,
+capability URLs, project access and write permissions remain unchanged.
 Set the variable when running `setup` to persist it in launchd/systemd, or update
 the service environment and restart the Bridge. No mobile app update is needed.

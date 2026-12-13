@@ -189,102 +189,40 @@ void main() {
     });
   });
 
-  testWidgets('explains settings and offers common view-only folders', (
-    tester,
-  ) async {
-    final bridge = FakeLocalBridge();
-    await pumpScreen(tester, bridge);
-
-    expect(key('local_bridge_setting_description:host'), findsOneWidget);
-    expect(
-      find.text(
-        'Only folders inside these can be opened as projects '
-        '(default: your home folder)',
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(key('local_bridge_setting_tile:readOnlyDirs'));
-    await tester.pumpAndSettle();
-    expect(key('local_bridge_folders_empty'), findsOneWidget);
-    // Nothing typed yet: the add button has nothing to add.
-    expect(
-      tester
-          .widget<OutlinedButton>(key('local_bridge_folder_add_button'))
-          .onPressed,
-      isNull,
-    );
-    expect(
-      find.text('Agents often put screenshots and generated files here'),
-      findsOneWidget,
-    );
-    await tester.tap(key('local_bridge_folder_suggestion_add:tmp'));
-    await tester.pump();
-    expect(key('local_bridge_folder_row:/tmp'), findsOneWidget);
-    expect(key('local_bridge_folder_suggestion_added:tmp'), findsOneWidget);
-    await tester.tap(key('local_bridge_setting_apply_button'));
-    await tester.pumpAndSettle();
-    await tester.tap(key('local_bridge_save_button'));
-    await tester.pumpAndSettle();
-    expect((bridge.fileSettings['readOnlyDirs'] as List).first, '/tmp');
-
-    // Removing every folder is allowed here and clears the setting.
-    await tester.tap(key('local_bridge_setting_tile:readOnlyDirs'));
-    await tester.pumpAndSettle();
-    for (final folder in bridge.fileSettings['readOnlyDirs'] as List) {
-      await tester.tap(key('local_bridge_folder_remove:$folder'));
-      await tester.pump();
-    }
-    await tester.tap(key('local_bridge_setting_apply_button'));
-    await tester.pumpAndSettle();
-    await tester.tap(key('local_bridge_save_button'));
-    await tester.pumpAndSettle();
-    expect(bridge.fileSettings.containsKey('readOnlyDirs'), isFalse);
-  });
-
   testWidgets(
-    'saves an explicit empty list for readOnlyDirs and resets back to defaults',
+    'uses one switch for viewing and sharing outside project folders',
     (tester) async {
-      final bridge = FakeLocalBridge()
-        ..defaultReadOnlyDirs = [
-          '/tmp',
-          '/home/u/.gemini/antigravity-cli/brain',
-        ]
-        ..readOnlyDirsAllowEmpty = true
-        ..liveSettings = {'readOnlyDirs'};
+      final bridge = FakeLocalBridge();
       await pumpScreen(tester, bridge);
 
-      await tester.tap(key('local_bridge_setting_tile:readOnlyDirs'));
-      await tester.pumpAndSettle();
-      expect(key('local_bridge_folder_row:/tmp'), findsOneWidget);
+      expect(key('local_bridge_setting_description:host'), findsOneWidget);
       expect(
-        key('local_bridge_folder_row:/home/u/.gemini/antigravity-cli/brain'),
+        find.text(
+          'Only folders inside these can be opened as projects '
+          '(default: your home folder)',
+        ),
         findsOneWidget,
       );
 
-      // Removing every folder saves [] so the default roots can be turned off.
-      await tester.tap(key('local_bridge_folder_remove:/tmp'));
-      await tester.pump();
+      expect(key('local_bridge_setting_tile:readOnlyDirs'), findsNothing);
+      expect(find.text('Allow viewing and sharing all files'), findsOneWidget);
       await tester.tap(
-        key('local_bridge_folder_remove:/home/u/.gemini/antigravity-cli/brain'),
+        key('local_bridge_setting_toggle:fileDownloadAllowAllPaths'),
       );
-      await tester.pump();
-      await tester.tap(key('local_bridge_setting_apply_button'));
       await tester.pumpAndSettle();
       await tester.tap(key('local_bridge_save_button'));
       await tester.pumpAndSettle();
-      expect(bridge.fileSettings['readOnlyDirs'], isEmpty);
-
-      // Reset to default sends null, removing the file override.
-      await tester.tap(key('local_bridge_setting_tile:readOnlyDirs'));
-      await tester.pumpAndSettle();
-      await tester.tap(key('local_bridge_setting_reset_button'));
-      await tester.pumpAndSettle();
-      await tester.tap(key('local_bridge_save_button'));
-      await tester.pumpAndSettle();
-      expect(bridge.fileSettings.containsKey('readOnlyDirs'), isFalse);
+      expect(bridge.fileSettings, {'fileDownloadAllowAllPaths': true});
     },
   );
+
+  testWidgets('describes the download-only switch on older Bridges', (
+    tester,
+  ) async {
+    await pumpScreen(tester, FakeLocalBridge()..legacyFileAccess = true);
+    expect(key('local_bridge_setting_tile:readOnlyDirs'), findsNothing);
+    expect(find.text('Allow sharing any file'), findsOneWidget);
+  });
 
   testWidgets('connects this app over loopback with the pairing token', (
     tester,

@@ -27,7 +27,7 @@ interface Known {
   history?: string[];
   sessions?: { projectPath: string; worktreePath?: string }[];
   allowedDirs?: string[];
-  readOnlyDirs?: string[];
+  fileDownloadAllowAllPaths?: boolean;
 }
 
 function server(known: Known): BridgeWebSocketServer {
@@ -41,7 +41,7 @@ function server(known: Known): BridgeWebSocketServer {
     sessionManager: { list: () => known.sessions ?? [] },
     platform: process.platform,
     allowedDirs: known.allowedDirs ?? [base],
-    readOnlyDirs: known.readOnlyDirs ?? [],
+    fileDownloadAllowAllPaths: known.fileDownloadAllowAllPaths ?? false,
     send: (_ws: WebSocket, message: Record<string, unknown>) => {
       sent.push(message);
     },
@@ -162,13 +162,13 @@ describe("read_file_for_edit / write_file", () => {
     );
   });
 
-  it("refuses a project outside the allowed directories, read-only ones too", async () => {
+  it("refuses a project outside the allowed directories even with unrestricted previews", async () => {
     const elsewhere = join(base, "elsewhere");
     const loaded = await read(
       {
         workspaces: [project],
         allowedDirs: [elsewhere],
-        readOnlyDirs: [project],
+        fileDownloadAllowAllPaths: true,
       },
       project,
       "CLAUDE.md",

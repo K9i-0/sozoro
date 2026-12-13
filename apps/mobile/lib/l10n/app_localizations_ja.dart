@@ -3467,7 +3467,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get finderRevealNotAllowed =>
-      'この場所はBridgeが許可したフォルダの外にあります。Bridge設定の「閲覧のみ許可するフォルダ」に追加すると表示できます。';
+      'この場所はBridgeの許可範囲外です。Bridge設定でファイルの閲覧範囲を確認してください。';
 
   @override
   String get performanceModeBridgeUpdate =>
@@ -4571,7 +4571,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get localBridgeSettingAllowedDirs => 'プロジェクトを開けるフォルダ';
 
   @override
-  String get localBridgeSettingReadOnlyDirs => '閲覧のみ許可するフォルダ';
+  String get localBridgeSettingFileAccess => 'すべてのファイルの閲覧・共有を許可';
+
+  @override
+  String get localBridgeSettingFileAccessDesc =>
+      '接続端末から、許可フォルダ外のファイルもプレビュー・ダウンロードできます。Finderでの表示は同じMacに限ります。';
 
   @override
   String get localBridgeSettingFileDownloadAllowAllPaths => 'すべてのファイルの共有を許可';
@@ -4762,10 +4766,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'この中にあるフォルダだけをプロジェクトとして開けます（既定: ホームフォルダ）';
 
   @override
-  String get localBridgeSettingReadOnlyDirsDesc =>
-      'プロジェクトの外でも、ファイルのプレビュー・ダウンロード・Finder表示だけを許可します';
-
-  @override
   String get localBridgeSettingAllowClaudeOAuthDesc =>
       'APIキーではなくClaudeのサブスクリプションでClaude Codeを動かします。利用規約上のリスクを確認のうえ有効にしてください';
 
@@ -4801,26 +4801,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get localBridgeFoldersEmpty => 'フォルダはまだ登録されていません';
-
-  @override
-  String get localBridgeFolderSuggestionsTitle => 'よく使われるフォルダ';
-
-  @override
-  String get localBridgeFolderSuggestionAdded => '追加済み';
-
-  @override
-  String get localBridgeFolderSuggestionTmpTitle => '一時フォルダ';
-
-  @override
-  String get localBridgeFolderSuggestionTmpDesc =>
-      'エージェントがスクリーンショットや生成したファイルの置き場によく使います';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityTitle => 'Antigravityの成果物';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityDesc =>
-      'Antigravityが計画書や生成した画像を保存します';
 
   @override
   String get localBridgeUnsavedChanges => '未保存の変更があります';

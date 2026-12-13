@@ -8660,16 +8660,16 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("lets read-only dirs be previewed, downloaded, and revealed but not used as projects", async () => {
+  it.skipIf(process.platform === "win32")("toggles external previews, downloads and Finder without expanding projects", async () => {
     const projectPath = mkdtempSync(resolve(tmpdir(), "ccpocket-bridge-"));
     const readOnly = mkdtempSync(resolve(tmpdir(), "ccpocket-readonly-"));
     const outside = mkdtempSync(resolve(tmpdir(), "ccpocket-outside-"));
     const shot = resolve(readOnly, "shot.txt");
     writeFileSync(shot, "shot");
     writeFileSync(resolve(outside, "secret.txt"), "secret");
-    symlinkSync(resolve(outside, "secret.txt"), resolve(readOnly, "link.txt"));
+    symlinkSync(resolve(outside, "secret.txt"), resolve(projectPath, "link.txt"));
     const bridge = new BridgeWebSocketServer({
-      server: httpServer, allowedDirs: [projectPath], readOnlyDirs: [readOnly],
+      server: httpServer, allowedDirs: [projectPath], fileDownloadAllowAllPaths: true,
       mediaStore: new MediaStore(), platform: "darwin",
     });
     const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
@@ -8683,15 +8683,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     try {
       expect(await send({ type: "read_file", projectPath, filePath: shot }))
         .toMatchObject({ type: "file_content", kind: "text", content: "shot" });
-      expect(await send({ type: "read_file", projectPath, filePath: resolve(readOnly, "link.txt") }))
-        .toMatchObject({ type: "file_content", error: "Path not allowed" });
-      expect(await send({ type: "read_file", projectPath, filePath: resolve(outside, "secret.txt") }))
-        .toMatchObject({ type: "file_content", error: "Path not allowed" });
-
       expect(await send({ type: "prepare_file_download", projectPath, filePath: shot, requestId: "ro-1" }))
         .toMatchObject({ type: "file_download_ready", requestId: "ro-1" });
-      expect(await send({ type: "prepare_file_download", projectPath, filePath: resolve(readOnly, "link.txt"), requestId: "ro-2" }))
-        .toMatchObject({ errorCode: "file_download_not_allowed" });
       expect(await send({ type: "prepare_file_download", projectPath: readOnly, filePath: "shot.txt", requestId: "ro-3" }))
         .toMatchObject({ errorCode: "file_download_not_allowed" });
 
@@ -8699,7 +8692,19 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(await send({ type: "reveal_file", projectPath, filePath: shot, requestId: "ro-4", ...proof }))
         .toEqual({ type: "reveal_file_result", requestId: "ro-4" });
       expect(revealInFinderMock).toHaveBeenCalledTimes(revealsBefore + 1);
-      expect(await send({ type: "reveal_file", projectPath, filePath: resolve(readOnly, "link.txt"), requestId: "ro-5", ...proof }))
+
+      expect(await send({ type: "read_file", projectPath, filePath: "/dev/null" }))
+        .toMatchObject({ type: "file_content", error: "Only regular files can be previewed." });
+
+      bridge.fileDownloadAllowAllPaths = false;
+      expect(await send({ type: "read_file", projectPath, filePath: resolve(projectPath, "link.txt") }))
+        .toMatchObject({ type: "file_content", error: "Path not allowed" });
+      expect(await send({ type: "read_file", projectPath, filePath: resolve(outside, "secret.txt") }))
+        .toMatchObject({ type: "file_content", error: "Path not allowed" });
+
+      expect(await send({ type: "prepare_file_download", projectPath, filePath: resolve(projectPath, "link.txt"), requestId: "ro-2" }))
+        .toMatchObject({ errorCode: "file_download_not_allowed" });
+      expect(await send({ type: "reveal_file", projectPath, filePath: resolve(projectPath, "link.txt"), requestId: "ro-5", ...proof }))
         .toMatchObject({ errorCode: "path_not_allowed" });
 
       const listed = await send({ type: "list_files", projectPath: readOnly });
@@ -8725,7 +8730,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     writeFileSync(resolve(readOnly, "shot.png"), png);
     writeFileSync(resolve(outside, "secret.png"), png);
     const bridge = new BridgeWebSocketServer({
-      server: httpServer, allowedDirs: [projectPath], readOnlyDirs: [readOnly],
+      server: httpServer, allowedDirs: [projectPath], fileDownloadAllowAllPaths: true,
       imageStore: new ImageStore(),
     });
     const text = [
@@ -8740,7 +8745,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         { projectPath },
         [{ role: "assistant", uuid: "u1", content: [{ type: "text", text }] }, plain],
       );
-      expect(pastMessages[0].images).toHaveLength(2);
+      expect(pastMessages[0].images).toHaveLength(3);
       expect(pastMessages[0].images[0]).toMatchObject({
         path: resolve(projectPath, "a.png"), alt: "案A", mimeType: "image/png",
       });
@@ -8748,6 +8753,12 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         path: resolve(readOnly, "shot.png"), alt: "検証",
       });
       expect(pastMessages[1]).toBe(plain);
+      bridge.fileDownloadAllowAllPaths = false;
+      const restricted = await (bridge as any).preparePastHistoryMessages(
+        { projectPath },
+        [{ role: "assistant", uuid: "u2", content: [{ type: "text", text }] }],
+      );
+      expect(restricted.pastMessages[0].images).toHaveLength(1);
     } finally {
       bridge.close();
       for (const dir of [projectPath, readOnly, outside]) {

@@ -2,7 +2,6 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_BRIDGE_PORT, parseBridgePort } from "./bridge-port.js";
-import { defaultReadOnlyDirectories } from "./path-utils.js";
 import { validatePublicWsUrl } from "./startup-info.js";
 
 /**
@@ -43,11 +42,6 @@ export interface BridgeSettingDefinition {
    * environment as `"0"`; see [envFlagDefaultOn].
    */
   defaultTrue?: boolean;
-  /**
-   * A `dirs` setting that accepts an empty list (`[]`) to explicitly disable
-   * its default folders (encoded in the environment as `"none"`).
-   */
-  allowEmpty?: boolean;
 }
 
 /**
@@ -64,12 +58,6 @@ export const BRIDGE_SETTINGS: readonly BridgeSettingDefinition[] = [
   { key: "host", env: "BRIDGE_HOST", type: "string" },
   { key: "publicWsUrl", env: "BRIDGE_PUBLIC_WS_URL", type: "wsUrl" },
   { key: "allowedDirs", env: "BRIDGE_ALLOWED_DIRS", type: "dirs" },
-  {
-    key: "readOnlyDirs",
-    env: "BRIDGE_READONLY_DIRS",
-    type: "dirs",
-    allowEmpty: true,
-  },
   {
     key: "fileDownloadAllowAllPaths",
     env: "BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS",
@@ -165,17 +153,10 @@ function normalizeValue(
       }
       const dirs = value.map((dir) => (dir as string).trim()).filter(Boolean);
       if (dirs.length === 0) {
-        if (def.allowEmpty) return [];
         throw new Error("expected at least one path");
       }
       if (dirs.includes("*") && dirs.length > 1) {
         throw new Error('expected either ["*"] or a list of paths');
-      }
-      if (def.key !== "allowedDirs" && dirs.includes("*")) {
-        throw new Error('"*" is only valid for allowedDirs');
-      }
-      if (def.allowEmpty && dirs.some((dir) => dir.toLowerCase() === "none")) {
-        throw new Error('use an empty list instead of "none"');
       }
       // The env format separates paths with commas.
       if (dirs.some((dir) => dir.includes(","))) {
@@ -264,6 +245,8 @@ export async function readBridgeConfigFile(
       ? (parsed as { settings?: unknown }).settings ?? {}
       : null;
   const { settings, errors } = validateBridgeSettings(body);
+  // Discard the retired list on load without granting broader access.
+  delete errors.readOnlyDirs;
   return {
     settings,
     warnings: Object.entries(errors).map(
@@ -300,7 +283,6 @@ function toEnvValue(
     return value === true ? def.trueValue ?? "1" : undefined;
   }
   if (Array.isArray(value)) {
-    if (value.length === 0 && def.allowEmpty) return "none";
     return value.join(",");
   }
   return String(value);
@@ -319,7 +301,6 @@ function fromEnvValue(
       if (def.defaultTrue) return envFlagDefaultOn(raw);
       return raw === (def.trueValue ?? "1");
     case "dirs":
-      if (def.allowEmpty && raw.trim().toLowerCase() === "none") return [];
       return raw.split(",").map((dir) => dir.trim()).filter(Boolean);
     default:
       return raw.trim();
@@ -329,7 +310,6 @@ function fromEnvValue(
 function defaultValue(
   def: BridgeSettingDefinition,
   home: string,
-  platform: NodeJS.Platform = process.platform,
 ): BridgeSettingValue | null {
   switch (def.key) {
     case "port":
@@ -338,8 +318,6 @@ function defaultValue(
       return "0.0.0.0";
     case "allowedDirs":
       return [home];
-    case "readOnlyDirs":
-      return defaultReadOnlyDirectories(platform, home);
     case "codexAppServerMode":
       return "private";
     default:
@@ -369,7 +347,6 @@ export function applyBridgeConfig(
   fileSettings: BridgeSettings,
   env: NodeJS.ProcessEnv = process.env,
   home = homedir(),
-  platform: NodeJS.Platform = process.platform,
 ): AppliedBridgeConfig {
   const settings: Record<string, AppliedBridgeSetting> = {};
   for (const def of BRIDGE_SETTINGS) {
@@ -392,7 +369,7 @@ export function applyBridgeConfig(
       continue;
     }
     settings[def.key] = {
-      value: defaultValue(def, home, platform),
+      value: defaultValue(def, home),
       source: "default",
     };
   }
@@ -414,8 +391,6 @@ export interface BridgeConfigSettingView {
    * for a restart. Clients treat a missing field (older Bridge) as `false`.
    */
   live: boolean;
-  /** `dirs` settings only: whether saving an empty list (`[]`) is supported. */
-  allowEmpty?: boolean;
   /** `secret` settings only: whether a value is in use / saved. */
   configured?: boolean;
   fileConfigured?: boolean;
@@ -461,7 +436,6 @@ export function describeBridgeConfig(
       ...(def.values ? { values: def.values } : {}),
       source: running.source,
       live: liveApply && LIVE_BRIDGE_SETTINGS.has(def.key),
-      ...(def.allowEmpty ? { allowEmpty: true } : {}),
     };
     if (def.type === "secret") {
       return {
@@ -485,7 +459,6 @@ export function describeBridgeConfig(
 export const LIVE_BRIDGE_SETTINGS: ReadonlySet<string> = new Set([
   "publicWsUrl",
   "allowedDirs",
-  "readOnlyDirs",
   "fileDownloadAllowAllPaths",
   "allowClaudeOAuth",
   "codexAssistModel",
@@ -524,14 +497,13 @@ export function applyLiveBridgeSettings(
   applyChange: (change: LiveBridgeSettingChange) => boolean,
   env: NodeJS.ProcessEnv = process.env,
   home = homedir(),
-  platform: NodeJS.Platform = process.platform,
 ): string[] {
   const effective = (key: string): BridgeSettingValue | null => {
     const def = SETTINGS_BY_KEY.get(key);
     if (!def) return null;
     const running = applied.settings[key];
     if (running?.source === "env") return running.value;
-    return saved[key] ?? defaultValue(def, home, platform);
+    return saved[key] ?? defaultValue(def, home);
   };
   const appliedKeys: string[] = [];
   for (const def of BRIDGE_SETTINGS) {
@@ -540,7 +512,7 @@ export function applyLiveBridgeSettings(
     const next = saved[def.key];
     if (sameValue(applied.fileSettings[def.key], next)) continue;
     const envValue = next === undefined ? undefined : toEnvValue(def, next);
-    const value = next ?? defaultValue(def, home, platform);
+    const value = next ?? defaultValue(def, home);
     try {
       if (!applyChange({ key: def.key, value, envValue, effective })) continue;
     } catch (err) {

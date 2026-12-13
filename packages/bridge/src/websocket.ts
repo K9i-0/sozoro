@@ -413,8 +413,7 @@ export interface BridgeServerOptions {
   server: HttpServer;
   apiKey?: string;
   allowedDirs?: string[];
-  /** Extra roots that file preview, download, and reveal may read. */
-  readOnlyDirs?: string[];
+  /** Allow preview, download and Finder reveal outside project roots. */
   fileDownloadAllowAllPaths?: boolean;
   imageStore?: ImageStore;
   mediaStore?: MediaStore;
@@ -468,7 +467,6 @@ export class BridgeWebSocketServer {
   sessionManager: SessionManager;
   private apiKey: string | null;
   allowedDirs: string[];
-  readOnlyDirs: string[];
   assistantImageResolver: AssistantImageResolver | null = null;
   fileDownloadAllowAllPaths: boolean;
   imageStore: ImageStore | null;
@@ -654,7 +652,6 @@ export class BridgeWebSocketServer {
     } = options;
     this.apiKey = apiKey ?? null;
     this.allowedDirs = allowedDirs ?? [];
-    this.readOnlyDirs = options.readOnlyDirs ?? [];
     this.fileDownloadAllowAllPaths = options.fileDownloadAllowAllPaths ?? false;
     this.imageStore = imageStore ?? null;
     this.mediaStore = mediaStore ?? null;

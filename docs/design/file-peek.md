@@ -22,7 +22,7 @@ AssistantMessage (markdown)
   ↓ ClientMessage.readFile(projectPath, filePath) を Bridge に送信
   ↓
 Bridge Server (websocket.ts)
-  1. パス許可チェック (isPathAllowed)
+  1. パス許可チェック (isPathReadable)
   2. ファイル存在確認
   3. 非同期読み込み + 言語検出
   4. 5000行超は切り詰め (truncated)
@@ -93,8 +93,8 @@ sh, yml, yaml, json, toml, md, html, css, scss, sql, xml, gradle, dockerfile, ma
 
 ## セキュリティ
 
-- Bridge側で `isPathReadable()` によるパス検証（BRIDGE_ALLOWED_DIRS、または読み取り専用の BRIDGE_READONLY_DIRS に含まれること。symlink解決後の実パスでも確認）
-- BRIDGE_READONLY_DIRS はプレビュー・ダウンロード・Finder表示だけに効く。エージェントが `/tmp` に置いたスクリーンショット等を開く用途で、プロジェクト・アップロード先・Git操作の許可には使わない
+- Bridge は指定パスと symlink 解決後の実パスを検証し、通常ファイルに限りプレビューする。
+- 既定では `BRIDGE_ALLOWED_DIRS` 内に限る。`BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS=1` なら、その外のファイルもプレビュー・ダウンロード・Finder表示できる。プロジェクト・アップロード先・Git操作の許可には使わない。
 - `projectPath` が未設定の場合はタップしても何も起きない（silent failure）
 - プレビュー（`read_file` 系）は読み取り専用。編集は別メッセージで、書ける範囲も別に絞る（[file-editor.md](file-editor.md)）
 

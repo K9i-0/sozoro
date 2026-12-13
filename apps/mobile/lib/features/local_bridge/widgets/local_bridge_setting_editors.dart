@@ -137,21 +137,6 @@ class ChoiceSettingDialog extends StatelessWidget {
   }
 }
 
-/// Folders offered as a one-tap addition, with the reason they are useful.
-class FolderSuggestion {
-  const FolderSuggestion({
-    required this.id,
-    required this.title,
-    required this.description,
-    required this.paths,
-  });
-
-  final String id;
-  final String title;
-  final String description;
-  final List<String> paths;
-}
-
 /// Edits a list of folders. With [allowAll] the list can be replaced by
 /// "any folder" (`["*"]`).
 class FoldersSettingDialog extends StatefulWidget {
@@ -161,9 +146,6 @@ class FoldersSettingDialog extends StatefulWidget {
     required this.initialValue,
     this.description,
     this.allowAll = false,
-    this.allowEmpty = false,
-    this.saveEmptyAsList = false,
-    this.suggestions = const [],
     this.pickFolder,
   });
 
@@ -171,14 +153,6 @@ class FoldersSettingDialog extends StatefulWidget {
   final String? description;
   final List<String> initialValue;
   final bool allowAll;
-
-  /// An empty list is a valid result.
-  final bool allowEmpty;
-
-  /// Save an empty list as `[]` instead of resetting (`null`), so settings with
-  /// non-empty defaults (like `readOnlyDirs`) can be explicitly cleared.
-  final bool saveEmptyAsList;
-  final List<FolderSuggestion> suggestions;
 
   /// Folder picker; defaults to the native panel.
   final Future<String?> Function()? pickFolder;
@@ -221,11 +195,7 @@ class _FoldersSettingDialogState extends State<FoldersSettingDialog> {
   }
 
   void _apply() {
-    final Object? value = _all
-        ? const ['*']
-        : _folders.isEmpty
-        ? (widget.saveEmptyAsList ? const <String>[] : null)
-        : [..._folders];
+    final value = _all ? const ['*'] : [..._folders];
     Navigator.of(context).pop(SettingEdit(value));
   }
 
@@ -237,7 +207,7 @@ class _FoldersSettingDialogState extends State<FoldersSettingDialog> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: cs.onSurfaceVariant,
     );
-    final canApply = _all || _folders.isNotEmpty || widget.allowEmpty;
+    final canApply = _all || _folders.isNotEmpty;
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
@@ -322,20 +292,6 @@ class _FoldersSettingDialogState extends State<FoldersSettingDialog> {
                     ),
                   ],
                 ),
-                if (widget.suggestions.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  Text(
-                    l.localBridgeFolderSuggestionsTitle,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 4),
-                  for (final suggestion in widget.suggestions)
-                    _FolderSuggestionRow(
-                      suggestion: suggestion,
-                      added: suggestion.paths.every(_folders.contains),
-                      onAdd: () => suggestion.paths.forEach(_add),
-                    ),
-                ],
               ],
             ],
           ),
@@ -357,70 +313,6 @@ class _FoldersSettingDialogState extends State<FoldersSettingDialog> {
           child: Text(l.done),
         ),
       ],
-    );
-  }
-}
-
-class _FolderSuggestionRow extends StatelessWidget {
-  const _FolderSuggestionRow({
-    required this.suggestion,
-    required this.added,
-    required this.onAdd,
-  });
-
-  final FolderSuggestion suggestion;
-  final bool added;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: cs.onSurfaceVariant,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(suggestion.title, style: theme.textTheme.bodyMedium),
-                Text(suggestion.description, style: muted),
-                for (final path in suggestion.paths)
-                  Text(path, style: muted?.copyWith(fontFamily: 'monospace')),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (added)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                key: ValueKey(
-                  'local_bridge_folder_suggestion_added:${suggestion.id}',
-                ),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.check_rounded, size: 16, color: cs.primary),
-                  const SizedBox(width: 4),
-                  Text(l.localBridgeFolderSuggestionAdded, style: muted),
-                ],
-              ),
-            )
-          else
-            OutlinedButton(
-              key: ValueKey(
-                'local_bridge_folder_suggestion_add:${suggestion.id}',
-              ),
-              onPressed: onAdd,
-              child: Text(l.add),
-            ),
-        ],
-      ),
     );
   }
 }

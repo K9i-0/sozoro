@@ -3601,7 +3601,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get finderRevealNotAllowed =>
-      'This location is outside the folders the Bridge allows. Add it to \"Folders allowed for viewing only\" in the Bridge settings to show it.';
+      'This location is outside the allowed folders. Check file access in Bridge settings.';
 
   @override
   String get performanceModeBridgeUpdate =>
@@ -4743,8 +4743,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Folders projects may be opened from';
 
   @override
-  String get localBridgeSettingReadOnlyDirs =>
-      'Folders allowed for viewing only';
+  String get localBridgeSettingFileAccess =>
+      'Allow viewing and sharing all files';
+
+  @override
+  String get localBridgeSettingFileAccessDesc =>
+      'Connected devices can preview and download files outside allowed folders. Finder is available only on the same Mac.';
 
   @override
   String get localBridgeSettingFileDownloadAllowAllPaths =>
@@ -4946,10 +4950,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Only folders inside these can be opened as projects (default: your home folder)';
 
   @override
-  String get localBridgeSettingReadOnlyDirsDesc =>
-      'Outside projects, files here can still be previewed, downloaded and shown in Finder, and nothing else';
-
-  @override
   String get localBridgeSettingAllowClaudeOAuthDesc =>
       'Runs Claude Code on your Claude subscription instead of an API key. Review the terms-of-service risk before turning it on';
 
@@ -4985,27 +4985,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get localBridgeFoldersEmpty => 'No folders yet';
-
-  @override
-  String get localBridgeFolderSuggestionsTitle => 'Commonly used folders';
-
-  @override
-  String get localBridgeFolderSuggestionAdded => 'Added';
-
-  @override
-  String get localBridgeFolderSuggestionTmpTitle => 'Temporary folder';
-
-  @override
-  String get localBridgeFolderSuggestionTmpDesc =>
-      'Agents often put screenshots and generated files here';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityTitle =>
-      'Antigravity artifacts';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityDesc =>
-      'Antigravity saves its plans and generated images here';
 
   @override
   String get localBridgeUnsavedChanges => 'You have unsaved changes';

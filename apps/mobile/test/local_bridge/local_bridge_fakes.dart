@@ -26,11 +26,7 @@ class FakeLocalBridge {
   /// Settings the Bridge applies on save (reported as `live`).
   Set<String> liveSettings = {};
 
-  /// Default `readOnlyDirs` reported when unset (null simulates an older Bridge).
-  List<String>? defaultReadOnlyDirs;
-
-  /// Whether `readOnlyDirs` advertises `allowEmpty: true`.
-  bool readOnlyDirsAllowEmpty = false;
+  bool legacyFileAccess = false;
   final requests = <http.Request>[];
 
   bool get restartRequired =>
@@ -70,7 +66,6 @@ class FakeLocalBridge {
       if (type == 'secret') 'fileConfigured': fileSettings.containsKey(key),
       if (type == 'enum') 'values': ['private', 'managed', 'external'],
       if (liveSettings.isNotEmpty) 'live': liveSettings.contains(key),
-      if (key == 'readOnlyDirs' && readOnlyDirsAllowEmpty) 'allowEmpty': true,
     };
   }
 
@@ -82,7 +77,8 @@ class FakeLocalBridge {
       _setting('port', 'port', 8765),
       _setting('host', 'string', '0.0.0.0'),
       _setting('allowedDirs', 'dirs', ['/home/u']),
-      _setting('readOnlyDirs', 'dirs', defaultReadOnlyDirs),
+      if (legacyFileAccess) _setting('readOnlyDirs', 'dirs', ['/tmp']),
+      _setting('fileDownloadAllowAllPaths', 'boolean', false),
       _setting('allowClaudeOAuth', 'boolean', false),
       _setting('codexAppServerMode', 'enum', 'private'),
       _setting('antigravityApiKey', 'secret', null),

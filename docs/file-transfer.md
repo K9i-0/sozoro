@@ -25,12 +25,24 @@ separate write-destination, overwrite, and agent-conflict design.
 }
 ```
 
-`filePath` may be project-relative or absolute. By default, the resolved file
-(including symlink targets) must stay within `BRIDGE_ALLOWED_DIRS` or
-`BRIDGE_READONLY_DIRS`—the same readable boundary used for file preview,
-markdown images, and Finder reveal—while `projectPath` itself must still be an
-allowed directory. Setting `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS=1` opts in to
-downloading regular files outside those roots as well.
+Files can be project-relative or absolute. The selected `projectPath` must
+remain within `BRIDGE_ALLOWED_DIRS`. Preview, Markdown images, downloads
+(including sharing), and same-Mac Finder reveal use one file access setting.
+
+- By default, both the requested path and its symlink target must be within
+  `BRIDGE_ALLOWED_DIRS`.
+- With `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS=1`, connected clients can request
+  files outside those roots directly, even if no agent has shared them.
+  Private bot storage remains excluded. Project and write access are unchanged.
+
+### Compatibility
+
+The existing `fileDownloadAllowAllPaths` switch keeps its saved value. An
+existing opt-in now covers all the read operations above. The Bridge ignores
+`readOnlyDirs` and `BRIDGE_READONLY_DIRS`, including the old implicit temporary
+and Antigravity folders. It never turns on the switch based on those lists.
+When an older Bridge reports `readOnlyDirs`, the app describes the switch
+as download-only. Upgrade the Bridge to use the unified policy.
 
 ### Bridge to Client
 
@@ -73,10 +85,8 @@ sheet finishes.
 
 ## Security
 
-The Bridge performs both lexical and canonical containment checks against
-`BRIDGE_ALLOWED_DIRS` and `BRIDGE_READONLY_DIRS` (matching file preview and
-reveal), while requiring the selected `projectPath` itself to be an allowed
-directory. The media store pins the validated
+The Bridge checks the requested and canonical paths before issuing a download
+URL. The media store pins the validated
 file identity (device and inode), registered size, and canonical path. HTTP
 serving opens with `O_NOFOLLOW` where available and rejects files whose path,
 identity, or size changed after registration. The app independently rejects a

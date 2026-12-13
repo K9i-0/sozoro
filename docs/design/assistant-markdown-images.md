@@ -23,7 +23,7 @@ Codex 内蔵の画像生成は `ImageGeneration` のツール結果として届�
 ## Bridge
 
 - `markdown-images.ts` が本文から画像記法を抽出し、`ImageStore` に登録する。
-- 読める範囲はファイルプレビューと同じ（`BRIDGE_ALLOWED_DIRS` と `BRIDGE_READONLY_DIRS`）。
+- 読める範囲はファイルプレビューと同じ。既定は `BRIDGE_ALLOWED_DIRS` 内で、`BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS=1` なら範囲外も対象。
   字句上のパスと symlink 解決後の実パスの両方を確認し、範囲外・存在しないファイルは添付しない。
 - 1 メッセージあたり最大 12 枚。サイズ上限と対応形式は `ImageStore` に従う。
 - 添付する経路:

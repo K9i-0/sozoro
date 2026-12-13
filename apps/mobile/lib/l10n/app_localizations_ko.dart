@@ -3495,7 +3495,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get finderRevealNotAllowed =>
-      '이 위치는 Bridge가 허용한 폴더 밖에 있습니다. Bridge 설정의 \"보기만 허용하는 폴더\"에 추가하면 표시할 수 있습니다.';
+      '허용된 폴더 밖의 위치입니다. Bridge 설정에서 파일 접근 범위를 확인하세요.';
 
   @override
   String get performanceModeBridgeUpdate =>
@@ -4607,7 +4607,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get localBridgeSettingAllowedDirs => '프로젝트를 열 수 있는 폴더';
 
   @override
-  String get localBridgeSettingReadOnlyDirs => '보기만 허용하는 폴더';
+  String get localBridgeSettingFileAccess => '모든 파일 보기 및 공유 허용';
+
+  @override
+  String get localBridgeSettingFileAccessDesc =>
+      '연결된 기기에서 허용된 폴더 밖의 파일도 미리 보고 다운로드할 수 있습니다. Finder에서 보기는 같은 Mac에서만 가능합니다.';
 
   @override
   String get localBridgeSettingFileDownloadAllowAllPaths => '모든 파일 공유 허용';
@@ -4798,10 +4802,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 안에 있는 폴더만 프로젝트로 열 수 있습니다 (기본값: 홈 폴더)';
 
   @override
-  String get localBridgeSettingReadOnlyDirsDesc =>
-      '프로젝트 밖이어도 파일 미리보기·다운로드·Finder에서 보기만 허용합니다';
-
-  @override
   String get localBridgeSettingAllowClaudeOAuthDesc =>
       'API 키 대신 Claude 구독으로 Claude Code를 실행합니다. 이용 약관상의 위험을 확인한 뒤 켜세요';
 
@@ -4837,26 +4837,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get localBridgeFoldersEmpty => '아직 등록된 폴더가 없습니다';
-
-  @override
-  String get localBridgeFolderSuggestionsTitle => '자주 쓰는 폴더';
-
-  @override
-  String get localBridgeFolderSuggestionAdded => '추가됨';
-
-  @override
-  String get localBridgeFolderSuggestionTmpTitle => '임시 폴더';
-
-  @override
-  String get localBridgeFolderSuggestionTmpDesc =>
-      '에이전트가 스크린샷이나 생성한 파일을 두는 곳으로 자주 사용합니다';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityTitle => 'Antigravity 결과물';
-
-  @override
-  String get localBridgeFolderSuggestionAntigravityDesc =>
-      'Antigravity가 계획서와 생성한 이미지를 저장합니다';
 
   @override
   String get localBridgeUnsavedChanges => '저장하지 않은 변경 사항이 있습니다';

@@ -20,8 +20,7 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
    向けに `BRIDGE_DISABLE_TERMINAL=1`（および `bridge-config.json` の `disableTerminal`）
    を用意する。
 4. **起動ディレクトリ（`cwd`）は `BRIDGE_ALLOWED_DIRS` 内なら任意のディレクトリを許可する。**
-   登録済みプロジェクトに限定しない（ホーム直下なども可）。`BRIDGE_READONLY_DIRS` だけの
-   場所は許可しない。
+   登録済みプロジェクトに限定しない（ホーム直下なども可）。ファイル閲覧の設定は起動範囲に影響しない。
 5. **条件未達・古い Bridge のときは画面内で更新案内または原因案内を出す。** モバイルでは
    キーボード上に補助キーバー（`Ctrl`, `Alt`, `Esc`, `Tab`, 矢印, `^C` 等）を設ける。
 
@@ -45,7 +44,7 @@ Sozoro の中から Bridge ホストのシェルを直接操作する。ちょ�
 - **認証**: 既存の WebSocket API キー認証に従う。
 - **`cwd` 検証**: 指定パス（省略時は既定の許可ディレクトリ／ホーム）に対し、
   `isPathAllowed` + `realpath` 後の `isCanonicalPathAllowed` + ディレクトリ実在チェックを行う。
-  `BRIDGE_READONLY_DIRS` のみの場所は `terminal_not_allowed` で拒否する。
+  許可範囲外は `terminal_not_allowed` で拒否する。
 - **環境変数**:
   - `BRIDGE_DISABLE_TERMINAL=1`: ターミナル機能を無効化（`bridge-config.json` の `disableTerminal` でも設定可）。
   - `BRIDGE_TERMINAL_MAX_SESSIONS`: 同時 PTY 上限（既定 `8`）。
