@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.149.0] - 2026-12-13
+
+### Added
+
+- Bots can close a Codex or Antigravity worker one minute after the worker marks its assignment complete. The worker stays open if it is waiting for input, has pending replies or proposals, or the bot's settings change. Turn this off per bot with the new auto-close setting.
+- The bot icon picker includes Codex Pets saved to your Codex account. The Bridge caches the pet list and sprite sheets per account so icons still load when Codex is briefly unavailable.
+
+### Changed
+
+- Bot icons no longer read pets from the local `~/.codex/pets` folder. Use pets saved to your Codex account instead.
+
 ## [1.148.0] - 2026-12-13
 
 ### Added
