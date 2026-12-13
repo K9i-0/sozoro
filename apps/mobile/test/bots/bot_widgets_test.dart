@@ -1593,6 +1593,37 @@ void main() {
     expect(find.text('解決済みにする').first.hitTestable(), findsOneWidget);
   });
 
+  testWidgets('avatar and overflow both offer calls, avatar also opens edit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_chat(cubit));
+    await tester.pumpAndSettle();
+    expect(_key('bot_call_bot'), findsNothing);
+    for (final menu in ['bot_avatar_menu', 'bot_chat_menu']) {
+      await tester.tap(_key(menu));
+      await tester.pumpAndSettle();
+      expect(find.text('Bot を編集'), findsOneWidget);
+      expect(
+        _key('bot_menu_history'),
+        menu == 'bot_chat_menu' ? findsOneWidget : findsNothing,
+      );
+      await tester.tap(find.text('通話'));
+      await tester.pumpAndSettle();
+      expect(cubit.state.activeCall?.botId, 'bot');
+      await cubit.hangup();
+      await tester.pumpAndSettle();
+    }
+    audio.pending.complete('late offer');
+    cubit.show(_thread(profile: const {'provider': 'antigravity'}));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_avatar_menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('通話'), findsNothing);
+    await tester.tap(find.text('Bot を編集'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_name'), findsOneWidget);
+  });
+
   testWidgets('bot menu reopens after returning from watches on iOS', (
     tester,
   ) async {

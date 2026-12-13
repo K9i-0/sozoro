@@ -93,7 +93,9 @@ class BotIdentity extends StatelessWidget {
 
 /// Centered independently of the back, call and menu buttons.
 class BotChatIdentity extends StatelessWidget {
-  const BotChatIdentity({super.key, required this.bot});
+  const BotChatIdentity({super.key, required this.bot, this.avatarWrapper});
+
+  final Widget Function(Widget avatar)? avatarWrapper;
 
   final BotProfile bot;
 
@@ -114,14 +116,15 @@ class BotChatIdentity extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
+    final avatar = ExcludeSemantics(
+      child: BotAvatar(bot: bot, size: _size(context)),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          ExcludeSemantics(
-            child: BotAvatar(bot: bot, size: _size(context)),
-          ),
+          avatarWrapper?.call(avatar) ?? avatar,
           const SizedBox(height: 6),
           Semantics(
             header: true,

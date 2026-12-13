@@ -376,6 +376,23 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     final toolbarHeight = bot == null
         ? kToolbarHeight
         : BotChatIdentity.height(context);
+    final quickActions = [
+      if (bot != null && bot.isCodex && state.canCall)
+        MenuItemButton(
+          key: ValueKey('bot_call_${bot.id}'),
+          leadingIcon: Icon(
+            bot.calling ? Icons.call_rounded : Icons.call_outlined,
+            size: 20,
+          ),
+          onPressed: BotCallButton.action(context, bot),
+          child: Text(bot.calling ? l.botConnected : l.botCall),
+        ),
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.edit_outlined, size: 20),
+        onPressed: () => _menu('edit'),
+        child: Text(l.botEdit),
+      ),
+    ];
     return Scaffold(
       key: ValueKey('bot_chat_${widget.id}'),
       appBar: AppBar(
@@ -388,24 +405,32 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
         title: bot == null ? const Text('Bots') : null,
         flexibleSpace: bot == null
             ? null
-            : SafeArea(bottom: false, child: BotChatIdentity(bot: bot)),
+            : SafeArea(
+                bottom: false,
+                child: BotChatIdentity(
+                  bot: bot,
+                  avatarWrapper: thread == null
+                      ? null
+                      : (avatar) => _ChatMenu(
+                          key: const ValueKey('bot_avatar_menu'),
+                          tooltip:
+                              '${bot.name} · ${MaterialLocalizations.of(context).showMenuTooltip}',
+                          items: quickActions,
+                          avatar: avatar,
+                        ),
+                ),
+              ),
         actionsPadding: EdgeInsetsDirectional.only(
           end: 8,
           bottom: toolbarHeight - kMinInteractiveDimension,
         ),
         actions: [
-          if (bot != null) BotCallButton(bot: bot),
           if (thread != null)
             _ChatMenu(
               key: const ValueKey('bot_chat_menu'),
-              icon: Icons.adaptive.more,
               tooltip: MaterialLocalizations.of(context).showMenuTooltip,
               items: [
-                MenuItemButton(
-                  leadingIcon: const Icon(Icons.edit_outlined, size: 20),
-                  onPressed: () => _menu('edit'),
-                  child: Text(l.botEdit),
-                ),
+                ...quickActions,
                 MenuItemButton(
                   key: const ValueKey('bot_menu_history'),
                   leadingIcon: const Icon(Icons.history, size: 20),
@@ -589,12 +614,12 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
 class _ChatMenu extends StatelessWidget {
   const _ChatMenu({
     super.key,
-    required this.icon,
+    this.avatar,
     required this.tooltip,
     required this.items,
   });
 
-  final IconData icon;
+  final Widget? avatar;
   final String tooltip;
   final List<MenuItemButton> items;
 
@@ -603,20 +628,28 @@ class _ChatMenu extends StatelessWidget {
     return MenuAnchor(
       consumeOutsideTap: true,
       menuChildren: items,
-      builder: (context, controller, _) => PopScope(
-        canPop: !controller.isOpen,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && controller.isOpen) controller.close();
-        },
-        child: Tooltip(
-          message: tooltip,
-          child: FrostedActionButton(
-            child: Semantics(expanded: controller.isOpen, child: Icon(icon)),
-            onPressed: () =>
-                controller.isOpen ? controller.close() : controller.open(),
+      builder: (context, controller, _) {
+        void toggle() =>
+            controller.isOpen ? controller.close() : controller.open();
+        return PopScope(
+          canPop: !controller.isOpen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && controller.isOpen) controller.close();
+          },
+          child: Tooltip(
+            message: tooltip,
+            child: Semantics(
+              expanded: controller.isOpen,
+              child: avatar != null
+                  ? InkResponse(onTap: toggle, child: avatar)
+                  : FrostedActionButton(
+                      onPressed: toggle,
+                      child: Icon(Icons.adaptive.more),
+                    ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
