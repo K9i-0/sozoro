@@ -7,6 +7,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/image_paste_shortcut.dart';
+import '../../models/messages.dart' show ProcessStatus;
+import '../../services/desktop_image_drop_service.dart';
+import '../../widgets/chat_input_bar.dart';
+import '../chat_session/widgets/composer_attachments.dart';
 import '../../hooks/use_list_auto_complete.dart';
 import '../../hooks/use_voice_input.dart';
 import '../../l10n/app_localizations.dart';
@@ -38,6 +43,24 @@ import 'state/bot_cubit.dart';
 class BotChatDraft {
   final text = ComposerTextEditingController();
   final focusRequests = ValueNotifier<int>(0);
+  final images = ValueNotifier<List<ComposerImage>>([]);
+  final media = ValueNotifier<List<ComposerMedia>>([]);
+  final sketches = ValueNotifier<Map<int, String>>({});
+  // Keep recent previews local to this screen, outside Bot thread snapshots.
+  final sentImages = <String, List<Uint8List>>{};
+
+  void rememberImages(String id, List<ComposerImage> images) {
+    sentImages[id] = [for (final image in images) image.bytes];
+    var bytes = sentImages.values
+        .expand((group) => group)
+        .fold<int>(0, (n, image) => n + image.length);
+    while (bytes > 32 * 1024 * 1024 || sentImages.length > 32) {
+      for (final image in sentImages.remove(sentImages.keys.first)!) {
+        bytes -= image.length;
+      }
+    }
+  }
+
   String? messageId;
   String? shared;
   BotInstructionTarget? instruction;
@@ -49,6 +72,9 @@ class BotChatDraft {
   }
 
   void dispose() {
+    images.dispose();
+    media.dispose();
+    sketches.dispose();
     text.dispose();
     focusRequests.dispose();
   }
@@ -586,10 +612,54 @@ class BotComposer extends HookWidget {
       }
     }
 
+    final images = useValueListenable(draft.images);
+    final media = useValueListenable(draft.media);
+    final sketches = useValueListenable(draft.sketches);
+    final chatMode = !inInstructionMode && !inScheduleMode;
+    final hasFiles = chatMode && (images.isNotEmpty || media.isNotEmpty);
+    final enabled = chatMode && thread.supportsChatFiles && !sending.value;
+    final active = useRef(enabled);
+    active.value = enabled;
+    final attachments = ComposerAttachments(
+      context: context,
+      attachedImages: draft.images,
+      attachedMediaFiles: draft.media,
+      attachedSketchDocuments: draft.sketches,
+      isSketchOpen: useRef(false),
+      hideAllCompletions: hideCompletion,
+      saveAttachments: () => draft.messageId = null,
+      isActive: () => active.value && !sending.value,
+      canAttachMedia:
+          thread.supportsChatMedia &&
+          bot.provider == 'antigravity' &&
+          bridge?.supportsAntigravityMedia == true,
+    );
+    useEffect(() {
+      void resetId() => draft.messageId = null;
+      draft.media.addListener(resetId);
+      return () => draft.media.removeListener(resetId);
+    }, [draft]);
+    final direct = settings?.openGalleryDirectly ?? false;
+
     Future<void> send() async {
       final content = controller.text.trim();
-      if (sending.value || content.isEmpty) return;
+      if (sending.value || (content.isEmpty && !hasFiles)) return;
+      if (hasFiles && !thread.supportsChatFiles) {
+        sendError.value = 'unsupported';
+        return;
+      }
 
+      if (hasFiles && media.isNotEmpty && !attachments.canAttachMedia) {
+        sendError.value = 'unsupported_media';
+        return;
+      }
+      if (hasFiles &&
+          (images.any((i) => i.bytes.length > 20 * 1024 * 1024) ||
+              images.fold<int>(0, (n, i) => n + i.bytes.length) >
+                  25 * 1024 * 1024)) {
+        sendError.value = 'attachment_too_large';
+        return;
+      }
       if (instruction != null) {
         final invalid = validateBotInstructionTarget(
           instruction,
@@ -659,7 +729,28 @@ class BotComposer extends HookWidget {
           id: bot.id,
           args: {
             'messageId': id,
-            'text': content,
+            'text': content.isNotEmpty
+                ? content
+                : images.isNotEmpty
+                ? 'What is in this image?'
+                : 'Please check the attached file.',
+            if (hasFiles && images.isNotEmpty)
+              'images': [
+                for (final image in images)
+                  {
+                    'mimeType': image.mimeType,
+                    'base64': base64Encode(image.bytes),
+                  },
+              ],
+            if (hasFiles && media.isNotEmpty)
+              'attachments': [
+                for (final file in media)
+                  {
+                    'name': file.name,
+                    'mimeType': file.mimeType,
+                    'base64': base64Encode(file.bytes),
+                  },
+              ],
             if (device != null)
               'device': {
                 'theme': device.state.themeMode.name,
@@ -686,12 +777,17 @@ class BotComposer extends HookWidget {
         }
         if (!context.mounted) return;
         selection.value = const [];
+        if (hasFiles) {
+          if (images.isNotEmpty) draft.rememberImages(id, images);
+          attachments.clearAttachment();
+          draft.media.value = [];
+        }
         hideCompletion();
         controller.clear();
         draft.messageId = null;
         draft.shared = null;
         sharedId.value = null;
-        if (promptHistory != null) {
+        if (promptHistory != null && content.isNotEmpty) {
           unawaited(
             promptHistory.recordPrompt(
               content,
@@ -708,7 +804,7 @@ class BotComposer extends HookWidget {
       }
     }
 
-    final draftEmpty = !hasInputText.value;
+    final draftEmpty = !hasInputText.value && !hasFiles;
     final canSend =
         !sending.value &&
         !draftEmpty &&
@@ -756,160 +852,210 @@ class BotComposer extends HookWidget {
           ),
           child: CompositedTransformTarget(
             link: layerLink,
-            child: Material(
-              color: colors.surface,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (validationError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: BotErrorBanner(validationError),
-                      )
-                    else if (sendError.value != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: BotErrorBanner(sendError.value!),
-                      ),
-                    if (instruction != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: _BotInstructionBar(
-                          target: instruction,
-                          thread: thread,
-                          invalid: validationError != null,
-                          onEdit: onEditTarget,
-                          onClear: () {
-                            sendError.value = null;
-                            onClearTarget();
-                          },
+            child: DesktopImageDropTarget(
+              enabled: enabled && isDesktopPlatform,
+              onImagesDropped: attachments.handleDroppedImages,
+              child: Material(
+                color: colors.surface,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (validationError != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: BotErrorBanner(validationError),
+                        )
+                      else if (sendError.value != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: BotErrorBanner(sendError.value!),
                         ),
-                      )
-                    else if (schedule != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: _BotScheduleBar(
-                          target: schedule,
-                          thread: thread,
-                          onEdit: onEditSchedule ?? onRequestSchedule ?? () {},
-                          onClear: () {
-                            sendError.value = null;
-                            onClearSchedule?.call();
-                          },
+                      if (instruction != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _BotInstructionBar(
+                            target: instruction,
+                            thread: thread,
+                            invalid: validationError != null,
+                            onEdit: onEditTarget,
+                            onClear: () {
+                              sendError.value = null;
+                              onClearTarget();
+                            },
+                          ),
+                        )
+                      else if (schedule != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _BotScheduleBar(
+                            target: schedule,
+                            thread: thread,
+                            onEdit:
+                                onEditSchedule ?? onRequestSchedule ?? () {},
+                            onClear: () {
+                              sendError.value = null;
+                              onClearSchedule?.call();
+                            },
+                          ),
                         ),
-                      ),
-                    if (!inInstructionMode && sharedId.value != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Align(
+                      if (!inInstructionMode && sharedId.value != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: InputChip(
+                              label: Text(
+                                '${thread.target(sharedId.value!)?.uniqueLabel ?? sharedId.value} → Codex · ${bot.name}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onDeleted: () {
+                                draft.shared = null;
+                                draft.messageId = null;
+                                sharedId.value = null;
+                              },
+                            ),
+                          ),
+                        ),
+                      if (assistantChat && bridge != null)
+                        Align(
                           alignment: AlignmentDirectional.centerStart,
-                          child: InputChip(
+                          child: TextButton.icon(
+                            key: const ValueKey('bot_share_projects'),
+                            icon: const Icon(
+                              Icons.create_new_folder_outlined,
+                              size: 16,
+                            ),
                             label: Text(
-                              '${thread.target(sharedId.value!)?.uniqueLabel ?? sharedId.value} → Codex · ${bot.name}',
+                              selection.value.isEmpty
+                                  ? l.botShareOnce
+                                  : '${l.botShareOnce} · ${selection.value.map((p) => p.name).join(', ')}',
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            onDeleted: () {
-                              draft.shared = null;
-                              draft.messageId = null;
-                              sharedId.value = null;
-                            },
+                            onPressed: sending.value
+                                ? null
+                                : () async {
+                                    final ids = await showBotProjectPicker(
+                                      context: context,
+                                      title: l.botShareOnce,
+                                      selectedIds: selection.value
+                                          .map((p) => p.id)
+                                          .toSet(),
+                                    );
+                                    if (!context.mounted || ids == null) return;
+                                    selection.value = cubit.state.projects
+                                        .where((p) => ids.contains(p.id))
+                                        .toList();
+                                    draft.messageId = null;
+                                  },
                           ),
                         ),
-                      ),
-                    if (assistantChat && bridge != null)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton.icon(
-                          key: const ValueKey('bot_share_projects'),
-                          icon: const Icon(
-                            Icons.create_new_folder_outlined,
-                            size: 16,
+                      if (hasFiles)
+                        IgnorePointer(
+                          ignoring: sending.value,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (media.isNotEmpty)
+                                AttachedMediaPreviewBar(
+                                  files: media,
+                                  onRemove: (i) =>
+                                      draft.media.value = [...media]
+                                        ..removeAt(i),
+                                ),
+                              if (images.isNotEmpty)
+                                ComposerImagePreview(
+                                  images: images,
+                                  editableSketchIndices: sketches.keys.toSet(),
+                                  onEditSketch: (i) =>
+                                      attachments.openSketch(imageIndex: i),
+                                  onAnnotateImage: attachments.annotate,
+                                  onClearImage: attachments.clearAttachment,
+                                ),
+                            ],
                           ),
-                          label: Text(
-                            selection.value.isEmpty
-                                ? l.botShareOnce
-                                : '${l.botShareOnce} · ${selection.value.map((p) => p.name).join(', ')}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onPressed: sending.value
-                              ? null
-                              : () async {
-                                  final ids = await showBotProjectPicker(
-                                    context: context,
-                                    title: l.botShareOnce,
-                                    selectedIds: selection.value
-                                        .map((p) => p.id)
-                                        .toSet(),
-                                  );
-                                  if (!context.mounted || ids == null) return;
-                                  selection.value = cubit.state.projects
-                                      .where((p) => ids.contains(p.id))
-                                      .toList();
-                                  draft.messageId = null;
-                                },
                         ),
-                      ),
-                    _BotInputTextField(
-                      controller: controller,
-                      focusRequests: draft.focusRequests,
-                      readOnly: sending.value,
-                      inInstructionMode: inInstructionMode || inScheduleMode,
-                      hasValidationError: validationError != null,
-                      hintText: inInstructionMode
-                          ? l.botInstructionHint
-                          : switch (schedule) {
-                              BotNewScheduleTarget() => l.botScheduleCreateHint,
-                              BotEditScheduleTarget() => l.botScheduleEditHint,
-                              null => l.botAsk,
-                            },
-                      canSend: canSend,
-                      onSend: send,
-                      onIndent: indent,
-                      onDedent: dedent,
-                      onCompletionKeyEvent: (event) {
-                        final result = handleCompletionKeyEvent(event);
-                        if (result != KeyEventResult.ignored) return result;
-                        return handleHistoryRecallKeyEvent(event);
-                      },
-                      onFocusChanged: (hasFocus) {
-                        if (!hasFocus) hideCompletion();
-                      },
-                    ),
-                    const SizedBox(height: 4),
-                    TextFieldTapRegion(
-                      child: _BotComposerToolbar(
-                        inInstructionMode: inInstructionMode,
-                        inScheduleMode: inScheduleMode,
-                        canSchedule:
-                            botState.canSchedule && onRequestSchedule != null,
-                        bot: bot,
-                        draftEmpty: draftEmpty,
+                      _BotInputTextField(
+                        attachments: enabled ? attachments : null,
+                        shortcut:
+                            settings?.imagePasteShortcut ??
+                            ImagePasteShortcut.ctrlV,
+                        controller: controller,
+                        focusRequests: draft.focusRequests,
+                        readOnly: sending.value,
+                        inInstructionMode: inInstructionMode || inScheduleMode,
+                        hasValidationError: validationError != null,
+                        hintText: inInstructionMode
+                            ? l.botInstructionHint
+                            : switch (schedule) {
+                                BotNewScheduleTarget() =>
+                                  l.botScheduleCreateHint,
+                                BotEditScheduleTarget() =>
+                                  l.botScheduleEditHint,
+                                null => l.botAsk,
+                              },
                         canSend: canSend,
-                        canDedent: canDedent.value,
-                        isInMentionContext: isInMentionContext.value,
-                        showHistory: promptHistory != null,
-                        showVoice: showVoice,
-                        isRecording: voice.isRecording,
-                        claudeSources: claudeSources,
-                        onRequestTarget: onRequestTarget,
-                        onRequestSchedule: onRequestSchedule,
-                        onDedent: dedent,
-                        onIndent: indent,
-                        onMention: insertMention,
-                        onShowPromptHistory: showPromptHistory,
-                        onShareClaude: shareClaude,
-                        onToggleVoice: voice.toggle,
                         onSend: send,
-                        onInterrupt: () => botAction(context, () async {
-                          await cubit.send('interrupt', id: bot.id);
-                        }),
+                        onIndent: indent,
+                        onDedent: dedent,
+                        onCompletionKeyEvent: (event) {
+                          final result = handleCompletionKeyEvent(event);
+                          if (result != KeyEventResult.ignored) return result;
+                          return handleHistoryRecallKeyEvent(event);
+                        },
+                        onFocusChanged: (hasFocus) {
+                          if (!hasFocus) hideCompletion();
+                        },
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      TextFieldTapRegion(
+                        child: _BotComposerToolbar(
+                          attachButton: chatMode && thread.supportsChatFiles
+                              ? ComposerAttachButton(
+                                  hasAttachment: hasFiles,
+                                  imageCount: images.length + media.length,
+                                  onTap: !enabled
+                                      ? null
+                                      : direct
+                                      ? attachments.pickImageFromGallery
+                                      : attachments.showAttachOptions,
+                                  onLongPress: enabled && direct
+                                      ? attachments.showAttachOptions
+                                      : null,
+                                )
+                              : null,
+                          inInstructionMode: inInstructionMode,
+                          inScheduleMode: inScheduleMode,
+                          canSchedule:
+                              botState.canSchedule && onRequestSchedule != null,
+                          bot: bot,
+                          draftEmpty: draftEmpty,
+                          canSend: canSend,
+                          canDedent: canDedent.value,
+                          isInMentionContext: isInMentionContext.value,
+                          showHistory: promptHistory != null,
+                          showVoice: showVoice,
+                          isRecording: voice.isRecording,
+                          claudeSources: claudeSources,
+                          onRequestTarget: onRequestTarget,
+                          onRequestSchedule: onRequestSchedule,
+                          onDedent: dedent,
+                          onIndent: indent,
+                          onMention: insertMention,
+                          onShowPromptHistory: showPromptHistory,
+                          onShareClaude: shareClaude,
+                          onToggleVoice: voice.toggle,
+                          onSend: send,
+                          onInterrupt: () => botAction(context, () async {
+                            await cubit.send('interrupt', id: bot.id);
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1128,8 +1274,12 @@ class _BotScheduleBar extends StatelessWidget {
   }
 }
 
-class _BotInputTextField extends StatefulWidget {
+class _BotInputTextField extends StatelessWidget {
+  final ComposerAttachments? attachments;
+  final ImagePasteShortcut shortcut;
   const _BotInputTextField({
+    required this.attachments,
+    required this.shortcut,
     required this.controller,
     required this.focusRequests,
     required this.readOnly,
@@ -1158,150 +1308,69 @@ class _BotInputTextField extends StatefulWidget {
   final ValueChanged<bool> onFocusChanged;
 
   @override
-  State<_BotInputTextField> createState() => _BotInputTextFieldState();
-}
-
-class _BotInputTextFieldState extends State<_BotInputTextField> {
-  late final FocusNode _focusNode;
-  late final ScrollController _scrollController;
-  late final UndoHistoryController _undoController;
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode = FocusNode(onKeyEvent: _handleKeyEvent);
-    _scrollController = ScrollController();
-    _undoController = UndoHistoryController();
-    _focusNode.addListener(_handleFocusChanged);
-    widget.focusRequests.addListener(_focusNode.requestFocus);
-  }
-
-  @override
-  void didUpdateWidget(covariant _BotInputTextField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.focusRequests, widget.focusRequests)) {
-      oldWidget.focusRequests.removeListener(_focusNode.requestFocus);
-      widget.focusRequests.addListener(_focusNode.requestFocus);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.focusRequests.removeListener(_focusNode.requestFocus);
-    _focusNode.removeListener(_handleFocusChanged);
-    _focusNode.dispose();
-    _scrollController.dispose();
-    _undoController.dispose();
-    super.dispose();
-  }
-
-  void _handleFocusChanged() {
-    widget.onFocusChanged(_focusNode.hasFocus);
-  }
-
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-      return KeyEventResult.ignored;
-    }
-    final composing = widget.controller.value.composing;
-    final isImeComposing = composing.isValid && !composing.isCollapsed;
-    if (!isImeComposing) {
-      final completionResult = widget.onCompletionKeyEvent(event);
-      if (completionResult == KeyEventResult.handled) {
-        return completionResult;
-      }
-    }
-    if (!isDesktopPlatform) return KeyEventResult.ignored;
-
-    final hardware = HardwareKeyboard.instance;
-    final isModifier = hardware.isMetaPressed || hardware.isControlPressed;
-
-    // Tab / Shift+Tab: indent / dedent.
-    if (event.logicalKey == LogicalKeyboardKey.tab && !isModifier) {
-      if (isImeComposing) return KeyEventResult.ignored;
-      if (hardware.isShiftPressed) {
-        widget.onDedent();
-      } else {
-        widget.onIndent();
-      }
-      return KeyEventResult.handled;
-    }
-
-    if (event.logicalKey != LogicalKeyboardKey.enter &&
-        event.logicalKey != LogicalKeyboardKey.numpadEnter) {
-      return KeyEventResult.ignored;
-    }
-    if (isModifier || hardware.isAltPressed || isImeComposing) {
-      return KeyEventResult.ignored;
-    }
-    if (hardware.isShiftPressed) {
-      return KeyEventResult.ignored;
-    }
-    if (widget.canSend) {
-      widget.onSend();
-    }
-    return KeyEventResult.handled;
-  }
-
-  @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final accent = widget.hasValidationError
+    final accent = hasValidationError
         ? colors.error.withValues(alpha: 0.7)
         : colors.primary.withValues(alpha: 0.6);
     final enabledBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(20),
       borderSide: BorderSide(
-        color: widget.inInstructionMode ? accent : colors.outlineVariant,
-        width: widget.inInstructionMode ? 1.2 : 0.8,
+        color: inInstructionMode ? accent : colors.outlineVariant,
+        width: inInstructionMode ? 1.2 : 0.8,
       ),
     );
     final focusedBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(20),
       borderSide: BorderSide(
-        color: widget.inInstructionMode
+        color: inInstructionMode
             ? accent
             : colors.primary.withValues(alpha: 0.55),
         width: 1.5,
       ),
     );
 
-    return Scrollbar(
-      controller: _scrollController,
-      child: TextField(
-        key: const ValueKey('bot_chat_input'),
-        focusNode: _focusNode,
-        controller: widget.controller,
-        scrollController: _scrollController,
-        undoController: _undoController,
-        minLines: 1,
-        maxLines: isDesktopPlatform ? 10 : 6,
-        readOnly: widget.readOnly,
-        maxLength: 12000,
-        keyboardType: TextInputType.multiline,
-        textInputAction: TextInputAction.newline,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(
-          hintText: widget.hintText,
-          counterText: '',
-          filled: true,
-          fillColor: colors.surfaceContainerLow,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 10,
-          ),
-          hintStyle: TextStyle(color: botSecondaryText(context)),
-          enabledBorder: enabledBorder,
-          focusedBorder: focusedBorder,
+    return ComposerInputTextField(
+      fieldKey: const ValueKey('bot_chat_input'),
+      status: ProcessStatus.idle,
+      focusRequests: focusRequests,
+      controller: controller,
+      readOnly: readOnly,
+      maxLength: 12000,
+      capitalization: TextCapitalization.sentences,
+      hasInputText: canSend,
+      onSend: onSend,
+      onIndent: onIndent,
+      onDedent: onDedent,
+      onCompletionKeyEvent: onCompletionKeyEvent,
+      onFocusChanged: onFocusChanged,
+      imagePasteShortcut: shortcut,
+      onPasteImage: isDesktopPlatform ? attachments?.tryPasteImage : null,
+      onPasteImageFromContextMenu: attachments?.pasteFromClipboard,
+      onNativePasteImage: attachments?.addNativePastedImage,
+      hasImageInClipboard: attachments?.hasContextMenuClipboardImage,
+      decoration: InputDecoration(
+        hintText: hintText,
+        counterText: '',
+        filled: true,
+        fillColor: colors.surfaceContainerLow,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 10,
         ),
+        hintStyle: TextStyle(color: botSecondaryText(context)),
+        enabledBorder: enabledBorder,
+        focusedBorder: focusedBorder,
       ),
     );
   }
 }
 
 class _BotComposerToolbar extends StatelessWidget {
+  final Widget? attachButton;
   const _BotComposerToolbar({
+    this.attachButton,
     required this.inInstructionMode,
     required this.inScheduleMode,
     required this.canSchedule,
@@ -1369,6 +1438,7 @@ class _BotComposerToolbar extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                ?attachButton,
                 _BotToolbarIconButton(
                   buttonKey: const ValueKey('bot_delegate'),
                   tooltip: l.botRequest,

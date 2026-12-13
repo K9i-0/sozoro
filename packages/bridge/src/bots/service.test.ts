@@ -1056,3 +1056,40 @@ describe("Sozoro assistant and multi-project actions", () => {
     expect(op.status).toBe("done");
   });
 });
+
+describe("bot chat files", () => {
+  it("delivers images only to the intended turn and deduplicates retries by content", async () => {
+    const { command, run, bot } = await fixture();
+    const images = [{ mimeType: "image/png", base64: "YWJjZA==" }];
+    const chat = { text: "read", messageId: "one", images };
+    await command("chat", chat);
+    await command("chat", chat);
+    await expect(command("chat", { ...chat, images: undefined })).rejects.toThrow("operation_conflict");
+    await command("chat", { text: "next", messageId: "two" });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run).toHaveBeenNthCalledWith(1, expect.any(String), expect.anything(), { images });
+    expect(run).toHaveBeenNthCalledWith(2, expect.any(String), expect.anything(), undefined);
+    expect(bot.messages[0].imageCount).toBe(1);
+    expect(JSON.stringify(bot)).not.toContain(images[0].base64);
+    const detail = await command("get");
+    expect(detail).toMatchObject({ supportsChatFiles: true });
+    expect(JSON.stringify(detail)).not.toContain("fileDigest");
+    expect(commandSchema.safeParse({ op: "chat", botId: bot.id, ...chat, images: Array(6).fill(images[0]) }).success).toBe(false);
+  });
+
+  it("only accepts supported media on Antigravity and keeps file names", async () => {
+    const { command, run, bot, factory } = await fixture();
+    const attachments = [{ mimeType: "application/pdf", name: "note.pdf", base64: "YWJjZA==" }];
+    const chat = { text: "read", messageId: "doc", attachments };
+    await expect(command("chat", chat)).rejects.toThrow("unsupported_media");
+    bot.provider = "antigravity";
+    await expect(command("chat", { ...chat, attachments: [{ ...attachments[0], mimeType: "text/plain" }] })).rejects.toThrow("invalid_arguments");
+    await command("chat", chat);
+    expect(run).toHaveBeenCalledWith(expect.any(String), expect.anything(), { attachments });
+    expect(bot.messages[0].fileNames).toEqual(["note.pdf"]);
+    Object.assign(factory.mock.results[0].value, { supportsMediaAttachments: false });
+    expect(await command("get")).toMatchObject({ supportsChatMedia: false });
+    await expect(command("chat", { ...chat, messageId: "another" })).rejects.toThrow("unsupported_media");
+    expect(JSON.stringify(bot)).not.toContain(attachments[0].base64);
+  });
+});

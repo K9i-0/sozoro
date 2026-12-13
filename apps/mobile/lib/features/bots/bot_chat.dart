@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/bubbles/image_preview.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
 import '../../widgets/shared_low_fps_clock.dart';
 import 'bot_avatar.dart';
@@ -371,6 +373,7 @@ class _BotChatScreenState extends State<BotChatScreen>
                         BotErrorBanner(state.error!, retry: _cubit.refresh),
                       Expanded(
                         child: _Timeline(
+                          sentImages: _draft.sentImages,
                           thread: thread,
                           focus: _focus,
                           jump: _jump,
@@ -591,7 +594,9 @@ class _FirstConversation extends StatelessWidget {
 }
 
 class _Timeline extends StatelessWidget {
+  final Map<String, List<Uint8List>> sentImages;
   const _Timeline({
+    required this.sentImages,
     required this.thread,
     required this.focus,
     required this.jump,
@@ -633,7 +638,12 @@ class _Timeline extends StatelessWidget {
                 onScheduleApproved: onScheduleApproved,
                 onSendScheduleError: onSendScheduleError,
               )
-            : _Post(thread: thread, post: item.value as BotPost, jump: jump),
+            : _Post(
+                thread: thread,
+                post: item.value as BotPost,
+                jump: jump,
+                images: sentImages[item.id] ?? const [],
+              ),
       );
     }
 
@@ -815,7 +825,13 @@ class _BusyDotsState extends State<_BusyDots>
 }
 
 class _Post extends StatelessWidget {
-  const _Post({required this.thread, required this.post, required this.jump});
+  final List<Uint8List> images;
+  const _Post({
+    required this.images,
+    required this.thread,
+    required this.post,
+    required this.jump,
+  });
   final BotThread thread;
   final BotPost post;
   final ValueChanged<String> jump;
@@ -900,6 +916,41 @@ class _Post extends StatelessWidget {
                       color: botSecondaryText(context),
                     ),
                   ),
+                ),
+              if (post.imageCount > 0 || post.fileNames.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final image in images)
+                      InkWell(
+                        key: ValueKey(
+                          'bot_image_${post.id}_${images.indexOf(image)}',
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => FullScreenImageViewer(bytes: image),
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.memory(
+                            image,
+                            width: 96,
+                            height: 80,
+                            fit: BoxFit.cover,
+                            cacheWidth: 288,
+                            errorBuilder: (_, _, _) =>
+                                const Icon(Icons.broken_image),
+                          ),
+                        ),
+                      ),
+                    if (images.isEmpty && post.imageCount > 0) ...[
+                      const Icon(Icons.image_outlined, size: 16),
+                      Text('×${post.imageCount}'),
+                    ],
+                    for (final name in post.fileNames)
+                      Text(name, overflow: TextOverflow.ellipsis),
+                  ],
                 ),
               if (post.role == 'failure')
                 BotErrorBanner(post.text)

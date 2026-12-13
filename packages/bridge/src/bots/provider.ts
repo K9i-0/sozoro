@@ -8,7 +8,7 @@ import { CodexProcess } from "../codex-process.js";
 import type { ServerMessage } from "../parser.js";
 import type { SessionToolHost } from "../session-messaging.js";
 import { SessionToolRelay } from "../session-tool-relay.js";
-import { BotError, type BotRecord, requireBot } from "./protocol.js";
+import { BotError, type BotFiles, type BotRecord, requireBot } from "./protocol.js";
 import { atomicWrite } from "./store.js";
 
 export const TOOL_VERSION = 7;
@@ -28,7 +28,8 @@ export const INSTRUCTIONS = [
 ].join("\n");
 
 export interface BotAgent {
-  run(text: string, host: SessionToolHost): Promise<string>;
+  readonly supportsMediaAttachments?: boolean;
+  run(text: string, host: SessionToolHost, files?: BotFiles): Promise<string>;
   stop(): void;
 }
 
@@ -85,6 +86,11 @@ export class ProviderAgent implements BotAgent {
   private idleTimer?: NodeJS.Timeout;
 
   constructor(private options: AgentOptions) {}
+
+  get supportsMediaAttachments(): boolean | undefined {
+    const proc = this.process;
+    return proc instanceof AntigravityProcess && proc.isReady ? proc.supportsMediaAttachments : undefined;
+  }
 
   /** Get the full ACP model id (family and default level) without a prompt or
    * tools. A running session's catalog carries its own overrides. */
@@ -155,7 +161,7 @@ export class ProviderAgent implements BotAgent {
     return proc;
   }
 
-  async run(text: string, host: SessionToolHost): Promise<string> {
+  async run(text: string, host: SessionToolHost, files?: BotFiles): Promise<string> {
     clearTimeout(this.idleTimer);
     let proc: CodexProcess | AntigravityProcess;
     try {
@@ -195,7 +201,14 @@ export class ProviderAgent implements BotAgent {
         this.abort = finish;
         proc.on("message", onMessage);
         try {
-          proc.sendInput(text);
+          if (proc instanceof CodexProcess) {
+            if (files?.images) proc.sendInputWithImages(text, files.images);
+            else proc.sendInput(text);
+          } else if (files?.attachments && !proc.supportsMediaAttachments) {
+            finish(new BotError("unsupported_media"));
+          } else if (!proc.sendInput(text, files?.images, files?.attachments)) {
+            finish(new BotError("agent_failed"));
+          }
         } catch {
           finish(new BotError("agent_failed"));
         }

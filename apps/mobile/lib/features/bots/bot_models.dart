@@ -134,10 +134,14 @@ class BotPost {
       watchId = json['watchId'] as String?,
       scheduleId = json['scheduleId'] as String? ?? json['watchId'] as String?,
       speaker = json['speaker'] as String?,
+      imageCount = json['imageCount'] as int? ?? 0,
+      fileNames = botIds(json['fileNames']),
       remembered = botIds(json['remembered']),
       sources = botRows(json['sources']).map(BotSource.new).toList();
   final String id, text, role;
   final String? operationId, watchId, scheduleId, speaker;
+  final int imageCount;
+  final List<String> fileNames;
   final List<String> remembered;
   final int at;
   final List<BotSource> sources;
@@ -470,12 +474,15 @@ class ScheduleDryRunResult {
 
 class BotThread {
   BotThread(BotJson json)
-    : bot = BotProfile(json['bot'] as BotJson),
+    : supportsChatFiles = json['supportsChatFiles'] == true,
+      supportsChatMedia = json['supportsChatMedia'] == true,
+      bot = BotProfile(json['bot'] as BotJson),
       posts = botRows(json['messages']).map(BotPost.new).toList(),
       targets = botRows(json['targets']).map(BotSource.new).toList(),
       operations = botRows(json['operations']).map(BotOperation.new).toList(),
       schedules = botRows(json['schedules']).map(BotSchedule.new).toList(),
       watches = botRows(json['watches']).map(BotWatch.new).toList();
+  final bool supportsChatFiles, supportsChatMedia;
   final BotProfile bot;
   final List<BotPost> posts;
   final List<BotSource> targets;

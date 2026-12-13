@@ -4,6 +4,21 @@ import type { Provider } from "../parser.js";
 const id = z.string().min(1).max(128);
 const botId = z.uuid();
 const provider = z.enum(["antigravity", "codex"]);
+const maxFileBytes = 20 * 1024 * 1024;
+const encodedFile = z.string().min(4).max(Math.ceil(maxFileBytes / 3) * 4).refine(value =>
+  value.length % 4 === 0 && !/[^A-Za-z0-9+/]/.test(value.replace(/={1,2}$/, "")) &&
+  Buffer.byteLength(value, "base64") <= maxFileBytes);
+const images = z.array(z.strictObject({
+  base64: encodedFile, mimeType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+})).min(1).max(5).refine(files =>
+  files.reduce((sum, file) => sum + Buffer.byteLength(file.base64, "base64"), 0) <= 25 * 1024 * 1024);
+const attachments = z.array(z.strictObject({
+  base64: encodedFile, mimeType: z.string().max(128), name: z.string().max(512),
+})).min(1).max(5);
+export interface BotFiles {
+  images?: z.infer<typeof images>;
+  attachments?: z.infer<typeof attachments>;
+}
 const prompt = z.string().trim().min(1).max(12_000);
 const version = z.number().int().positive();
 const config = z.strictObject({
@@ -157,6 +172,7 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("read"), botId, messageId: id }),
   z.strictObject({
     op: z.literal("chat"), botId, text: prompt, messageId: id,
+    images: images.optional(), attachments: attachments.optional(),
     shareClaude: selected.default([]),
     selectedProjects: z.array(projectSelection).max(32).optional(),
     device: z.strictObject({
@@ -248,6 +264,9 @@ export interface BotPastSession {
 }
 
 export interface BotMessage {
+  imageCount?: number;
+  fileNames?: string[];
+  fileDigest?: string;
   id: string;
   at: number;
   role: "user" | "assistant" | "reply" | "failure" | "watch" | "voice";

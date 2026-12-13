@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:ccpocket/features/sketch/sketch_screen.dart';
 
 import 'package:ccpocket/features/bots/bot_chat.dart';
 import 'package:ccpocket/features/bots/bot_client.dart';
+import 'package:ccpocket/features/bots/bot_composer.dart';
 import 'package:ccpocket/features/bots/bot_models.dart';
 import 'package:ccpocket/features/bots/bot_requests.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
@@ -42,6 +46,8 @@ const _worker = <String, dynamic>{
 };
 
 class _TestBridge extends BridgeService {
+  @override
+  bool get supportsAntigravityMedia => true;
   final Map<String, List<String>> filesByProject = {};
   final Map<String, StreamController<FileListMessage>> _fileControllers = {};
   final List<String> requestedFileListPaths = [];
@@ -218,6 +224,7 @@ class _MemoryPromptHistoryService extends PromptHistoryService {
 
 BotThread _buildThread({
   bool assistant = false,
+  bool supportsChatFiles = false,
   bool busy = false,
   String workerStatus = 'idle',
   String opStatus = 'reply',
@@ -228,6 +235,7 @@ BotThread _buildThread({
 }) {
   final target = {..._worker, 'status': workerStatus};
   return BotThread({
+    'supportsChatFiles': supportsChatFiles,
     'bot': {..._bot, 'busy': busy, 'sozoroAssistant': assistant},
     'targets': targets ?? [target],
     'messages':
@@ -424,6 +432,127 @@ void main() {
     ]);
     expect(chats.last.containsKey('selectedProjects'), isFalse);
   });
+
+  testWidgets(
+    'sketch-only chat keeps edits on failure, retries once and clears after acceptance',
+    (tester) async {
+      await tester.pumpWidget(_wrapApp(cubit, bridge));
+      await tester.pumpAndSettle();
+      expect(_key('attach_image_button'), findsNothing);
+      cubit.show(_buildThread(supportsChatFiles: true));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('attach_image_button'));
+      await tester.pumpAndSettle();
+      expect(_key('attach_media_file'), findsNothing);
+      await tester.tap(_key('attach_sketch'));
+      await tester.pumpAndSettle();
+      const png =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+      const doc =
+          '{"version":1,"width":600,"height":800,"background":4294967295,"drawing":{"schemaVersion":1,"drawables":[]}}';
+      void finish() =>
+          Navigator.of(tester.element(find.byType(SketchScreen)))
+              .pop<SketchResult>((bytes: base64Decode(png), documentJson: doc));
+      finish();
+      await tester.pumpAndSettle();
+      await tester.tap(_key('attached_image_0'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SketchScreen>(find.byType(SketchScreen))
+            .initialDocumentJson,
+        doc,
+      );
+      finish();
+      await tester.pumpAndSettle();
+      cubit.failWith = 'timeout';
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+      expect(_key('attached_image_0'), findsOneWidget);
+      final first = cubit.commands.last;
+      expect(first['op'], 'chat');
+      expect(first['text'], 'What is in this image?');
+      expect(first['images'], [
+        {'mimeType': 'image/png', 'base64': png},
+      ]);
+      cubit.failWith = null;
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.last, first);
+      expect(_key('attached_image_0'), findsNothing);
+      cubit.show(
+        _buildThread(
+          supportsChatFiles: true,
+          messages: [
+            {
+              'id': first['messageId'],
+              'at': 20,
+              'role': 'user',
+              'text': first['text'],
+              'imageCount': 1,
+            },
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_image_${first['messageId']}_0'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Antigravity file chips honor availability and send bytes with the prompt',
+    (tester) async {
+      void show(bool supported) => cubit.show(
+        BotThread({
+          'bot': {..._bot, 'provider': 'antigravity'},
+          'supportsChatFiles': true,
+          'supportsChatMedia': supported,
+        }),
+      );
+      show(true);
+      await tester.pumpWidget(_wrapApp(cubit, bridge));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('attach_image_button'));
+      await tester.pumpAndSettle();
+      expect(_key('attach_media_file'), findsOneWidget);
+      Navigator.pop(tester.element(_key('attach_media_file')));
+      await tester.pumpAndSettle();
+      final draft = tester.widget<BotComposer>(find.byType(BotComposer)).draft;
+      final file = (
+        name: 'demo.pdf',
+        mimeType: 'application/pdf',
+        bytes: base64Decode('JVBERg=='),
+      );
+      draft.media.value = [file];
+      await tester.pumpAndSettle();
+      await tester.tap(_key('remove_media_attachment_0'));
+      await tester.pumpAndSettle();
+      expect(draft.media.value, isEmpty);
+      draft.media.value = [file];
+      show(false);
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('bot_chat_input'), 'summarize');
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.where((cmd) => cmd['op'] == 'chat'), isEmpty);
+      expect(draft.media.value, isNotEmpty);
+      show(true);
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.last['text'], 'summarize');
+      expect(cubit.commands.last['attachments'], [
+        {
+          'name': 'demo.pdf',
+          'mimeType': 'application/pdf',
+          'base64': 'JVBERg==',
+        },
+      ]);
+      expect(draft.media.value, isEmpty);
+    },
+  );
 
   group('Unified composer & target picker', () {
     testWidgets(
