@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.224.0] - 2026-12-13
+
+### Added
+
+- Define each bot's persona and manage recurring or one-shot schedules directly from the bot editor, schedules screen, or composer schedule mode (requires Bridge 1.144.0; older Bridges fall back to watches).
+- Recognize both `sozoro` and legacy `ccpocket` MCP session tool names, session message blocks, and handoff cards in chat and Lite mode for seamless compatibility across Bridge updates.
+
+### Changed
+
+- Unify the bot chat composer with direct worker instruction mode, input assists, and a live busy indicator.
+- Show status labels in the Stories row and metadata badges on bot cards, and pick bot projects in a modal sheet with shortened home paths.
+
+### Fixed
+
+- Show Antigravity sessions as waiting while a turn pauses for background work.
+- Improve the schedule editor sheet layout and chip contrast.
+
 ## [1.223.0] - 2026-12-13
 
 ### Added
