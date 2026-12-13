@@ -61,6 +61,7 @@ import 'widgets/home_content.dart';
 import 'widgets/machine_edit_sheet.dart';
 import 'widgets/machine_quick_connect_sheet.dart';
 import 'widgets/session_list_app_bar.dart';
+import 'widgets/usage_summary.dart';
 import 'widgets/session_list_loading_view.dart';
 import 'workspace_shell_screen.dart';
 
@@ -2546,9 +2547,8 @@ class _SessionListScreenState extends State<SessionListScreen>
     required MachineManagerCubit? machineManagerCubit,
     required String? connectedBridgeLabel,
   }) {
-    final logoStyle = context.select<SettingsCubit, LogoStyle>(
-      (cubit) => cubit.state.logoStyle,
-    );
+    final settings = context.watch<SettingsCubit>().state;
+    final logoStyle = settings.logoStyle;
     final canDisconnect =
         showConnectedUI ||
         _isAutoConnecting ||
@@ -2560,7 +2560,47 @@ class _SessionListScreenState extends State<SessionListScreen>
       slot: WorkspacePaneSlot.center,
       isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
     );
-    final body = _buildBodyContent(
+    List<Widget> headerSlivers(BuildContext context, bool innerBoxIsScrolled) =>
+        widget.embedded
+        ? []
+        : [
+            if (chrome.topInset > 0)
+              SliverToBoxAdapter(child: SizedBox(height: chrome.topInset)),
+            SessionListSliverAppBar(
+              onOpenSettings: _openSettings,
+              onTitleTap: _onTitleTap,
+              onDisconnect: _disconnect,
+              forceElevated: innerBoxIsScrolled,
+              toolbarHeight: DuoStripScope.hasStrip(context)
+                  ? DuoSlimHeader.height + 8
+                  : chrome.toolbarHeight,
+              bridgeLabel: connectedBridgeLabel,
+              statusLabel: _connectionStatusLabel(
+                AppLocalizations.of(context),
+                displayConnectionState,
+                machineState,
+              ),
+              reconnecting:
+                  displayConnectionState == BridgeConnectionState.reconnecting,
+              logoStyle: logoStyle,
+              showActions: !DuoStripScope.hasStrip(context),
+            ),
+          ];
+
+    final usageSummary = UsageStreamSummary(
+      bridgeService: context.read<BridgeService>(),
+      displayMode: settings.usageDisplayMode,
+      hiddenUsageKeys: settings.hiddenUsageKeys,
+      items: settings.usageSummaryItems,
+      smart: settings.usageSummarySmart,
+      providerOrder: usageProviderOrder(
+        settings.newSessionTabs,
+        antigravity: settings.showAntigravityTab,
+      ),
+      onTap: _openUsageSettings,
+    );
+    final content = _buildBodyContent(
+      usageSummary: usageSummary,
       context: context,
       showConnectedUI: showConnectedUI,
       connectionState: connectionState,
@@ -2575,6 +2615,9 @@ class _SessionListScreenState extends State<SessionListScreen>
       connectedBridgeLabel: connectedBridgeLabel,
     );
 
+    final body = showConnectedUI
+        ? NestedScrollView(headerSliverBuilder: headerSlivers, body: content)
+        : content;
     final hasStrip = DuoStripScope.hasStrip(context);
     final shell = WorkspaceShellScreen.maybeOf(context);
     final bots = context.select<BotCubit?, (bool, bool, bool)>(
@@ -2718,9 +2761,9 @@ class _SessionListScreenState extends State<SessionListScreen>
                   TickerMode(enabled: !botsActive, child: body),
                   TickerMode(
                     enabled: botsActive,
-                    child: BotsScreen(
-                      onSettings: _openSettings,
-                      reserveDuringHandshake: true,
+                    child: NestedScrollView(
+                      headerSliverBuilder: headerSlivers,
+                      body: BotTabContent(usageSummary: usageSummary),
                     ),
                   ),
                 ],
@@ -2753,6 +2796,7 @@ class _SessionListScreenState extends State<SessionListScreen>
   }
 
   Widget _buildBodyContent({
+    required Widget usageSummary,
     required BuildContext context,
     required bool showConnectedUI,
     required BridgeConnectionState connectionState,
@@ -2946,59 +2990,14 @@ class _SessionListScreenState extends State<SessionListScreen>
               onDismissMacOSNativeAppBanner: _dismissMacOSNativeAppBanner,
               onOpenBridgeSettings: _openBridgeSettings,
               onOpenSupportSettings: _openSupportSettings,
-              onOpenUsageSettings: _openUsageSettings,
               connectedBridgeLabel: connectedBridgeLabel,
-              usageBridgeService: bridge,
-              usageDisplayMode: settingsState.usageDisplayMode,
-              hiddenUsageKeys: settingsState.hiddenUsageKeys,
-              usageSummaryItems: settingsState.usageSummaryItems,
-              usageSummarySmart: settingsState.usageSummarySmart,
-              usageProviderOrder: usageProviderOrder(
-                settingsState.newSessionTabs,
-                antigravity: settingsState.showAntigravityTab,
-              ),
+              usageSummary: usageSummary,
             ),
           );
         },
       );
 
-      final chrome = resolveWorkspacePaneChrome(
-        platform: Theme.of(context).platform,
-        isAdaptiveWorkspace: false,
-        isLeftPaneVisible: true,
-        slot: WorkspacePaneSlot.center,
-        isFullScreen: MacOSWindowChromeScope.isFullScreenOf(context),
-      );
-
-      return NestedScrollView(
-        headerSliverBuilder: (context, innerBoxIsScrolled) => widget.embedded
-            ? []
-            : [
-                if (chrome.topInset > 0)
-                  SliverToBoxAdapter(child: SizedBox(height: chrome.topInset)),
-                SessionListSliverAppBar(
-                  onOpenSettings: _openSettings,
-                  onTitleTap: _onTitleTap,
-                  onDisconnect: _disconnect,
-                  forceElevated: innerBoxIsScrolled,
-                  toolbarHeight: DuoStripScope.hasStrip(context)
-                      ? DuoSlimHeader.height + 8
-                      : chrome.toolbarHeight,
-                  bridgeLabel: connectedBridgeLabel,
-                  statusLabel: _connectionStatusLabel(
-                    AppLocalizations.of(context),
-                    displayConnectionState,
-                    machineState,
-                  ),
-                  reconnecting:
-                      displayConnectionState ==
-                      BridgeConnectionState.reconnecting,
-                  logoStyle: settingsState.logoStyle,
-                  showActions: !DuoStripScope.hasStrip(context),
-                ),
-              ],
-        body: content,
-      );
+      return content;
     }
 
     if (_isAutoConnecting ||

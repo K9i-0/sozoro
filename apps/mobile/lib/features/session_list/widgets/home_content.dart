@@ -195,7 +195,7 @@ class HomeContent extends StatefulWidget {
   final VoidCallback? onOpenUsageSettings;
   final bool? showInlineStopButtonOverride;
   final String? connectedBridgeLabel;
-  final BridgeService? usageBridgeService;
+  final Widget? usageSummary;
   final List<UsageInfo>? usageOverride;
   final UsageDisplayMode usageDisplayMode;
   final Set<String> hiddenUsageKeys;
@@ -274,7 +274,7 @@ class HomeContent extends StatefulWidget {
     this.onOpenUsageSettings,
     this.showInlineStopButtonOverride,
     this.connectedBridgeLabel,
-    this.usageBridgeService,
+    this.usageSummary,
     this.usageOverride,
     this.usageDisplayMode = UsageDisplayMode.remaining,
     this.hiddenUsageKeys = const {},
@@ -658,11 +658,8 @@ class HomeContentState extends State<HomeContent> {
     final showInlineStopButton =
         widget.showInlineStopButtonOverride ?? shell != null;
     final connectedBridgeBanner = _buildConnectedBridgeBanner(context);
-    final usageSummary = switch ((
-      widget.usageOverride,
-      widget.usageBridgeService,
-    )) {
-      (final usage?, _)
+    final usageSummary = switch (widget.usageOverride) {
+      final usage?
           when resolveUsageSummary(
             usage,
             items: widget.usageSummaryItems,
@@ -678,16 +675,7 @@ class HomeContentState extends State<HomeContent> {
           providerOrder: widget.usageProviderOrder,
           onTap: widget.onOpenUsageSettings,
         ),
-      (_, final bridge?) => UsageStreamSummary(
-        bridgeService: bridge,
-        displayMode: widget.usageDisplayMode,
-        hiddenUsageKeys: widget.hiddenUsageKeys,
-        items: widget.usageSummaryItems,
-        smart: widget.usageSummarySmart,
-        providerOrder: widget.usageProviderOrder,
-        onTap: widget.onOpenUsageSettings,
-      ),
-      _ => null,
+      _ => widget.usageSummary,
     };
     final hasActiveRunningSession = running.any(
       (session) => session.visualStatus.animate,

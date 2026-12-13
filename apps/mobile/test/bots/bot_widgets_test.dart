@@ -1112,6 +1112,29 @@ void main() {
     },
   );
 
+  for (final first in [true, false]) {
+    testWidgets(
+      'Bots tab opens editor from ${first ? "empty state" : "menu"}',
+      (tester) async {
+        cubit.show(_thread(), display: BotDisplay.tabs);
+        if (first) cubit.empty(display: BotDisplay.tabs);
+        await tester.pumpWidget(
+          _app(cubit, const BotTabContent(usageSummary: SizedBox.shrink())),
+        );
+        expect(find.byType(FloatingActionButton), findsNothing);
+        if (!first) {
+          expect(_key('bot_create'), findsNothing);
+          await tester.tap(_key('bot_list_menu'));
+          await tester.pumpAndSettle();
+          expect(_key('bot_select_sessions'), findsOneWidget);
+        }
+        await tester.tap(_key(first ? 'bot_create_empty' : 'bot_create'));
+        await tester.pumpAndSettle();
+        expect(_key('bot_name'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets('first bot occupies the same story slot and opens the editor', (
     tester,
   ) async {
@@ -1453,7 +1476,7 @@ void main() {
   );
 
   testWidgets(
-    'floating tabs keep their position, unread dot and separate create action',
+    'floating tabs stay centered without badges and keep session creation',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 568));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1493,7 +1516,8 @@ void main() {
       expect(frame.center.dy, button.center.dy);
       expect(frame.right, lessThan(button.left));
       expect(button.right, lessThan(320));
-      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+      expect(cubit.state.bots.single.needsAttention, isTrue);
+      expect(find.byType(Badge), findsNothing);
       await tester.tap(create);
       await tester.pumpAndSettle();
       expect(creates, 1);
@@ -1505,7 +1529,7 @@ void main() {
       expect(tester.getRect(bar), frame);
       cubit.show(_thread(), display: BotDisplay.tabs);
       await tester.pumpAndSettle();
-      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+      expect(find.byType(Badge), findsNothing);
       await tester.tap(find.text('セッション'));
       await tester.pumpAndSettle();
       expect(create, findsOneWidget);

@@ -25,9 +25,6 @@ class BotTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final attention = context.select<BotCubit, bool>(
-      (c) => c.state.bots.any((b) => b.needsAttention),
-    );
     final sessions = BottomNavigationBarItem(
       icon: _TabContent(
         key: const ValueKey('bot_tab_sessions'),
@@ -42,10 +39,7 @@ class BotTabs extends StatelessWidget {
     final bots = BottomNavigationBarItem(
       icon: _TabContent(
         key: const ValueKey('bot_tab_bots'),
-        icon: Badge(
-          isLabelVisible: attention,
-          child: BotIcon(selected ? BotGlyph.selected : BotGlyph.bot),
-        ),
+        icon: BotIcon(selected ? BotGlyph.selected : BotGlyph.bot),
         label: 'Bots',
       ),
     );

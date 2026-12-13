@@ -9,6 +9,7 @@ import 'package:ccpocket/features/session_list/session_list_screen.dart';
 import 'package:ccpocket/features/session_list/state/session_list_cubit.dart';
 import 'package:ccpocket/features/session_list/widgets/connect_form.dart';
 import 'package:ccpocket/features/session_list/widgets/home_content.dart';
+import 'package:ccpocket/features/session_list/widgets/session_list_app_bar.dart';
 import 'package:ccpocket/features/session_list/widgets/session_list_loading_view.dart';
 import 'package:ccpocket/features/session_list/widgets/session_reconnect_banner.dart';
 import 'package:ccpocket/features/session_list/workspace_shell_screen.dart';
@@ -347,6 +348,20 @@ void main() {
         sendCodexUsage(20);
         await pumpUi(tester);
         expect(find.textContaining('80%', findRichText: true), findsWidgets);
+
+        final running = find.byKey(const ValueKey('running_sessions_header'));
+        expect(running, findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('bot_tab_bots')));
+        await pumpUi(tester);
+        expect(find.byType(SessionListSliverAppBar), findsOneWidget);
+        expect(find.byKey(const ValueKey('settings_button')), findsOneWidget);
+        expect(find.byKey(const ValueKey('disconnect_button')), findsOneWidget);
+        expect(find.textContaining('80%', findRichText: true), findsWidgets);
+        expect(running, findsNothing);
+        expect(find.byType(FloatingActionButton), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('bot_tab_sessions')));
+        await pumpUi(tester);
+        expect(running, findsOneWidget);
 
         // 1. Background suspend: socket closes, state becomes disconnected with
         //    isBackgroundConnectionPaused == true. HomeContent stays mounted —

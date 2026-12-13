@@ -240,14 +240,8 @@ class BotOriginBadge extends StatelessWidget {
 }
 
 class BotsScreen extends StatelessWidget {
-  const BotsScreen({
-    super.key,
-    this.onBack,
-    this.onSettings,
-    this.reserveDuringHandshake = false,
-  });
-  final bool reserveDuringHandshake;
-  final VoidCallback? onBack, onSettings;
+  const BotsScreen({super.key, this.onBack});
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -277,78 +271,147 @@ class BotsScreen extends StatelessWidget {
               onPressed: state.ready ? () => editBot(context) : null,
               icon: const Icon(Icons.add_rounded),
             ),
-          if (onSettings != null)
-            IconButton(
-              onPressed: onSettings,
-              tooltip: l.settings,
-              icon: const Icon(Icons.settings_outlined),
-            ),
         ],
       ),
-      body:
-          (!state.restoring &&
-                  reserveDuringHandshake &&
-                  state.checkingSupport &&
-                  !state.supported) ||
-              (state.visible && !state.loaded && state.error == null)
-          ? const _BotListSkeleton()
-          : !state.visible || !state.loaded
-          ? BotScreenUnavailable(
-              code: !state.visible ? 'disconnected' : state.error,
-            )
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: RefreshIndicator(
-                  onRefresh: cubit.refresh,
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      14,
-                      10,
-                      14,
-                      MediaQuery.paddingOf(context).bottom + 16,
-                    ),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      if (state.restoring && state.error == null)
-                        const BotReconnectNotice(),
-                      if (state.error != null)
-                        BotErrorBanner(state.error!, retry: cubit.refresh),
-                      if (state.bots.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 56,
-                          ),
-                          child: Column(
-                            children: [
-                              const BotActionAvatar(size: 78),
-                              const SizedBox(height: 16),
-                              Text(
-                                l.botIntro,
-                                style: Theme.of(context).textTheme.bodyLarge,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 24),
-                              FilledButton.icon(
-                                key: const ValueKey('bot_create_empty'),
-                                icon: const Icon(Icons.add),
-                                label: Text(l.botCreate),
-                                onPressed: state.ready
-                                    ? () => editBot(context)
-                                    : null,
-                              ),
-                            ],
-                          ),
-                        ),
-                      for (final bot in state.bots)
-                        _BotCard(key: ValueKey(bot.id), bot: bot),
-                    ],
+      body: const _BotList(),
+    );
+  }
+}
+
+class BotTabContent extends StatelessWidget {
+  const BotTabContent({super.key, required this.usageSummary});
+  final Widget usageSummary;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              const _BotMenu(),
+              const SizedBox(width: 10),
+              Expanded(child: SizedBox(height: 44, child: usageSummary)),
+            ],
+          ),
+        ),
+        const Expanded(child: _BotList(reserveDuringHandshake: true)),
+      ],
+    );
+  }
+}
+
+class _BotMenu extends StatelessWidget {
+  const _BotMenu();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<BotCubit>().state;
+    final l = AppLocalizations.of(context);
+    return PopupMenuButton<VoidCallback>(
+      key: const ValueKey('bot_list_menu'),
+      enabled: state.ready,
+      onSelected: (action) {
+        if (context.read<BotCubit>().state.ready) action();
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          key: const ValueKey('bot_create'),
+          value: () => editBot(context),
+          child: Text(l.botCreate),
+        ),
+        if (state.canCall)
+          PopupMenuItem(
+            key: const ValueKey('bot_select_sessions'),
+            value: () => selectSessionsForCall(context),
+            child: Text(l.botCallTargets),
+          ),
+      ],
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: [
+            Text('Bots', style: Theme.of(context).textTheme.labelMedium),
+            const Icon(Icons.expand_more, size: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BotList extends StatelessWidget {
+  const _BotList({this.reserveDuringHandshake = false});
+  final bool reserveDuringHandshake;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<BotCubit>();
+    final state = cubit.state;
+    final l = AppLocalizations.of(context);
+    return (!state.restoring &&
+                reserveDuringHandshake &&
+                state.checkingSupport &&
+                !state.supported) ||
+            (state.visible && !state.loaded && state.error == null)
+        ? const _BotListSkeleton()
+        : !state.visible || !state.loaded
+        ? BotScreenUnavailable(
+            code: !state.visible ? 'disconnected' : state.error,
+          )
+        : Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: RefreshIndicator(
+                onRefresh: cubit.refresh,
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    14,
+                    10,
+                    14,
+                    MediaQuery.paddingOf(context).bottom + 16,
                   ),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    if (state.restoring && state.error == null)
+                      const BotReconnectNotice(),
+                    if (state.error != null)
+                      BotErrorBanner(state.error!, retry: cubit.refresh),
+                    if (state.bots.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 56,
+                        ),
+                        child: Column(
+                          children: [
+                            const BotActionAvatar(size: 78),
+                            const SizedBox(height: 16),
+                            Text(
+                              l.botIntro,
+                              style: Theme.of(context).textTheme.bodyLarge,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 24),
+                            FilledButton.icon(
+                              key: const ValueKey('bot_create_empty'),
+                              icon: const Icon(Icons.add),
+                              label: Text(l.botCreate),
+                              onPressed: state.ready
+                                  ? () => editBot(context)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    for (final bot in state.bots)
+                      _BotCard(key: ValueKey(bot.id), bot: bot),
+                  ],
                 ),
               ),
             ),
-    );
+          );
   }
 }
 

@@ -124,7 +124,9 @@ class _Fixture {
             home: stories
                 ? const Scaffold(body: BotStories(embedded: true))
                 : list
-                ? const BotsScreen(reserveDuringHandshake: true)
+                ? const Scaffold(
+                    body: BotTabContent(usageSummary: SizedBox.shrink()),
+                  )
                 : BotChatScreen(id: 'b', onBack: () {}),
           ),
         ),
