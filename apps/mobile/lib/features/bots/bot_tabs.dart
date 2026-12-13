@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../widgets/frosted_composer.dart';
 import 'bot_icon.dart';
 import 'state/bot_cubit.dart';
 
@@ -49,6 +50,7 @@ class BotTabs extends StatelessWidget {
       ),
     );
     final colors = Theme.of(context).colorScheme;
+    final useBlur = shouldUseLiveBackdropBlur(context);
     final index = selected == botsFirst ? 0 : 1;
     return SafeArea(
       top: false,
@@ -62,13 +64,17 @@ class BotTabs extends StatelessWidget {
             const SizedBox(width: _height + _gap),
             Flexible(
               child: _FloatingBar(
+                flat: !useBlur && flattenNonBlurredChromeShadows,
                 bar: CupertinoTabBar(
                   height: _height,
                   iconSize: 26,
                   border: null,
-                  backgroundColor: colors.surfaceContainerHigh.withValues(
-                    alpha: .86,
-                  ),
+                  // A translucent CupertinoTabBar adds its own live backdrop
+                  // blur, so follow the frosted glass setting like other
+                  // floating chrome and stay opaque when it is off.
+                  backgroundColor: useBlur
+                      ? colors.surfaceContainerHigh.withValues(alpha: .86)
+                      : nonBlurredChromeSurfaceColor(colors),
                   activeColor: colors.primary,
                   inactiveColor: colors.onSurface,
                   currentIndex: index,
@@ -133,9 +139,13 @@ class _TabContent extends StatelessWidget {
 }
 
 class _FloatingBar extends StatelessWidget {
-  const _FloatingBar({required this.bar});
+  const _FloatingBar({required this.bar, required this.flat});
 
   final CupertinoTabBar bar;
+
+  /// Drops the blurred shadow for a hairline border (see
+  /// [flattenNonBlurredChromeShadows]).
+  final bool flat;
 
   @override
   Widget build(BuildContext context) {
@@ -145,21 +155,30 @@ class _FloatingBar extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       foregroundDecoration: ShapeDecoration(
         shape: StadiumBorder(
-          side: BorderSide(
-            color: colors.onSurface.withValues(alpha: .09),
-            width: .5,
-          ),
+          side: flat
+              ? BorderSide(
+                  color: nonBlurredChromeBorderColor(
+                    colors,
+                    isDark: Theme.of(context).brightness == Brightness.dark,
+                  ),
+                )
+              : BorderSide(
+                  color: colors.onSurface.withValues(alpha: .09),
+                  width: .5,
+                ),
         ),
       ),
       decoration: ShapeDecoration(
         shape: const StadiumBorder(),
-        shadows: [
-          BoxShadow(
-            color: colors.shadow.withValues(alpha: .15),
-            blurRadius: 18,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        shadows: flat
+            ? null
+            : [
+                BoxShadow(
+                  color: colors.shadow.withValues(alpha: .15),
+                  blurRadius: 18,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
       child: Stack(
         children: [

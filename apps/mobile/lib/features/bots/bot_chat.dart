@@ -921,15 +921,18 @@ class _BusyDotsState extends State<_BusyDots>
         for (var i = 0; i < 3; i++)
           Padding(
             padding: EdgeInsets.only(left: i == 0 ? 0 : 3),
-            child: Opacity(
-              opacity: animation == null ? 0.6 : _opacityFor(phase, i),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: widget.color,
-                  shape: BoxShape.circle,
+            // Fade the fill color directly; an animated Opacity would add a
+            // saveLayer per dot on every clock tick.
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.color.withValues(
+                  alpha:
+                      widget.color.a *
+                      (animation == null ? 0.6 : _opacityFor(phase, i)),
                 ),
-                child: const SizedBox(width: 5, height: 5),
+                shape: BoxShape.circle,
               ),
+              child: const SizedBox(width: 5, height: 5),
             ),
           ),
       ],
