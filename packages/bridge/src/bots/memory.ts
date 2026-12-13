@@ -29,6 +29,7 @@ export function publicNotes(bot: BotRecord) {
 export class TurnMemory {
   private readonly version: number;
   private role: string;
+  private persona: string;
   private notes: BotNote[];
   private changed = new Set<string>();
 
@@ -41,6 +42,7 @@ export class TurnMemory {
   ) {
     this.version = bot.version;
     this.role = bot.role;
+    this.persona = bot.persona ?? "";
     this.notes = [...bot.notes ?? []];
   }
 
@@ -57,6 +59,24 @@ export class TurnMemory {
         this.user.includes(value) || [...this.sources.values()].some(s => s.projectId === project.id)),
         "scope_changed");
       scope = { projectId: project.id, roots: project.roots };
+    } else if (kind === "persona") {
+      requireBot(!projectId && this.user?.includes(value), "invalid_arguments");
+      requireBot(!replaceId || replaceId === "persona", "invalid_arguments");
+      if (replaceId === "persona") {
+        if (value !== this.persona) {
+          requireBot(value.length <= 12_000, "memory_full");
+          this.persona = value;
+          this.changed.add("persona");
+        }
+        return;
+      }
+      const existingLines = this.persona ? this.persona.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : [];
+      if (existingLines.includes(value)) return;
+      const nextPersona = this.persona.trim() ? this.persona.trimEnd() + "\n" + value : value;
+      requireBot(nextPersona.length <= 12_000, "memory_full");
+      this.persona = nextPersona;
+      this.changed.add("persona");
+      return;
     } else {
       requireBot((kind === "role" || kind === "preference") && !projectId &&
         this.user?.includes(value), "invalid_arguments");
@@ -81,7 +101,7 @@ export class TurnMemory {
 
   commit() {
     if (!this.changed.size || this.version !== this.bot.version) return;
-    Object.assign(this.bot, { role: this.role, notes: this.notes, version: this.version + 1 });
+    Object.assign(this.bot, { role: this.role, persona: this.persona, notes: this.notes, version: this.version + 1 });
     return [...this.changed];
   }
 }

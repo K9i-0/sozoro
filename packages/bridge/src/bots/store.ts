@@ -3,6 +3,8 @@ import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { type BotRecord, type BotOperation, requireBot } from "./protocol.js";
+import { migrateWatchToSchedule, writeScheduleFiles } from "./schedule-runner.js";
+import { computeNextAt } from "./schedule-time.js";
 
 interface Registry {
   version: 1;
@@ -71,17 +73,35 @@ export class BotStore {
         indexOK = true;
       }
       const data: Registry | undefined = read(this.file);
+      let migrated = false;
       if (data !== undefined) {
         requireBot(data.version === 1 && Array.isArray(data.bots) &&
           data.bots.every(bot => bot && typeof bot.id === "string" && Array.isArray(bot.projectIds) &&
-            Array.isArray(bot.watches) && Array.isArray(bot.messages)) &&
+            Array.isArray(bot.watches) && Array.isArray(bot.messages) &&
+            (bot.schedules === undefined || Array.isArray(bot.schedules))) &&
           Array.isArray(data.operations) && data.operations.every(op => op?.action?.kind) &&
           Array.isArray(data.privateThreads), "invalid_store");
         this.bots = data.bots;
+        for (const bot of this.bots) {
+          bot.schedules ??= [];
+          if (bot.watches.length > 0) {
+            const folder = this.folder(bot.id);
+            for (const watch of bot.watches) {
+              if (!bot.schedules.some(s => s.id === watch.id)) {
+                const schedule = migrateWatchToSchedule(watch);
+                writeScheduleFiles(folder, schedule);
+                bot.schedules.push(schedule);
+              }
+            }
+            bot.watches = [];
+            migrated = true;
+          }
+        }
         this.operations = data.operations;
         for (const id of data.privateThreads) this.privateThreads.add(id);
       } else requireBot(!indexOK || !this.privateThreads.size, "invalid_store");
       this.available = true;
+      if (migrated) this.save();
     } catch {
       this.available = false;
       this.privacyUnknown = !indexOK;
@@ -102,6 +122,19 @@ export class BotStore {
         } else {
           const period = watch.spec.intervalMinutes * 60_000;
           watch.nextAt += (Math.floor((now - watch.nextAt) / period) + 1) * period;
+        }
+      }
+      for (const schedule of bot.schedules) {
+        if (schedule.state !== "active" || schedule.nextAt >= now) continue;
+        if (schedule.spec.timing.kind === "once") {
+          if (schedule.pending === undefined) schedule.state = "missed";
+        } else {
+          schedule.nextAt = computeNextAt(
+            schedule.spec.timing,
+            schedule.spec.timeZone,
+            now,
+            schedule.nextAt,
+          );
         }
       }
     }
@@ -143,6 +176,7 @@ export class BotStore {
   saveProfile(bot: BotRecord): void {
     const path = this.folder(bot.id);
     atomicWrite(join(path, "ROLE.md"), bot.role);
+    atomicWrite(join(path, "SOUL.md"), bot.persona ?? "");
     atomicWrite(join(path, "MEMORY.md"), [
       bot.memory, ...(bot.notes ?? []).map(n => "- [" + (n.projectId ?? "user") + "] " + n.text),
     ].filter(Boolean).join("\n"));

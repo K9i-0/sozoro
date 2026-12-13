@@ -14,6 +14,8 @@ const config = z.strictObject({
   effort: z.string().trim().max(64).optional(),
   projectIds: z.array(id).max(64),
   role: z.string().max(12_000).default(""),
+  // Omitted by older clients -> preserved on update, "" on create. "" clears.
+  persona: z.string().max(12_000).optional(),
   memory: z.string().max(24_000).default(""),
 });
 
@@ -37,6 +39,62 @@ export const watchSpec = z.strictObject({
   thresholdGB: z.number().int().min(1).max(100_000).optional(),
 });
 
+const scheduleTimeOfDay = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const scheduleTimes = z.array(scheduleTimeOfDay).min(1).max(12)
+  .refine(times => new Set(times).size === times.length, "duplicate_times");
+const scheduleDays = z.array(z.number().int().min(0).max(6)).min(1).max(7)
+  .refine(days => new Set(days).size === days.length, "duplicate_days");
+
+export const scheduleTiming = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("once"), at: z.number().int().positive() }),
+  z.strictObject({
+    kind: z.literal("interval"),
+    everyMinutes: z.number().int().min(5).max(43_200),
+    startAt: z.number().int().positive().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("weekly"),
+    days: scheduleDays,
+    times: scheduleTimes,
+  }),
+  z.strictObject({
+    kind: z.literal("monthly"),
+    dayOfMonth: z.number().int().refine(day => day === -1 || (day >= 1 && day <= 31)),
+    times: scheduleTimes,
+  }),
+]);
+
+export const scheduleRuntime = z.enum(["bash", "node", "python3"]);
+export const scheduleTrigger = z.enum(["always", "on_change", "on_output", "on_alert"]);
+
+export const scheduleRun = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("script"),
+    runtime: scheduleRuntime,
+    script: z.string().min(1).max(32_000).refine(value => value.trim().length > 0),
+    prompt: z.string().max(4_000).optional(),
+    trigger: scheduleTrigger,
+    timeoutSec: z.number().int().min(5).max(300).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("prompt"),
+    prompt: z.string().trim().min(1).max(4_000),
+  }),
+]);
+
+export const scheduleSpec = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  projectId: id.optional(),
+  timeZone: z.string().min(1).max(80),
+  timing: scheduleTiming,
+  run: scheduleRun,
+});
+
+export const scheduleContextSchema = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("create") }),
+  z.strictObject({ mode: z.literal("edit"), scheduleId: id }),
+]);
+
 export const actionSpec = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("start"), projectId: id, provider, prompt,
@@ -51,6 +109,14 @@ export const actionSpec = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.enum(["pauseWatch", "resumeWatch", "removeWatch"]),
     watchId: id, version,
+  }),
+  z.strictObject({
+    kind: z.literal("schedule"), schedule: scheduleSpec,
+    scheduleId: id.optional(), version: version.optional(),
+  }),
+  z.strictObject({
+    kind: z.enum(["pauseSchedule", "resumeSchedule", "removeSchedule"]),
+    scheduleId: id, version,
   }),
 ]);
 
@@ -69,8 +135,16 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("delete"), botId, version }),
   z.strictObject({ op: z.literal("reset"), botId, version }),
   z.strictObject({ op: z.literal("read"), botId, messageId: id }),
-  z.strictObject({ op: z.literal("chat"), botId, text: prompt, messageId: id, shareClaude: selected.default([]) }),
+  z.strictObject({
+    op: z.literal("chat"), botId, text: prompt, messageId: id,
+    shareClaude: selected.default([]),
+    scheduleContext: scheduleContextSchema.optional(),
+  }),
   z.strictObject({ op: z.literal("interrupt"), botId }),
+  z.strictObject({
+    op: z.literal("dryRunSchedule"), botId,
+    operationId: id.optional(), scheduleId: id.optional(), spec: scheduleSpec.optional(),
+  }),
   z.strictObject({ op: z.literal("propose"), botId, action: actionSpec }),
   z.strictObject({ op: z.literal("execute"), botId, operationId: id, action: actionSpec,
     expected: z.strictObject({
@@ -88,6 +162,12 @@ export type BotCommand = z.infer<typeof commandSchema>;
 export type BotConfig = z.infer<typeof config>;
 export type BotAction = z.infer<typeof actionSpec>;
 export type WatchSpec = z.infer<typeof watchSpec>;
+export type ScheduleTiming = z.infer<typeof scheduleTiming>;
+export type ScheduleRuntime = z.infer<typeof scheduleRuntime>;
+export type ScheduleTrigger = z.infer<typeof scheduleTrigger>;
+export type ScheduleRun = z.infer<typeof scheduleRun>;
+export type ScheduleSpec = z.infer<typeof scheduleSpec>;
+export type ScheduleContext = z.infer<typeof scheduleContextSchema>;
 export type BotIconInput = z.infer<typeof iconInput>;
 
 export type BotRequest = {
@@ -127,6 +207,7 @@ export interface BotMessage {
   speaker?: "user" | "assistant";
   operationId?: string;
   watchId?: string;
+  scheduleId?: string;
 }
 
 export interface BotOperation {
@@ -165,6 +246,50 @@ export interface BotWatch {
   error?: string;
 }
 
+export interface BotSchedule {
+  id: string;
+  version: number;
+  spec: ScheduleSpec;
+  roots?: string[];
+  nextAt: number;
+  state: "active" | "paused" | "missed" | "done";
+  scriptHash?: string;
+  lastRun?: number;
+  lastSuccess?: number;
+  consecutiveFailures?: number;
+  failureNotified?: boolean;
+  lastValue?: string;
+  lastOutputPreview?: string;
+  pending?: string;
+  latest?: string;
+  error?: string;
+}
+
+export interface BotScheduleView {
+  id: string;
+  version: number;
+  spec: ScheduleSpec;
+  roots: string[];
+  nextAt: number;
+  state: "active" | "paused" | "missed" | "done";
+  lastRun?: number;
+  lastSuccess?: number;
+  consecutiveFailures?: number;
+  pending: boolean;
+  error?: string;
+  lastOutputPreview?: string;
+}
+
+export interface ScheduleDryRunResult {
+  ok: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  error?: string;
+  truncated?: boolean;
+}
+
 export interface BotNote {
   id: string;
   text: string;
@@ -187,6 +312,7 @@ export interface BotRecord extends BotConfig {
   updatedAt: number;
   messages: BotMessage[];
   watches: BotWatch[];
+  schedules: BotSchedule[];
   unread?: string;
   error?: string;
   busy?: boolean;

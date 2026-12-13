@@ -16,7 +16,7 @@ function fixture(overrides: Partial<BotRecord>) {
   const folder = mkdtempSync(join(tmpdir(), "bot-model-"));
   const bot: BotRecord = {
     provider: "antigravity", id: "bot", name: "Bot", version: 2, role: "", memory: "", projectIds: [],
-    model: "flash", conversationId: "original", messages: [], watches: [], updatedAt: 0, ...overrides,
+    model: "flash", conversationId: "original", messages: [], watches: [], schedules: [], updatedAt: 0, ...overrides,
   };
   const ready = vi.fn();
   const agent = new ProviderAgent({ bot, folder, ready, limited: vi.fn() });

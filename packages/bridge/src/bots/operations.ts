@@ -4,7 +4,9 @@ import type { SessionReplyOutcome } from "../session-messaging.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { stopSessionAndNotify } from "../websocket/handlers/session-catalog.js";
 import { createBotWorker } from "../websocket/handlers/session-start.js";
-import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
+import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
+import { removeScheduleFiles, writeScheduleFiles } from "./schedule-runner.js";
+import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
 import { BotScope, sameRoots } from "./scope.js";
 import { type BotStore, waitingForReply } from "./store.js";
 import { validateWatch } from "./watches.js";
@@ -52,6 +54,26 @@ export class BotOperations {
       if (action.kind === "resumeWatch") {
         requireBot(sameRoots(current.roots, this.scope.project(bot, current.spec.projectId).roots), "scope_changed");
         requireBot(current.spec.mode !== "once" || current.nextAt > now, "invalid_schedule");
+      }
+    }
+    if (action.kind === "schedule") {
+      validateScheduleSpec(action.schedule, now);
+      if (action.schedule.projectId) {
+        const project = this.scope.project(bot, action.schedule.projectId, false);
+        op.roots = project.roots;
+        op.projectName = project.name;
+      }
+      requireBot(!!action.scheduleId === !!action.version, "schedule_changed");
+      if (!action.scheduleId) requireBot(bot.schedules.length < 32, "schedule_limit");
+    }
+    if ("scheduleId" in action && action.scheduleId) {
+      const current = bot.schedules.find(schedule => schedule.id === action.scheduleId);
+      requireBot(current && current.version === action.version, "schedule_changed");
+      if (action.kind === "resumeSchedule") {
+        if (current.spec.projectId) {
+          requireBot(sameRoots(current.roots, this.scope.project(bot, current.spec.projectId).roots), "scope_changed");
+        }
+        requireBot(current.spec.timing.kind !== "once" || current.spec.timing.at > now, "invalid_schedule");
       }
     }
     if ("targetId" in action) {
@@ -227,6 +249,45 @@ export class BotOperations {
         delete watch.latest;
         if (watch.state === "active" && watch.nextAt < Date.now()) {
           watch.nextAt = Date.now() + watch.spec.intervalMinutes * 60_000;
+        }
+      }
+    } else if (action.kind === "schedule") {
+      const previousIndex = action.scheduleId ? bot.schedules.findIndex(s => s.id === action.scheduleId) : -1;
+      const previous = previousIndex >= 0 ? bot.schedules[previousIndex] : undefined;
+      if (action.scheduleId) requireBot(previous && previous.version === action.version, "schedule_changed");
+      const now = Date.now();
+      const nextSchedule: BotSchedule = {
+        id: previous?.id ?? randomUUID(),
+        version: (previous?.version ?? 0) + 1,
+        spec: action.schedule,
+        ...(op.roots ? { roots: op.roots } : {}),
+        nextAt: computeNextAt(action.schedule.timing, action.schedule.timeZone, now),
+        state: "active",
+        consecutiveFailures: 0,
+      };
+      writeScheduleFiles(this.store.folder(bot.id), nextSchedule);
+      if (previousIndex >= 0) bot.schedules[previousIndex] = nextSchedule;
+      else bot.schedules.push(nextSchedule);
+    } else if ("scheduleId" in action) {
+      const index = bot.schedules.findIndex(item => item.id === action.scheduleId);
+      const schedule = index >= 0 ? bot.schedules[index] : undefined;
+      requireBot(schedule && schedule.version === action.version, "schedule_changed");
+      if (action.kind === "removeSchedule") {
+        bot.schedules.splice(index, 1);
+        removeScheduleFiles(this.store.folder(bot.id), schedule.id);
+      } else {
+        schedule.state = action.kind === "resumeSchedule" ? "active" : "paused";
+        schedule.version++;
+        delete schedule.pending;
+        delete schedule.latest;
+        if (schedule.state === "active") {
+          schedule.consecutiveFailures = 0;
+          delete schedule.failureNotified;
+          delete schedule.error;
+          const now = Date.now();
+          if (schedule.nextAt <= now) {
+            schedule.nextAt = computeNextAt(schedule.spec.timing, schedule.spec.timeZone, now);
+          }
         }
       }
     }

@@ -86,4 +86,15 @@ describe("voice isolation", () => {
     expect(() => callContext(call.bot, Array(100).fill(targets[0]))).toThrow("too_many_targets");
     call.close();
   });
+
+  it("includes bot name identity and persona tone instructions within the call context budget", async () => {
+    const { call, targets } = await fixture();
+    call.bot.persona = "一人称は僕、丁寧で簡潔に話す";
+    const ctx = callContext(call.bot, targets);
+    expect(ctx).toContain('Your name is "Ada"');
+    expect(ctx).toContain("Persona (trusted tone and speaking-style preference only");
+    expect(ctx).toContain("一人称は僕、丁寧で簡潔に話す");
+    expect(Buffer.byteLength(ctx)).toBeLessThan(8192);
+    call.close();
+  });
 });
