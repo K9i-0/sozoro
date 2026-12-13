@@ -1,6 +1,7 @@
 import {
-  formatSessionMessage, SESSION_TOOL_DEFINITIONS, type SessionMessengerHost,
-  type SessionPeer, type SessionToolHost, type SessionReplyOutcome,
+  formatSessionMessage, SESSION_TOOL_DEFINITIONS, sessionMessageName,
+  type SessionMessengerHost, type SessionPeer, type SessionToolHost,
+  type SessionReplyOutcome,
 } from "../session-messaging.js";
 import { requireBot } from "./protocol.js";
 
@@ -136,6 +137,63 @@ export class WorkerMailbox {
     if (onlyDisallowed) for (const item of removed) item.finish({ kind: "error" });
   }
 
+  private resolveReplyTarget(
+    id: string,
+    rawTo: string,
+  ):
+    | { kind: "match"; source: "active" | "deferred"; item: Active }
+    | { kind: "ambiguous"; matches: Active[] }
+    | { kind: "none" } {
+    const wanted = rawTo.trim().replace(/^@/, "");
+    if (!wanted) return { kind: "none" };
+    const trailingId = wanted.match(/\(([A-Za-z0-9-]+)\)\s*$/)?.[1];
+    const candidates: Array<{ source: "active" | "deferred"; item: Active }> = [];
+    const active = this.active.get(id);
+    if (active) candidates.push({ source: "active", item: active });
+    for (const item of this.deferred.get(id)?.values() ?? []) {
+      candidates.push({ source: "deferred", item });
+    }
+    if (!candidates.length) return { kind: "none" };
+
+    const byId = candidates.filter(
+      ({ item }) =>
+        item.from.sessionId === wanted ||
+        (trailingId !== undefined && item.from.sessionId === trailingId),
+    );
+    if (byId.length === 1) return { kind: "match", ...byId[0] };
+    if (byId.length > 1) return { kind: "ambiguous", matches: byId.map(({ item }) => item) };
+
+    const lower = wanted.toLowerCase();
+    const byName = candidates.filter(
+      ({ item }) =>
+        item.from.name.toLowerCase() === lower ||
+        sessionMessageName(item.from.name).toLowerCase() === lower,
+    );
+    if (byName.length === 1) return { kind: "match", ...byName[0] };
+    if (byName.length > 1) return { kind: "ambiguous", matches: byName.map(({ item }) => item) };
+
+    if (wanted.length >= 6 && /^[A-Za-z0-9-]+$/.test(wanted)) {
+      const byPrefix = candidates.filter(({ item }) =>
+        item.from.sessionId.toLowerCase().startsWith(lower),
+      );
+      if (byPrefix.length === 1) return { kind: "match", ...byPrefix[0] };
+      if (byPrefix.length > 1) return { kind: "ambiguous", matches: byPrefix.map(({ item }) => item) };
+    }
+    return { kind: "none" };
+  }
+
+  private pendingBotHint(id: string): string | undefined {
+    const items: Active[] = [];
+    const active = this.active.get(id);
+    if (active) items.push(active);
+    for (const item of this.deferred.get(id)?.values() ?? []) items.push(item);
+    if (!items.length) return undefined;
+    const list = items
+      .map((item) => `"${sessionMessageName(item.from.name)}" (id ${item.from.sessionId})`)
+      .join(", ");
+    return `Pending bot replies for this worker: ${list}. Reply directly with send_message using the bot's id (no user @mention is needed).`;
+  }
+
   tools(id: string, normal?: SessionToolHost): SessionToolHost {
     return {
       definitions: normal?.definitions ?? SESSION_TOOL_DEFINITIONS.filter(d =>
@@ -147,22 +205,46 @@ export class WorkerMailbox {
           return { text: "Reply later with send_message to " + active.from.sessionId + "." };
         }
         if (name === "send_message" && typeof args.to === "string") {
-          const pending = this.deferred.get(id);
-          const owed = pending?.get(args.to);
-          if (owed) {
+          const resolved = this.resolveReplyTarget(id, args.to);
+          if (resolved.kind === "ambiguous") {
+            const list = resolved.matches
+              .map((item) => `"${sessionMessageName(item.from.name)}" (id ${item.from.sessionId})`)
+              .join(", ");
+            return {
+              text: `Several bots are waiting for your reply matching "${args.to.trim()}". Use the exact id: ${list}`,
+              isError: true,
+            };
+          }
+          if (resolved.kind === "match") {
+            const { source, item: owed } = resolved;
             const text = typeof args.message === "string" ? args.message.trim() : "";
             if (!owed.allowed()) {
               this.revoke(owed.from.sessionId, true);
               return { text: "Unavailable.", isError: true };
             }
             if (!text) return { text: "Unavailable.", isError: true };
-            pending!.delete(args.to);
-            if (!pending!.size) this.deferred.delete(id);
+            if (source === "active") {
+              this.active.delete(id);
+            } else {
+              const pending = this.deferred.get(id);
+              pending?.delete(owed.from.sessionId);
+              if (pending && !pending.size) this.deferred.delete(id);
+            }
             owed.finish({ kind: "text", text });
             return { text: "Reply delivered." };
           }
         }
-        return normal?.call(name, args) ?? { text: "No pending reply for this id.", isError: true };
+        if (!normal) {
+          return { text: "No pending reply for this id.", isError: true };
+        }
+        const fallback = await normal.call(name, args);
+        if (name === "send_message" && fallback.isError) {
+          const hint = this.pendingBotHint(id);
+          if (hint) {
+            return { ...fallback, text: `${fallback.text}\n${hint}` };
+          }
+        }
+        return fallback;
       },
     };
   }
