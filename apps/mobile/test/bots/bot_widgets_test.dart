@@ -1114,7 +1114,7 @@ void main() {
 
   for (final first in [true, false]) {
     testWidgets(
-      'Bots tab opens editor from ${first ? "empty state" : "menu"}',
+      'Bots tab opens editor from ${first ? "empty state" : "plus button"}',
       (tester) async {
         cubit.show(_thread(), display: BotDisplay.tabs);
         if (first) cubit.empty(display: BotDisplay.tabs);
@@ -1122,12 +1122,9 @@ void main() {
           _app(cubit, const BotTabContent(usageSummary: SizedBox.shrink())),
         );
         expect(find.byType(FloatingActionButton), findsNothing);
-        if (!first) {
-          expect(_key('bot_create'), findsNothing);
-          await tester.tap(_key('bot_list_menu'));
-          await tester.pumpAndSettle();
-          expect(_key('bot_select_sessions'), findsOneWidget);
-        }
+        expect(_key('bot_create'), findsOneWidget);
+        expect(_key('bot_select_sessions'), findsNothing);
+        expect(find.text('Bots'), findsNothing);
         await tester.tap(_key(first ? 'bot_create_empty' : 'bot_create'));
         await tester.pumpAndSettle();
         expect(_key('bot_name'), findsOneWidget);

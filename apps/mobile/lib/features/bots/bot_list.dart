@@ -264,13 +264,7 @@ class BotsScreen extends StatelessWidget {
                   ? () => selectSessionsForCall(context)
                   : null,
             ),
-          if (state.visible)
-            IconButton(
-              key: const ValueKey('bot_create'),
-              tooltip: l.botCreate,
-              onPressed: state.ready ? () => editBot(context) : null,
-              icon: const Icon(Icons.add_rounded),
-            ),
+          if (state.visible) const _BotCreateButton(),
         ],
       ),
       body: const _BotList(),
@@ -290,7 +284,10 @@ class BotTabContent extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              const _BotMenu(),
+              if (context.select<BotCubit, bool>((c) => c.state.visible))
+                const _BotCreateButton()
+              else
+                const SizedBox.square(dimension: 48),
               const SizedBox(width: 10),
               Expanded(child: SizedBox(height: 44, child: usageSummary)),
             ],
@@ -302,41 +299,17 @@ class BotTabContent extends StatelessWidget {
   }
 }
 
-class _BotMenu extends StatelessWidget {
-  const _BotMenu();
+class _BotCreateButton extends StatelessWidget {
+  const _BotCreateButton();
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<BotCubit>().state;
-    final l = AppLocalizations.of(context);
-    return PopupMenuButton<VoidCallback>(
-      key: const ValueKey('bot_list_menu'),
-      enabled: state.ready,
-      onSelected: (action) {
-        if (context.read<BotCubit>().state.ready) action();
-      },
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          key: const ValueKey('bot_create'),
-          value: () => editBot(context),
-          child: Text(l.botCreate),
-        ),
-        if (state.canCall)
-          PopupMenuItem(
-            key: const ValueKey('bot_select_sessions'),
-            value: () => selectSessionsForCall(context),
-            child: Text(l.botCallTargets),
-          ),
-      ],
-      child: SizedBox(
-        height: 48,
-        child: Row(
-          children: [
-            Text('Bots', style: Theme.of(context).textTheme.labelMedium),
-            const Icon(Icons.expand_more, size: 20),
-          ],
-        ),
-      ),
+    final ready = context.select<BotCubit, bool>((c) => c.state.ready);
+    return IconButton(
+      key: const ValueKey('bot_create'),
+      tooltip: AppLocalizations.of(context).botCreate,
+      onPressed: ready ? () => editBot(context) : null,
+      icon: const Icon(Icons.add_rounded),
     );
   }
 }
