@@ -245,6 +245,7 @@ String? resolveBotInstructionProjectPath(
 
 String operationName(AppLocalizations l, String kind) => switch (kind) {
   'start' => l.botNewWorker,
+  'resume' => l.botResumeWorker,
   'send' => l.botSend,
   'supplement' => l.botSupplement,
   'stop' => l.botStopWorker,
@@ -856,21 +857,52 @@ class _RequestHeader extends StatelessWidget {
                 ),
               ],
             ),
-            DecoratedBox(
-              decoration: ShapeDecoration(
-                shape: const StadiumBorder(),
-                color: statusColor.withValues(alpha: .1),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                child: Text(
-                  operationStatus(l, op),
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: statusColor,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (op.isAuto) ...[
+                  DecoratedBox(
+                    key: ValueKey('bot_auto_badge_${op.id}'),
+                    decoration: ShapeDecoration(
+                      shape: const StadiumBorder(),
+                      color: colors.secondaryContainer,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        l.botAutoExecuted,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSecondaryContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: statusColor.withValues(alpha: .1),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      operationStatus(l, op),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: statusColor,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -899,7 +931,9 @@ class _RequestHeader extends StatelessWidget {
         _RequestMeta(
           provider: provider,
           target: target,
-          detail: botTime(op.createdAt),
+          detail: op.reconnected
+              ? '${l.botReconnected} · ${botTime(op.createdAt)}'
+              : botTime(op.createdAt),
         ),
       ],
     );
@@ -1000,6 +1034,7 @@ class BotRequestCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final op = operation;
     final cubit = context.read<BotCubit>();
+    final state = context.watch<BotCubit>().state;
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -1021,6 +1056,21 @@ class BotRequestCard extends StatelessWidget {
         liveTarget != null &&
         liveTarget.canSend &&
         (!thread.waitingFor(liveTarget.id) || running);
+    final canCancelStarting = op.status == 'starting' && state.canAutoDelegate;
+    final canStopLive =
+        !op.proposed && op.waiting && liveTarget != null && liveTarget.owned;
+    final resumeConvId =
+        target?.conversationId ?? a['conversationId'] as String?;
+    final resumeProjectId = target?.projectId ?? a['projectId'] as String?;
+    final resumeProvider = target?.provider ?? a['provider'] as String?;
+    final canResumeInterrupted =
+        state.canResume &&
+        op.status == 'unknown' &&
+        !op.live &&
+        resumeConvId != null &&
+        resumeProjectId != null &&
+        (resumeProvider == 'codex' || resumeProvider == 'antigravity') &&
+        state.assigned(thread.bot).any((p) => p.id == resumeProjectId);
     final id = thread.bot.id;
     final watch = thread.watches.where((w) => w.id == a['watchId']).firstOrNull;
     final schedule = thread.schedule(a['scheduleId'] as String?);
@@ -1054,6 +1104,8 @@ class BotRequestCard extends StatelessWidget {
                   ? Icons.event_repeat_rounded
                   : isWatch
                   ? Icons.notifications_active_outlined
+                  : op.kind == 'resume'
+                  ? Icons.restore_rounded
                   : op.voice
                   ? Icons.call_outlined
                   : Icons.account_tree_outlined,
@@ -1093,7 +1145,7 @@ class BotRequestCard extends StatelessWidget {
                     .toString(),
               )
             else ...[
-              if (op.kind == 'start') ...[
+              if (op.kind == 'start' || op.kind == 'resume') ...[
                 if (op.proposed)
                   Container(
                     margin: const EdgeInsets.symmetric(vertical: 6),
@@ -1160,7 +1212,9 @@ class BotRequestCard extends StatelessWidget {
             ],
             if (op.status == 'unknown')
               Text(
-                '${l.botLastChecked} ${botTime(op.updatedAt)}',
+                op.isInterruptedByRestart
+                    ? '${l.botInterruptedByRestart} · ${l.botLastChecked} ${botTime(op.updatedAt)}'
+                    : '${l.botLastChecked} ${botTime(op.updatedAt)}',
                 style: theme.textTheme.bodySmall,
               ),
             if (op.error != null)
@@ -1187,7 +1241,13 @@ class BotRequestCard extends StatelessWidget {
                   ),
                 ],
               ),
-            if (op.reply != null || hasReport || canSend || op.proposed)
+            if (op.reply != null ||
+                hasReport ||
+                canSend ||
+                canCancelStarting ||
+                canStopLive ||
+                canResumeInterrupted ||
+                op.proposed)
               const Divider(height: 16, thickness: .5),
             Wrap(
               alignment: WrapAlignment.end,
@@ -1206,6 +1266,72 @@ class BotRequestCard extends StatelessWidget {
                     onPressed: () => jump(report),
                     icon: Icons.arrow_downward_rounded,
                     label: l.botViewReport,
+                  ),
+                if (canResumeInterrupted)
+                  BotLink(
+                    key: ValueKey('bot_resume_${op.id}'),
+                    icon: Icons.restore_rounded,
+                    emphasized: true,
+                    onPressed: () => botAction(context, () async {
+                      final project = state
+                          .assigned(thread.bot)
+                          .where((p) => p.id == resumeProjectId)
+                          .firstOrNull;
+                      await cubit.execute(
+                        id,
+                        botId(),
+                        {
+                          'kind': 'resume',
+                          'projectId': resumeProjectId,
+                          'provider': resumeProvider,
+                          'conversationId': resumeConvId,
+                          'sourceOperationId': op.id,
+                        },
+                        expected: project == null
+                            ? null
+                            : {'roots': project.roots},
+                      );
+                    }),
+                    label: l.botResumeAction,
+                  ),
+                if (canCancelStarting)
+                  TextButton(
+                    key: ValueKey('bot_cancel_starting_${op.id}'),
+                    onPressed: () => botAction(context, () async {
+                      await cubit.send(
+                        'cancel',
+                        id: id,
+                        args: {'operationId': op.id},
+                      );
+                    }),
+                    child: Text(l.cancel),
+                  ),
+                if (canStopLive)
+                  BotLink(
+                    key: ValueKey('bot_stop_${op.id}'),
+                    icon: Icons.stop_circle_outlined,
+                    onPressed: () async {
+                      final confirmed = await confirmBot(
+                        context,
+                        title: l.botStopWorker,
+                        body: liveTarget.label,
+                        destructive: true,
+                      );
+                      if (!confirmed || !context.mounted) return;
+                      await botAction(context, () async {
+                        await cubit.execute(
+                          id,
+                          botId(),
+                          {'kind': 'stop', 'targetId': liveTarget.id},
+                          expected: {
+                            'provider': liveTarget.provider,
+                            'conversationId': ?liveTarget.conversationId,
+                            'projectId': ?liveTarget.projectId,
+                          },
+                        );
+                      });
+                    },
+                    label: l.botStopWorker,
                   ),
                 if (canSend)
                   BotLink(

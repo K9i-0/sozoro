@@ -6571,6 +6571,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botOpenApproval => 'Review approval';
 
   @override
+  String get botResumeWorker => 'Resume worker';
+
+  @override
+  String get botAutoExecuted => 'Auto';
+
+  @override
+  String get botReconnected => 'Reconnected';
+
+  @override
+  String get botInterruptedByRestart => 'Interrupted by Bridge restart';
+
+  @override
+  String get botResumeAction => 'Resume';
+
+  @override
+  String get botResumeFailed =>
+      'Could not restore the original conversation. Check the saved context to continue.';
+
+  @override
+  String get botAlreadyCompleted => 'This request has already completed.';
+
+  @override
   String get botSetDestination => 'Set destination';
 
   @override

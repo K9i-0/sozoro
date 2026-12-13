@@ -11753,6 +11753,48 @@ abstract class AppLocalizations {
   /// **'承認画面を開く'**
   String get botOpenApproval;
 
+  /// No description provided for @botResumeWorker.
+  ///
+  /// In ja, this message translates to:
+  /// **'worker を再開'**
+  String get botResumeWorker;
+
+  /// No description provided for @botAutoExecuted.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動'**
+  String get botAutoExecuted;
+
+  /// No description provided for @botReconnected.
+  ///
+  /// In ja, this message translates to:
+  /// **'再接続'**
+  String get botReconnected;
+
+  /// No description provided for @botInterruptedByRestart.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridge の再起動により中断'**
+  String get botInterruptedByRestart;
+
+  /// No description provided for @botResumeAction.
+  ///
+  /// In ja, this message translates to:
+  /// **'再開'**
+  String get botResumeAction;
+
+  /// No description provided for @botResumeFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'元の会話を復元できませんでした。保存済みの内容から引き継げます。'**
+  String get botResumeFailed;
+
+  /// No description provided for @botAlreadyCompleted.
+  ///
+  /// In ja, this message translates to:
+  /// **'この依頼はすでに完了しています。'**
+  String get botAlreadyCompleted;
+
   /// No description provided for @botSetDestination.
   ///
   /// In ja, this message translates to:

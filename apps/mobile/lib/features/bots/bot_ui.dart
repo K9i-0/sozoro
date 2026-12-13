@@ -104,14 +104,23 @@ String botError(AppLocalizations l, String code) => switch (code) {
   'bot_not_found' => l.botRemoved,
   'scope_changed' || 'proposal_unavailable' => l.botNotAllowed,
   'awaiting_reply' => l.botSent,
-  'busy' => l.botBusyError,
+  'busy' || 'workspace_busy' => l.botBusyError,
   'worktree_denied' => l.botWorktreeError,
   'version_conflict' ||
   'watch_changed' ||
   'schedule_changed' ||
   'operation_conflict' => l.botConflict,
   'invalid_arguments' => l.botInputError,
-  'bot_worker_limit' || 'bridge_worker_limit' => l.botLimit,
+  'bot_worker_limit' ||
+  'bridge_worker_limit' ||
+  'auto_start_turn_limit' ||
+  'auto_send_turn_limit' ||
+  'auto_start_rate_limit' => l.botLimit,
+  'already_completed' => l.botAlreadyCompleted,
+  'resume_unavailable' ||
+  'codex_thread_writer_conflict' ||
+  'workspace_missing' ||
+  'conversation_id_missing' => l.botResumeFailed,
   'supplement_refused' => l.botRefused,
   'invalid_schedule' || 'invalid_condition' => l.botWatchInvalid,
   'schedule_limit' => l.botScheduleLimit,
