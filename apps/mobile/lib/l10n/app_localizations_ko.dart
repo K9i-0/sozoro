@@ -6420,6 +6420,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botRefused => '보충 내용을 전달할 수 없습니다. 새 턴을 시작하지 않았습니다.';
 
   @override
+  String get botInterruptedShort => '중단';
+
+  @override
+  String get botInterruptedByDisable => 'Bot이 비활성화되어 중단됨';
+
+  @override
+  String get botInterruptionHint => '다시 요청하기 전에 대화와 워커 진행 상황을 확인하세요.';
+
+  @override
   String get botInterrupted => '작업이 중단되었습니다.';
 
   @override

@@ -1359,7 +1359,7 @@ export class BridgeWebSocketServer {
     this.resumeOperations.clear();
     void this.sharedStateStore.flush();
     this.flushAllDeltaBatches();
-    this.bots.setEnabled(false);
+    this.bots.setEnabled(false, "bridge_restart");
     this.sessionManager.destroyAll();
     this.terminalManager.destroyAll();
     this.flushAllDeltaBatches();

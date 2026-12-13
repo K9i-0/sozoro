@@ -6379,6 +6379,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botRefused => '補足を届けられませんでした。別のターンは開始していません。';
 
   @override
+  String get botInterruptedShort => '中断';
+
+  @override
+  String get botInterruptedByDisable => 'Bot が無効になったため中断';
+
+  @override
+  String get botInterruptionHint => '再依頼する前に、会話やワーカーの進捗を確認してください。';
+
+  @override
   String get botInterrupted => '処理が中断されました。';
 
   @override

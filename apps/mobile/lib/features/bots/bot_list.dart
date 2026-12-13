@@ -430,7 +430,7 @@ class _BotCard extends StatelessWidget {
     final theme = Theme.of(context);
     final state = context.read<BotCubit>().state;
     final projects = state.assigned(bot).map((p) => p.name).join(' · ');
-    final preview = bot.error != null ? botError(l, bot.error!) : bot.preview;
+    final preview = bot.error != null ? botProblem(l, bot) : bot.preview;
     final secondary = botSecondaryText(context);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),

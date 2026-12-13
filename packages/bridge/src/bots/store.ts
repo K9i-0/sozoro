@@ -117,6 +117,7 @@ export class BotStore {
       if (bot.busy) {
         bot.busy = false;
         bot.error = "interrupted";
+        bot.interruptedReason = "bridge_restart";
       }
       for (const watch of bot.watches) {
         if (watch.state !== "active" || watch.nextAt >= now) continue;

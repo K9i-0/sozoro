@@ -204,7 +204,8 @@ Bridge はユーザー入力、音声、他セッションからの連絡、ス�
 
 ### Bridge 再起動後の復元と再開（`bot_resume_v1`）
 
-- Bridge 再起動時、`BotStore.recover()` は `waitingForReply` だった依頼を `status: "unknown"`, `interruptedReason: "bridge_restart"`, `previousStatus` 付きで保存する。**再起動だけで無条件に作業を再実行しない。**
+- Bridge の通常終了時、または異常終了後の `BotStore.recover()` で、 `waitingForReply` だった依頼を `status: "unknown"`, `interruptedReason: "bridge_restart"`, `previousStatus` 付きで保存する。**再起動だけで無条件に作業を再実行しない。**
+- 処理中の Bot には従来の `error: "interrupted"` に加え、任意の `interruptedReason` を返す。Bridge 終了時は `bridge_restart`、Bot 無効化時は `bot_disabled` とする。旧 Bridge や既存の記録で理由がない場合は中断とだけ表示する。次の処理開始時または会話リセット時にエラーと理由をクリアする。
 - 再起動直後にライブ一覧が空でも、`list_sessions` の `interruptedWork` と `list_past_sessions` / `read_past_session` により、Bot 台帳（`state.json`）とプロバイダー履歴から担当範囲内の過去セッション（Bot・プロジェクト・プロバイダー・永続会話 ID・元依頼・進捗・未完了状態）を復元できる。
 - ユーザーが「途中だった作業を再開して」と頼んだ場合、候補が一意なら説明や `@` 指定を求めず `resume_session` で元会話を再開・続行する。複数候補があれば候補と進捗を提示して選択のみ求める。元会話を復元できない場合（`conversation_id_missing` / `resume_unavailable` / `workspace_missing` 等）は理由と `handoffContext` に基づく引継ぎ案を示す。
 

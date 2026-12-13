@@ -6304,6 +6304,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botRefused => '未能发送补充说明，没有启动新一轮。';
 
   @override
+  String get botInterruptedShort => '已中断';
+
+  @override
+  String get botInterruptedByDisable => 'Bot 已停用，处理已中断';
+
+  @override
+  String get botInterruptionHint => '再次发送请求前，请先查看对话和工作进度。';
+
+  @override
   String get botInterrupted => '已中断。';
 
   @override

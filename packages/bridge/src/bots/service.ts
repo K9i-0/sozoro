@@ -127,7 +127,7 @@ export class BotService {
     ] : [];
   }
 
-  setEnabled(enabled: boolean) {
+  setEnabled(enabled: boolean, reason: "bot_disabled" | "bridge_restart" = "bot_disabled") {
     if (enabled === this.active) return;
     if (enabled) {
       if (!this.store.available) return;
@@ -141,7 +141,7 @@ export class BotService {
     } else {
       this.active = false;
       this.syncTimer();
-      for (const bot of this.store.bots) this.stop(bot);
+      for (const bot of this.store.bots) this.stop(bot, reason);
       if (this.store.bots.length) this.store.save();
     }
   }
@@ -256,7 +256,7 @@ export class BotService {
     this.agents.delete(bot.id);
   }
 
-  private stop(bot: BotRecord) {
+  private stop(bot: BotRecord, reason: "bot_disabled" | "bridge_restart" = "bot_disabled") {
     this.turns.delete(bot);
     this.queues.delete(bot);
     this.calls.get(bot.id)?.close();
@@ -269,11 +269,14 @@ export class BotService {
       if (op.status === "proposed") op.status = "expired";
       if (waitingForReply(op)) {
         op.previousStatus ??= op.status;
-        op.interruptedReason = "bot_disabled";
+        op.interruptedReason = reason;
         op.status = "unknown";
       }
     }
-    if (bot.busy) bot.error = "interrupted";
+    if (bot.busy) {
+      bot.error = "interrupted";
+      bot.interruptedReason = reason;
+    }
     bot.busy = false;
   }
 
@@ -327,6 +330,7 @@ export class BotService {
       persona: bot.persona ?? "",
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
       lastMessage: last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
+      interruptedReason: bot.interruptedReason,
       ...(workerIssue ? { workerIssueId: workerIssue.id, workerIssueStatus: workerIssue.status } : {}),
       busy: !!bot.busy, waiting, calling: this.calls.has(bot.id),
       workers: targets.filter(t => t.owned).length,
@@ -533,6 +537,7 @@ export class BotService {
         delete bot.conversationId;
         delete bot.restoreModelDefaults;
         delete bot.error;
+        delete bot.interruptedReason;
         delete bot.unread;
         delete bot.unreadWorkerFailure;
         bot.messages = [];
@@ -729,6 +734,7 @@ export class BotService {
     this.turns.set(bot, turn);
     bot.busy = true;
     delete bot.error;
+    delete bot.interruptedReason;
     this.changed(bot);
     const assistant = bot.sozoroAssistant;
     const key = bot.scopeKey;

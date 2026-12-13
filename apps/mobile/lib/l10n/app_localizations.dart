@@ -11855,6 +11855,24 @@ abstract class AppLocalizations {
   /// **'補足を届けられませんでした。別のターンは開始していません。'**
   String get botRefused;
 
+  /// No description provided for @botInterruptedShort.
+  ///
+  /// In ja, this message translates to:
+  /// **'中断'**
+  String get botInterruptedShort;
+
+  /// No description provided for @botInterruptedByDisable.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot が無効になったため中断'**
+  String get botInterruptedByDisable;
+
+  /// No description provided for @botInterruptionHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'再依頼する前に、会話やワーカーの進捗を確認してください。'**
+  String get botInterruptionHint;
+
   /// No description provided for @botInterrupted.
   ///
   /// In ja, this message translates to:

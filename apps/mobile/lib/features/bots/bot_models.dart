@@ -66,6 +66,7 @@ class BotProfile {
       workerIssueId = json['workerIssueId'] as String?,
       workerIssueStatus = json['workerIssueStatus'] as String?,
       reportSessionId = json['reportSessionId'] as String?,
+      interruptedReason = json['interruptedReason'] as String?,
       error = json['error'] as String?,
       busy = json['busy'] == true,
       waiting = json['waiting'] == true,
@@ -80,7 +81,7 @@ class BotProfile {
 
   final String id, name, provider, model, effort, role, persona, memory;
   final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
-  final String? workerIssueId, workerIssueStatus;
+  final String? workerIssueId, workerIssueStatus, interruptedReason;
   final int version, workers, pending, watchCount, scheduleCount;
   final bool busy, waiting, calling, autoMemory, sozoroAssistant;
   final List<BotNote> notes;

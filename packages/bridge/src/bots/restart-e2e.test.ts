@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -174,20 +174,12 @@ describe("Bridge WebSocket restart E2E", () => {
         checkedAt: Date.now() - 5_000,
       },
     };
+    b1.bridge.bots.store.bots[0].busy = true;
     b1.bridge.bots.store.operations.push(savedOp);
     b1.bridge.bots.store.save();
 
-    // Snapshot state.json as it existed right before abrupt process restart
-    const preRestartState = JSON.stringify({
-      version: 1,
-      bots: b1.bridge.bots.store.bots,
-      operations: b1.bridge.bots.store.operations,
-      privateThreads: [...b1.bridge.bots.store.privateThreads],
-    });
     await client1.close();
     await b1.stop();
-    // Restore the pre-restart state.json (simulating process kill/restart without graceful bot_disabled)
-    writeFileSync(join(botsDir, "state.json"), preRestartState);
 
     // Bridge #2 — fresh process after restart!
     const wsStore2 = new WorkspaceStore({ filePath: workspacesFile });
@@ -207,6 +199,9 @@ describe("Bridge WebSocket restart E2E", () => {
     // Bot detail over WebSocket immediately restores bot, project, durable conversationId, original prompt, and bridge_restart state!
     const detail = await client2.botRequest({ op: "get", botId });
     expect(detail.error).toBeUndefined();
+    expect(detail.result).toMatchObject({
+      bot: { busy: false, error: "interrupted", interruptedReason: "bridge_restart" },
+    });
     const ops = (detail.result as { operations: Array<Record<string, unknown>> }).operations;
     expect(ops).toHaveLength(1);
     expect(ops[0]).toMatchObject({

@@ -6631,6 +6631,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'The extra message couldn’t be delivered. No new turn was started.';
 
   @override
+  String get botInterruptedShort => 'Interrupted';
+
+  @override
+  String get botInterruptedByDisable => 'Interrupted when the bot was disabled';
+
+  @override
+  String get botInterruptionHint =>
+      'Check the chat and worker progress before sending the request again.';
+
+  @override
   String get botInterrupted => 'Interrupted.';
 
   @override

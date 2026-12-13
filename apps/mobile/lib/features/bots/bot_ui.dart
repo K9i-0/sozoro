@@ -66,6 +66,7 @@ String botTime(int at, {bool date = true}) =>
         .format(DateTime.fromMillisecondsSinceEpoch(at));
 
 String botStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
+  BotProfile(error: 'interrupted') => l.botInterruptedShort,
   BotProfile(error: final e?) when e.isNotEmpty => l.botError,
   BotProfile(waiting: true) => l.botWaiting,
   BotProfile(busy: true) => l.botBusy,
@@ -75,6 +76,7 @@ String botStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
 
 String botStoryStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
   BotProfile(calling: true) => l.botConnected,
+  BotProfile(error: 'interrupted') => l.botInterruptedShort,
   BotProfile(error: final e?) when e.isNotEmpty => l.botError,
   BotProfile(waiting: true) => l.botWaiting,
   BotProfile(busy: true) => l.botBusy,
@@ -130,6 +132,16 @@ String operationStatus(AppLocalizations l, BotOperation op) {
     'done' => op.kind == 'supplement' ? l.botDelivered : l.botDone,
     _ => l.botUnknown,
   };
+}
+
+String botProblem(AppLocalizations l, BotProfile bot) {
+  if (bot.error != 'interrupted') return botError(l, bot.error!);
+  final reason = switch (bot.interruptedReason) {
+    'bridge_restart' => l.botInterruptedByRestart,
+    'bot_disabled' => l.botInterruptedByDisable,
+    _ => l.botInterrupted,
+  };
+  return '$reason\n${l.botInterruptionHint}';
 }
 
 String botError(AppLocalizations l, String code) => switch (code) {
@@ -315,7 +327,8 @@ void openBotSource(BuildContext context, BotSource source, BotThread thread) {
 }
 
 class BotErrorBanner extends StatelessWidget {
-  const BotErrorBanner(this.code, {super.key, this.retry});
+  const BotErrorBanner(this.code, {super.key, this.retry, this.description});
+  final String? description;
   final String code;
   final VoidCallback? retry;
   @override
@@ -337,7 +350,7 @@ class BotErrorBanner extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                botError(l, code),
+                description ?? botError(l, code),
                 style: TextStyle(color: colors.onErrorContainer),
               ),
             ),

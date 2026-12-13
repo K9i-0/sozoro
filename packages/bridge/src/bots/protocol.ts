@@ -391,6 +391,7 @@ export interface BotRecord extends BotConfig {
   schedules: BotSchedule[];
   unread?: string;
   unreadWorkerFailure?: string;
+  interruptedReason?: BotOperation["interruptedReason"];
   error?: string;
   busy?: boolean;
   limitedUntil?: number;

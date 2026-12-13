@@ -76,12 +76,14 @@ class _Fixture {
   }
 
   void detail(String text) => reply('get', {
-    'bot': _bot,
+    'bot': profile,
     'messages': [
       for (var i = 0; i < 35; i++)
         {'id': 'post-$i', 'at': i, 'role': 'reply', 'text': '$text $i'},
     ],
   });
+
+  BotJson profile = _bot;
 
   Future<void> mount(
     WidgetTester tester, {
@@ -105,7 +107,7 @@ class _Fixture {
     announce();
     await tester.pump();
     reply('list', {
-      'bots': [_bot],
+      'bots': [profile],
     });
     await tester.pump();
     await tester.pumpWidget(
@@ -151,6 +153,33 @@ void main() {
   final send = find.byKey(const ValueKey('bot_send'));
   final notice = find.byType(SessionReconnectBanner);
   final error = find.byType(BotErrorBanner);
+
+  for (final (code, reason, message) in [
+    ('interrupted', 'bridge_restart', 'Interrupted by Bridge restart'),
+    ('interrupted', 'bot_disabled', 'Interrupted when the bot was disabled'),
+    ('interrupted', null, 'Interrupted.'),
+    ('agent_failed', null, 'No answer from the bot'),
+  ]) {
+    testWidgets(
+      'shows bot failure in chat without a failure post: $code $reason',
+      (tester) async {
+        final f = _Fixture()
+          ..profile = {..._bot, 'error': code, 'interruptedReason': reason};
+        await f.mount(tester);
+        expect(
+          find.descendant(of: error, matching: find.textContaining(message)),
+          findsOneWidget,
+        );
+        if (code == 'interrupted') {
+          expect(find.textContaining('Check the chat'), findsOneWidget);
+        }
+        expect(
+          find.descendant(of: error, matching: find.byType(TextButton)),
+          findsNothing,
+        );
+      },
+    );
+  }
 
   testWidgets(
     'project changes wait for a slow list and chat despite update notifications',

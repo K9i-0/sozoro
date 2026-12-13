@@ -450,7 +450,9 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                   constraints: const BoxConstraints(maxWidth: 820),
                   child: LayoutBuilder(
                     builder: (context, box) {
-                      final bannerLimit = state.error == null
+                      final problem = state.restoring ? null : thread.bot.error;
+                      final code = state.error ?? problem;
+                      final bannerLimit = code == null && !state.restoring
                           ? 0.0
                           : box.maxHeight * .25;
                       return Column(
@@ -458,21 +460,26 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                           if (state.restoring && state.error == null)
                             ConstrainedBox(
                               constraints: BoxConstraints(
-                                maxHeight: box.maxHeight * .25,
+                                maxHeight: bannerLimit,
                               ),
                               child: const SingleChildScrollView(
                                 child: BotReconnectNotice(),
                               ),
                             ),
-                          if (state.error != null)
+                          if (code != null)
                             ConstrainedBox(
                               constraints: BoxConstraints(
                                 maxHeight: bannerLimit,
                               ),
                               child: SingleChildScrollView(
                                 child: BotErrorBanner(
-                                  state.error!,
-                                  retry: _cubit.refresh,
+                                  code,
+                                  description: state.error == null
+                                      ? botProblem(l, thread.bot)
+                                      : null,
+                                  retry: state.error != null
+                                      ? _cubit.refresh
+                                      : null,
                                 ),
                               ),
                             ),
