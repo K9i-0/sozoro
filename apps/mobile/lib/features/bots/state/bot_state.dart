@@ -20,6 +20,7 @@ abstract class BotState with _$BotState {
     @Default(false) bool restoring,
     @Default(false) bool canCall,
     @Default(false) bool canWatch,
+    @Default(false) bool canAutoCloseWorkers,
     @Default(false) bool canSetEffort,
     @Default(false) bool canSetPersona,
     @Default(false) bool canSchedule,

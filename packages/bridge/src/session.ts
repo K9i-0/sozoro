@@ -1446,7 +1446,7 @@ export class SessionManager {
       const normal = effectiveProvider === "antigravity" && !this.sessionToolRelay
         ? undefined : this.messenger?.toolsFor(id);
       const sessionTools = (creationOptions?.botWorker || (normal && effectiveProvider !== "claude"))
-        ? this.workers.tools(id, normal)
+        ? this.workers.tools(id, normal, creationOptions?.botWorker)
         : normal;
       if (proc instanceof CodexProcess) {
         proc.start(
@@ -1762,6 +1762,28 @@ export class SessionManager {
     if (this.isUsageLimited(session.id)) return false;
     if (this.sessionDeliveryBlocked?.(session.id)) return false;
     return this.isReadyForNewTurn(session);
+  }
+
+  canCloseCompletedWorker(id: string, seq: number): boolean {
+    const session = this.sessions.get(id);
+    if (!session || !this.canStartAgentTurn(session) || this.workers.waiting(id) ||
+      this.messenger?.hasPendingExchange(id) || session.backgroundTasks?.length ||
+      session.process.getPendingPermissions().length ||
+      (session.codexGoal && session.codexGoal.status !== "complete") ||
+      (session.process instanceof CodexProcess && session.process.getRecoveryState().phase === "waiting")) return false;
+    // A steer or even a fully finished follow-up invalidates the original completion.
+    let success = false;
+    for (const entry of session.historyEntries) {
+      if (entry.seq < seq) continue;
+      const msg = entry.message;
+      if (msg.type === "user_input" && entry.seq !== seq) return false;
+      if (msg.type === "error") return false;
+      if (msg.type === "result") {
+        if (msg.subtype !== "success" || success) return false;
+        success = true;
+      }
+    }
+    return success && session.historyEntries.some(entry => entry.seq === seq && entry.message.type === "user_input");
   }
 
   private isReadyForNewTurn(session: SessionInfo): boolean {

@@ -5887,6 +5887,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botAssistant => 'Sozoro 指南与操作';
 
   @override
+  String get botAutoCloseWorkers => '自动关闭已完成的工作会话';
+
+  @override
+  String get botAutoCloseWorkersHint =>
+      '此 Bot 的工作会话在报告完成 1 分钟后会自动关闭，仅限可恢复的会话。正在讨论或等待回复的会话会保留。';
+
+  @override
   String get botAssistantHint => '了解使用方法，更改此设备上的主题和 Bot 显示方式。明确的设置请求会立即生效。';
 
   @override

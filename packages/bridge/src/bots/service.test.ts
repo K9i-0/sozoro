@@ -10,6 +10,7 @@ import { isPathAllowed, prepareFileDownload } from "../websocket/file-access.js"
 import { enrichRecentSessionWorkspace } from "../websocket/recent-sessions.js";
 import { WorkspaceStore } from "../workspace-store.js";
 import { worktreePath } from "../worktree.js";
+import * as sessions from "../websocket/session-history.js";
 import { BotCall } from "./calls.js";
 import { BotService } from "./service.js";
 import { BotStore } from "./store.js";
@@ -83,6 +84,60 @@ async function fixture() {
   return { root, home, other, config, store, server, service, projects, workers, bot, worker, sessions,
     host, deliver, factory, run, check, execSchedule, socket, command, request, message };
 }
+
+describe("completed worker sessions", () => {
+  it("defaults on and preserves the saved opt-out when edited by an older client", async () => {
+    const { command, bot, config } = await fixture();
+    expect((await command("get")).bot).toMatchObject({ autoCloseWorkers: true });
+    await command("update", { version: bot.version, config: { ...config, autoCloseWorkers: false } });
+    await command("update", { version: bot.version, config });
+    expect((await command("get")).bot).toMatchObject({ autoCloseWorkers: false });
+  });
+
+  it.each(["complete", "consulting", "deferred", "disabled", "unowned", "no-history", "new-input", "opt-out"])(
+    "guards completion and checks again after reading saved history (%s)", async mode => {
+      const { command, bot, server, workers, message, store, worker, deliver } = await fixture();
+      if (mode !== "unowned") {
+        store.operations.push({ id: "owner", botId: bot.id, action: { kind: "start" }, target: {
+          provider: worker.provider, conversationId: worker.claudeSessionId, sessionId: "old",
+        }, status: "reply" } as typeof store.operations[number]);
+        store.save();
+      }
+      if (mode === "disabled") bot.autoCloseWorkers = false;
+      const canClose = vi.fn(() => true);
+      const destroy = vi.fn();
+      Object.assign(server.sessionManager, { canCloseCompletedWorker: canClose });
+      Object.assign(server, { destroySession: destroy, broadcastSessionMessage: vi.fn(),
+        debugEvents: new Map(), notifiedPermissionToolUses: new Map() });
+      const history = vi.spyOn(sessions, "getCodexThreadHistory").mockImplementation(async () => {
+        if (mode === "new-input") canClose.mockReturnValue(false);
+        return mode === "no-history" ? [] : [
+          { role: "user", content: "[sozoro: bot-operation=assign]" },
+          { role: "assistant", content: "result" },
+        ];
+      });
+      cleanup.push(() => history.mockRestore());
+      vi.useFakeTimers();
+      await command("execute", message);
+      const tools = workers.tools("worker", undefined, true);
+      const mark = (operationId: string) => tools.call("mark_worker_complete", { operationId });
+      expect((await mark("stale")).isError).toBe(true);
+      const eligible = mode !== "unowned" && mode !== "disabled";
+      expect(JSON.stringify(deliver.mock.calls).includes("mark_worker_complete")).toBe(eligible);
+      if (mode !== "consulting") expect(!!(await mark("assign")).isError).toBe(!eligible);
+      if (mode === "deferred") await tools.call("reply_later", {});
+      workers.turnEnded(worker.id);
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(destroy).not.toHaveBeenCalled();
+      if (mode === "complete") bot.version++; // automatic memory update
+      if (mode === "opt-out") bot.autoCloseWorkers = false;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(destroy).toHaveBeenCalledTimes(mode === "complete" ? 1 : 0);
+      if (mode === "complete") expect(destroy).toHaveBeenCalledWith(worker.id);
+      expect(store.operations.at(-1)?.status).toBe(mode === "deferred" ? "deferred" : "reply");
+    },
+  );
+});
 
 describe("bot issue acknowledgement", () => {
   it("clears only the displayed failure and preserves history across restarts", async () => {
@@ -740,7 +795,7 @@ describe("bot persona (bot_persona_v1)", () => {
   it("persists SOUL.md, preserves persona when omitted by legacy clients, clears on empty string, and injects into prompts", async () => {
     const { bot, command, config, request, run, store, workers, message, service } = await fixture();
     expect(service.capabilities).toEqual([
-      "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_persona_v1", "bot_schedules_v1",
+      "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
       "bot_auto_delegate_v1", "bot_resume_v1",
     ]);
     expect(await request({ op: "list" })).toMatchObject({ bots: [{ persona: "" }] });

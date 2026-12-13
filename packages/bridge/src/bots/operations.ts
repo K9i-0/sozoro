@@ -6,7 +6,7 @@ import type { BridgeWebSocketServer } from "../websocket.js";
 import { stopSessionAndNotify } from "../websocket/handlers/session-catalog.js";
 import { persistSessionName } from "../websocket/handlers/session-handoff.js";
 import { createBotWorker, resumeBotWorker } from "../websocket/handlers/session-start.js";
-import { resolveBotPastSession } from "./past-sessions.js";
+import { hasSavedWorkerTurn, resolveBotPastSession } from "./past-sessions.js";
 import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
 import { removeScheduleFiles, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
@@ -39,6 +39,7 @@ export interface AutoExecuteResult {
 }
 
 interface OperationsHost {
+  inWorkerCall(id: string): boolean;
   enabled(bot: BotRecord): boolean;
   changed(bot: BotRecord): void;
   report(bot: BotRecord, operation: BotOperation): void;
@@ -682,6 +683,48 @@ export class BotOperations {
     if (this.host.enabled(bot)) this.update(bot, op, "done");
   }
 
+  private readonly pendingClosures = new Map<BotRecord, Set<NodeJS.Timeout>>();
+
+  cancelClosures(bot: BotRecord): void {
+    for (const timer of this.pendingClosures.get(bot) ?? []) clearTimeout(timer);
+    this.pendingClosures.delete(bot);
+  }
+
+  private completionHandler(bot: BotRecord, op: BotOperation, current: () => BotTarget | undefined) {
+    const { sessionId: id, provider, conversationId, projectId } = op.target!;
+    if (bot.autoCloseWorkers === false || op.callId || !conversationId || provider === "claude") return;
+    const manager = this.server.sessionManager;
+    // Cancel on settings edits, reset or shutdown. Automatic memory updates also
+    // increment bot.version and must not invalidate an otherwise valid completion.
+    const timers = this.pendingClosures.get(bot) ?? new Set<NodeJS.Timeout>();
+    this.pendingClosures.set(bot, timers);
+    const eligible = (seq: number) => this.pendingClosures.get(bot) === timers &&
+      bot.autoCloseWorkers !== false && op.status === "reply" && current()?.owned &&
+      !this.host.inWorkerCall(id) && this.store.latestForConversation(bot.id, provider, conversationId) === op &&
+      !this.store.operations.some(other => other.target?.sessionId === id &&
+        (other.status === "proposed" || waitingForReply(other))) &&
+      manager.canCloseCompletedWorker(id, seq);
+    const close = async (seq: number) => {
+      if (!eligible(seq)) return;
+      const session = manager.get(id)!;
+      const project = this.scope.project(bot, projectId);
+      const root = this.scope.resumeRoot(provider, conversationId, project);
+      const cwd = session.worktreePath ?? root ?? session.projectPath;
+      if (await hasSavedWorkerTurn(this.server, provider, conversationId, cwd, op.id) &&
+        manager.get(id) === session && eligible(seq)) stopSessionAndNotify(this.server, id);
+    };
+    return (seq: number) => {
+      if (this.pendingClosures.get(bot) !== timers) return;
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        // A missing history or changed scope leaves the session open.
+        void close(seq).catch(() => {});
+      }, 60_000);
+      timer.unref();
+      timers.add(timer);
+    };
+  }
+
   private enqueue(bot: BotRecord, op: BotOperation, text: string) {
     const target = op.target!;
     const current = (): BotTarget | undefined => this.host.enabled(bot) && this.scope.assigned(bot, op)
@@ -692,9 +735,10 @@ export class BotOperations {
         t.conversationId === target.conversationId && t.projectId === target.projectId && t.canSend) : undefined;
     const allowed = () => waitingForReply(op) && !!current();
     requireBot(allowed(), "scope_changed");
+    const completed = current()?.owned ? this.completionHandler(bot, op, current) : undefined;
     this.server.sessionManager.workers.enqueue(target.sessionId, {
       from: { sessionId: bot.id, name: bot.name, provider: bot.provider },
-      operationId: op.id, text, allowed,
+      operationId: op.id, text, allowed, completed,
       status: state => this.update(bot, op, state),
       finish: result => {
         if (!this.host.enabled(bot) || !waitingForReply(op)) return;

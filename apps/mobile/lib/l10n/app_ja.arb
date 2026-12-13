@@ -2507,6 +2507,8 @@
   "botMemory": "記憶",
   "botRemembered": "記憶を更新しました",
   "botAssistant": "Sozoroの案内と操作",
+  "botAutoCloseWorkers": "完了したワーカーセッションを積極的に閉じる",
+  "botAutoCloseWorkersHint": "このBotのワーカーが完了を報告した1分後に、再開できるセッションを閉じます。相談中や返信待ちのセッションは残します。",
   "botAssistantHint": "使い方の案内と、この端末のテーマ・Bot表示の変更ができます。明確な設定依頼はすぐに反映します。",
   "botShareOnce": "管理用に一時共有",
   "botAssignProjects": "担当を設定",

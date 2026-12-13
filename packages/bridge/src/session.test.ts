@@ -1095,6 +1095,29 @@ describe("SessionManager codex path", () => {
       },
     );
 
+    it("only allows auto-close after a successful worker turn without later input or pending work", () => {
+      const id = manager.create("/tmp/worker", undefined, undefined, undefined, "codex");
+      const proc = codexInstances[0];
+      proc.isWaitingForInput = true;
+      proc.emit("status", "idle");
+      const session = manager.get(id)!;
+      const seq = manager.sessionMessengerHost(true).deliver(id, "assignment")!;
+      expect(manager.canCloseCompletedWorker(id, seq)).toBe(false);
+      session.historyEntries.push({ seq: seq + 1, message: { type: "result", subtype: "success" } });
+      expect(manager.canCloseCompletedWorker(id, seq)).toBe(true);
+      proc.getPendingPermissions.mockReturnValue([{ toolName: "AskUserQuestion" }]);
+      expect(manager.canCloseCompletedWorker(id, seq)).toBe(false);
+      proc.getPendingPermissions.mockReturnValue([]);
+      session.backgroundTasks = [{} as never];
+      expect(manager.canCloseCompletedWorker(id, seq)).toBe(false);
+      session.backgroundTasks = [];
+      session.queuedInput = { itemId: "next", text: "wait", createdAt: new Date().toISOString() };
+      expect(manager.canCloseCompletedWorker(id, seq)).toBe(false);
+      session.queuedInput = undefined;
+      session.historyEntries.push({ seq: seq + 2, message: { type: "user_input", text: "follow up" } });
+      expect(manager.canCloseCompletedWorker(id, seq)).toBe(false);
+    });
+
     it("reclaims expired idle sessions without requiring a new session event", () => {
       const id = manager.create("/tmp/expired", undefined, undefined, undefined, "codex");
       codexInstances[0].emit("status", "idle");
@@ -1346,14 +1369,17 @@ describe("SessionManager codex path", () => {
       proc.emit("status", "idle");
       expect(manager.summary(id)).toBeUndefined();
       const tools = proc.start.mock.calls[0][1].sessionTools;
-      expect(tools.definitions).toHaveLength(enabled ? 4 : 2);
+      expect(tools.definitions).toHaveLength(enabled ? 5 : 3);
+      const completed = vi.fn();
       const finish = vi.fn();
       const status = vi.fn();
       const from = { sessionId: "bot", name: "Bot", provider: "codex" as const };
       manager.releaseDeferredProcessMessages(id);
-      manager.workers.enqueue(id, { from, operationId: "op", text: "assignment", finish, status, allowed: () => true });
+      manager.workers.enqueue(id, { from, operationId: "op", text: "assignment", completed, finish, status, allowed: () => true });
       expect(status).toHaveBeenLastCalledWith("sent");
       expect(proc.sendInputStructured.mock.calls[0][0]).toContain("assignment");
+      expect(proc.sendInputStructured.mock.calls[0][0]).toMatch(/mark_worker_complete.* bot-operation=op\]$/);
+      await tools.call("mark_worker_complete", { operationId: "op" });
       proc.emit("status", "running");
       proc.isWaitingForInput = false;
       proc.emit("message", { type: "assistant", message: { id: "a", role: "assistant", model: "x",
@@ -1364,6 +1390,8 @@ describe("SessionManager codex path", () => {
       proc.emit("input_ready");
       await vi.waitFor(() => expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: "text", text: "real worker answer" }));
       expect(manager.workers.waiting(id)).toBe(false);
+      expect(completed).toHaveBeenCalledOnce();
+      expect(manager.canCloseCompletedWorker(id, completed.mock.calls[0][0])).toBe(true);
       manager.destroy(id);
     });
 

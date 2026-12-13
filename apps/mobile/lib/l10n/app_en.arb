@@ -2279,6 +2279,8 @@
   "botMemory": "Memory",
   "botRemembered": "Memory updated",
   "botAssistant": "Sozoro guidance and controls",
+  "botAutoCloseWorkers": "Automatically close completed worker sessions",
+  "botAutoCloseWorkersHint": "One minute after this bot’s worker marks a task complete, close its session if it can be resumed. Keep ongoing discussions and sessions awaiting replies open.",
   "botAssistantHint": "Get help and change the theme or Bot display on this device. Explicit settings requests apply immediately.",
   "botShareOnce": "Share for setup",
   "botAssignProjects": "Assign projects",

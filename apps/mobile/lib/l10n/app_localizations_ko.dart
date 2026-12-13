@@ -5997,6 +5997,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botAssistant => 'Sozoro 안내 및 조작';
 
   @override
+  String get botAutoCloseWorkers => '완료된 워커 세션 자동으로 닫기';
+
+  @override
+  String get botAutoCloseWorkersHint =>
+      '이 Bot의 워커가 완료를 보고하고 1분 후에 재개할 수 있는 세션을 닫습니다. 상담 중이거나 답변을 기다리는 세션은 유지합니다.';
+
+  @override
   String get botAssistantHint =>
       '사용법을 안내하고 이 기기의 테마와 Bot 표시를 변경합니다. 명확한 설정 요청은 즉시 적용됩니다.';
 

@@ -94,6 +94,23 @@ function historyToTranscript(messages: SessionHistoryMessage[], limit: number): 
   return entries.slice(-limit);
 }
 
+/** Require a saved prompt and answer for this turn, even on resumed threads. */
+export async function hasSavedWorkerTurn(
+  server: BridgeWebSocketServer, provider: "codex" | "antigravity", conversationId: string, cwd: string, operationId: string,
+): Promise<boolean> {
+  if (!existsSync(cwd)) return false;
+  const history = provider === "codex"
+    ? await getCodexThreadHistory(server, conversationId, cwd)
+    : await readAntigravityTranscriptFile(conversationId, { cwd });
+  let answered = false;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const msg = history[i];
+    if (msg.role === "assistant" && historyMessageText(msg)) answered = true;
+    if (msg.role === "user") return answered && historyMessageText(msg).includes(" bot-operation=" + operationId + "]");
+  }
+  return false;
+}
+
 function checkRestorable(
   project: BotProject,
   conversationId?: string,

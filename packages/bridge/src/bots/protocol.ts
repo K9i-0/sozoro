@@ -28,6 +28,7 @@ const config = z.strictObject({
   // An empty string explicitly restores the default. Older clients omit the key.
   effort: z.string().trim().max(64).optional(),
   projectIds: z.array(id).max(64),
+  autoCloseWorkers: z.boolean().optional(),
   sozoroAssistant: z.boolean().optional(),
   role: z.string().max(12_000).default(""),
   // Omitted by older clients -> preserved on update, "" on create. "" clears.

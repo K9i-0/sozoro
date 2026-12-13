@@ -11027,6 +11027,18 @@ abstract class AppLocalizations {
   /// **'Sozoroの案内と操作'**
   String get botAssistant;
 
+  /// No description provided for @botAutoCloseWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'完了したワーカーセッションを積極的に閉じる'**
+  String get botAutoCloseWorkers;
+
+  /// No description provided for @botAutoCloseWorkersHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'このBotのワーカーが完了を報告した1分後に、再開できるセッションを閉じます。相談中や返信待ちのセッションは残します。'**
+  String get botAutoCloseWorkersHint;
+
   /// No description provided for @botAssistantHint.
   ///
   /// In ja, this message translates to:

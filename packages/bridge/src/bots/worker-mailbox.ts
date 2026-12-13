@@ -11,6 +11,7 @@ export interface WorkerRequest {
   text: string;
   allowed(): boolean;
   status(state: "queued" | "sent" | "deferred"): void;
+  completed?(seq: number): void;
   finish(result: SessionReplyOutcome): void;
 }
 
@@ -18,6 +19,7 @@ interface Active extends WorkerRequest {
   seq?: number;
   interrupted?: boolean;
   later?: boolean;
+  completedTurn?: boolean;
 }
 
 /**
@@ -68,7 +70,9 @@ export class WorkerMailbox {
     if (item.allowed()) {
       this.active.set(id, item);
       try {
-        item.seq = this.host.deliver(id, formatSessionMessage("message", item.from, item.text, { botOperationId: item.operationId }));
+        item.seq = this.host.deliver(id, formatSessionMessage("message", item.from, item.text, {
+          botOperationId: item.operationId, allowCompletion: !!item.completed,
+        }));
         if (item.seq !== undefined) {
           item.status("sent");
           return;
@@ -100,6 +104,7 @@ export class WorkerMailbox {
         item.status("deferred");
       } else {
         item.finish(result);
+        if (item.completedTurn && !item.later && result.kind === "text") item.completed?.(item.seq);
       }
     }
     this.poke(id);
@@ -194,12 +199,25 @@ export class WorkerMailbox {
     return `Pending bot replies for this worker: ${list}. Reply directly with send_message using the bot's id (no user @mention is needed).`;
   }
 
-  tools(id: string, normal?: SessionToolHost): SessionToolHost {
+  tools(id: string, normal?: SessionToolHost, botWorker = false): SessionToolHost {
+    const base = normal?.definitions ?? SESSION_TOOL_DEFINITIONS.filter(d =>
+      d.name === "reply_later" || d.name === "send_message");
     return {
-      definitions: normal?.definitions ?? SESSION_TOOL_DEFINITIONS.filter(d =>
-        d.name === "reply_later" || d.name === "send_message"),
+      definitions: botWorker ? [...base, {
+        name: "mark_worker_complete",
+        description: "Mark the current bot assignment fully complete before your final answer. This can close the worker after one minute. Never use during a discussion or while waiting for input or replies.",
+        params: { operationId: { type: "string", required: true, description: "Current bot-operation id." } },
+      }] : base,
       call: async (name, args) => {
         const active = this.active.get(id);
+        if (botWorker && name === "mark_worker_complete") {
+          if (!active?.completed || active.operationId !== args.operationId ||
+            active.interrupted || active.later || !active.allowed()) {
+            return { text: "No eligible assignment. Leave the session open.", isError: true };
+          }
+          active.completedTurn = true;
+          return { text: "Marked complete. Send your final answer now." };
+        }
         if (name === "reply_later" && active?.allowed()) {
           active.later = true;
           return { text: "Reply later with send_message to " + active.from.sessionId + "." };

@@ -190,7 +190,7 @@ export function formatSessionMessage(
   kind: SessionMessageKind,
   from: SessionPeer,
   body: string,
-  options?: { steered?: boolean; botOperationId?: string },
+  options?: { steered?: boolean; botOperationId?: string; allowCompletion?: boolean },
 ): string {
   // A quoted block must not read as one of its own: the app splits on these.
   const trimmed = body.trim().replace(/^\[(sozoro|ccpocket)/gm, "[ $1");
@@ -206,8 +206,11 @@ export function formatSessionMessage(
   // An optional navigation hint in the existing footer survives provider
   // history reloads. It cannot change the sender, routing or reply rules.
   const operation = options?.botOperationId;
+  const completion = options?.allowCompletion
+    ? " If available, call mark_worker_complete with this bot-operation id immediately before your final report only when the whole assignment is complete. Never mark ongoing consultation, questions, pending replies, blocked or unfinished work complete."
+    : "";
   const note = operation && /^[A-Za-z0-9_-]{1,128}$/.test(operation)
-    ? `${footer.slice(0, -1)} bot-operation=${operation}]` : footer;
+    ? `${footer.slice(0, -1)}${completion} bot-operation=${operation}]` : footer;
   return `${header}\n${text}\n${note}`;
 }
 
@@ -696,6 +699,17 @@ export class SessionMessenger {
         "No reply: the session stopped before it answered your message.",
       );
     }
+  }
+
+  /** Includes replies owed in either direction, even while both peers are idle. */
+  hasPendingExchange(sessionId: string): boolean {
+    for (const [id, box] of this.mailboxes) {
+      if (id === sessionId && (box.active || box.inbox.length || box.owed.length)) return true;
+      if (box.active?.envelope.from.sessionId === sessionId ||
+        box.owed.some(item => item.envelope.from.sessionId === sessionId) ||
+        box.inbox.some(item => item.from.sessionId === sessionId)) return true;
+    }
+    return false;
   }
 
   inbox(sessionId: string): SessionInboxItem[] {

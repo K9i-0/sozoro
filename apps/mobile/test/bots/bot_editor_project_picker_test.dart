@@ -40,6 +40,7 @@ class _TestBotCubit extends BotCubit {
         loaded: true,
         supported: true,
         canSetEffort: true,
+        canAutoCloseWorkers: true,
         display: BotDisplay.stories,
         bots: bots,
         projects: projects,
@@ -212,6 +213,7 @@ void main() {
             'name': 'Mugi',
             'provider': 'codex',
             'sozoroAssistant': saved ?? true,
+            'autoCloseWorkers': ?saved,
           });
           if (saved != null) cubit.setLoaded(bots: [existing]);
           await tester.pumpWidget(
@@ -224,6 +226,13 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          final close = _key('bot_auto_close_workers');
+          expect(tester.widget<SwitchListTile>(close).value, saved ?? true);
+          await tester.ensureVisible(close);
+          await tester.pumpAndSettle();
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(close).value, !(saved ?? true));
           final toggle = _key('bot_sozoro_assistant');
           expect(tester.widget<SwitchListTile>(toggle).value, saved ?? true);
           await tester.ensureVisible(toggle);
@@ -237,6 +246,7 @@ void main() {
             await tester.tap(_key('bot_save'));
             await tester.pumpAndSettle();
             expect(cubit.commands.last['config']['sozoroAssistant'], false);
+            expect(cubit.commands.last['config']['autoCloseWorkers'], false);
             expect(cubit.commands.last['config']['projectIds'], isEmpty);
           }
         },

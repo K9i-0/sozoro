@@ -106,12 +106,14 @@ class _BotEditorState extends State<BotEditor> {
     ...?widget.initialProjects ?? widget.bot?.projectIds,
   };
   late final String? _bridgeId;
+  late bool _autoCloseWorkers;
   late bool _assistant;
   bool _saving = false;
   @override
   void initState() {
     super.initState();
     _bridgeId = context.read<BotCubit>().bridgeId;
+    _autoCloseWorkers = widget.bot?.autoCloseWorkers ?? true;
     _assistant =
         widget.bot?.sozoroAssistant ?? context.read<BotCubit>().firstBot;
     if (widget.showPersona || widget.initialProjects != null) {
@@ -214,6 +216,8 @@ class _BotEditorState extends State<BotEditor> {
             'memory': _forget.contains('memory') ? '' : bot?.memory ?? '',
             'provider': _provider,
             'projectIds': projects,
+            if (cubit.state.canAutoCloseWorkers)
+              'autoCloseWorkers': _autoCloseWorkers,
             'sozoroAssistant': _assistant,
           },
         },
@@ -554,6 +558,18 @@ class _BotEditorState extends State<BotEditor> {
                               ? (value) => setState(() => _assistant = value)
                               : null,
                         ),
+                        if (state.canAutoCloseWorkers)
+                          SwitchListTile.adaptive(
+                            key: const ValueKey('bot_auto_close_workers'),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l.botAutoCloseWorkers),
+                            subtitle: Text(l.botAutoCloseWorkersHint),
+                            value: _autoCloseWorkers,
+                            onChanged: enabled
+                                ? (value) =>
+                                      setState(() => _autoCloseWorkers = value)
+                                : null,
+                          ),
                         if (bot != null &&
                             !setEquals(selected, bot.projectIds.toSet())) ...[
                           const SizedBox(height: 10),

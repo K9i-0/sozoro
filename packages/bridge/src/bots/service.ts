@@ -93,6 +93,7 @@ export class BotService {
     this.projects = new ProjectActions(server, store, this.scope);
     this.operations = new BotOperations(server, store, this.scope, {
       enabled: bot => this.current(bot),
+      inWorkerCall: id => [...this.calls.values()].some(call => call.includes(id)),
       changed: bot => this.changed(bot),
       report: (bot, op) => this.report(bot, op),
       inCall: (bot, id, target) => {
@@ -127,7 +128,7 @@ export class BotService {
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
   get capabilities(): string[] {
     return this.active ? [
-      "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_persona_v1", "bot_schedules_v1",
+      "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
       "bot_auto_delegate_v1", "bot_resume_v1",
       ...(this.callsEnabled ? ["bot_calls_v1"] : []),
     ] : [];
@@ -265,6 +266,7 @@ export class BotService {
   private stop(bot: BotRecord, reason: "bot_disabled" | "bridge_restart" = "bot_disabled") {
     this.turns.delete(bot);
     this.queues.delete(bot);
+    this.operations.cancelClosures(bot);
     this.calls.get(bot.id)?.close();
     this.summaries.get(bot.id)?.stop();
     this.summaries.delete(bot.id);
@@ -338,6 +340,7 @@ export class BotService {
       : undefined;
     return {
       id: bot.id, version: bot.version, name: bot.name, provider: bot.provider, model: bot.model, effort: bot.effort,
+      autoCloseWorkers: bot.autoCloseWorkers ?? true,
       sozoroAssistant: !!bot.sozoroAssistant,
       persona: bot.persona ?? "",
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
@@ -457,6 +460,7 @@ export class BotService {
       delete bot.conversationId;
       this.operations.expire(bot, op => op.action.kind === "project");
     }
+    this.operations.cancelClosures(bot);
     Object.assign(bot, cmd.config, { folders, effort: effort || undefined, persona, sozoroAssistant });
     if (cmd.icon) bot.icon = icon ? { kind: icon.kind, revision: icon.revision } : undefined;
     bot.version++;
@@ -551,6 +555,7 @@ export class BotService {
         clearBotError(bot);
         delete bot.unread;
         delete bot.unreadWorkerFailure;
+        this.operations.cancelClosures(bot);
         bot.messages = [];
         bot.version++;
         this.operations.expire(bot, () => true);

@@ -757,6 +757,8 @@ describe("SessionMessenger", () => {
       "waits for the reply you postponed",
     );
 
+    expect(messenger.hasPendingExchange("a")).toBe(true);
+    expect(messenger.hasPendingExchange("b")).toBe(true);
     // Its next message to the sender is the reply, whatever it asks for.
     const sent = messenger.send("b", "a", "Rendered to out/scene.mp4", true);
     expect(sent.text).toBe(

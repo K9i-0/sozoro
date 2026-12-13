@@ -702,7 +702,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(legacy.messages.some(m => m.type.startsWith("bot_"))).toBe(false);
       expect(app.messages.some(m => m.type === "bot_update" && m.botId === botId)).toBe(true);
       expect(bridge.bots.capabilities).toEqual([
-        "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_persona_v1", "bot_schedules_v1",
+        "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
         "bot_auto_delegate_v1", "bot_resume_v1",
       ]);
       app.send({ type: "bot_request", requestId: "invalid", command: { op: "chat", botId, text: "" } });

@@ -45,6 +45,7 @@ class BotProfile {
       role = json['role'] as String? ?? '',
       persona = json['persona'] as String? ?? '',
       memory = json['memory'] as String? ?? '',
+      autoCloseWorkers = json['autoCloseWorkers'] != false,
       sozoroAssistant = json['sozoroAssistant'] == true,
       autoMemory = json.containsKey('notes'),
       notes = [
@@ -86,6 +87,7 @@ class BotProfile {
   final String? issueToken, errorId;
   final String? workerIssueId, workerIssueStatus, interruptedReason;
   final int version, workers, pending, watchCount, scheduleCount;
+  final bool autoCloseWorkers;
   final bool busy, waiting, calling, autoMemory, sozoroAssistant;
   final List<BotNote> notes;
   final List<String> projectIds, sessionIds;
