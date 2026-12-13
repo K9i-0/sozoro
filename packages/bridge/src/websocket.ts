@@ -2396,6 +2396,9 @@ export class BridgeWebSocketServer {
     const runningSession = this.sessionManager.get(sessionId);
     if (runningSession) {
       this.sessionManager.renameSession(sessionId, name);
+      if (runningSession.claudeSessionId) {
+        this.bots?.store?.renameWorker(runningSession.provider, runningSession.claudeSessionId, name);
+      }
 
       // Persist to provider storage
       if (
@@ -2451,12 +2454,14 @@ export class BridgeWebSocketServer {
     // For Codex recent sessions, write directly to session_index.jsonl.
     if (provider === "codex" && providerSessionId) {
       const success = await renameCodexSession(providerSessionId, name);
+      if (success) this.bots?.store?.renameWorker(provider, providerSessionId, name);
       this.send(ws, { type: "rename_result", sessionId, name, success });
       return;
     }
 
     if (provider === "antigravity" && providerSessionId) {
       await this.antigravityStore.setName(providerSessionId, name);
+      this.bots?.store?.renameWorker(provider, providerSessionId, name);
       this.send(ws, { type: "rename_result", sessionId, name, success: true });
       return;
     }

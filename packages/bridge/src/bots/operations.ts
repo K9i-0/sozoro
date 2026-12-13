@@ -4,6 +4,7 @@ import { isCodexThreadWriterConflict } from "../codex-process.js";
 import type { SessionReplyOutcome } from "../session-messaging.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { stopSessionAndNotify } from "../websocket/handlers/session-catalog.js";
+import { persistSessionName } from "../websocket/handlers/session-handoff.js";
 import { createBotWorker, resumeBotWorker } from "../websocket/handlers/session-start.js";
 import { resolveBotPastSession } from "./past-sessions.js";
 import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
@@ -397,6 +398,26 @@ export class BotOperations {
     requireBot(active.size + extra <= WORKERS_PER_BRIDGE, "bridge_worker_limit");
   }
 
+  // Reserve in the ledger synchronously before waiting for provider startup.
+  // Include stopped and starting workers, which are absent from the live list.
+  private workerName(bot: BotRecord, requested?: string): string {
+    const used = new Set(this.scope.targets(bot).filter(t => t.owned).map(t => t.name));
+    for (const op of this.store.operations) {
+      if (op.botId === bot.id && op.action.kind === "start" && op.target) used.add(op.target.name);
+    }
+    if (!requested) {
+      let n = 1;
+      while (used.has(`${bot.name} worker${n}`)) n++;
+      return `${bot.name} worker${n}`;
+    }
+    if (!used.has(requested)) return requested;
+    for (let n = 2; ; n++) {
+      const suffix = ` (${n})`;
+      const base = requested.slice(0, 80 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+      if (!used.has(base + suffix)) return base + suffix;
+    }
+  }
+
   private async perform(bot: BotRecord, op: BotOperation): Promise<void> {
     const { action } = op;
     requireBot(action.kind !== "project");
@@ -407,12 +428,14 @@ export class BotOperations {
       const project = this.scope.project(bot, action.projectId, action.useWorktree);
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
         sameRoots(op.roots, project.roots), "scope_changed");
+      const name = this.workerName(bot, action.workerName);
       const session = (this.host.createWorker ?? createBotWorker)(this.server, action, project.folderPath);
       // Hidden until ready. No client or other session can win the first
       // turn between publication and synchronous delivery below.
+      manager.renameSession(session.id, name);
       this.scope.remember(session, op);
       op.target = {
-        sessionId: session.id, name: session.provider + "-" + session.id,
+        sessionId: session.id, name,
         provider: session.provider, projectId: action.projectId, projectName: op.projectName!, checkedAt: Date.now(),
       };
       op.worktreePath = session.worktreePath;
@@ -432,6 +455,7 @@ export class BotOperations {
           sameRoots(op.roots, this.scope.project(bot, action.projectId).roots), "scope_changed");
         manager.releaseDeferredProcessMessages?.(session.id);
         this.enqueue(bot, op, action.prompt);
+        void persistSessionName(this.server, session.id, name);
         this.server.broadcastSessionList();
       } catch (error) {
         if (manager.get(session.id) === session && !manager.summary?.(session.id)) {
@@ -493,6 +517,10 @@ export class BotOperations {
       );
       const ownerOp = this.store.worker(action.provider, action.conversationId);
       if (ownerOp?.botId === bot.id) {
+        const original = ownerOp.target;
+        if (!session.name && original?.name && original.name !== `${original.provider}-${original.sessionId}`) {
+          manager.renameSession(session.id, original.name);
+        }
         this.scope.remember(session, ownerOp);
       }
       op.target = {

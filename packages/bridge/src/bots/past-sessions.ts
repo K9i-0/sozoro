@@ -376,7 +376,7 @@ export async function listBotPastSessions(
     const summaryText = (row.summary ?? row.firstPrompt)?.slice(0, 240);
     const lastText = (row.lastAssistantText ?? row.lastPrompt ?? row.summary)?.slice(0, 300);
     if (existing) {
-      if (row.name?.trim() && (!existing.name || existing.name.startsWith(`${row.provider}-`))) {
+      if (row.name?.trim() && !existing.liveSessionId) {
         existing.name = row.name.trim();
       }
       if (summaryText && !existing.summary) existing.summary = summaryText;

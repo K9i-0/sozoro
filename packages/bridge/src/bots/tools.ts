@@ -54,6 +54,7 @@ const definitions: SessionToolDefinition[] = [
     description: "Start a new worker in an assigned project. Executes immediately in direct user chat unless confirm=true (use confirm=true when target/intent is ambiguous).",
     params: {
       projectId: project, provider: string("codex or antigravity"), prompt: string("Goal, scope, user constraints, non-goals, and expected output or stop conditions. Leave repo-internal procedures to the worker's judgment using project docs and skills."),
+      workerName: string("Optional display name (1–80 characters, single line). Only supply for a user-specified name or naming convention. Otherwise omit for automatic numbering.", false),
       useWorktree: { type: "boolean", required: true, description: "Use a new, separate git worktree." },
       confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before starting." },
     },
@@ -254,7 +255,7 @@ export function botTools(context: ToolContext): SessionToolHost {
               executed: true,
               ...(result.duplicate ? { duplicate: true } : {}),
               ...(result.reconnected ? { reconnected: true } : {}),
-              ...(result.operation.target?.sessionId ? { sessionId: result.operation.target.sessionId } : {}),
+              ...(result.operation.target?.sessionId ? { sessionId: result.operation.target.sessionId, name: result.operation.target.name } : {}),
             }) };
           }
           return { text: JSON.stringify({
@@ -315,6 +316,7 @@ function toolAction(name: string, args: Record<string, unknown>): unknown {
   switch (name) {
     case "start_session": {
       const { confirm: _confirm, ...rest } = args;
+      if (typeof rest.workerName === "string" && !rest.workerName.trim()) delete rest.workerName;
       return { ...rest, kind: "start" };
     }
     case "resume_session": {
