@@ -1064,11 +1064,15 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     _toolPaneBindings[sessionId]?.onFilePeekOpened?.call(filePath);
   }
 
-  void selectSession(WorkspaceSessionSelection selection) {
+  void selectSession(
+    WorkspaceSessionSelection selection, {
+    bool fromBot = false,
+  }) {
     closeFileBrowser();
     _rememberVisibleToolPane();
     _navigation.selectSession(
       selection,
+      fromBot: fromBot,
       restoredTool: _restoreToolPaneForSession(selection.sessionId),
     );
   }
@@ -2172,6 +2176,30 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
               ? bottomHeight + _twoPaneDividerWidth
               : 0.0;
           final sidebarToggleTooltip = l.menuToggleSidebar;
+          LocalKey overlayKey(WorkspaceCenterOverlay overlay) => ValueKey((
+            'overlay',
+            overlay == WorkspaceCenterOverlay.bots
+                ? _state.botEntry
+                : _state.overlayEntry,
+          ));
+          WorkspacePanePage overlayPage(WorkspaceCenterOverlay overlay) =>
+              WorkspacePanePage(
+                key: overlayKey(overlay),
+                compact: compact,
+                child: _WorkspaceContentHost(
+                  selection: null,
+                  root: WorkspaceCenterRoot.offline,
+                  overlayEntry: overlayEntry,
+                  overlay: overlay,
+                  connectionState: connectionState,
+                  settingsInitialCategory: _state.settingsInitialCategory,
+                  settingsFocusSupport: _state.settingsFocusSupport,
+                  settingsFocusConnection: _state.settingsFocusConnection,
+                  settingsFocusUsage: _state.settingsFocusUsage,
+                  settingsFocusAppUpdate: _state.settingsFocusAppUpdate,
+                  settingsPresentationVersion: _state.overlayEntry,
+                ),
+              );
           final center = Positioned(
             key: const ValueKey('workspace_center_slot'),
             top: 0,
@@ -2208,6 +2236,10 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                           settingsPresentationVersion: 0,
                         ),
                   pages: [
+                    // Keep the same route mounted so a back swipe reveals
+                    // the original Bot chat, including draft and scroll state.
+                    if (_state.sessionFromBot)
+                      overlayPage(WorkspaceCenterOverlay.bots),
                     if (_selectedSession != null)
                       WorkspacePanePage(
                         key: ValueKey(('session', _state.sessionEntry)),
@@ -2227,25 +2259,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                         ),
                       ),
                     if (_centerOverlay != WorkspaceCenterOverlay.none)
-                      WorkspacePanePage(
-                        key: ValueKey(('overlay', _state.overlayEntry)),
-                        compact: compact,
-                        child: _WorkspaceContentHost(
-                          selection: null,
-                          root: WorkspaceCenterRoot.offline,
-                          overlayEntry: overlayEntry,
-                          overlay: _centerOverlay,
-                          connectionState: connectionState,
-                          settingsInitialCategory:
-                              _state.settingsInitialCategory,
-                          settingsFocusSupport: _state.settingsFocusSupport,
-                          settingsFocusConnection:
-                              _state.settingsFocusConnection,
-                          settingsFocusUsage: _state.settingsFocusUsage,
-                          settingsFocusAppUpdate: _state.settingsFocusAppUpdate,
-                          settingsPresentationVersion: _state.overlayEntry,
-                        ),
-                      ),
+                      overlayPage(_centerOverlay),
                   ],
                   onDidRemovePage: (page) {
                     if (_selectedSession != null &&
@@ -2253,8 +2267,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                             ValueKey(('session', _state.sessionEntry))) {
                       clearSelectedSession();
                     } else if (_centerOverlay != WorkspaceCenterOverlay.none &&
-                        page.key ==
-                            ValueKey(('overlay', _state.overlayEntry))) {
+                        page.key == overlayKey(_centerOverlay)) {
                       popCenterOverlay();
                     }
                   },
@@ -2878,7 +2891,7 @@ class _WorkspaceContentHost extends StatelessWidget {
         void back() => shell?.popCenterOverlay(entry: overlayEntry);
         if (id == null) return BotsScreen(onBack: back);
         return BotChatScreen(
-          key: ValueKey(('bot_chat', id, overlayEntry)),
+          key: ValueKey(('bot_chat', id, shell?._state.botEntry)),
           id: id,
           focusOperation: shell?._state.botOperationId,
           onBack: back,

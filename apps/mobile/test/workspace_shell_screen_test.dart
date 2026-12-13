@@ -475,6 +475,15 @@ class _WorkerBridge extends _MockBridgeService {
           'get' => {
             'bot': bot,
             'targets': [if (actions.isEmpty) target],
+            'messages': [
+              for (var i = 1; i <= 20; i++)
+                {
+                  'id': 'p$i',
+                  'role': 'user',
+                  'text': 'Earlier post $i',
+                  'at': -i,
+                },
+            ],
             'operations': [
               {
                 'id': 'op',
@@ -3250,13 +3259,16 @@ void main() {
   Future<WorkspaceShellScreenState> openWorkerChat(
     WidgetTester tester,
     _WorkerBridge bridge,
-    String selected,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1400, 900));
+    String? selected, {
+    bool tabs = false,
+  }) async {
+    await tester.binding.setSurfaceSize(
+      Size(selected == null ? 420 : 1400, 900),
+    );
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('bot_display_v1', 'stories');
+    await prefs.setString('bot_display_v1', tabs ? 'tabs' : 'stories');
     final shellKey = GlobalKey<WorkspaceShellScreenState>();
     await tester.pumpWidget(
       BlocProvider(
@@ -3278,9 +3290,17 @@ void main() {
         _runningSession(id: id, provider: Provider.codex),
     ]);
     await _pumpUi(tester);
-    await tester.tap(find.byKey(ValueKey('running_session_$selected')));
-    await _pumpUi(tester);
-    await tester.tap(find.byKey(const ValueKey('bot_story_bot')));
+    if (selected != null) {
+      await tester.tap(find.byKey(ValueKey('running_session_$selected')));
+      await _pumpUi(tester);
+    }
+    if (tabs) {
+      await tester.tap(find.byKey(const ValueKey('bot_tab_bots')));
+      await _pumpUi(tester);
+    }
+    await tester.tap(
+      find.byKey(ValueKey(tabs ? 'bot_card_bot' : 'bot_story_bot')),
+    );
     await _pumpUi(tester);
     await tester.pump(const Duration(milliseconds: 400));
     await _pumpUi(tester);
@@ -3288,11 +3308,70 @@ void main() {
     return shell;
   }
 
+  for (final mode in ['button', 'system', 'swipe', 'same worker']) {
+    testWidgets('Bot request returns to the same chat via $mode', (
+      tester,
+    ) async {
+      if (mode == 'swipe') {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      }
+      try {
+        final bridge = _WorkerBridge(proposed: false);
+        final shell = await openWorkerChat(
+          tester,
+          bridge,
+          mode == 'same worker' ? 'worker' : null,
+          tabs: mode == 'system',
+        );
+        final chat = find.byKey(const ValueKey('bot_chat_bot'));
+        final original = tester.state(chat);
+        await tester.enterText(
+          find.byKey(const ValueKey('bot_chat_input')),
+          'draft',
+        );
+        await _pumpUi(tester);
+        final open = find.byKey(const ValueKey('bot_open_worker_op'));
+        final timeline = tester
+            .widget<ListView>(
+              find.byKey(const ValueKey(('bot_timeline', 'bot'))),
+            )
+            .controller!;
+        expect(timeline.position.maxScrollExtent, greaterThan(60));
+        timeline.jumpTo(60);
+        await tester.pump();
+        final offset = timeline.offset;
+        expect(offset, greaterThan(0));
+        await tester.tap(open);
+        await _pumpUi(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(shell.selectedSession?.sessionId, 'worker');
+        expect(chat, findsNothing);
+        if (mode == 'button') {
+          await tester.tap(find.byKey(const ValueKey('session_back_button')));
+        } else if (mode == 'swipe') {
+          await tester.dragFrom(const Offset(1, 400), const Offset(370, 0));
+        } else {
+          await tester.binding.handlePopRoute();
+        }
+        await _pumpUi(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        await _pumpUi(tester);
+        expect(tester.state(chat), same(original));
+        expect(find.text('draft'), findsOneWidget);
+        expect(timeline.offset, offset);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   testWidgets(
     'Bot worker card opens the live session without executing its pending action',
     (tester) async {
       final bridge = _WorkerBridge(proposed: false);
       final shell = await openWorkerChat(tester, bridge, 'other');
+      final chat = find.byKey(const ValueKey('bot_chat_bot'));
+      final original = tester.state(chat);
       await tester.tap(find.byKey(const ValueKey('bot_worker_approvals')));
       await _pumpUi(tester);
       final card = find.ancestor(
@@ -3305,6 +3384,15 @@ void main() {
       );
       await _pumpUi(tester);
       expect(shell.selectedSession?.sessionId, 'worker');
+      shell.openSettingsCenter();
+      await _pumpUi(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('embedded_settings_back_button')),
+      );
+      await _pumpUi(tester);
+      await tester.binding.handlePopRoute();
+      await _pumpUi(tester);
+      expect(tester.state(chat), same(original));
       expect(bridge.actions, isEmpty);
     },
   );

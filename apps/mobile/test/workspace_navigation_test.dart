@@ -7,6 +7,24 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'ordinary selection clears the Bot return route even for the same session',
+    () {
+      final navigation = WorkspaceNavigationCubit();
+      addTearDown(navigation.close);
+      const worker = WorkspaceSessionSelection(sessionId: 'worker');
+      for (final id in ['worker', 'other']) {
+        navigation.openOverlay(WorkspaceCenterOverlay.bots, botId: 'lead');
+        navigation.selectSession(worker, fromBot: true);
+        expect(navigation.state.sessionFromBot, isTrue);
+        navigation.selectSession(WorkspaceSessionSelection(sessionId: id));
+        navigation.closeSession();
+        expect(navigation.state.overlay, WorkspaceCenterOverlay.none);
+        expect(navigation.state.selection, isNull);
+      }
+    },
+  );
+
   test('live identity and reveal preserve the session entry and tool', () {
     final navigation = WorkspaceNavigationCubit();
     addTearDown(navigation.close);

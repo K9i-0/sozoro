@@ -12,16 +12,19 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
   void selectSession(
     WorkspaceSessionSelection selection, {
     WorkspaceToolPaneData? restoredTool,
+    bool fromBot = false,
   }) {
+    final keepBot = fromBot && state.overlay == WorkspaceCenterOverlay.bots;
     if (state.liveSessionId == selection.sessionId &&
         (state.selection?.provider?.value ?? 'claude') ==
             (selection.provider?.value ?? 'claude')) {
-      revealSession();
+      revealSession(fromBot: keepBot);
       return;
     }
     emit(
       state.copyWith(
         selection: selection,
+        sessionFromBot: keepBot,
         liveSessionId: selection.sessionId,
         sessionEntry: state.sessionEntry + 1,
         tool: restoredTool,
@@ -38,8 +41,9 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
     emit(state.copyWith(liveSessionId: liveId));
   }
 
-  void revealSession() => emit(
+  void revealSession({bool fromBot = false}) => emit(
     state.copyWith(
+      sessionFromBot: fromBot,
       overlay: WorkspaceCenterOverlay.none,
       centerInFront: true,
       terminalInFront: false,
@@ -124,21 +128,27 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
     bool focusConnection = false,
     bool focusUsage = false,
     bool focusAppUpdate = false,
-  }) => emit(
-    state.copyWith(
-      overlay: overlay,
-      botId: botId,
-      botOperationId: botOperationId,
-      overlayEntry: state.overlayEntry + 1,
-      settingsInitialCategory: settingsInitialCategory,
-      settingsFocusSupport: focusSupport,
-      settingsFocusConnection: focusConnection,
-      settingsFocusUsage: focusUsage,
-      settingsFocusAppUpdate: focusAppUpdate,
-      centerInFront: true,
-      terminalInFront: false,
-    ),
-  );
+  }) {
+    final retainBot =
+        state.sessionFromBot && overlay != WorkspaceCenterOverlay.bots;
+    emit(
+      state.copyWith(
+        overlay: overlay,
+        sessionFromBot: retainBot,
+        botEntry: retainBot ? state.botEntry : state.overlayEntry + 1,
+        botId: retainBot ? state.botId : botId,
+        botOperationId: retainBot ? state.botOperationId : botOperationId,
+        overlayEntry: state.overlayEntry + 1,
+        settingsInitialCategory: settingsInitialCategory,
+        settingsFocusSupport: focusSupport,
+        settingsFocusConnection: focusConnection,
+        settingsFocusUsage: focusUsage,
+        settingsFocusAppUpdate: focusAppUpdate,
+        centerInFront: true,
+        terminalInFront: false,
+      ),
+    );
+  }
 
   void closeOverlay({int? entry}) {
     if (entry != null && entry != state.overlayEntry) return;
@@ -162,9 +172,11 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
     if (entry != null && entry != state.sessionEntry) return;
     // A worker can stop behind its Bot chat. Keep the overlay page (and
     // its draft/scroll state) while removing the underlying session.
-    if (state.overlay == WorkspaceCenterOverlay.bots) {
+    if (state.overlay == WorkspaceCenterOverlay.bots || state.sessionFromBot) {
       emit(
         state.copyWith(
+          overlay: WorkspaceCenterOverlay.bots,
+          sessionFromBot: false,
           selection: null,
           liveSessionId: null,
           tool: null,

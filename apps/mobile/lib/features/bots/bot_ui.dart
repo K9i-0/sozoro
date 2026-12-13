@@ -325,6 +325,7 @@ void openBotSource(BuildContext context, BotSource source, BotThread thread) {
       approvalPolicy: session.codexApprovalPolicy,
       approvalsReviewer: session.codexApprovalsReviewer,
     ),
+    fromBot: true,
   );
 }
 

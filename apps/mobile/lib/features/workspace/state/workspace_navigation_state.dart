@@ -31,6 +31,8 @@ abstract class WorkspaceNavigationState with _$WorkspaceNavigationState {
     @Default(false) bool terminalInFront,
     @Default(WorkspaceCenterOverlay.none) WorkspaceCenterOverlay overlay,
     @Default(0) int overlayEntry,
+    @Default(false) bool sessionFromBot,
+    @Default(0) int botEntry,
     String? botId,
     String? botOperationId,
     SettingsCategory? settingsInitialCategory,
