@@ -27,7 +27,9 @@ import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
 import 'package:ccpocket/widgets/session_card.dart';
 import 'package:ccpocket/widgets/session_card/header_widgets.dart';
+import 'package:ccpocket/widgets/shared_low_fps_clock.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoTabBar;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2001,5 +2003,140 @@ void main() {
     expect(cubit.state.callError, 'microphone');
     expect(cubit.state.activeCall, isNull);
     expect(cubit.state.threads['bot']!.bot.name, 'Mugi');
+  });
+
+  group('Android rendering cost', () {
+    // 1x1 transparent PNG; the tests read the sprite offset, not the pixels.
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    );
+
+    tearDown(() {
+      debugUseLowFpsStatusAnimationsOverride = null;
+      debugDefaultTargetPlatformOverride = null;
+      SharedAnimationClock.instance.resetForTest();
+    });
+
+    double spriteX(WidgetTester tester) => tester
+        .widget<Transform>(
+          find.descendant(
+            of: find.byType(BotAvatar),
+            matching: find.byType(Transform),
+          ),
+        )
+        .transform
+        .getTranslation()
+        .x;
+
+    testWidgets('idle pets rest after a few loops on the shared clock', (
+      tester,
+    ) async {
+      debugUseLowFpsStatusAnimationsOverride = true;
+      SharedAnimationClock.instance.resetForTest();
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          Center(child: BotAvatar(preview: BotArtwork(png, animated: true))),
+        ),
+      );
+      await tester.pump();
+      final first = spriteX(tester);
+      expect(SharedAnimationClock.instance.hasActiveListeners, isTrue);
+
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(spriteX(tester), isNot(first));
+
+      // The idle row lasts 1.1 s per loop.
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 67));
+      }
+      expect(SharedAnimationClock.instance.hasActiveListeners, isFalse);
+      expect(spriteX(tester), first);
+      await tester.pump(const Duration(seconds: 2));
+      expect(spriteX(tester), first);
+    });
+
+    Future<void> pumpPet(WidgetTester tester, {BotProfile? bot}) async {
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          Center(
+            child: BotAvatar(
+              bot: bot,
+              preview: BotArtwork(png, animated: true),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    Future<Set<double>> spriteXsOver(WidgetTester tester, Duration span) async {
+      final xs = <double>{};
+      for (
+        var t = Duration.zero;
+        t < span;
+        t += const Duration(milliseconds: 67)
+      ) {
+        await tester.pump(const Duration(milliseconds: 67));
+        xs.add(spriteX(tester));
+      }
+      return xs;
+    }
+
+    testWidgets('busy pets keep animating on the shared clock', (tester) async {
+      debugUseLowFpsStatusAnimationsOverride = true;
+      SharedAnimationClock.instance.resetForTest();
+      await pumpPet(tester, bot: BotProfile({..._bot, 'busy': true}));
+      await tester.pump(const Duration(seconds: 5));
+      expect(SharedAnimationClock.instance.hasActiveListeners, isTrue);
+      expect(
+        await spriteXsOver(tester, const Duration(seconds: 1)),
+        hasLength(greaterThan(1)),
+      );
+    });
+
+    testWidgets('idle pets keep looping on their own timers elsewhere', (
+      tester,
+    ) async {
+      debugUseLowFpsStatusAnimationsOverride = false;
+      await pumpPet(tester);
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(SharedAnimationClock.instance.hasActiveListeners, isFalse);
+      expect(
+        await spriteXsOver(tester, const Duration(milliseconds: 1200)),
+        hasLength(greaterThan(1)),
+      );
+    });
+
+    for (final android in [true, false]) {
+      testWidgets(
+        'floating tabs ${android ? "stay opaque without" : "blur with"} frosted glass',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = android
+              ? TargetPlatform.android
+              : TargetPlatform.iOS;
+          cubit.show(_thread(), display: BotDisplay.tabs);
+          await tester.pumpWidget(
+            _app(cubit, const BotTabs(botsFirst: false, selected: false)),
+          );
+          final bar = find.byType(CupertinoTabBar);
+          expect(
+            find.descendant(
+              of: find.byType(BotTabs),
+              matching: find.byType(BackdropFilter),
+            ),
+            android ? findsNothing : findsOneWidget,
+          );
+          expect(
+            tester.widget<CupertinoTabBar>(bar).opaque(tester.element(bar)),
+            android,
+          );
+          debugDefaultTargetPlatformOverride = null;
+        },
+      );
+    }
   });
 }

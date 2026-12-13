@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../widgets/shared_low_fps_clock.dart';
 import 'bot_icon.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
@@ -310,8 +311,7 @@ class _PetSpriteState extends State<_PetSprite> with WidgetsBindingObserver {
     if (_foreground) {
       _check();
     } else {
-      _timer?.cancel();
-      _timer = null;
+      _stop();
     }
   }
 
@@ -322,13 +322,26 @@ class _PetSpriteState extends State<_PetSprite> with WidgetsBindingObserver {
     6: [150, 150, 150, 150, 150, 260],
     7: [120, 120, 120, 120, 120, 220],
   };
+
+  /// On the shared low-FPS clock, the idle row plays this many loops after it
+  /// appears or its state changes, then rests on its first frame. Status rows
+  /// (busy, waiting, error) keep animating like other status indicators.
+  static const idleLoops = 3;
+
   int _frame = 0;
   bool _jumping = false;
   Timer? _timer;
   bool _enabled = false;
   final _positions = <ScrollPosition>[];
 
+  final _clock = SharedAnimationClock.instance;
+  bool _onClock = false;
+  int _elapsedMicros = 0;
+  int _loops = 0;
+
   int get _row => _jumping ? 4 : widget.row;
+  bool get _resting =>
+      useLowFpsStatusAnimations && _row == 0 && _loops >= idleLoops;
 
   @override
   void didChangeDependencies() {
@@ -363,10 +376,20 @@ class _PetSpriteState extends State<_PetSprite> with WidgetsBindingObserver {
     }
   }
 
-  void _reset() {
+  void _stop() {
     _timer?.cancel();
     _timer = null;
+    if (_onClock) {
+      _clock.removeListener(_tick);
+      _onClock = false;
+    }
+  }
+
+  void _reset() {
+    _stop();
     _frame = 0;
+    _elapsedMicros = 0;
+    _loops = 0;
     if (!_enabled) {
       _jumping = false;
       return;
@@ -374,10 +397,9 @@ class _PetSpriteState extends State<_PetSprite> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
   }
 
-  void _check() {
-    if (!mounted || !_foreground || !_enabled || _timer != null) return;
+  bool get _visible {
     final box = context.findRenderObject();
-    if (box == null || !box.attached) return;
+    if (box == null || !box.attached) return false;
     for (
       var ancestor = box.parent;
       ancestor != null;
@@ -388,23 +410,59 @@ class _PetSpriteState extends State<_PetSprite> with WidgetsBindingObserver {
         box.getTransformTo(ancestor),
         box.paintBounds,
       );
-      if (!rect.overlaps(ancestor.paintBounds)) return;
+      if (!rect.overlaps(ancestor.paintBounds)) return false;
+    }
+    return true;
+  }
+
+  void _check() {
+    if (!mounted || !_foreground || !_enabled || _resting) return;
+    if (_timer != null || _onClock || !_visible) return;
+    if (useLowFpsStatusAnimations) {
+      // Advance on the shared ~15 Hz clock so pets submit frames together with
+      // other status animations instead of on their own staggered timers.
+      _clock.addListener(_tick);
+      _onClock = true;
+      return;
     }
     _timer = Timer(Duration(milliseconds: _durations[_row]![_frame]), () {
       _timer = null;
       if (!mounted || !_enabled) return;
-      setState(() {
-        _frame = (_frame + 1) % _durations[_row]!.length;
-        if (_frame == 0) _jumping = false;
-      });
+      setState(_advance);
       _check();
     });
+  }
+
+  void _advance() {
+    _frame = (_frame + 1) % _durations[_row]!.length;
+    if (_frame != 0) return;
+    if (_row == 0) _loops++;
+    _jumping = false;
+  }
+
+  void _tick() {
+    if (!mounted || !_enabled || !_visible) {
+      _stop();
+      return;
+    }
+    _elapsedMicros += _clock.interval.inMicroseconds;
+    var changed = false;
+    while (_elapsedMicros >= _durations[_row]![_frame] * 1000) {
+      _elapsedMicros -= _durations[_row]![_frame] * 1000;
+      _advance();
+      changed = true;
+      if (_resting) {
+        _stop();
+        break;
+      }
+    }
+    if (changed) setState(() {});
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
+    _stop();
     for (final position in _positions) {
       position.removeListener(_check);
     }
