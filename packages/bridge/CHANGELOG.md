@@ -2,6 +2,21 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.146.0] - 2026-12-13
+
+### Added
+
+- Bots can find existing subfolders inside assigned projects and include them in proposed changes to multi-folder projects. One-time sharing still covers only the folders you select.
+
+### Changed
+
+- Bots explain how to assign projects before requesting work and how to follow up from a report. After dispatching a task, they are prompted to acknowledge it briefly and leave the result for the worker report.
+
+### Fixed
+
+- Match a restarted worker to its original conversation and project before offering a follow-up.
+- Keep the worker's worktree on follow-up reports so file links open the correct copy. A pending request needs a new review if the checkout changes.
+
 ## [1.145.0] - 2026-12-13
 
 ### Added
