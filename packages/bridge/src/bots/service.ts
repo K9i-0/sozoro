@@ -340,8 +340,8 @@ export class BotService {
         approval = found.status === "waiting_approval";
       }
     }
-    const { callId, muted: _muted, ...rest } = op;
-    return { ...rest, voice: !!callId, target, live, approval,
+    const { callId, muted: _muted, workerRoot, ...rest } = op;
+    return { ...rest, ...(workerRoot ? { roots: [workerRoot] } : {}), voice: !!callId, target, live, approval,
       ...(op.action.kind === "watch" ? { check: describeCheck(op.action.watch) } : {}) };
   }
 
@@ -750,7 +750,7 @@ export class BotService {
         remember: memory && (args => memory.stage(args)),
         current, canPropose: turn.via === "user" && !deviceChange, sources,
         listed: turn.via === "user" ? listed : undefined,
-        projects: () => this.scope.projects(bot).map(({ id, name }) => ({ id, name })),
+        projects: () => this.scope.projects(bot).map(({ id, name, roots }) => ({ id, name, roots })),
         targets: () => this.scope.targets(bot, shared),
         interruptedWork: () => ledgerPastSessions(this.server, this.store, this.scope, bot)
           .filter(item => item.state === "interrupted"),
@@ -918,7 +918,7 @@ export class BotService {
       if (!turn.shared.length && !turn.scheduleContext && !turn.device?.applied) {
         if (!bot.projectIds.length) lines.push("You have no assigned projects.");
         lines.push(assignmentGuide,
-          "For multi-project changes use list_project_options and change_project only, never a worker. Use known absolute paths of existing descendants of assigned roots directly, without asking for separate shares. To discover children pass directory to list_project_options. Ask if ambiguous. A folderPath entry is a folder, not an editable project.",
+          "For changes to multi-project registration use list_project_options and change_project only, never a worker. Use known absolute paths of existing descendants of assigned roots directly, without asking for separate shares. To discover children pass directory to list_project_options. Ask if ambiguous. A folderPath entry is a folder, not an editable project.",
           turn.selectedProjects?.length ? "Management-only selection for this message. Session access, delegation and memory are unavailable: " + JSON.stringify(turn.selectedProjects) :
             bot.sozoroAssistant ? "Suggest Share for setup only when creating or editing a multi-project requires an unassigned target or folder outside assigned roots." : "Stay within assigned projects.");
       }
@@ -1003,7 +1003,7 @@ export class BotService {
       targets: (record, shared) => this.scope.targets(record, shared),
       tools: (record, active) => botTools({
         voice: true, current: () => this.current(record) && this.calls.get(record.id) === active,
-        canPropose: true, projects: () => this.scope.projects(record).map(({ id, name }) => ({ id, name })),
+        canPropose: true, projects: () => this.scope.projects(record).map(({ id, name, roots }) => ({ id, name, roots })),
         targets: () => active.targets(),
         interruptedWork: () => ledgerPastSessions(this.server, this.store, this.scope, record)
           .filter(item => item.state === "interrupted"),

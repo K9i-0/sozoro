@@ -11,6 +11,10 @@ import type { BotStore } from "./store.js";
 
 export interface BotProject { id: string; name: string; roots: string[]; folderPath?: string }
 
+export function workerProjectName(name: string, rootPath?: string): string {
+  return rootPath === undefined ? name : name + " · " + rootPath;
+}
+
 export function canonical(path: string): string | undefined {
   try {
     return realpathSync.native(path);
@@ -159,11 +163,37 @@ export class BotScope {
     return this.projects(bot).some(p => p.id === op.target?.projectId && sameRoots(p.roots, op.roots));
   }
 
-  project(bot: BotRecord, id: string, worktree = false): BotProject {
+  workerRoot(provider: string, conversationId: string): string | undefined {
+    const action = this.store.worker(provider, conversationId)?.action;
+    return action?.kind === "start" ? action.rootPath : undefined;
+  }
+
+  /** A provider history row may survive a missing start operation. Do not
+   * expand an existing one-root assignment to a multi-root project. */
+  resumeRoot(provider: "codex" | "antigravity", conversationId: string, project: BotProject) {
+    const owner = this.store.worker(provider, conversationId);
+    const selected = owner?.action.kind === "start" ? owner.action.rootPath : undefined;
+    const saved = this.server.workspaceStore?.getAssignment(provider, conversationId);
+    if (selected !== undefined) {
+      requireBot(owner?.target?.projectId === project.id && project.roots.includes(selected), "scope_changed");
+    }
+    if (saved && (selected !== undefined || (saved.projectId && saved.rootPaths.length === 1))) {
+      const root = this.allowed(saved.rootPaths[0]);
+      requireBot(saved.projectId === project.id && saved.rootPaths.length === 1 && root &&
+        project.roots.includes(root) && (selected === undefined || root === selected), "scope_changed");
+      if (project.roots.length > 1) return root;
+    }
+    return selected;
+  }
+
+  project(bot: BotRecord, id: string, worktree = false, rootPath?: string): BotProject {
     const project = this.projects(bot).find(item => item.id === id);
     requireBot(project, "scope_changed");
+    if (rootPath !== undefined) {
+      requireBot(project.roots.includes(rootPath) && statSync(rootPath).isDirectory(), "scope_changed");
+    }
     if (worktree) {
-      const dir = worktreesRoot(project.roots[0]);
+      const dir = worktreesRoot(rootPath ?? project.roots[0]);
       requireBot(this.allowedReal(dir) && (!existsSync(dir) ||
         (this.allowed(dir) === dir && statSync(dir).isDirectory())), "worktree_denied");
     }
@@ -215,7 +245,13 @@ export class BotScope {
         const worktree = this.allowed(session.worktreePath);
         if (!worktree || dirname(worktree) !== resolve(worktreesRoot(primary))) continue;
       }
-      const owned = this.origin(session)?.botId === bot.id;
+      const origin = this.origin(session);
+      const selected = origin?.action.kind === "start" ? origin.action.rootPath : undefined;
+      if (selected !== undefined && (primary !== selected || extra.some(path => path !== selected) ||
+          project.id !== origin?.target?.projectId || session.worktreePath !== origin?.worktreePath)) continue;
+      if (assignment?.projectId && assignment.rootPaths.length === 1 &&
+          (primary !== extra[0] || extra.some(path => path !== primary))) continue;
+      const owned = origin?.botId === bot.id;
       const previouslyAuthorized = owned || (!!session.claudeSessionId &&
         (session.provider === "codex" || session.provider === "antigravity") &&
         this.previouslyAuthorized(bot, session.provider, session.claudeSessionId, project.id));
@@ -223,7 +259,7 @@ export class BotScope {
         (session.provider !== "antigravity" || manager.relaysSessionToolsToAntigravity)));
       targets.push({
         sessionId: session.id, provider: session.provider, conversationId: session.claudeSessionId,
-        projectId: project.id, projectName: project.name, name: session.name?.trim() || session.provider + "-" + session.id,
+        projectId: project.id, projectName: workerProjectName(project.name, selected), name: session.name?.trim() || session.provider + "-" + session.id,
         status: session.status, checkedAt: Date.now(), owned, canSend, previouslyAuthorized,
         ...(!catalog || session.provider !== "claude" ? { lastMessage: summary.lastMessage?.slice(0, 800) } : {}),
       });

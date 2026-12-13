@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { WebSocket } from "ws";
 import type { AntigravityStartOptions } from "../../antigravity-process.js";
 import type { CodexStartOptions } from "../../codex-process.js";
@@ -406,10 +406,25 @@ function workerPermissions(
   }
 }
 
+/** Keep the project identity for history, but persist only the root used by
+ * this worker. Never accept the selector as a standalone filesystem path. */
+function resolveWorkerStart(server: BridgeWebSocketServer, msg: StartMessage, rootPath?: string) {
+  const resolved = resolveStart(server, msg, () => {});
+  if (!resolved) throw new Error("Invalid worker workspace.");
+  if (rootPath === undefined) return resolved;
+  const workspace = resolved.resolvedWorkspace;
+  if (!workspace && realpathSync.native(resolved.projectPath) === rootPath) return resolved;
+  if (!workspace?.rootPaths.some(path => realpathSync.native(path) === rootPath) ||
+      !statSync(rootPath).isDirectory()) {
+    throw new Error("Invalid worker root.");
+  }
+  return { projectPath: rootPath, resolvedWorkspace: { ...workspace, rootPaths: [rootPath] } };
+}
+
 /** Only called after reserving an approved operation, with no user-input path. */
 export function createBotWorker(
   server: BridgeWebSocketServer,
-  action: { provider: "codex" | "antigravity"; projectId: string; useWorktree: boolean },
+  action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; useWorktree: boolean },
   folder?: string,
 ) {
   if (!action.projectId || !["codex", "antigravity"].includes(action.provider)) {
@@ -420,8 +435,7 @@ export function createBotWorker(
     provider: action.provider, ...workerPermissions(server, action.provider),
     useWorktree: action.useWorktree, networkAccessEnabled: false,
   };
-  const resolved = resolveStart(server, msg, () => {});
-  if (!resolved) throw new Error("Invalid worker workspace.");
+  const resolved = resolveWorkerStart(server, msg, action.rootPath);
   const created = createFromStart(server, msg, () => {}, { botWorker: true }, resolved);
   if (!created?.createdSession) throw new Error("Worker could not start.");
   return created.createdSession;
@@ -434,6 +448,7 @@ export async function resumeBotWorker(
     provider: "codex" | "antigravity";
     projectId: string;
     conversationId: string;
+    rootPath?: string;
   },
   folder?: string,
   savedWorktreePath?: string,
@@ -442,6 +457,15 @@ export async function resumeBotWorker(
     throw new Error("Missing worker project, provider, or conversationId.");
   }
   const wtMapping = server.worktreeStore?.get?.(action.conversationId);
+  if (action.rootPath !== undefined) {
+    const assignment = server.workspaceStore?.getAssignment?.(action.provider, action.conversationId);
+    if ((assignment && (assignment.projectId !== action.projectId ||
+        assignment.rootPaths.length !== 1 || realpathSync.native(assignment.rootPaths[0]) !== action.rootPath)) ||
+        (wtMapping && (wtMapping.projectPath !== action.rootPath || wtMapping.worktreePath !== savedWorktreePath)) ||
+        (savedWorktreePath && (!worktreeExists(savedWorktreePath) || !isPathAllowed(server, savedWorktreePath)))) {
+      throw new Error("Worker workspace changed.");
+    }
+  }
   let existingWorktreePath: string | undefined;
   let worktreeBranch: string | undefined;
   let useWorktree = false;
@@ -476,8 +500,7 @@ export async function resumeBotWorker(
     ...(useWorktree ? { useWorktree: true } : {}),
     networkAccessEnabled: false,
   };
-  const resolved = resolveStart(server, msg, () => {});
-  if (!resolved) throw new Error("Invalid worker workspace.");
+  const resolved = resolveWorkerStart(server, msg, action.rootPath);
   if (!existsSync(existingWorktreePath ?? resolved.projectPath)) {
     throw new Error("workspace_missing");
   }

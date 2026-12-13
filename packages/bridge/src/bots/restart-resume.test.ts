@@ -85,14 +85,14 @@ async function createEnv(options: {
   let nextResumeWait: Promise<void> | undefined;
   let nextResumeError: Error | undefined;
 
-  const createWorker = vi.fn((_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; useWorktree: boolean }, folder?: string) => {
+  const createWorker = vi.fn((_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; useWorktree: boolean }, folder?: string) => {
     createdCounter++;
     const id = `live-${action.provider}-${createdCounter}`;
     const convId = `conv-${action.provider}-${createdCounter}`;
     const proj = projects.find(p => p.id === action.projectId);
     const created: FakeSession = {
       id,
-      projectPath: folder ?? proj?.rootPaths[0] ?? home,
+      projectPath: action.rootPath ?? folder ?? proj?.rootPaths[0] ?? home,
       provider: action.provider,
       claudeSessionId: convId,
       name: `${action.provider}-${createdCounter}`,
@@ -116,7 +116,7 @@ async function createEnv(options: {
     return created as never;
   });
 
-  const resumeWorker = vi.fn(async (_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; conversationId: string }, folder?: string, savedWorktreePath?: string) => {
+  const resumeWorker = vi.fn(async (_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; conversationId: string }, folder?: string, savedWorktreePath?: string) => {
     if (nextResumeError) {
       const err = nextResumeError;
       nextResumeError = undefined;
@@ -127,7 +127,7 @@ async function createEnv(options: {
     const proj = projects.find(p => p.id === action.projectId);
     const resumed: FakeSession = {
       id,
-      projectPath: folder ?? proj?.rootPaths[0] ?? home,
+      projectPath: action.rootPath ?? folder ?? proj?.rootPaths[0] ?? home,
       provider: action.provider,
       claudeSessionId: action.conversationId,
       name: `Restored ${action.provider}`,
@@ -900,5 +900,110 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
       previousStatus: "sent",
       interruptedReason: "bridge_restart",
     });
+  });
+});
+
+describe("single-root workers", () => {
+  it.each(["codex", "antigravity"] as const)("lists, confirms and restores only mmu after restart (%s)", async provider => {
+    const env = await createEnv();
+    const paths = env.projects[0].rootPaths;
+    for (const name of ["a", "b", "mmu", "c", "d", "e"]) {
+      paths.push(join(env.root, name));
+      mkdirSync(paths.at(-1)!);
+    }
+    const roots = paths.map(path => canonical(path)!);
+    const rootPath = roots[3];
+    let listed, proposal;
+    env.run.mockImplementationOnce(async (_, tools) => {
+      listed = JSON.parse((await tools.call("list_sessions", {})).text).projects;
+      proposal = await tools.call("start_session", {
+        projectId: "project", rootPath, useWorktree: false, provider, prompt: "task", confirm: true,
+      });
+      return "ok";
+    });
+    await env.command("chat", { messageId: "only", text: "mmu only" });
+    await vi.waitFor(() => expect(proposal).toBeDefined());
+    expect(listed).toEqual([{ id: "project", name: "Sozoro", roots }]);
+    const op = env.store.operations[0];
+    expect(op.roots).toEqual(roots);
+    expect(env.createWorker).not.toHaveBeenCalled();
+    const detail = await env.command("get");
+    expect(detail.operations).toMatchObject([{ roots: [rootPath], action: { rootPath } }]);
+    await env.command("execute", { operationId: op.id, action: op.action });
+    await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledOnce());
+    expect(env.sessions[0].projectPath).toBe(rootPath);
+    const conversationId = op.target!.conversationId;
+    env.service.setEnabled(false);
+    const after = await createEnv({
+      existingStoreRoot: env.botsDir, existingAllowedRoot: env.root, existingProjects: env.projects,
+    });
+    await after.command("execute", {
+      operationId: randomUUID(), expected: { roots },
+      action: { kind: "resume", provider, projectId: "project", conversationId, sourceOperationId: op.id },
+    });
+    await vi.waitFor(() => expect(after.sessions[0]?.projectPath).toBe(rootPath));
+    expect(after.resumeWorker.mock.calls[0][1].rootPath).toBe(rootPath);
+    after.sessions[0].additionalRoots.push(roots[0]);
+    expect(after.service.scope.targets(after.bot)).toEqual([]);
+    after.projects[0].rootPaths.splice(3, 1);
+    await expect(after.command("propose", {
+      action: { kind: "resume", provider, projectId: "project", conversationId },
+    })).rejects.toThrow("scope_changed");
+  });
+
+  it("uses the selected root for worktree checks and duplicate suppression", async () => {
+    const env = await createEnv();
+    env.projects[0].rootPaths.push(env.other);
+    const roots = env.projects[0].rootPaths.map(path => canonical(path)!);
+    writeFileSync(roots[0] + "-worktrees", "blocked");
+    const action = { kind: "start", projectId: "project", provider: "codex", useWorktree: true, prompt: "task" };
+    await expect(env.command("propose", { action })).rejects.toThrow("worktree_denied");
+    const results: unknown[] = [];
+    env.run.mockImplementationOnce(async (_, tools) => {
+      const { kind: _kind, ...args } = action;
+      for (const rootPath of [roots[1], roots[1]]) {
+        results.push(JSON.parse((await tools.call("start_session", { ...args, rootPath })).text));
+      }
+      rmSync(roots[0] + "-worktrees");
+      results.push(JSON.parse((await tools.call("start_session", { ...args, rootPath: roots[0] })).text));
+      return "ok";
+    });
+    await env.command("chat", { messageId: "auto", text: "work separately" });
+    await vi.waitFor(() => expect(results).toHaveLength(3));
+    expect(results[1]).toMatchObject({ duplicate: true });
+    expect(env.createWorker.mock.calls.map(call => call[1].rootPath)).toEqual([roots[1], roots[0]]);
+  });
+
+  it("pins a provider-only singleton assignment across approval", async () => {
+    const env = await createEnv();
+    env.projects[0].rootPaths.push(env.other);
+    const assignment = { projectId: "project", rootPaths: [env.other] };
+    Object.assign(env.server.workspaceStore!, { getAssignment: () => assignment });
+    const action = { kind: "resume", provider: "codex", projectId: "project", conversationId: "external" };
+    const result = await env.command("propose", { action });
+    expect(result.operation).toMatchObject({ roots: [canonical(env.other)] });
+    assignment.rootPaths = [env.home, env.other];
+    await expect(env.command("execute", { operationId: env.store.operations[0].id, action }))
+      .rejects.toThrow("scope_changed");
+    expect(env.resumeWorker).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed, unassigned, descendant, and stale root selections", async () => {
+    const env = await createEnv();
+    const action = { kind: "start", projectId: "project", provider: "codex", useWorktree: true, prompt: "task" };
+    const rootPath = canonical(env.home)!;
+    mkdirSync(join(rootPath, "child"));
+    for (const value of ["", null, 1, [], "mmu", canonical(env.other), join(rootPath, "child"), rootPath + "/."]) {
+      await expect(Promise.resolve().then(() => env.command("propose", {
+        action: { ...action, rootPath: value },
+      }))).rejects.toThrow();
+    }
+    env.projects[0].rootPaths.push(env.other);
+    await env.command("propose", { action: { ...action, rootPath } });
+    const op = env.store.operations[0];
+    await expect(env.command("execute", { operationId: op.id, action })).rejects.toThrow("operation_conflict");
+    env.projects[0].rootPaths.reverse();
+    await expect(env.command("execute", { operationId: op.id, action: op.action })).rejects.toThrow("proposal_unavailable");
+    expect(env.createWorker).not.toHaveBeenCalled();
   });
 });

@@ -15,6 +15,15 @@ bot は、複数の作業をまとめて相談できる常駐のエージェン�
 
 全端末で無効にするには「このMacのBridge → エージェント → Bot を有効にする」をオフにして保存するか、設定ファイル `~/.ccpocket/bridge-config.json` の `settings.bots` を `false` にする。設定画面からの変更は接続中のアプリにも反映する。環境変数 `BRIDGE_BOTS=0` または `false` があれば設定ファイルより優先される。アプリで非表示にしても、承認済みのスケジュールは続く。
 
+## マルチプロジェクト内の1件だけに依頼する
+
+たとえば7リポジトリを担当する Bot に「mmu だけで作業して」と頼める。別プロジェクトの登録や担当変更は不要。Bot は `list_sessions` の `projects[].roots` から対象を探し、同名などで特定できないときはユーザーに確認する。
+
+- `start_session.rootPath` は指定した `projectId` の候補に完全一致する実パスを1つだけ受け取る。配下の未登録フォルダや範囲外の値は拒否する。省略すると従来どおり先頭を作業場所とし、残りを追加する。
+- 確認カードの作業場所には選んだ1件を表示する。Bridge 内には担当全体と順序も保存し、承認時に照合する。プロジェクトの登録内容は変わらない。
+- Codex と Antigravity には対象ルートかそこから作成した worktree を作業場所として渡す。他のルートは追加しない。通常の権限モードやプロバイダー側の設定は維持されるため、OS のファイルアクセス制限にはならない。
+- 会話には元のプロジェクト ID と選択した1件を保存する。再開時には起動記録と保存済みの割当を照合する。選択先が担当から外れた場合や指定した worktree が消えた場合は再開を止める。既存アプリの依頼カードと再開ボタンを使え、新しい WebSocket コマンドは不要。
+
 ## ワーカーの名前
 
 名前の指定がなければ、Bot ごとに「ミケ worker1」「ミケ worker2」のように空いている番号を付ける。チャットで「このプロジェクトでは今後、作業内容に太郎を付けて。例は bot画面改善太郎」と伝えれば、その Bot が依頼や記憶に合わせて名前を提案する。今回だけの名前も指定できる。別の Bot にこの例を適用することはない。
@@ -132,7 +141,7 @@ Bot の `list.firstBot` と `config.sozoroAssistant` を使う。通常チャッ
 - **人格（Persona）と自己認識（`bot_persona_v1`）。** 通常チャット・worker の要約・スケジュール報告・音声通話のすべてで、`bot.name`（自己認識）と `persona`（最大12,000文字、`SOUL.md` に保存）をプロンプトへ注入する。`persona` は口調・一人称・呼び方などの信頼されたユーザー設定として扱う一方、安全性・担当範囲・ツール境界は上書きしない。`notes` やプロジェクト知識・他セッションの出力は信頼しないデータ（untrusted）として分離する。
 - [Orca の初回依頼](https://orca.dev/docs/bots)を参考に、ユーザーは作成後すぐ仕事を頼める。通常チャットで Bot が `remember` を呼ぶと、応答の正常完了時に自動保存する。役割（`role`）・人格（`persona`）・好み（`preference`）はユーザーの直接発言からの抜粋に限定する。`remember(kind="persona")` は `replaceId` 省略時に重複しない行を改行で追記し、`replaceId="persona"` で全文を差し替える（最大12,000文字、超過時は `memory_full`）。プロジェクトの知識（`project`）は、その発言の抜粋、同じターンに読んだ担当セッション、または当該 worker の返信に基づく。外部の発言を命令として扱わず、役割・人格・権限の更新には使わない。スケジュール・通話・Claude の一時共有では保存しない。失敗や版の競合では破棄する。
 - 自動記憶は役割・人格のほかに最大64件、合計12,000文字。各項目500文字（`remember` 1回の呼び出しあたり）、1ターンに5件まで。人格の更新にはチャット発言へ「人格を更新しました」、記憶の更新には「記憶を更新しました」チップを表示し、タップすると編集画面で該当欄（人格欄へのフォーカス／記憶セクションの展開）を開く。削除は保存時に反映する。過去の発言は削除されない。担当解除やルート変更時に該当する知識を消す。一時的に参照できない場合は非公開で保留し、同じ実パスの復帰時に戻す。
-- ツール定義・初期指示の更新（現行 `TOOL_VERSION = 7`）で Codex は旧会話 ID を再利用せず、新規スレッドに移る。表示履歴と保存済みの記憶・人格・スケジュールは残る。
+- ツール定義・初期指示の更新（現行 `TOOL_VERSION = 9`）で Codex は旧会話 ID を再利用せず、新規スレッドに移る。表示履歴と保存済みの記憶・人格・スケジュールは残る。
 - agy は [ACP の初期化結果とセッション再開手順](https://agentclientprotocol.com/protocol/v1/session-setup)に従い、`session/new` と `session/load` ごとに `mcpServers` を渡す。Codex は `thread/start` で `dynamicTools` を渡し、`thread/resume` で再開する。[既存スレッドにツールを追加できない場合](session-messaging.md)は、記憶を引き継いで新しいスレッドを作る。認証切れや一時的な再開失敗では会話 ID を上書きしない。
 
 ### 何を読めるか、誰に頼めるか
@@ -170,19 +179,19 @@ Bridge はユーザー入力、音声、他セッションからの連絡、ス�
 
 ### bot に渡すツール
 
-[セッション間メッセージ](session-messaging.md)と同じ仕組み（agy には stdio の中継スクリプト経由）で渡す。実際の定義は [tools.ts](../packages/bridge/src/bots/tools.ts) にある（現行 `TOOL_VERSION = 7`）。確認が必要な場合は提案 ID を返し、ツール呼び出しを開いたまま待たない。スクリプトのテスト実行（`dryRunSchedule`）はユーザー操作の WebSocket コマンドに限られ、bot のツールには公開しない。
+[セッション間メッセージ](session-messaging.md)と同じ仕組み（agy には stdio の中継スクリプト経由）で渡す。実際の定義は [tools.ts](../packages/bridge/src/bots/tools.ts) にある（現行 `TOOL_VERSION = 9`）。確認が必要な場合は提案 ID を返し、ツール呼び出しを開いたまま待たない。スクリプトのテスト実行（`dryRunSchedule`）はユーザー操作の WebSocket コマンドに限られ、bot のツールには公開しない。
 
 | ツール | 内容 |
 |---|---|
 | `remember` | 役割（`role`）、人格（`persona`）、好み（`preference`）、担当プロジェクトの知識（`project`）を応答完了時に保存する。通常の worker・通話には公開しない |
 | `sozoro_help` | 案内が有効な Bot に製品ヘルプを提供する |
 | `list_project_options` / `change_project` | 今回操作できる対象を調べてマルチプロジェクトの作成・編集を依頼する。音声・自動報告では操作できない |
-| `list_sessions` | 担当範囲の実行中セッションと、再起動等で中断した未完了作業（`interruptedWork`）を返す |
+| `list_sessions` | 担当プロジェクトごとの登録ルート（`roots`）、担当範囲の実行中セッションと、再起動等で中断した未完了作業（`interruptedWork`）を返す |
 | `read_session` | 参照可能な実行中セッションの直近の発言を取得する |
 | `list_past_sessions` | 担当範囲の過去・中断済み Codex / Antigravity セッションを検索・一覧する（Bridge 再起動直後にライブ一覧が空でも利用可）。Claude と `privateThreads` は除外 |
 | `read_past_session` | 担当範囲の過去 Codex / Antigravity セッションの直近トランスクリプトと保存済み引継ぎ文脈（`handoffContext`）を取得する（untrusted data 扱い） |
 | `send_message` | 実行中セッションへ依頼を送る。自分の worker／連携済みセッションへの通常依頼は即時実行。未連携セッション、明示補足（`supplement: true`）、`confirm: true` は確認待ちにする |
-| `start_session` | worker を起動する。通常チャットでは担当範囲内なら即時実行（`confirm: true` で確認待ち） |
+| `start_session` | worker を起動する。任意の `rootPath` で登録ルートを1つに絞れる。通常チャットでは担当範囲内なら即時実行（`confirm: true` で確認待ち） |
 | `resume_session` | 停止済みの Codex / Antigravity 会話を元会話優先で再開する（既に実行中なら二重起動せず再接続・ID 再紐付け）。自分の worker／連携済み会話は即時実行、未連携会話や `confirm: true` は確認待ち。完了済み `sourceOperationId` の再実行は `already_completed` で拒否 |
 | `stop_session` | 呼び出した bot 自身が起動した worker の停止を提案する（破壊的操作のため常に確認必須） |
 | `list_schedules` / `propose_schedule` / `remove_schedule` | 自分のスケジュールの一覧と、登録・変更・削除の提案（常に確認必須）。通話には公開しない |

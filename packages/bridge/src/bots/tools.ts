@@ -24,7 +24,7 @@ const definitions: SessionToolDefinition[] = [
   },
   {
     name: "list_sessions", readOnly: true, params: {},
-    description: "List your assigned projects, visible live sessions, and any interrupted/incomplete bot work from before a restart.",
+    description: "List your assigned projects with exact registered roots, visible live sessions, and any interrupted/incomplete bot work from before a restart.",
   },
   {
     name: "read_session", readOnly: true, params: { session: target },
@@ -55,6 +55,7 @@ const definitions: SessionToolDefinition[] = [
     description: "Start a new worker in an assigned project. Executes immediately in direct user chat unless confirm=true (use confirm=true when target/intent is ambiguous).",
     params: {
       projectId: project, provider: string("codex or antigravity"), prompt: string("Goal, scope, user constraints, non-goals, and expected output or stop conditions. Leave repo-internal procedures to the worker's judgment using project docs and skills."),
+      rootPath: string("Exact path from this project’s list_sessions roots to use only that root, including for a worktree. Omit for the entire project.", false),
       workerName: string("Optional display name (1–80 characters, single line). Only supply for a user-specified name or naming convention. Otherwise omit for automatic numbering.", false),
       useWorktree: { type: "boolean", required: true, description: "Use a new, separate git worktree." },
       confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before starting." },
@@ -144,7 +145,7 @@ export interface ToolContext {
   canPropose: boolean;
   voice?: boolean;
   remember?(args: Record<string, unknown>): void;
-  projects(): { id: string; name: string }[];
+  projects(): { id: string; name: string; roots: string[] }[];
   targets(): BotTarget[];
   interruptedWork?(): BotPastSession[];
   listPast?(query: PastSessionQuery): Promise<BotPastSession[]>;
@@ -332,6 +333,7 @@ function toolAction(name: string, args: Record<string, unknown>): unknown {
       return { ...rest, kind: "start" };
     }
     case "resume_session": {
+      requireBot(args.rootPath === undefined, "invalid_arguments");
       const prompt = typeof args.prompt === "string" && args.prompt.trim() ? args.prompt : undefined;
       const sourceOperationId = typeof args.sourceOperationId === "string" && args.sourceOperationId.trim()
         ? args.sourceOperationId.trim()
