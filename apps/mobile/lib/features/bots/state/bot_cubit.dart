@@ -119,6 +119,7 @@ class BotCubit extends Cubit<BotState> {
   String? get bridgeId => _snapshotBridgeId ?? _reportedBridgeId;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   final _watching = <String, int>{};
+  final _reportFileStamps = <String, int>{};
   final _icons = BotArtworkCache();
   final _loading = <String, int>{};
   final _acting = <String>{};
@@ -143,6 +144,7 @@ class BotCubit extends Cubit<BotState> {
     _debounce = null;
     _refreshQueued = false;
     _loading.clear();
+    _reportFileStamps.clear();
     _icons.disconnect();
     final restoring = retainSnapshot && state.loaded && state.visible;
     // The Bridge may have already accepted a command. Don't tell the user to
@@ -272,7 +274,35 @@ class BotCubit extends Cubit<BotState> {
       _watching[id] = remaining;
     } else {
       _watching.remove(id);
+      if (_watching.isEmpty) _reportFileStamps.clear();
     }
+  }
+
+  /// Visible summaries and their original replies share one file list. Refresh
+  /// it after newer work, never by following a path found in message text.
+  void ensureReportFiles(String botId, String operationId, String root) {
+    if (!state.ready || !bridge.isConnected || bridgeId != _reportedBridgeId) {
+      return;
+    }
+    final current = state.threads[botId]?.operation(operationId);
+    final bot = state.bot(botId);
+    if (current == null || bot == null || current.status != 'reply') return;
+    final checkout = current.worktree;
+    final path = checkout != null && checkout.isNotEmpty
+        ? checkout
+        : current.roots.singleOrNull;
+    if (path != root) return;
+    final assigned = state
+        .assigned(bot)
+        .any(
+          (p) =>
+              p.id == current.target?.projectId &&
+              listEquals(p.roots, current.roots),
+        );
+    if (!assigned) return;
+    if ((_reportFileStamps[root] ?? -1) >= current.updatedAt) return;
+    _reportFileStamps[root] = current.updatedAt;
+    bridge.requestFileList(root);
   }
 
   void _schedule() {

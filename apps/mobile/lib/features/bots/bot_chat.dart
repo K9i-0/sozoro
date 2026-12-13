@@ -1057,9 +1057,9 @@ class _Post extends StatelessWidget {
                 )
               else
                 BotMarkdown(
+                  botId: thread.bot.id,
                   text: post.text,
                   operation: op,
-                  projects: context.read<BotCubit>().state.assigned(thread.bot),
                 ),
               if (post.rememberedPersona || post.rememberedMemory)
                 Wrap(
@@ -1116,7 +1116,8 @@ class _Post extends StatelessWidget {
                       BotLink(
                         key: ValueKey('bot_report_original_${op.id}'),
                         icon: Icons.article_outlined,
-                        onPressed: () => viewOriginal(context, op),
+                        onPressed: () =>
+                            viewOriginal(context, thread.bot.id, op),
                         label: l.botViewOriginal,
                       ),
                     if (worker != null && thread.canInstruct(worker))

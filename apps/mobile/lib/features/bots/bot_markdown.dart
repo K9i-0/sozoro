@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -8,36 +9,54 @@ import '../../widgets/markdown/ccpocket_markdown.dart';
 import '../file_peek/file_path_syntax.dart';
 import '../file_peek/file_peek_sheet.dart';
 import 'bot_models.dart';
+import 'state/bot_cubit.dart';
 
 /// Both the Bot's summary and the original answer use the worker's checkout.
 /// Only an explicit tap requests a local file through the normal Bridge reader.
-class BotMarkdown extends StatelessWidget {
+class BotMarkdown extends HookWidget {
+  // Inline code can also name an extensionless file. Plain-text matches in
+  // BareFilePathRule need a dot or a slash.
+  static final _possiblePath = RegExp(r'`|[./][\w-]');
+
   const BotMarkdown({
     super.key,
+    required this.botId,
     required this.text,
     required this.operation,
-    this.projects = const [],
   });
 
+  final String botId;
   final String text;
   final BotOperation? operation;
-  final List<BotProject> projects;
 
   @override
   Widget build(BuildContext context) {
     final bridge = context.read<BridgeService>();
+    final cubit = context.watch<BotCubit>();
+    final bot = cubit.state.bot(botId);
     final op = operation;
     final roots = <String>{
       if (op?.worktree case final String path when path.isNotEmpty)
         path
       else if (op != null && op.roots.isNotEmpty)
         ...op.roots
-      else
-        for (final project in projects) ...project.roots,
+      else if (bot != null)
+        for (final project in cubit.state.assigned(bot)) ...project.roots,
     }.where((path) => path.isNotEmpty).toList();
-    final files = roots.length == 1
-        ? bridge.fileListForProject(roots.single)
-        : const <String>[];
+    final root = _possiblePath.hasMatch(text) ? roots.singleOrNull : null;
+    final list = useStream(
+      root == null ? null : bridge.fileListMessagesForProject(root),
+      preserveState: false,
+    );
+    useEffect(() {
+      if (root != null && op != null) {
+        cubit.ensureReportFiles(botId, op.id, root);
+      }
+      return null;
+    }, [cubit, cubit.state.ready, botId, op, root]);
+    final files = root == null
+        ? const <String>[]
+        : list.data?.files ?? bridge.fileListForProject(root);
     return CcpocketMarkdown(
       data: text,
       useChatLinkHandler: true,

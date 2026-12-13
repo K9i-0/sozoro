@@ -59,6 +59,9 @@ BotThread _thread({
   bool unread = false,
   List<BotJson> additional = const [],
   bool approval = false,
+  int updatedAt = 10,
+  List<String> roots = const ['/root/app'],
+  String? worktree = '/work/app',
 }) {
   final target = {..._worker, 'status': worker};
   return BotThread({
@@ -82,9 +85,9 @@ BotThread _thread({
         'live': true,
         'approval': approval,
         'createdAt': 1,
-        'updatedAt': 10,
-        'roots': ['/root/app'],
-        'worktreePath': '/work/app',
+        'updatedAt': updatedAt,
+        'roots': roots,
+        'worktreePath': worktree,
         'action': {
           'kind': 'start',
           'prompt': 'Please review',
@@ -102,12 +105,31 @@ BotThread _thread({
 /// the Bridge integration tests and the device scenario.
 class _CatalogBridge extends BridgeService {
   final reads = <BotJson>[];
+  final fileRequests = <String>[];
+  final fileUpdates = StreamController<FileListMessage>.broadcast();
+  final files = <String, List<String>>{};
   final responses = StreamController<FileContentMessage>.broadcast();
   bool online = false;
   @override
   bool get isConnected => online;
   @override
   Stream<FileContentMessage> get fileContent => responses.stream;
+  @override
+  void requestFileList(String projectPath) => fileRequests.add(projectPath);
+
+  @override
+  List<String> fileListForProject(String projectPath) =>
+      files[projectPath] ?? const [];
+
+  @override
+  Stream<FileListMessage> fileListMessagesForProject(String projectPath) =>
+      fileUpdates.stream.where((update) => update.projectPath == projectPath);
+
+  void setFiles(String project, List<String> paths) {
+    files[project] = paths;
+    fileUpdates.add(FileListMessage(projectPath: project, files: paths));
+  }
+
   @override
   void send(ClientMessage message) {
     if (message.type == 'read_file') {
@@ -146,6 +168,7 @@ class _CatalogBridge extends BridgeService {
   @override
   void dispose() {
     responses.close();
+    fileUpdates.close();
     lists.close();
     catalogs.close();
     super.dispose();
@@ -197,6 +220,7 @@ class _ScreenCubit extends BotCubit {
   void checking(BotDisplay display) =>
       emit(BotState(display: display, checkingSupport: true));
   void disconnect() => emit(BotState(display: state.display));
+  void restoring(bool value) => emit(state.copyWith(restoring: value));
   void showCall(BotCallState call) => emit(state.copyWith(activeCall: call));
 
   @override
@@ -283,6 +307,100 @@ void main() {
     await cubit.close();
     bridge.dispose();
   });
+
+  for (final original in [false, true]) {
+    testWidgets(
+      'worker file opens from the ${original ? "original" : "report"} without visiting a session',
+      (tester) async {
+        bridge.online = true;
+        const name = 'README.md';
+        final root = original ? '/work/app' : '/root/app';
+        cubit.show(
+          _thread(
+            summary: original ? 'See the original' : '`$name`',
+            original: name,
+            worktree: original ? root : null,
+          ),
+        );
+        await tester.pumpWidget(_chat(cubit));
+        await tester.pumpAndSettle();
+        if (original) {
+          expect(bridge.fileRequests, isEmpty);
+          await tester.tap(_key('bot_report_original_request'));
+          await tester.pumpAndSettle();
+        }
+        expect(bridge.fileRequests, [root]);
+        bridge.setFiles(root, [name]);
+        await tester.pumpAndSettle();
+        expect(bridge.fileRequests, [root]);
+        expect(bridge.reads, isEmpty);
+        await tester.tap(find.text(name, findRichText: true));
+        await tester.pump();
+        final read = bridge.reads.single;
+        expect(read['projectPath'], root);
+        expect(read['filePath'], name);
+        bridge.responses.add(
+          FileContentMessage(
+            projectPath: root,
+            filePath: name,
+            requestId: read['requestId'] as String?,
+            content: '# My project',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(_key('file_peek_close_button'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'worker file lists wait for recovery and refresh only for newer reports',
+    (tester) async {
+      bridge.online = true;
+      BotThread report(int at) =>
+          _thread(summary: '`README.md`', original: 'README.md', updatedAt: at);
+      cubit.show(report(1));
+      cubit.restoring(true);
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      expect(bridge.fileRequests, isEmpty);
+      cubit.restoring(false);
+      await tester.pumpAndSettle();
+      expect(bridge.fileRequests, ['/work/app']);
+      await tester.tap(_key('bot_report_original_request'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      cubit.show(report(1));
+      await tester.pumpAndSettle();
+      expect(bridge.fileRequests, ['/work/app']);
+      cubit.show(report(2));
+      await tester.pumpAndSettle();
+      expect(bridge.fileRequests, ['/work/app', '/work/app']);
+      expect(bridge.reads, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'worker file lists skip changed, unassigned and ambiguous roots',
+    (tester) async {
+      bridge.online = true;
+      cubit.show(_thread(summary: '`README.md`', roots: ['/old/app']));
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      cubit.show(_thread(summary: '`README.md`'));
+      cubit.projects([]);
+      await tester.pumpAndSettle();
+      const roots = ['/root/app', '/root/lib'];
+      cubit.show(_thread(summary: '`README.md`', roots: roots, worktree: null));
+      cubit.projects([
+        BotProject({'name': 'App', 'id': 'project', 'roots': roots}),
+      ]);
+      await tester.pumpAndSettle();
+      expect(bridge.fileRequests, isEmpty);
+      expect(bridge.reads, isEmpty);
+    },
+  );
 
   const path = '/Users/example/Downloads/sozoro-bot-workers-05.png';
   for (final original in [false, true]) {

@@ -694,7 +694,11 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
   }
 }
 
-Future<void> viewOriginal(BuildContext context, BotOperation operation) async {
+Future<void> viewOriginal(
+  BuildContext context,
+  String botId,
+  BotOperation operation,
+) async {
   final l = AppLocalizations.of(context);
   final reply = operation.reply;
   if (reply == null) return;
@@ -731,7 +735,11 @@ Future<void> viewOriginal(BuildContext context, BotOperation operation) async {
                   width: double.infinity,
                   child: SelectionArea(
                     key: const ValueKey('bot_original_text'),
-                    child: BotMarkdown(text: reply, operation: operation),
+                    child: BotMarkdown(
+                      botId: botId,
+                      text: reply,
+                      operation: operation,
+                    ),
                   ),
                 ),
               ),
@@ -1273,7 +1281,7 @@ class BotRequestCard extends StatelessWidget {
                 if (op.reply != null)
                   BotLink(
                     key: ValueKey('bot_original_${op.id}'),
-                    onPressed: () => viewOriginal(context, op),
+                    onPressed: () => viewOriginal(context, thread.bot.id, op),
                     icon: Icons.article_outlined,
                     label: l.botViewOriginal,
                   ),
