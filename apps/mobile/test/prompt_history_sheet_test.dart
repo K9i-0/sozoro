@@ -4,6 +4,7 @@ import 'package:ccpocket/features/prompt_history/widgets/prompt_history_sheet.da
 import 'package:ccpocket/features/prompt_history/widgets/prompt_history_tile.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
+import 'package:ccpocket/models/messages.dart' show PromptHistorySessionStat;
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/services/database_service.dart';
 import 'package:ccpocket/services/prompt_history_service.dart';
@@ -14,6 +15,58 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'Bot history isolates session stats and leaves project defaults alone',
+    (tester) async {
+      final entry = _entry(id: 'a', text: 'Bot prompt', projectPath: '/repo')
+          .copyWith(
+            sessionStats: const {
+              'bot:a': PromptHistorySessionStat(useCount: 1, lastUsedAt: ''),
+            },
+          );
+      expect(
+        PromptHistoryService.matchesFilters(
+          entry,
+          clientId: '',
+          currentBotSessionId: 'bot:a',
+          currentBridgeId: 'bridge-b',
+          filters: const PromptHistoryFilters(currentProjectOnly: true),
+        ),
+        isFalse,
+      );
+      final service = _FakePromptHistoryService(
+        defaultFilters: const PromptHistoryFilters(),
+        filtersExpanded: true,
+        entries: [
+          entry,
+          _entry(id: 'b', text: 'Another prompt', projectPath: '/repo'),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: PromptHistorySheet(
+              service: service,
+              currentBotSessionId: 'bot:a',
+              currentBridgeId: 'bridge-a',
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bot prompt'), findsOneWidget);
+      expect(find.text('Another prompt'), findsNothing);
+      await tester.tap(find.text('This Bot'));
+      await tester.pumpAndSettle();
+      expect(find.text('Another prompt'), findsOneWidget);
+      expect(service.savedFilters, isNull);
+    },
+  );
+
   testWidgets('does not implicitly filter to the open project', (tester) async {
     final service = _FakePromptHistoryService(
       defaultFilters: const PromptHistoryFilters(),
@@ -749,6 +802,7 @@ class _WarmMemoryPromptHistoryService extends PromptHistoryService {
     PromptHistoryFilters filters = const PromptHistoryFilters(),
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     String query = '',
     int limit = 50,
@@ -763,6 +817,7 @@ class _WarmMemoryPromptHistoryService extends PromptHistoryService {
             clientId: 'phone',
             currentProjectPath: currentProjectPath,
             currentProjectId: currentProjectId,
+            currentBotSessionId: currentBotSessionId,
             currentBridgeId: currentBridgeId,
           ),
         )
@@ -804,6 +859,7 @@ class _FakePromptHistoryService extends PromptHistoryService {
 
   String? lastProjectPath;
   PromptHistoryFilters? lastFilters;
+  PromptHistoryFilters? savedFilters;
   bool? lastFiltersExpanded;
   String? lastFavoriteId;
   List<PromptHistorySource>? lastFavoriteSources;
@@ -821,7 +877,9 @@ class _FakePromptHistoryService extends PromptHistoryService {
   Future<PromptHistoryFilters> getDefaultFilters() async => defaultFilters;
 
   @override
-  Future<void> setDefaultFilters(PromptHistoryFilters filters) async {}
+  Future<void> setDefaultFilters(PromptHistoryFilters filters) async {
+    savedFilters = filters;
+  }
 
   @override
   Future<bool> getFiltersExpanded() async => filtersExpanded;
@@ -866,6 +924,7 @@ class _FakePromptHistoryService extends PromptHistoryService {
     String? currentSessionId,
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     String query = '',
     int limit = 30,
@@ -882,6 +941,7 @@ class _FakePromptHistoryService extends PromptHistoryService {
             clientId: 'phone',
             currentProjectPath: currentProjectPath,
             currentProjectId: currentProjectId,
+            currentBotSessionId: currentBotSessionId,
             currentBridgeId: currentBridgeId,
           ),
         )

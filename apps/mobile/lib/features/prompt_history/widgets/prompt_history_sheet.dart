@@ -25,6 +25,7 @@ class PromptHistorySheet extends StatelessWidget {
   final BridgeService? bridgeService;
   final String? currentProjectPath;
   final String? currentProjectId;
+  final String? currentBotSessionId;
   final String? currentBridgeId;
   final void Function(String text) onSelect;
 
@@ -39,6 +40,7 @@ class PromptHistorySheet extends StatelessWidget {
     this.bridgeService,
     this.currentProjectPath,
     this.currentProjectId,
+    this.currentBotSessionId,
     this.currentBridgeId,
     required this.onSelect,
   });
@@ -49,9 +51,13 @@ class PromptHistorySheet extends StatelessWidget {
       create: (_) {
         final cubit = PromptHistoryCubit(
           service,
+          initialFilters: currentBotSessionId == null
+              ? null
+              : service.cachedDefaultFilters.copyWith(currentProjectOnly: true),
           bridgeService: bridgeService,
           currentProjectPath: currentProjectPath,
           currentProjectId: currentProjectId,
+          currentBotSessionId: currentBotSessionId,
           currentBridgeId: currentBridgeId,
         );
         if (service.isMemoryCacheReady) {
@@ -64,7 +70,9 @@ class PromptHistorySheet extends StatelessWidget {
           ]).then((values) {
             if (!cubit.isClosed) {
               cubit.restorePreferences(
-                filters: values[0] as PromptHistoryFilters,
+                filters: (values[0] as PromptHistoryFilters).copyWith(
+                  currentProjectOnly: currentBotSessionId == null ? null : true,
+                ),
                 filtersExpanded: values[1] as bool,
                 sortOrder: service.cachedSortOrder,
                 syncFirst: true,
@@ -516,7 +524,9 @@ class _PromptHistoryEmptyState extends StatelessWidget {
               style: TextStyle(color: cs.outline),
               textAlign: TextAlign.center,
             ),
-            if (filters.currentProjectOnly) ...[
+            if (filters.currentProjectOnly &&
+                context.read<PromptHistoryCubit>().currentBotSessionId ==
+                    null) ...[
               const SizedBox(height: 8),
               Text(
                 key: const ValueKey('prompt_history_open_project_empty_hint'),
@@ -876,7 +886,10 @@ class _PromptHistoryFilterMenu extends StatelessWidget {
           ),
           _FilterChipButton(
             key: const ValueKey('prompt_history_project_filter_chip'),
-            label: AppLocalizations.of(context).promptHistoryFilterThisProject,
+            label:
+                context.read<PromptHistoryCubit>().currentBotSessionId != null
+                ? AppLocalizations.of(context).promptHistoryFilterThisBot
+                : AppLocalizations.of(context).promptHistoryFilterThisProject,
             selected: filters.currentProjectOnly,
             onTap: () => onChanged(
               filters.copyWith(currentProjectOnly: !filters.currentProjectOnly),

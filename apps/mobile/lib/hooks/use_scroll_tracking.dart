@@ -20,7 +20,6 @@ const _kScrollToLatestButtonThreshold = 100.0;
 bool isReadingHistoryAt(double distanceFromLatest) =>
     distanceFromLatest > _kReadingThreshold;
 
-@visibleForTesting
 bool shouldShowScrollToLatestAt(double distanceFromLatest) =>
     distanceFromLatest > _kScrollToLatestButtonThreshold;
 

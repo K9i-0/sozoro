@@ -2051,6 +2051,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get promptHistoryFilterThisDevice => 'Used on this device';
 
   @override
+  String get promptHistoryFilterThisBot => 'This Bot';
+
+  @override
   String get promptHistoryFilterThisProject => 'Open project';
 
   @override

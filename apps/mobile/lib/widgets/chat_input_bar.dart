@@ -253,23 +253,29 @@ class ChatInputBar extends StatelessWidget {
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
                 child: isInputEmpty
-                    ? _SlashCommandButton(
+                    ? ComposerSlashCommandButton(
                         key: const ValueKey('slash_command_button'),
                         onTap: onSlashCommand,
                       )
-                    : _DedentButton(
+                    : ComposerDedentButton(
                         key: const ValueKey('dedent_button'),
                         onTap: onDedent,
                         enabled: canDedent,
                       ),
               ),
               const SizedBox(width: 4),
-              _IndentButton(onTap: onIndent),
+              ComposerIndentButton(onTap: onIndent),
               const SizedBox(width: 4),
-              _MentionButton(onTap: onMention, enabled: !isInMentionContext),
+              ComposerMentionButton(
+                onTap: onMention,
+                enabled: !isInMentionContext,
+              ),
               if (skillButton case final skillButton?) ...[
                 const SizedBox(width: 4),
-                _SkillButton(spec: skillButton, onTap: onSkillButton ?? () {}),
+                ComposerSkillTriggerButton(
+                  spec: skillButton,
+                  onTap: onSkillButton ?? () {},
+                ),
               ],
               const SizedBox(width: 4),
               ComposerAttachButton(
@@ -280,7 +286,7 @@ class ChatInputBar extends StatelessWidget {
               ),
               if (onShowPromptHistory != null) ...[
                 const SizedBox(width: 4),
-                _HistoryButton(onTap: onShowPromptHistory!),
+                ComposerHistoryButton(onTap: onShowPromptHistory!),
               ],
               const Spacer(),
               if (stripMode)
@@ -300,7 +306,10 @@ class ChatInputBar extends StatelessWidget {
                 )
               else ...[
                 if (isVoiceAvailable) ...[
-                  _VoiceButton(isRecording: isRecording, onTap: onToggleVoice),
+                  ComposerVoiceButton(
+                    isRecording: isRecording,
+                    onTap: onToggleVoice,
+                  ),
                   const SizedBox(width: 6),
                 ],
                 _ActionButton(
@@ -371,8 +380,8 @@ class _ComposerToolbarButton extends StatelessWidget {
   }
 }
 
-class _IndentButton extends StatelessWidget {
-  const _IndentButton({required this.onTap});
+class ComposerIndentButton extends StatelessWidget {
+  const ComposerIndentButton({super.key, required this.onTap});
   final VoidCallback onTap;
 
   @override
@@ -392,8 +401,12 @@ class _IndentButton extends StatelessWidget {
   }
 }
 
-class _DedentButton extends StatelessWidget {
-  const _DedentButton({super.key, required this.onTap, required this.enabled});
+class ComposerDedentButton extends StatelessWidget {
+  const ComposerDedentButton({
+    super.key,
+    required this.onTap,
+    required this.enabled,
+  });
   final VoidCallback onTap;
   final bool enabled;
 
@@ -416,8 +429,8 @@ class _DedentButton extends StatelessWidget {
   }
 }
 
-class _SlashCommandButton extends StatelessWidget {
-  const _SlashCommandButton({super.key, required this.onTap});
+class ComposerSlashCommandButton extends StatelessWidget {
+  const ComposerSlashCommandButton({super.key, required this.onTap});
   final VoidCallback onTap;
 
   @override
@@ -439,8 +452,12 @@ class _SlashCommandButton extends StatelessWidget {
   }
 }
 
-class _MentionButton extends StatelessWidget {
-  const _MentionButton({required this.onTap, required this.enabled});
+class ComposerMentionButton extends StatelessWidget {
+  const ComposerMentionButton({
+    super.key,
+    required this.onTap,
+    required this.enabled,
+  });
   final VoidCallback onTap;
   final bool enabled;
 
@@ -467,8 +484,12 @@ class _MentionButton extends StatelessWidget {
   }
 }
 
-class _SkillButton extends StatelessWidget {
-  const _SkillButton({required this.spec, required this.onTap});
+class ComposerSkillTriggerButton extends StatelessWidget {
+  const ComposerSkillTriggerButton({
+    super.key,
+    required this.spec,
+    required this.onTap,
+  });
   final ComposerSkillButton spec;
   final VoidCallback onTap;
 
@@ -566,8 +587,8 @@ class ComposerAttachButton extends StatelessWidget {
   }
 }
 
-class _HistoryButton extends StatelessWidget {
-  const _HistoryButton({required this.onTap});
+class ComposerHistoryButton extends StatelessWidget {
+  const ComposerHistoryButton({super.key, required this.onTap});
   final VoidCallback onTap;
 
   @override
@@ -1484,13 +1505,13 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (status == ProcessStatus.starting) {
-      return _SendButton(onSend: onSend, enabled: false);
+      return ComposerSendButton(onSend: onSend, enabled: false);
     }
     if (status != ProcessStatus.idle && !hasInputText) {
       return _StopButton(onInterrupt: onInterrupt, onStop: onStop);
     }
     final busy = status != ProcessStatus.idle;
-    return _SendButton(
+    return ComposerSendButton(
       onSend: onSend,
       onLongPress: busy && hasInputText ? onSendLongPress : null,
       delivery: busy ? busySendDelivery : null,
@@ -1530,8 +1551,12 @@ class _StopButton extends StatelessWidget {
   }
 }
 
-class _VoiceButton extends StatelessWidget {
-  const _VoiceButton({required this.isRecording, required this.onTap});
+class ComposerVoiceButton extends StatelessWidget {
+  const ComposerVoiceButton({
+    super.key,
+    required this.isRecording,
+    required this.onTap,
+  });
   final bool isRecording;
   final VoidCallback onTap;
 
@@ -1553,13 +1578,16 @@ class _VoiceButton extends StatelessWidget {
   }
 }
 
-class _SendButton extends StatelessWidget {
-  const _SendButton({
+class ComposerSendButton extends StatelessWidget {
+  const ComposerSendButton({
+    super.key,
+    this.buttonKey = const ValueKey('send_button'),
     required this.onSend,
     this.onLongPress,
     this.delivery,
     this.enabled = true,
   });
+  final Key buttonKey;
   final VoidCallback onSend;
   final VoidCallback? onLongPress;
   final InputDelivery? delivery;
@@ -1585,7 +1613,7 @@ class _SendButton extends StatelessWidget {
         },
         shortcutId: delivery == null ? 'send_message' : null,
         child: IconButton(
-          key: const ValueKey('send_button'),
+          key: buttonKey,
           onPressed: enabled ? onSend : null,
           onLongPress: enabled ? onLongPress : null,
           icon: Icon(

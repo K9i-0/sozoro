@@ -1968,6 +1968,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get promptHistoryFilterThisDevice => 'この端末で使った履歴';
 
   @override
+  String get promptHistoryFilterThisBot => 'このBot';
+
+  @override
   String get promptHistoryFilterThisProject => '開いているプロジェクト';
 
   @override

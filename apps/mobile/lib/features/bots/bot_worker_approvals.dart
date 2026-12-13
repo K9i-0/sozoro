@@ -21,10 +21,18 @@ class BotWorkerPanel extends StatefulWidget {
     super.key,
     required this.thread,
     required this.child,
+    this.onRequest,
+    this.onSchedule,
+    this.latest,
+    this.instructionActive = false,
+    this.scheduleActive = false,
     required this.operations,
   });
   final BotThread thread;
   final Widget child, operations;
+  final VoidCallback? onRequest, onSchedule;
+  final bool instructionActive, scheduleActive;
+  final Widget? latest;
   @override
   State<BotWorkerPanel> createState() => _BotWorkerPanelState();
 }
@@ -92,43 +100,91 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
       child: LayoutBuilder(
         builder: (context, box) {
           final height = box.maxHeight;
+          final horizontal = expanded || height < 180;
           return Column(
             children: [
               Expanded(
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
+                    // Leave the latest reply and its links reachable at offset zero.
                     Padding(
-                      padding: EdgeInsets.only(
-                        bottom: visible && !expanded && height > 144 ? 64 : 0,
-                      ),
+                      padding: horizontal
+                          ? EdgeInsets.only(bottom: height >= 130 ? 64 : 0)
+                          : const EdgeInsets.only(left: 56),
                       child: widget.child,
                     ),
-                    if (visible && !expanded)
-                      PositionedDirectional(
-                        end: 12,
-                        bottom: 8,
-                        child: FloatingActionButton.small(
-                          heroTag: null,
-                          key: const ValueKey('bot_worker_approvals'),
-                          tooltip: label,
-                          onPressed: () => _select(pending.singleOrNull),
-                          child: Badge.count(
-                            count: pending.length,
-                            isLabelVisible: pending.isNotEmpty,
-                            offset: const Offset(10, -10),
-                            backgroundColor: colors.error,
-                            textColor: colors.onError,
-                            child: const Icon(Icons.layers_rounded),
-                          ),
+                    if (widget.latest != null)
+                      Positioned(right: 12, bottom: 12, child: widget.latest!),
+                    Positioned(
+                      left: 12,
+                      bottom: 12,
+                      child: TextFieldTapRegion(
+                        child: Flex(
+                          direction: horizontal
+                              ? Axis.horizontal
+                              : Axis.vertical,
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: [
+                            if (widget.onRequest != null)
+                              FloatingActionButton.small(
+                                heroTag: null,
+                                key: const ValueKey('bot_delegate'),
+                                tooltip: l.botRequest,
+                                backgroundColor: widget.instructionActive
+                                    ? colors.primary
+                                    : null,
+                                foregroundColor: widget.instructionActive
+                                    ? colors.onPrimary
+                                    : null,
+                                onPressed: widget.onRequest,
+                                child: const Icon(Icons.add_rounded),
+                              ),
+                            if (widget.onSchedule != null)
+                              FloatingActionButton.small(
+                                heroTag: null,
+                                key: const ValueKey('bot_schedule_mode_button'),
+                                tooltip: l.botScheduleMode,
+                                backgroundColor: widget.scheduleActive
+                                    ? colors.primary
+                                    : null,
+                                foregroundColor: widget.scheduleActive
+                                    ? colors.onPrimary
+                                    : null,
+                                onPressed: widget.onSchedule,
+                                child: const Icon(Icons.event_repeat_rounded),
+                              ),
+                            if (visible && !expanded)
+                              FloatingActionButton.small(
+                                heroTag: null,
+                                key: const ValueKey('bot_worker_approvals'),
+                                tooltip: label,
+                                onPressed: () => _select(pending.singleOrNull),
+                                child: Badge.count(
+                                  count: pending.length,
+                                  isLabelVisible: pending.isNotEmpty,
+                                  offset: const Offset(10, -10),
+                                  backgroundColor: colors.error,
+                                  textColor: colors.onError,
+                                  child: const Icon(Icons.layers_rounded),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),
               if (expanded)
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: height * .60),
+                  constraints: BoxConstraints(
+                    maxHeight: (height * .60).clamp(
+                      0,
+                      (height - 68).clamp(0, height),
+                    ),
+                  ),
                   child: Card(
                     margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
                     color: colors.surfaceContainerHigh,

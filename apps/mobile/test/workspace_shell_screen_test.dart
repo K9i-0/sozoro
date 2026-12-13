@@ -3293,13 +3293,18 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('bot_story_bot')));
         await finishTransition();
         final chat = find.byType(BotChatScreen);
-        final original = tester.state(chat);
+        // Track the state below the bridge/Bot key, including the live composer.
+        final chatScaffold = find.descendant(
+          of: chat,
+          matching: find.byKey(const ValueKey('bot_chat_bot')),
+        );
+        final original = tester.state(chatScaffold);
         if (!proposed) {
           await tester.tap(find.byKey(const ValueKey('bot_stop_op')));
           await finishTransition();
         }
         expect(bridge.actions, isEmpty);
-        expect(tester.state(chat), same(original));
+        expect(tester.state(chatScaffold), same(original));
         expect(shell.selectedSession?.sessionId, selected);
         await tester.tap(
           find.byKey(ValueKey(proposed ? 'bot_approve_op' : 'bot_confirm')),
@@ -3315,7 +3320,7 @@ void main() {
         );
         expect(shell.liveSessionId, selected == 'worker' ? null : 'other');
         expect(chat, findsOneWidget);
-        expect(tester.state(chat), same(original));
+        expect(tester.state(chatScaffold), same(original));
         expect(tester.widget<BotChatScreen>(chat).id, 'bot');
       },
     );

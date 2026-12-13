@@ -5,12 +5,14 @@ import 'dart:typed_data';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../hooks/use_scroll_tracking.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/bubbles/image_preview.dart';
 import '../../widgets/shared_low_fps_clock.dart';
+import '../chat_session/widgets/scroll_to_bottom_button.dart';
 import 'bot_avatar.dart';
 import 'bot_calls.dart';
 import 'bot_composer.dart';
@@ -25,7 +27,7 @@ import 'bot_watches.dart';
 import 'bot_worker_approvals.dart';
 import 'state/bot_cubit.dart';
 
-class BotChatScreen extends StatefulWidget {
+class BotChatScreen extends StatelessWidget {
   const BotChatScreen({
     super.key,
     required this.id,
@@ -36,11 +38,32 @@ class BotChatScreen extends StatefulWidget {
   final String? focusOperation;
   final VoidCallback onBack;
   @override
-  State<BotChatScreen> createState() => _BotChatScreenState();
+  Widget build(BuildContext context) {
+    final cubit = context.watch<BotCubit>();
+    return _BotChat(
+      key: ValueKey((cubit, cubit.bridgeId, id)),
+      id: id,
+      onBack: onBack,
+      focusOperation: focusOperation,
+    );
+  }
 }
 
-class _BotChatScreenState extends State<BotChatScreen>
-    with WidgetsBindingObserver {
+class _BotChat extends StatefulWidget {
+  const _BotChat({
+    super.key,
+    required this.id,
+    required this.onBack,
+    this.focusOperation,
+  });
+  final String id;
+  final String? focusOperation;
+  final VoidCallback onBack;
+  @override
+  State<_BotChat> createState() => _BotChatScreenState();
+}
+
+class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   late final BotCubit _cubit;
   late String? _requestedFocus = widget.focusOperation;
 
@@ -56,8 +79,10 @@ class _BotChatScreenState extends State<BotChatScreen>
   }
 
   String? _marked;
-  final _draft = BotChatDraft();
-  final _scroll = ScrollController();
+  late final BotChatDraft _draft;
+  bool _showLatest = false;
+  bool _returning = false;
+  final _scroll = ScrollController(keepScrollOffset: false);
   bool _atEnd = true;
   bool _foreground = true;
 
@@ -66,10 +91,17 @@ class _BotChatScreenState extends State<BotChatScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _cubit = context.read<BotCubit>();
+    _draft = BotChatDraft.acquire(_cubit, widget.id);
     _cubit.watch(widget.id);
     _scroll.addListener(() {
       final atEnd = _scroll.offset <= 32;
-      if (mounted && _atEnd != atEnd) setState(() => _atEnd = atEnd);
+      final show = !_returning && shouldShowScrollToLatestAt(_scroll.offset);
+      if (mounted && (_atEnd != atEnd || _showLatest != show)) {
+        setState(() {
+          _atEnd = atEnd;
+          _showLatest = show;
+        });
+      }
     });
   }
 
@@ -84,7 +116,7 @@ class _BotChatScreenState extends State<BotChatScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cubit.unwatch(widget.id);
-    _draft.dispose();
+    _draft.release();
     _scroll.dispose();
     NotificationService.instance.clearActiveSession(owner: this);
     super.dispose();
@@ -185,10 +217,33 @@ class _BotChatScreenState extends State<BotChatScreen>
     if (mounted) _jump(latest ? null : id);
   }
 
+  Future<void> _goToLatest() async {
+    if (_focus != null || !_scroll.hasClients) {
+      _jump(null);
+      return;
+    }
+    setState(() {
+      _returning = true;
+      _showLatest = false;
+    });
+    await _scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+    );
+    if (!mounted) return;
+    setState(() {
+      _returning = false;
+      _showLatest =
+          _scroll.hasClients && shouldShowScrollToLatestAt(_scroll.offset);
+    });
+  }
+
   void _jump(String? id) {
     if (id == null && _scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       _requestedFocus = id;
+      _showLatest = false;
       _atEnd = true;
     });
   }
@@ -358,59 +413,84 @@ class _BotChatScreenState extends State<BotChatScreen>
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 820),
-                  child: Column(
-                    children: [
-                      if (state.error != null)
-                        BotErrorBanner(state.error!, retry: _cubit.refresh),
-                      Expanded(
-                        child: BotWorkerPanel(
-                          key: ValueKey(widget.id),
-                          thread: thread,
-                          operations: _PendingOperations(
-                            thread: thread,
-                            jump: _jump,
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final bannerLimit = state.error == null
+                          ? 0.0
+                          : box.maxHeight * .25;
+                      return Column(
+                        children: [
+                          if (state.error != null)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: bannerLimit,
+                              ),
+                              child: SingleChildScrollView(
+                                child: BotErrorBanner(
+                                  state.error!,
+                                  retry: _cubit.refresh,
+                                ),
+                              ),
+                            ),
+                          Expanded(
+                            child: BotWorkerPanel(
+                              key: ValueKey(widget.id),
+                              thread: thread,
+                              onRequest: () => _pickRequestTarget(thread),
+                              onSchedule: state.canSchedule
+                                  ? () => _pickScheduleTarget(thread)
+                                  : null,
+                              instructionActive: _draft.instruction != null,
+                              scheduleActive: _draft.schedule != null,
+                              latest: _focus != null || _showLatest
+                                  ? ScrollToBottomButton(
+                                      key: const ValueKey('bot_latest'),
+                                      onPressed: _goToLatest,
+                                    )
+                                  : null,
+                              operations: _PendingOperations(
+                                thread: thread,
+                                jump: _jump,
+                              ),
+                              child: _Timeline(
+                                sentImages: _draft.sentImages,
+                                thread: thread,
+                                focus: _focus,
+                                jump: _jump,
+                                scroll: _scroll,
+                                onInstruct: _setInstruction,
+                                onScheduleApproved: _handleScheduleApproved,
+                                onSendScheduleError: _handleSendScheduleError,
+                              ),
+                            ),
                           ),
-                          child: _Timeline(
-                            sentImages: _draft.sentImages,
-                            thread: thread,
-                            focus: _focus,
-                            jump: _jump,
-                            scroll: _scroll,
-                            onInstruct: _setInstruction,
-                            onScheduleApproved: _handleScheduleApproved,
-                            onSendScheduleError: _handleSendScheduleError,
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: math.max(
+                                0,
+                                box.maxHeight - bannerLimit - 68,
+                              ),
+                            ),
+                            child: SingleChildScrollView(
+                              reverse: true,
+                              child: BotComposer(
+                                thread: thread,
+                                draft: _draft,
+                                onSent: () => _jump(null),
+                                onEditTarget: () => _pickRequestTarget(
+                                  thread,
+                                  initial: _draft.instruction,
+                                ),
+                                onClearTarget: () => _setInstruction(null),
+                                onEditSchedule: () =>
+                                    _pickScheduleTarget(thread),
+                                onClearSchedule: () => _setSchedule(null),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      if (_focus != null || !_atEnd)
-                        TextButton.icon(
-                          key: const ValueKey('bot_latest'),
-                          icon: const Icon(
-                            Icons.arrow_downward_rounded,
-                            size: 16,
-                          ),
-                          onPressed: () => _jump(null),
-                          label: Text(
-                            thread.bot.unread == null
-                                ? l.botLatest
-                                : l.botUnread,
-                          ),
-                        ),
-                      BotComposer(
-                        thread: thread,
-                        draft: _draft,
-                        onSent: () => _jump(null),
-                        onRequestTarget: () => _pickRequestTarget(thread),
-                        onEditTarget: () => _pickRequestTarget(
-                          thread,
-                          initial: _draft.instruction,
-                        ),
-                        onClearTarget: () => _setInstruction(null),
-                        onRequestSchedule: () => _pickScheduleTarget(thread),
-                        onEditSchedule: () => _pickScheduleTarget(thread),
-                        onClearSchedule: () => _setSchedule(null),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),

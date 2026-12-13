@@ -24,6 +24,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
   final BridgeService? _bridgeService;
   final String? _currentProjectPath;
   final String? _currentProjectId;
+  final String? currentBotSessionId;
   final String? _currentBridgeId;
 
   StreamSubscription<void>? _changesSub;
@@ -37,6 +38,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
     this._bridgeService,
     String? currentProjectPath,
     String? currentProjectId,
+    this.currentBotSessionId,
     String? currentBridgeId,
     PromptHistoryFilters? initialFilters,
     bool? initialFiltersExpanded,
@@ -49,6 +51,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
            service: _service,
            currentProjectPath: currentProjectPath,
            currentProjectId: currentProjectId,
+           currentBotSessionId: currentBotSessionId,
            currentBridgeId: currentBridgeId,
            initialFilters: initialFilters,
            initialFiltersExpanded: initialFiltersExpanded,
@@ -64,6 +67,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
     required PromptHistoryService service,
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     PromptHistoryFilters? initialFilters,
     bool? initialFiltersExpanded,
@@ -86,6 +90,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
       filters: filters,
       currentProjectPath: currentProjectPath,
       currentProjectId: currentProjectId,
+      currentBotSessionId: currentBotSessionId,
       currentBridgeId: currentBridgeId,
       limit: _pageSize,
       offset: 0,
@@ -145,6 +150,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
       filters: state.filters,
       currentProjectPath: _currentProjectPath,
       currentProjectId: _currentProjectId,
+      currentBotSessionId: currentBotSessionId,
       currentBridgeId: _currentBridgeId,
       query: state.query,
       limit: targetLimit,
@@ -168,6 +174,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
       filters: state.filters,
       currentProjectPath: _currentProjectPath,
       currentProjectId: _currentProjectId,
+      currentBotSessionId: currentBotSessionId,
       currentBridgeId: _currentBridgeId,
       query: state.query,
       limit: limit,
@@ -207,6 +214,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
         filters: state.filters,
         currentProjectPath: _currentProjectPath,
         currentProjectId: _currentProjectId,
+        currentBotSessionId: currentBotSessionId,
         currentBridgeId: _currentBridgeId,
         query: state.query,
         limit: _pageSize,
@@ -238,6 +246,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
       filters: state.filters,
       currentProjectPath: _currentProjectPath,
       currentProjectId: _currentProjectId,
+      currentBotSessionId: currentBotSessionId,
       currentBridgeId: _currentBridgeId,
       query: state.query,
       limit: _pageSize,
@@ -264,6 +273,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
         filters: state.filters,
         currentProjectPath: _currentProjectPath,
         currentProjectId: _currentProjectId,
+        currentBotSessionId: currentBotSessionId,
         currentBridgeId: _currentBridgeId,
         query: state.query,
         limit: _pageSize,
@@ -331,7 +341,7 @@ class PromptHistoryCubit extends Cubit<PromptHistoryState> {
     bool syncFirst = false,
   }) async {
     emit(state.copyWith(filters: filters));
-    if (persist) {
+    if (persist && currentBotSessionId == null) {
       unawaited(_service.setDefaultFilters(filters));
     }
     await load(syncFirst: syncFirst);

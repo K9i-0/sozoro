@@ -44,6 +44,7 @@ class _History extends PromptHistoryService {
     String? currentSessionId,
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     String query = '',
     int limit = 30,

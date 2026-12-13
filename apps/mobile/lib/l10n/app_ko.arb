@@ -705,6 +705,7 @@
   "noPromptHistoryYet": "아직 프롬프트 기록 없음",
   "promptHistoryFilters": "필터",
   "promptHistoryFilterThisDevice": "이 기기에서 사용한 기록",
+  "promptHistoryFilterThisBot": "이 Bot",
   "promptHistoryFilterThisProject": "열려 있는 프로젝트",
   "promptHistoryFilterThisBridge": "연결된 Mac / PC",
   "promptHistoryFilterFavorites": "즐겨찾기",

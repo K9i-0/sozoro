@@ -775,6 +775,7 @@
   "noPromptHistoryYet": "还没有提示词历史",
   "promptHistoryFilters": "筛选",
   "promptHistoryFilterThisDevice": "在此设备使用过的历史",
+  "promptHistoryFilterThisBot": "当前 Bot",
   "promptHistoryFilterThisProject": "当前打开的项目",
   "promptHistoryFilterThisBridge": "已连接的 Mac / PC",
   "promptHistoryFilterFavorites": "收藏",

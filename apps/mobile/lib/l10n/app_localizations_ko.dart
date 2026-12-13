@@ -1982,6 +1982,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get promptHistoryFilterThisDevice => '이 기기에서 사용한 기록';
 
   @override
+  String get promptHistoryFilterThisBot => '이 Bot';
+
+  @override
   String get promptHistoryFilterThisProject => '열려 있는 프로젝트';
 
   @override

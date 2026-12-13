@@ -803,6 +803,7 @@
   "noPromptHistoryYet": "プロンプト履歴はまだありません",
   "promptHistoryFilters": "フィルター",
   "promptHistoryFilterThisDevice": "この端末で使った履歴",
+  "promptHistoryFilterThisBot": "このBot",
   "promptHistoryFilterThisProject": "開いているプロジェクト",
   "promptHistoryFilterThisBridge": "接続中の Mac / PC",
   "promptHistoryFilterFavorites": "お気に入り",

@@ -103,8 +103,13 @@ class _TestBotCubit extends BotCubit {
 
   final List<BotJson> commands = [];
   String? failWith;
+  Completer<void>? chatAck;
 
-  void show(BotThread thread, {List<BotProject>? projects}) {
+  void show(
+    BotThread thread, {
+    List<BotProject>? projects,
+    bool canSchedule = false,
+  }) {
     emit(
       state.copyWith(
         loaded: true,
@@ -113,7 +118,8 @@ class _TestBotCubit extends BotCubit {
         canWatch: true,
         display: BotDisplay.stories,
         bots: [thread.bot],
-        threads: {'bot': thread},
+        threads: {thread.bot.id: thread},
+        canSchedule: canSchedule,
         projects:
             projects ??
             [
@@ -141,6 +147,7 @@ class _TestBotCubit extends BotCubit {
   @override
   Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
     commands.add({'op': op, 'botId': ?id, ...args});
+    if (op == 'chat') await chatAck?.future;
     if (failWith != null) throw BotException(failWith!);
     if (op == 'get') {
       return {
@@ -156,6 +163,7 @@ class _MemoryPromptHistoryService extends PromptHistoryService {
 
   final List<PromptHistoryEntry> _entries;
   final List<String> recorded = [];
+  String? lastSession;
 
   @override
   bool get isMemoryCacheReady => true;
@@ -167,6 +175,7 @@ class _MemoryPromptHistoryService extends PromptHistoryService {
     PromptHistoryFilters filters = const PromptHistoryFilters(),
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     String query = '',
     int limit = 50,
@@ -192,6 +201,7 @@ class _MemoryPromptHistoryService extends PromptHistoryService {
     String? currentSessionId,
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     String query = '',
     int limit = 30,
@@ -203,6 +213,7 @@ class _MemoryPromptHistoryService extends PromptHistoryService {
       filters: filters,
       currentProjectPath: currentProjectPath,
       currentProjectId: currentProjectId,
+      currentBotSessionId: currentBotSessionId,
       currentBridgeId: currentBridgeId,
       query: query,
       limit: limit,
@@ -218,11 +229,13 @@ class _MemoryPromptHistoryService extends PromptHistoryService {
     BridgeService? bridgeService,
     String? sessionId,
   }) async {
+    lastSession = sessionId;
     recorded.add(text);
   }
 }
 
 BotThread _buildThread({
+  String id = 'bot',
   bool assistant = false,
   bool supportsChatFiles = false,
   bool busy = false,
@@ -236,7 +249,7 @@ BotThread _buildThread({
   final target = {..._worker, 'status': workerStatus};
   return BotThread({
     'supportsChatFiles': supportsChatFiles,
-    'bot': {..._bot, 'busy': busy, 'sozoroAssistant': assistant},
+    'bot': {..._bot, 'id': id, 'busy': busy, 'sozoroAssistant': assistant},
     'targets': targets ?? [target],
     'messages':
         messages ??
@@ -270,6 +283,7 @@ Finder _key(String id) => find.byKey(ValueKey(id));
 Widget _wrapApp(
   _TestBotCubit cubit,
   _TestBridge bridge, {
+  String id = 'bot',
   SettingsCubit? settings,
   PromptHistoryService? promptHistory,
   Locale locale = const Locale('ja'),
@@ -280,7 +294,7 @@ Widget _wrapApp(
     supportedLocales: AppLocalizations.supportedLocales,
     locale: locale,
     theme: AppTheme.darkTheme,
-    home: BotChatScreen(id: 'bot', onBack: () {}),
+    home: BotChatScreen(id: id, onBack: () {}),
   );
   if (disableAnimations) {
     app = MediaQuery(
@@ -324,6 +338,150 @@ void main() {
     await cubit.close();
     bridge.dispose();
   });
+
+  testWidgets(
+    'draft survives exit and failed retry, late success clears only its bot',
+    (tester) async {
+      final history = _MemoryPromptHistoryService([]);
+      Future<void> open(String id) async {
+        cubit.show(_buildThread(id: id, supportsChatFiles: true));
+        await tester.pumpWidget(
+          _wrapApp(cubit, bridge, id: id, promptHistory: history),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      BotChatDraft draft() =>
+          tester.widget<BotComposer>(find.byType(BotComposer)).draft;
+      await open('bot');
+      await tester.enterText(_key('bot_chat_input'), 'hello');
+      draft().images.value = [
+        (
+          bytes: base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+          ),
+          mimeType: 'image/png',
+        ),
+      ];
+      await tester.pumpWidget(const SizedBox());
+      await open('other');
+      expect(draft().text.text, isEmpty);
+      expect(draft().images.value, isEmpty);
+      await tester.enterText(_key('bot_chat_input'), 'other text');
+      await open('bot');
+      expect(draft().text.text, 'hello');
+      expect(_key('attached_image_0'), findsOneWidget);
+      cubit.failWith = 'timeout';
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+      final failed = cubit.commands.last;
+      cubit.failWith = null;
+      await open('other');
+      await open('bot');
+      expect(draft().text.text, 'hello');
+      expect(_key('attached_image_0'), findsOneWidget);
+      cubit.chatAck = Completer();
+      await tester.tap(_key('bot_send'));
+      await tester.pump();
+      expect(cubit.commands.last, failed);
+      await open('other');
+      cubit.chatAck!.complete();
+      await tester.pumpAndSettle();
+      expect(history.lastSession, 'bot:bot');
+      expect(draft().text.text, 'other text');
+      await open('bot');
+      expect(draft().text.text, isEmpty);
+      expect(draft().images.value, isEmpty);
+    },
+  );
+
+  testWidgets('narrow keyboard layout, common tools and latest threshold', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 680);
+    addTearDown(tester.view.reset);
+    cubit.show(
+      _buildThread(
+        supportsChatFiles: true,
+        messages: [
+          for (var i = 0; i < 30; i++)
+            {
+              'id': 'm$i',
+              'at': 20 + i,
+              'role': 'assistant',
+              'text': 'Message $i',
+            },
+        ],
+      ),
+      canSchedule: true,
+    );
+    await tester.pumpWidget(
+      _wrapApp(cubit, bridge, promptHistory: _MemoryPromptHistoryService([])),
+    );
+    await tester.pumpAndSettle();
+    final tools = [
+      'bot_slash_button',
+      'bot_indent_button',
+      'bot_mention_button',
+      'bot_skill_button',
+      'attach_image_button',
+      'bot_prompt_history_button',
+      'bot_voice_button',
+      'bot_send',
+    ];
+    final xs = tools.map((key) => tester.getCenter(_key(key)).dx).toList();
+    expect(xs, orderedEquals(xs.toList()..sort()));
+    await tester.tap(_key('bot_slash_button'));
+    await tester.pumpAndSettle();
+    expect(find.text('/'), findsOneWidget);
+    await tester.tap(_key('bot_skill_button'));
+    await tester.pumpAndSettle();
+    expect(find.text(r'/ $'), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    final scroll = tester
+        .widget<ListView>(find.byKey(const ValueKey(('bot_timeline', 'bot'))))
+        .controller!;
+    scroll.jumpTo(100);
+    await tester.pump();
+    expect(_key('bot_latest'), findsNothing);
+    scroll.jumpTo(130);
+    await tester.pumpAndSettle();
+    final latest = tester.getRect(_key('bot_latest'));
+    final worker = tester.getRect(_key('bot_worker_approvals'));
+    final schedule = tester.getRect(_key('bot_schedule_mode_button'));
+    final request = tester.getRect(_key('bot_delegate'));
+    expect(request.bottom, lessThan(schedule.top));
+    expect(schedule.bottom, lessThan(worker.top));
+    expect(worker.right, lessThan(latest.left));
+    expect(
+      latest.bottom,
+      lessThan(tester.getTopLeft(_key('bot_chat_input')).dy),
+    );
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
+    final compact = [
+      'bot_delegate',
+      'bot_schedule_mode_button',
+      'bot_worker_approvals',
+      'bot_latest',
+    ];
+    for (var i = 0; i < compact.length; i++) {
+      final button = _key(compact[i]);
+      expect(button.hitTestable(), findsOneWidget);
+      if (i > 0) {
+        expect(
+          tester.getRect(_key(compact[i - 1])).right,
+          lessThan(tester.getRect(button).left),
+        );
+      }
+    }
+    await tester.tap(_key('bot_latest'));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 0);
+    expect(_key('bot_latest'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('only direct assistant requests change local display and theme', (
     tester,
@@ -416,6 +574,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(_key('bot_project_picker_done'));
     await tester.pumpAndSettle();
+    await tester.enterText(_key('bot_chat_input'), 'add this');
+    await tester.pumpAndSettle();
+    cubit.failWith = 'timeout';
+    await tester.tap(_key('bot_send'));
+    await tester.pumpAndSettle();
+    cubit.failWith = null;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_wrapApp(cubit, bridge));
+    await tester.pumpAndSettle();
     for (final text in ['add this', 'next']) {
       await tester.enterText(_key('bot_chat_input'), text);
       await tester.pump();
@@ -423,6 +590,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     final chats = cubit.commands.where((cmd) => cmd['op'] == 'chat').toList();
+    expect(chats[1], chats.first);
     expect(chats.first['selectedProjects'], [
       {
         'id': 'extra',

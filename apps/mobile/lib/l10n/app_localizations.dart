@@ -3716,6 +3716,12 @@ abstract class AppLocalizations {
   /// **'この端末で使った履歴'**
   String get promptHistoryFilterThisDevice;
 
+  /// No description provided for @promptHistoryFilterThisBot.
+  ///
+  /// In ja, this message translates to:
+  /// **'このBot'**
+  String get promptHistoryFilterThisBot;
+
   /// No description provided for @promptHistoryFilterThisProject.
   ///
   /// In ja, this message translates to:

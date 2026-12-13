@@ -41,6 +41,48 @@ import 'state/bot_cubit.dart';
 
 /// Persistent draft state for [BotChatScreen] that survives reconnects.
 class BotChatDraft {
+  // The cubit owns the lifetime. Keep one live draft across route transitions
+  // so even an acknowledgement after leaving clears exactly the sent draft.
+  static final _stores = Expando<Map<(String?, String), BotChatDraft>>();
+  static BotChatDraft acquire(BotCubit cubit, String id) {
+    final store = _stores[cubit] ??= {};
+    final key = (cubit.bridgeId, id);
+    final draft = store.putIfAbsent(
+      key,
+      () => BotChatDraft._(() => store.remove(key)),
+    );
+    draft._views++;
+    return draft;
+  }
+
+  BotChatDraft._(this._remove);
+  final VoidCallback _remove;
+  int _views = 0;
+  final sending = ValueNotifier(false);
+  final projects = ValueNotifier<List<BotProject>>(const []);
+
+  void release() {
+    _views--;
+    _prune();
+  }
+
+  void finishSending() {
+    sending.value = false;
+    _prune();
+  }
+
+  void _prune() {
+    if (_views != 0 || sending.value) return;
+    sentImages.clear();
+    if (text.text.isNotEmpty ||
+        images.value.isNotEmpty ||
+        media.value.isNotEmpty) {
+      return;
+    }
+    _remove();
+    dispose();
+  }
+
   final text = ComposerTextEditingController();
   final focusRequests = ValueNotifier<int>(0);
   final images = ValueNotifier<List<ComposerImage>>([]);
@@ -72,6 +114,8 @@ class BotChatDraft {
   }
 
   void dispose() {
+    sending.dispose();
+    projects.dispose();
     images.dispose();
     media.dispose();
     sketches.dispose();
@@ -136,10 +180,8 @@ class BotComposer extends HookWidget {
     required this.thread,
     required this.draft,
     required this.onSent,
-    required this.onRequestTarget,
     required this.onEditTarget,
     required this.onClearTarget,
-    this.onRequestSchedule,
     this.onEditSchedule,
     this.onClearSchedule,
   });
@@ -147,10 +189,8 @@ class BotComposer extends HookWidget {
   final BotThread thread;
   final BotChatDraft draft;
   final VoidCallback onSent;
-  final VoidCallback onRequestTarget;
   final VoidCallback onEditTarget;
   final VoidCallback onClearTarget;
-  final VoidCallback? onRequestSchedule;
   final VoidCallback? onEditSchedule;
   final VoidCallback? onClearSchedule;
 
@@ -184,15 +224,17 @@ class BotComposer extends HookWidget {
     final hasInputText = useState(controller.text.trim().isNotEmpty);
     final canDedent = useState(_currentLineHasLeadingSpaces(controller));
     final isInMentionContext = useState(false);
-    final sending = useState(false);
-    final selection = useState<List<BotProject>>(const []);
+    final sending = draft.sending;
+    useValueListenable(sending);
+    final selection = draft.projects;
+    useValueListenable(selection);
     final assistantChat =
         bot.sozoroAssistant &&
         !inInstructionMode &&
         !inScheduleMode &&
         draft.shared == null;
     useEffect(() {
-      selection.value = const [];
+      if (!assistantChat) selection.value = const [];
       return null;
     }, [bot.id, assistantChat, cubit.bridgeId]);
     final sendError = useState<String?>(null);
@@ -490,26 +532,28 @@ class BotComposer extends HookWidget {
     }
 
     // Prompt history recall (↑ / ↓) and sheet.
+    final bridgeIdentity = cubit.bridgeId;
+    final historySessionId = 'bot:${bot.id}';
+    final historyBridgeId =
+        bridge?.promptHistoryBridgeId ??
+        promptHistory?.bridgeIdForUrl(bridge?.lastUrl);
     final historySheetOpen = useRef(false);
     final historyRecall = useMemoized(
       () => promptHistory == null
           ? null
           : PromptHistoryRecall(
               loadEntries: () async {
-                final hasProject =
-                    instructionProjectPath?.trim().isNotEmpty == true ||
-                    instruction?.projectId?.trim().isNotEmpty == true;
                 final entries = await promptHistory.getPrompts(
                   sort: PromptSortOrder.recency,
-                  filters: PromptHistoryFilters(currentProjectOnly: hasProject),
-                  currentProjectPath: instructionProjectPath,
-                  currentProjectId: instruction?.projectId,
+                  filters: const PromptHistoryFilters(currentProjectOnly: true),
+                  currentBotSessionId: historySessionId,
+                  currentBridgeId: historyBridgeId,
                   limit: 200,
                 );
                 return [for (final entry in entries) entry.text];
               },
             ),
-      [promptHistory, bot.id, instructionProjectPath, instruction?.projectId],
+      [promptHistory, historySessionId, historyBridgeId],
     );
 
     KeyEventResult handleHistoryRecallKeyEvent(KeyEvent event) {
@@ -546,12 +590,10 @@ class BotComposer extends HookWidget {
         service: promptHistory,
         bridgeService: bridge,
         palette: palette,
-        currentProjectPath: instructionProjectPath,
-        currentProjectId: instruction?.projectId,
-        currentBridgeId:
-            bridge?.promptHistoryBridgeId ??
-            promptHistory.bridgeIdForUrl(bridge?.lastUrl),
+        currentBotSessionId: historySessionId,
+        currentBridgeId: historyBridgeId,
         onSelect: (text) {
+          if (!context.mounted || sending.value) return;
           controller.value = TextEditingValue(
             text: text,
             selection: TextSelection.collapsed(offset: text.length),
@@ -642,7 +684,8 @@ class BotComposer extends HookWidget {
     final direct = settings?.openGalleryDirectly ?? false;
 
     Future<void> send() async {
-      final content = controller.text.trim();
+      final submittedText = controller.text;
+      final content = submittedText.trim();
       if (sending.value || (content.isEmpty && !hasFiles)) return;
       if (hasFiles && !thread.supportsChatFiles) {
         sendError.value = 'unsupported';
@@ -680,28 +723,31 @@ class BotComposer extends HookWidget {
         sendError.value = null;
         try {
           await cubit.execute(bot.id, id, action, expected: expected);
-          if (!context.mounted) return;
-          hideCompletion();
-          controller.clear();
+          if (context.mounted) hideCompletion();
+          if (controller.text == submittedText) controller.clear();
+          if (draft.instruction == instruction) {
+            draft.instruction = null;
+            if (context.mounted) onClearTarget();
+          }
           draft.messageId = null;
           draft.shared = null;
           draft.instructionIds.clear();
-          sharedId.value = null;
-          onClearTarget();
-          if (promptHistory != null) {
+          if (context.mounted) sharedId.value = null;
+          if (promptHistory != null && cubit.bridgeId == bridgeIdentity) {
             unawaited(
               promptHistory.recordPrompt(
                 content,
+                sessionId: historySessionId,
                 projectPath: instructionProjectPath ?? '',
                 bridgeService: bridge,
               ),
             );
           }
-          onSent();
+          if (context.mounted) onSent();
         } catch (e) {
           if (context.mounted) sendError.value = botErrorCode(e);
         } finally {
-          if (context.mounted) sending.value = false;
+          draft.finishSending();
         }
         return;
       }
@@ -775,32 +821,37 @@ class BotComposer extends HookWidget {
         if (command == BotDeviceCommand.hidden) {
           cubit.setDisplay(BotDisplay.hidden);
         }
-        if (!context.mounted) return;
         selection.value = const [];
         if (hasFiles) {
           if (images.isNotEmpty) draft.rememberImages(id, images);
-          attachments.clearAttachment();
-          draft.media.value = [];
+          if (identical(draft.images.value, images)) {
+            draft.images.value = [];
+            draft.sketches.value = {};
+          }
+          if (identical(draft.media.value, media)) draft.media.value = [];
         }
-        hideCompletion();
-        controller.clear();
+        if (context.mounted) hideCompletion();
+        if (controller.text == submittedText) controller.clear();
         draft.messageId = null;
         draft.shared = null;
-        sharedId.value = null;
-        if (promptHistory != null && content.isNotEmpty) {
+        if (context.mounted) sharedId.value = null;
+        if (promptHistory != null &&
+            content.isNotEmpty &&
+            cubit.bridgeId == bridgeIdentity) {
           unawaited(
             promptHistory.recordPrompt(
               content,
+              sessionId: historySessionId,
               projectPath: '',
               bridgeService: bridge,
             ),
           );
         }
-        onSent();
+        if (context.mounted) onSent();
       } catch (e) {
         if (context.mounted) sendError.value = botErrorCode(e);
       } finally {
-        if (context.mounted) sending.value = false;
+        draft.finishSending();
       }
     }
 
@@ -893,8 +944,7 @@ class BotComposer extends HookWidget {
                           child: _BotScheduleBar(
                             target: schedule,
                             thread: thread,
-                            onEdit:
-                                onEditSchedule ?? onRequestSchedule ?? () {},
+                            onEdit: onEditSchedule ?? () {},
                             onClear: () {
                               sendError.value = null;
                               onClearSchedule?.call();
@@ -1011,47 +1061,50 @@ class BotComposer extends HookWidget {
                         },
                       ),
                       const SizedBox(height: 4),
-                      TextFieldTapRegion(
-                        child: _BotComposerToolbar(
-                          attachButton: chatMode && thread.supportsChatFiles
-                              ? ComposerAttachButton(
-                                  hasAttachment: hasFiles,
-                                  imageCount: images.length + media.length,
-                                  onTap: !enabled
-                                      ? null
-                                      : direct
-                                      ? attachments.pickImageFromGallery
-                                      : attachments.showAttachOptions,
-                                  onLongPress: enabled && direct
-                                      ? attachments.showAttachOptions
-                                      : null,
-                                )
-                              : null,
-                          inInstructionMode: inInstructionMode,
-                          inScheduleMode: inScheduleMode,
-                          canSchedule:
-                              botState.canSchedule && onRequestSchedule != null,
-                          bot: bot,
-                          draftEmpty: draftEmpty,
-                          canSend: canSend,
-                          canDedent: canDedent.value,
-                          isInMentionContext: isInMentionContext.value,
-                          showHistory: promptHistory != null,
-                          showVoice: showVoice,
-                          isRecording: voice.isRecording,
-                          claudeSources: claudeSources,
-                          onRequestTarget: onRequestTarget,
-                          onRequestSchedule: onRequestSchedule,
-                          onDedent: dedent,
-                          onIndent: indent,
-                          onMention: insertMention,
-                          onShowPromptHistory: showPromptHistory,
-                          onShareClaude: shareClaude,
-                          onToggleVoice: voice.toggle,
-                          onSend: send,
-                          onInterrupt: () => botAction(context, () async {
-                            await cubit.send('interrupt', id: bot.id);
-                          }),
+                      IgnorePointer(
+                        ignoring: sending.value,
+                        child: TextFieldTapRegion(
+                          child: _BotComposerToolbar(
+                            attachButton: chatMode && thread.supportsChatFiles
+                                ? ComposerAttachButton(
+                                    hasAttachment: hasFiles,
+                                    imageCount: images.length + media.length,
+                                    onTap: !enabled
+                                        ? null
+                                        : direct
+                                        ? attachments.pickImageFromGallery
+                                        : attachments.showAttachOptions,
+                                    onLongPress: enabled && direct
+                                        ? attachments.showAttachOptions
+                                        : null,
+                                  )
+                                : null,
+                            inInstructionMode: inInstructionMode,
+                            inputEmpty: controller.text.isEmpty,
+                            bot: bot,
+                            draftEmpty: draftEmpty,
+                            canSend: canSend,
+                            canDedent: canDedent.value,
+                            isInMentionContext: isInMentionContext.value,
+                            showHistory: promptHistory != null,
+                            showVoice: showVoice,
+                            isRecording: voice.isRecording,
+                            claudeSources: claudeSources,
+                            onTrigger: (trigger) {
+                              _insertTrigger(controller, trigger);
+                              draft.requestFocus();
+                            },
+                            onDedent: dedent,
+                            onIndent: indent,
+                            onMention: insertMention,
+                            onShowPromptHistory: showPromptHistory,
+                            onShareClaude: shareClaude,
+                            onToggleVoice: voice.toggle,
+                            onSend: send,
+                            onInterrupt: () => botAction(context, () async {
+                              await cubit.send('interrupt', id: bot.id);
+                            }),
+                          ),
                         ),
                       ),
                     ],
@@ -1372,8 +1425,8 @@ class _BotComposerToolbar extends StatelessWidget {
   const _BotComposerToolbar({
     this.attachButton,
     required this.inInstructionMode,
-    required this.inScheduleMode,
-    required this.canSchedule,
+    required this.inputEmpty,
+    required this.onTrigger,
     required this.bot,
     required this.draftEmpty,
     required this.canSend,
@@ -1383,8 +1436,6 @@ class _BotComposerToolbar extends StatelessWidget {
     required this.showVoice,
     required this.isRecording,
     required this.claudeSources,
-    required this.onRequestTarget,
-    required this.onRequestSchedule,
     required this.onDedent,
     required this.onIndent,
     required this.onMention,
@@ -1396,8 +1447,8 @@ class _BotComposerToolbar extends StatelessWidget {
   });
 
   final bool inInstructionMode;
-  final bool inScheduleMode;
-  final bool canSchedule;
+  final bool inputEmpty;
+  final ValueChanged<String> onTrigger;
   final BotProfile bot;
   final bool draftEmpty;
   final bool canSend;
@@ -1407,8 +1458,6 @@ class _BotComposerToolbar extends StatelessWidget {
   final bool showVoice;
   final bool isRecording;
   final List<BotSource> claudeSources;
-  final VoidCallback onRequestTarget;
-  final VoidCallback? onRequestSchedule;
   final VoidCallback onDedent;
   final VoidCallback onIndent;
   final VoidCallback onMention;
@@ -1422,7 +1471,6 @@ class _BotComposerToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
-    final secondary = botSecondaryText(context);
     final actionStyle = IconButton.styleFrom(
       minimumSize: const Size.square(36),
       fixedSize: const Size.square(36),
@@ -1438,99 +1486,48 @@ class _BotComposerToolbar extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ?attachButton,
-                _BotToolbarIconButton(
-                  buttonKey: const ValueKey('bot_delegate'),
-                  tooltip: l.botRequest,
-                  onTap: onRequestTarget,
-                  backgroundColor: inInstructionMode
-                      ? colors.primary.withValues(alpha: 0.14)
-                      : colors.surfaceContainerHigh,
-                  borderColor: inInstructionMode
-                      ? colors.primary.withValues(alpha: 0.4)
-                      : colors.outlineVariant,
-                  child: Icon(
-                    Icons.add_rounded,
-                    size: 20,
-                    color: inInstructionMode
-                        ? colors.primary
-                        : colors.onSurface,
-                  ),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: inputEmpty
+                      ? ComposerSlashCommandButton(
+                          key: const ValueKey('bot_slash_button'),
+                          onTap: () => onTrigger('/'),
+                        )
+                      : ComposerDedentButton(
+                          key: const ValueKey('bot_dedent_button'),
+                          onTap: onDedent,
+                          enabled: canDedent,
+                        ),
                 ),
-                if (canSchedule) ...[
-                  const SizedBox(width: 4),
-                  _BotToolbarIconButton(
-                    buttonKey: const ValueKey('bot_schedule_mode_button'),
-                    tooltip: l.botScheduleMode,
-                    onTap: onRequestSchedule,
-                    backgroundColor: inScheduleMode
-                        ? colors.primary.withValues(alpha: 0.14)
-                        : null,
-                    borderColor: inScheduleMode
-                        ? colors.primary.withValues(alpha: 0.4)
-                        : null,
-                    child: Icon(
-                      Icons.event_repeat_rounded,
-                      size: 18,
-                      color: inScheduleMode
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
                 const SizedBox(width: 4),
-                _BotToolbarIconButton(
-                  buttonKey: const ValueKey('bot_dedent_button'),
-                  tooltip: l.tooltipDedent,
-                  onTap: onDedent,
-                  enabled: canDedent,
-                  child: Icon(
-                    Icons.format_indent_decrease,
-                    size: 18,
-                    color: canDedent
-                        ? colors.onSurfaceVariant
-                        : colors.onSurfaceVariant.withValues(alpha: 0.38),
-                  ),
-                ),
-                const SizedBox(width: 2),
-                _BotToolbarIconButton(
-                  buttonKey: const ValueKey('bot_indent_button'),
-                  tooltip: l.tooltipIndent,
+                ComposerIndentButton(
+                  key: const ValueKey('bot_indent_button'),
                   onTap: onIndent,
-                  child: Icon(
-                    Icons.format_indent_increase,
-                    size: 18,
-                    color: colors.onSurfaceVariant,
-                  ),
                 ),
-                const SizedBox(width: 2),
-                _BotToolbarIconButton(
-                  buttonKey: const ValueKey('bot_mention_button'),
-                  tooltip: l.tooltipMention,
+                const SizedBox(width: 4),
+                ComposerMentionButton(
+                  key: const ValueKey('bot_mention_button'),
                   onTap: onMention,
                   enabled: !isInMentionContext,
-                  child: Text(
-                    '@',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: !isInMentionContext
-                          ? colors.onSurfaceVariant
-                          : colors.onSurfaceVariant.withValues(alpha: 0.38),
-                    ),
-                  ),
                 ),
+                const SizedBox(width: 4),
+                ComposerSkillTriggerButton(
+                  key: const ValueKey('bot_skill_button'),
+                  spec: const ComposerSkillButton(
+                    trigger: r'$',
+                    target: ComposerSkillButtonTarget.skillOrApp,
+                  ),
+                  onTap: () => onTrigger(r'$'),
+                ),
+                if (attachButton != null) ...[
+                  const SizedBox(width: 4),
+                  attachButton!,
+                ],
                 if (showHistory) ...[
-                  const SizedBox(width: 2),
-                  _BotToolbarIconButton(
-                    buttonKey: const ValueKey('bot_prompt_history_button'),
-                    tooltip: l.tooltipPromptHistory,
+                  const SizedBox(width: 4),
+                  ComposerHistoryButton(
+                    key: const ValueKey('bot_prompt_history_button'),
                     onTap: onShowPromptHistory,
-                    child: Icon(
-                      Icons.history,
-                      size: 18,
-                      color: colors.onSurfaceVariant,
-                    ),
                   ),
                 ],
                 if (!inInstructionMode &&
@@ -1548,18 +1545,12 @@ class _BotComposerToolbar extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         if (showVoice) ...[
-          _BotToolbarIconButton(
-            buttonKey: const ValueKey('bot_voice_button'),
-            tooltip: isRecording ? l.tooltipStopRecording : l.tooltipVoiceInput,
+          ComposerVoiceButton(
+            key: const ValueKey('bot_voice_button'),
+            isRecording: isRecording,
             onTap: onToggleVoice,
-            backgroundColor: isRecording ? colors.error : null,
-            child: Icon(
-              isRecording ? Icons.stop : Icons.mic,
-              size: 18,
-              color: isRecording ? colors.onError : colors.onSurfaceVariant,
-            ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ],
         if (!inInstructionMode && bot.busy && draftEmpty)
           IconButton.filledTonal(
@@ -1574,62 +1565,12 @@ class _BotComposerToolbar extends StatelessWidget {
             onPressed: onInterrupt,
           )
         else
-          IconButton.filled(
-            key: const ValueKey('bot_send'),
-            tooltip: l.send,
-            style: actionStyle,
-            icon: Icon(
-              Icons.arrow_upward_rounded,
-              size: 20,
-              color: canSend ? colors.onPrimary : secondary,
-            ),
-            onPressed: canSend ? onSend : null,
+          ComposerSendButton(
+            buttonKey: const ValueKey('bot_send'),
+            enabled: canSend,
+            onSend: onSend,
           ),
       ],
-    );
-  }
-}
-
-class _BotToolbarIconButton extends StatelessWidget {
-  const _BotToolbarIconButton({
-    required this.tooltip,
-    required this.child,
-    this.buttonKey,
-    this.onTap,
-    this.backgroundColor,
-    this.borderColor,
-    this.enabled = true,
-  });
-
-  final String tooltip;
-  final Widget child;
-  final Key? buttonKey;
-  final VoidCallback? onTap;
-  final Color? backgroundColor;
-  final Color? borderColor;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: backgroundColor ?? Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: borderColor == null
-              ? BorderSide.none
-              : BorderSide(color: borderColor!),
-        ),
-        child: InkWell(
-          key: buttonKey,
-          borderRadius: BorderRadius.circular(18),
-          hoverColor: colors.onSurface.withValues(alpha: 0.06),
-          onTap: enabled ? onTap : null,
-          child: SizedBox(width: 36, height: 36, child: Center(child: child)),
-        ),
-      ),
     );
   }
 }

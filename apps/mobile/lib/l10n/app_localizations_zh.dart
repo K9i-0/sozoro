@@ -1943,6 +1943,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get promptHistoryFilterThisDevice => '在此设备使用过的历史';
 
   @override
+  String get promptHistoryFilterThisBot => '当前 Bot';
+
+  @override
   String get promptHistoryFilterThisProject => '当前打开的项目';
 
   @override

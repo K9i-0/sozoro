@@ -761,6 +761,7 @@
   "noPromptHistoryYet": "No prompt history yet",
   "promptHistoryFilters": "Filters",
   "promptHistoryFilterThisDevice": "Used on this device",
+  "promptHistoryFilterThisBot": "This Bot",
   "promptHistoryFilterThisProject": "Open project",
   "promptHistoryFilterThisBridge": "Connected Mac or PC",
   "promptHistoryFilterFavorites": "Favorites",

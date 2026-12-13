@@ -1244,6 +1244,7 @@ class PromptHistoryService {
     PromptHistoryFilters filters = const PromptHistoryFilters(),
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     String query = '',
     int limit = 50,
@@ -1258,6 +1259,7 @@ class PromptHistoryService {
       clientId: clientId,
       currentProjectPath: currentProjectPath,
       currentProjectId: currentProjectId,
+      currentBotSessionId: currentBotSessionId,
       currentBridgeId: currentBridgeId,
       query: query,
       limit: limit,
@@ -1272,6 +1274,7 @@ class PromptHistoryService {
     String? currentSessionId,
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     String query = '',
     int limit = 30,
@@ -1291,6 +1294,7 @@ class PromptHistoryService {
       clientId: clientId,
       currentProjectPath: currentProjectPath,
       currentProjectId: currentProjectId,
+      currentBotSessionId: currentBotSessionId,
       currentBridgeId: currentBridgeId,
       query: query,
       limit: limit,
@@ -1306,6 +1310,7 @@ class PromptHistoryService {
     required String clientId,
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
     required String query,
     required int limit,
@@ -1331,6 +1336,7 @@ class PromptHistoryService {
           clientId: clientId,
           currentProjectPath: currentProjectPath,
           currentProjectId: currentProjectId,
+          currentBotSessionId: currentBotSessionId,
           currentBridgeId: currentBridgeId,
         )) {
           continue;
@@ -1340,6 +1346,7 @@ class PromptHistoryService {
         if (filters.favoritesOnly && !entry.isFavorite) continue;
         if (filters.commandsOnly && entry.commandKind == 'none') continue;
         if (filters.currentProjectOnly) {
+          if (currentBotSessionId != null) continue;
           if (currentProjectPath == null ||
               currentProjectPath.trim().isEmpty ||
               entry.projectPath.trim().isEmpty ||
@@ -1428,11 +1435,18 @@ class PromptHistoryService {
     required String clientId,
     String? currentProjectPath,
     String? currentProjectId,
+    String? currentBotSessionId,
     String? currentBridgeId,
   }) {
     if (projectPath != null && entry.projectPath != projectPath) return false;
     if (filters.currentProjectOnly) {
-      if (currentProjectId?.trim().isNotEmpty == true) {
+      if (currentBotSessionId != null) {
+        if (!entry.sessionStats.containsKey(currentBotSessionId) ||
+            (currentBridgeId != null &&
+                !entry.bridgeIds.contains(currentBridgeId))) {
+          return false;
+        }
+      } else if (currentProjectId?.trim().isNotEmpty == true) {
         if (entry.projectId != currentProjectId) return false;
       } else if (currentProjectPath == null ||
           currentProjectPath.trim().isEmpty ||
