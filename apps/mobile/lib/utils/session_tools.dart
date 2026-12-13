@@ -1,37 +1,70 @@
-const asyncQuestionToolName = 'mcp__ccpocket__ask_user_async';
+const asyncQuestionToolName = 'mcp__sozoro__ask_user_async';
+const legacyAsyncQuestionToolName = 'mcp__ccpocket__ask_user_async';
 
 /// Names the Bridge gives the session messaging tools, for every agent.
 /// See docs/session-messaging.md.
-const sessionSendToolName = 'mcp__ccpocket__send_message';
-const sessionListToolName = 'mcp__ccpocket__list_sessions';
-const sessionReadToolName = 'mcp__ccpocket__read_session';
-const sessionReplyLaterToolName = 'mcp__ccpocket__reply_later';
+const sessionSendToolName = 'mcp__sozoro__send_message';
+const sessionListToolName = 'mcp__sozoro__list_sessions';
+const sessionReadToolName = 'mcp__sozoro__read_session';
+const sessionReplyLaterToolName = 'mcp__sozoro__reply_later';
 
-bool isSessionToolName(String name) =>
-    name == sessionSendToolName ||
-    name == sessionListToolName ||
-    name == sessionReadToolName ||
-    name == sessionReplyLaterToolName;
+const legacySessionSendToolName = 'mcp__ccpocket__send_message';
+const legacySessionListToolName = 'mcp__ccpocket__list_sessions';
+const legacySessionReadToolName = 'mcp__ccpocket__read_session';
+const legacySessionReplyLaterToolName = 'mcp__ccpocket__reply_later';
+
+const _sessionToolPrefixes = ['mcp__sozoro__', 'mcp__ccpocket__'];
+
+String? _sessionToolBaseName(String? name) {
+  if (name == null) return null;
+  for (final prefix in _sessionToolPrefixes) {
+    if (name.startsWith(prefix)) {
+      return name.substring(prefix.length);
+    }
+  }
+  return null;
+}
+
+bool isAsyncQuestionToolName(String? name) =>
+    _sessionToolBaseName(name) == 'ask_user_async';
+
+bool isSessionSendToolName(String? name) =>
+    _sessionToolBaseName(name) == 'send_message';
+
+bool isSessionListToolName(String? name) =>
+    _sessionToolBaseName(name) == 'list_sessions';
+
+bool isSessionReadToolName(String? name) =>
+    _sessionToolBaseName(name) == 'read_session';
+
+bool isSessionReplyLaterToolName(String? name) =>
+    _sessionToolBaseName(name) == 'reply_later';
+
+bool isSessionToolName(String name) => switch (_sessionToolBaseName(name)) {
+  'send_message' || 'list_sessions' || 'read_session' || 'reply_later' => true,
+  _ => false,
+};
 
 /// Whether the result of a session tool only repeats what its card shows.
 /// A message that was held back or refused is still worth reading.
 bool isRoutineSessionToolResult(String? toolName, String content) {
+  final baseName = _sessionToolBaseName(toolName);
   // The list of sessions is for the agent; the one-line card says it looked.
-  if (toolName == sessionListToolName) return true;
+  if (baseName == 'list_sessions') return true;
   final text = content.trimLeft();
-  if (toolName == asyncQuestionToolName) {
+  if (baseName == 'ask_user_async') {
     return text.startsWith('Question posted.');
   }
   // What the agent read in another session is for the agent as well.
-  if (toolName == sessionReadToolName) {
+  if (baseName == 'read_session') {
     return text.startsWith('The latest ') ||
         text.contains(' has no messages yet.');
   }
   // The card says the reply was postponed; a refusal says why it was not.
-  if (toolName == sessionReplyLaterToolName) {
+  if (baseName == 'reply_later') {
     return text.startsWith('Your reply to ');
   }
-  if (toolName != sessionSendToolName) return false;
+  if (baseName != 'send_message') return false;
   return text.isEmpty ||
       text.startsWith('Delivered to ') ||
       text.startsWith('Queued for ');

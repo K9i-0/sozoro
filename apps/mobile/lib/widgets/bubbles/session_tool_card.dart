@@ -55,21 +55,21 @@ class _SessionToolCardState extends State<SessionToolCard> {
     final theme = Theme.of(context);
     final appColors = theme.extension<AppColors>()!;
 
-    if (widget.name == sessionListToolName) {
+    if (isSessionListToolName(widget.name)) {
       return _SessionToolLine(
         key: const ValueKey('session_list_tool'),
         icon: Icons.groups_outlined,
         text: l.sessionListChecked,
       );
     }
-    if (widget.name == sessionReplyLaterToolName) {
+    if (isSessionReplyLaterToolName(widget.name)) {
       return _SessionToolLine(
         key: const ValueKey('session_reply_later_tool'),
         icon: Icons.schedule_send_outlined,
         text: l.sessionReplyPostponed,
       );
     }
-    if (widget.name == sessionReadToolName) {
+    if (isSessionReadToolName(widget.name)) {
       final target = widget.input['session']?.toString() ?? '';
       final session = _recipient(context, target);
       return _SessionToolLine(

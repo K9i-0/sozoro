@@ -7,6 +7,8 @@ import {
   SESSION_TOOL_DEFINITIONS,
   SessionMessenger,
   formatSessionMessage,
+  isAsyncQuestionToolDisplayName,
+  isSessionToolDisplayName,
   sessionMessageName,
   sessionToolInputSchema,
   type SessionMessengerHost,
@@ -222,6 +224,18 @@ describe("tool definitions", () => {
       required: ["to", "message"],
       additionalProperties: false,
     });
+    expect(SESSION_TOOL_DEFINITIONS[0].description).toContain("under Sozoro");
+  });
+
+  it("recognizes both sozoro and legacy ccpocket display names", () => {
+    for (const server of ["sozoro", "ccpocket"]) {
+      for (const tool of ["list_sessions", "send_message", "read_session", "reply_later"]) {
+        expect(isSessionToolDisplayName(`mcp__${server}__${tool}`)).toBe(true);
+      }
+      expect(isAsyncQuestionToolDisplayName(`mcp__${server}__ask_user_async`)).toBe(true);
+    }
+    expect(isSessionToolDisplayName("mcp__other__send_message")).toBe(false);
+    expect(isAsyncQuestionToolDisplayName("mcp__other__ask_user_async")).toBe(false);
   });
 });
 

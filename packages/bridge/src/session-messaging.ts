@@ -32,8 +32,11 @@ export interface SessionToolHost {
   call(name: string, args: Record<string, unknown>): Promise<SessionToolResult>;
 }
 
-/** MCP server name; Claude sees the tools as `mcp__ccpocket__<name>`. */
+/** MCP server name; Claude sees the tools as `mcp__<server>__<name>`. */
 export const SESSION_TOOL_SERVER_NAME = "ccpocket";
+
+/** Current and legacy MCP server names accepted when reading transcripts and filtering tools. */
+export const SESSION_TOOL_SERVER_NAMES = ["sozoro", "ccpocket"] as const;
 
 /**
  * Names, parameters and descriptions are frozen: Codex stores them in the
@@ -45,7 +48,7 @@ export const SESSION_TOOL_DEFINITIONS: readonly SessionToolDefinition[] = [
   {
     name: "list_sessions",
     description:
-      "List the other agent sessions running in this project under ccpocket, with their id, name, agent and status. Use it to find who you can message.",
+      "List the other agent sessions running in this project under Sozoro, with their id, name, agent and status. Use it to find who you can message.",
     params: {},
     readOnly: true,
   },
@@ -107,13 +110,23 @@ export function sessionToolDisplayName(tool: string): string | undefined {
 }
 
 const SESSION_TOOL_DISPLAY_NAMES: ReadonlySet<string> = new Set(
-  SESSION_TOOL_DEFINITIONS.map(
-    (definition) => `mcp__${SESSION_TOOL_SERVER_NAME}__${definition.name}`,
+  SESSION_TOOL_SERVER_NAMES.flatMap((server) =>
+    SESSION_TOOL_DEFINITIONS.map(
+      (definition) => `mcp__${server}__${definition.name}`,
+    ),
   ),
 );
 
 export function isSessionToolDisplayName(name: string): boolean {
   return SESSION_TOOL_DISPLAY_NAMES.has(name);
+}
+
+const ASYNC_QUESTION_DISPLAY_NAMES: ReadonlySet<string> = new Set(
+  SESSION_TOOL_SERVER_NAMES.map((server) => `mcp__${server}__ask_user_async`),
+);
+
+export function isAsyncQuestionToolDisplayName(name: unknown): boolean {
+  return typeof name === "string" && ASYNC_QUESTION_DISPLAY_NAMES.has(name);
 }
 
 export function sessionToolInputSchema(

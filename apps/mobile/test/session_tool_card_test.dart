@@ -67,6 +67,7 @@ void main() {
     // The id the agent used is shown as the session's name.
     expect(find.text('Sent to Render'), findsOneWidget);
     expect(find.text('Scene 1 is ready'), findsOneWidget);
+    expect(find.textContaining('mcp__sozoro'), findsNothing);
     expect(find.textContaining('mcp__ccpocket'), findsNothing);
     expect(find.text('No reply needed'), findsNothing);
   });
@@ -221,4 +222,77 @@ void main() {
       'mcp__dart__analyze',
     ]);
   });
+
+  testWidgets(
+    'renders both sozoro and legacy ccpocket session tool names identically in cards and lite mode',
+    (tester) async {
+      for (final prefix in ['mcp__sozoro__', 'mcp__ccpocket__']) {
+        final send = '${prefix}send_message';
+        final list = '${prefix}list_sessions';
+        final read = '${prefix}read_session';
+        final later = '${prefix}reply_later';
+        final question = '${prefix}ask_user_async';
+
+        await tester.pumpWidget(
+          _wrap(
+            Column(
+              children: [
+                ToolUseTile(
+                  name: send,
+                  input: const {'to': 'aa11', 'message': 'Scene 1 is ready'},
+                ),
+                ToolUseTile(name: list, input: const {}),
+                ToolUseTile(name: read, input: const {'session': 'aa11'}),
+                ToolUseTile(name: later, input: const {}),
+              ],
+            ),
+            sessions: [_session('aa11', name: 'Render')],
+          ),
+        );
+
+        expect(find.text('Sent to Render'), findsOneWidget);
+        expect(find.text('Checked the other sessions'), findsOneWidget);
+        expect(find.text('Read the latest messages of Render'), findsOneWidget);
+        expect(find.text('Postponed the reply'), findsOneWidget);
+        expect(find.textContaining(prefix), findsNothing);
+
+        expect(
+          isRoutineSessionToolResult(send, 'Delivered to "Render"; reading.'),
+          isTrue,
+        );
+        expect(isRoutineSessionToolResult(list, '1 other session'), isTrue);
+        expect(
+          isRoutineSessionToolResult(read, 'The latest 1 message(s) of "R"'),
+          isTrue,
+        );
+        expect(
+          isRoutineSessionToolResult(later, 'Your reply to "R" is postponed'),
+          isTrue,
+        );
+        expect(
+          isRoutineSessionToolResult(question, 'Question posted. Continue.'),
+          isTrue,
+        );
+
+        final entries = <ChatEntry>[
+          _toolUse('s1', send, {'to': 'Render', 'message': 'x'}),
+          _toolUse('s2', list, {}),
+          _toolUse('q1', question, {'question': 'Where?'}),
+          _toolUse('o1', 'mcp__dart__analyze', {}),
+        ];
+        final keptNames = [
+          for (final entry in liteModeEntries(
+            entries,
+            filter: ChatDisplayFilter.recommended,
+          ))
+            if (entry case ServerChatEntry(
+              message: AssistantServerMessage(:final message),
+            ))
+              for (final part in message.content)
+                if (part is ToolUseContent) part.name,
+        ];
+        expect(keptNames, [send, list, question]);
+      }
+    },
+  );
 }

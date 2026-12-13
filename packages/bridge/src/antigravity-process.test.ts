@@ -1398,6 +1398,46 @@ describe("AntigravityProcess MCP tools", () => {
       ask(plain.transport, "2", ownCall("t2", "send_message"));
       expect(ofType(plain.messages, "permission_request")).toHaveLength(1);
     });
+
+    it("normalizes both mcp_sozoro_ and legacy mcp_ccpocket_ session tool calls", async () => {
+      const sozoroServer = { ...sessionToolServer, name: "sozoro" };
+      const { proc, messages, update } = await startSession(
+        {},
+        { sessionToolServer: sozoroServer },
+      );
+      proc.sendInput("go");
+      update({
+        sessionUpdate: "tool_call",
+        status: "in_progress",
+        toolCallId: "t-new",
+        name: "mcp_sozoro_send_message",
+        kind: "other",
+        title: "Run mcp_sozoro_send_message",
+        rawInput: { toolSummary: "Summary", to: "b", message: "new" },
+      });
+      update({
+        sessionUpdate: "tool_call",
+        status: "in_progress",
+        toolCallId: "t-old",
+        name: "mcp_ccpocket_send_message",
+        kind: "other",
+        title: "Run mcp_ccpocket_send_message",
+        rawInput: { toolSummary: "Summary", to: "b", message: "old" },
+      });
+      const toolUses = ofType(messages, "assistant").flatMap((m) => m.message.content);
+      expect(toolUses).toContainEqual({
+        type: "tool_use",
+        id: "t-new",
+        name: "mcp__sozoro__send_message",
+        input: { to: "b", message: "new" },
+      });
+      expect(toolUses).toContainEqual({
+        type: "tool_use",
+        id: "t-old",
+        name: "mcp__ccpocket__send_message",
+        input: { to: "b", message: "old" },
+      });
+    });
   });
 });
 

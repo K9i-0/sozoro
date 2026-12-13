@@ -36,25 +36,27 @@ describe("performance delivery projection", () => {
   });
 
   it("keeps messages to other sessions as agent conversation, not as other tools", () => {
-    const send = { type: "tool_use", id: "s1", name: "mcp__ccpocket__send_message", input: { to: "Render", message: "Scene 1 is ready" } };
-    const list = { type: "tool_use", id: "s2", name: "mcp__ccpocket__list_sessions", input: {} };
-    const other = { type: "tool_use", id: "o1", name: "mcp__dart__analyze", input: {} };
-    const live = { type: "assistant", message: { id: "a1", role: "assistant", content: [send, list, other] } };
+    for (const server of ["sozoro", "ccpocket"]) {
+      const send = { type: "tool_use", id: "s1", name: `mcp__${server}__send_message`, input: { to: "Render", message: "Scene 1 is ready" } };
+      const list = { type: "tool_use", id: "s2", name: `mcp__${server}__list_sessions`, input: {} };
+      const other = { type: "tool_use", id: "o1", name: "mcp__dart__analyze", input: {} };
+      const live = { type: "assistant", message: { id: "a1", role: "assistant", content: [send, list, other] } };
 
-    expect(performanceMessage(live, RECOMMENDED_PERFORMANCE_FILTER)).toEqual({
-      ...live,
-      message: { ...live.message, content: [send, list] },
-    });
-    expect(
-      performanceMessage(live, { ...ALL_PERFORMANCE_FILTER, subagents: false })!.message,
-    ).toMatchObject({ content: [other] });
-    // The emptied result still says which tool it belongs to.
-    expect(
-      performanceMessage(
-        { type: "tool_result", toolUseId: "s1", toolName: send.name, content: "Delivered" },
-        RECOMMENDED_PERFORMANCE_FILTER,
-      ),
-    ).toEqual({ type: "tool_result", toolUseId: "s1", toolName: send.name, content: "" });
+      expect(performanceMessage(live, RECOMMENDED_PERFORMANCE_FILTER)).toEqual({
+        ...live,
+        message: { ...live.message, content: [send, list] },
+      });
+      expect(
+        performanceMessage(live, { ...ALL_PERFORMANCE_FILTER, subagents: false })!.message,
+      ).toMatchObject({ content: [other] });
+      // The emptied result still says which tool it belongs to.
+      expect(
+        performanceMessage(
+          { type: "tool_result", toolUseId: "s1", toolName: send.name, content: "Delivered" },
+          RECOMMENDED_PERFORMANCE_FILTER,
+        ),
+      ).toEqual({ type: "tool_result", toolUseId: "s1", toolName: send.name, content: "" });
+    }
   });
 
   it("removes large tool inputs, outputs and screenshot payloads while keeping thinking without mutating history", () => {
@@ -100,6 +102,7 @@ describe("performance delivery projection", () => {
     ]) expect(performanceMessage(msg)).toEqual(msg);
     const content = [
       { ...tool, name: "AskUserQuestion" },
+      { ...tool, name: "mcp__sozoro__ask_user_async" },
       { ...tool, name: "mcp__ccpocket__ask_user_async" },
       { ...tool, name: "ExitPlanMode" },
       { type: "tool_use", id: "ig1", name: "ImageGeneration", input: { status: "generating", revisedPrompt: "apple" } },

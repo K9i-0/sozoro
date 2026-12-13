@@ -1,4 +1,7 @@
-import { isSessionToolDisplayName } from "./session-messaging.js";
+import {
+  isAsyncQuestionToolDisplayName,
+  isSessionToolDisplayName,
+} from "./session-messaging.js";
 
 type Message = Record<string, unknown>;
 
@@ -113,7 +116,7 @@ const isPlanWrite = (part: Message): boolean =>
 const isEssentialTool = (part: Message): boolean =>
   part.name === "ExitPlanMode" ||
   part.name === "AskUserQuestion" ||
-  part.name === "mcp__ccpocket__ask_user_async" ||
+  isAsyncQuestionToolDisplayName(part.name) ||
   part.name === "ImageGeneration" ||
   isPlanWrite(part);
 

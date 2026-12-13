@@ -17,68 +17,75 @@ import 'chat_session_cubit_test.dart' show MockBridgeService;
 
 void main() {
   for (final provider in [Provider.claude, Provider.antigravity]) {
-    testWidgets(
-      'keeps $provider MCP questions in filtered chat while working',
-      (tester) async {
-        final bridge = MockBridgeService()
-          ..inputDelivery = true
-          ..antigravityQueues = true;
-        final streaming = StreamingStateCubit();
-        final cubit = ChatSessionCubit(
-          sessionId: 's',
-          provider: provider,
-          bridge: bridge,
-          streamingCubit: streaming,
-        );
-        addTearDown(() async {
-          await cubit.close();
-          await streaming.close();
-          bridge.dispose();
-        });
-        const msg = AssistantServerMessage(
-          message: AssistantMessage(
-            id: 'm',
-            role: 'assistant',
-            model: 'test',
-            content: [
-              ToolUseContent(
-                id: 'tool-1',
-                name: 'mcp__ccpocket__ask_user_async',
-                input: {'question': 'Where?', 'options': 'Here\nThere'},
-              ),
-            ],
-          ),
-        );
-        bridge.emitMessage(const StatusMessage(status: ProcessStatus.running));
-        bridge.emitMessage(msg);
-        expect(liteModeEntries([ServerChatEntry(msg)]), hasLength(1));
-        await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: appLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            theme: AppTheme.darkTheme,
-            home: Scaffold(
-              body: BlocProvider.value(
-                value: cubit,
-                child: const SingleChildScrollView(
-                  child: ServerMessageWidget(message: msg),
+    for (final toolName in [
+      'mcp__sozoro__ask_user_async',
+      'mcp__ccpocket__ask_user_async',
+    ]) {
+      testWidgets(
+        'keeps $provider MCP questions ($toolName) in filtered chat while working',
+        (tester) async {
+          final bridge = MockBridgeService()
+            ..inputDelivery = true
+            ..antigravityQueues = true;
+          final streaming = StreamingStateCubit();
+          final cubit = ChatSessionCubit(
+            sessionId: 's',
+            provider: provider,
+            bridge: bridge,
+            streamingCubit: streaming,
+          );
+          addTearDown(() async {
+            await cubit.close();
+            await streaming.close();
+            bridge.dispose();
+          });
+          final msg = AssistantServerMessage(
+            message: AssistantMessage(
+              id: 'm',
+              role: 'assistant',
+              model: 'test',
+              content: [
+                ToolUseContent(
+                  id: 'tool-1',
+                  name: toolName,
+                  input: const {'question': 'Where?', 'options': 'Here\nThere'},
+                ),
+              ],
+            ),
+          );
+          bridge.emitMessage(
+            const StatusMessage(status: ProcessStatus.running),
+          );
+          bridge.emitMessage(msg);
+          expect(liteModeEntries([ServerChatEntry(msg)]), hasLength(1));
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: BlocProvider.value(
+                  value: cubit,
+                  child: SingleChildScrollView(
+                    child: ServerMessageWidget(message: msg),
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pump();
-        expect(cubit.state.approval, const ApprovalState.none());
-        expect(find.text('Where?'), findsOneWidget);
-        await tester.tap(find.text('There'));
-        await tester.pump();
-        final input = bridge.sentMessages
-            .map((m) => jsonDecode(m.toJson()))
-            .singleWhere((m) => m['type'] == 'input');
-        expect(input['text'], '> Where?\n\nThere');
-        expect(input['delivery'], 'steer');
-      },
-    );
+          );
+          await tester.pump();
+          expect(cubit.state.approval, const ApprovalState.none());
+          expect(find.text('Where?'), findsOneWidget);
+          await tester.tap(find.text('There'));
+          await tester.pump();
+          final input = bridge.sentMessages
+              .map((m) => jsonDecode(m.toJson()))
+              .singleWhere((m) => m['type'] == 'input');
+          expect(input['text'], '> Where?\n\nThere');
+          expect(input['delivery'], 'steer');
+        },
+      );
+    }
   }
 
   testWidgets('keeps optional RPC questions inline and answers via RPC', (

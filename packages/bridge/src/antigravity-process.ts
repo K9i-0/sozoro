@@ -14,7 +14,7 @@ import { extractImagePathsFromText } from "./image-store.js";
 import { deleteBrandEnv, readBrandEnv } from "./env.js";
 import { extractMarkdownImages } from "./markdown-images.js";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
-import { SESSION_TOOL_SERVER_NAME } from "./session-messaging.js";
+import { SESSION_TOOL_SERVER_NAMES } from "./session-messaging.js";
 import type { SessionToolServerSpec } from "./session-tool-relay.js";
 import {
   resolveBridgeCommand,
@@ -1032,7 +1032,10 @@ function questionsFromAskQuestion(rawInput: Record<string, unknown>): Array<Reco
  * An MCP tool call. Antigravity reports every one as its own `call_mcp_tool`
  * of kind `execute`, which would otherwise show as a shell command.
  */
-const SESSION_TOOL_PREFIX = `mcp_${SESSION_TOOL_SERVER_NAME}_`;
+const SESSION_TOOL_PREFIXES = SESSION_TOOL_SERVER_NAMES.map((server) => ({
+  server,
+  prefix: `mcp_${server}_`,
+}));
 
 function mcpToolFromAcp(
   update: Record<string, unknown>,
@@ -1047,15 +1050,17 @@ function mcpToolFromAcp(
   const name = stringOr(update.name);
   // The Bridge's own server, passed in `session/new`, is reported under the
   // name the model sees instead: `mcp_<server>_<tool>`, arguments inline.
-  if (name.startsWith(SESSION_TOOL_PREFIX)) {
-    const tool = name.slice(SESSION_TOOL_PREFIX.length);
-    const { toolSummary: _summary, ...args } = rawInput;
-    return {
-      key: `${SESSION_TOOL_SERVER_NAME}/${tool}`,
-      toolName: `mcp__${SESSION_TOOL_SERVER_NAME}__${tool}`,
-      input: args,
-      sessionServer: true,
-    };
+  for (const { server, prefix } of SESSION_TOOL_PREFIXES) {
+    if (name.startsWith(prefix)) {
+      const tool = name.slice(prefix.length);
+      const { toolSummary: _summary, ...args } = rawInput;
+      return {
+        key: `${server}/${tool}`,
+        toolName: `mcp__${server}__${tool}`,
+        input: args,
+        sessionServer: true,
+      };
+    }
   }
   if (name !== "call_mcp_tool") return undefined;
   const server = stringOr(rawInput.ServerName);

@@ -494,7 +494,7 @@ class _ToolUseTileState extends State<ToolUseTile> {
       );
     }
     final question = widget.input['question'];
-    if (widget.name == asyncQuestionToolName &&
+    if (isAsyncQuestionToolName(widget.name) &&
         question is String &&
         question.trim().isNotEmpty) {
       final options = widget.input['options'];
