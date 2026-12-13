@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import type { BridgeWebSocketServer } from "../websocket.js";
@@ -945,7 +945,7 @@ describe("Sozoro assistant and multi-project actions", () => {
       .toMatchObject({ bot: { sozoroAssistant: true } });
   });
 
-  it("restricts regular bots to exact roots and auto-runs only explicit assigned renames", async () => {
+  it("restricts regular bots to assigned trees and auto-runs only explicit assigned renames", async () => {
     const { edit, chat, command, home, other, workspace, store } = await setup();
     await edit(false);
     const rename = (tools: SessionToolHost) => tools.call("change_project",
@@ -961,6 +961,78 @@ describe("Sozoro assistant and multi-project actions", () => {
     await chat("Projectの名前をNewにして", rename);
     expect(workspace.getProject("project")?.name).toBe("New");
     expect(store.operations.at(-1)).toMatchObject({ status: "done", executionMode: "auto" });
+  });
+
+  it("lists and confirms five nested repositories for creation and editing without extra shares", async () => {
+    const { edit, chat, command, home, projects, workspace, store, bot, service } = await setup();
+    await edit(false);
+    const directory = join(home, "repos");
+    const roots = ["web", "api", "ios", "android", "docs"].map(name => join(directory, name));
+    const storedPaths = roots.map(path => join(projects[0].rootPaths[0], "repos", basename(path)));
+    for (const root of roots) mkdirSync(root, { recursive: true });
+    const result = await chat("list", t => t.call("list_project_options", { directory })) as { text: string };
+    expect(JSON.parse(result.text).folders.sort()).toEqual([...roots].sort());
+    expect(service.scope.matchProject(bot, roots[0])).toBeUndefined();
+    for (const projectId of [undefined, "project"]) {
+      expect(await chat("group", t => t.call("change_project", {
+        projectId, name: "Group", roots: JSON.stringify(projectId ? storedPaths : roots),
+      }))).toMatchObject({ text: expect.stringContaining("awaiting_user_confirmation") });
+      const op = store.operations.at(-1)!;
+      expect(op.action).toMatchObject({ roots, storedPaths });
+      expect(workspace.getProject("project")?.name).toBe("Project");
+      expect(workspace.listProjects()).toHaveLength(projectId ? 3 : 2);
+      await command("execute", { operationId: op.id, action: op.action });
+      expect(workspace.listProjects().filter(p => p.name === "Group").at(-1)?.rootPaths).toEqual(storedPaths);
+      expect(bot.projectIds).toEqual(["project"]);
+    }
+    expect(workspace.getProject("project")?.rootPaths).toEqual(storedPaths);
+  });
+
+  it("accepts a separately assigned alias nested in an assigned folder", async () => {
+    const { chat, edit, home, other, projects, workspace, service, store } = await setup();
+    const alias = join(projects[0].rootPaths[0], "alias");
+    symlinkSync(other, alias, "dir");
+    mkdirSync(join(other, "repo"));
+    await workspace.updateProject("other", "Other", [alias]);
+    const folder = service.scope.projects().find(p => p.folderPath && p.roots[0] === home)!;
+    await edit(false, [folder.id]);
+    const listed = await chat("list", t => t.call("list_project_options", {})) as { text: string };
+    expect(JSON.parse(listed.text)).toMatchObject([{ id: folder.id, includesDescendants: true }]);
+    // WorkspaceStore lists the parent first, before the explicitly assigned alias.
+    await edit(false, ["project", "other"]);
+    const child = join(alias, "repo");
+    await chat("create", t => t.call("change_project", { name: "Group", roots: JSON.stringify([child]) }));
+    expect(store.operations.at(-1)?.action).toMatchObject({ roots: [join(other, "repo")], storedPaths: [child] });
+  });
+
+  it("rejects escapes, invalid directories, expanded one-turn shares and link swaps after approval", async () => {
+    const { chat, command, home, other, store, workspace } = await setup();
+    const child = join(home, "child");
+    const link = join(home, "link");
+    const file = join(home, "file");
+    const sibling = home + "-extra";
+    const sharedChild = join(other, "nested");
+    for (const path of [child, sibling, sharedChild]) mkdirSync(path);
+    writeFileSync(file, "");
+    symlinkSync(other, link, "dir");
+    const selectedProjects = [{ name: "Other", id: "other", roots: [other] }];
+    await chat("check", async t => {
+      const list = await t.call("list_project_options", { directory: home });
+      expect(JSON.parse(list.text).folders).toEqual([child]);
+      for (const path of [link, join(link, "nested"), sibling, file, sharedChild, "child",
+        home + "/../project/child", join(home, "missing")]) {
+        expect(await t.call("list_project_options", { directory: path })).toMatchObject({ isError: true });
+        expect(await t.call("change_project", { name: "Bad", roots: JSON.stringify([path]) }))
+          .toMatchObject({ isError: true });
+      }
+    }, { selectedProjects });
+    expect(store.operations).toHaveLength(0);
+    await chat("create", t => t.call("change_project", { name: "Group", roots: JSON.stringify([child]) }));
+    const op = store.operations.at(-1)!;
+    rmSync(child, { recursive: true });
+    symlinkSync(other, child, "dir");
+    await expect(command("execute", { operationId: op.id, action: op.action })).rejects.toThrow("scope_changed");
+    expect(workspace.listProjects()).toHaveLength(2);
   });
 
   it("isolates selected targets for a single request and requires a real approved proposal", async () => {

@@ -1,9 +1,11 @@
-import { statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { opendirSync, statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import { isPathWithinAllowedDirectory } from "../path-utils.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { normalizeWorkspaceRoots, projectsMessage } from "../websocket/workspaces.js";
 import { type BotRecord, type ProjectAction, projectAction, requireBot } from "./protocol.js";
-import { type BotScope, canonical, sameRoots } from "./scope.js";
+import { type BotProject, type BotScope, canonical, sameRoots } from "./scope.js";
 import type { BotStore } from "./store.js";
 
 type Selection = ProjectAction["selected"];
@@ -24,8 +26,7 @@ export class ProjectActions {
     return [...assigned, ...extra.filter(item => !bot.projectIds.includes(item.id))];
   }
 
-  preview(bot: BotRecord, selected: Selection, projectId: string | undefined, name: string, roots: string[]): ProjectAction {
-    const catalog = this.catalog(bot, selected);
+  private resolver(bot: BotRecord, catalog: BotProject[], projectId?: string) {
     const target = catalog.find(p => !p.folderPath && p.id === projectId);
     requireBot(projectId === undefined || target, "scope_changed");
     // BotScope exposes canonical roots. WorkspaceStore must retain the
@@ -35,11 +36,64 @@ export class ProjectActions {
       const originals = p.folderPath ? [p.folderPath] : this.server.workspaceStore?.getProject(p.id)?.rootPaths;
       if (originals) p.roots.forEach((root, i) => paths.set(root, originals[i]));
     }
-    const storedPaths = roots.map(root => paths.get(root) ?? "");
-    requireBot(roots.length && roots.length <= 128 && new Set(roots).size === roots.length &&
-      roots.every((root, i) => paths.has(root) && canonical(storedPaths[i]) === root &&
-        statSync(root, { throwIfNoEntry: false })?.isDirectory()) &&
-      sameRoots(storedPaths, normalizeWorkspaceRoots(this.server, storedPaths).roots), "scope_changed");
+    // A one-turn selection grants exact roots only. Never expand session scope.
+    const assigned = new Set(catalog.filter(p => bot.projectIds.includes(p.id)).flatMap(p => p.roots));
+    const folder = (input: string, assignedOnly = false) => {
+      if (!input || input.length > 4096 || resolve(input) !== input) return;
+      for (const [base, original] of paths) {
+        if (assignedOnly && !assigned.has(base)) continue;
+        for (const prefix of new Set([base, original])) {
+          if (!isPathWithinAllowedDirectory(input, prefix)) continue;
+          const suffix = relative(prefix, input);
+          if (suffix && !assigned.has(base)) continue;
+          const root = join(base, suffix);
+          const stored = paths.get(root) ?? join(original, suffix);
+          // Reject redirected components, including a link replaced after preview.
+          // A more specific, separately assigned root may itself be an alias.
+          if (this.scope.allowedPath(input) !== root) continue;
+          if (canonical(stored) !== root ||
+              !statSync(root, { throwIfNoEntry: false })?.isDirectory() ||
+              normalizeWorkspaceRoots(this.server, [stored]).roots?.[0] !== stored) return;
+          return { root, stored };
+        }
+      }
+    };
+    return { folder, target };
+  }
+
+  options(bot: BotRecord, selected: Selection, directory?: string) {
+    const catalog = this.catalog(bot, selected);
+    if (directory === undefined) return catalog.map(p => ({ ...p, includesDescendants: bot.projectIds.includes(p.id) }));
+    const { folder } = this.resolver(bot, catalog);
+    const parent = folder(directory, true);
+    requireBot(parent, "scope_changed");
+    const folders: string[] = [];
+    const dir = opendirSync(parent.root);
+    try {
+      for (let count = 0; count < 1024 && folders.length < 128; count++) {
+        const entry = dir.readSync();
+        if (!entry) return { folders, truncated: false };
+        if (!entry.isDirectory()) continue;
+        const child = folder(join(parent.root, entry.name), true);
+        if (child) folders.push(child.root);
+      }
+      return { folders, truncated: true };
+    } finally {
+      dir.closeSync();
+    }
+  }
+
+  preview(bot: BotRecord, selected: Selection, projectId: string | undefined, name: string, inputs: string[]): ProjectAction {
+    const { folder, target } = this.resolver(bot, this.catalog(bot, selected), projectId);
+    requireBot(inputs.length && inputs.length <= 128, "scope_changed");
+    const resolved = inputs.map(input => {
+      const item = folder(input);
+      requireBot(item, "scope_changed");
+      return item;
+    });
+    const roots = resolved.map(item => item.root);
+    const storedPaths = resolved.map(item => item.stored);
+    requireBot(new Set(roots).size === roots.length, "scope_changed");
     const affected = target && !sameRoots(target.roots, roots)
       ? this.store.bots.filter(b => b.projectIds.includes(target.id)).map(b => ({
           id: b.id, name: b.name,

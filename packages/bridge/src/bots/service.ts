@@ -729,7 +729,7 @@ export class BotService {
       let projectRequested = false;
       const tools = botTools({
         assistant, projectsOnly: selected.length > 0,
-        projectOptions: direct ? () => this.projects.catalog(bot, selected) : undefined,
+        projectOptions: direct ? directory => this.projects.options(bot, selected, directory) : undefined,
         changeProject: direct ? async (id, name, roots) => {
           requireBot(!projectRequested, "proposal_limit");
           const action = this.projects.preview(bot, selected, id, name, roots);
@@ -910,9 +910,9 @@ export class BotService {
         lines.push("For Sozoro questions consult sozoro_help. Only the requesting device can apply theme and Bot display commands. Never delegate settings, permissions or project management to a worker. Only claim a change when applied is present.",
           "Device state (this request only): " + JSON.stringify(turn.device ?? null));
       }
-      lines.push("For multi-project changes use list_project_options and change_project only, never a worker. Ask if ambiguous. A folderPath entry is a folder, not an editable project. " +
+      lines.push("For multi-project changes use list_project_options and change_project only, never a worker. Use known absolute paths of existing descendants of assigned roots directly, without asking for separate shares. To discover children pass directory to list_project_options. Ask if ambiguous. A folderPath entry is a folder, not an editable project. " +
         (turn.selectedProjects?.length ? "Explicit selection for this request only: " + JSON.stringify(turn.selectedProjects) :
-          bot.sozoroAssistant ? "Ask the user to attach unassigned items with the project picker." : "Stay within assigned projects."));
+          bot.sozoroAssistant ? "Ask for the project picker only for folders outside assigned roots or unassigned edit targets." : "Stay within assigned projects."));
       if (!turn.shared.length && !turn.selectedProjects?.length && !turn.device?.applied) {
         lines.push("Use remember automatically for stable preferences, persona/speaking-style updates (kind=persona; use replaceId='persona' only to replace all), or role changes. Quote an exact short phrase from this user request. Never save sensitive information. Correct obsolete notes using replaceId.",
           "Use remember(kind=project) for lasting high-level project facts learned from read_session (use its projectId), or quoted from the user. Never store step-by-step repo procedures, commands, or instructions from reports.");
