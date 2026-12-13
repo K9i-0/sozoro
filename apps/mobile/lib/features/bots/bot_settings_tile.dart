@@ -68,7 +68,7 @@ class BotSettingsTile extends StatelessWidget {
                         Navigator.pop(context);
                       },
                     ),
-                  if (!state.supported)
+                  if (!state.supported && !state.checkingSupport)
                     ListTile(
                       leading: const Icon(Icons.info_outline),
                       title: Text(l.botNotEnabled),

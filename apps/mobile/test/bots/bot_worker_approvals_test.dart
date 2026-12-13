@@ -390,6 +390,31 @@ void main() {
     expect(actions.single['sessionId'], 'b');
   });
 
+  testWidgets(
+    'a reconnect requires selecting a pending review again without reporting expiry',
+    (tester) async {
+      await mount(tester, [_worker('a')]);
+      await tap(tester, 'bot_worker_approvals');
+      final previous = bots.workerApprovals('bot').single;
+      expect(key('worker_approve'), findsOneWidget);
+      bridge.suspendForBackground();
+      await tester.pump();
+      await tester.pump();
+      expect(key('worker_approve'), findsNothing);
+      expect(find.text('Expired'), findsNothing);
+      final ready = connect([_worker('a')]);
+      await tester.pump();
+      await ready;
+      await tester.pumpAndSettle();
+      expect(find.text('Expired'), findsNothing);
+      expect(bots.respondToWorker(previous, WorkerDecision.approve), isFalse);
+      expect(key('worker_approve'), findsNothing);
+      await tap(tester, 'worker_review_a');
+      await tap(tester, 'worker_approve');
+      expect(actions.single['sessionId'], 'a');
+    },
+  );
+
   testWidgets('a rename updates an open review without changing its request', (
     tester,
   ) async {

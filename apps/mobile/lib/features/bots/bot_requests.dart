@@ -446,7 +446,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
     final kind = _start ? 'start' : _kind ?? (!waiting ? 'send' : null);
     final stop = kind == 'stop';
     final valid = _start ? matchedProject != null : actions.contains(kind);
-    final ready = valid && state.visible && !_stopping;
+    final ready = valid && state.ready && !_stopping;
     final showScopeChanged =
         (_start && _project != null && matchedProject == null) ||
         (!_start &&

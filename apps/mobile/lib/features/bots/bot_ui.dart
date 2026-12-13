@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +11,9 @@ import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import '../../services/bridge_service.dart';
 import '../../widgets/provider_selector.dart';
+import '../chat_session/widgets/reconnect_banner.dart'
+    show kReconnectIndicatorDelay;
+import '../session_list/widgets/session_reconnect_banner.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../settings/state/settings_cubit.dart';
 import '../workspace/workspace_layout_metrics.dart';
@@ -185,9 +191,19 @@ Future<void> botAction(
   BuildContext context,
   Future<void> Function() action,
 ) async {
+  final cubit = context.read<BotCubit?>();
+  if (cubit?.state.restoring == true) return;
+  final bridgeId = cubit?.bridgeId;
   try {
     await action();
   } catch (e) {
+    if (cubit != null && cubit.state.restoring) {
+      final next = await cubit.stream.firstWhere(
+        (state) => !state.restoring || state.error != null,
+        orElse: () => cubit.state,
+      );
+      if (!next.ready || cubit.isClosed || bridgeId != cubit.bridgeId) return;
+    }
     if (context.mounted) botFeedback(context, e);
   }
 }
@@ -320,6 +336,30 @@ class BotErrorBanner extends StatelessWidget {
   }
 }
 
+/// Start the delay on return to the foreground, even if the socket was
+/// suspended for much longer. Bot commands are never queued offline.
+class BotReconnectNotice extends HookWidget {
+  const BotReconnectNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final lifecycle = useAppLifecycleState();
+    final active = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    final show = useState(false);
+    useEffect(() {
+      if (!active) {
+        show.value = false;
+        return null;
+      }
+      final timer = Timer(kReconnectIndicatorDelay, () => show.value = true);
+      return timer.cancel;
+    }, [active]);
+    return show.value
+        ? const SessionReconnectBanner()
+        : const SizedBox.shrink();
+  }
+}
+
 class BotScreenUnavailable extends StatelessWidget {
   const BotScreenUnavailable({super.key, this.code});
   final String? code;
@@ -327,13 +367,21 @@ class BotScreenUnavailable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<BotCubit>();
-    final error = code ?? cubit.state.error;
+    final state = cubit.state;
+    final error = code == 'disconnected' && state.checkingSupport
+        ? null
+        : code == 'disconnected' && cubit.bridge.isConnected
+        ? 'disabled'
+        : code ?? state.error;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: error == null
             ? const CircularProgressIndicator.adaptive()
-            : BotErrorBanner(error, retry: cubit.refresh),
+            : BotErrorBanner(
+                error,
+                retry: state.canRefresh ? cubit.refresh : null,
+              ),
       ),
     );
   }

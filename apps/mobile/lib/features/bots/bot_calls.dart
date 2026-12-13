@@ -31,7 +31,7 @@ class SessionCallButton extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       tooltip: AppLocalizations.of(context).botCall,
       icon: const Icon(Icons.call_outlined, size: 18),
-      onPressed: () => _chooseBot(context, [sessionId]),
+      onPressed: state.ready ? () => _chooseBot(context, [sessionId]) : null,
     );
   }
 }
@@ -47,7 +47,8 @@ class BotCallButton extends StatelessWidget {
     return IconButton(
       key: ValueKey('bot_call_${bot.id}'),
       tooltip: bot.calling ? l.botConnected : l.botCall,
-      onPressed: cubit.state.activeCall != null || bot.calling
+      onPressed:
+          !cubit.state.ready || cubit.state.activeCall != null || bot.calling
           ? null
           : () => botAction(context, () => cubit.call(bot.id, [], [])),
       icon: Icon(bot.calling ? Icons.call_rounded : Icons.call_outlined),
@@ -71,7 +72,7 @@ Future<void> _chooseBot(BuildContext context, List<String> selected) async {
   final cubit = context.read<BotCubit>();
   final l = AppLocalizations.of(context);
   await cubit.refresh();
-  if (!context.mounted || !cubit.state.visible) return;
+  if (!context.mounted || !cubit.state.ready) return;
   final candidates = cubit.state.bots
       .where((bot) => bot.isCodex && selected.every(bot.sessionIds.contains))
       .toList();

@@ -146,7 +146,7 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
 
   Future<void> _manageProjects() async {
     final cubit = context.read<BotCubit>();
-    if (!cubit.state.visible || _bridgeId != cubit.bridgeId) return;
+    if (!cubit.state.ready || _bridgeId != cubit.bridgeId) return;
     await showProjectManagerSheet(
       context: context,
       bridge: widget.bridge,
@@ -187,7 +187,7 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
     final validSelected = state.loaded
         ? projects.map((p) => p.id).where(_selected.contains).toSet()
         : Set<String>.from(_selected);
-    final canManage = state.visible && _bridgeId == cubit.bridgeId;
+    final canManage = state.ready && _bridgeId == cubit.bridgeId;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
 
     return Padding(
@@ -240,7 +240,7 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
                   width: double.infinity,
                   child: FilledButton(
                     key: const ValueKey('bot_project_picker_done'),
-                    onPressed: _confirm,
+                    onPressed: canManage ? _confirm : null,
                     child: Text(l.done),
                   ),
                 ),

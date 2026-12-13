@@ -213,7 +213,7 @@ class BotComposer extends HookWidget {
         : null;
     final inInstructionMode = instruction != null;
     final inScheduleMode = schedule != null;
-    final validationError = instruction == null
+    final validationError = instruction == null || botState.restoring
         ? null
         : validateBotInstructionTarget(instruction, thread, botState);
     final instructionProjectPath = instruction == null
@@ -684,6 +684,7 @@ class BotComposer extends HookWidget {
     final direct = settings?.openGalleryDirectly ?? false;
 
     Future<void> send() async {
+      if (!cubit.state.ready) return;
       final submittedText = controller.text;
       final content = submittedText.trim();
       if (sending.value || (content.isEmpty && !hasFiles)) return;
@@ -857,6 +858,7 @@ class BotComposer extends HookWidget {
 
     final draftEmpty = !hasInputText.value && !hasFiles;
     final canSend =
+        botState.ready &&
         !sending.value &&
         !draftEmpty &&
         (!inInstructionMode || validationError == null);
@@ -919,7 +921,7 @@ class BotComposer extends HookWidget {
                           padding: const EdgeInsets.only(bottom: 6),
                           child: BotErrorBanner(validationError),
                         )
-                      else if (sendError.value != null)
+                      else if (sendError.value != null && !botState.restoring)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: BotErrorBanner(sendError.value!),
@@ -985,7 +987,7 @@ class BotComposer extends HookWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            onPressed: sending.value
+                            onPressed: sending.value || !botState.ready
                                 ? null
                                 : () async {
                                     final ids = await showBotProjectPicker(
@@ -1101,9 +1103,11 @@ class BotComposer extends HookWidget {
                             onShareClaude: shareClaude,
                             onToggleVoice: voice.toggle,
                             onSend: send,
-                            onInterrupt: () => botAction(context, () async {
-                              await cubit.send('interrupt', id: bot.id);
-                            }),
+                            onInterrupt: !botState.ready
+                                ? null
+                                : () => botAction(context, () async {
+                                    await cubit.send('interrupt', id: bot.id);
+                                  }),
                           ),
                         ),
                       ),
@@ -1465,7 +1469,7 @@ class _BotComposerToolbar extends StatelessWidget {
   final ValueChanged<String> onShareClaude;
   final VoidCallback onToggleVoice;
   final VoidCallback onSend;
-  final VoidCallback onInterrupt;
+  final VoidCallback? onInterrupt;
 
   @override
   Widget build(BuildContext context) {

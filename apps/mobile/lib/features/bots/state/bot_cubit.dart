@@ -43,7 +43,23 @@ class BotCubit extends Cubit<BotState> {
         if (status == BridgeConnectionState.connected) {
           _syncCapabilities();
         } else {
-          _reset();
+          final live = bridge;
+          // The stream is asynchronous. A failed write or a very short
+          // suspension can already be reconnecting by the time we listen.
+          final transientDisconnect =
+              status == BridgeConnectionState.disconnected &&
+              live is BridgeService &&
+              (live.isBackgroundConnectionPaused ||
+                  live.currentBridgeConnectionState ==
+                      BridgeConnectionState.reconnecting);
+          _reset(
+            retainSnapshot:
+                transientDisconnect ||
+                status == BridgeConnectionState.reconnecting,
+            checkingSupport:
+                transientDisconnect ||
+                status != BridgeConnectionState.disconnected,
+          );
         }
       }),
       bridge.sessionList.listen((sessions) {
@@ -96,7 +112,11 @@ class BotCubit extends Cubit<BotState> {
   final BotClient client;
   final AudioFactory _audioFactory;
   final String? Function()? bridgeIdentity;
-  String? get bridgeId => bridgeIdentity?.call() ?? bridge.httpBaseUrl;
+  String? get _reportedBridgeId => bridgeIdentity?.call() ?? bridge.httpBaseUrl;
+  // The instance ID is briefly absent between connect() and session_list.
+  // Keep the draft, scroll controller and artwork keyed to the same instance.
+  String? _snapshotBridgeId;
+  String? get bridgeId => _snapshotBridgeId ?? _reportedBridgeId;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   final _watching = <String, int>{};
   final _icons = BotArtworkCache();
@@ -107,19 +127,41 @@ class BotCubit extends Cubit<BotState> {
   int _generation = 0;
   int _serial = 0;
   Timer? _debounce;
+  bool _refreshAfterRestore = false;
   BotAudio? _audio;
   String? _pendingLink;
   ValueChanged<String>? onOpen;
   ValueChanged<BotProfile>? onReport;
 
-  void _reset({bool keepSupport = false, bool checkingSupport = true}) {
+  void _reset({
+    bool keepSupport = false,
+    bool checkingSupport = true,
+    bool retainSnapshot = false,
+  }) {
     _generation++;
     _debounce?.cancel();
     _debounce = null;
+    _refreshAfterRestore = false;
     _loading.clear();
     _icons.disconnect();
-    client.reset();
+    final restoring = retainSnapshot && state.loaded && state.visible;
+    // The Bridge may have already accepted a command. Don't tell the user to
+    // reconnect manually or automatically retry an unacknowledged operation.
+    client.reset(restoring ? 'timeout' : 'disconnected');
     unawaited(hangup(notify: false));
+    if (restoring) {
+      emit(
+        state.copyWith(
+          restoring: true,
+          checkingSupport: true,
+          supported: false,
+          error: null,
+          callError: null,
+        ),
+      );
+      return;
+    }
+    _snapshotBridgeId = null;
     emit(
       BotState(
         display: state.display,
@@ -142,6 +184,9 @@ class BotCubit extends Cubit<BotState> {
     if (!bridge.isConnected) return;
     final flags = capabilities();
     if (flags == null) return;
+    if (_snapshotBridgeId != null && _snapshotBridgeId != _reportedBridgeId) {
+      _reset();
+    }
     if (!flags.contains('bots_v1')) {
       if (state.supported || state.checkingSupport) {
         _reset(checkingSupport: false);
@@ -149,6 +194,7 @@ class BotCubit extends Cubit<BotState> {
       return;
     }
     final enable = !state.supported;
+    _snapshotBridgeId = _reportedBridgeId;
     final calls = flags.contains('bot_calls_v1');
     if (!calls && state.activeCall != null) unawaited(hangup());
     emit(
@@ -208,7 +254,7 @@ class BotCubit extends Cubit<BotState> {
 
   void consumeLink() {
     final id = _pendingLink;
-    if (!state.visible || !state.loaded || id == null || onOpen == null) return;
+    if (!state.ready || !state.loaded || id == null || onOpen == null) return;
     _pendingLink = null;
     if (state.bot(id) != null) onOpen!(id);
   }
@@ -217,7 +263,7 @@ class BotCubit extends Cubit<BotState> {
   /// open surfaces are hydrated from the new, capability-checked list.
   void watch(String id) {
     _watching.update(id, (v) => v + 1, ifAbsent: () => 1);
-    if (state.visible) unawaited(load(id));
+    if (state.ready) unawaited(load(id));
   }
 
   void unwatch(String id) {
@@ -230,7 +276,7 @@ class BotCubit extends Cubit<BotState> {
   }
 
   void _schedule() {
-    if (!state.visible || _debounce != null) return;
+    if (!state.canRefresh || _debounce != null) return;
     _debounce = Timer(const Duration(milliseconds: 130), () {
       _debounce = null;
       unawaited(refresh());
@@ -241,15 +287,36 @@ class BotCubit extends Cubit<BotState> {
   bool get firstBot => _firstBot && state.bots.isEmpty;
 
   Future<void> refresh() async {
-    if (!state.visible) return;
+    if (!state.canRefresh || !bridge.isConnected) return;
+    if (state.restoring && _loading.containsKey('list')) {
+      // A stream of updates must not keep superseding a slow list + get.
+      _refreshAfterRestore = true;
+      return;
+    }
     final serial = _loading['list'] = ++_serial;
     try {
       final data = await client.request({'op': 'list'});
       if (_loading['list'] != serial || isClosed) return;
       final bots = botRows(data['bots']).map(BotProfile.new).toList();
-      _firstBot = data['firstBot'] == true;
       final ids = bots.map((bot) => bot.id).toSet();
       final projects = botRows(data['projects']).map(BotProject.new).toList();
+      final restoring = state.restoring;
+      // Never enable a command using a thread from the old socket. Publish
+      // the new list and open threads together, and discard unwatched caches.
+      final threads = restoring
+          ? <String, BotThread>{}
+          : (Map.of(state.threads)..removeWhere((id, _) => !ids.contains(id)));
+      if (restoring) {
+        final watched = _watching.keys.where(ids.contains).toList();
+        await Future.wait(
+          watched.map((id) async {
+            threads[id] = await _fetchThread(id);
+          }),
+        );
+        if (_loading['list'] != serial || isClosed) return;
+      }
+      _firstBot = data['firstBot'] == true;
+      _snapshotBridgeId = _reportedBridgeId;
       _icons.retain(bridgeId, bots);
       _forgetDeleted(ids);
       if (state.activeCall != null && !ids.contains(state.activeCall!.botId)) {
@@ -258,12 +325,12 @@ class BotCubit extends Cubit<BotState> {
       final previous = state;
       emit(
         state.copyWith(
+          restoring: false,
           loaded: true,
           bots: bots,
           projects: projects,
           error: null,
-          threads: Map.of(state.threads)
-            ..removeWhere((id, _) => !ids.contains(id)),
+          threads: threads,
         ),
       );
       for (final bot in state.newReportsSince(previous)) {
@@ -271,22 +338,43 @@ class BotCubit extends Cubit<BotState> {
       }
       consumeLink();
       final needed = {..._watching.keys, ?state.activeCall?.botId};
-      await Future.wait(needed.where(ids.contains).map(load));
+      await Future.wait(
+        needed
+            .where(
+              (id) =>
+                  ids.contains(id) && (!restoring || !threads.containsKey(id)),
+            )
+            .map(load),
+      );
     } catch (e) {
       if (_loading['list'] == serial && !isClosed) {
+        if (botErrorCode(e) == 'bot_not_found') _schedule();
         emit(state.copyWith(error: botErrorCode(e)));
+      }
+    } finally {
+      if (_loading['list'] == serial) {
+        _loading.remove('list');
+        if (_refreshAfterRestore) {
+          _refreshAfterRestore = false;
+          _schedule();
+        }
       }
     }
   }
 
+  Future<BotThread> _fetchThread(String id) async {
+    final data = await client.request({'op': 'get', 'botId': id});
+    final thread = BotThread(data);
+    if (thread.bot.id != id) throw const BotException('unavailable');
+    return thread;
+  }
+
   Future<void> load(String id) async {
-    if (!state.visible) return;
+    if (!state.ready) return;
     final serial = _loading[id] = ++_serial;
     try {
-      final data = await client.request({'op': 'get', 'botId': id});
+      final thread = await _fetchThread(id);
       if (_loading[id] != serial || isClosed) return;
-      final thread = BotThread(data);
-      if (thread.bot.id != id) return;
       emit(
         state.copyWith(threads: {...state.threads, id: thread}, error: null),
       );
@@ -298,6 +386,7 @@ class BotCubit extends Cubit<BotState> {
   }
 
   Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
+    if (state.restoring) throw const BotException('disconnected');
     if (!state.visible) throw const BotException('disabled');
     final generation = _generation;
     final result = await client.request({'op': op, 'botId': ?id, ...args});
@@ -385,7 +474,7 @@ class BotCubit extends Cubit<BotState> {
     List<String> targets,
     List<String> shared,
   ) async {
-    if (state.activeCall != null || !state.visible || !state.canCall) {
+    if (state.activeCall != null || !state.ready || !state.canCall) {
       throw const BotException('calls_unavailable');
     }
     if (targets.length > 32) throw const BotException('too_many_targets');

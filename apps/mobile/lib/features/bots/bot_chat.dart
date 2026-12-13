@@ -249,7 +249,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   }
 
   Future<void> _menu(String value) async {
-    if (!mounted) return;
+    if (!mounted || !_cubit.state.ready) return;
     final thread = _cubit.state.threads[widget.id];
     if (thread == null) return;
     final l = AppLocalizations.of(context);
@@ -336,7 +336,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     final l = AppLocalizations.of(context);
     final thread = state.threads[widget.id];
     final bot = thread?.bot ?? state.bot(widget.id);
-    if (bot != null && thread != null) {
+    if (bot != null && thread != null && state.ready) {
       _markWhenVisible(bot);
     } else {
       _marked = null;
@@ -420,6 +420,15 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                           : box.maxHeight * .25;
                       return Column(
                         children: [
+                          if (state.restoring && state.error == null)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: box.maxHeight * .25,
+                              ),
+                              child: const SingleChildScrollView(
+                                child: BotReconnectNotice(),
+                              ),
+                            ),
                           if (state.error != null)
                             ConstrainedBox(
                               constraints: BoxConstraints(

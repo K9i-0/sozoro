@@ -10,6 +10,7 @@ import '../../widgets/session_card.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
+import 'state/bot_state.dart';
 
 /// A timeline request can open its own chat's panel without pushing a route.
 class WorkerReviewRequested extends Notification {
@@ -82,7 +83,8 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
   Widget build(BuildContext context) {
     context.watch<ActiveSessionsCubit?>();
     final thread = widget.thread;
-    final pending = context.watch<BotCubit>().workerApprovals(thread.bot.id);
+    final cubit = context.watch<BotCubit>();
+    final pending = cubit.workerApprovals(thread.bot.id);
     final operations = thread.operations.any((op) => op.pending);
     final workerCount = thread.targets.where((worker) => worker.owned).length;
     final visible = workerCount > 0 || operations;
@@ -94,7 +96,7 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
               ? l.botPending
               : l.botWorkers
         : '${l.botApproval} · ${pending.length}';
-    return NotificationListener<WorkerReviewRequested>(
+    final panel = NotificationListener<WorkerReviewRequested>(
       onNotification: (event) {
         _select(event.approval);
         return true;
@@ -246,6 +248,15 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
           );
         },
       ),
+    );
+    return BlocListener<BotCubit, BotState>(
+      listenWhen: (before, after) => !before.restoring && after.restoring,
+      listener: (_, _) {
+        // Decisions are scoped to the socket they were reviewed on. Require a
+        // fresh selection without labelling a still-pending request expired.
+        if (_selection != null || _failed) _select(null, open: _open);
+      },
+      child: panel,
     );
   }
 }

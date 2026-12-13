@@ -26,10 +26,14 @@ Future<void> editBot(
   final cubit = context.read<BotCubit>();
   final bridgeId = cubit.bridgeId;
   await cubit.refresh();
-  if (!context.mounted || bridgeId != cubit.bridgeId) return;
+  if (!context.mounted || bridgeId != cubit.bridgeId || !cubit.state.ready) {
+    return;
+  }
   if (existing != null) {
     await cubit.load(existing.id);
-    if (!context.mounted) return;
+    if (!context.mounted || bridgeId != cubit.bridgeId || !cubit.state.ready) {
+      return;
+    }
     final detail = cubit.state.threads[existing.id];
     if (detail == null) {
       botFeedback(context, BotException(cubit.state.error ?? 'bot_not_found'));
@@ -108,7 +112,7 @@ class _BotEditorState extends State<BotEditor> {
 
   bool _canEdit(BotCubit cubit) {
     final state = cubit.state;
-    return state.visible &&
+    return state.ready &&
         state.loaded &&
         state.error == null &&
         _bridgeId == cubit.bridgeId &&
@@ -298,7 +302,9 @@ class _BotEditorState extends State<BotEditor> {
         live != null &&
         (live.busy || live.calling) &&
         (_model != bot.model || _effort != bot.effort);
-    final error = !state.visible || _bridgeId != cubit.bridgeId
+    final error = state.restoring
+        ? state.error
+        : !state.visible || _bridgeId != cubit.bridgeId
         ? 'disconnected'
         : !state.loaded
         ? state.error
@@ -366,6 +372,8 @@ class _BotEditorState extends State<BotEditor> {
             constraints: const BoxConstraints(maxWidth: 620),
             child: Column(
               children: [
+                if (state.restoring && state.error == null)
+                  const BotReconnectNotice(),
                 if (removed)
                   Padding(
                     padding: const EdgeInsets.symmetric(

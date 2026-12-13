@@ -1,0 +1,414 @@
+import 'dart:convert';
+
+import 'package:ccpocket/features/bots/bot_chat.dart';
+import 'package:ccpocket/features/bots/bot_client.dart';
+import 'package:ccpocket/features/bots/bot_list.dart';
+import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/bot_ui.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
+import 'package:ccpocket/features/session_list/widgets/session_reconnect_banner.dart';
+import 'package:ccpocket/l10n/app_localizations_delegates.dart';
+import 'package:ccpocket/services/bridge_service.dart';
+import 'package:ccpocket/theme/app_theme.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket/testing.dart';
+import 'package:web_socket/web_socket.dart';
+import 'package:web_socket_channel/adapter_web_socket_channel.dart';
+
+const _bot = {'id': 'b', 'name': 'Mugi', 'version': 1, 'provider': 'codex'};
+
+/// Split transport, capabilities, list and detail replies so that every frame
+/// during a background resume can be inspected with the real Bridge service.
+class _Fixture {
+  late WebSocket peer;
+  final requests = <String, BotJson>{};
+  final reports = <BotProfile>[];
+  late final bridge = BridgeService(
+    channelFactory: (_) {
+      final (client, server) = fakes();
+      peer = server;
+      server.events.listen((event) {
+        if (event is! TextDataReceived) return;
+        final data = jsonDecode(event.text) as BotJson;
+        if (data['type'] != 'bot_request') return;
+        final op = data['command']['op'] as String;
+        requests[op] = data;
+        if (op == 'notifications') reply(op, {});
+      });
+      return AdapterWebSocketChannel(client);
+    },
+  );
+  late final BotCubit cubit;
+
+  void announce({String id = 'home', bool supportsBots = true}) {
+    peer.sendText(
+      jsonEncode({
+        'type': 'session_list',
+        'bridgeInstanceId': id,
+        'protocolCapabilities': [if (supportsBots) 'bots_v1'],
+        'sessions': [],
+      }),
+    );
+  }
+
+  void reply(String op, BotJson result, {String? error}) {
+    final request = requests.remove(op)!;
+    peer.sendText(
+      jsonEncode({
+        'type': 'bot_response',
+        'requestId': request['requestId'],
+        'botId': request['command']['botId'],
+        if (error == null) 'result': result else 'error': error,
+      }),
+    );
+  }
+
+  void detail(String text) => reply('get', {
+    'bot': _bot,
+    'messages': [
+      for (var i = 0; i < 35; i++)
+        {'id': 'post-$i', 'at': i, 'role': 'reply', 'text': '$text $i'},
+    ],
+  });
+
+  Future<void> mount(
+    WidgetTester tester, {
+    bool list = false,
+    bool stories = false,
+  }) async {
+    SharedPreferences.setMockInitialValues({'bot_display_v1': 'tabs'});
+    cubit = BotCubit(
+      bridge,
+      await SharedPreferences.getInstance(),
+      () =>
+          bridge.protocolCompatibility == null ? null : bridge.botCapabilities,
+      bridgeIdentity: () => bridge.promptHistoryBridgeId,
+    )..onReport = reports.add;
+    addTearDown(() async {
+      await cubit.close();
+      bridge.dispose();
+    });
+    bridge.connect('ws://example.invalid:8766');
+    await tester.pump();
+    announce();
+    await tester.pump();
+    reply('list', {
+      'bots': [_bot],
+    });
+    await tester.pump();
+    await tester.pumpWidget(
+      RepositoryProvider.value(
+        value: bridge,
+        child: BlocProvider.value(
+          value: cubit,
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: const [Locale('en')],
+            theme: AppTheme.lightTheme,
+            home: stories
+                ? const Scaffold(body: BotStories(embedded: true))
+                : list
+                ? const BotsScreen(reserveDuringHandshake: true)
+                : BotChatScreen(id: 'b', onBack: () {}),
+          ),
+        ),
+      ),
+    );
+    if (!list && !stories) {
+      detail('Before');
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> suspend(WidgetTester tester) async {
+    bridge.suspendForBackground();
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> resume(WidgetTester tester) async {
+    bridge.resumeFromBackground();
+    await tester.pump();
+    await tester.pump();
+  }
+}
+
+void main() {
+  final input = find.byKey(const ValueKey('bot_chat_input'));
+  final send = find.byKey(const ValueKey('bot_send'));
+  final notice = find.byType(SessionReconnectBanner);
+  final error = find.byType(BotErrorBanner);
+
+  testWidgets(
+    'updates during a slow restore do not starve the current snapshot',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      await f.suspend(tester);
+      await f.resume(tester);
+      f.announce();
+      await tester.pump();
+      f.reply('list', {
+        'bots': [_bot],
+      });
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        f.peer.sendText(jsonEncode({'type': 'bot_update', 'botId': 'b'}));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+      expect(f.requests.keys, ['get']);
+      f.detail('Restored');
+      await tester.pump();
+      expect(f.cubit.state.ready, isTrue);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(f.requests.keys, ['list']);
+      f.reply('list', {
+        'bots': [_bot],
+      });
+      await tester.pump();
+      f.detail('Updated');
+      await tester.pumpAndSettle();
+      expect(f.cubit.state.threads['b']!.posts.first.text, 'Updated 0');
+    },
+  );
+
+  testWidgets(
+    'an interrupted submission keeps the draft and warns only after restore',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      await tester.enterText(input, 'Check before retry');
+      await tester.pump();
+      await tester.tap(send);
+      await tester.pump();
+      final sent = f.requests.remove('chat')!;
+      await f.suspend(tester);
+      await f.resume(tester);
+      expect(error, findsNothing);
+      f.announce();
+      await tester.pump();
+      f.reply('list', {
+        'bots': [_bot],
+      });
+      await tester.pump();
+      f.detail('Restored');
+      await tester.pumpAndSettle();
+      expect(find.text('Check before retry'), findsOneWidget);
+      expect(find.text('Reconnect to Bridge.'), findsNothing);
+      expect(
+        find.text('No response. Check the request before retrying.'),
+        findsOneWidget,
+      );
+      expect(f.requests, isEmpty);
+      await tester.tap(send);
+      await tester.pump();
+      expect(f.requests['chat']!['command'], sent['command']);
+      f.reply('chat', {});
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'a disconnect and reconnect in one event loop keep the same draft',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      final element = tester.element(input);
+      f.bridge.suspendForBackground();
+      await f.resume(tester);
+      expect(tester.element(input), same(element));
+      expect(error, findsNothing);
+      f.announce();
+      await tester.pump();
+      f.reply('list', {
+        'bots': [_bot],
+      });
+      await tester.pump();
+      f.detail('After');
+      await tester.pumpAndSettle();
+      expect(tester.element(input), same(element));
+      expect(notice, findsNothing);
+    },
+  );
+
+  testWidgets('a failed recovery is retryable from the stories row', (
+    tester,
+  ) async {
+    final f = _Fixture();
+    await f.mount(tester, stories: true);
+    await f.suspend(tester);
+    await f.resume(tester);
+    f.announce();
+    await tester.pump();
+    f.reply('list', {}, error: 'timeout');
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    f.reply('list', {'bots': []});
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bot_first')), findsOneWidget);
+    expect(f.cubit.state.ready, isTrue);
+  });
+
+  testWidgets(
+    'keeps the chat, draft and scroll through a slow resume and waits for fresh data',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      await tester.enterText(input, 'Still drafting');
+      await tester.pump();
+      final composer = tester.element(input);
+      final timeline = find.byKey(const ValueKey(('bot_timeline', 'b')));
+      final controller = tester.widget<ListView>(timeline).controller!;
+      controller.jumpTo(280);
+      await tester.pump();
+
+      void expectSnapshot() {
+        expect(error, findsNothing);
+        expect(find.byType(BotScreenUnavailable), findsNothing);
+        expect(tester.element(input), same(composer));
+        expect(find.text('Still drafting'), findsOneWidget);
+        expect(controller.offset, 280);
+        expect(f.cubit.bridgeId, 'home');
+      }
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await f.suspend(tester);
+      await tester.pump(const Duration(seconds: 2));
+      expectSnapshot();
+      expect(notice, findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await f.resume(tester);
+      await tester.pump(const Duration(milliseconds: 350));
+      expectSnapshot();
+      expect(notice, findsNothing);
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(notice, findsOneWidget);
+      expectSnapshot();
+
+      f.announce();
+      await tester.pump();
+      f.reply('list', {
+        'bots': [
+          {..._bot, 'unread': 'post-34'},
+        ],
+      });
+      await tester.pump();
+      expectSnapshot();
+      expect(f.cubit.state.ready, isFalse);
+      await tester.tap(send);
+      await tester.pump();
+      expect(f.requests.keys, ['get']);
+      await expectLater(
+        f.cubit.send('reset', id: 'b'),
+        throwsA(isA<BotException>()),
+      );
+      f.detail('After');
+      await tester.pumpAndSettle();
+      expectSnapshot();
+      expect(notice, findsNothing);
+      expect(f.cubit.state.ready, isTrue);
+      expect(f.reports, isEmpty);
+      expect(f.cubit.state.threads['b']!.posts.first.text, 'After 0');
+      await tester.tap(send);
+      await tester.pump();
+      expect(f.requests['chat']!['command']['text'], 'Still drafting');
+      f.reply('chat', {});
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'keeps cards through fast retries and drops them on capability loss',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester, list: true);
+      final card = find.byKey(const ValueKey('bot_card_b'));
+      final initial = tester.element(card);
+      for (final supported in [true, false]) {
+        await f.suspend(tester);
+        expect(tester.element(card), same(initial));
+        await f.resume(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.element(card), same(initial));
+        expect(find.byKey(const ValueKey('bot_cards_loading')), findsNothing);
+        expect(notice, findsNothing);
+        expect(error, findsNothing);
+        f.announce(supportsBots: supported);
+        await tester.pump();
+        if (supported) {
+          f.reply('list', {
+            'bots': [_bot],
+          });
+          await tester.pumpAndSettle();
+          expect(notice, findsNothing);
+          expect(tester.element(card), same(initial));
+        }
+      }
+      await tester.pump();
+      expect(card, findsNothing);
+      expect(f.cubit.state.visible, isFalse);
+      expect(f.cubit.state.bots, isEmpty);
+    },
+  );
+
+  testWidgets('keeps failed refreshes retryable and removes deleted bots', (
+    tester,
+  ) async {
+    final f = _Fixture();
+    await f.mount(tester);
+    await f.suspend(tester);
+    await f.resume(tester);
+    f.announce();
+    await tester.pump();
+    f.reply('list', {}, error: 'timeout');
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    expect(notice, findsNothing);
+    expect(input, findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    f.reply('list', {'bots': []});
+    await tester.pumpAndSettle();
+    expect(input, findsNothing);
+    expect(find.text('Deleted bot'), findsOneWidget);
+    expect(f.cubit.state.threads, isEmpty);
+  });
+
+  testWidgets(
+    'does not expose a draft on another instance at the same address',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      await tester.enterText(input, 'Private draft');
+      await f.suspend(tester);
+      await f.resume(tester);
+      f.announce(id: 'other');
+      await tester.pump();
+      await tester.pump();
+      expect(f.cubit.state.threads, isEmpty);
+      expect(find.text('Private draft'), findsNothing);
+      f.reply('list', {
+        'bots': [_bot],
+      });
+      await tester.pump();
+      f.detail('Other');
+      await tester.pumpAndSettle();
+      expect(input, findsOneWidget);
+      expect(find.text('Private draft'), findsNothing);
+      expect(find.text('Before 34'), findsNothing);
+      f.bridge.disconnect();
+      await tester.pump();
+      await tester.pump();
+      expect(input, findsNothing);
+      expect(f.cubit.state.threads, isEmpty);
+      expect(f.cubit.state.restoring, isFalse);
+    },
+  );
+}

@@ -55,7 +55,7 @@ extension BotWorkerApprovals on BotCubit {
     if (isClosed ||
         live is! BridgeService ||
         !live.isConnected ||
-        !state.visible ||
+        !state.ready ||
         !state.loaded ||
         thread == null ||
         bot == null ||

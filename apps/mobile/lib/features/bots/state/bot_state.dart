@@ -14,6 +14,10 @@ abstract class BotState with _$BotState {
     @Default(false) bool botsSelected,
     @Default(false) bool supported,
     @Default(false) bool checkingSupport,
+
+    /// Keep the last snapshot on screen until the same Bridge supplies a
+    /// fresh list and the details of the open conversations.
+    @Default(false) bool restoring,
     @Default(false) bool canCall,
     @Default(false) bool canWatch,
     @Default(false) bool canSetEffort,
@@ -30,12 +34,14 @@ abstract class BotState with _$BotState {
     String? callError,
   }) = _BotState;
 
-  bool get visible => supported && display != BotDisplay.hidden;
+  bool get canRefresh => supported && display != BotDisplay.hidden;
+  bool get visible => canRefresh || restoring;
+  bool get ready => canRefresh && !restoring;
   bool get canManageSchedules => canSchedule || canWatch;
   // The first list after a reconnect or a display change is a snapshot.
   // Only newly arrived reports are eligible for local notifications.
   Iterable<BotProfile> newReportsSince(BotState before) sync* {
-    if (!visible || !loaded || !before.visible || !before.loaded) return;
+    if (!ready || !loaded || !before.ready || !before.loaded) return;
     for (final profile in bots) {
       final previous = before.bot(profile.id);
       if (previous != null &&

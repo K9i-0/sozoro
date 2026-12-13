@@ -23,7 +23,7 @@ class BotStories extends StatelessWidget {
     }
     final l = AppLocalizations.of(context);
     final state = cubit.state;
-    if (state.error != null && !state.loaded) {
+    if (state.error != null && (!state.loaded || state.restoring)) {
       return BotErrorBanner(state.error!, retry: cubit.refresh);
     }
     final loading = !state.loaded;
@@ -65,7 +65,7 @@ class BotStories extends StatelessWidget {
               return _Story(
                 key: const ValueKey('bot_first'),
                 label: l.botCreate,
-                onTap: () => editBot(context),
+                onTap: state.ready ? () => editBot(context) : null,
                 child: const BotActionAvatar(badge: Icons.add_rounded),
               );
             }
@@ -91,8 +91,11 @@ class BotStories extends StatelessWidget {
             return _Story(
               key: ValueKey(share ? 'bot_story_call' : 'bot_story_all'),
               label: share ? l.botCall : l.botAll,
-              onTap: () =>
-                  share ? selectSessionsForCall(context) : openBots(context),
+              onTap: share && !state.ready
+                  ? null
+                  : () => share
+                        ? selectSessionsForCall(context)
+                        : openBots(context),
               child: BotActionAvatar(
                 icon: share ? Icons.call_outlined : Icons.grid_view_rounded,
               ),
@@ -125,7 +128,7 @@ class _Story extends StatelessWidget {
   final bool statusEmphasized;
   final Key? statusKey;
   final Widget child;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool unread;
 
   @override
@@ -262,13 +265,15 @@ class BotsScreen extends StatelessWidget {
               key: const ValueKey('bot_select_sessions'),
               icon: const Icon(Icons.add_call),
               tooltip: l.botCallTargets,
-              onPressed: () => selectSessionsForCall(context),
+              onPressed: state.ready
+                  ? () => selectSessionsForCall(context)
+                  : null,
             ),
           if (state.visible)
             IconButton(
               key: const ValueKey('bot_create'),
               tooltip: l.botCreate,
-              onPressed: () => editBot(context),
+              onPressed: state.ready ? () => editBot(context) : null,
               icon: const Icon(Icons.add_rounded),
             ),
           if (onSettings != null)
@@ -280,7 +285,8 @@ class BotsScreen extends StatelessWidget {
         ],
       ),
       body:
-          (reserveDuringHandshake &&
+          (!state.restoring &&
+                  reserveDuringHandshake &&
                   state.checkingSupport &&
                   !state.supported) ||
               (state.visible && !state.loaded && state.error == null)
@@ -303,6 +309,8 @@ class BotsScreen extends StatelessWidget {
                     ),
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
+                      if (state.restoring && state.error == null)
+                        const BotReconnectNotice(),
                       if (state.error != null)
                         BotErrorBanner(state.error!, retry: cubit.refresh),
                       if (state.bots.isEmpty)
@@ -325,7 +333,9 @@ class BotsScreen extends StatelessWidget {
                                 key: const ValueKey('bot_create_empty'),
                                 icon: const Icon(Icons.add),
                                 label: Text(l.botCreate),
-                                onPressed: () => editBot(context),
+                                onPressed: state.ready
+                                    ? () => editBot(context)
+                                    : null,
                               ),
                             ],
                           ),
@@ -451,7 +461,9 @@ class _BotCard extends StatelessWidget {
                         IconButton(
                           key: ValueKey('bot_edit_${bot.id}'),
                           tooltip: l.botEdit,
-                          onPressed: () => editBot(context, existing: bot),
+                          onPressed: state.ready
+                              ? () => editBot(context, existing: bot)
+                              : null,
                           icon: const Icon(Icons.edit_outlined),
                         ),
                       ],
