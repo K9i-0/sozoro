@@ -44,6 +44,7 @@ Bridge と Flutter の両方を変更する場合は両方の検証を選ぶ。�
 ## リリース・配布
 
 依頼された操作に対応するスキルを読む。リリース作成と既存ビルドの審査提出は別の操作。
+Bridge とアプリを同時にリリースするときは、先に Bridge をリリースしてからアプリをリリースする（Bridge リリース手順が `apps/mobile/lib/constants/app_constants.dart` の `expectedBridgeVersion` を更新するため、アプリ側のビルドへ新しい期待バージョンを含め、npm の配信順とも揃える必要がある）。
 
 - Bridgeリリース: [.claude/skills/release-bridge/SKILL.md](.claude/skills/release-bridge/SKILL.md)
 - アプリリリース: [.claude/skills/release-app/SKILL.md](.claude/skills/release-app/SKILL.md)
