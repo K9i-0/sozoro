@@ -2,6 +2,19 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.145.0] - 2026-12-13
+
+### Added
+
+- Bots can find and resume eligible Codex and Antigravity conversations after a Bridge restart. New workers use your naming preferences or a number unique to the bot.
+- Send images and sketches to bots, plus PDFs, audio and video when supported by Antigravity.
+- Bots can explain Sozoro features and propose changes to multi-folder projects. You can share extra projects for a single request without granting access to their sessions.
+
+### Changed
+
+- In regular chat, bots can start workers within their assigned scope and continue previously authorized sessions without an approval card. Worker permissions still apply. Set `BRIDGE_BOT_AUTO_EXECUTE=0` to require confirmation for every delegation.
+- Bots pass goals and constraints to workers and let them follow the instructions in each repository.
+
 ## [1.144.0] - 2026-12-13
 
 ### Added
