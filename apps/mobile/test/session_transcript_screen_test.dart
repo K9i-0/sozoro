@@ -103,6 +103,57 @@ void main() {
   });
 
   group('SessionTranscriptScreen', () {
+    testWidgets(
+      'restored replies use only matching Bot assignments without a Bot list',
+      (tester) async {
+        ServerChatEntry reply(String id) => ServerChatEntry(
+          AssistantServerMessage(
+            message: AssistantMessage(
+              id: 'a-$id',
+              role: 'assistant',
+              model: 'codex',
+              content: [
+                ToolUseContent(
+                  id: 't-$id',
+                  name: 'mcp__sozoro__send_message',
+                  input: {'to': id, 'message': 'done', 'expect_reply': false},
+                ),
+              ],
+            ),
+          ),
+        );
+        final cubit = _TestTranscriptCubit(
+          SessionTranscriptState(
+            status: SessionTranscriptStatus.loaded,
+            entries: [
+              UserChatEntry(
+                '[sozoro message from "Sozoro PdM" (codex, session bot-123)]\nwork\n[sozoro: reply bot-operation=op-1]\n\n'
+                '[sozoro message from "Other" (codex, session s-2)]\nwork\n[sozoro: reply]',
+              ),
+              reply('bot-123'),
+              reply('s-2'),
+            ],
+          ),
+        );
+        addTearDown(cubit.close);
+        await tester.pumpWidget(
+          _wrapApp(
+            BlocProvider<SessionTranscriptCubit>.value(
+              value: cubit,
+              child: const SessionTranscriptScreen(
+                httpBaseUrl: null,
+                isCodex: true,
+                liteMode: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sent to Sozoro PdM'), findsOneWidget);
+        expect(find.text('Sent to s-2'), findsOneWidget);
+      },
+    );
+
     testWidgets('taps markdown, backtick, and bare file paths in transcript', (
       tester,
     ) async {

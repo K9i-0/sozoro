@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/bots/state/bot_cubit.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
@@ -10,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import '../../utils/session_mentions.dart';
 import '../../utils/session_tools.dart';
+import 'bot_sender_names.dart';
 
 /// A call of a session messaging tool: the message this agent sent to
 /// another session, or a note that it looked at the other sessions, read
@@ -92,9 +94,18 @@ class _SessionToolCardState extends State<SessionToolCard> {
 
     final to = widget.input['to']?.toString() ?? '';
     final message = widget.input['message']?.toString() ?? '';
-    final recipient = _recipient(context, to);
+    final target = to.trim().replaceFirst(RegExp(r'^@'), '');
+    final botName =
+        context.select<BotCubit?, String?>((cubit) {
+          final name = cubit?.state.bot(target)?.name.trim();
+          return name == null || name.isEmpty ? null : name;
+        }) ??
+        BotSenderNames.lookup(context, target);
+    // A session can have the Bot's id as its nickname. Never link to it.
+    final session = _recipient(context, to);
+    final recipient = botName == null || session?.id == target ? session : null;
     final name = recipient == null
-        ? to.trim().replaceFirst(RegExp(r'^@'), '')
+        ? botName ?? target
         : sessionMentionLabel(recipient);
     final accent = recipient == null
         ? theme.colorScheme.primary
