@@ -818,6 +818,8 @@ void main() {
     expect(_key('bot_edit_bot').hitTestable(), findsOneWidget);
     await tester.pumpWidget(_chat(cubit));
     await tester.pumpAndSettle();
+    await tester.tap(_key('bot_worker_approvals'));
+    await tester.pumpAndSettle();
     expect(_key('bot_pending_request').hitTestable(), findsOneWidget);
     expect(_key('bot_chat_input').hitTestable(), findsOneWidget);
     await tester.tap(_key('bot_delegate'));

@@ -50,6 +50,7 @@ class _Bots extends BotCubit {
   final chat = <BotJson>[];
   void show({List<String> ids = const ['a', 'b', 'c'], String? unowned}) {
     final thread = BotThread({
+      'supportsChatFiles': true,
       'bot': {
         'id': 'bot',
         'name': 'Mugi',
@@ -204,6 +205,77 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'panel keeps chat, attachments and send available above keyboard',
+    (tester) async {
+      await mount(tester, [_worker('a'), _worker('b')]);
+      expect(key('bot_assignments'), findsNothing);
+      expect(
+        find.descendant(
+          of: key('bot_worker_approvals'),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, 'bot_worker_approvals');
+      await tap(tester, 'worker_review_a');
+      await tap(tester, 'worker_review_b');
+      expect(find.text('run b'), findsOneWidget);
+      expect(find.text('run a'), findsNothing);
+      await tester.enterText(key('bot_chat_input'), 'Continue');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 840);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(key('bot_item_hello').hitTestable(), findsOneWidget);
+      expect(key('attach_image_button').hitTestable(), findsOneWidget);
+      await tap(tester, 'bot_send');
+      expect(bots.chat.single['op'], 'chat');
+      expect(key('worker_approvals_close').hitTestable(), findsOneWidget);
+      await tap(tester, 'worker_approvals_close');
+      expect(actions, isEmpty);
+      expect(find.byTooltip('Awaiting approval · 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'idle worker uses its session name and excludes unowned targets',
+    (tester) async {
+      await mount(tester, [
+        {
+          ..._worker('a'),
+          'name': 'Live name',
+          'status': 'idle',
+          'pendingPermission': null,
+        },
+      ]);
+      bots.show(ids: ['a', 'b'], unowned: 'b');
+      await tester.pumpAndSettle();
+      await tap(tester, 'bot_worker_approvals');
+      expect(find.text('Live name'), findsOneWidget);
+      expect(key('worker_review_b'), findsNothing);
+      expect(key('worker_approve'), findsNothing);
+      await tap(tester, 'worker_approvals_close');
+      bots.show(ids: []);
+      await tester.pumpAndSettle();
+      expect(key('bot_worker_approvals'), findsNothing);
+    },
+  );
+
+  testWidgets('same-name cards identify the session before and during review', (
+    tester,
+  ) async {
+    await mount(tester, [
+      for (final id in ['a', 'b']) {..._worker(id), 'name': 'Shared name'},
+    ]);
+    await tap(tester, 'bot_worker_approvals');
+    expect(find.text('a'), findsOneWidget);
+    expect(find.text('b'), findsOneWidget);
+    await tap(tester, 'worker_review_b');
+    expect(find.text('b · /app'), findsOneWidget);
+    await tap(tester, 'worker_approve');
+    expect(actions.single['sessionId'], 'b');
+  });
+
   testWidgets('a rename updates an open review without changing its request', (
     tester,
   ) async {
@@ -228,7 +300,7 @@ void main() {
     'dismiss, send chat and answer workers out of order despite new arrivals',
     (tester) async {
       await mount(tester, [_worker('a'), _worker('b')]);
-      expect(find.text('Awaiting approval · 2'), findsOneWidget);
+      expect(find.byTooltip('Awaiting approval · 2'), findsOneWidget);
       expect(
         find.textContaining('Existing chat', findRichText: true),
         findsOneWidget,
@@ -260,7 +332,7 @@ void main() {
         'sessionId': 'a',
       });
       await tap(tester, 'worker_approvals_close');
-      expect(find.text('Awaiting approval · 1'), findsOneWidget);
+      expect(find.byTooltip('Awaiting approval · 1'), findsOneWidget);
       expect(bots.chat, hasLength(1));
     },
   );
@@ -387,12 +459,12 @@ void main() {
   );
 
   testWidgets(
-    'a new request while typing preserves the draft and does not open the sheet',
+    'a new request while typing preserves the draft and does not open the panel',
     (tester) async {
       await mount(tester, [
         {..._worker('a'), 'status': 'idle', 'pendingPermission': null},
       ]);
-      expect(key('bot_worker_approvals'), findsNothing);
+      expect(key('bot_worker_approvals'), findsOneWidget);
       await tester.enterText(key('bot_chat_input'), 'Keep typing');
       publish([_worker('a')]);
       await tester.pump();
@@ -509,6 +581,7 @@ void main() {
     ]);
     await tap(tester, 'bot_worker_approvals');
     expect(key('worker_approve'), findsNothing);
+    await tester.ensureVisible(find.text('Green'));
     await tester.tap(find.text('Green'));
     await tester.pumpAndSettle();
     expect(actions.single, {
