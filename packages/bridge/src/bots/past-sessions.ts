@@ -16,7 +16,7 @@ import {
   type BotSource,
   requireBot,
 } from "./protocol.js";
-import { type BotProject, type BotScope, sameRoots } from "./scope.js";
+import { type BotProject, type BotScope, sameRoots, workerProjectName } from "./scope.js";
 import { type BotStore, waitingForReply } from "./store.js";
 
 export interface PastSessionQuery {
@@ -98,11 +98,13 @@ function checkRestorable(
   project: BotProject,
   conversationId?: string,
   worktreePath?: string,
+  rootPath?: string,
 ): { restorable: boolean; unrecoverableReason?: string } {
   if (!conversationId) {
     return { restorable: false, unrecoverableReason: "conversation_id_missing" };
   }
-  const effectivePath = worktreePath && existsSync(worktreePath) ? worktreePath : project.roots[0];
+  const effectivePath = worktreePath && (rootPath || existsSync(worktreePath))
+    ? worktreePath : rootPath ?? project.roots[0];
   if (!effectivePath || !existsSync(effectivePath)) {
     return { restorable: false, unrecoverableReason: "workspace_missing" };
   }
@@ -196,6 +198,7 @@ export function ledgerPastSessions(
     ops.sort((a, b) => a.createdAt - b.createdAt);
     const latest = ops[ops.length - 1];
     const startOp = ops.find(op => op.action.kind === "start");
+    const rootPath = latest.workerRoot ?? (conversationId ? scope.workerRoot(provider, conversationId) : undefined);
     const lastWithPrompt = [...ops].reverse().find(op => operationPrompt(op));
     const lastWithReply = [...ops].reverse().find(op => typeof op.reply === "string" && op.reply.trim());
     const worktreePath = [...ops].reverse().find(op => op.worktreePath)?.worktreePath;
@@ -211,7 +214,7 @@ export function ledgerPastSessions(
         : "completed";
     const restorableCheck = live
       ? { restorable: true }
-      : checkRestorable(project, conversationId, worktreePath);
+      : checkRestorable(project, conversationId, worktreePath, rootPath);
     const name = live?.name?.trim() ||
       [...ops].reverse().find(op => op.target?.name?.trim())?.target?.name?.trim() ||
       `${provider}-${conversationId?.slice(0, 8) ?? latest.id.slice(0, 8)}`;
@@ -222,7 +225,7 @@ export function ledgerPastSessions(
       provider,
       ...(conversationId ? { conversationId } : {}),
       projectId: project.id,
-      projectName: project.name,
+      projectName: workerProjectName(project.name, rootPath),
       name,
       ...(live?.worktreePath ?? worktreePath ? { worktreePath: live?.worktreePath ?? worktreePath } : {}),
       ...(live ? { liveSessionId: live.id, liveStatus: live.status } : {}),
@@ -500,6 +503,7 @@ export async function readBotPastSession(
   requireBot(session, "scope_changed");
 
   const project = scope.project(bot, session.projectId, false);
+  const cwd = scope.resumeRoot(provider, conversationId, project) ?? project.roots[0];
   const clampedLimit = Math.min(30, Math.max(1, limit));
   let messages: SessionTranscriptEntry[] = [];
   let transcriptAvailable = false;
@@ -517,11 +521,11 @@ export async function readBotPastSession(
       let raw: SessionHistoryMessage[] = [];
       if (provider === "codex") {
         raw = typeof server.getActiveCodexProcess === "function"
-          ? await getCodexThreadHistory(server, conversationId, project.roots[0])
+          ? await getCodexThreadHistory(server, conversationId, cwd)
           : await getCodexSessionHistory(conversationId);
       } else {
         raw = await readAntigravityTranscriptFile(conversationId, {
-          cwd: session.worktreePath ?? project.roots[0],
+          cwd: session.worktreePath ?? cwd,
         });
       }
       messages = historyToTranscript(raw, clampedLimit);

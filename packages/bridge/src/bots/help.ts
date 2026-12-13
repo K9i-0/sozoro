@@ -1,6 +1,7 @@
 // Shipped with Bridge. Keep in sync with docs/bot.md, docs/workspace-projects.md
 // and the Flutter settings routes. Only public product guidance belongs here.
 export const assignmentGuide = [
+  "For work in just one registered root of an assigned multi-project, ask the bot to start a worker only there. No separate assignment or project edit is needed.",
   "For work, file inspection or progress on an unassigned project, ask the user to assign it in Bot chat → Assign projects (担当を設定) or menu → Edit bot → Assigned projects → Select.",
   "If the folder is missing, use Manage → Create multi-project (管理 → マルチプロジェクトを作成), add one or more existing folders, save and return to the picker.",
   "Select the project, tap Done and Save (完了 → 保存), then ask the bot again. Creating a project does not assign it.",

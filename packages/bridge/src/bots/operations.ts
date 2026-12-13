@@ -10,7 +10,7 @@ import { resolveBotPastSession } from "./past-sessions.js";
 import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
 import { removeScheduleFiles, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
-import { BotScope, sameRoots } from "./scope.js";
+import { BotScope, sameRoots, workerProjectName } from "./scope.js";
 import { type BotStore, waitingForReply } from "./store.js";
 import { validateWatch } from "./watches.js";
 
@@ -67,10 +67,18 @@ export class BotOperations {
         bot,
         action.kind === "watch" ? action.watch.projectId : action.projectId,
         action.kind === "start" && action.useWorktree,
+        action.kind === "start" ? action.rootPath : undefined,
       );
+      const rootPath = action.kind === "start" ? action.rootPath :
+        action.kind === "resume" ? this.scope.resumeRoot(action.provider, action.conversationId, project) : undefined;
+      if (rootPath !== undefined) op.workerRoot = rootPath;
       op.roots = project.roots;
-      op.projectName = project.name;
+      op.projectName = workerProjectName(project.name, rootPath);
       if (action.kind === "resume") {
+        if (rootPath !== undefined) {
+          const owner = this.store.worker(action.provider, action.conversationId);
+          op.worktreePath = owner?.worktreePath;
+        }
         requireBot(!this.store.privateThreads.has(action.conversationId), "scope_changed");
         if (action.sourceOperationId) {
           const sourceOp = this.store.operations.find(
@@ -83,6 +91,12 @@ export class BotOperations {
         const liveTarget = this.scope.targets(bot).find(
           t => t.provider === action.provider && t.conversationId === action.conversationId,
         );
+        if (rootPath !== undefined) {
+          const live = this.server.sessionManager.list().find(s => s.provider === action.provider &&
+            s.claudeSessionId === action.conversationId);
+          requireBot(!live || (liveTarget?.projectId === project.id &&
+            this.scope.allowedPath(live.projectPath) === rootPath), "scope_changed");
+        }
         if (liveTarget) {
           if (action.prompt) {
             requireBot(liveTarget.canSend, "scope_changed");
@@ -103,7 +117,7 @@ export class BotOperations {
             conversationId: action.conversationId,
             name: previous?.target?.name ?? `${action.provider}-${action.conversationId.slice(0, 8)}`,
             projectId: project.id,
-            projectName: project.name,
+            projectName: op.projectName,
             checkedAt: now,
           };
           if (previous?.worktreePath) op.worktreePath = previous.worktreePath;
@@ -156,6 +170,7 @@ export class BotOperations {
       if (action.kind === "supplement") requireBot(target.status === "running", "supplement_refused");
       op.target = sourceOf(target);
       op.roots = this.scope.project(bot, target.projectId).roots;
+      if (target.conversationId) op.workerRoot = this.scope.workerRoot(target.provider, target.conversationId);
     }
     if (callId) requireBot(this.host.inCall(bot, callId, op.target?.sessionId), "call_ended");
     return op;
@@ -226,10 +241,13 @@ export class BotOperations {
     }
     const now = Date.now();
     if (action.kind === "start") {
+      const project = this.scope.project(bot, action.projectId, action.useWorktree, action.rootPath);
       const normalized = normalizePromptText(action.prompt);
       const duplicate = this.store.operations.find(
         op => op.botId === bot.id &&
           op.action.kind === "start" &&
+          op.action.rootPath === action.rootPath &&
+          sameRoots(op.roots, project.roots) &&
           op.action.projectId === action.projectId &&
           op.action.provider === action.provider &&
           op.action.useWorktree === action.useWorktree &&
@@ -348,16 +366,21 @@ export class BotOperations {
       requireBot((op.expiresAt ?? 0) > Date.now(), "proposal_unavailable");
       const check = this.prepare(bot, action, id, op.callId);
       requireBot((!op.roots || sameRoots(op.roots, check.roots)) &&
-        (action.kind !== "send" || check.worktreePath === op.worktreePath) &&
+        check.workerRoot === op.workerRoot &&
+        ((action.kind !== "send" && !op.workerRoot) || check.worktreePath === op.worktreePath) &&
         check.target?.conversationId === op.target?.conversationId &&
         check.target?.projectId === op.target?.projectId &&
         check.target?.provider === op.target?.provider, "scope_changed");
     } else {
       op = this.prepare(bot, action, id);
       if (expected) {
+        // The interrupted-worker button supplies the assignment snapshot.
+        // Its durable target is in the resume action itself.
+        const resume = action.kind === "resume" ? action : undefined;
         requireBot((!expected.roots || sameRoots(expected.roots, op.roots)) &&
-          expected.provider === op.target?.provider && expected.conversationId === op.target?.conversationId &&
-          expected.projectId === op.target?.projectId, "scope_changed");
+          (expected.provider ?? resume?.provider) === op.target?.provider &&
+          (expected.conversationId ?? resume?.conversationId) === op.target?.conversationId &&
+          (expected.projectId ?? resume?.projectId) === op.target?.projectId, "scope_changed");
       }
       this.store.operations.push(op);
     }
@@ -430,7 +453,7 @@ export class BotOperations {
     if (action.kind === "start") {
       this.checkLimits(bot);
       if (action.provider === "antigravity") await manager.prepareWorkerRelay?.();
-      const project = this.scope.project(bot, action.projectId, action.useWorktree);
+      const project = this.scope.project(bot, action.projectId, action.useWorktree, action.rootPath);
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
         sameRoots(op.roots, project.roots), "scope_changed");
       const name = this.workerName(bot, action.workerName);
@@ -514,11 +537,17 @@ export class BotOperations {
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
         sameRoots(op.roots, project.roots), "scope_changed");
 
+      const rootPath = this.scope.resumeRoot(action.provider, action.conversationId, project);
+      requireBot(rootPath === op.workerRoot, "scope_changed");
+      const worktreePath = op.worktreePath ?? resolvedPast.worktreePath;
+      if (rootPath !== undefined && worktreePath) {
+        requireBot(this.scope.isAllowedWorktree(rootPath, worktreePath), "scope_changed");
+      }
       const session = await (this.host.resumeWorker ?? resumeBotWorker)(
         this.server,
-        action,
+        rootPath === undefined ? action : { ...action, rootPath },
         project.folderPath,
-        op.worktreePath ?? resolvedPast.worktreePath,
+        worktreePath,
       );
       const ownerOp = this.store.worker(action.provider, action.conversationId);
       if (ownerOp?.botId === bot.id) {

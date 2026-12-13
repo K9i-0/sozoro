@@ -130,6 +130,7 @@ export const actionSpec = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("start"), projectId: id, provider, prompt,
     useWorktree: z.boolean(),
+    rootPath: z.string().min(1).max(4096).optional(),
     workerName: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u).optional(),
   }),
   z.strictObject({
@@ -289,8 +290,9 @@ export interface BotOperation {
   createdAt: number;
   updatedAt: number;
   expiresAt?: number;
-  /** Snapshot of what the user was shown. Revalidate before execution. */
+  /** Full assignment snapshot for revalidation, even for a single-root worker. */
   roots?: string[];
+  workerRoot?: string;
   projectName?: string;
   target?: BotSource;
   worktreePath?: string;
