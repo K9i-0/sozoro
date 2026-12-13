@@ -386,7 +386,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tap(tester, 'bot_pending_reply');
+      await Scrollable.ensureVisible(
+        tester.element(key('bot_pending_reply')),
+        alignment: .5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(key('bot_pending_reply'));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey<(String, String?)>(('timeline', 'reply'))),
         findsOneWidget,
