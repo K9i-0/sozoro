@@ -135,7 +135,15 @@ String operationStatus(AppLocalizations l, BotOperation op) {
 
 String botProblem(AppLocalizations l, BotProfile bot, {bool compact = false}) {
   if (bot.error != 'interrupted') return botError(l, bot.error!);
-  final reason = switch (bot.interruptedReason) {
+  return botInterruption(l, bot.interruptedReason, compact: compact);
+}
+
+String botInterruption(
+  AppLocalizations l,
+  String? code, {
+  bool compact = false,
+}) {
+  final reason = switch (code) {
     'bridge_restart' => l.botInterruptedByRestart,
     'bot_disabled' => l.botInterruptedByDisable,
     _ => l.botInterrupted,

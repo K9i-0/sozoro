@@ -16,7 +16,7 @@ import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
 import { ProjectActions } from "./project-actions.js";
 import { ledgerPastSessions, listBotPastSessions, readBotPastSession } from "./past-sessions.js";
 import {
-  type BotFiles, type BotCommand, type BotConfig, type BotMessage, type BotOperation, type BotRecord, type BotSchedule, type BotWatch,
+  type BotFiles, type BotCommand, type BotConfig, type BotOperation, type BotRecord, type BotSchedule, type BotWatch,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext,
 } from "./protocol.js";
 import { type BotAgent, INSTRUCTIONS, ProviderAgent, TOOL_VERSION } from "./provider.js";
@@ -24,7 +24,7 @@ import {
   dryRunScheduleScript, recordScheduleFailure, type runScheduleScript, scheduleFolder, ScheduleRunner, scheduleView,
 } from "./schedule-runner.js";
 import { BotScope, sameRoots } from "./scope.js";
-import { atomicWrite, BotStore, waitingForReply } from "./store.js";
+import { appendBotMessage, atomicWrite, BotStore, waitingForReply } from "./store.js";
 import { botTools } from "./tools.js";
 import { describeCheck, type runCheck, WatchRunner } from "./watches.js";
 
@@ -52,6 +52,12 @@ function digestFiles(files: BotFiles) {
 
 const MAX_AUTO_STARTS_PER_TURN = 3;
 const MAX_AUTO_SENDS_PER_TURN = 4;
+
+function clearBotError(bot: BotRecord) {
+  delete bot.error;
+  delete bot.errorId;
+  delete bot.interruptedReason;
+}
 
 const errorCode = (error: unknown) => error instanceof BotError ? error.message : "agent_failed";
 
@@ -176,7 +182,7 @@ export class BotService {
   }
 
   private notifyScheduleFailure(bot: BotRecord, schedule: BotSchedule, error: string) {
-    const message = this.message(bot, {
+    const message = appendBotMessage(bot, {
       role: "failure",
       text: error,
       watchId: schedule.id,
@@ -276,6 +282,7 @@ export class BotService {
     if (bot.busy) {
       bot.error = "interrupted";
       bot.interruptedReason = reason;
+      delete bot.errorId;
     }
     bot.busy = false;
   }
@@ -316,11 +323,16 @@ export class BotService {
       const key = op.target?.conversationId && op.target.provider + ":" + op.target.conversationId;
       if (key && seen.has(key)) continue;
       if (key) seen.add(key);
+      if (op.issueDismissed) continue;
       if (op.status === "unknown" || (op.status === "failure" && (bot.unreadWorkerFailure === op.id || (unread && unread.operationId === op.id)))) {
         workerIssue = op;
         break;
       }
     }
+    // Bind dismissal to this exact alert, even if the same failure recurs.
+    const issueToken = bot.errorId || workerIssue
+      ? createHash("sha256").update(JSON.stringify([bot.errorId, workerIssue?.id])).digest("hex")
+      : undefined;
     const reportSessionId = unread && unread.role === "reply"
       ? this.store.operations.find(op => op.botId === bot.id && op.id === unread.operationId)?.target?.sessionId
       : undefined;
@@ -329,8 +341,8 @@ export class BotService {
       sozoroAssistant: !!bot.sozoroAssistant,
       persona: bot.persona ?? "",
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
-      lastMessage: last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
-      interruptedReason: bot.interruptedReason,
+      lastMessage: last?.role === "failure" ? undefined : last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
+      interruptedReason: bot.interruptedReason, issueToken, errorId: bot.errorId,
       ...(workerIssue ? { workerIssueId: workerIssue.id, workerIssueStatus: workerIssue.status } : {}),
       busy: !!bot.busy, waiting, calling: this.calls.has(bot.id),
       workers: targets.filter(t => t.owned).length,
@@ -536,8 +548,7 @@ export class BotService {
         this.stopAgent(bot);
         delete bot.conversationId;
         delete bot.restoreModelDefaults;
-        delete bot.error;
-        delete bot.interruptedReason;
+        clearBotError(bot);
         delete bot.unread;
         delete bot.unreadWorkerFailure;
         bot.messages = [];
@@ -545,8 +556,22 @@ export class BotService {
         this.operations.expire(bot, () => true);
         this.changed(bot);
         return {};
+      case "dismissIssue": {
+        const current = this.summary(bot);
+        if (current.issueToken !== cmd.token) return {};
+        const op = this.store.operations.find(o => o.botId === bot.id && o.id === current.workerIssueId);
+        if (op) {
+          op.issueDismissed = true;
+          if (bot.unreadWorkerFailure === op.id) delete bot.unreadWorkerFailure;
+        }
+        if (bot.unread === bot.errorId || bot.unread === op?.reportId) delete bot.unread;
+        clearBotError(bot);
+        this.changed(bot);
+        return {};
+      }
       case "read":
         if (bot.unread === cmd.messageId) {
+          if (bot.errorId === cmd.messageId) clearBotError(bot);
           delete bot.unread;
           delete bot.unreadWorkerFailure;
           this.changed(bot);
@@ -589,7 +614,7 @@ export class BotService {
         const visible = this.scope.targets(bot, shared);
         requireBot(cmd.shareClaude.every(id => visible.some(t => t.provider === "claude" && t.sessionId === id)));
         requireBot((this.queues.get(bot)?.length ?? 0) < 16, "busy");
-        this.message(bot, { role: "user", text: cmd.text, id: cmd.messageId, imageCount: images?.length, fileNames, fileDigest });
+        appendBotMessage(bot, { role: "user", text: cmd.text, id: cmd.messageId, imageCount: images?.length, fileNames, fileDigest });
         this.queue(bot, {
           via: "user", files, text: cmd.text, shared: cmd.shareClaude, scheduleContext: cmd.scheduleContext,
           selectedProjects: cmd.selectedProjects, device: cmd.device,
@@ -677,19 +702,11 @@ export class BotService {
     throw new BotError("invalid_arguments");
   }
 
-  private message(bot: BotRecord, input: Omit<BotMessage, "id" | "at"> & { id?: string }) {
-    const message: BotMessage = { id: randomUUID(), at: Date.now(), ...input };
-    bot.messages.push(message);
-    if (bot.messages.length > 400) bot.messages.splice(0, bot.messages.length - 400);
-    if (message.role !== "user" && message.role !== "voice") bot.unread = message.id;
-    return message;
-  }
-
   private report(bot: BotRecord, operation: BotOperation) {
     if (operation.reply) {
       this.queue(bot, { via: "reply", operation, text: operation.reply });
     } else {
-      const message = this.message(bot, {
+      const message = appendBotMessage(bot, {
         role: "failure", text: operation.error ?? "worker_failed", operationId: operation.id,
       });
       operation.reportId = message.id;
@@ -733,8 +750,7 @@ export class BotService {
     if (!turn || !this.current(bot)) return;
     this.turns.set(bot, turn);
     bot.busy = true;
-    delete bot.error;
-    delete bot.interruptedReason;
+    clearBotError(bot);
     this.changed(bot);
     const assistant = bot.sozoroAssistant;
     const key = bot.scopeKey;
@@ -859,7 +875,7 @@ export class BotService {
       }
       const remembered = memory?.commit();
       if (remembered) this.store.saveProfile(bot);
-      const message = this.message(bot, {
+      const message = appendBotMessage(bot, {
         remembered,
         role: turn.via === "user" ? "assistant" : turn.via === "schedule" ? "watch" : turn.via, text,
         // A status-only answer may need just the list. If specific
@@ -877,6 +893,7 @@ export class BotService {
     } catch (error) {
       if (!current()) return;
       bot.error = errorCode(error);
+      bot.errorId = randomUUID();
       if (turn.via === "watch" && (bot.limitedUntil ?? 0) > Date.now() && turn.watch.version === turn.version) {
         turn.watch.pending ??= turn.text;
         turn.watch.state = "active";
@@ -886,8 +903,8 @@ export class BotService {
       } else if (turn.via === "schedule") {
         const shouldNotify = recordScheduleFailure(turn.schedule, bot.error);
         if (shouldNotify) {
-          const message = this.message(bot, {
-            role: "failure", text: bot.error,
+          const message = appendBotMessage(bot, {
+            id: bot.errorId, role: "failure", text: bot.error,
             watchId: turn.schedule.id, scheduleId: turn.schedule.id,
           });
           sendBotPush(this.server, bot, message);
@@ -898,8 +915,8 @@ export class BotService {
           turn.watch.error = bot.error;
           delete turn.watch.pending;
         }
-        const message = this.message(bot, {
-          role: "failure", text: bot.error,
+        const message = appendBotMessage(bot, {
+          id: bot.errorId, role: "failure", text: bot.error,
           ...(turn.via === "reply" ? { operationId: turn.operation.id } : {}),
         });
         if (turn.via === "reply") turn.operation.reportId = message.id;
@@ -1042,7 +1059,7 @@ export class BotService {
         propose: (action: BotAction) => this.operations.propose(record, action, active.generation).id,
       }),
       transcript: (record, text, speaker) => {
-        this.message(record, { role: "voice", text, speaker });
+        appendBotMessage(record, { role: "voice", text, speaker });
         this.changed(record);
       },
       revoked: active => {

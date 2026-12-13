@@ -84,6 +84,60 @@ async function fixture() {
     host, deliver, factory, run, check, execSchedule, socket, command, request, message };
 }
 
+describe("bot issue acknowledgement", () => {
+  it("clears only the displayed failure and preserves history across restarts", async () => {
+    const { bot, command, run, store } = await fixture();
+    const fail = async (messageId: string) => {
+      run.mockRejectedValueOnce(new Error("private"));
+      await command("chat", { text: "check", messageId });
+      await vi.waitFor(() => expect(bot.busy).toBe(false));
+      return (await command("get")).bot as { issueToken: string; errorId: string };
+    };
+    const first = await fail("one");
+    const next = await fail("two");
+    expect(first.issueToken).not.toEqual(next.issueToken);
+    await command("dismissIssue", { token: first.issueToken });
+    await command("read", { messageId: first.errorId });
+    expect(bot.errorId).toBe(next.errorId);
+    await command("dismissIssue", { token: next.issueToken });
+    expect(bot.error).toBeUndefined();
+    expect(bot.unread).toBeUndefined();
+    expect((await command("get")).bot).toMatchObject({ lastMessage: undefined });
+    const saved = new BotStore(store.root);
+    saved.recover(Date.now());
+    expect(saved.bots[0].error).toBeUndefined();
+    expect(saved.bots[0].messages.filter(m => m.role === "failure")).toHaveLength(2);
+    const third = await fail("three");
+    await command("read", { messageId: third.errorId });
+    expect(bot.error).toBeUndefined();
+    expect(bot.messages.at(-1)?.role).toBe("failure");
+  });
+
+  it("does not mark an unrelated report read when dismissing a restart", async () => {
+    const { bot, store, command } = await fixture();
+    bot.messages.push({ role: "reply", text: "other", at: 10, id: "unrelated" });
+    bot.unread = "unrelated";
+    bot.busy = true;
+    store.recover(100);
+    const { issueToken } = (await command("get")).bot as { issueToken: string };
+    await command("dismissIssue", { token: issueToken });
+    expect(bot.error).toBeUndefined();
+    expect(bot.unread).toBe("unrelated");
+  });
+
+  it("migrates a legacy interruption once without recreating a dismissed alert", async () => {
+    const { bot, store, command } = await fixture();
+    bot.error = "interrupted";
+    store.recover(100);
+    store.recover(200);
+    expect(bot.messages).toMatchObject([{ at: 100, role: "failure", text: "interrupted" }]);
+    await command("read", { messageId: bot.unread });
+    store.recover(300);
+    expect(bot.error).toBeUndefined();
+    expect(bot.messages).toHaveLength(1);
+  });
+});
+
 describe("bot model settings", () => {
   it("round-trips overrides, keeps them on legacy edits and restarts on effort changes", async () => {
     const { bot, command, config, factory, request, server, store } = await fixture();

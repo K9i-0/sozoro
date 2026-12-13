@@ -73,6 +73,14 @@ class _TestBotCubit extends BotCubit {
     );
   }
 
+  BotJson? sent;
+
+  @override
+  Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
+    sent = {'op': op, 'botId': id, ...args};
+    return {};
+  }
+
   @override
   Future<void> load(String id) async {}
 
@@ -127,6 +135,7 @@ void main() {
         'provider': 'codex',
         'error': 'interrupted',
         'interruptedReason': 'bridge_restart',
+        'issueToken': 'snapshot',
         'workerIssueId': 'operation',
         'workerIssueStatus': 'unknown',
       }),
@@ -138,6 +147,14 @@ void main() {
     await tester.pumpWidget(_wrap(cubit, const BotsScreen()));
     expect(find.textContaining('Bridge の再起動'), findsOneWidget);
     expect(_key('worker_issue_issue'), findsOneWidget);
+    await tester.tap(_key('bot_dismiss_issue_issue'));
+    await tester.pump();
+    expect(cubit.sent, {
+      'op': 'dismissIssue',
+      'botId': 'issue',
+      'token': 'snapshot',
+    });
+    expect(find.byType(BotsScreen), findsOneWidget);
   });
 
   group('botStoryStatus priority', () {

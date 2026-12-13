@@ -75,11 +75,13 @@ class _Fixture {
     );
   }
 
+  BotJson? failure;
   void detail(String text) => reply('get', {
     'bot': profile,
     'messages': [
       for (var i = 0; i < 35; i++)
         {'id': 'post-$i', 'at': i, 'role': 'reply', 'text': '$text $i'},
+      ?failure,
     ],
   });
 
@@ -153,6 +155,38 @@ void main() {
   final send = find.byKey(const ValueKey('bot_send'));
   final notice = find.byType(SessionReconnectBanner);
   final error = find.byType(BotErrorBanner);
+
+  testWidgets(
+    'shows an interruption once inline and marks the visible post read',
+    (tester) async {
+      final f = _Fixture()
+        ..profile = {
+          ..._bot,
+          'error': 'interrupted',
+          'errorId': 'stop',
+          'unread': 'stop',
+        }
+        ..failure = {
+          'id': 'stop',
+          'role': 'failure',
+          'at': 40,
+          'text': 'interrupted',
+          'interruptedReason': 'bridge_restart',
+        };
+      await f.mount(tester);
+      expect(error, findsNothing);
+      expect(
+        find.textContaining(
+          'Interrupted by Bridge restart',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(f.requests['read']?['command']['messageId'], 'stop');
+      f.reply('read', {});
+      await tester.pump();
+    },
+  );
 
   for (final (code, reason, message) in [
     ('interrupted', 'bridge_restart', 'Interrupted by Bridge restart'),

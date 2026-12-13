@@ -450,7 +450,17 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                   constraints: const BoxConstraints(maxWidth: 820),
                   child: LayoutBuilder(
                     builder: (context, box) {
-                      final problem = state.restoring ? null : thread.bot.error;
+                      // Legacy Bridges and silent failures may lack a timeline entry.
+                      final recorded =
+                          thread.bot.errorId != null &&
+                          thread.posts.any(
+                            (p) =>
+                                p.id == thread.bot.errorId &&
+                                p.role == 'failure',
+                          );
+                      final problem = state.restoring || recorded
+                          ? null
+                          : thread.bot.error;
                       final code = state.error ?? problem;
                       final bannerLimit = code == null && !state.restoring
                           ? 0.0
@@ -1060,7 +1070,27 @@ class _Post extends StatelessWidget {
                   ],
                 ),
               if (post.role == 'failure')
-                BotErrorBanner(post.text)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, right: 7),
+                      child: Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: botSecondaryText(context),
+                      ),
+                    ),
+                    Flexible(
+                      child: SelectableText(
+                        post.text == 'interrupted'
+                            ? botInterruption(l, post.interruptedReason)
+                            : botError(l, post.text),
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
+                )
               else if (user)
                 SelectableText(
                   post.text,

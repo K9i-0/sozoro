@@ -63,6 +63,8 @@ class BotProfile {
       icon = json['icon']?['revision'] as String?,
       lastMessage = json['lastMessage'] as String?,
       unread = json['unread'] as String?,
+      issueToken = json['issueToken'] as String?,
+      errorId = json['errorId'] as String?,
       workerIssueId = json['workerIssueId'] as String?,
       workerIssueStatus = json['workerIssueStatus'] as String?,
       reportSessionId = json['reportSessionId'] as String?,
@@ -81,6 +83,7 @@ class BotProfile {
 
   final String id, name, provider, model, effort, role, persona, memory;
   final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
+  final String? issueToken, errorId;
   final String? workerIssueId, workerIssueStatus, interruptedReason;
   final int version, workers, pending, watchCount, scheduleCount;
   final bool busy, waiting, calling, autoMemory, sozoroAssistant;
@@ -135,6 +138,7 @@ class BotPost {
       role = json['role'] as String,
       text = json['text'] as String,
       at = json['at'] as int,
+      interruptedReason = json['interruptedReason'] as String?,
       operationId = json['operationId'] as String?,
       watchId = json['watchId'] as String?,
       scheduleId = json['scheduleId'] as String? ?? json['watchId'] as String?,
@@ -144,7 +148,7 @@ class BotPost {
       remembered = botIds(json['remembered']),
       sources = botRows(json['sources']).map(BotSource.new).toList();
   final String id, text, role;
-  final String? operationId, watchId, scheduleId, speaker;
+  final String? interruptedReason, operationId, watchId, scheduleId, speaker;
   final int imageCount;
   final List<String> fileNames;
   final List<String> remembered;

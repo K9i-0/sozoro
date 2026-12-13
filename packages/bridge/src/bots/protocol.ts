@@ -171,6 +171,7 @@ export const commandSchema = z.discriminatedUnion("op", [
     forget: z.array(z.uuid()).max(64).optional() }),
   z.strictObject({ op: z.literal("delete"), botId, version }),
   z.strictObject({ op: z.literal("reset"), botId, version }),
+  z.strictObject({ op: z.literal("dismissIssue"), botId, token: id }),
   z.strictObject({ op: z.literal("read"), botId, messageId: id }),
   z.strictObject({
     op: z.literal("chat"), botId, text: prompt, messageId: id,
@@ -276,6 +277,7 @@ export interface BotMessage {
   sources?: BotSource[];
   remembered?: string[];
   speaker?: "user" | "assistant";
+  interruptedReason?: BotOperation["interruptedReason"];
   operationId?: string;
   watchId?: string;
   scheduleId?: string;
@@ -304,6 +306,7 @@ export interface BotOperation {
   muted?: boolean;
   executionMode?: "manual" | "auto";
   interruptedReason?: "bridge_restart" | "bot_disabled";
+  issueDismissed?: true;
   previousStatus?: BotOperation["status"];
   reconnected?: boolean;
 }
@@ -391,6 +394,7 @@ export interface BotRecord extends BotConfig {
   schedules: BotSchedule[];
   unread?: string;
   unreadWorkerFailure?: string;
+  errorId?: string;
   interruptedReason?: BotOperation["interruptedReason"];
   error?: string;
   busy?: boolean;

@@ -430,9 +430,7 @@ class _BotCard extends StatelessWidget {
     final theme = Theme.of(context);
     final state = context.read<BotCubit>().state;
     final projects = state.assigned(bot).map((p) => p.name).join(' · ');
-    final preview = bot.error != null
-        ? botProblem(l, bot, compact: true)
-        : bot.preview;
+    final preview = bot.preview;
     final secondary = botSecondaryText(context);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -473,37 +471,8 @@ class _BotCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (bot.workerIssueId case final operation?)
-                TextButton(
-                  key: ValueKey('worker_issue_${bot.id}'),
-                  onPressed: () =>
-                      openBots(context, id: bot.id, operation: operation),
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          bot.error != null
-                              ? preview!
-                              : bot.workerIssueStatus == 'unknown'
-                              ? l.botInterrupted
-                              : l.botFailed,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        l.botViewRequest,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: secondary,
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, size: 16, color: secondary),
-                    ],
-                  ),
-                )
+              if (bot.hasIssue)
+                _BotIssueRow(bot: bot, ready: state.ready)
               else ...[
                 if (preview != null && preview.isNotEmpty)
                   Padding(
@@ -522,6 +491,71 @@ class _BotCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _BotIssueRow extends StatelessWidget {
+  const _BotIssueRow({required this.bot, required this.ready});
+  final BotProfile bot;
+  final bool ready;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final secondary = botSecondaryText(context);
+    final operation = bot.workerIssueId;
+    final message = Text(
+      bot.error != null
+          ? botProblem(l, bot, compact: true)
+          : bot.workerIssueStatus == 'unknown'
+          ? l.botInterrupted
+          : l.botFailed,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodyMedium,
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: operation == null
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: message,
+                )
+              : Tooltip(
+                  message: l.botViewRequest,
+                  child: TextButton(
+                    key: ValueKey('worker_issue_${bot.id}'),
+                    onPressed: () =>
+                        openBots(context, id: bot.id, operation: operation),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    child: Row(
+                      children: [
+                        Expanded(child: message),
+                        Icon(Icons.chevron_right, size: 16, color: secondary),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+        if (bot.issueToken case final token?)
+          IconButton(
+            key: ValueKey('bot_dismiss_issue_${bot.id}'),
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            icon: Icon(Icons.close_rounded, size: 18, color: secondary),
+            onPressed: !ready
+                ? null
+                : () => botAction(context, () async {
+                    await context.read<BotCubit>().send(
+                      'dismissIssue',
+                      id: bot.id,
+                      args: {'token': token},
+                    );
+                  }),
+          ),
+      ],
     );
   }
 }

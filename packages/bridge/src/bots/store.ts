@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { type BotRecord, type BotOperation, requireBot } from "./protocol.js";
+import { type BotMessage, type BotRecord, type BotOperation, requireBot } from "./protocol.js";
 import { migrateWatchToSchedule, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt } from "./schedule-time.js";
 
@@ -27,6 +27,14 @@ export function atomicWrite(path: string, data: string | Buffer): void {
   } finally {
     rmSync(tmp, { force: true });
   }
+}
+
+export function appendBotMessage(bot: BotRecord, input: Omit<BotMessage, "id" | "at"> & { id?: string }, at = Date.now()) {
+  const message: BotMessage = { id: randomUUID(), at, ...input };
+  bot.messages.push(message);
+  if (bot.messages.length > 400) bot.messages.splice(0, bot.messages.length - 400);
+  if (message.role !== "user" && message.role !== "voice") bot.unread = message.id;
+  return message;
 }
 
 export const waitingForReply = (op: BotOperation): boolean =>
@@ -118,6 +126,24 @@ export class BotStore {
         bot.busy = false;
         bot.error = "interrupted";
         bot.interruptedReason = "bridge_restart";
+        delete bot.errorId;
+      }
+      if (bot.error && !bot.errorId) {
+        // Older registries may already contain a failure post. A stopped
+        // turn used to leave only the profile error, with no chat entry.
+        const last = bot.messages.at(-1);
+        if (last?.role === "failure" && last.text === bot.error && !bot.interruptedReason) {
+          bot.errorId = last.id;
+        } else if (bot.error === "interrupted") {
+          const unread = bot.unread;
+          bot.errorId = appendBotMessage(bot, {
+            role: "failure", text: bot.error, interruptedReason: bot.interruptedReason,
+          }, now).id;
+          // Do not replace an outstanding report with the recovery notice.
+          if (unread && bot.messages.some(m => m.id === unread)) bot.unread = unread;
+        } else {
+          bot.errorId = randomUUID();
+        }
       }
       for (const watch of bot.watches) {
         if (watch.state !== "active" || watch.nextAt >= now) continue;

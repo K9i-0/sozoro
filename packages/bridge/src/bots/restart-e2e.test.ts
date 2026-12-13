@@ -218,6 +218,20 @@ describe("Bridge WebSocket restart E2E", () => {
       },
     });
 
+    const alert = detail.result as { bot: { issueToken: string; errorId: string } };
+    expect(alert).toMatchObject({
+      messages: [{ id: alert.bot.errorId, role: "failure", text: "interrupted", interruptedReason: "bridge_restart" }],
+    });
+    const dismissed = await client2.botRequest({ op: "dismissIssue", botId, token: alert.bot.issueToken });
+    expect(dismissed.error).toBeUndefined();
+    const history = (await client2.botRequest({ op: "get", botId })).result;
+    expect(history).not.toHaveProperty("bot.error");
+    expect(history).not.toHaveProperty("bot.workerIssueId");
+    expect(history).toMatchObject({
+      messages: [{ id: alert.bot.errorId }],
+      operations: [{ id: "op-inflight-1", status: "unknown" }],
+    });
+
     // Out-of-scope resume over WebSocket is strictly rejected!
     const denied = await client2.botRequest({
       op: "execute",
