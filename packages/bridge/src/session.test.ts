@@ -1420,11 +1420,11 @@ describe("SessionManager codex path", () => {
       expect(claude.steerInput.mock.calls[0][0]).toContain(
         `(codex, session ${codexId})]\nSaved to out/title.png`,
       );
-      expect(claude.steerInput.mock.calls[0][0]).toMatch(/^\[ccpocket reply from /);
+      expect(claude.steerInput.mock.calls[0][0]).toMatch(/^\[sozoro reply from /);
 
       // The other session can read the exchange without starting a turn.
       const read = messenger.readSession(claudeId, codexId).text;
-      expect(read).toContain("[another session]\n[ccpocket message from ");
+      expect(read).toContain("[another session]\n[sozoro message from ");
       expect(read).toMatch(/\[the agent\]\nSaved to out\/title\.png$/);
       expect(codex.sendInputStructured).toHaveBeenCalledTimes(1);
     });
@@ -1464,7 +1464,7 @@ describe("SessionManager codex path", () => {
       expect(claude.steerInput).toHaveBeenCalledTimes(1);
       expect(claude.dispatchInput).not.toHaveBeenCalled();
       const text = claude.steerInput.mock.calls[0][0] as string;
-      expect(text).toMatch(/^\[ccpocket notice from /);
+      expect(text).toMatch(/^\[sozoro notice from /);
       const recorded = forwarded.filter(
         (item) => item.id === claudeId && item.message.type === "user_input",
       );

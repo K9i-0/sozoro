@@ -162,16 +162,16 @@ export interface SessionPeer {
  * format in `session_message.dart`; change both together.
  */
 export const SESSION_MESSAGE_HEADER =
-  /^\[ccpocket (message|notice|reply|failure) from "([^"\]\n]*)" \(([a-z]+), session ([A-Za-z0-9-]+)\)\]$/;
+  /^\[(?:sozoro|ccpocket) (message|notice|reply|failure) from "([^"\]\n]*)" \(([a-z]+), session ([A-Za-z0-9-]+)\)\]$/;
 
 const FOOTERS: Record<SessionMessageKind, string> = {
   message:
-    "[ccpocket: sent by another agent session, not by the user. Your final message of this turn goes back to it as the reply, so answer there instead of calling send_message. If the answer has to wait for work that takes more turns and you have the reply_later tool, call it and send the answer when you have it.]",
+    "[sozoro: sent by another agent session, not by the user. Your final message of this turn goes back to it as the reply, so answer there instead of calling send_message. If the answer has to wait for work that takes more turns and you have the reply_later tool, call it and send the answer when you have it.]",
   notice:
-    "[ccpocket: sent by another agent session, not by the user. No reply is expected.]",
+    "[sozoro: sent by another agent session, not by the user. No reply is expected.]",
   reply:
-    "[ccpocket: the reply from another agent session to a message you sent. It is not from the user.]",
-  failure: "[ccpocket: a delivery report from ccpocket, not from the user.]",
+    "[sozoro: the reply from another agent session to a message you sent. It is not from the user.]",
+  failure: "[sozoro: a delivery report from Sozoro, not from the user.]",
 };
 
 const NAME_MAX_LENGTH = 60;
@@ -193,15 +193,15 @@ export function formatSessionMessage(
   options?: { steered?: boolean; botOperationId?: string },
 ): string {
   // A quoted block must not read as one of its own: the app splits on these.
-  const trimmed = body.trim().replace(/^\[ccpocket/gm, "[ ccpocket");
+  const trimmed = body.trim().replace(/^\[(sozoro|ccpocket)/gm, "[ $1");
   const text =
     trimmed.length > SESSION_MESSAGE_MAX_LENGTH
-      ? `${trimmed.slice(0, SESSION_MESSAGE_MAX_LENGTH)}\n… (cut by ccpocket: the message was longer than ${SESSION_MESSAGE_MAX_LENGTH} characters)`
+      ? `${trimmed.slice(0, SESSION_MESSAGE_MAX_LENGTH)}\n… (cut by Sozoro: the message was longer than ${SESSION_MESSAGE_MAX_LENGTH} characters)`
       : trimmed;
-  const header = `[ccpocket ${kind} from "${sessionMessageName(from.name)}" (${from.provider}, session ${from.sessionId})]`;
+  const header = `[sozoro ${kind} from "${sessionMessageName(from.name)}" (${from.provider}, session ${from.sessionId})]`;
   const footer =
     kind === "message" && options?.steered
-      ? `[ccpocket: sent by another agent session, not by the user, into your running turn. Your final message of this turn will not be sent back automatically; if a reply is needed, call send_message with "${from.sessionId}" as "to".]`
+      ? `[sozoro: sent by another agent session, not by the user, into your running turn. Your final message of this turn will not be sent back automatically; if a reply is needed, call send_message with "${from.sessionId}" as "to".]`
       : FOOTERS[kind];
   // An optional navigation hint in the existing footer survives provider
   // history reloads. It cannot change the sender, routing or reply rules.
@@ -468,7 +468,7 @@ export class SessionMessenger {
       // its receiver, not to the session that reads it here.
       const text = (
         entry.role === "session"
-          ? entry.text.replace(/\n\[ccpocket: [^\n]*\]\s*$/, "")
+          ? entry.text.replace(/\n\[(?:sozoro|ccpocket): [^\n]*\]\s*$/, "")
           : entry.text
       ).trim();
       // The end is kept: that is where an agent says what came of its work.
@@ -650,7 +650,7 @@ export class SessionMessenger {
     if (!text?.includes("@")) return;
     // Prompts the Bridge writes (a handoff quotes the earlier conversation,
     // agent text included) are not the user naming a session.
-    if (text.trimStart().startsWith("[ccpocket")) return;
+    if (/^\[(?:sozoro|ccpocket)/.test(text.trimStart())) return;
     for (const peer of this.mentionedPeers(sessionId, text)) {
       this.link(sessionId, peer.sessionId);
     }

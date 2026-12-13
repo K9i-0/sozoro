@@ -26,13 +26,21 @@ Widget _wrap(Widget child, {Locale locale = const Locale('en')}) {
 }
 
 const _prompt =
-    '[ccpocket handoff: Claude Code → Codex]\n\n'
+    '[sozoro handoff: Claude Code → Codex]\n\n'
     'You are taking over a task from another coding agent (Claude Code).\n\n'
     '## Handoff note from Claude Code\n\nMarkup is done.';
 
 const _noteRequest =
-    '[ccpocket handoff] This session is being handed over to Antigravity, '
+    '[sozoro handoff] This session is being handed over to Antigravity, '
     'another coding agent. It continues in the same working directory.';
+
+const _legacyPrompt =
+    '[ccpocket handoff: Claude Code → Codex]\n\n'
+    'You are taking over a task from another coding agent (Claude Code).';
+
+const _legacyNoteRequest =
+    '[ccpocket handoff] This session is being handed over to Antigravity, '
+    'another coding agent.';
 
 void main() {
   group('protocol', () {
@@ -222,8 +230,19 @@ void main() {
       expect(handoff.target, 'Antigravity');
     });
 
+    test('reads legacy ccpocket handoff markers from past sessions', () {
+      final prompt = HandoffMessage.parse(_legacyPrompt)!;
+      expect(prompt.source, 'Claude Code');
+      expect(prompt.target, 'Codex');
+      final note = HandoffMessage.parse(_legacyNoteRequest)!;
+      expect(note.source, isNull);
+      expect(note.target, 'Antigravity');
+    });
+
     test('ignores ordinary messages', () {
       expect(HandoffMessage.parse('Please hand off to Codex'), isNull);
+      expect(HandoffMessage.parse('See [sozoro handoff: A → B]'), isNull);
+      expect(HandoffMessage.parse('[sozoro handoff something else'), isNull);
       expect(HandoffMessage.parse('See [ccpocket handoff: A → B]'), isNull);
       expect(HandoffMessage.parse('[ccpocket handoff something else'), isNull);
     });

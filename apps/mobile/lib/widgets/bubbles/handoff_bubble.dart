@@ -20,13 +20,18 @@ class HandoffMessage {
 
   const HandoffMessage({this.source, this.target});
 
-  static final _prompt = RegExp(r'^\[ccpocket handoff: (.+?) → (.+?)\]');
+  static final _prompt = RegExp(
+    r'^\[(?:sozoro|ccpocket) handoff: (.+?) → (.+?)\]',
+  );
   static final _noteRequest = RegExp(
-    r'^\[ccpocket handoff\] This session is being handed over to (.+?),',
+    r'^\[(?:sozoro|ccpocket) handoff\] This session is being handed over to (.+?),',
   );
 
   static HandoffMessage? parse(String text) {
-    if (!text.startsWith('[ccpocket handoff')) return null;
+    if (!text.startsWith('[sozoro handoff') &&
+        !text.startsWith('[ccpocket handoff')) {
+      return null;
+    }
     final prompt = _prompt.firstMatch(text);
     if (prompt != null) {
       return HandoffMessage(source: prompt.group(1), target: prompt.group(2));

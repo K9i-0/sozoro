@@ -18,14 +18,19 @@ Widget _wrap(Widget child, {Locale locale = const Locale('en')}) {
 }
 
 const _reply =
-    '[ccpocket reply from "Render" (codex, session ab12cd34)]\n'
+    '[sozoro reply from "Render" (codex, session ab12cd34)]\n'
     'Saved to out/title.png\n'
-    '[ccpocket: the reply from another agent session to a message you sent. '
+    '[sozoro: the reply from another agent session to a message you sent. '
     'It is not from the user.]';
 const _failure =
-    '[ccpocket failure from "Ideas" (claude, session 82cef9c8)]\n'
+    '[sozoro failure from "Ideas" (claude, session 82cef9c8)]\n'
     'No reply: its turn was interrupted.\n'
-    '[ccpocket: a delivery report from ccpocket, not from the user.]';
+    '[sozoro: a delivery report from Sozoro, not from the user.]';
+const _legacyReply =
+    '[ccpocket reply from "Render" (codex, session ab12cd34)]\n'
+    'Saved to out/legacy.png\n'
+    '[ccpocket: the reply from another agent session to a message you sent. '
+    'It is not from the user.]';
 
 void main() {
   testWidgets('shows who sent the message instead of the raw text', (
@@ -36,6 +41,7 @@ void main() {
     expect(find.text('Reply from Render'), findsOneWidget);
     expect(find.text('Saved to out/title.png'), findsOneWidget);
     // The header and the note for the agent are not shown.
+    expect(find.textContaining('[sozoro'), findsNothing);
     expect(find.textContaining('[ccpocket'), findsNothing);
     // On the left, with the agents: it is not the user's own message.
     final header = tester.getRect(
@@ -56,6 +62,16 @@ void main() {
     expect(find.text('Renderからの返信'), findsOneWidget);
     expect(find.text('Ideasから返信なし'), findsOneWidget);
     expect(find.text('No reply: its turn was interrupted.'), findsOneWidget);
+  });
+
+  testWidgets('renders legacy ccpocket markers as session cards too', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(const UserBubble(text: _legacyReply)));
+
+    expect(find.text('Reply from Render'), findsOneWidget);
+    expect(find.text('Saved to out/legacy.png'), findsOneWidget);
+    expect(find.textContaining('[ccpocket'), findsNothing);
   });
 
   testWidgets('names each kind of message', (tester) async {

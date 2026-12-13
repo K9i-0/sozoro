@@ -42,7 +42,7 @@ describe("buildHandoffPrompt", () => {
       note: "Markup is done; validation remains.",
       transcriptPath: "/tmp/handoffs/t.md",
     });
-    expect(prompt.split("\n")[0]).toBe("[ccpocket handoff: Claude Code → Codex]");
+    expect(prompt.split("\n")[0]).toBe("[sozoro handoff: Claude Code → Codex]");
     expect(prompt).toContain("## Handoff note from Claude Code");
     expect(prompt).toContain("Markup is done; validation remains.");
     expect(prompt).toContain("### User\n\nAdd a login form");
@@ -156,6 +156,21 @@ describe("buildHandoffPrompt", () => {
     });
     expect(withoutNote).toContain("EARLIER-NOTE");
     expect(handoffSessionTitle(history)).toBeUndefined();
+
+    // Legacy [ccpocket handoff...] prompts from prior transcripts are also recognized.
+    const legacyHistory = [
+      user("[ccpocket handoff: Claude Code → Codex]\n\nLegacy note"),
+      assistant("continued"),
+    ];
+    expect(handoffSessionTitle(legacyHistory)).toBeUndefined();
+    const fromLegacy = buildHandoffPrompt({
+      source: "codex",
+      target: "antigravity",
+      history: legacyHistory,
+      note: "NEXT-NOTE",
+    });
+    expect(fromLegacy).toContain("Codex itself took this task over");
+    expect(fromLegacy).not.toContain("Legacy note");
   });
 
   it("caps a very long note", () => {

@@ -4,29 +4,35 @@ import 'package:flutter_test/flutter_test.dart';
 // The texts below are what `formatSessionMessage` in
 // packages/bridge/src/session-messaging.ts produces (see its tests).
 const _request =
-    '[ccpocket message from "Video ideas" (codex, session ab12cd34)]\n'
+    '[sozoro message from "Video ideas" (codex, session ab12cd34)]\n'
     'Which scenes are ready?\n'
-    '[ccpocket: sent by another agent session, not by the user. Your final '
+    '[sozoro: sent by another agent session, not by the user. Your final '
     'message of this turn goes back to it as the reply, so answer there '
     'instead of calling send_message. If the answer has to wait for work '
     'that takes more turns and you have the reply_later tool, call it and '
     'send the answer when you have it.]';
 const _reply =
-    '[ccpocket reply from "claude-82cef9c8" (claude, session 82cef9c8)]\n'
+    '[sozoro reply from "claude-82cef9c8" (claude, session 82cef9c8)]\n'
     'Scene 1 and 3.\n\nScene 2 needs a new prompt.\n'
-    '[ccpocket: the reply from another agent session to a message you sent. '
+    '[sozoro: the reply from another agent session to a message you sent. '
     'It is not from the user.]';
 const _failure =
-    '[ccpocket failure from "Render" (antigravity, session 9239b779)]\n'
+    '[sozoro failure from "Render" (antigravity, session 9239b779)]\n'
     'No reply: its turn was interrupted.\n'
-    '[ccpocket: a delivery report from ccpocket, not from the user.]';
+    '[sozoro: a delivery report from Sozoro, not from the user.]';
+
+const _legacyReply =
+    '[ccpocket reply from "Render" (codex, session ab12cd34)]\n'
+    'Legacy body\n'
+    '[ccpocket: the reply from another agent session to a message you sent. '
+    'It is not from the user.]';
 
 void main() {
   test('the final footer identifies a bot operation without changing the sender id, kind, or body', () {
     const bot =
-        '[ccpocket notice from "Mugi" (codex, session bot-id)]\n'
+        '[sozoro notice from "Mugi" (codex, session bot-id)]\n'
         'One detail bot-operation=ignored\n'
-        '[ccpocket: sent by another agent session, not by the user. No reply is expected. bot-operation=op_123-4]';
+        '[sozoro: sent by another agent session, not by the user. No reply is expected. bot-operation=op_123-4]';
     final messages = SessionMessage.parseAll('$bot\n\n$_request')!;
     expect(messages.first.kind, SessionMessageKind.notice);
     expect(messages.first.senderSessionId, 'bot-id');
@@ -48,9 +54,9 @@ void main() {
 
   test('reads a message steered into a running turn', () {
     const steered =
-        '[ccpocket message from "Video ideas" (codex, session ab12cd34)]\n'
+        '[sozoro message from "Video ideas" (codex, session ab12cd34)]\n'
         'Which scenes are ready?\n'
-        '[ccpocket: sent by another agent session, not by the user, into your '
+        '[sozoro: sent by another agent session, not by the user, into your '
         'running turn. Your final message of this turn will not be sent back '
         'automatically; if a reply is needed, call send_message with "ab12cd34" '
         'as "to".]';
@@ -79,10 +85,20 @@ void main() {
   test('leaves ordinary user text alone', () {
     expect(SessionMessage.parseAll('hello'), isNull);
     expect(
+      SessionMessage.parseAll('[sozoro handoff: Claude → Codex]\nnote'),
+      isNull,
+    );
+    expect(
       SessionMessage.parseAll('[ccpocket handoff: Claude → Codex]\nnote'),
       isNull,
     );
     // A header the user typed, without the Bridge's footer.
+    expect(
+      SessionMessage.parseAll(
+        '[sozoro message from "a" (codex, session s1)]\nhi',
+      ),
+      isNull,
+    );
     expect(
       SessionMessage.parseAll(
         '[ccpocket message from "a" (codex, session s1)]\nhi',
@@ -91,5 +107,18 @@ void main() {
     );
     // Trailing text after the last block is not the Bridge's format either.
     expect(SessionMessage.parseAll('$_request\nmore'), isNull);
+  });
+
+  test('continues parsing legacy ccpocket markers and mixed blocks', () {
+    final single = SessionMessage.parseAll(_legacyReply)!.single;
+    expect(single.kind, SessionMessageKind.reply);
+    expect(single.senderName, 'Render');
+    expect(single.body, 'Legacy body');
+
+    final mixed = SessionMessage.parseAll('$_legacyReply\n\n$_failure')!;
+    expect(mixed.map((m) => m.kind), [
+      SessionMessageKind.reply,
+      SessionMessageKind.failure,
+    ]);
   });
 }

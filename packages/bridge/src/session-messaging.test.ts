@@ -101,7 +101,7 @@ describe("message text", () => {
     );
     const [header, body, footer] = text.split("\n");
     expect(header).toBe(
-      '[ccpocket message from "Video ideas" (codex, session ab12cd34)]',
+      '[sozoro message from "Video ideas" (codex, session ab12cd34)]',
     );
     expect(header.match(SESSION_MESSAGE_HEADER)?.slice(1)).toEqual([
       "message",
@@ -109,8 +109,13 @@ describe("message text", () => {
       "codex",
       "ab12cd34",
     ]);
+    expect(
+      '[ccpocket message from "Video ideas" (codex, session ab12cd34)]'.match(
+        SESSION_MESSAGE_HEADER,
+      )?.slice(1),
+    ).toEqual(["message", "Video ideas", "codex", "ab12cd34"]);
     expect(body).toBe("Which scenes are ready?");
-    expect(footer).toMatch(/^\[ccpocket: sent by another agent session/);
+    expect(footer).toMatch(/^\[sozoro: sent by another agent session/);
   });
 
   it("matches the text the app's parser is tested with", () => {
@@ -122,9 +127,9 @@ describe("message text", () => {
         "Which scenes are ready?",
       ),
     ).toBe(
-      '[ccpocket message from "Video ideas" (codex, session ab12cd34)]\n' +
+      '[sozoro message from "Video ideas" (codex, session ab12cd34)]\n' +
         "Which scenes are ready?\n" +
-        "[ccpocket: sent by another agent session, not by the user. Your final " +
+        "[sozoro: sent by another agent session, not by the user. Your final " +
         "message of this turn goes back to it as the reply, so answer there " +
         "instead of calling send_message. If the answer has to wait for work " +
         "that takes more turns and you have the reply_later tool, call it and " +
@@ -137,9 +142,9 @@ describe("message text", () => {
         "Scene 1 and 3.\n\nScene 2 needs a new prompt.",
       ),
     ).toBe(
-      '[ccpocket reply from "claude-82cef9c8" (claude, session 82cef9c8)]\n' +
+      '[sozoro reply from "claude-82cef9c8" (claude, session 82cef9c8)]\n' +
         "Scene 1 and 3.\n\nScene 2 needs a new prompt.\n" +
-        "[ccpocket: the reply from another agent session to a message you sent. " +
+        "[sozoro: the reply from another agent session to a message you sent. " +
         "It is not from the user.]",
     );
     expect(
@@ -149,9 +154,9 @@ describe("message text", () => {
         "No reply: its turn was interrupted.",
       ),
     ).toBe(
-      '[ccpocket failure from "Render" (antigravity, session 9239b779)]\n' +
+      '[sozoro failure from "Render" (antigravity, session 9239b779)]\n' +
         "No reply: its turn was interrupted.\n" +
-        "[ccpocket: a delivery report from ccpocket, not from the user.]",
+        "[sozoro: a delivery report from Sozoro, not from the user.]",
     );
   });
 
@@ -180,19 +185,24 @@ describe("message text", () => {
       { sessionId: "s2", name: "other", provider: "codex" },
       "inner",
     );
+    const legacyQuoted =
+      '[ccpocket reply from "old" (codex, session s3)]\ninner\n[ccpocket: the reply from another agent session to a message you sent. It is not from the user.]';
     const text = formatSessionMessage(
       "reply",
       { sessionId: "s1", name: "a", provider: "claude" },
-      `As it said:\n\n${quoted}\n\n${quoted}`,
+      `As it said:\n\n${quoted}\n\n${legacyQuoted}`,
     );
     const lines = text.split("\n");
     expect(lines.filter((line) => SESSION_MESSAGE_HEADER.test(line))).toEqual([
       lines[0],
     ]);
-    expect(lines.filter((line) => line.startsWith("[ccpocket: "))).toEqual([
-      lines.at(-1),
-    ]);
-    expect(text).toContain('[ ccpocket reply from "other"');
+    expect(
+      lines.filter(
+        (line) => line.startsWith("[sozoro: ") || line.startsWith("[ccpocket: "),
+      ),
+    ).toEqual([lines.at(-1)]);
+    expect(text).toContain('[ sozoro reply from "other"');
+    expect(text).toContain('[ ccpocket reply from "old"');
   });
 
   it("cuts very long bodies", () => {
@@ -201,7 +211,7 @@ describe("message text", () => {
       { sessionId: "s1", name: "a", provider: "claude" },
       "x".repeat(SESSION_MESSAGE_MAX_LENGTH + 500),
     );
-    expect(text).toContain("cut by ccpocket");
+    expect(text).toContain("cut by Sozoro");
     expect(text.length).toBeLessThan(SESSION_MESSAGE_MAX_LENGTH + 500);
   });
 });
@@ -365,6 +375,7 @@ describe("SessionMessenger", () => {
     expect(b.delivered[0]).toContain("@Far");
     expect(messenger.send("b", "Far", "hello", true).isError).toBe(true);
     // Nor for a prompt the Bridge wrote, such as a handoff with quoted text.
+    messenger.onUserInput("b", "[sozoro handoff: Claude → Codex]\nEarlier: ask @Far");
     messenger.onUserInput("b", "[ccpocket handoff: Claude → Codex]\nEarlier: ask @Far");
     expect(messenger.send("b", "Far", "hello", true).isError).toBe(true);
   });
@@ -380,7 +391,7 @@ describe("SessionMessenger", () => {
     expect(sent.text).toContain('Delivered to "b"');
     expect(b.delivered).toHaveLength(1);
     expect(b.delivered[0]).toContain(
-      '[ccpocket message from "a" (claude, session a)]\nReview the plan',
+      '[sozoro message from "a" (claude, session a)]\nReview the plan',
     );
 
     // b answers while a is still busy: the reply waits.
@@ -391,7 +402,7 @@ describe("SessionMessenger", () => {
     finishTurn("a");
     expect(a.delivered).toEqual([
       expect.stringContaining(
-        '[ccpocket reply from "b" (claude, session b)]\nanswer from b',
+        '[sozoro reply from "b" (claude, session b)]\nanswer from b',
       ),
     ]);
     // A reply asks for nothing back.
@@ -521,7 +532,7 @@ describe("SessionMessenger", () => {
     b.reply = { kind: "interrupted" };
     finishTurn("b");
     finishTurn("a");
-    expect(a.delivered[0]).toContain('[ccpocket failure from "b"');
+    expect(a.delivered[0]).toContain('[sozoro failure from "b"');
     expect(a.delivered[0]).toContain("its turn was interrupted");
   });
 
@@ -669,7 +680,7 @@ describe("SessionMessenger", () => {
     expect(read.text).toContain("[its user]\nRender scene 3");
     // Who wrote it stays; the instruction to its receiver does not.
     expect(read.text).toContain(
-      '[another session]\n[ccpocket message from "Ideas" (claude, session c)]\nIs scene 3 ready?\n\n',
+      '[another session]\n[sozoro message from "Ideas" (claude, session c)]\nIs scene 3 ready?\n\n',
     );
     expect(read.text).not.toContain("goes back to it as the reply");
     expect(read.text).toMatch(/\[the agent\]\nScene 3 is at frame 120 of 400\.$/);
@@ -751,7 +762,7 @@ describe("SessionMessenger", () => {
     expect(sent.text).toBe(
       'Delivered to "Planner" as the reply you postponed; it is reading it now.',
     );
-    expect(a.delivered[0]).toMatch(/^\[ccpocket reply from "Render" /);
+    expect(a.delivered[0]).toMatch(/^\[sozoro reply from "Render" /);
     expect(a.delivered[0]).toContain("Rendered to out/scene.mp4");
     expect(messenger.listSessions("a").text).not.toContain("postponed");
 
@@ -759,7 +770,7 @@ describe("SessionMessenger", () => {
     finishTurn("a");
     finishTurn("b");
     messenger.send("b", "a", "And a question", true);
-    expect(a.delivered[1]).toMatch(/^\[ccpocket message from /);
+    expect(a.delivered[1]).toMatch(/^\[sozoro message from /);
   });
 
   it("lets the sender write again while a reply is postponed", () => {
@@ -776,7 +787,7 @@ describe("SessionMessenger", () => {
     // One reply answers both.
     messenger.send("b", "a", "both done", false);
     expect(a.delivered).toHaveLength(1);
-    expect(a.delivered[0]).toMatch(/^\[ccpocket reply from /);
+    expect(a.delivered[0]).toMatch(/^\[sozoro reply from /);
     expect(messenger.listSessions("a").text).not.toContain("postponed");
   });
 
@@ -801,7 +812,7 @@ describe("SessionMessenger", () => {
     sessions.delete("b");
     messenger.onSessionGone({ sessionId: "b", name: "b", provider: b.provider });
     expect(a.delivered).toHaveLength(1);
-    expect(a.delivered[0]).toMatch(/^\[ccpocket failure from /);
+    expect(a.delivered[0]).toMatch(/^\[sozoro failure from /);
     expect(a.delivered[0]).toContain("stopped before it answered");
   });
 
@@ -816,7 +827,7 @@ describe("SessionMessenger", () => {
     sessions.delete("b");
     messenger.onSessionGone({ sessionId: "b", name: "b", provider: b.provider });
     expect(a.delivered).toHaveLength(1);
-    expect(a.delivered[0].match(/ccpocket failure from/g)).toHaveLength(1);
+    expect(a.delivered[0].match(/sozoro failure from/g)).toHaveLength(1);
   });
 
   it("drops a postponed reply when its sender stops", () => {
@@ -842,7 +853,7 @@ describe("SessionMessenger", () => {
       'Delivered to "Render", which is working: it reads it without waiting for its turn to end.',
     );
     expect(b.steered).toHaveLength(1);
-    expect(b.steered[0]).toMatch(/^\[ccpocket notice from "Planner" /);
+    expect(b.steered[0]).toMatch(/^\[sozoro notice from "Planner" /);
     expect(b.steered[0]).toContain("No reply is expected");
     expect(messenger.inbox("b")).toHaveLength(0);
     expect(b.delivered).toHaveLength(0);
@@ -863,7 +874,7 @@ describe("SessionMessenger", () => {
     expect(sent.text).toContain("will not be returned automatically");
     expect(sent.text).not.toContain("Each reply arrives here");
     expect(b.steered).toHaveLength(1);
-    expect(b.steered[0]).toMatch(/^\[ccpocket message from "Planner" /);
+    expect(b.steered[0]).toMatch(/^\[sozoro message from "Planner" /);
     expect(b.steered[0]).toContain("into your running turn");
     expect(b.steered[0]).toContain('call send_message with "a" as "to"');
     expect(messenger.inbox("b")).toHaveLength(0);
@@ -878,7 +889,7 @@ describe("SessionMessenger", () => {
     const replyRes = messenger.send("b", "a", "here is the answer", true);
     expect(replyRes.isError).toBeUndefined();
     expect(a.delivered).toHaveLength(1);
-    expect(a.delivered[0]).toMatch(/^\[ccpocket reply from "Render" /);
+    expect(a.delivered[0]).toMatch(/^\[sozoro reply from "Render" /);
 
     // If b instead stops without replying to a steered message, no failure is sent.
     a.free = true;
@@ -900,7 +911,7 @@ describe("SessionMessenger", () => {
     // b finishes while a is still working: the reply is steered into a's turn.
     finishTurn("b");
     expect(a.steered).toHaveLength(1);
-    expect(a.steered[0]).toMatch(/^\[ccpocket reply from "b" /);
+    expect(a.steered[0]).toMatch(/^\[sozoro reply from "b" /);
     expect(a.steered[0]).toContain("answer from b");
     expect(messenger.inbox("a")).toHaveLength(0);
   });
@@ -1034,7 +1045,7 @@ describe("SessionMessenger", () => {
     finish({ ok: false, error: "turn ended" });
     expect((await pending).ok).toBe(false);
     expect(a.delivered).toHaveLength(1);
-    expect(a.delivered[0]).toContain("[ccpocket failure from");
+    expect(a.delivered[0]).toContain("[sozoro failure from");
     expect(a.delivered[0]).toContain("the session stopped");
   });
 

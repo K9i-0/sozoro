@@ -160,7 +160,7 @@ describe("handleHandoffSession", () => {
       provider: "codex",
       executionMode: "acceptEdits",
     });
-    expect(start.initialPrompt).toContain("[ccpocket handoff: Claude Code → Codex]");
+    expect(start.initialPrompt).toContain("[sozoro handoff: Claude Code → Codex]");
     expect(start.initialPrompt).toContain(NOTE);
     expect(start.initialPrompt).toContain("Add a login form");
     expect(start.initialPrompt).toContain("/tmp/handoffs/t.md");

@@ -63,7 +63,7 @@ under way. Failures are reported as `error` with `errorCode: "handoff_failed"`.
 
 Built by `buildHandoffPrompt` in `packages/bridge/src/session-handoff.ts`:
 
-- the marker line `[ccpocket handoff: <source> → <target>]`
+- the marker line `[sozoro handoff: <source> → <target>]` (parsers also accept legacy `[ccpocket handoff…]` from older transcripts)
 - what to do now: the user's `instruction`, or "continue the task"
 - a reminder to check the working tree (`git status`, `git diff`), because an
   interrupted source can leave half-finished edits the note does not mention

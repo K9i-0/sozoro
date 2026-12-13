@@ -46,14 +46,14 @@ class SessionMessage {
     required this.body,
   });
 
-  static const _prefix = '[ccpocket ';
+  static const _prefixes = ['[sozoro ', '[ccpocket '];
 
   // Header line, body, and the footer line addressed to the receiving agent.
   static final _block = RegExp(
-    r'\[ccpocket (message|notice|reply|failure) from "([^"\]\n]*)" '
+    r'\[(?:sozoro|ccpocket) (message|notice|reply|failure) from "([^"\]\n]*)" '
     r'\(([a-z]+), session ([A-Za-z0-9-]+)\)\]\n'
     r'([\s\S]*?)\n'
-    r'\[ccpocket: ([^\n]*)\](?:\n\n(?=\[ccpocket )|$)',
+    r'\[(?:sozoro|ccpocket): ([^\n]*)\](?:\n\n(?=\[(?:sozoro|ccpocket) )|$)',
   );
 
   static final _botMarker = RegExp(r' bot-operation=([A-Za-z0-9_-]{1,128})$');
@@ -62,7 +62,7 @@ class SessionMessage {
   /// for session messaging. Several messages delivered in one turn come as
   /// blocks separated by an empty line.
   static List<SessionMessage>? parseAll(String text) {
-    if (!text.startsWith(_prefix)) return null;
+    if (!_prefixes.any(text.startsWith)) return null;
     final messages = <SessionMessage>[];
     var offset = 0;
     while (offset < text.length) {

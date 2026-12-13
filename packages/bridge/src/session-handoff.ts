@@ -14,7 +14,8 @@ import type {
  */
 
 /** First characters of every handoff prompt. The app keys its card on it. */
-export const HANDOFF_MARKER = "[ccpocket handoff";
+export const HANDOFF_MARKER = "[sozoro handoff";
+const LEGACY_HANDOFF_MARKER = "[ccpocket handoff";
 
 const NOTE_LIMIT = 12_000;
 const RECENT_TOTAL_LIMIT = 12_000;
@@ -77,10 +78,9 @@ export function handoffSessionTitle(
 
 /** A prompt the Bridge wrote for an earlier handoff of the same task. */
 function isHandoffPrompt(message: SessionHistoryMessage): boolean {
-  return (
-    message.role === "user" &&
-    handoffMessageText(message).startsWith(HANDOFF_MARKER)
-  );
+  if (message.role !== "user") return false;
+  const text = handoffMessageText(message);
+  return text.startsWith(HANDOFF_MARKER) || text.startsWith(LEGACY_HANDOFF_MARKER);
 }
 
 /** A request typed by the user, as opposed to a Bridge-written prompt. */
