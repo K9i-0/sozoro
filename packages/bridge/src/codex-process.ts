@@ -1161,6 +1161,17 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     }
   }
 
+  async readPetAccount(timeoutMs: number) {
+    const result = asRecord(await this.request("account/read", { refreshToken: false }, timeoutMs));
+    const user = result?.userId;
+    const workspace = asRecord(result?.workspaceRouting)?.chatgptAccountId;
+    if (asRecord(result?.account)?.type !== "chatgpt" ||
+        typeof user !== "string" || !user || typeof workspace !== "string" || !workspace) {
+      throw new Error("Cannot identify Pets account");
+    }
+    return { user, workspace };
+  }
+
   /** MCP requires a thread. Never start a model turn or attach to a user thread. */
   async startPetReader(timeoutMs: number) {
     const response = asRecord(await this.request("thread/start", {

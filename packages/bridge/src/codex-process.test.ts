@@ -2720,6 +2720,14 @@ describe("CodexProcess (app-server)", () => {
     reply(nextOutgoingRequest(child).id, {});
     await initializing;
     expect(nextOutgoingNotification(child).method).toBe("initialized");
+    const account = proc.readPetAccount(1000);
+    const lookup = nextOutgoingRequest(child);
+    expect(lookup).toMatchObject({ method: "account/read", params: { refreshToken: false } });
+    reply(lookup.id, { account: { type: "chatgpt" }, userId: "u", workspaceRouting: { chatgptAccountId: "w" } });
+    expect(await account).toEqual({ user: "u", workspace: "w" });
+    const missing = proc.readPetAccount(1000);
+    reply(nextOutgoingRequest(child).id, { account: { type: "chatgpt" }, userId: "u" });
+    await expect(missing).rejects.toThrow("Cannot identify");
     const starting = proc.startPetReader(1000);
     const start = nextOutgoingRequest(child);
     expect(start).toMatchObject({ method: "thread/start", params: {

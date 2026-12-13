@@ -10,7 +10,8 @@ import { sendBotPush } from "../websocket/push-notifications.js";
 import { isHandoffInProgress } from "../websocket/handlers/session-handoff.js";
 import { BotCall } from "./calls.js";
 import { assignmentGuide } from "./help.js";
-import { botPets, prepareIcon } from "./icons.js";
+import { botPets } from "./cloud-pets.js";
+import { prepareIcon } from "./icons.js";
 import { reconcileNotes, publicNotes, TurnMemory } from "./memory.js";
 import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
 import { ProjectActions } from "./project-actions.js";
@@ -422,7 +423,7 @@ export class BotService {
 
   private async edit(cmd: Extract<BotCommand, { op: "create" | "update" }>) {
     await this.validateEffort(cmd.config, cmd.op === "update" ? this.store.bot(cmd.botId) : undefined);
-    const icon = await prepareIcon(cmd.icon);
+    const icon = await prepareIcon(cmd.icon, this.store.root);
     requireBot(this.active);
     const folders = this.validate(cmd.config);
     const bot: BotRecord = cmd.op === "create" ? {
@@ -498,9 +499,9 @@ export class BotService {
         }
         return {};
       }
-      case "pets": return { pets: await botPets() };
+      case "pets": return { pets: await botPets(this.store.root) };
       case "preview": {
-        const icon = await prepareIcon(cmd.icon);
+        const icon = await prepareIcon(cmd.icon, this.store.root);
         return icon ? { kind: icon.kind, data: icon.bytes.toString("base64") } : {};
       }
       case "create":

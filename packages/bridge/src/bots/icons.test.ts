@@ -1,9 +1,6 @@
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { hostPets, prepareIcon } from "./icons.js";
+import { prepareIcon } from "./icons.js";
 
 const sheet = (height: number, alpha = 0) => sharp({
   create: { width: 1536, height, channels: 4, background: { r: 30, g: 120, b: 200, alpha } },
@@ -25,24 +22,7 @@ describe("bot artwork", () => {
     expect(await sharp(result!.bytes).metadata()).toMatchObject({ width: 512, height: 512, format: "webp" });
   });
 
-  it("confines both manifest and image to the selected host pet after following links", async () => {
-    const root = mkdtempSync(join(tmpdir(), "pets-test-"));
-    try {
-      const dir = join(root, "example");
-      mkdirSync(dir);
-      writeFileSync(join(dir, "pet.json"), JSON.stringify({ displayName: "Test", spritesheetPath: "image" }));
-      writeFileSync(join(root, "sibling.png"), await sheet(1872).png().toBuffer());
-      writeFileSync(join(dir, "image"), await sheet(2288, .5).png().toBuffer());
-      const [pet] = await hostPets(root);
-      expect(await sharp(Buffer.from(pet.thumbnail!, "base64")).metadata())
-        .toMatchObject({ width: 96, height: 104 });
-      rmSync(join(dir, "image"));
-      symlinkSync(join(root, "sibling.png"), join(dir, "image"));
-      expect(await hostPets(root)).toEqual([{ name: "Test", id: "example" }]);
-      await expect(prepareIcon({ kind: "host", petId: "example" }, root)).rejects.toThrow("invalid_icon");
-      await expect(prepareIcon({ kind: "host", petId: ".." }, root)).rejects.toThrow("invalid_icon");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+  it.each(["example", "..", "pets/../file"])("rejects local host ID %s", async petId => {
+    await expect(prepareIcon({ kind: "host", petId })).rejects.toThrow("invalid_icon");
   });
 });
