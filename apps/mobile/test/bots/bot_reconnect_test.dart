@@ -182,6 +182,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      final icon = find.descendant(
+        of: find.byKey(const ValueKey('bot_item_stop')),
+        matching: find.byIcon(Icons.error_outline_rounded),
+      );
+      expect(
+        tester.widget<Icon>(icon).color,
+        Theme.of(tester.element(icon)).colorScheme.error,
+      );
       expect(f.requests['read']?['command']['messageId'], 'stop');
       f.reply('read', {});
       await tester.pump();

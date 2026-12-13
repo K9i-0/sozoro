@@ -1076,9 +1076,9 @@ class _Post extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 2, right: 7),
                       child: Icon(
-                        Icons.info_outline_rounded,
+                        Icons.error_outline_rounded,
                         size: 16,
-                        color: botSecondaryText(context),
+                        color: colors.error,
                       ),
                     ),
                     Flexible(
