@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'bot_icon.dart';
 import 'state/bot_cubit.dart';
 
 class BotTabs extends StatelessWidget {
@@ -42,9 +43,7 @@ class BotTabs extends StatelessWidget {
         key: const ValueKey('bot_tab_bots'),
         icon: Badge(
           isLabelVisible: attention,
-          child: Icon(
-            selected ? Icons.smart_toy_rounded : Icons.smart_toy_outlined,
-          ),
+          child: BotIcon(selected ? BotGlyph.selected : BotGlyph.bot),
         ),
         label: 'Bots',
       ),

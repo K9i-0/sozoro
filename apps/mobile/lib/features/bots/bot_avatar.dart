@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'bot_icon.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
@@ -13,13 +14,13 @@ import 'state/bot_cubit.dart';
 class BotActionAvatar extends StatelessWidget {
   const BotActionAvatar({
     super.key,
-    this.icon = Icons.smart_toy_outlined,
+    this.icon,
     this.badge,
     this.size = 50,
     this.child,
   });
 
-  final IconData icon;
+  final IconData? icon;
   final IconData? badge;
   final double size;
   final Widget? child;
@@ -42,11 +43,17 @@ class BotActionAvatar extends StatelessWidget {
                       side: BorderSide(color: colors.outlineVariant, width: .6),
                     ),
                   ),
-                  child: Icon(
-                    icon,
-                    size: size * (icon == Icons.smart_toy_outlined ? .5 : .42),
-                    color: botSecondaryText(context),
-                  ),
+                  child: icon == null
+                      ? BotIcon(
+                          BotGlyph.bot,
+                          size: size * .5,
+                          color: botSecondaryText(context),
+                        )
+                      : Icon(
+                          icon,
+                          size: size * .42,
+                          color: botSecondaryText(context),
+                        ),
                 ),
               ),
           if (badge != null)
@@ -186,8 +193,8 @@ class _BotAvatarState extends State<BotAvatar> {
                         builder: (context, snapshot) {
                           final image = widget.preview ?? snapshot.data;
                           if (image == null) {
-                            return Icon(
-                              Icons.smart_toy_outlined,
+                            return BotIcon(
+                              BotGlyph.bot,
                               color: tint,
                               size: size * .54,
                             );

@@ -703,6 +703,9 @@ class _FirstConversation extends StatelessWidget {
 }
 
 class _Timeline extends StatelessWidget {
+  // Let the last links scroll clear of the 44px floating buttons and their margin.
+  static const _bottomInset = 64.0;
+
   final BotChatDraft draft;
   const _Timeline({
     required this.draft,
@@ -732,7 +735,10 @@ class _Timeline extends StatelessWidget {
     ]..sort((a, b) => a.at.compareTo(b.at));
     final showBusy = thread.bot.busy;
     if (items.isEmpty && !showBusy) {
-      return _FirstConversation(thread: thread, draft: draft);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: _bottomInset),
+        child: _FirstConversation(thread: thread, draft: draft),
+      );
     }
     final index = items.indexWhere((item) => item.id == focus);
     Widget entry(int i) {
@@ -771,7 +777,7 @@ class _Timeline extends StatelessWidget {
         reverse: true,
         controller: scroll,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.only(top: 8, bottom: _bottomInset),
         itemCount: totalCount,
         itemBuilder: (_, i) {
           if (showBusy && i == 0) return busyEntry();
@@ -801,6 +807,7 @@ class _Timeline extends StatelessWidget {
             return entry(index + i);
           },
         ),
+        const SliverToBoxAdapter(child: SizedBox(height: _bottomInset)),
       ],
     );
   }

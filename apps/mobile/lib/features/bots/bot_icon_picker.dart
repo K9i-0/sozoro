@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'bot_icon.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 
@@ -47,11 +48,11 @@ class _IconSources extends StatelessWidget {
             ('host', Icons.pets_rounded, l.botHostPet),
             ('pet', Icons.grid_view_rounded, l.botPetFile),
             ('image', Icons.image_outlined, l.botPhoto),
-            ('default', Icons.smart_toy_outlined, l.botDefault),
+            ('default', null, l.botDefault),
           ])
             ListTile(
               key: ValueKey('bot_icon_$key'),
-              leading: Icon(icon),
+              leading: icon == null ? const BotIcon(BotGlyph.bot) : Icon(icon),
               title: Text(name),
               subtitle: key == 'pet' ? Text(l.botPetHint) : null,
               onTap: () => Navigator.pop(context, key),

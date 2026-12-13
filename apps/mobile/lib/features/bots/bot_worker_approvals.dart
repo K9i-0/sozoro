@@ -6,7 +6,9 @@ import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../widgets/auto_review_escalation_badge.dart';
 import '../../widgets/bubbles/ask_user_question_widget.dart';
+import '../../widgets/frosted_action_button.dart';
 import '../../widgets/session_card.dart';
+import 'bot_icon.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
@@ -94,8 +96,6 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
     final pending = cubit.workerApprovals(thread.bot.id);
     final operations = thread.operations.any((op) => op.pending);
     final workerCount = thread.targets.where((worker) => worker.owned).length;
-    final welcome =
-        thread.posts.isEmpty && thread.operations.isEmpty && !thread.bot.busy;
     final visible = workerCount > 0 || operations;
     final expanded = visible && _open;
     final l = AppLocalizations.of(context);
@@ -113,78 +113,28 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
       child: LayoutBuilder(
         builder: (context, box) {
           final height = box.maxHeight;
-          final horizontal = expanded || height < 180;
           return Column(
             children: [
               Expanded(
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    // Leave the latest reply and its links reachable at offset zero.
-                    Padding(
-                      padding: horizontal
-                          ? EdgeInsets.only(bottom: height >= 130 ? 64 : 0)
-                          : EdgeInsets.only(left: 56, right: welcome ? 56 : 0),
-                      child: widget.child,
-                    ),
+                    widget.child,
                     if (widget.latest != null)
                       Positioned(right: 12, bottom: 12, child: widget.latest!),
                     Positioned(
                       left: 12,
                       bottom: 12,
-                      child: TextFieldTapRegion(
-                        child: Flex(
-                          direction: horizontal
-                              ? Axis.horizontal
-                              : Axis.vertical,
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 8,
-                          children: [
-                            if (widget.onRequest != null)
-                              FloatingActionButton.small(
-                                heroTag: null,
-                                key: const ValueKey('bot_delegate'),
-                                tooltip: l.botRequest,
-                                backgroundColor: widget.instructionActive
-                                    ? colors.primary
-                                    : null,
-                                foregroundColor: widget.instructionActive
-                                    ? colors.onPrimary
-                                    : null,
-                                onPressed: widget.onRequest,
-                                child: const Icon(Icons.add_rounded),
-                              ),
-                            if (widget.onSchedule != null)
-                              FloatingActionButton.small(
-                                heroTag: null,
-                                key: const ValueKey('bot_schedule_mode_button'),
-                                tooltip: l.botScheduleMode,
-                                backgroundColor: widget.scheduleActive
-                                    ? colors.primary
-                                    : null,
-                                foregroundColor: widget.scheduleActive
-                                    ? colors.onPrimary
-                                    : null,
-                                onPressed: widget.onSchedule,
-                                child: const Icon(Icons.event_repeat_rounded),
-                              ),
-                            if (visible && !expanded)
-                              FloatingActionButton.small(
-                                heroTag: null,
-                                key: const ValueKey('bot_worker_approvals'),
-                                tooltip: label,
-                                onPressed: () => _select(pending.singleOrNull),
-                                child: Badge.count(
-                                  count: pending.length,
-                                  isLabelVisible: pending.isNotEmpty,
-                                  offset: const Offset(10, -10),
-                                  backgroundColor: colors.error,
-                                  textColor: colors.onError,
-                                  child: const Icon(Icons.layers_rounded),
-                                ),
-                              ),
-                          ],
-                        ),
+                      child: _BotActions(
+                        onRequest: widget.onRequest,
+                        onSchedule: widget.onSchedule,
+                        onWorkers: visible && !expanded
+                            ? () => _select(pending.singleOrNull)
+                            : null,
+                        instructionActive: widget.instructionActive,
+                        scheduleActive: widget.scheduleActive,
+                        workerLabel: label,
+                        pending: pending.length,
                       ),
                     ),
                   ],
@@ -693,6 +643,69 @@ class _ReviewDetails extends StatelessWidget {
             label: Text(l.botOpenWorker),
             onPressed: onOpen,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BotActions extends StatelessWidget {
+  const _BotActions({
+    required this.onRequest,
+    required this.onSchedule,
+    required this.onWorkers,
+    required this.instructionActive,
+    required this.scheduleActive,
+    required this.workerLabel,
+    required this.pending,
+  });
+
+  final bool instructionActive, scheduleActive;
+  final VoidCallback? onRequest, onSchedule, onWorkers;
+  final String workerLabel;
+  final int pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return TextFieldTapRegion(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          if (onRequest case final request?)
+            Tooltip(
+              key: const ValueKey('bot_delegate'),
+              message: l.botRequest,
+              child: FrostedActionButton(
+                active: instructionActive,
+                onPressed: request,
+                child: const BotIcon(BotGlyph.request),
+              ),
+            ),
+          if (onSchedule case final schedule?)
+            Tooltip(
+              key: const ValueKey('bot_schedule_mode_button'),
+              message: l.botScheduleMode,
+              child: FrostedActionButton(
+                active: scheduleActive,
+                onPressed: schedule,
+                child: const BotIcon(BotGlyph.schedule),
+              ),
+            ),
+          if (onWorkers case final workers?)
+            Tooltip(
+              key: const ValueKey('bot_worker_approvals'),
+              message: workerLabel,
+              child: FrostedActionButton(
+                onPressed: workers,
+                child: Badge.count(
+                  count: pending,
+                  isLabelVisible: pending > 0,
+                  child: const BotIcon(BotGlyph.workers),
+                ),
+              ),
+            ),
         ],
       ),
     );

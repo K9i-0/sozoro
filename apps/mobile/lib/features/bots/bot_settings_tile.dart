@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../settings/widgets/settings_tiles.dart';
+import 'bot_icon.dart';
 import 'bot_models.dart';
 import 'state/bot_cubit.dart';
 
@@ -23,11 +24,16 @@ class BotSettingsTile extends StatelessWidget {
     final state = cubit.state;
     return Column(
       children: [
-        SettingsNavTile(
+        ListTile(
           key: const ValueKey('bot_display'),
-          icon: Icons.smart_toy_outlined,
+          leading: const SettingsLeadingIcon.widget(BotIcon(BotGlyph.bot)),
+          trailing: Icon(
+            Icons.chevron_right,
+            size: 20,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
           title: Text(l.botDisplay),
-          subtitle: _label(l, state.display),
+          subtitle: Text(_label(l, state.display)),
           onTap: () => showModalBottomSheet<void>(
             context: context,
             useSafeArea: true,

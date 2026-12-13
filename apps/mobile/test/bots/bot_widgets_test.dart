@@ -5,6 +5,7 @@ import 'package:ccpocket/features/bots/bot_audio.dart';
 import 'package:ccpocket/features/bots/bot_avatar.dart';
 import 'package:ccpocket/features/bots/bot_calls.dart';
 import 'package:ccpocket/features/bots/bot_chat.dart';
+import 'package:ccpocket/features/bots/bot_icon.dart';
 import 'package:ccpocket/features/bots/bot_client.dart';
 import 'package:ccpocket/features/bots/bot_editor.dart';
 import 'package:ccpocket/features/bots/bot_list.dart';
@@ -1421,8 +1422,18 @@ void main() {
         tester.getCenter(_key('bot_tab_bots')).dx,
         greaterThan(tester.getCenter(_key('bot_tab_sessions')).dx),
       );
+      BotGlyph tabGlyph() => tester
+          .widget<BotIcon>(
+            find.descendant(
+              of: _key('bot_tab_bots'),
+              matching: find.byType(BotIcon),
+            ),
+          )
+          .glyph;
+      expect(tabGlyph(), BotGlyph.bot);
       await tester.tap(_key('bot_tab_bots'));
       await tester.pumpAndSettle();
+      expect(tabGlyph(), BotGlyph.selected);
       cubit.setFirst(true);
       await tester.pumpAndSettle();
       expect(
@@ -1622,6 +1633,35 @@ void main() {
         findsOneWidget,
       );
       expect(cubit.commands, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'floating actions keep the last report links reachable at phone width',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      cubit.show(_thread(summary: 'Long report. ' * 100));
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      final report = tester.getRect(_key('bot_item_report'));
+      final original = _key('bot_report_original_request');
+      expect(report.width, 320);
+      expect(
+        report.bottom,
+        lessThan(tester.getTopLeft(_key('bot_delegate')).dy),
+      );
+      for (final control in [
+        find.text('依頼を見る'),
+        original,
+        _key('bot_delegate'),
+        _key('bot_worker_approvals'),
+      ]) {
+        expect(control.hitTestable(), findsOneWidget);
+      }
+      await tester.tap(original);
+      await tester.pumpAndSettle();
+      expect(_key('bot_original_text'), findsOneWidget);
     },
   );
 

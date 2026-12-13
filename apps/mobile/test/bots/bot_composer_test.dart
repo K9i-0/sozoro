@@ -451,6 +451,14 @@ void main() {
     final scroll = tester
         .widget<ListView>(find.byKey(const ValueKey(('bot_timeline', 'bot'))))
         .controller!;
+    final atBottom = [
+      for (final key in [
+        'bot_delegate',
+        'bot_schedule_mode_button',
+        'bot_worker_approvals',
+      ])
+        tester.getRect(_key(key)),
+    ];
     scroll.jumpTo(100);
     await tester.pump();
     expect(_key('bot_latest'), findsNothing);
@@ -460,8 +468,10 @@ void main() {
     final worker = tester.getRect(_key('bot_worker_approvals'));
     final schedule = tester.getRect(_key('bot_schedule_mode_button'));
     final request = tester.getRect(_key('bot_delegate'));
-    expect(request.bottom, lessThan(schedule.top));
-    expect(schedule.bottom, lessThan(worker.top));
+    expect([request, schedule, worker], orderedEquals(atBottom));
+    expect(request.right, lessThan(schedule.left));
+    expect(schedule.right, lessThan(worker.left));
+    expect({request.top, schedule.top, worker.top, latest.top}, hasLength(1));
     expect(worker.right, lessThan(latest.left));
     expect(
       latest.bottom,

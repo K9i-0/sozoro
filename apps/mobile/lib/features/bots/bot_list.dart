@@ -7,6 +7,7 @@ import 'bot_avatar.dart';
 import 'bot_calls.dart';
 import 'bot_editor.dart';
 import 'bot_identity.dart';
+import 'bot_icon.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
@@ -214,8 +215,8 @@ class BotOriginBadge extends StatelessWidget {
         padding: gap,
         child: Tooltip(
           message: l.botRemoved,
-          child: Icon(
-            Icons.smart_toy_outlined,
+          child: BotIcon(
+            BotGlyph.bot,
             color: Theme.of(context).disabledColor,
             size: BotAvatar.inlineSize,
           ),
