@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.227.0] - 2026-12-13
+
+### Added
+
+- Filter Running to show sessions you started yourself. You can reveal hidden workers and still see requests that need your attention.
+- Filter history by manually started sessions, all workers, or the workers of a specific bot.
+
+### Fixed
+
+- Interrupted bots now show an interruption label. Open the chat to see what happened and what to check before sending the request again. Bridge 1.147.0 can identify a restart or a disabled bot as the cause.
+
 ## [1.226.0] - 2026-12-13
 
 ### Added
