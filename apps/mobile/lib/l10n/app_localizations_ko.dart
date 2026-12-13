@@ -5969,6 +5969,23 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botRemembered => '기억을 업데이트했어요';
 
   @override
+  String get botAssistant => 'Sozoro 안내 및 조작';
+
+  @override
+  String get botAssistantHint =>
+      '사용법을 안내하고 이 기기의 테마와 Bot 표시를 변경합니다. 명확한 설정 요청은 즉시 적용됩니다.';
+
+  @override
+  String get botShareOnce => '이번 요청에만 프로젝트 공유';
+
+  @override
+  String get botProjectImpact =>
+      'Bot 접근 범위가 변경됩니다. 통화 및 대화가 종료되고 대기 중인 제안이 만료됩니다. 관련 기억이 삭제될 수 있으며 아래 일정은 일시 중지됩니다.';
+
+  @override
+  String get botProjectUnassigned => '생성 후에도 Bot 담당은 변경되지 않습니다.';
+
+  @override
   String get botProjects => '담당 프로젝트';
 
   @override

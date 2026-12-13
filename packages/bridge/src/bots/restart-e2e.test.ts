@@ -116,7 +116,7 @@ describe("Bridge WebSocket restart E2E", () => {
     cleanups.push(() => rmSync(root, { force: true, recursive: true }));
 
     // Bridge #1
-    const wsStore1 = new WorkspaceStore(workspacesFile);
+    const wsStore1 = new WorkspaceStore({ filePath: workspacesFile });
     const project = await wsStore1.createProject("AppRepo", [projectDir]);
     const otherProject = await wsStore1.createProject("OtherRepo", [otherDir]);
     const b1 = await startBridge({ botsDir, allowedDir: root, workspaceStore: wsStore1 });
@@ -190,7 +190,9 @@ describe("Bridge WebSocket restart E2E", () => {
     writeFileSync(join(botsDir, "state.json"), preRestartState);
 
     // Bridge #2 — fresh process after restart!
-    const wsStore2 = new WorkspaceStore(workspacesFile);
+    const wsStore2 = new WorkspaceStore({ filePath: workspacesFile });
+    await wsStore2.init();
+    expect(wsStore2.listProjects()).toEqual([project, otherProject]);
     const b2 = await startBridge({ botsDir, allowedDir: root, workspaceStore: wsStore2 });
     cleanups.push(b2.stop);
 

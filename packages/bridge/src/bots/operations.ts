@@ -334,6 +334,7 @@ export class BotOperations {
 
   execute(bot: BotRecord, id: string, action: BotAction,
     expected?: Extract<BotCommand, { op: "execute" }>["expected"]): BotOperation {
+    requireBot(action.kind !== "project", "invalid_arguments");
     let op = this.store.operations.find(operation => operation.id === id);
     if (op) {
       requireBot(op.botId === bot.id && isDeepStrictEqual(op.action, action), "operation_conflict");
@@ -398,6 +399,7 @@ export class BotOperations {
 
   private async perform(bot: BotRecord, op: BotOperation): Promise<void> {
     const { action } = op;
+    requireBot(action.kind !== "project");
     const manager = this.server.sessionManager;
     if (action.kind === "start") {
       this.checkLimits(bot);

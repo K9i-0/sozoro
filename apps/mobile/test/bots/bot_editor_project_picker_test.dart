@@ -202,6 +202,77 @@ void main() {
       bridge.dispose();
     });
 
+    for (final saved in [null, false, true]) {
+      testWidgets(
+        'assistant switch honors first creation and saved value $saved',
+        (tester) async {
+          final existing = BotProfile({
+            'id': 'bot-1',
+            'version': 1,
+            'name': 'Mugi',
+            'provider': 'codex',
+            'sozoroAssistant': saved ?? true,
+          });
+          if (saved != null) cubit.setLoaded(bots: [existing]);
+          await tester.pumpWidget(
+            _wrapApp(
+              bridge: bridge,
+              cubit: cubit,
+              settings: settings,
+              workspaceProjects: workspaceProjects,
+              child: BotEditor(bot: saved == null ? null : existing),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final toggle = _key('bot_sozoro_assistant');
+          expect(tester.widget<SwitchListTile>(toggle).value, saved ?? true);
+          await tester.ensureVisible(toggle);
+          await tester.pumpAndSettle();
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(toggle).value, !(saved ?? true));
+          if (saved == null) {
+            await tester.enterText(_key('bot_name'), 'New');
+            await tester.pump();
+            await tester.tap(_key('bot_save'));
+            await tester.pumpAndSettle();
+            expect(cubit.commands.last['config']['sozoroAssistant'], false);
+            expect(cubit.commands.last['config']['projectIds'], isEmpty);
+          }
+        },
+      );
+    }
+
+    testWidgets('second bot defaults off even when first uses assistance', (
+      tester,
+    ) async {
+      cubit.setLoaded(
+        bots: [
+          BotProfile({
+            'id': 'first',
+            'name': 'One',
+            'provider': 'codex',
+            'version': 1,
+            'sozoroAssistant': true,
+          }),
+        ],
+      );
+      await tester.pumpWidget(
+        _wrapApp(
+          bridge: bridge,
+          cubit: cubit,
+          settings: settings,
+          workspaceProjects: workspaceProjects,
+          child: const BotEditor(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SwitchListTile>(_key('bot_sozoro_assistant')).value,
+        false,
+      );
+    });
+
     testWidgets(
       'create mode shows empty-state card without inline search/checkboxes and opens picker on tap',
       (tester) async {

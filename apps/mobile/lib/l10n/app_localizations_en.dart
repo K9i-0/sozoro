@@ -6161,6 +6161,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botRemembered => 'Memory updated';
 
   @override
+  String get botAssistant => 'Sozoro guidance and controls';
+
+  @override
+  String get botAssistantHint =>
+      'Get help and change the theme or Bot display on this device. Explicit settings requests apply immediately.';
+
+  @override
+  String get botShareOnce => 'Share projects for this request';
+
+  @override
+  String get botProjectImpact =>
+      'Bot access will change. Calls and conversations will end, pending proposals will expire, relevant memories may be removed and the listed schedules will pause.';
+
+  @override
+  String get botProjectUnassigned =>
+      'Creating this project won’t assign it to any bot.';
+
+  @override
   String get botProjects => 'Assigned projects';
 
   @override

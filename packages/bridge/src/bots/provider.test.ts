@@ -14,14 +14,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function fixture(overrides: Partial<BotRecord>) {
+function fixture(overrides: Partial<BotRecord>, ephemeral = false) {
   const folder = mkdtempSync(join(tmpdir(), "bot-model-"));
   const bot: BotRecord = {
     provider: "antigravity", id: "bot", name: "Bot", version: 2, role: "", memory: "", projectIds: [],
     model: "flash", conversationId: "original", messages: [], watches: [], schedules: [], updatedAt: 0, ...overrides,
   };
   const ready = vi.fn();
-  const agent = new ProviderAgent({ bot, folder, ready, limited: vi.fn() });
+  const agent = new ProviderAgent({ bot, folder, ready, ephemeral, limited: vi.fn() });
   const proto = AntigravityProcess.prototype;
   const start = vi.spyOn(proto, "start").mockImplementation(() => {});
   vi.spyOn(proto, "waitUntilReady").mockResolvedValue(undefined);
@@ -122,4 +122,10 @@ it("starts a fresh Codex thread when bot toolVersion predates current TOOL_VERSI
     threadId: "thread-old",
     sandboxMode: "read-only",
   });
+});
+
+it("never resumes the regular ACP conversation for one-off project selection", async () => {
+  const { start, run } = fixture({}, true);
+  await run();
+  expect(start.mock.calls[0][1].sessionId).toBeUndefined();
 });

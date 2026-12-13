@@ -45,6 +45,7 @@ class BotProfile {
       role = json['role'] as String? ?? '',
       persona = json['persona'] as String? ?? '',
       memory = json['memory'] as String? ?? '',
+      sozoroAssistant = json['sozoroAssistant'] == true,
       autoMemory = json.containsKey('notes'),
       notes = [
         if ((json['role'] as String? ?? '').isNotEmpty)
@@ -78,7 +79,7 @@ class BotProfile {
   final String id, name, provider, model, effort, role, persona, memory;
   final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
   final int version, workers, pending, watchCount, scheduleCount;
-  final bool busy, waiting, calling, autoMemory;
+  final bool busy, waiting, calling, autoMemory, sozoroAssistant;
   final List<BotNote> notes;
   final List<String> projectIds, sessionIds;
 

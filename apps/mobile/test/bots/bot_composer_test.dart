@@ -136,6 +136,11 @@ class _TestBotCubit extends BotCubit {
   Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
     commands.add({'op': op, 'botId': ?id, ...args});
     if (failWith != null) throw BotException(failWith!);
+    if (op == 'get') {
+      return {
+        'bot': {'sozoroAssistant': state.bot(id!)!.sozoroAssistant},
+      };
+    }
     return {};
   }
 }
@@ -212,6 +217,7 @@ class _MemoryPromptHistoryService extends PromptHistoryService {
 }
 
 BotThread _buildThread({
+  bool assistant = false,
   bool busy = false,
   String workerStatus = 'idle',
   String opStatus = 'reply',
@@ -222,7 +228,7 @@ BotThread _buildThread({
 }) {
   final target = {..._worker, 'status': workerStatus};
   return BotThread({
-    'bot': {..._bot, 'busy': busy},
+    'bot': {..._bot, 'busy': busy, 'sozoroAssistant': assistant},
     'targets': targets ?? [target],
     'messages':
         messages ??
@@ -309,6 +315,114 @@ void main() {
   tearDown(() async {
     await cubit.close();
     bridge.dispose();
+  });
+
+  testWidgets('only direct assistant requests change local display and theme', (
+    tester,
+  ) async {
+    final settings = SettingsCubit(prefs);
+    addTearDown(settings.close);
+    await tester.pumpWidget(_wrapApp(cubit, bridge, settings: settings));
+    await tester.pumpAndSettle();
+    Future<void> send(String text) async {
+      await tester.enterText(_key('bot_chat_input'), text);
+      await tester.pump();
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+    }
+
+    await send('ダークモードにして');
+    expect(settings.state.themeMode, ThemeMode.system);
+    expect(cubit.commands.last.containsKey('device'), false);
+    cubit.show(_buildThread(assistant: true));
+    await tester.pumpAndSettle();
+    await send('ダークモードにしてと言われたら？');
+    expect(settings.state.themeMode, ThemeMode.system);
+    await send('ダークモードにして');
+    expect(settings.state.themeMode, ThemeMode.dark);
+    expect(cubit.commands.last['device']['applied'], 'theme');
+    await send('Botの表示をボトムタブ型にして');
+    expect(cubit.state.display, BotDisplay.tabs);
+    expect(cubit.commands.last['device']['applied'], 'display');
+    await send('テーマをシステムに戻して');
+    expect(settings.state.themeMode, ThemeMode.system);
+  });
+
+  testWidgets(
+    'project approval shows primary, removed roots and schedule effects',
+    (tester) async {
+      cubit.show(
+        _buildThread(
+          operations: [
+            {
+              'id': 'change',
+              'createdAt': 10,
+              'updatedAt': 15,
+              'status': 'proposed',
+              'action': {
+                'kind': 'project',
+                'projectId': 'a',
+                'name': 'New',
+                'previous': {
+                  'name': 'Old',
+                  'roots': ['/old'],
+                },
+                'roots': ['/new'],
+                'affected': [
+                  {
+                    'name': 'Other Bot',
+                    'schedules': ['Daily'],
+                  },
+                ],
+              },
+            },
+          ],
+        ),
+      );
+      await tester.pumpWidget(_wrapApp(cubit, bridge));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('/old → /new'), findsOneWidget);
+      expect(find.textContaining('Other Bot · Daily'), findsOneWidget);
+      expect(_key('bot_approve_change'), findsOneWidget);
+    },
+  );
+
+  testWidgets('project selection is attached only to the next user chat', (
+    tester,
+  ) async {
+    cubit.show(
+      _buildThread(assistant: true),
+      projects: [
+        BotProject({
+          'id': 'extra',
+          'name': 'Extra',
+          'roots': ['/outside'],
+        }),
+      ],
+    );
+    await tester.pumpWidget(_wrapApp(cubit, bridge));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_share_projects'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_project_extra'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_project_picker_done'));
+    await tester.pumpAndSettle();
+    for (final text in ['add this', 'next']) {
+      await tester.enterText(_key('bot_chat_input'), text);
+      await tester.pump();
+      await tester.tap(_key('bot_send'));
+      await tester.pumpAndSettle();
+    }
+    final chats = cubit.commands.where((cmd) => cmd['op'] == 'chat').toList();
+    expect(chats.first['selectedProjects'], [
+      {
+        'id': 'extra',
+        'name': 'Extra',
+        'roots': ['/outside'],
+      },
+    ]);
+    expect(chats.last.containsKey('selectedProjects'), isFalse);
   });
 
   group('Unified composer & target picker', () {

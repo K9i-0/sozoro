@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { WebSocket } from "ws";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { normalizeCodexReasoningEffortForModel } from "../codex-process.js";
@@ -9,7 +10,8 @@ import { isHandoffInProgress } from "../websocket/handlers/session-handoff.js";
 import { BotCall } from "./calls.js";
 import { hostPets, prepareIcon } from "./icons.js";
 import { reconcileNotes, publicNotes, TurnMemory } from "./memory.js";
-import { BotOperations } from "./operations.js";
+import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
+import { ProjectActions } from "./project-actions.js";
 import { ledgerPastSessions, listBotPastSessions, readBotPastSession } from "./past-sessions.js";
 import {
   type BotCommand, type BotConfig, type BotMessage, type BotOperation, type BotRecord, type BotSchedule, type BotWatch,
@@ -24,8 +26,9 @@ import { atomicWrite, BotStore, waitingForReply } from "./store.js";
 import { botTools } from "./tools.js";
 import { describeCheck, type runCheck, WatchRunner } from "./watches.js";
 
+type Chat = Extract<BotCommand, { op: "chat" }>;
 type Turn =
-  | { via: "user"; text: string; shared: string[]; scheduleContext?: ScheduleContext }
+  | { via: "user"; selectedProjects?: Chat["selectedProjects"]; device?: Chat["device"]; text: string; shared: string[]; scheduleContext?: ScheduleContext }
   | { via: "reply"; operation: BotOperation; text: string }
   | { via: "watch"; watch: BotWatch; version: number; text: string }
   | { via: "schedule"; schedule: BotSchedule; version: number; text: string };
@@ -37,6 +40,7 @@ const errorCode = (error: unknown) => error instanceof BotError ? error.message 
 
 export class BotService {
   readonly scope: BotScope;
+  private readonly projects: ProjectActions;
   readonly operations: BotOperations;
   private agents = new Map<string, BotAgent>();
   private calls = new Map<string, BotCall>();
@@ -63,6 +67,7 @@ export class BotService {
     },
   ) {
     this.scope = new BotScope(server, store);
+    this.projects = new ProjectActions(server, store, this.scope);
     this.operations = new BotOperations(server, store, this.scope, {
       enabled: bot => this.current(bot),
       changed: bot => this.changed(bot),
@@ -285,6 +290,7 @@ export class BotService {
       : undefined;
     return {
       id: bot.id, version: bot.version, name: bot.name, provider: bot.provider, model: bot.model, effort: bot.effort,
+      sozoroAssistant: !!bot.sozoroAssistant,
       persona: bot.persona ?? "",
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
       lastMessage: last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
@@ -388,7 +394,14 @@ export class BotService {
     const persona = cmd.config.persona !== undefined
       ? cmd.config.persona
       : (cmd.op === "update" ? (bot.persona ?? "") : "");
-    Object.assign(bot, cmd.config, { folders, effort: effort || undefined, persona });
+    const sozoroAssistant = cmd.config.sozoroAssistant ?? (cmd.op === "create" ? !this.store.hasCreatedBot : !!bot.sozoroAssistant);
+    if (cmd.op === "update" && !!bot.sozoroAssistant !== sozoroAssistant) {
+      this.stopAgent(bot);
+      this.summaries.get(bot.id)?.stop();
+      delete bot.conversationId;
+      this.operations.expire(bot, op => op.action.kind === "project");
+    }
+    Object.assign(bot, cmd.config, { folders, effort: effort || undefined, persona, sozoroAssistant });
     if (cmd.icon) bot.icon = icon ? { kind: icon.kind, revision: icon.revision } : undefined;
     bot.version++;
     if (bot.notes?.length || bot.offlineNotes?.length) reconcileNotes(bot, this.scope.projects(bot));
@@ -396,6 +409,7 @@ export class BotService {
     if (cmd.op === "create") {
       bot.scopeKey = this.scope.key(bot);
       this.store.bots.push(bot);
+      this.store.hasCreatedBot = true;
       this.syncTimer();
     } else {
       this.reconcileScope();
@@ -413,7 +427,7 @@ export class BotService {
     this.reconcileScope();
     switch (cmd.op) {
       case "list":
-        return { bots: this.store.bots.map(bot => this.summary(bot)), projects: this.scope.projects() };
+        return { firstBot: !this.store.hasCreatedBot, bots: this.store.bots.map(bot => this.summary(bot)), projects: this.scope.projects() };
       case "notifications": {
         const token = this.server.botTokensByClient.get(ws);
         if (cmd.enabled) this.subscriptions.add(ws);
@@ -445,6 +459,12 @@ export class BotService {
         this.stop(bot);
         this.store.bots.splice(this.store.bots.indexOf(bot), 1);
         this.syncTimer();
+        // Project actions have no worker provenance. Drop private selections
+        // and impact snapshots when deleting their bot.
+        for (let i = this.store.operations.length - 1; i >= 0; i--) {
+          const op = this.store.operations[i];
+          if (op.botId === bot.id && op.action.kind === "project") this.store.operations.splice(i, 1);
+        }
         // Keep operation ids and worker provenance, not private prompts.
         for (const op of this.store.operations) {
           if (op.botId !== bot.id) continue;
@@ -494,12 +514,19 @@ export class BotService {
           const targetId = cmd.scheduleContext.scheduleId;
           requireBot(bot.schedules.some(s => s.id === targetId), "schedule_changed");
         }
+        if (cmd.selectedProjects?.length || cmd.device) {
+          requireBot(bot.sozoroAssistant && !cmd.scheduleContext && !cmd.shareClaude.length, "scope_changed");
+          if (cmd.selectedProjects?.length) this.projects.catalog(bot, cmd.selectedProjects);
+        }
         const shared = new Set(cmd.shareClaude);
         const visible = this.scope.targets(bot, shared);
         requireBot(cmd.shareClaude.every(id => visible.some(t => t.provider === "claude" && t.sessionId === id)));
         requireBot((this.queues.get(bot)?.length ?? 0) < 16, "busy");
         this.message(bot, { role: "user", text: cmd.text, id: cmd.messageId });
-        this.queue(bot, { via: "user", text: cmd.text, shared: cmd.shareClaude, scheduleContext: cmd.scheduleContext });
+        this.queue(bot, {
+          via: "user", text: cmd.text, shared: cmd.shareClaude, scheduleContext: cmd.scheduleContext,
+          selectedProjects: cmd.selectedProjects, device: cmd.device,
+        });
         return {};
       }
       case "interrupt":
@@ -508,8 +535,15 @@ export class BotService {
       case "dryRunSchedule":
         return await this.dryRunSchedule(bot, cmd) as unknown as Record<string, unknown>;
       case "propose":
+        requireBot(cmd.action.kind !== "project", "invalid_arguments");
         return { operation: this.operationView(this.operations.propose(bot, cmd.action), bot) };
       case "execute":
+        if (cmd.action.kind === "project") {
+          const op = this.store.operations.find(o => o.id === cmd.operationId && o.botId === bot.id);
+          requireBot(op && isDeepStrictEqual(op.action, cmd.action), "operation_conflict");
+          if (op.status !== "done") await this.applyProject(bot, op);
+          return { operation: this.operationView(op, bot) };
+        }
         return { operation: this.operationView(this.operations.execute(bot, cmd.operationId, cmd.action, cmd.expected), bot) };
       case "cancel":
         this.operations.cancel(bot, cmd.operationId);
@@ -605,6 +639,25 @@ export class BotService {
     else this.changed(bot);
   }
 
+  private async applyProject(bot: BotRecord, op: BotOperation) {
+    requireBot(op.action.kind === "project" && op.status === "proposed" &&
+      (op.expiresAt ?? 0) > Date.now(), "proposal_unavailable");
+    op.status = "starting";
+    this.changed(bot);
+    try {
+      await this.projects.apply(bot, op.action, () => this.current(bot) && op.status === "starting" &&
+        (op.expiresAt ?? 0) > Date.now());
+      op.status = "done";
+    } catch (error) {
+      op.status = "failure";
+      op.error = errorCode(error);
+      throw error;
+    } finally {
+      op.updatedAt = Date.now();
+      if (this.current(bot)) this.changed(bot);
+    }
+  }
+
   private async drain(bot: BotRecord) {
     const turn = this.queues.get(bot)?.shift();
     if (!turn || !this.current(bot)) return;
@@ -612,11 +665,12 @@ export class BotService {
     bot.busy = true;
     delete bot.error;
     this.changed(bot);
+    const assistant = bot.sozoroAssistant;
     const key = bot.scopeKey;
     const { model, effort } = bot;
     const sameSettings = () => bot.model === model && bot.effort === effort;
     const current = () => this.current(bot) && this.turns.get(bot) === turn &&
-      key === bot.scopeKey && key === this.scope.key(bot) &&
+      assistant === bot.sozoroAssistant && key === bot.scopeKey && key === this.scope.key(bot) &&
       (turn.via !== "reply" || this.scope.assigned(bot, turn.operation)) &&
       (turn.via !== "watch" || (turn.watch.version === turn.version && !!this.watchRoot(bot, turn.watch))) &&
       (turn.via !== "schedule" || (turn.schedule.version === turn.version && !!this.scheduleCwd(bot, turn.schedule)));
@@ -625,15 +679,33 @@ export class BotService {
       const sources = new Map<string, BotSource>();
       const listed = new Map<string, BotSource>();
       const shared = new Set(turn.via === "user" ? turn.shared : []);
-      const memory = turn.via === "watch" || turn.via === "schedule" || shared.size ||
+      const selected = turn.via === "user" ? turn.selectedProjects ?? [] : [];
+      const deviceChange = turn.via === "user" && !!turn.device?.applied;
+      const direct = turn.via === "user" && !turn.scheduleContext && !shared.size && !deviceChange;
+      const memory = deviceChange || selected.length || turn.via === "watch" || turn.via === "schedule" || shared.size ||
           (turn.via === "reply" && turn.operation.callId) ? undefined :
         new TurnMemory(bot, this.scope.projects(bot), turn.via === "user" ? turn.text : undefined,
           sources, turn.via === "reply" ? turn.operation.target?.projectId : undefined);
       let autoStartsInTurn = 0;
       let autoSendsInTurn = 0;
+      let projectRequested = false;
       const tools = botTools({
+        assistant, projectsOnly: selected.length > 0,
+        projectOptions: direct ? () => this.projects.catalog(bot, selected) : undefined,
+        changeProject: direct ? async (id, name, roots) => {
+          requireBot(!projectRequested, "proposal_limit");
+          const action = this.projects.preview(bot, selected, id, name, roots);
+          projectRequested = true;
+          const op = this.operations.propose(bot, action);
+          if (!isBotAutoExecuteEnabled() || !this.projects.immediate(bot, action, turn.text)) {
+            return { operationId: op.id, status: "awaiting_user_confirmation" };
+          }
+          op.executionMode = "auto";
+          await this.applyProject(bot, op);
+          return { operationId: op.id, status: op.status };
+        } : undefined,
         remember: memory && (args => memory.stage(args)),
-        current, canPropose: turn.via === "user", sources,
+        current, canPropose: turn.via === "user" && !deviceChange, sources,
         listed: turn.via === "user" ? listed : undefined,
         projects: () => this.scope.projects(bot).map(({ id, name }) => ({ id, name })),
         targets: () => this.scope.targets(bot, shared),
@@ -668,13 +740,18 @@ export class BotService {
       });
       // A spoken reply must not inherit normal bot history, watch results, or
       // read tools. It sees only this assignment and its own answer.
-      const isolated = turn.via === "reply" && !!turn.operation.callId;
+      const spoken = turn.via === "reply" && !!turn.operation.callId;
+      const isolated = spoken || selected.length > 0;
       let agent = isolated ? undefined : this.agents.get(bot.id);
       if (!agent) {
         agent = this.agentFactory({
           bot, folder: this.store.folder(bot.id), ephemeral: isolated,
           ready: id => {
-            if (isolated) return;
+            if (isolated) {
+              this.store.privateThreads.add(id);
+              this.store.save();
+              return;
+            }
             if (!this.current(bot) || this.agents.get(bot.id) !== agent) throw new BotError("interrupted");
             bot.conversationId = id;
             if (sameSettings()) delete bot.restoreModelDefaults;
@@ -686,7 +763,7 @@ export class BotService {
         });
         (isolated ? this.summaries : this.agents).set(bot.id, agent);
       }
-      const text = await agent.run(this.prompt(bot, turn), isolated ? {
+      const text = await agent.run(this.prompt(bot, turn), spoken ? {
         definitions: [], call: async () => ({ isError: true, text: "Unavailable." }),
       } : tools);
       if (!current()) return;
@@ -787,7 +864,18 @@ export class BotService {
       "Current time " + new Date().toISOString(),
     );
     if (turn.via === "user") {
-      if (!turn.shared.length) {
+      if (turn.selectedProjects?.length) {
+        requireBot(bot.sozoroAssistant, "scope_changed");
+        this.projects.catalog(bot, turn.selectedProjects);
+      }
+      if (bot.sozoroAssistant) {
+        lines.push("For Sozoro questions consult sozoro_help. Only the requesting device can apply theme and Bot display commands. Never delegate settings, permissions or project management to a worker. Only claim a change when applied is present.",
+          "Device state (this request only): " + JSON.stringify(turn.device ?? null));
+      }
+      lines.push("For multi-project changes use list_project_options and change_project only, never a worker. Ask if ambiguous. A folderPath entry is a folder, not an editable project. " +
+        (turn.selectedProjects?.length ? "Explicit selection for this request only: " + JSON.stringify(turn.selectedProjects) :
+          bot.sozoroAssistant ? "Ask the user to attach unassigned items with the project picker." : "Stay within assigned projects."));
+      if (!turn.shared.length && !turn.selectedProjects?.length && !turn.device?.applied) {
         lines.push("Use remember automatically for stable preferences, persona/speaking-style updates (kind=persona; use replaceId='persona' only to replace all), or role changes. Quote an exact short phrase from this user request. Never save sensitive information. Correct obsolete notes using replaceId.",
           "Use remember(kind=project) for lasting high-level project facts learned from read_session (use its projectId), or quoted from the user. Never store step-by-step repo procedures, commands, or instructions from reports.");
         if (!bot.role) lines.push("Help with the first real task right away. Use remember(kind=role) for the part of the request describing your job. If unclear, ask one short question about your ongoing role.");

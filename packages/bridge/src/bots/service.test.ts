@@ -8,6 +8,7 @@ import type { BridgeWebSocketServer } from "../websocket.js";
 import type { SessionMessengerHost, SessionToolHost } from "../session-messaging.js";
 import { isPathAllowed, prepareFileDownload } from "../websocket/file-access.js";
 import { enrichRecentSessionWorkspace } from "../websocket/recent-sessions.js";
+import { WorkspaceStore } from "../workspace-store.js";
 import { BotCall } from "./calls.js";
 import { BotService } from "./service.js";
 import { BotStore } from "./store.js";
@@ -893,5 +894,165 @@ describe("bot schedules (bot_schedules_v1)", () => {
     // Detail response exposes schedules view
     const detail = await command("get");
     expect(Array.isArray(detail.schedules)).toBe(true);
+  });
+});
+
+describe("Sozoro assistant and multi-project actions", () => {
+  async function setup() {
+    const f = await fixture();
+    const filePath = join(f.root, "workspaces.json");
+    writeFileSync(filePath, JSON.stringify({ version: 1, projects: f.projects.map(p => ({
+      ...p, createdAt: "2026-01-01", updatedAt: "2026-01-01",
+    })), assignments: {} }));
+    const workspace = new WorkspaceStore({ filePath });
+    await workspace.init();
+    Object.assign(f.server, { workspaceStore: workspace });
+    async function chat(text: string, action: (tools: SessionToolHost) => Promise<unknown>, extra = {}) {
+      let result: unknown;
+      f.run.mockImplementationOnce(async (_, tools) => {
+        result = await action(tools);
+        return "ok";
+      });
+      await f.command("chat", { text, messageId: randomUUID(), ...extra });
+      await vi.waitFor(() => expect(f.bot.busy).toBe(false));
+      expect(f.bot.error).toBeUndefined();
+      return result;
+    }
+    const edit = (assistant: boolean, projectIds = ["project"]) =>
+      f.command("update", { version: f.bot.version, config: { ...f.config, projectIds, sozoroAssistant: assistant } });
+    const catalog = f.service.scope.projects();
+    return { ...f, workspace, chat, edit,
+      home: catalog.find(p => p.id === "project")!.roots[0],
+      other: catalog.find(p => p.id === "other")!.roots[0],
+    };
+  }
+
+  it("defaults only the first bot on, including across deletion, and preserves explicit edits", async () => {
+    const { bot, edit, config, request, command, store, chat } = await setup();
+    expect(bot.sozoroAssistant).toBe(true);
+    await edit(true, []);
+    expect(await chat("help", t => t.call("sozoro_help", {}))).toMatchObject({ text: expect.stringContaining("Appearance") });
+    await edit(false, []);
+    expect(new BotStore(store.root).bot(bot.id).sozoroAssistant).toBe(false);
+    expect(await chat("help", t => t.call("sozoro_help", {}))).toMatchObject({ isError: true });
+    await expect(command("chat", { text: "dark", messageId: "d", device: { theme: "dark", display: "tabs" } }))
+      .rejects.toThrow("scope_changed");
+    await command("delete", { version: bot.version });
+    expect(new BotStore(store.root).hasCreatedBot).toBe(true);
+    expect(await request({ op: "list" })).toMatchObject({ firstBot: false });
+    expect(await request({ op: "create", config })).toMatchObject({ bot: { sozoroAssistant: false } });
+    expect(await request({ op: "create", config: { ...config, sozoroAssistant: true } }))
+      .toMatchObject({ bot: { sozoroAssistant: true } });
+  });
+
+  it("restricts regular bots to exact roots and auto-runs only explicit assigned renames", async () => {
+    const { edit, chat, command, home, other, workspace, store } = await setup();
+    await edit(false);
+    const rename = (tools: SessionToolHost) => tools.call("change_project",
+      { projectId: "project", name: "New", roots: JSON.stringify([home]) });
+    expect(await chat("change", t => t.call("change_project",
+      { name: "New", roots: JSON.stringify([other]) }))).toMatchObject({ isError: true });
+    await expect(command("chat", { text: "test", messageId: "x", selectedProjects: [
+      { name: "Other", id: "other", roots: [other] },
+    ] })).rejects.toThrow("scope_changed");
+    await chat("「rename Project to New」", rename);
+    expect(store.operations.at(-1)?.status).toBe("proposed");
+    expect(workspace.getProject("project")?.name).toBe("Project");
+    await chat("Projectの名前をNewにして", rename);
+    expect(workspace.getProject("project")?.name).toBe("New");
+    expect(store.operations.at(-1)).toMatchObject({ status: "done", executionMode: "auto" });
+  });
+
+  it("isolates selected targets for a single request and requires a real approved proposal", async () => {
+    const { edit, chat, command, bot, other, workspace, store } = await setup();
+    await edit(true, []);
+    const selectedProjects = [{ name: "Other", id: "other", roots: [other] }];
+    const create = (t: SessionToolHost) => t.call("change_project", { name: "New", roots: JSON.stringify([other]) });
+    expect(await chat("create", create)).toMatchObject({ isError: true });
+    expect(await chat("create", async t => {
+      const blocked = await t.call("start_session", {});
+      return [blocked.isError, await create(t)];
+    }, { selectedProjects })).toMatchObject([true, { text: expect.stringContaining("awaiting_user_confirmation") }]);
+    expect(workspace.listProjects()).toHaveLength(2);
+    const op = store.operations.at(-1)!;
+    await expect(command("execute", { operationId: "fake", action: op.action })).rejects.toThrow("operation_conflict");
+    await expect(command("propose", { action: op.action })).rejects.toThrow("invalid_arguments");
+    await expect(command("execute", { operationId: op.id, action: { ...op.action, name: "mutated" } })).rejects.toThrow("operation_conflict");
+    await command("execute", { operationId: op.id, action: op.action });
+    await command("execute", { operationId: op.id, action: op.action });
+    expect(workspace.listProjects()).toHaveLength(3);
+    expect(bot.projectIds).toEqual([]);
+    expect(await chat("create", create)).toMatchObject({ isError: true });
+  });
+
+  it("keeps settings and schedule requests from turning into project changes or automatic work", async () => {
+    const { chat, home, store } = await setup();
+    const change = (t: SessionToolHost) => t.call("change_project", { name: "Project", roots: JSON.stringify([home]) });
+    expect(await chat("create", change, { scheduleContext: { mode: "create" } })).toMatchObject({ isError: true });
+    const device = { theme: "dark", display: "stories", applied: "theme" };
+    expect(await chat("dark", async t => [await change(t), await t.call("start_session", {
+      projectId: "project", prompt: "work", provider: "codex", useWorktree: false,
+    })], { device })).toMatchObject([{ isError: true }, { isError: true }]);
+    expect(store.operations).toHaveLength(0);
+  });
+
+  it("honors the auto-execution switch and rejects changed or revoked approvals", async () => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
+    const { chat, home, edit, command, workspace, store } = await setup();
+    await chat("rename Project to New", t => t.call("change_project", {
+      projectId: "project", name: "New", roots: JSON.stringify([home]),
+    }));
+    const op = store.operations.at(-1)!;
+    expect(op.status).toBe("proposed");
+    await edit(false);
+    expect(op.status).toBe("expired");
+    await expect(command("execute", { operationId: op.id, action: op.action })).rejects.toThrow("proposal_unavailable");
+    expect(workspace.getProject("project")?.name).toBe("Project");
+  });
+
+  it("requires confirmation for a primary-only change and rejects a concurrent editor", async () => {
+    const { chat, home, other, command, workspace, store, projects } = await setup();
+    const paths = projects.flatMap(p => p.rootPaths);
+    await workspace.updateProject("project", "Project", paths);
+    await chat("rename Project to New", t => t.call("change_project", {
+      projectId: "project", name: "New", roots: JSON.stringify([other, home]),
+    }));
+    const op = store.operations.at(-1)!;
+    expect(op.status).toBe("proposed");
+    const edit = workspace.updateProject("project", "Changed", paths);
+    const execute = command("execute", { operationId: op.id, action: op.action });
+    await edit;
+    await expect(execute).rejects.toThrow("scope_changed");
+    expect(workspace.getProject("project")).toMatchObject({ name: "Changed", rootPaths: paths });
+  });
+
+  it("confirms ordinary creation and root changes, rejects stale impact and pauses other bots' schedules", async () => {
+    const { edit, chat, command, request, bot, home, other, workspace, store, config } = await setup();
+    await edit(false, ["other", "project"]);
+    const roots = JSON.stringify([other, home]);
+    await chat("create", t => t.call("change_project", { name: "Both", roots }));
+    const create = store.operations.at(-1)!;
+    expect(create.status).toBe("proposed");
+    await command("execute", { operationId: create.id, action: create.action });
+    expect(bot.projectIds).toEqual(["other", "project"]);
+    const change = () => chat("change", t => t.call("change_project", { name: "Project", projectId: "project", roots }));
+    await change();
+    const stale = store.operations.at(-1)!;
+    await request({ op: "create", config: { ...config, name: "Bob" } });
+    const peer = store.bots[1];
+    await request({ op: "execute", botId: peer.id, operationId: "check", action: { kind: "schedule", schedule: {
+      name: "Digest", projectId: "project", timeZone: "UTC",
+      timing: { kind: "interval", everyMinutes: 5, startAt: Date.now() + 30_000 },
+      run: { kind: "prompt", prompt: "status" },
+    } } });
+    await expect(command("execute", { operationId: stale.id, action: stale.action })).rejects.toThrow("scope_changed");
+    expect(workspace.getProject("project")?.rootPaths).toEqual([join(store.root, "..", "project")]);
+    await change();
+    const op = store.operations.at(-1)!;
+    expect(op.action).toMatchObject({ affected: [{ name: "Alice" }, { name: "Bob", schedules: ["Digest"] }] });
+    await command("execute", { operationId: op.id, action: op.action });
+    expect(workspace.getProject("project")?.rootPaths).toEqual([join(store.root, "..", "other"), join(store.root, "..", "project")]);
+    expect(peer.schedules[0].state).toBe("paused");
+    expect(op.status).toBe("done");
   });
 });
