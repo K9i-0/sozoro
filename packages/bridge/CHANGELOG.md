@@ -2,6 +2,13 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.151.0] - 2026-12-13
+
+### Added
+
+- Bots can pass selected images from the current chat turn to Codex and Antigravity workers when starting, messaging or resuming them. Approval requests include the image count and small previews. Older apps cannot approve requests that include images.
+- Apps can mark a single worker alert as resolved by sending `operationId` with `dismissIssue`. Other worker alerts, the bot's own errors and chat history are kept. A resolved interrupted worker no longer appears as incomplete work.
+
 ## [1.150.0] - 2026-12-13
 
 ### Changed
