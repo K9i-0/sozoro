@@ -2,6 +2,13 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.150.0] - 2026-12-13
+
+### Changed
+
+- One file access setting now covers preview, Markdown images, downloads, sharing and same-Mac Finder reveal. By default these work only inside `BRIDGE_ALLOWED_DIRS`. Turning on `fileDownloadAllowAllPaths` (`BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS=1`) allows all of them outside those folders. An existing opt-in keeps its value.
+- `readOnlyDirs` and `BRIDGE_READONLY_DIRS` are retired and ignored. The temporary folder and Antigravity artifact folders no longer get read access by default. Turn on the file access setting to view files there.
+
 ## [1.149.0] - 2026-12-13
 
 ### Added
