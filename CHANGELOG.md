@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.228.0] - 2026-12-13
+
+### Added
+
+- With Bridge 1.148.0, dismiss an alert from the Bots list with ×. You can still review the conversation and resume interrupted work.
+
+### Changed
+
+- Running now puts session cards directly below the heading. To hide workers, open Settings → Agents. Workers that need your attention stay visible.
+- Bot errors appear in chat with a red exclamation mark. Open Bots to see the details of an alert and jump to the related request.
+
+### Fixed
+
+- Reading a bot failure clears its alert on Bridge 1.148.0. Messages already shown in chat no longer stay pinned above the conversation.
+
 ## [1.227.0] - 2026-12-13
 
 ### Added
