@@ -144,6 +144,63 @@ void main() {
   final error = find.byType(BotErrorBanner);
 
   testWidgets(
+    'project changes wait for a slow list and chat despite update notifications',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      final changed = {
+        ..._bot,
+        'version': 2,
+        'projectIds': ['weather'],
+      };
+      void notify() =>
+          f.peer.sendText(jsonEncode({'type': 'bot_update', 'botId': 'b'}));
+      notify();
+      await tester.pump();
+      var complete = false;
+      final refresh = f.cubit.refresh().then((_) => complete = true);
+      await tester.pump();
+      final firstList = f.requests['list']!['requestId'];
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(f.requests['list']!['requestId'], firstList);
+      notify();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(f.requests['list']!['requestId'], firstList);
+      f.reply('list', {
+        'bots': [changed],
+        'projects': [
+          {
+            'id': 'weather',
+            'name': 'Weather',
+            'roots': ['/weather'],
+          },
+        ],
+      });
+      await tester.pump();
+      notify();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(f.requests.keys, ['get']);
+      expect(complete, isFalse);
+      f.reply('get', {'bot': changed});
+      await tester.pump();
+      await refresh;
+      final state = f.cubit.state;
+      expect(state.assigned(state.threads['b']!.bot).single.id, 'weather');
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(f.requests.keys, ['list']);
+      f.reply('list', {
+        'bots': [changed],
+      });
+      await tester.pump();
+      f.reply('get', {'bot': changed});
+      await tester.pumpAndSettle();
+      expect(f.requests, isEmpty);
+    },
+  );
+
+  testWidgets(
     'updates during a slow restore do not starve the current snapshot',
     (tester) async {
       final f = _Fixture();

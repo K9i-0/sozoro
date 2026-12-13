@@ -127,7 +127,7 @@ class BotCubit extends Cubit<BotState> {
   int _generation = 0;
   int _serial = 0;
   Timer? _debounce;
-  bool _refreshAfterRestore = false;
+  bool _refreshQueued = false;
   BotAudio? _audio;
   String? _pendingLink;
   ValueChanged<String>? onOpen;
@@ -141,7 +141,7 @@ class BotCubit extends Cubit<BotState> {
     _generation++;
     _debounce?.cancel();
     _debounce = null;
-    _refreshAfterRestore = false;
+    _refreshQueued = false;
     _loading.clear();
     _icons.disconnect();
     final restoring = retainSnapshot && state.loaded && state.visible;
@@ -277,6 +277,12 @@ class BotCubit extends Cubit<BotState> {
 
   void _schedule() {
     if (!state.canRefresh || _debounce != null) return;
+    if (_loading.containsKey('list')) {
+      // Awaiters (e.g. project assignment) need this snapshot, including
+      // watched details. A notification must never supersede it mid-flight.
+      _refreshQueued = true;
+      return;
+    }
     _debounce = Timer(const Duration(milliseconds: 130), () {
       _debounce = null;
       unawaited(refresh());
@@ -290,9 +296,13 @@ class BotCubit extends Cubit<BotState> {
     if (!state.canRefresh || !bridge.isConnected) return;
     if (state.restoring && _loading.containsKey('list')) {
       // A stream of updates must not keep superseding a slow list + get.
-      _refreshAfterRestore = true;
+      _refreshQueued = true;
       return;
     }
+    // This request already includes notifications received before it began.
+    _debounce?.cancel();
+    _debounce = null;
+    _refreshQueued = false;
     final serial = _loading['list'] = ++_serial;
     try {
       final data = await client.request({'op': 'list'});
@@ -354,8 +364,8 @@ class BotCubit extends Cubit<BotState> {
     } finally {
       if (_loading['list'] == serial) {
         _loading.remove('list');
-        if (_refreshAfterRestore) {
-          _refreshAfterRestore = false;
+        if (_refreshQueued) {
+          _refreshQueued = false;
           _schedule();
         }
       }
