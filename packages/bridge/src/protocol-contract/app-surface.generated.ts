@@ -398,7 +398,7 @@ export type AppSent =
       type: "list_recent_sessions";
       from: "ClientMessage.listRecentSessions";
       always: "type";
-      sometimes: "dateField" | "includeAntigravity" | "limit" | "modifiedAfter" | "modifiedBefore" | "namedOnly" | "offset" | "pinnedOnly" | "pinnedProjects" | "pinnedSessions" | "projectFilters" | "projectId" | "projectPath" | "provider" | "requestId" | "requestScope" | "searchContent" | "searchQuery" | "workspaceKind";
+      sometimes: "dateField" | "includeAntigravity" | "limit" | "modifiedAfter" | "modifiedBefore" | "namedOnly" | "offset" | "originBotId" | "pinnedOnly" | "pinnedProjects" | "pinnedSessions" | "projectFilters" | "projectId" | "projectPath" | "provider" | "requestId" | "requestScope" | "searchContent" | "searchQuery" | "sessionOrigin" | "workspaceKind";
     }
   | {
       type: "list_recordings";

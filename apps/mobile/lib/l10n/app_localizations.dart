@@ -11207,6 +11207,48 @@ abstract class AppLocalizations {
   /// **'未読'**
   String get botUnreadShort;
 
+  /// No description provided for @sessionOrigin.
+  ///
+  /// In ja, this message translates to:
+  /// **'起動元'**
+  String get sessionOrigin;
+
+  /// No description provided for @sessionManualOnly.
+  ///
+  /// In ja, this message translates to:
+  /// **'手動のみ'**
+  String get sessionManualOnly;
+
+  /// No description provided for @sessionWorkersOnly.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーのみ'**
+  String get sessionWorkersOnly;
+
+  /// No description provided for @showHiddenWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカー{count}件を表示'**
+  String showHiddenWorkers(int count);
+
+  /// No description provided for @hideWorkersAgain.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーを再び隠す'**
+  String get hideWorkersAgain;
+
+  /// No description provided for @botWorkerHistory.
+  ///
+  /// In ja, this message translates to:
+  /// **'このBotの履歴'**
+  String get botWorkerHistory;
+
+  /// No description provided for @workerAttentionVisible.
+  ///
+  /// In ja, this message translates to:
+  /// **'要対応のワーカーは表示されます'**
+  String get workerAttentionVisible;
+
   /// No description provided for @botWorkers.
   ///
   /// In ja, this message translates to:

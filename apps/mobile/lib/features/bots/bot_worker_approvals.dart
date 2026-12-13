@@ -220,6 +220,13 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                               ),
+                              IconButton(
+                                key: const ValueKey('worker_panel_history'),
+                                tooltip: l.botWorkerHistory,
+                                icon: const Icon(Icons.history),
+                                onPressed: () =>
+                                    openWorkerHistory(context, thread.bot.id),
+                              ),
                               CloseButton(
                                 key: const ValueKey('worker_approvals_close'),
                                 onPressed: () => _select(null, open: false),

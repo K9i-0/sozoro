@@ -59,6 +59,10 @@ abstract class SessionListState with _$SessionListState {
     /// Named-only filter toggle. Applied server-side.
     @Default(false) bool namedOnly,
 
+    @Default(false) bool runningManualOnly,
+    @Default(false) bool workersExpanded,
+    @Default(RecentOrigin.all) RecentOrigin recentOrigin,
+
     /// Projects (multi-select), period, pinned only and content search.
     /// Applied server-side; see docs/recent-sessions-filters.md.
     @Default(RecentSessionFilters()) RecentSessionFilters filters,

@@ -45,7 +45,7 @@ export class BotStore {
   private readonly file: string;
   private readonly index: string;
   private indexed = -1;
-  private workerIndex?: Map<string, BotOperation>;
+  private workerIndex?: Map<string, { start: BotOperation; latest: BotOperation }>;
   readonly available: boolean;
   readonly privacyUnknown: boolean;
 
@@ -170,16 +170,31 @@ export class BotStore {
 
   /** Index by provider and durable thread id. History pages can contain
    * hundreds of entries and must not rescan the ledger for each row. */
-  worker(provider: string, conversationId: string): BotOperation | undefined {
+  private workerEntry(provider: string, conversationId: string) {
     if (!this.workerIndex) {
       this.workerIndex = new Map();
       for (const op of this.operations) {
-        if (op.action.kind === "start" && op.target?.conversationId) {
-          this.workerIndex.set(op.target.provider + ":" + op.target.conversationId, op);
+        if (!op.target?.conversationId) continue;
+        const key = op.target.provider + ":" + op.target.conversationId;
+        if (op.action.kind === "start") {
+          this.workerIndex.set(key, { start: op, latest: op });
+        } else if ((op.action.kind === "send" || op.action.kind === "resume") &&
+            !["proposed", "cancelled", "expired"].includes(op.status)) {
+          const entry = this.workerIndex.get(key);
+          if (entry?.start.botId === op.botId) entry.latest = op;
         }
       }
     }
     return this.workerIndex.get(provider + ":" + conversationId);
+  }
+
+  worker(provider: string, conversationId: string): BotOperation | undefined {
+    return this.workerEntry(provider, conversationId)?.start;
+  }
+
+  workerIssue(provider: string, conversationId: string) {
+    const status = this.workerEntry(provider, conversationId)?.latest.status;
+    return status === "failure" || status === "unknown" ? status : undefined;
   }
 
   // Keep the fallback for offline cards and resume in sync with manual edits.

@@ -5977,6 +5977,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botUnreadShort => '未读';
 
   @override
+  String get sessionOrigin => '启动来源';
+
+  @override
+  String get sessionManualOnly => '仅手动';
+
+  @override
+  String get sessionWorkersOnly => '仅工作会话';
+
+  @override
+  String showHiddenWorkers(int count) {
+    return '显示 $count 个已隐藏的工作会话';
+  }
+
+  @override
+  String get hideWorkersAgain => '再次隐藏工作会话';
+
+  @override
+  String get botWorkerHistory => '此 Bot 的历史记录';
+
+  @override
+  String get workerAttentionVisible => '需要处理的工作会话仍会显示';
+
+  @override
   String get botWorkers => '工作会话';
 
   @override

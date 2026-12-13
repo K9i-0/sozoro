@@ -399,9 +399,14 @@ export class BotOperations {
   }
 
   private update(bot: BotRecord, op: BotOperation, status: BotOperation["status"]) {
+    const target = op.target;
+    const previousIssue = target?.conversationId && this.store.workerIssue(target.provider, target.conversationId);
     op.status = status;
     op.updatedAt = Date.now();
     this.host.changed(bot);
+    if (target?.conversationId && previousIssue !== this.store.workerIssue(target.provider, target.conversationId)) {
+      this.server.broadcastSessionList();
+    }
   }
 
   private checkLimits(bot: BotRecord, extra = 0): void {

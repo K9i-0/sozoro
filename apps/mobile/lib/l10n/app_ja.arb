@@ -2537,6 +2537,20 @@
   "botError": "エラー",
   "botUnread": "未読の報告",
   "botUnreadShort": "未読",
+  "sessionOrigin": "起動元",
+  "sessionManualOnly": "手動のみ",
+  "sessionWorkersOnly": "ワーカーのみ",
+  "showHiddenWorkers": "ワーカー{count}件を表示",
+  "hideWorkersAgain": "ワーカーを再び隠す",
+  "botWorkerHistory": "このBotの履歴",
+  "workerAttentionVisible": "要対応のワーカーは表示されます",
+  "@showHiddenWorkers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "botWorkers": "担当 worker",
   "botRemoved": "削除済みの Bot",
   "botOrigin": "起動元の依頼を開く",

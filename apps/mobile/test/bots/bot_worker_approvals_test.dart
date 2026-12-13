@@ -4,6 +4,7 @@ import 'package:ccpocket/features/bots/bot_chat.dart';
 import 'package:ccpocket/features/bots/bot_models.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/bots/state/bot_state.dart';
+import 'package:ccpocket/features/session_list/state/session_list_cubit.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
@@ -136,6 +137,7 @@ void main() {
   late ActiveSessionsCubit sessions;
   final actions = <BotJson>[];
 
+  late SessionListCubit listing;
   var initialized = false;
   setUp(() {
     initialized = false;
@@ -151,6 +153,18 @@ void main() {
         peer.events.listen((event) {
           if (event is TextDataReceived) {
             final data = jsonDecode(event.text) as BotJson;
+            if (data['type'] == 'list_recent_sessions') {
+              peer.sendText(
+                jsonEncode({
+                  'type': 'recent_sessions',
+                  'sessions': [],
+                  'hasMore': false,
+                  'offset': 0,
+                  'requestId': data['requestId'],
+                  'requestScope': data['requestScope'],
+                }),
+              );
+            }
             if (data['type'] == 'bot_request' &&
                 data['command']['op'] == 'notifications') {
               peer.sendText(
@@ -174,11 +188,13 @@ void main() {
         return AdapterWebSocketChannel(client);
       },
     );
+    listing = SessionListCubit(bridge: bridge);
     sessions = ActiveSessionsCubit(bridge.sessions, bridge.sessionList);
     bots = _Bots(bridge, await SharedPreferences.getInstance());
   }
 
   tearDown(() async {
+    await listing.close();
     await bots.close();
     await sessions.close();
     bridge.dispose();
@@ -186,7 +202,7 @@ void main() {
   void publish(List<BotJson> rows) => server.sendText(
     jsonEncode({
       'type': 'session_list',
-      'protocolCapabilities': ['bots_v1'],
+      'protocolCapabilities': ['bots_v1', 'recent_session_origin_v1'],
       'sessions': rows,
     }),
   );
@@ -213,6 +229,7 @@ void main() {
         value: bridge,
         child: MultiBlocProvider(
           providers: [
+            BlocProvider<SessionListCubit>.value(value: listing),
             BlocProvider<BotCubit>.value(value: bots),
             BlocProvider<ActiveSessionsCubit>.value(value: sessions),
           ],
@@ -234,6 +251,13 @@ void main() {
     await tester.tap(key(id));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('worker history selects this Bot by ID', (tester) async {
+    await mount(tester, [_worker('a')]);
+    await tap(tester, 'bot_worker_approvals');
+    await tap(tester, 'worker_panel_history');
+    expect(listing.state.recentOrigin.botId, 'bot');
+  });
 
   testWidgets(
     'quick instructions match the visible worker state and stay out of approvals',

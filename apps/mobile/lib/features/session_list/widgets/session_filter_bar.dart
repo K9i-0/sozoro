@@ -14,6 +14,10 @@ import 'recent_session_filter_sheets.dart';
 /// rarely used conditions in the advanced search sheet.
 class SessionFilterBar extends StatelessWidget {
   final RecentSessionFilters filters;
+  final RecentOrigin origin;
+  final Map<String, String> bots;
+  final ValueChanged<RecentOrigin>? onOriginSelected;
+  final bool supportsOrigin;
   final bool supportsAdvancedFilters;
   final ProviderFilter providerFilter;
   final List<ProviderFilter> providerOptions;
@@ -35,6 +39,10 @@ class SessionFilterBar extends StatelessWidget {
   const SessionFilterBar({
     super.key,
     required this.filters,
+    this.origin = RecentOrigin.all,
+    this.bots = const {},
+    this.onOriginSelected,
+    this.supportsOrigin = false,
     required this.supportsAdvancedFilters,
     required this.providerFilter,
     this.providerOptions = const [
@@ -67,6 +75,17 @@ class SessionFilterBar extends StatelessWidget {
       RecentPinMode.pinnedFirst: l.recentPinnedFirst,
       RecentPinMode.pinnedOnly: l.recentPinnedOnly,
       RecentPinMode.newestFirst: l.recentNewestFirst,
+    };
+    final origins = <RecentOrigin, String>{
+      RecentOrigin.all: l.all,
+      RecentOrigin.manual: l.sessionManualOnly,
+      RecentOrigin.workers: l.sessionWorkersOnly,
+      for (final bot in bots.entries)
+        RecentOrigin.bot(
+          bot.key,
+        ): bots.values.where((name) => name == bot.value).length > 1
+            ? '${bot.value} · ${bot.key.split('-').first}'
+            : bot.value,
     };
     final chips = <Widget>[
       _ActionChip(
@@ -108,6 +127,41 @@ class SessionFilterBar extends StatelessWidget {
           onSelected: onProviderSelected,
           isActive: providerFilter != ProviderFilter.all,
         ),
+      if (onOriginSelected != null)
+        if (supportsOrigin)
+          _DropdownChip<RecentOrigin>(
+            anchorKey: const ValueKey('recent_origin_filter'),
+            icon: Icons.account_tree_outlined,
+            label: origin == RecentOrigin.all
+                ? l.sessionOrigin
+                : origins[origin] ?? 'Bot · ${origin.botId?.split('-').first}',
+            tooltip: l.sessionOrigin,
+            isActive: origin != RecentOrigin.all,
+            items: [
+              for (final entry in origins.entries)
+                (
+                  value: entry.key,
+                  label: entry.value,
+                  leading: Icon(
+                    entry.key == origin
+                        ? Icons.check
+                        : entry.key.botId != null
+                        ? Icons.smart_toy_outlined
+                        : null,
+                    size: 16,
+                  ),
+                ),
+            ],
+            onSelected: onOriginSelected!,
+          )
+        else
+          _ActionChip(
+            key: const ValueKey('recent_origin_filter'),
+            icon: Icons.account_tree_outlined,
+            label: l.sessionOrigin,
+            isDisabled: true,
+            onTap: () => showRecentBridgeUpdateHint(context),
+          ),
       if (supportsAdvancedFilters)
         _DropdownChip<RecentDatePreset?>(
           anchorKey: const ValueKey('period_filter_chip'),
@@ -190,7 +244,16 @@ class SessionFilterBar extends StatelessWidget {
           onTap: onClearFilters!,
         ),
     ];
+    if (supportsOrigin &&
+        onOriginSelected != null &&
+        origin != RecentOrigin.all) {
+      final index = chips.indexWhere(
+        (chip) => chip is _DropdownChip<RecentOrigin>,
+      );
+      chips.insert(0, chips.removeAt(index));
+    }
     return SingleChildScrollView(
+      key: ValueKey(origin),
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
       child: Row(

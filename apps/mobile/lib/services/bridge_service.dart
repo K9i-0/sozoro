@@ -204,6 +204,9 @@ class BridgeService implements BridgeServiceBase {
 
   /// Multi-project, period, pinned-only and content search filters for
   /// `list_recent_sessions` (docs/recent-sessions-filters.md).
+  bool get supportsRecentSessionOrigin =>
+      _protocolCapabilities.contains('recent_session_origin_v1');
+
   bool get supportsRecentSessionFilters =>
       _protocolCapabilities.contains('recent_sessions_filters_v1');
 
@@ -214,6 +217,8 @@ class BridgeService implements BridgeServiceBase {
       _recentFiltersAvailableController.stream;
   final _recentFiltersAvailableController = StreamController<void>.broadcast();
   bool _recentFiltersPendingCapabilities = false;
+  bool _originPendingCapabilities = false;
+  int _originListOffset = 0;
 
   /// The Antigravity CLI is installed on the Bridge machine. Without it no
   /// Antigravity UI is offered.
@@ -1263,8 +1268,11 @@ class BridgeService implements BridgeServiceBase {
                 _publishSessionList();
                 _codexAutoReviewPolicyController.add(codexAutoReviewDisabled);
                 var recentCapabilitiesChanged = false;
-                if (_recentFiltersPendingCapabilities &&
-                    supportsRecentSessionFilters) {
+                if ((_recentFiltersPendingCapabilities &&
+                        supportsRecentSessionFilters) ||
+                    (_originPendingCapabilities &&
+                        supportsRecentSessionOrigin)) {
+                  _originPendingCapabilities = false;
                   _recentFiltersPendingCapabilities = false;
                   recentCapabilitiesChanged = true;
                   _recentFiltersAvailableController.add(null);
@@ -1342,6 +1350,8 @@ class BridgeService implements BridgeServiceBase {
                   );
                 } else {
                   _recentSessionsHasMore = hasMore;
+                  // Project pages and pinned extras never advance the global cursor.
+                  _originListOffset = (msg.offset ?? 0) + sessions.length;
                   final shouldAppend = msg.offset != null
                       ? msg.offset! > 0
                       : _appendMode;
@@ -2079,6 +2089,8 @@ class BridgeService implements BridgeServiceBase {
     _clearPendingGalleryRequests();
     _currentProjectFilter = null;
     _currentExtraFilters = RecentSessionsExtraFilters.none;
+    _originPendingCapabilities = false;
+    _originListOffset = 0;
     _galleryImages = const [];
     for (final state in _galleryScopeStates.values) {
       state.images = const [];
@@ -3753,6 +3765,11 @@ class BridgeService implements BridgeServiceBase {
   }) {
     // Old Bridges ignore unknown fields and would return unfiltered results,
     // so the extra filters are only sent when the capability is advertised.
+    final requested = extraFilters ?? _currentExtraFilters;
+    final origin = supportsRecentSessionOrigin ? requested.sessionOrigin : null;
+    final originBotId = origin == 'worker' ? requested.originBotId : null;
+    _originPendingCapabilities =
+        requested.sessionOrigin != null && origin == null;
     final extra = supportsRecentSessionFilters
         ? (extraFilters ?? _currentExtraFilters)
         : RecentSessionsExtraFilters.none;
@@ -3804,6 +3821,8 @@ class BridgeService implements BridgeServiceBase {
       modifiedAfter,
       modifiedBefore,
       extra.dateField,
+      origin,
+      originBotId,
       extra.pinnedOnly,
       pinnedProjects,
       extra.searchContent,
@@ -3845,6 +3864,8 @@ class BridgeService implements BridgeServiceBase {
         modifiedAfter: modifiedAfter,
         modifiedBefore: modifiedBefore,
         dateField: extra.dateField,
+        sessionOrigin: origin,
+        originBotId: originBotId,
         pinnedOnly: extra.pinnedOnly ? true : null,
         pinnedProjects: pinnedProjects.isEmpty
             ? null
@@ -4059,12 +4080,18 @@ class BridgeService implements BridgeServiceBase {
   /// Offset of the next list page. Antigravity rows are merged into the
   /// first unfiltered page only and are not part of the Claude/Codex paging,
   /// so they must not shift it.
-  int get recentSessionsPagingOffset => _currentProvider == null
+  bool get _pagingByOrigin =>
+      supportsRecentSessionOrigin && _currentExtraFilters.sessionOrigin != null;
+
+  int get recentSessionsPagingOffset => _pagingByOrigin
+      ? _originListOffset
+      : _currentProvider == null
       ? _recentSessions.where((s) => !isMergedAntigravityRecent(s)).length
       : _recentSessions.length;
 
   /// Whether [session] is an Antigravity row merged into an unfiltered list.
   bool isMergedAntigravityRecent(RecentSession session) =>
+      !_pagingByOrigin &&
       _currentProvider == null &&
       session.provider == Provider.antigravity.value;
 
@@ -4132,6 +4159,14 @@ class BridgeService implements BridgeServiceBase {
     _currentProvider = provider;
     _currentNamedOnly = namedOnly;
     _currentSearchQuery = searchQuery;
+    if (_currentExtraFilters.sessionOrigin != extraFilters.sessionOrigin ||
+        _currentExtraFilters.originBotId != extraFilters.originBotId) {
+      _originListOffset = 0;
+      _recentSessions = const [];
+      _visibleRecentSessions = const [];
+      _pinnedRecentExtras = const [];
+      _recentSessionsHasMore = false;
+    }
     _currentExtraFilters = extraFilters;
     _appendMode = false;
     _clearProjectScopedRecentSessionsRequests();
@@ -5937,6 +5972,8 @@ class RecentSessionsExtraFilters {
   /// [modifiedAfter] / [modifiedBefore] when set.
   final ({String? after, String? before}) Function()? resolveDateRange;
   final String? dateField;
+  final String? sessionOrigin;
+  final String? originBotId;
   final bool pinnedOnly;
 
   /// Pinned (favorite) project keys, sent as `pinnedProjects` with
@@ -5950,6 +5987,8 @@ class RecentSessionsExtraFilters {
     this.modifiedBefore,
     this.resolveDateRange,
     this.dateField,
+    this.sessionOrigin,
+    this.originBotId,
     this.pinnedOnly = false,
     this.pinnedProjectKeys = const [],
     this.searchContent = false,

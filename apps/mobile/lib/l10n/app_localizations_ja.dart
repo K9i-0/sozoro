@@ -6052,6 +6052,29 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botUnreadShort => '未読';
 
   @override
+  String get sessionOrigin => '起動元';
+
+  @override
+  String get sessionManualOnly => '手動のみ';
+
+  @override
+  String get sessionWorkersOnly => 'ワーカーのみ';
+
+  @override
+  String showHiddenWorkers(int count) {
+    return 'ワーカー$count件を表示';
+  }
+
+  @override
+  String get hideWorkersAgain => 'ワーカーを再び隠す';
+
+  @override
+  String get botWorkerHistory => 'このBotの履歴';
+
+  @override
+  String get workerAttentionVisible => '要対応のワーカーは表示されます';
+
+  @override
   String get botWorkers => '担当 worker';
 
   @override

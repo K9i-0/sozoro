@@ -398,6 +398,12 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                   onPressed: () => _menu('edit'),
                   child: Text(l.botEdit),
                 ),
+                MenuItemButton(
+                  key: const ValueKey('bot_menu_history'),
+                  leadingIcon: const Icon(Icons.history, size: 20),
+                  onPressed: () => openWorkerHistory(context, thread.bot.id),
+                  child: Text(l.botWorkerHistory),
+                ),
                 if (state.canManageSchedules)
                   MenuItemButton(
                     leadingIcon: const Icon(

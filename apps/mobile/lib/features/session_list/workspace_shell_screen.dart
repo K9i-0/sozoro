@@ -421,6 +421,7 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
   /// (connected). Lets a chat offer New when the list is not in reach, as on
   /// the iPhone Duo control strip.
   VoidCallback? newSessionHandler;
+  VoidCallback? revealHistoryHandler;
   VoidCallback? openSearchHandler;
   VoidCallback? refreshHandler;
   VoidCallback? disconnectHandler;
@@ -846,6 +847,19 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     if (_centerOverlay != WorkspaceCenterOverlay.localBridge) {
       _navigation.openOverlay(WorkspaceCenterOverlay.localBridge);
     }
+  }
+
+  void revealHistory() {
+    _bots?.selectTab(false);
+    if (isSinglePane) {
+      _navigation.reset();
+    } else {
+      popCenterOverlay();
+      setSidebarCollapsed(false);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) revealHistoryHandler?.call();
+    });
   }
 
   void openBots(String? id, {String? operation}) {

@@ -302,6 +302,22 @@ export class BotService {
       targets.some(t => t.sessionId === op.target?.sessionId && t.status === "waiting_approval"));
     const last = bot.messages.at(-1);
     const unread = bot.unread && bot.messages.find(message => message.id === bot.unread);
+    // An interrupted operation can outlive its live session. Link to the
+    // latest unresolved interruption, or the unread failure report.
+    const seen = new Set<string>();
+    let workerIssue: BotOperation | undefined;
+    for (let i = this.store.operations.length - 1; i >= 0; --i) {
+      const op = this.store.operations[i];
+      if (op.botId !== bot.id || !["start", "send", "resume"].includes(op.action.kind) ||
+          ["proposed", "cancelled", "expired"].includes(op.status)) continue;
+      const key = op.target?.conversationId && op.target.provider + ":" + op.target.conversationId;
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      if (op.status === "unknown" || (op.status === "failure" && (bot.unreadWorkerFailure === op.id || (unread && unread.operationId === op.id)))) {
+        workerIssue = op;
+        break;
+      }
+    }
     const reportSessionId = unread && unread.role === "reply"
       ? this.store.operations.find(op => op.botId === bot.id && op.id === unread.operationId)?.target?.sessionId
       : undefined;
@@ -311,6 +327,7 @@ export class BotService {
       persona: bot.persona ?? "",
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
       lastMessage: last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
+      ...(workerIssue ? { workerIssueId: workerIssue.id, workerIssueStatus: workerIssue.status } : {}),
       busy: !!bot.busy, waiting, calling: this.calls.has(bot.id),
       workers: targets.filter(t => t.owned).length,
       sessionIds: targets.map(target => target.sessionId),
@@ -517,6 +534,7 @@ export class BotService {
         delete bot.restoreModelDefaults;
         delete bot.error;
         delete bot.unread;
+        delete bot.unreadWorkerFailure;
         bot.messages = [];
         bot.version++;
         this.operations.expire(bot, () => true);
@@ -525,6 +543,7 @@ export class BotService {
       case "read":
         if (bot.unread === cmd.messageId) {
           delete bot.unread;
+          delete bot.unreadWorkerFailure;
           this.changed(bot);
         }
         return {};
@@ -669,6 +688,9 @@ export class BotService {
         role: "failure", text: operation.error ?? "worker_failed", operationId: operation.id,
       });
       operation.reportId = message.id;
+      // A coordinator reply can replace bot.unread before the user has seen
+      // this report. Clear the alert only when the chat is read or reset.
+      bot.unreadWorkerFailure = operation.id;
       this.changed(bot);
       sendBotPush(this.server, bot, message);
     }

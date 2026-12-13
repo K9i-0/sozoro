@@ -497,6 +497,24 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
 });
 
 describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => {
+  it("keeps the failure visible across the coordinator reply until read", async () => {
+    const env = await createEnv();
+    env.createWorker.mockImplementationOnce(() => { throw new Error("worker unavailable"); });
+    env.run.mockImplementationOnce(async (_prompt, tools) => {
+      await tools.call("start_session", {
+        projectId: "project", provider: "codex", useWorktree: true, prompt: "Run checks",
+      });
+      return "Check finished.";
+    });
+    await env.command("chat", { messageId: "failure", text: "Check" });
+    await vi.waitFor(() => expect(env.bot.busy).toBe(false));
+    expect((await env.command("get")).bot).toMatchObject({
+      workerIssueId: env.store.operations[0].id, workerIssueStatus: "failure",
+    });
+    await env.command("read", { messageId: env.bot.unread });
+    expect((await env.command("get")).bot).not.toHaveProperty("workerIssueId");
+  });
+
   it("reproduces the Bridge restart incident: does NOT auto-rerun on restart, finds the single interrupted Codex/Agy worker when live list is empty, reads history, resumes original conversation, re-binds id, and blocks re-running completed work", async () => {
     // Phase 1: Before Bridge restart — bot starts an Antigravity worker and a Codex worker
     const before = await createEnv();
@@ -561,6 +579,10 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
       status: "unknown",
       interruptedReason: "bridge_restart",
       previousStatus: "sent",
+    });
+
+    expect((await after.command("get")).bot).toMatchObject({
+      workerIssueId: originalOp.id, workerIssueStatus: "unknown",
     });
 
     // User says only: "途中だった作業を再開して" (no explanation, no @mention!)
@@ -639,6 +661,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
       undefined,
     );
 
+    expect((await after.command("get")).bot).not.toHaveProperty("workerIssueId");
     // Verify ID re-binding & ownership preservation!
     const resumedOp = after.store.operations.find(op => op.id === resumedOpId)!;
     expect(resumedOp.target!.conversationId).toBe(originalConvId);

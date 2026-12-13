@@ -235,7 +235,7 @@ export function providerLabel(provider: Provider): string {
 
 export interface SessionSummary {
   id: string;
-  botOrigin?: { botId: string; operationId: string; name?: string; deleted: boolean };
+  botOrigin?: { botId: string; operationId: string; name?: string; deleted: boolean; issue?: "failure" | "unknown" };
   provider: Provider;
   projectPath: string;
   claudeSessionId?: string;

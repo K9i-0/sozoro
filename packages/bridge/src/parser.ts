@@ -496,6 +496,9 @@ export type ClientMessage =
       modifiedAfter?: string;
       modifiedBefore?: string;
       dateField?: "modified" | "created";
+      /** Capability recent_session_origin_v1. Omit for all origins. */
+      sessionOrigin?: "manual" | "worker";
+      originBotId?: string;
       pinnedOnly?: boolean;
       pinnedProjects?: RecentProjectFilter[];
       searchContent?: boolean;
@@ -2766,6 +2769,9 @@ export function parseClientMessage(data: string): ClientMessage | null {
           msg.dateField !== "created"
         )
           return null;
+        if (msg.sessionOrigin !== undefined && msg.sessionOrigin !== "manual" && msg.sessionOrigin !== "worker") return null;
+        if (msg.originBotId !== undefined && (msg.sessionOrigin !== "worker" ||
+            typeof msg.originBotId !== "string" || !msg.originBotId.trim() || msg.originBotId.length > 128)) return null;
         if (
           msg.pinnedOnly !== undefined &&
           typeof msg.pinnedOnly !== "boolean"
