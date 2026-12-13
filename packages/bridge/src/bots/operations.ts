@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { isCodexThreadWriterConflict } from "../codex-process.js";
 import type { SessionReplyOutcome } from "../session-messaging.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { stopSessionAndNotify } from "../websocket/handlers/session-catalog.js";
-import { createBotWorker } from "../websocket/handlers/session-start.js";
+import { createBotWorker, resumeBotWorker } from "../websocket/handlers/session-start.js";
+import { resolveBotPastSession } from "./past-sessions.js";
 import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
 import { removeScheduleFiles, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
@@ -12,14 +14,36 @@ import { type BotStore, waitingForReply } from "./store.js";
 import { validateWatch } from "./watches.js";
 
 const PROPOSAL_LIFETIME = 15 * 60_000;
+const START_DEDUPE_WINDOW_MS = 60_000;
+const SEND_DEDUPE_WINDOW_MS = 15_000;
+const AUTO_STARTS_PER_HOUR = 12;
 export const WORKERS_PER_BOT = 3;
 export const WORKERS_PER_BRIDGE = 8;
+
+function normalizePromptText(text?: string): string {
+  return (text ?? "").trim().replace(/\s+/g, " ");
+}
+
+export function isBotAutoExecuteEnabled(): boolean {
+  const raw = process.env.BRIDGE_BOT_AUTO_EXECUTE;
+  if (raw === undefined || raw === "") return true;
+  return raw !== "0" && raw.toLowerCase() !== "false";
+}
+
+export interface AutoExecuteResult {
+  operation: BotOperation;
+  executed: boolean;
+  duplicate?: boolean;
+  reconnected?: boolean;
+}
 
 interface OperationsHost {
   enabled(bot: BotRecord): boolean;
   changed(bot: BotRecord): void;
   report(bot: BotRecord, operation: BotOperation): void;
   inCall(bot: BotRecord, callId: string, targetId?: string): boolean;
+  createWorker?: typeof createBotWorker;
+  resumeWorker?: typeof resumeBotWorker;
 }
 
 /** Proposal and action ids are global to the Bridge, not scoped to a socket. */
@@ -37,11 +61,53 @@ export class BotOperations {
       id, botId: bot.id, action, status: "proposed", createdAt: now, updatedAt: now,
       expiresAt: now + PROPOSAL_LIFETIME, callId,
     };
-    if (action.kind === "start" || action.kind === "watch") {
-      const project = this.scope.project(bot, action.kind === "start" ? action.projectId : action.watch.projectId,
-        action.kind === "start" && action.useWorktree);
+    if (action.kind === "start" || action.kind === "watch" || action.kind === "resume") {
+      const project = this.scope.project(
+        bot,
+        action.kind === "watch" ? action.watch.projectId : action.projectId,
+        action.kind === "start" && action.useWorktree,
+      );
       op.roots = project.roots;
       op.projectName = project.name;
+      if (action.kind === "resume") {
+        requireBot(!this.store.privateThreads.has(action.conversationId), "scope_changed");
+        if (action.sourceOperationId) {
+          const sourceOp = this.store.operations.find(
+            item => item.id === action.sourceOperationId && item.botId === bot.id,
+          );
+          if (sourceOp && (sourceOp.status === "reply" || sourceOp.status === "done")) {
+            throw new BotError("already_completed");
+          }
+        }
+        const liveTarget = this.scope.targets(bot).find(
+          t => t.provider === action.provider && t.conversationId === action.conversationId,
+        );
+        if (liveTarget) {
+          if (action.prompt) {
+            requireBot(liveTarget.canSend, "scope_changed");
+            requireBot(!this.server.sessionManager.workers.waiting(liveTarget.sessionId, bot.id), "awaiting_reply");
+          }
+          op.target = sourceOf(liveTarget);
+          const liveInfo = this.server.sessionManager.get(liveTarget.sessionId);
+          if (liveInfo?.worktreePath) op.worktreePath = liveInfo.worktreePath;
+        } else {
+          const owned = this.store.worker(action.provider, action.conversationId)?.botId === bot.id;
+          const canResumeNonOwned = !!this.server.sessionManager.sessionMessenger &&
+            (action.provider !== "antigravity" || this.server.sessionManager.relaysSessionToolsToAntigravity);
+          requireBot(owned || canResumeNonOwned, "scope_changed");
+          const previous = this.store.latestForConversation(bot.id, action.provider, action.conversationId);
+          op.target = {
+            sessionId: action.conversationId,
+            provider: action.provider,
+            conversationId: action.conversationId,
+            name: previous?.target?.name ?? `${action.provider}-${action.conversationId.slice(0, 8)}`,
+            projectId: project.id,
+            projectName: project.name,
+            checkedAt: now,
+          };
+          if (previous?.worktreePath) op.worktreePath = previous.worktreePath;
+        }
+      }
       if (action.kind === "watch") {
         validateWatch(action.watch, now);
         requireBot(!!action.watchId === !!action.version, "watch_changed");
@@ -100,8 +166,160 @@ export class BotOperations {
 
   cancel(bot: BotRecord, id: string): void {
     const op = this.store.operations.find(item => item.id === id && item.botId === bot.id);
-    requireBot(op?.status === "proposed", "proposal_unavailable");
+    requireBot(op && (op.status === "proposed" || op.status === "starting"), "proposal_unavailable");
+    const wasStarting = op.status === "starting";
     this.update(bot, op, "cancelled");
+    if (wasStarting && op.target?.sessionId) {
+      const session = this.server.sessionManager.get(op.target.sessionId);
+      if (session && (op.action.kind === "start" || (op.action.kind === "resume" && !op.reconnected))) {
+        if (session.status === "starting" || !this.server.sessionManager.summary?.(session.id)) {
+          this.server.destroySession?.(session.id);
+        } else if (this.scope.origin(session)?.botId === bot.id) {
+          stopSessionAndNotify(this.server, session.id);
+        }
+      }
+    }
+  }
+
+  private checkAutoStartRateLimit(bot: BotRecord, now: number): void {
+    const recentAutoStarts = this.store.operations.filter(
+      op => op.botId === bot.id &&
+        op.executionMode === "auto" &&
+        (op.action.kind === "start" || (op.action.kind === "resume" && !op.reconnected)) &&
+        op.createdAt > now - 3_600_000,
+    ).length;
+    requireBot(recentAutoStarts < AUTO_STARTS_PER_HOUR, "auto_start_rate_limit");
+  }
+
+  private canAutoExecuteAction(bot: BotRecord, action: BotAction): boolean {
+    if (!isBotAutoExecuteEnabled()) return false;
+    if (action.kind === "start") return true;
+    if (action.kind === "send") {
+      const target = this.scope.targets(bot).find(t => t.sessionId === action.targetId);
+      return Boolean(target && target.canSend && (target.owned || target.previouslyAuthorized));
+    }
+    if (action.kind === "resume") {
+      const liveTarget = this.scope.targets(bot).find(
+        t => t.provider === action.provider && t.conversationId === action.conversationId,
+      );
+      if (liveTarget) {
+        return Boolean(
+          (!action.prompt || liveTarget.canSend) &&
+          (liveTarget.owned || liveTarget.previouslyAuthorized),
+        );
+      }
+      const owned = this.store.worker(action.provider, action.conversationId)?.botId === bot.id;
+      const authorized = owned || this.scope.previouslyAuthorized(bot, action.provider, action.conversationId, action.projectId);
+      return authorized;
+    }
+    return false;
+  }
+
+  executeAuto(bot: BotRecord, action: BotAction, options: { confirm?: boolean } = {}): AutoExecuteResult {
+    if (options.confirm || !this.canAutoExecuteAction(bot, action)) {
+      return { operation: this.propose(bot, action), executed: false };
+    }
+    const now = Date.now();
+    if (action.kind === "start") {
+      const normalized = normalizePromptText(action.prompt);
+      const duplicate = this.store.operations.find(
+        op => op.botId === bot.id &&
+          op.action.kind === "start" &&
+          op.action.projectId === action.projectId &&
+          op.action.provider === action.provider &&
+          op.action.useWorktree === action.useWorktree &&
+          normalizePromptText(op.action.prompt) === normalized &&
+          op.status !== "failure" && op.status !== "cancelled" && op.status !== "expired" &&
+          (waitingForReply(op) || now - op.createdAt < START_DEDUPE_WINDOW_MS),
+      );
+      if (duplicate) return { operation: duplicate, executed: true, duplicate: true };
+      if (!action.useWorktree) {
+        const busy = this.store.operations.find(
+          op => op.botId === bot.id &&
+            op.action.kind === "start" &&
+            op.action.projectId === action.projectId &&
+            !op.action.useWorktree &&
+            waitingForReply(op),
+        );
+        requireBot(!busy, "workspace_busy");
+      }
+      this.checkAutoStartRateLimit(bot, now);
+      this.checkLimits(bot, 1);
+    } else if (action.kind === "resume") {
+      const inflight = this.store.operations.find(
+        op => op.botId === bot.id &&
+          op.action.kind === "resume" &&
+          op.action.provider === action.provider &&
+          op.action.conversationId === action.conversationId &&
+          op.status === "starting",
+      );
+      if (inflight) return { operation: inflight, executed: true, duplicate: true };
+      const liveTarget = this.scope.targets(bot).find(
+        t => t.provider === action.provider && t.conversationId === action.conversationId,
+      );
+      if (liveTarget) {
+        if (action.prompt && this.server.sessionManager.workers.waiting(liveTarget.sessionId, bot.id)) {
+          const pending = this.store.operations.find(
+            op => op.botId === bot.id &&
+              waitingForReply(op) &&
+              op.target?.provider === action.provider &&
+              op.target?.conversationId === action.conversationId,
+          );
+          if (pending) return { operation: pending, executed: true, duplicate: true, reconnected: true };
+        }
+        if (action.prompt) {
+          const normalized = normalizePromptText(action.prompt);
+          const duplicate = this.store.operations.find(
+            op => op.botId === bot.id &&
+              (op.action.kind === "resume" || op.action.kind === "send") &&
+              op.target?.provider === action.provider &&
+              op.target?.conversationId === action.conversationId &&
+              normalizePromptText("prompt" in op.action ? op.action.prompt : undefined) === normalized &&
+              op.status !== "failure" && op.status !== "cancelled" && op.status !== "expired" &&
+              (waitingForReply(op) || now - op.createdAt < SEND_DEDUPE_WINDOW_MS),
+          );
+          if (duplicate) return { operation: duplicate, executed: true, duplicate: true, reconnected: true };
+        }
+      } else {
+        this.checkAutoStartRateLimit(bot, now);
+        this.checkLimits(bot, 1);
+      }
+    } else if (action.kind === "send") {
+      const normalized = normalizePromptText(action.prompt);
+      const duplicate = this.store.operations.find(
+        op => op.botId === bot.id &&
+          op.action.kind === "send" &&
+          op.action.targetId === action.targetId &&
+          normalizePromptText(op.action.prompt) === normalized &&
+          op.status !== "failure" && op.status !== "cancelled" && op.status !== "expired" &&
+          (waitingForReply(op) || now - op.createdAt < SEND_DEDUPE_WINDOW_MS),
+      );
+      if (duplicate) return { operation: duplicate, executed: true, duplicate: true };
+    }
+
+    const op = this.prepare(bot, action, randomUUID());
+    op.executionMode = "auto";
+    this.store.operations.push(op);
+    delete op.expiresAt;
+    this.update(bot, op, "starting");
+    void this.perform(bot, op).catch(error => {
+      if (this.host.enabled(bot) && waitingForReply(op)) {
+        op.error = this.errorCodeFor(action, error);
+        this.update(bot, op, "failure");
+        this.host.report(bot, op);
+      }
+    });
+    return { operation: op, executed: true, reconnected: op.reconnected };
+  }
+
+  private errorCodeFor(action: BotAction, error: unknown): string {
+    if (error instanceof BotError) return error.message;
+    if (action.kind === "resume") {
+      if (isCodexThreadWriterConflict(error)) return "codex_thread_writer_conflict";
+      if (error instanceof Error && error.message === "workspace_missing") return "workspace_missing";
+      return "resume_unavailable";
+    }
+    return "worker_failed";
   }
 
   expire(bot: BotRecord, predicate: (op: BotOperation) => boolean): void {
@@ -142,7 +360,7 @@ export class BotOperations {
     this.update(bot, op, "starting");
     void this.perform(bot, op).catch(error => {
       if (this.host.enabled(bot) && waitingForReply(op)) {
-        op.error = error instanceof BotError ? error.message : "worker_failed";
+        op.error = this.errorCodeFor(action, error);
         this.update(bot, op, "failure");
         this.host.report(bot, op);
       }
@@ -156,7 +374,7 @@ export class BotOperations {
     this.host.changed(bot);
   }
 
-  private checkLimits(bot: BotRecord): void {
+  private checkLimits(bot: BotRecord, extra = 0): void {
     const owned = new Set<string>();
     const active = new Set<string>();
     for (const session of this.server.sessionManager.list()) {
@@ -169,12 +387,13 @@ export class BotOperations {
     // Includes this operation, all reservations without a runtime id and
     // workers which postponed a reply while idle.
     for (const op of this.store.operations) {
-      if (op.action.kind !== "start" || !waitingForReply(op)) continue;
+      const spawnsWorker = op.action.kind === "start" || (op.action.kind === "resume" && !op.reconnected);
+      if (!spawnsWorker || !waitingForReply(op)) continue;
       active.add(op.id);
       if (op.botId === bot.id) owned.add(op.id);
     }
-    requireBot(owned.size <= WORKERS_PER_BOT, "bot_worker_limit");
-    requireBot(active.size <= WORKERS_PER_BRIDGE, "bridge_worker_limit");
+    requireBot(owned.size + extra <= WORKERS_PER_BOT, "bot_worker_limit");
+    requireBot(active.size + extra <= WORKERS_PER_BRIDGE, "bridge_worker_limit");
   }
 
   private async perform(bot: BotRecord, op: BotOperation): Promise<void> {
@@ -182,11 +401,11 @@ export class BotOperations {
     const manager = this.server.sessionManager;
     if (action.kind === "start") {
       this.checkLimits(bot);
-      if (action.provider === "antigravity") await manager.prepareWorkerRelay();
+      if (action.provider === "antigravity") await manager.prepareWorkerRelay?.();
       const project = this.scope.project(bot, action.projectId, action.useWorktree);
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
         sameRoots(op.roots, project.roots), "scope_changed");
-      const session = createBotWorker(this.server, action, project.folderPath);
+      const session = (this.host.createWorker ?? createBotWorker)(this.server, action, project.folderPath);
       // Hidden until ready. No client or other session can win the first
       // turn between publication and synchronous delivery below.
       this.scope.remember(session, op);
@@ -204,17 +423,117 @@ export class BotOperations {
         this.store.save();
         // Codex publishes init after asynchronously reading the thread goal.
         // Keep the first-turn reservation until the live id and workspace agree.
-        while (manager.hasPendingMessages(session.id)) await manager.waitForPendingMessages(session.id);
+        while (manager.hasPendingMessages?.(session.id)) await manager.waitForPendingMessages?.(session.id);
         requireBot(manager.get(session.id) === session && !!op.target.conversationId &&
           session.claudeSessionId === op.target.conversationId, "worker_failed");
         requireBot(this.host.enabled(bot) && op.status === "starting" &&
           sameRoots(op.roots, this.scope.project(bot, action.projectId).roots), "scope_changed");
-        manager.releaseDeferredProcessMessages(session.id);
+        manager.releaseDeferredProcessMessages?.(session.id);
         this.enqueue(bot, op, action.prompt);
         this.server.broadcastSessionList();
       } catch (error) {
-        if (manager.get(session.id) === session && !manager.summary(session.id)) {
-          this.server.destroySession(session.id);
+        if (manager.get(session.id) === session && !manager.summary?.(session.id)) {
+          this.server.destroySession?.(session.id);
+        }
+        throw error;
+      }
+      return;
+    }
+    if (action.kind === "resume") {
+      // Prefer reconnecting to an already-live session over spawning a duplicate process.
+      const liveTarget = this.scope.targets(bot).find(
+        t => t.provider === action.provider && t.conversationId === action.conversationId,
+      );
+      if (liveTarget) {
+        requireBot(this.host.enabled(bot) && op.status === "starting" &&
+          sameRoots(op.roots, this.scope.project(bot, action.projectId).roots), "scope_changed");
+        op.reconnected = true;
+        op.target = sourceOf(liveTarget);
+        const liveSession = manager.get(liveTarget.sessionId);
+        const ownerOp = this.store.worker(action.provider, action.conversationId);
+        if (liveSession && ownerOp?.botId === bot.id) {
+          this.scope.remember(liveSession, ownerOp);
+        }
+        if (action.prompt) {
+          this.enqueue(bot, op, action.prompt);
+        } else {
+          this.update(bot, op, "done");
+        }
+        return;
+      }
+
+      // Verify the conversation is within this bot's assigned scope before resuming.
+      const resolvedPast = await resolveBotPastSession(
+        this.server,
+        this.store,
+        this.scope,
+        bot,
+        action.provider,
+        action.conversationId,
+        action.projectId,
+      );
+      requireBot(resolvedPast, "scope_changed");
+      if (!resolvedPast.restorable && resolvedPast.unrecoverableReason) {
+        throw new BotError(resolvedPast.unrecoverableReason);
+      }
+
+      this.checkLimits(bot);
+      if (action.provider === "antigravity") await manager.prepareWorkerRelay?.();
+      const project = this.scope.project(bot, action.projectId, false);
+      requireBot(this.host.enabled(bot) && op.status === "starting" &&
+        sameRoots(op.roots, project.roots), "scope_changed");
+
+      const session = await (this.host.resumeWorker ?? resumeBotWorker)(
+        this.server,
+        action,
+        project.folderPath,
+        op.worktreePath ?? resolvedPast.worktreePath,
+      );
+      const ownerOp = this.store.worker(action.provider, action.conversationId);
+      if (ownerOp?.botId === bot.id) {
+        this.scope.remember(session, ownerOp);
+      }
+      op.target = {
+        sessionId: session.id,
+        name: session.name?.trim() || resolvedPast.name || `${session.provider}-${session.id}`,
+        provider: session.provider,
+        conversationId: action.conversationId,
+        projectId: action.projectId,
+        projectName: op.projectName!,
+        checkedAt: Date.now(),
+      };
+      op.worktreePath = session.worktreePath ?? op.worktreePath ?? resolvedPast.worktreePath;
+      this.store.save();
+      try {
+        requireBot("waitUntilReady" in session.process, "resume_unavailable");
+        await session.process.waitUntilReady();
+        const liveConversationId = session.claudeSessionId ?? session.process.sessionId ?? undefined;
+        op.target.conversationId = liveConversationId ?? action.conversationId;
+        op.target.name = session.name?.trim() || op.target.name;
+        op.target.checkedAt = Date.now();
+        this.store.save();
+        while (manager.hasPendingMessages?.(session.id)) await manager.waitForPendingMessages?.(session.id);
+        requireBot(
+          manager.get(session.id) === session &&
+          op.target.conversationId === action.conversationId &&
+          session.claudeSessionId === action.conversationId,
+          "resume_unavailable",
+        );
+        requireBot(
+          this.host.enabled(bot) && op.status === "starting" &&
+          sameRoots(op.roots, this.scope.project(bot, action.projectId).roots),
+          "scope_changed",
+        );
+        manager.releaseDeferredProcessMessages?.(session.id);
+        this.server.broadcastSessionList();
+        if (action.prompt) {
+          this.enqueue(bot, op, action.prompt);
+        } else {
+          this.update(bot, op, "done");
+        }
+      } catch (error) {
+        if (manager.get(session.id) === session && !manager.summary?.(session.id)) {
+          this.server.destroySession?.(session.id);
         }
         throw error;
       }

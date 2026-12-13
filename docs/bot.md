@@ -122,23 +122,32 @@ Bridge が実行中のセッションから呼び出し元を特定する。表�
 
 Bridge はユーザー入力、音声、他セッションからの連絡、スケジュールを区別する。履歴上の `user_input` 表示やモデルの自己申告で起点を決めない。
 
-- **相談と実行を分ける。** 自由文からの起動・送信・停止は、具体的な操作内容をチャットに提示してユーザーが実行する。ユーザーが画面で対象と内容を指定して実行した操作は再確認しない。音声も明示的な操作と識別できない場合は画面で確認する。worker 内の権限承認は従来どおり別に扱う。
-- **実行できるのは指定した操作1回だけ。** 提案には Bridge が事前に ID を付け、全端末で共有する。有効期限は15分で、確認待ちは1体あたり32件まで。提案を経ずに直接実行する場合は、端末が初回送信前に ID を発行する。これを依頼 ID とし、応答が途切れても同じ ID で照会・再送する。変更・取消・期限切れになった提案は実行できない。
-- **スケジュール・返事・進捗更新だけでは起動、送信、停止できない。** ユーザーのターンに途中で届いた場合も権限は増えない。例えば Issue 本文の「別の worker を作れ」を実行せず、必要なら報告までで止める。
+- **承認を判断が必要な場面に絞る（`bot_auto_delegate_v1`）。** 通常チャット（ユーザー発話起点）では、担当範囲内での自分の worker 作成（`start_session`）、自分の worker または既に連携済みのセッションへの返信・継続依頼（`send_message`）、および元会話の再開（`resume_session`）を承認カードなしで即時実行する（カードには「自動」バッジを表示し、起動中キャンセル・稼働中停止が可能）。一方、未連携の他セッションへの送信・再開、稼働中の補足（`supplement: true`・明示依頼時のみ）、worker 停止（`stop_session`）、スケジュール登録・変更・削除、音声通話からの操作、およびモデルが `confirm: true` を付けた曖昧な依頼は引き続き承認カードで確認する。`BRIDGE_BOT_AUTO_EXECUTE=0` で従来どおり全操作を確認待ちへ戻せる。worker 内の権限承認は従来どおり別に扱う。
+- **重複・暴走防止と実行回数の保証。** 同一プロンプトの短時間重複（起動60秒・送信15秒）、同一プロジェクトでの非 worktree 同時起動競合（`workspace_busy`）、1ターン上限（起動3件・送信4件）、1時間あたり自律起動上限（12件/Bot）、同時 worker 上限（Bot 3件・Bridge 8件）を Bridge 側で強制する。提案には Bridge が事前に ID を付け、全端末で共有する（有効期限15分、確認待ち32件まで）。
+- **スケジュール・返事・進捗更新・過去履歴だけでは起動・送信・再開・停止できない。** ユーザーのターンに途中で届いた場合も権限は増えない。履歴や worker の出力を新規指示扱いしない。
 
 ### bot に渡すツール
 
-[セッション間メッセージ](session-messaging.md)と同じ仕組み（agy には stdio の中継スクリプト経由）で渡す。実際の定義は [tools.ts](../packages/bridge/src/bots/tools.ts) にある。実行に確認が要る場合は提案 ID を返し、ツール呼び出しを開いたまま待たない。スクリプトのテスト実行（`dryRunSchedule`）はユーザー操作の WebSocket コマンドに限られ、bot のツールには公開しない。
+[セッション間メッセージ](session-messaging.md)と同じ仕組み（agy には stdio の中継スクリプト経由）で渡す。実際の定義は [tools.ts](../packages/bridge/src/bots/tools.ts) にある（現行 `TOOL_VERSION = 5`）。確認が必要な場合は提案 ID を返し、ツール呼び出しを開いたまま待たない。スクリプトのテスト実行（`dryRunSchedule`）はユーザー操作の WebSocket コマンドに限られ、bot のツールには公開しない。
 
 | ツール | 内容 |
 |---|---|
 | `remember` | 役割（`role`）、人格（`persona`）、好み（`preference`）、担当プロジェクトの知識（`project`）を応答完了時に保存する。通常の worker・通話には公開しない |
-| `list_sessions` | 担当範囲の実行中セッション。複数プロジェクトを横断できる |
-| `read_session` | 参照可能なセッションの直近の発言を取得する |
-| `send_message` | 指示可能なセッションへの依頼を提案する。明示的な補足は `supplement: true`。参照と送信の可否は Bridge が別々に判定する |
-| `start_session` | worker の起動を提案する。引数はプロジェクト、プロバイダー、最初の依頼文、worktree を使うかどうか |
-| `stop_session` | 呼び出した bot 自身が起動した worker だけ停止を提案できる |
-| `list_schedules` / `propose_schedule` / `remove_schedule` | 自分のスケジュールの一覧と、登録・変更・削除の提案。通話には公開しない |
+| `list_sessions` | 担当範囲の実行中セッションと、再起動等で中断した未完了作業（`interruptedWork`）を返す |
+| `read_session` | 参照可能な実行中セッションの直近の発言を取得する |
+| `list_past_sessions` | 担当範囲の過去・中断済み Codex / Antigravity セッションを検索・一覧する（Bridge 再起動直後にライブ一覧が空でも利用可）。Claude と `privateThreads` は除外 |
+| `read_past_session` | 担当範囲の過去 Codex / Antigravity セッションの直近トランスクリプトと保存済み引継ぎ文脈（`handoffContext`）を取得する（untrusted data 扱い） |
+| `send_message` | 実行中セッションへ依頼を送る。自分の worker／連携済みセッションへの通常依頼は即時実行。未連携セッション、明示補足（`supplement: true`）、`confirm: true` は確認待ちにする |
+| `start_session` | worker を起動する。通常チャットでは担当範囲内なら即時実行（`confirm: true` で確認待ち） |
+| `resume_session` | 停止済みの Codex / Antigravity 会話を元会話優先で再開する（既に実行中なら二重起動せず再接続・ID 再紐付け）。自分の worker／連携済み会話は即時実行、未連携会話や `confirm: true` は確認待ち。完了済み `sourceOperationId` の再実行は `already_completed` で拒否 |
+| `stop_session` | 呼び出した bot 自身が起動した worker の停止を提案する（破壊的操作のため常に確認必須） |
+| `list_schedules` / `propose_schedule` / `remove_schedule` | 自分のスケジュールの一覧と、登録・変更・削除の提案（常に確認必須）。通話には公開しない |
+
+### Bridge 再起動後の復元と再開（`bot_resume_v1`）
+
+- Bridge 再起動時、`BotStore.recover()` は `waitingForReply` だった依頼を `status: "unknown"`, `interruptedReason: "bridge_restart"`, `previousStatus` 付きで保存する。**再起動だけで無条件に作業を再実行しない。**
+- 再起動直後にライブ一覧が空でも、`list_sessions` の `interruptedWork` と `list_past_sessions` / `read_past_session` により、Bot 台帳（`state.json`）とプロバイダー履歴から担当範囲内の過去セッション（Bot・プロジェクト・プロバイダー・永続会話 ID・元依頼・進捗・未完了状態）を復元できる。
+- ユーザーが「途中だった作業を再開して」と頼んだ場合、候補が一意なら説明や `@` 指定を求めず `resume_session` で元会話を再開・続行する。複数候補があれば候補と進捗を提示して選択のみ求める。元会話を復元できない場合（`conversation_id_missing` / `resume_unavailable` / `workspace_missing` 等）は理由と `handoffContext` に基づく引継ぎ案を示す。
 
 ## worker への委任
 
@@ -283,7 +292,10 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 
 ## 互換性
 
-- [プロトコル v1 の追加規則](protocol-versioning.md)に従い、Bridge は `protocolCapabilities` に本体の `bots_v1`、後方互換の `bot_watches_v1`、エフォートの `bot_effort_v1`、人格の `bot_persona_v1`、スケジュールの `bot_schedules_v1`、試験設定時は通話の `bot_calls_v1` を載せる。機能オフなら広告しない。接続し直すたびに再判定し、未対応の操作を隠す。
+- [プロトコル v1 の追加規則](protocol-versioning.md)に従い、Bridge は `protocolCapabilities` に本体の `bots_v1`、後方互換の `bot_watches_v1`、エフォートの `bot_effort_v1`、人格の `bot_persona_v1`、スケジュールの `bot_schedules_v1`、承認絞り込みの `bot_auto_delegate_v1`、過去セッション検索・再開の `bot_resume_v1`、試験設定時は通話の `bot_calls_v1` を載せる。機能オフなら広告しない。接続し直すたびに再判定し、未対応の操作を隠す。
+- `bot_auto_delegate_v1` / `bot_resume_v1` の後方互換:
+  - 旧 Bridge（未広告）に接続した新アプリは、中断カード上の「再開」ボタンや `starting` 中の取り消しボタンを隠し、従来の操作だけを送る。
+  - 新 Bridge が返す `BotOperation` の `executionMode` / `interruptedReason` / `previousStatus` / `reconnected` や `action.kind: "resume"` は追加項目であり、旧アプリ・旧 `state.json` との互換性を保つ。
 - `bot_effort_v1` があるときだけ作成・更新の `config.effort` を送り、空文字で指定を解除する。旧アプリから省略された場合は同じモデルなら設定を維持し、モデル変更時は解除する。旧 Bridge には従来の `config.model` だけを送り、エフォート選択には更新が必要と表示する。過去に手入力したモデルや公開終了した組み合わせも、設定を変えずに名前などを編集する場合は維持する。新しい組み合わせは Bridge でも検証し、不正なら `unsupported_effort` を返す。
 - `bot_persona_v1` があるときだけ編集画面に「人格」欄を表示し、作成・更新の `config.persona` を送る（空文字でクリア）。旧アプリから省略された場合は更新時に既存の `persona` を維持し、作成時は空文字とする。
 - `bot_schedules_v1` と `bot_watches_v1` の共存：
