@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.231.0] - 2026-12-13
+
+### Added
+
+- With Bridge 1.151.0, bots can pass images you attach in chat to their Codex and Antigravity workers. Approval cards show previews of the images that will be sent.
+- With Bridge 1.151.0, mark a single worker alert as resolved from the bot chat, request cards or the bot list. Other alerts and the chat history stay as they are.
+- Tap the bot avatar in the chat header to call or edit the bot.
+
+### Changed
+
+- The bot chat header centers the avatar, name and current activity.
+
+### Fixed
+
+- Image previews stay inside the screen's safe areas and no longer overlap the controls.
+
 ## [1.230.0] - 2026-12-13
 
 ### Changed
