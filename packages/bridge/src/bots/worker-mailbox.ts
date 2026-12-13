@@ -4,8 +4,15 @@ import {
   type SessionReplyOutcome,
 } from "../session-messaging.js";
 import { requireBot } from "./protocol.js";
+import type { WorkerImages } from "./worker-images.js";
+
+export interface WorkerHost extends SessionMessengerHost {
+  deliverImages?(id: string, text: string, images: WorkerImages): number | undefined;
+  steerImages?(id: string, text: string, images: WorkerImages): Promise<{ ok: boolean }>;
+}
 
 export interface WorkerRequest {
+  images?(): WorkerImages | undefined;
   from: SessionPeer;
   operationId: string;
   text: string;
@@ -32,7 +39,7 @@ export class WorkerMailbox {
   private active = new Map<string, Active>();
   private deferred = new Map<string, Map<string, Active>>();
 
-  constructor(private readonly host: SessionMessengerHost) {}
+  constructor(private readonly host: WorkerHost) {}
 
   /** Only the actual bot turn produces a summary. A later manual turn on
    * the same worker must keep its normal completion notification. */
@@ -56,10 +63,11 @@ export class WorkerMailbox {
     this.poke(id);
   }
 
-  async supplement(id: string, from: SessionPeer, text: string, operationId: string): Promise<void> {
+  async supplement(id: string, from: SessionPeer, text: string, operationId: string, images?: WorkerImages): Promise<void> {
     // One explicit steer only. Never start a fresh turn if it is refused.
-    const result = await this.host.steerNow?.(id, formatSessionMessage("notice", from, text, { botOperationId: operationId }));
-    requireBot(result?.ok, "supplement_refused");
+    const notice = formatSessionMessage("notice", from, text, { botOperationId: operationId });
+    const result = images ? await this.host.steerImages?.(id, notice, images) : await this.host.steerNow?.(id, notice);
+    requireBot(result?.ok, images ? "worker_image_failed" : "supplement_refused");
   }
 
   poke(id: string): void {
@@ -70,9 +78,11 @@ export class WorkerMailbox {
     if (item.allowed()) {
       this.active.set(id, item);
       try {
-        item.seq = this.host.deliver(id, formatSessionMessage("message", item.from, item.text, {
+        const message = formatSessionMessage("message", item.from, item.text, {
           botOperationId: item.operationId, allowCompletion: !!item.completed,
-        }));
+        });
+        const images = item.images?.();
+        item.seq = images ? this.host.deliverImages?.(id, message, images) : this.host.deliver(id, message);
         if (item.seq !== undefined) {
           item.status("sent");
           return;

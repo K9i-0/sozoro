@@ -178,6 +178,7 @@ String botError(AppLocalizations l, String code) => switch (code) {
   'codex_thread_writer_conflict' ||
   'workspace_missing' ||
   'conversation_id_missing' => l.botResumeFailed,
+  'worker_image_failed' => l.botWorkerImageFailed,
   'supplement_refused' => l.botRefused,
   'invalid_schedule' || 'invalid_condition' => l.botWatchInvalid,
   'schedule_limit' => l.botScheduleLimit,

@@ -12,6 +12,7 @@ import { removeScheduleFiles, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
 import { BotScope, sameRoots, workerProjectName } from "./scope.js";
 import { type BotStore, waitingForReply } from "./store.js";
+import type { ImageSelection } from "./worker-images.js";
 import { validateWatch } from "./watches.js";
 
 const PROPOSAL_LIFETIME = 15 * 60_000;
@@ -56,6 +57,35 @@ export class BotOperations {
     private scope: BotScope,
     private host: OperationsHost,
   ) {}
+
+  // Keep the bytes out of the durable ledger and out of action/execute JSON.
+  private readonly selections = new Map<BotOperation, ImageSelection>();
+
+  private retain(op: BotOperation, selection?: ImageSelection) {
+    if (!selection) return;
+    op.imageCount = selection.images.length;
+    op.imageDigest = selection.digest;
+    this.selections.set(op, selection);
+  }
+
+  previews(op: BotOperation) {
+    return this.selections.get(op)?.previews;
+  }
+
+  bufferedImageBytes(active = new Set<ImageSelection["images"][number]>()) {
+    const images = new Set([...this.selections.values()].flatMap(value => value.images).filter(image => !active.has(image)));
+    return [...images].reduce((sum, image) => sum + image.base64.length, 0);
+  }
+
+  releaseImages(op: BotOperation) {
+    this.selections.delete(op);
+  }
+
+  private images(op: BotOperation) {
+    const selection = this.selections.get(op);
+    requireBot(!op.imageCount || selection?.images.length === op.imageCount, "worker_image_failed");
+    return selection?.images;
+  }
 
   private prepare(bot: BotRecord, action: BotAction, id: string, callId?: string): BotOperation {
     const now = Date.now();
@@ -177,9 +207,10 @@ export class BotOperations {
     return op;
   }
 
-  propose(bot: BotRecord, action: BotAction, callId?: string): BotOperation {
+  propose(bot: BotRecord, action: BotAction, callId?: string, selection?: ImageSelection): BotOperation {
     requireBot(this.store.operations.filter(op => op.botId === bot.id && op.status === "proposed").length < 32, "proposal_limit");
     const op = this.prepare(bot, action, randomUUID(), callId);
+    this.retain(op, selection);
     this.store.operations.push(op);
     this.host.changed(bot);
     return op;
@@ -236,9 +267,23 @@ export class BotOperations {
     return false;
   }
 
-  executeAuto(bot: BotRecord, action: BotAction, options: { confirm?: boolean } = {}): AutoExecuteResult {
+  private duplicate(operation: BotOperation, reconnected = false): AutoExecuteResult {
+    // An image proposal must stay visible as awaiting approval on a tool retry.
+    return {
+      operation, duplicate: true, executed: !operation.imageCount || operation.status !== "proposed",
+      ...(reconnected && { reconnected }),
+    };
+  }
+
+  private checkResumeDuplicate(op: BotOperation, prompt?: string, selection?: ImageSelection) {
+    if (!selection && !op.imageCount) return;
+    requireBot(op.imageDigest === selection?.digest && "prompt" in op.action &&
+      normalizePromptText(op.action.prompt) === normalizePromptText(prompt), "awaiting_reply");
+  }
+
+  executeAuto(bot: BotRecord, action: BotAction, options: { confirm?: boolean; selection?: ImageSelection } = {}): AutoExecuteResult {
     if (options.confirm || !this.canAutoExecuteAction(bot, action)) {
-      return { operation: this.propose(bot, action), executed: false };
+      return { operation: this.propose(bot, action, undefined, options.selection), executed: false };
     }
     const now = Date.now();
     if (action.kind === "start") {
@@ -252,11 +297,12 @@ export class BotOperations {
           op.action.projectId === action.projectId &&
           op.action.provider === action.provider &&
           op.action.useWorktree === action.useWorktree &&
+          op.imageDigest === options.selection?.digest &&
           normalizePromptText(op.action.prompt) === normalized &&
           op.status !== "failure" && op.status !== "cancelled" && op.status !== "expired" &&
           (waitingForReply(op) || now - op.createdAt < START_DEDUPE_WINDOW_MS),
       );
-      if (duplicate) return { operation: duplicate, executed: true, duplicate: true };
+      if (duplicate) return this.duplicate(duplicate);
       if (!action.useWorktree) {
         const busy = this.store.operations.find(
           op => op.botId === bot.id &&
@@ -277,7 +323,10 @@ export class BotOperations {
           op.action.conversationId === action.conversationId &&
           op.status === "starting",
       );
-      if (inflight) return { operation: inflight, executed: true, duplicate: true };
+      if (inflight) {
+        this.checkResumeDuplicate(inflight, action.prompt, options.selection);
+        return { operation: inflight, executed: true, duplicate: true };
+      }
       const liveTarget = this.scope.targets(bot).find(
         t => t.provider === action.provider && t.conversationId === action.conversationId,
       );
@@ -289,7 +338,10 @@ export class BotOperations {
               op.target?.provider === action.provider &&
               op.target?.conversationId === action.conversationId,
           );
-          if (pending) return { operation: pending, executed: true, duplicate: true, reconnected: true };
+          if (pending) {
+            this.checkResumeDuplicate(pending, action.prompt, options.selection);
+            return { operation: pending, executed: true, duplicate: true, reconnected: true };
+          }
         }
         if (action.prompt) {
           const normalized = normalizePromptText(action.prompt);
@@ -298,11 +350,12 @@ export class BotOperations {
               (op.action.kind === "resume" || op.action.kind === "send") &&
               op.target?.provider === action.provider &&
               op.target?.conversationId === action.conversationId &&
+              op.imageDigest === options.selection?.digest &&
               normalizePromptText("prompt" in op.action ? op.action.prompt : undefined) === normalized &&
               op.status !== "failure" && op.status !== "cancelled" && op.status !== "expired" &&
               (waitingForReply(op) || now - op.createdAt < SEND_DEDUPE_WINDOW_MS),
           );
-          if (duplicate) return { operation: duplicate, executed: true, duplicate: true, reconnected: true };
+          if (duplicate) return this.duplicate(duplicate, true);
         }
       } else {
         this.checkAutoStartRateLimit(bot, now);
@@ -314,14 +367,16 @@ export class BotOperations {
         op => op.botId === bot.id &&
           op.action.kind === "send" &&
           op.action.targetId === action.targetId &&
+          op.imageDigest === options.selection?.digest &&
           normalizePromptText(op.action.prompt) === normalized &&
           op.status !== "failure" && op.status !== "cancelled" && op.status !== "expired" &&
           (waitingForReply(op) || now - op.createdAt < SEND_DEDUPE_WINDOW_MS),
       );
-      if (duplicate) return { operation: duplicate, executed: true, duplicate: true };
+      if (duplicate) return this.duplicate(duplicate);
     }
 
     const op = this.prepare(bot, action, randomUUID());
+    this.retain(op, options.selection);
     op.executionMode = "auto";
     this.store.operations.push(op);
     delete op.expiresAt;
@@ -350,6 +405,7 @@ export class BotOperations {
     let changed = false;
     for (const op of this.store.operations) {
       if (op.botId !== bot.id || op.status !== "proposed" || !predicate(op)) continue;
+      this.releaseImages(op);
       op.status = "expired";
       changed = true;
     }
@@ -364,6 +420,8 @@ export class BotOperations {
       requireBot(op.botId === bot.id && isDeepStrictEqual(op.action, action), "operation_conflict");
       requireBot(!["cancelled", "expired"].includes(op.status), "proposal_unavailable");
       if (op.status !== "proposed") return op;
+      // Clients predating image previews must not approve unseen attachments.
+      requireBot(op.imageCount === expected?.imageCount, "invalid_arguments");
       requireBot((op.expiresAt ?? 0) > Date.now(), "proposal_unavailable");
       const check = this.prepare(bot, action, id, op.callId);
       requireBot((!op.roots || sameRoots(op.roots, check.roots)) &&
@@ -373,6 +431,7 @@ export class BotOperations {
         check.target?.projectId === op.target?.projectId &&
         check.target?.provider === op.target?.provider, "scope_changed");
     } else {
+      requireBot(!expected?.imageCount, "proposal_unavailable");
       op = this.prepare(bot, action, id);
       if (expected) {
         // The interrupted-worker button supplies the assignment snapshot.
@@ -402,6 +461,7 @@ export class BotOperations {
   private update(bot: BotRecord, op: BotOperation, status: BotOperation["status"]) {
     const target = op.target;
     const previousIssue = target?.conversationId && this.store.workerIssue(target.provider, target.conversationId);
+    if (status !== "starting" && status !== "queued") this.releaseImages(op);
     op.status = status;
     op.updatedAt = Date.now();
     this.host.changed(bot);
@@ -614,9 +674,11 @@ export class BotOperations {
       return;
     }
     if (action.kind === "supplement") {
-      await manager.workers.supplement(action.targetId, {
+      const delivery = manager.workers.supplement(action.targetId, {
         sessionId: bot.id, name: bot.name, provider: bot.provider,
-      }, action.prompt, op.id);
+      }, action.prompt, op.id, this.images(op));
+      if (op.imageCount) this.update(bot, op, "sent");
+      await delivery;
     } else if (action.kind === "stop") {
       requireBot(stopSessionAndNotify(this.server, action.targetId));
     } else if (action.kind === "watch") {
@@ -680,7 +742,7 @@ export class BotOperations {
         }
       }
     }
-    if (this.host.enabled(bot)) this.update(bot, op, "done");
+    if (this.host.enabled(bot) && waitingForReply(op)) this.update(bot, op, "done");
   }
 
   private readonly pendingClosures = new Map<BotRecord, Set<NodeJS.Timeout>>();
@@ -739,6 +801,7 @@ export class BotOperations {
     this.server.sessionManager.workers.enqueue(target.sessionId, {
       from: { sessionId: bot.id, name: bot.name, provider: bot.provider },
       operationId: op.id, text, allowed, completed,
+      images: () => this.images(op),
       status: state => this.update(bot, op, state),
       finish: result => {
         if (!this.host.enabled(bot) || !waitingForReply(op)) return;
@@ -752,7 +815,8 @@ export class BotOperations {
       op.reply = result.text;
       this.update(bot, op, "reply");
     } else {
-      op.error = result.kind;
+      op.error = op.imageCount && op.status === "queued" && result.kind === "error"
+        ? "worker_image_failed" : result.kind;
       this.update(bot, op, "failure");
     }
     this.host.report(bot, op);

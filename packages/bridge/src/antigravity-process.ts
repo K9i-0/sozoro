@@ -1517,6 +1517,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private _supportsFork = false;
   private _supportsAutoReview = false;
   private _supportsMediaAttachments = false;
+  private _supportsImages = false;
+  get supportsImages(): boolean { return this._supportsImages; }
   private _slashCommands: string[] = [];
   private _slashCommandDescriptions: Record<string, string> = {};
   private stopped = false;
@@ -1899,6 +1901,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       : isRecord(capabilities.prompt_capabilities)
         ? capabilities.prompt_capabilities
         : {};
+    this._supportsImages = promptCapabilities.image === true;
     this._supportsMediaAttachments = promptCapabilities.audio === true;
     this.initialized = true;
     const additionalDirectories =
@@ -2112,11 +2115,18 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     return true;
   }
 
+  // ACP answers a steer when the prompt settles. An earlier prompt may still
+  // be open, so the combined turn result cannot confirm this specific delivery.
+  steerWorkerImages(text: string, images: Array<{ base64: string; mimeType: string }>) {
+    if (!this.supportsImages || !this.ready || !this.isTurnActive || this.pendingPlan) return;
+    return this.dispatchPrompt(text, images);
+  }
+
   private dispatchPrompt(
     text: string,
     images?: Array<{ base64: string; mimeType: string }>,
     attachments?: MediaAttachmentInput[],
-  ): void {
+  ): Promise<boolean> | undefined {
     if (!this._sessionId) return;
     if (attachments?.length && !this._supportsMediaAttachments) {
       this.emitMessage({
@@ -2165,9 +2175,15 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     // A prompt sent while a turn runs steers that turn: Antigravity answers
     // the earlier request at once with a bare `end_turn` and the new request
     // owns the rest. The turn ends only when every request has answered.
-    this.request("session/prompt", { sessionId: this._sessionId, prompt }, 0)
-      .then((result) => this.handlePromptSettled(result))
-      .catch((err: unknown) => this.handlePromptSettled(undefined, err));
+    return this.request("session/prompt", { sessionId: this._sessionId, prompt }, 0)
+      .then((result) => {
+        this.handlePromptSettled(result);
+        return result.stopReason !== "cancelled";
+      })
+      .catch((err: unknown) => {
+        this.handlePromptSettled(undefined, err);
+        return false;
+      });
   }
 
   private handlePromptSettled(

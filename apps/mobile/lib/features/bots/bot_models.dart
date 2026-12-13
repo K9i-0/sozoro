@@ -169,6 +169,8 @@ class BotOperation {
       createdAt = json['createdAt'] as int,
       updatedAt = json['updatedAt'] as int,
       expiresAt = json['expiresAt'] as int?,
+      imageCount = json['imageCount'] as int? ?? 0,
+      imagePreviews = botIds(json['imagePreviews']),
       roots = botIds(json['roots']),
       project = json['projectName'] as String?,
       worktree = json['worktreePath'] as String?,
@@ -198,6 +200,8 @@ class BotOperation {
       executionMode,
       interruptedReason;
   final int createdAt, updatedAt;
+  final int imageCount;
+  final List<String> imagePreviews;
   final int? expiresAt;
   final List<String> roots;
   final BotSource? target;

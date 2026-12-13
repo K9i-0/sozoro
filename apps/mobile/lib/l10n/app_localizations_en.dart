@@ -6258,6 +6258,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botPetFile => 'Choose a Pets sheet';
 
   @override
+  String get botWorkerImageFailed =>
+      'Image delivery to the worker could not be confirmed. Check image support and session status.';
+
+  @override
   String get botPhoto => 'Choose an image';
 
   @override

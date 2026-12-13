@@ -4364,8 +4364,13 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         tmpdir(),
         `ccpocket-codex-image-${randomUUID()}.${ext}`,
       );
-      await writeFile(tempPath, buffer);
       tempPaths.push(tempPath);
+      try {
+        await writeFile(tempPath, buffer, { mode: 0o600 });
+      } catch (error) {
+        await Promise.all(tempPaths.map(path => rm(path, { force: true }).catch(() => {})));
+        throw error;
+      }
       input.push({ type: "localImage", path: tempPath });
     }
 

@@ -160,6 +160,74 @@ void main() {
   });
 
   testWidgets(
+    'approval previews selected images without resending their bytes',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      final bridge = _FakeBridge(connected: false);
+      addTearDown(bridge.dispose);
+      final thread = BotThread({'bot': _botJson});
+      final cubit = _SpyBotCubit(
+        bridge,
+        prefs,
+        () => {'bots_v1'},
+        initial: BotState(
+          display: BotDisplay.stories,
+          supported: true,
+          loaded: true,
+          bots: [thread.bot],
+          projects: [BotProject(_projectJson)],
+          threads: {'bot-1': thread},
+        ),
+      );
+      addTearDown(cubit.close);
+      final op = BotOperation({
+        'id': 'pictures',
+        'createdAt': 100,
+        'updatedAt': 100,
+        'status': 'proposed',
+        'projectName': 'Sozoro',
+        'roots': ['/workspace/sozoro'],
+        'action': {
+          'kind': 'start',
+          'projectId': 'proj-1',
+          'provider': 'codex',
+          'prompt': 'Review the sketches',
+          'useWorktree': false,
+        },
+        'imageCount': 2,
+        'imagePreviews': [
+          'UklGRkwAAABXRUJQVlA4IEAAAABwAwCdASoYABgAPm00lkekIyIhKAgAgA2JZQDKLoB+AABBlBAA/vCbQ//ILlhdcjX/8gP+QH/ID/+PfYwoMAAA',
+          'UklGRkgAAABXRUJQVlA4IDwAAAAQAwCdASoYABgAPm00lkekIyIhKAgAgA2JZQB2AACAoKAA/vkd2//+QH/+QH/+QH/8gP/+IXeyAwAAAAA=',
+        ],
+      });
+      await tester.pumpWidget(
+        _wrap(
+          cubit: cubit,
+          bridge: bridge,
+          child: SizedBox(
+            width: 320,
+            child: BotRequestCard(thread: thread, operation: op, jump: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('添付画像 (2)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('bot_forward_images_pictures')),
+          matching: find.byType(Image),
+        ),
+        findsNWidgets(2),
+      );
+      await tester.tap(find.byKey(const ValueKey('bot_approve_pictures')));
+      await tester.pumpAndSettle();
+      expect(cubit.executedOps.single['action'], op.action);
+      expect(op.action.containsKey('imagePreviews'), isFalse);
+      expect(cubit.executedOps.single['expected'], {'imageCount': 2});
+    },
+  );
+
+  testWidgets(
     'Auto-executed card omits approval buttons, shows Auto badge & Stop control; proposed card keeps approval buttons',
     (tester) async {
       final prefs = await SharedPreferences.getInstance();

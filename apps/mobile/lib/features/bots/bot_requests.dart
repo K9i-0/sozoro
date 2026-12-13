@@ -957,6 +957,52 @@ class _RequestHeader extends StatelessWidget {
   }
 }
 
+class _WorkerImagePreviews extends StatelessWidget {
+  const _WorkerImagePreviews(this.op);
+
+  final BotOperation op;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l.attachedImages(op.imageCount),
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          if (op.proposed)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                key: ValueKey('bot_forward_images_${op.id}'),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final preview in op.imagePreviews)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.memory(
+                        base64Decode(preview),
+                        width: 68,
+                        height: 68,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.broken_image_outlined),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Renders a request prompt, collapsing long prompts on non-proposed
 /// operations with a compact expand/collapse toggle.
 class _RequestPrompt extends StatefulWidget {
@@ -1251,6 +1297,7 @@ class BotRequestCard extends StatelessWidget {
                   collapsible: !op.proposed,
                 ),
             ],
+            if (op.imageCount > 0) _WorkerImagePreviews(op),
             if (op.issueDismissed)
               Text(
                 op.status == 'unknown'
@@ -1407,7 +1454,14 @@ class BotRequestCard extends StatelessWidget {
                   FilledButton(
                     key: ValueKey('bot_approve_${op.id}'),
                     onPressed: () => botAction(context, () async {
-                      await cubit.execute(id, op.id, a);
+                      await cubit.execute(
+                        id,
+                        op.id,
+                        a,
+                        expected: op.imageCount > 0
+                            ? {'imageCount': op.imagePreviews.length}
+                            : null,
+                      );
                       if (op.kind == 'schedule') {
                         onScheduleApproved?.call(op);
                       }

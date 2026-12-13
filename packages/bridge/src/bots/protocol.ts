@@ -194,6 +194,7 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("propose"), botId, action: actionSpec }),
   z.strictObject({ op: z.literal("execute"), botId, operationId: id, action: actionSpec,
     expected: z.strictObject({
+      imageCount: z.number().int().min(1).max(5).optional(),
       roots: z.array(z.string().max(4096)).max(128).optional(),
       provider: provider.optional(), projectId: id.optional(), conversationId: id.optional(),
     }).optional(),
@@ -286,6 +287,8 @@ export interface BotMessage {
 }
 
 export interface BotOperation {
+  imageCount?: number;
+  imageDigest?: string;
   id: string;
   botId: string;
   action: BotAction;

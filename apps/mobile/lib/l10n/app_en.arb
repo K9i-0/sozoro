@@ -2298,6 +2298,7 @@
   "botIcon": "Change icon",
   "botHostPet": "Codex Pets on Bridge",
   "botPetFile": "Choose a Pets sheet",
+  "botWorkerImageFailed": "Image delivery to the worker could not be confirmed. Check image support and session status.",
   "botPhoto": "Choose an image",
   "botPetHint": "Transparent PNG or WebP, 1536 × 1872 or 1536 × 2288, up to 6 MB",
   "botNoPet": "No Pets found on this Bridge.",

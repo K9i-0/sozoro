@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -222,7 +223,7 @@ async function createEnv(options: {
 
   return {
     root, botsDir, home, other, store, server, service, projects, sessions, workers, bot,
-    deliver, steerNow, recentMessages, run, factory, request, command,
+    host, deliver, steerNow, recentMessages, run, factory, request, command,
     createWorker, resumeWorker, destroySession,
     setNextCreateWait: (p: Promise<void>) => { nextCreateWait = p; },
     setNextResumeWait: (p: Promise<void>) => { nextResumeWait = p; },
@@ -1042,5 +1043,123 @@ describe("single-root workers", () => {
     env.projects[0].rootPaths.reverse();
     await expect(env.command("execute", { operationId: op.id, action: op.action })).rejects.toThrow("proposal_unavailable");
     expect(env.createWorker).not.toHaveBeenCalled();
+  });
+});
+
+describe("worker image selection", () => {
+  async function pictures() {
+    return Promise.all(["red", "green", "blue"].map(async background => ({
+      mimeType: "image/png",
+      base64: (await sharp({ create: { width: 40, height: 40, channels: 3, background } }).png().toBuffer()).toString("base64"),
+    })));
+  }
+
+  it.each(["codex", "antigravity"] as const)("routes originals through every %s worker operation", async provider => {
+    const { host, bot, command, run, store, sessions, service, workers, deliver } = await createEnv();
+    const images = await pictures();
+    const selected = [images[2], images[0]];
+    const deliverImages = vi.fn(() => 1);
+    const steerImages = vi.fn(async () => ({ ok: true }));
+    Object.assign(host, { deliverImages, steerImages });
+    let previous = "";
+    const invalid: unknown[] = [];
+    const request = async (name: string, args: Record<string, unknown>) => {
+      await vi.waitFor(() => expect(bot.busy).toBeFalsy());
+      run.mockImplementationOnce(async (prompt, tools) => {
+        const ids = prompt.split("\n")[0].split(": ")[1].split(",");
+        for (const imageIds of ["/tmp/secret", ids[0] + "," + ids[0], previous || "unknown"]) {
+          invalid.push((await tools.call(name, { ...args, imageIds })).text);
+        }
+        previous = ids[0];
+        return (await tools.call(name, { ...args, imageIds: ids[2] + "," + ids[0] })).text;
+      });
+      await command("chat", { messageId: randomUUID(), text: "delegate", images });
+      await vi.waitFor(() => expect(bot.busy).toBe(false));
+      return store.operations.at(-1)!;
+    };
+    const start = await request("start_session", { provider, projectId: "project", useWorktree: false, prompt: "inspect" });
+    expect(start.executionMode).toBe("auto");
+    await vi.waitFor(() => expect(start.status).toBe("sent"));
+    const worker = sessions[0];
+    expect(deliverImages).toHaveBeenCalledWith(worker.id, expect.stringContaining("inspect"), selected);
+    workers.turnEnded(worker.id);
+    const follow = await request("send_message", { to: worker.id, message: "update", confirm: true });
+    expect(follow.status).toBe("proposed");
+    const detail = await command("get");
+    expect(detail.operations).toContainEqual(expect.objectContaining({ imageCount: 2, imagePreviews: expect.any(Array) }));
+    expect(service.operations.previews(follow)).toHaveLength(2);
+    expect(JSON.stringify(store.operations)).not.toContain(images[0].base64);
+    expect(JSON.stringify(detail)).not.toContain(images[0].base64);
+    const approve = { operationId: follow.id, action: follow.action };
+    await expect(command("execute", approve)).rejects.toThrow("invalid_arguments");
+    host.canDeliver = () => false;
+    await command("execute", { ...approve, expected: { imageCount: 2 } });
+    expect(follow.status).toBe("queued");
+    expect(service.operations.bufferedImageBytes()).toBeGreaterThan(0);
+    host.canDeliver = () => true;
+    workers.poke(worker.id);
+    expect(deliverImages).toHaveBeenLastCalledWith(worker.id, expect.stringContaining("update"), selected);
+    expect(service.operations.bufferedImageBytes()).toBe(0);
+    worker.status = "running";
+    const extra = await request("send_message", { to: worker.id, message: "note", supplement: true });
+    expect(extra.status).toBe("proposed");
+    expect(steerImages).not.toHaveBeenCalled();
+    await command("execute", { operationId: extra.id, action: extra.action, expected: { imageCount: 2 } });
+    expect(steerImages).toHaveBeenCalledWith(worker.id, expect.stringContaining("note"), selected);
+    worker.status = "idle";
+    workers.turnEnded(worker.id);
+    const resume = await request("resume_session", { projectId: "project", provider, conversationId: worker.claudeSessionId, prompt: "continue" });
+    expect(resume.reconnected).toBe(true);
+    expect(deliverImages).toHaveBeenLastCalledWith(worker.id, expect.stringContaining("continue"), selected);
+    expect(invalid).toEqual(Array(12).fill("invalid_image_ids"));
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("restricts IDs to the sending bot and turn, and can omit all current images", async () => {
+    const { command, request, bot, run, store, service, deliver } = await createEnv();
+    const images = await pictures();
+    const args = { provider: "codex", projectId: "project", prompt: "inspect", useWorktree: false };
+    let stale = "";
+    run.mockImplementationOnce(async prompt => {
+      stale = prompt.split("\n")[0].split(": ")[1].split(",")[0];
+      return "first";
+    });
+    await command("chat", { messageId: "first", text: "inspect", images });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    await request({ op: "create", config: {
+      provider: "codex", name: "Other", model: "", role: "", memory: "", projectIds: ["project"],
+    } });
+    const other = store.bots[1];
+    run.mockImplementationOnce(async (_, tools) => (await tools.call("start_session", { ...args, imageIds: stale })).text);
+    await request({ op: "chat", botId: other.id, messageId: "other", text: "inspect", images });
+    await vi.waitFor(() => expect(other.busy).toBe(false));
+    expect(other.messages.at(-1)?.text).toBe("invalid_image_ids");
+    expect(store.operations).toHaveLength(0);
+    run.mockImplementationOnce(async (_, tools) => (await tools.call("start_session", args)).text);
+    await command("chat", { messageId: "omit", text: "skip images", images });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+    expect(store.operations[0].imageCount).toBeUndefined();
+    expect(service.operations.bufferedImageBytes()).toBe(0);
+  });
+
+  it.each(["cancel", "expire", "disable", "unsupported"])("releases pending images on %s without text fallback", async mode => {
+    const { command, run, store, service, deliver } = await createEnv();
+    run.mockImplementationOnce(async (prompt, tools) => (await tools.call("start_session", {
+      projectId: "project", provider: "codex", useWorktree: false, prompt: "inspect",
+      imageIds: prompt.split("\n")[0].split(": ")[1], confirm: true,
+    })).text);
+    await command("chat", { text: "ask", messageId: "one", images: await pictures() });
+    await vi.waitFor(() => expect(store.operations).toHaveLength(1));
+    const op = store.operations[0];
+    expect(service.operations.bufferedImageBytes()).toBeGreaterThan(0);
+    if (mode === "cancel") await command("cancel", { operationId: op.id });
+    if (mode === "expire") service.operations.expire(store.bots[0], () => true);
+    if (mode === "disable") service.setEnabled(false);
+    if (mode === "unsupported") {
+      await command("execute", { operationId: op.id, action: op.action, expected: { imageCount: 3 } });
+      await vi.waitFor(() => expect(op.error).toBe("worker_image_failed"));
+    }
+    expect(service.operations.bufferedImageBytes()).toBe(0);
+    expect(deliver).not.toHaveBeenCalled();
   });
 });

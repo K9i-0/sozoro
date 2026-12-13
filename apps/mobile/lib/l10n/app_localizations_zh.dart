@@ -5944,6 +5944,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botPetFile => '选择 Pets 精灵表';
 
   @override
+  String get botWorkerImageFailed => '无法确认图片是否已发送给工作会话。请检查图片支持和会话状态。';
+
+  @override
   String get botPhoto => '选择静态图片';
 
   @override
