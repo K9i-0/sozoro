@@ -18,6 +18,8 @@ import 'session_pending_input_state.dart';
 import 'session_runtime_store.dart';
 import 'bridge_service_helpers.dart';
 
+typedef _ToolKey = ({String? sessionId, String toolUseId});
+
 enum SessionLinkResolveSupport { resolved, unsupported, unavailable }
 
 class SessionLinkResolveResult {
@@ -408,8 +410,8 @@ class BridgeService implements BridgeServiceBase {
   final Map<String, Timer> _deliveryPendingVisibilityTimers = {};
   final Map<String, Completer<SessionLinkResolveResult>>
   _pendingSessionLinkResolutions = {};
-  final Set<({String? sessionId, String toolUseId})>
-  _inFlightNonReplayableToolActions = {};
+  final _inFlightNonReplayableToolActions = <_ToolKey>{};
+  final _pendingLiveToolResponses = <_ToolKey>{};
   int _nextSessionLinkRequestId = 0;
   int _nextRecentSessionsRequestId = 0;
   final Map<String, _PendingRecentSessionsRequest>
@@ -1210,6 +1212,24 @@ class BridgeService implements BridgeServiceBase {
                 :final bridgeInstanceId,
                 :final protocolCapabilities,
               ):
+                // Socket writes are not acknowledgments. The first authoritative
+                // snapshot can offer an undelivered decision for a new review.
+                if (_protocolCompatibility == null) {
+                  for (final session in sessions) {
+                    final id = session.pendingPermission?.toolUseId;
+                    if (id != null &&
+                        _pendingLiveToolResponses.contains((
+                          sessionId: session.id,
+                          toolUseId: id,
+                        ))) {
+                      _respondedToolUseIds[session.id]?.remove(id);
+                    }
+                  }
+                  _inFlightNonReplayableToolActions.removeAll(
+                    _pendingLiveToolResponses,
+                  );
+                  _pendingLiveToolResponses.clear();
+                }
                 final compatibility = announcedCompatibility!;
                 _protocolCompatibility = compatibility;
                 _rememberPromptHistoryBridgeId(bridgeInstanceId);
@@ -1473,6 +1493,13 @@ class BridgeService implements BridgeServiceBase {
                       : _sessions[idx].pendingPermission;
                   final sessionSnapshotFollowsOutcome =
                       permissionOutcome != null;
+                  // Block stale worker reviews immediately, even in the gap
+                  // before the next session snapshot replaces the prompt.
+                  if (sessionSnapshotFollowsOutcome &&
+                      pendingInput?.toolUseId == toolUseId &&
+                      _sessions[idx].botOrigin != null) {
+                    markToolUseResponded(sessionId, toolUseId);
+                  }
                   if (!sessionSnapshotFollowsOutcome &&
                       toolResultResolvesPendingInput(
                         pendingInput: pendingInput,
@@ -1490,6 +1517,9 @@ class BridgeService implements BridgeServiceBase {
                       ? null
                       : _sessions[idx].pendingPermission;
                   if (pendingInput?.toolUseId == toolUseId) {
+                    if (_sessions[idx].botOrigin != null) {
+                      markToolUseResponded(sessionId, toolUseId);
+                    }
                     clearSessionPendingInput(sessionId);
                   }
                 }
@@ -2070,6 +2100,7 @@ class BridgeService implements BridgeServiceBase {
     _antigravityCatalogRequested = false;
     _pendingHistoryDeltaSinceSeq.clear();
     _inFlightNonReplayableToolActions.clear();
+    _pendingLiveToolResponses.clear();
     _respondedToolUseIds.clear();
     _deliveryPendingInputs.clear();
     for (final timer in _deliveryPendingVisibilityTimers.values) {
@@ -2353,6 +2384,12 @@ class BridgeService implements BridgeServiceBase {
   void send(ClientMessage message) {
     if (_disposed) return;
     if (!_canSendCodexServiceTier(message)) return;
+    // Another surface may still be rendering the same prompt until the
+    // worker acknowledges the decision.
+    if (_pendingLiveToolResponses.isNotEmpty &&
+        _pendingLiveToolResponses.contains(_toolKey(message))) {
+      return;
+    }
     message = _scopeInputToBridge(message);
     if (message.type == 'input' &&
         (_inputBridgeIdentity == null ||
@@ -2380,29 +2417,68 @@ class BridgeService implements BridgeServiceBase {
         (canSendBeforeNegotiation || protocolReady)) {
       if (!_trackInFlightPendingMessage(message)) return;
       _trackInFlightInputMessage(message);
-      _trackNonReplayableToolAction(message);
-      try {
-        _channel!.sink.add(_messageForCurrentProtocol(message).toJson());
-      } catch (error, stackTrace) {
-        _clearNonReplayableToolAction(message);
-        logger.warning('WS send failed; reconnecting', error, stackTrace);
-        if (message.type == 'input') {
-          final dedupeKey = offlineMessageDedupeKey(message);
-          if (dedupeKey != null) _inFlightInputMessages.remove(dedupeKey);
-          final didRequeue = _addQueuedMessageIfAbsent(message);
-          if (didRequeue) _publishOfflinePendingActions();
-          unawaited(_persistOfflinePendingMessages());
-        } else {
-          _queueOfflineMessage(message);
-        }
-        _setBridgeConnectionState(BridgeConnectionState.disconnected);
-        _scheduleReconnect();
-        return;
-      }
+      if (!_writeConnected(message, allowQueue: true)) return;
       _markScopedRequestSent(message);
     } else {
       _queueOfflineMessage(message);
     }
+  }
+
+  /// A review opened on an earlier socket cannot authorize a new request.
+  int get connectionEpoch => _connectionEpoch;
+
+  /// Send a user's live decision through the normal tool channel. Never put
+  /// it in the offline queue, even if the socket fails during the write.
+  bool sendLiveToolResponse(ClientMessage message) {
+    if (_disposed ||
+        !isConnected ||
+        _channel == null ||
+        _protocolCompatibility?.isCompatible != true ||
+        !const {'approve', 'reject', 'answer'}.contains(message.type)) {
+      return false;
+    }
+    final key = _toolKey(message);
+    if (key == null ||
+        key.sessionId == null ||
+        key.sessionId!.isEmpty ||
+        _inFlightNonReplayableToolActions.contains(key) ||
+        _respondedToolUseIds[key.sessionId]?.contains(key.toolUseId) == true ||
+        !_sessions.any(
+          (s) =>
+              s.id == key.sessionId &&
+              s.pendingPermission?.toolUseId == key.toolUseId,
+        )) {
+      return false;
+    }
+    if (!_writeConnected(message, allowQueue: false)) return false;
+    _pendingLiveToolResponses.add(key);
+    markToolUseResponded(key.sessionId!, key.toolUseId);
+    clearSessionPendingInput(key.sessionId!);
+    onOutgoingMessage?.call(message);
+    return true;
+  }
+
+  bool _writeConnected(ClientMessage message, {required bool allowQueue}) {
+    _trackNonReplayableToolAction(message);
+    try {
+      _channel!.sink.add(_messageForCurrentProtocol(message).toJson());
+    } catch (error, stackTrace) {
+      _clearNonReplayableToolAction(message);
+      logger.warning('WS send failed; reconnecting', error, stackTrace);
+      if (message.type == 'input') {
+        final dedupeKey = offlineMessageDedupeKey(message);
+        if (dedupeKey != null) _inFlightInputMessages.remove(dedupeKey);
+        final didRequeue = _addQueuedMessageIfAbsent(message);
+        if (didRequeue) _publishOfflinePendingActions();
+        unawaited(_persistOfflinePendingMessages());
+      } else if (allowQueue) {
+        _queueOfflineMessage(message);
+      }
+      _setBridgeConnectionState(BridgeConnectionState.disconnected);
+      _scheduleReconnect();
+      return false;
+    }
+    return true;
   }
 
   /// Check again at send time, including queued resumes after reconnecting.
@@ -2582,33 +2658,28 @@ class BridgeService implements BridgeServiceBase {
     }
   }
 
-  void _trackNonReplayableToolAction(ClientMessage message) {
+  _ToolKey? _toolKey(ClientMessage message) {
     if (message.type != 'approve' &&
         message.type != 'approve_always' &&
         message.type != 'reject' &&
         message.type != 'answer' &&
         message.type != 'install_tool_suggestion') {
-      return;
+      return null;
     }
     final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
     final toolUseId = (json['toolUseId'] ?? json['id']) as String?;
-    if (toolUseId != null && toolUseId.isNotEmpty) {
-      _inFlightNonReplayableToolActions.add((
-        sessionId: json['sessionId'] as String?,
-        toolUseId: toolUseId,
-      ));
-    }
+    if (toolUseId == null || toolUseId.isEmpty) return null;
+    return (sessionId: json['sessionId'] as String?, toolUseId: toolUseId);
+  }
+
+  void _trackNonReplayableToolAction(ClientMessage message) {
+    final key = _toolKey(message);
+    if (key != null) _inFlightNonReplayableToolActions.add(key);
   }
 
   void _clearNonReplayableToolAction(ClientMessage message) {
-    final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
-    final toolUseId = (json['toolUseId'] ?? json['id']) as String?;
-    if (toolUseId != null) {
-      _inFlightNonReplayableToolActions.remove((
-        sessionId: json['sessionId'] as String?,
-        toolUseId: toolUseId,
-      ));
-    }
+    final key = _toolKey(message);
+    if (key != null) _inFlightNonReplayableToolActions.remove(key);
   }
 
   void _clearDeliveredNonReplayableToolAction(
@@ -2622,10 +2693,12 @@ class BridgeService implements BridgeServiceBase {
       _ => null,
     };
     if (toolUseId != null) {
-      _inFlightNonReplayableToolActions.remove((
-        sessionId: sessionId,
-        toolUseId: toolUseId,
-      ));
+      final key = (sessionId: sessionId, toolUseId: toolUseId);
+      _inFlightNonReplayableToolActions.remove(key);
+      if (_pendingLiveToolResponses.remove(key) && message is ErrorMessage) {
+        _respondedToolUseIds[sessionId]?.remove(toolUseId);
+        requestSessionList();
+      }
     }
 
     switch (message) {
@@ -2645,6 +2718,9 @@ class BridgeService implements BridgeServiceBase {
   }
 
   void _clearNonReplayableToolActionsForSession(String sessionId) {
+    _pendingLiveToolResponses.removeWhere(
+      (action) => action.sessionId == sessionId,
+    );
     _inFlightNonReplayableToolActions.removeWhere(
       (action) => action.sessionId == sessionId,
     );

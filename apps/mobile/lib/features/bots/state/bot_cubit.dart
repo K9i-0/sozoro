@@ -1,16 +1,20 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../models/messages.dart';
+import '../../../services/bridge_service.dart';
 import '../../../services/bridge_service_base.dart';
 import '../bot_artwork_cache.dart';
 import '../bot_audio.dart';
 import '../bot_client.dart';
 import '../bot_models.dart';
 import 'bot_state.dart';
+
+part 'bot_worker_approvals.dart';
 
 typedef AudioFactory = BotAudio Function(VoidCallback onLost);
 

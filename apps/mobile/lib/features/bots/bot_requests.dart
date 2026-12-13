@@ -15,6 +15,7 @@ import 'bot_project_picker.dart';
 import 'bot_schedules.dart';
 import 'bot_ui.dart';
 import 'bot_watches.dart';
+import 'bot_worker_approvals.dart';
 import 'state/bot_cubit.dart';
 import 'state/bot_state.dart';
 
@@ -1110,7 +1111,25 @@ class BotRequestCard extends StatelessWidget {
                   ? Icons.call_outlined
                   : Icons.account_tree_outlined,
               onOpen: op.live && target != null
-                  ? () => openBotSource(context, target, thread)
+                  ? () {
+                      final approval = op.approval
+                          ? cubit
+                                .workerApprovals(id)
+                                .where(
+                                  (item) =>
+                                      item.worker.id == target.id &&
+                                      item.worker.provider == target.provider &&
+                                      item.worker.conversationId ==
+                                          target.conversationId,
+                                )
+                                .firstOrNull
+                          : null;
+                      if (approval != null) {
+                        showWorkerApprovals(context, id, approval);
+                      } else {
+                        openBotSource(context, target, thread);
+                      }
+                    }
                   : null,
             ),
             const SizedBox(height: 4),

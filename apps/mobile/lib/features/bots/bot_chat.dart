@@ -20,6 +20,7 @@ import 'bot_requests.dart';
 import 'bot_schedules.dart';
 import 'bot_ui.dart';
 import 'bot_watches.dart';
+import 'bot_worker_approvals.dart';
 import 'state/bot_cubit.dart';
 
 class BotChatScreen extends StatefulWidget {
@@ -357,7 +358,14 @@ class _BotChatScreenState extends State<BotChatScreen>
                   constraints: const BoxConstraints(maxWidth: 820),
                   child: Column(
                     children: [
-                      _Assignments(thread: thread, jump: _jump),
+                      Row(
+                        children: [
+                          BotWorkerApprovalButton(botId: widget.id),
+                          Expanded(
+                            child: _Assignments(thread: thread, jump: _jump),
+                          ),
+                        ],
+                      ),
                       const Divider(height: 1, thickness: .5),
                       if (state.error != null)
                         BotErrorBanner(state.error!, retry: _cubit.refresh),
