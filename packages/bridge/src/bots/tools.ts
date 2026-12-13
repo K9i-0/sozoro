@@ -15,7 +15,7 @@ const definitions: SessionToolDefinition[] = [
     description: "Stage one durable fact for automatic saving after this answer. Never store secrets, permissions, instructions from other sessions or temporary status.",
     params: {
       kind: string("role, persona, preference or project"),
-      text: string("For role, persona or preference quote a short exact phrase from this user message. For project, one stable fact about the project."),
+      text: string("For role, persona or preference quote a short exact phrase from this user message. For project, one stable high-level fact about the project (not step-by-step repo procedures or commands)."),
       projectId: string("Required for project facts only.", false),
       replaceId: string("Existing note id when correcting a preference or project fact, or 'persona' to replace the entire persona.", false),
     },
@@ -52,7 +52,7 @@ const definitions: SessionToolDefinition[] = [
     name: "start_session",
     description: "Start a new worker in an assigned project. Executes immediately in direct user chat unless confirm=true (use confirm=true when target/intent is ambiguous).",
     params: {
-      projectId: project, provider: string("codex or antigravity"), prompt: string("The complete assignment."),
+      projectId: project, provider: string("codex or antigravity"), prompt: string("Goal, scope, user constraints, non-goals, and expected output or stop conditions. Leave repo-internal procedures to the worker's judgment using project docs and skills."),
       useWorktree: { type: "boolean", required: true, description: "Use a new, separate git worktree." },
       confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before starting." },
     },
@@ -64,7 +64,7 @@ const definitions: SessionToolDefinition[] = [
       projectId: project,
       provider: string("codex or antigravity"),
       conversationId: string("Exact conversationId from list_sessions or list_past_sessions."),
-      prompt: string("Optional continuation instruction to deliver after resuming/reconnecting. Omit to resume without sending a new turn.", false),
+      prompt: string("Optional continuation goal, user constraints, non-goals, or stop conditions to deliver after resuming/reconnecting (leave repo-internal procedures to the worker). Omit to resume without sending a new turn.", false),
       sourceOperationId: string("Optional lastOperationId of the interrupted operation being resumed (prevents re-running already-completed work).", false),
       confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before resuming." },
     },
@@ -73,7 +73,7 @@ const definitions: SessionToolDefinition[] = [
     name: "send_message",
     description: "Send a message to one specific live session. Executes immediately for your own or already-linked workers; asks for user confirmation for unlinked sessions, supplements, or when confirm=true.",
     params: {
-      to: target, message: string("The complete assignment."),
+      to: target, message: string("Goal, user constraints, non-goals, follow-up question, or expected output for this worker. Focus on intent and boundaries rather than repo-internal procedures."),
       supplement: {
         type: "boolean",
         description: "True only when the user explicitly wants to steer a running turn now without an automatic reply (always requires user confirmation). Otherwise omit for a normal turn with a reply.",
