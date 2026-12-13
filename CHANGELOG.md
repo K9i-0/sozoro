@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.226.0] - 2026-12-13
+
+### Added
+
+- Try an editable starter prompt or assign a project directly from bot chat. If a folder is missing, open Manage to create a multi-project and find it at the top of the list when you return.
+- Follow up with a worker from its report or worker card without opening a separate session. Tap a linked filename in the summary or original reply to preview the file.
+
+### Changed
+
+- Bot workers now use the same cards as regular sessions. Pending replies link back to the request.
+- Bot chat keeps a separate prompt history for each bot and uses the same input controls as session chat. Use `@` to mention a session in bot chat or a file when addressing a worker.
+
+### Fixed
+
+- Keep the conversation, draft and scroll position while reconnecting after a background pause. Brief reconnects no longer flash an error, and an open file search resumes when the worker is verified.
+- With Bridge 1.146.0, follow-up reports open files in the worker's worktree even when the main project contains a file with the same name.
+- Hiding bots from chat now closes the chat and explains how to turn bots back on.
+
 ## [1.225.0] - 2026-12-13
 
 ### Added
