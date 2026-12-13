@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.229.0] - 2026-12-13
+
+### Added
+
+- With Bridge 1.149.0, bots can automatically close completed worker sessions one minute after the worker marks its task complete. Discussions and sessions awaiting replies stay open. Turn this off in the bot's settings.
+- With Bridge 1.149.0, choose a bot icon from the Codex Pets saved to your Codex account.
+
+### Changed
+
+- The Bots tab now shows the same header and usage as the session list.
+- The + button on the Bots tab opens bot creation directly.
+- Bot icons are refreshed, and the actions in bot chat float in a single row.
+
+### Fixed
+
+- On Android, the Bots list, bot chat and stories stop redrawing when idle, and the floating Bot tabs follow the frosted glass setting. Scrolling the session list also uses less GPU.
+
 ## [1.228.0] - 2026-12-13
 
 ### Added
