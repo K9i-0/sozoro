@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.225.0] - 2026-12-13
+
+### Added
+
+- Track named workers in a collapsible panel and answer their permission requests directly in bot chat.
+- With Bridge 1.145.0, send photos and sketches to bots, see which tasks they start automatically, and ask them to resume interrupted work after a Bridge restart. Compatible Antigravity bots also accept PDFs, audio and video.
+- Ask a bot for help using Sozoro, change the theme or bot display on this device, and review proposed changes to multi-folder projects. You can share a project for just one request.
+
+### Changed
+
+- Keep bot lists and artwork stable while loading or reconnecting.
+
+### Fixed
+
+- Keep bot chat open when a background worker stops.
+- Open local Markdown links and images from bot reports and worker replies.
+
 ## [1.224.0] - 2026-12-13
 
 ### Added
