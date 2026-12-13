@@ -457,16 +457,18 @@ class ComposerMentionButton extends StatelessWidget {
     super.key,
     required this.onTap,
     required this.enabled,
+    this.tooltip,
   });
   final VoidCallback onTap;
   final bool enabled;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context);
     return _ComposerToolbarButton(
-      tooltip: l.tooltipMention,
+      tooltip: tooltip ?? l.tooltipMention,
       inkWellKey: const ValueKey('mention_button'),
       onTap: onTap,
       enabled: enabled,

@@ -6110,6 +6110,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Hide bot entries and reports on this device. Schedules and worker approvals continue.';
 
   @override
+  String get botHiddenNotice =>
+      'Bots hidden. Show them again in Settings → Appearance.';
+
+  @override
+  String get botMentionSession => 'Mention a session';
+
+  @override
+  String get botMentionFile => 'Mention a file';
+
+  @override
+  String get botNoMentions =>
+      'No sessions to mention. Active sessions in assigned projects appear here.';
+
+  @override
   String get botNotEnabled =>
       'Enable bots on the connected Bridge to get started.';
 

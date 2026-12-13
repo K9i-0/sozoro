@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_toast.dart';
 import '../../widgets/bubbles/image_preview.dart';
 import '../../widgets/shared_low_fps_clock.dart';
 import '../chat_session/widgets/scroll_to_bottom_button.dart';
@@ -26,6 +27,7 @@ import 'bot_ui.dart';
 import 'bot_watches.dart';
 import 'bot_worker_approvals.dart';
 import 'state/bot_cubit.dart';
+import 'state/bot_state.dart';
 
 class BotChatScreen extends StatelessWidget {
   const BotChatScreen({
@@ -40,11 +42,22 @@ class BotChatScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<BotCubit>();
-    return _BotChat(
-      key: ValueKey((cubit, cubit.bridgeId, id)),
-      id: id,
-      onBack: onBack,
-      focusOperation: focusOperation,
+    return BlocListener<BotCubit, BotState>(
+      listenWhen: (before, after) =>
+          before.display != BotDisplay.hidden &&
+          after.display == BotDisplay.hidden,
+      listener: (context, _) {
+        AppToast.of(context).show(AppLocalizations.of(context).botHiddenNotice);
+        onBack();
+      },
+      child: cubit.state.display == BotDisplay.hidden
+          ? const SizedBox.shrink()
+          : _BotChat(
+              key: ValueKey((cubit, cubit.bridgeId, id)),
+              id: id,
+              onBack: onBack,
+              focusOperation: focusOperation,
+            ),
     );
   }
 }

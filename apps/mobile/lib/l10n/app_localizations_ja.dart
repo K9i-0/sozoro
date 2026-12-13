@@ -5881,6 +5881,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botHiddenHint => 'この端末の入口と報告通知を隠します。スケジュールと worker の承認通知は継続します。';
 
   @override
+  String get botHiddenNotice => 'Botを非表示にしました。「設定 → 外観」で再表示できます。';
+
+  @override
+  String get botMentionSession => 'セッションをメンション';
+
+  @override
+  String get botMentionFile => 'ファイルをメンション';
+
+  @override
+  String get botNoMentions => '候補がありません。担当プロジェクトの実行中のセッションがここに表示されます。';
+
+  @override
   String get botNotEnabled => '接続先の Bridge で Bot を有効にすると使えます。';
 
   @override

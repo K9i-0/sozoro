@@ -286,6 +286,7 @@ Widget _wrapApp(
   String id = 'bot',
   SettingsCubit? settings,
   PromptHistoryService? promptHistory,
+  VoidCallback? onBack,
   Locale locale = const Locale('ja'),
   bool disableAnimations = false,
 }) {
@@ -294,7 +295,7 @@ Widget _wrapApp(
     supportedLocales: AppLocalizations.supportedLocales,
     locale: locale,
     theme: AppTheme.darkTheme,
-    home: BotChatScreen(id: id, onBack: () {}),
+    home: BotChatScreen(id: id, onBack: onBack ?? () {}),
   );
   if (disableAnimations) {
     app = MediaQuery(
@@ -513,6 +514,51 @@ void main() {
     await send('テーマをシステムに戻して');
     expect(settings.state.themeMode, ThemeMode.system);
   });
+
+  testWidgets(
+    'hiding Bots from chat waits for acceptance and leaves without a Bridge error',
+    (tester) async {
+      final settings = SettingsCubit(prefs);
+      addTearDown(settings.close);
+      var closed = 0;
+      cubit.show(_buildThread(assistant: true));
+      cubit.chatAck = Completer<void>();
+      await tester.pumpWidget(
+        _wrapApp(cubit, bridge, settings: settings, onBack: () => closed++),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('bot_chat_input'), 'Botを非表示にして');
+      await tester.pump();
+      await tester.tap(_key('bot_send'));
+      await tester.pump();
+      expect(closed, 0);
+      expect(cubit.state.display, BotDisplay.stories);
+      cubit.chatAck!.complete();
+      await tester.pumpAndSettle();
+      expect(closed, 1);
+      expect(cubit.state.display, BotDisplay.hidden);
+      expect(find.textContaining('再表示できます'), findsOneWidget);
+      expect(find.textContaining('接続先の Bridge'), findsNothing);
+      expect(_key('bot_chat_input'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'empty session mentions explain the available scope without editing a draft',
+    (tester) async {
+      cubit.show(_buildThread(targets: [], operations: []));
+      await tester.pumpWidget(_wrapApp(cubit, bridge));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('bot_chat_input'), 'Check');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('セッションをメンション'), findsOneWidget);
+      await tester.tap(_key('bot_mention_button'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('候補がありません'), findsOneWidget);
+      expect(find.text('Check'), findsOneWidget);
+      expect(cubit.commands, isEmpty);
+    },
+  );
 
   testWidgets(
     'project approval shows primary, removed roots and schedule effects',
@@ -1359,6 +1405,7 @@ void main() {
         expect(bridge.requestedFileListPaths, contains('/worktrees/app-fix'));
 
         // Trigger @-mention -> shows ONLY files from /worktrees/app-fix, no sessions.
+        expect(find.byTooltip('ファイルをメンション'), findsOneWidget);
         await tester.tap(_key('bot_mention_button'));
         await tester.pumpAndSettle();
 

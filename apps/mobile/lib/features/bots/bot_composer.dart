@@ -24,6 +24,7 @@ import '../../utils/keyboard_shortcut_matchers.dart';
 import '../../utils/ordered_list_editing.dart';
 import '../../utils/platform_helper.dart';
 import '../../utils/session_mentions.dart';
+import '../../widgets/app_toast.dart';
 import '../../widgets/desktop_palette.dart';
 import '../../widgets/file_mention_overlay.dart';
 import '../../widgets/slash_command_sheet.dart' show SlashCommand;
@@ -641,6 +642,12 @@ class BotComposer extends HookWidget {
     }
 
     void insertMention() {
+      if (!inInstructionMode && sessionMentions.isEmpty) {
+        AppToast.of(
+          context,
+        ).show(botState.assigned(bot).isEmpty ? l.botIntro : l.botNoMentions);
+        return;
+      }
       allowCompletionRef.value = true;
       _insertTrigger(controller, '@');
       draft.requestFocus();
@@ -1599,6 +1606,9 @@ class _BotComposerToolbar extends StatelessWidget {
                 const SizedBox(width: 4),
                 ComposerMentionButton(
                   key: const ValueKey('bot_mention_button'),
+                  tooltip: inInstructionMode
+                      ? l.botMentionFile
+                      : l.botMentionSession,
                   onTap: onMention,
                   enabled: !isInMentionContext,
                 ),

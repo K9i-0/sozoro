@@ -5919,6 +5919,18 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botHiddenHint => '이 기기에서 Bot과 보고 알림을 숨깁니다. 스케줄과 작업 승인 알림은 계속됩니다.';
 
   @override
+  String get botHiddenNotice => 'Bot을 숨겼어요. 설정 → 화면에서 다시 표시할 수 있어요.';
+
+  @override
+  String get botMentionSession => '세션 멘션';
+
+  @override
+  String get botMentionFile => '파일 멘션';
+
+  @override
+  String get botNoMentions => '멘션할 세션이 없어요. 담당 프로젝트에서 실행 중인 세션이 여기에 표시돼요.';
+
+  @override
   String get botNotEnabled => '연결된 Bridge에서 Bot을 활성화하세요.';
 
   @override

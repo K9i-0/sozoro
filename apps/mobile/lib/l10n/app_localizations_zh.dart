@@ -5811,6 +5811,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botHiddenHint => '在此设备隐藏入口和报告通知。定时任务和工作会话的审批通知继续运行。';
 
   @override
+  String get botHiddenNotice => '已隐藏 Bot。可在“设置 → 外观”中重新显示。';
+
+  @override
+  String get botMentionSession => '提及会话';
+
+  @override
+  String get botMentionFile => '提及文件';
+
+  @override
+  String get botNoMentions => '没有可提及的会话。此处会显示所负责项目中运行的会话。';
+
+  @override
   String get botNotEnabled => '请在连接的 Bridge 上启用 Bot。';
 
   @override

@@ -10877,6 +10877,30 @@ abstract class AppLocalizations {
   /// **'この端末の入口と報告通知を隠します。スケジュールと worker の承認通知は継続します。'**
   String get botHiddenHint;
 
+  /// No description provided for @botHiddenNotice.
+  ///
+  /// In ja, this message translates to:
+  /// **'Botを非表示にしました。「設定 → 外観」で再表示できます。'**
+  String get botHiddenNotice;
+
+  /// No description provided for @botMentionSession.
+  ///
+  /// In ja, this message translates to:
+  /// **'セッションをメンション'**
+  String get botMentionSession;
+
+  /// No description provided for @botMentionFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルをメンション'**
+  String get botMentionFile;
+
+  /// No description provided for @botNoMentions.
+  ///
+  /// In ja, this message translates to:
+  /// **'候補がありません。担当プロジェクトの実行中のセッションがここに表示されます。'**
+  String get botNoMentions;
+
   /// No description provided for @botNotEnabled.
   ///
   /// In ja, this message translates to:
