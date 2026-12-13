@@ -462,7 +462,13 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                           ? null
                           : thread.bot.error;
                       final code = state.error ?? problem;
-                      final bannerLimit = code == null && !state.restoring
+                      final showAttention =
+                          !state.restoring &&
+                          code == null &&
+                          (thread.bot.waiting ||
+                              thread.bot.workerIssueId != null);
+                      final bannerLimit =
+                          code == null && !state.restoring && !showAttention
                           ? 0.0
                           : box.maxHeight * .25;
                       return Column(
@@ -490,6 +496,18 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                   retry: state.error != null
                                       ? _cubit.refresh
                                       : null,
+                                ),
+                              ),
+                            ),
+                          if (showAttention)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: bannerLimit,
+                              ),
+                              child: SingleChildScrollView(
+                                child: _AttentionLinks(
+                                  thread: thread,
+                                  jump: _jump,
                                 ),
                               ),
                             ),
@@ -698,6 +716,62 @@ class _FirstConversation extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AttentionLinks extends StatelessWidget {
+  const _AttentionLinks({required this.thread, required this.jump});
+  final BotThread thread;
+  final ValueChanged<String> jump;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final bot = thread.bot;
+    final issue = thread.operation(bot.workerIssueId);
+    final reviews = thread.operations.where(
+      (op) => bot.waiting && (op.proposed || (op.waiting && op.approval)),
+    );
+    return Column(
+      children: [
+        for (final op in [...reviews, ?issue])
+          TextButton(
+            key: ValueKey('bot_attention_${op.id}'),
+            onPressed: () => jump(op.id),
+            child: Row(
+              children: [
+                Icon(
+                  op == issue
+                      ? Icons.priority_high_rounded
+                      : Icons.more_horiz_rounded,
+                  size: 18,
+                  color: op == issue
+                      ? Theme.of(context).colorScheme.error
+                      : Theme.of(context).colorScheme.tertiary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    [
+                      if (op == issue)
+                        bot.workerProblem(l)
+                      else if (op.proposed)
+                        l.botWaiting
+                      else
+                        l.botApproval,
+                      op.target?.name ?? operationName(l, op.kind),
+                      botTime(op.updatedAt),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const Icon(Icons.chevron_right, size: 16),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

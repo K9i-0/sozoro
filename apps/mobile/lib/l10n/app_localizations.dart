@@ -11495,6 +11495,24 @@ abstract class AppLocalizations {
   /// **'期限切れ'**
   String get botExpired;
 
+  /// No description provided for @botRequestUnknown.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼の結果不明'**
+  String get botRequestUnknown;
+
+  /// No description provided for @botRequestFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼失敗'**
+  String get botRequestFailed;
+
+  /// No description provided for @botMarkReviewed.
+  ///
+  /// In ja, this message translates to:
+  /// **'確認済みにする'**
+  String get botMarkReviewed;
+
   /// No description provided for @botUnknown.
   ///
   /// In ja, this message translates to:

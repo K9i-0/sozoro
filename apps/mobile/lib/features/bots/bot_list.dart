@@ -75,17 +75,14 @@ class BotStories extends StatelessWidget {
               return _Story(
                 key: ValueKey('bot_story_${bot.id}'),
                 label: bot.name,
-                status: [
-                  botStatus(l, bot),
-                  if (bot.calling) l.botConnected,
-                ].join(' · '),
-                statusLabel: botStoryStatus(l, bot),
-                statusColor: botStoryStatusColor(context, bot),
-                statusEmphasized: botStoryStatusEmphasized(bot),
+                status: bot.statusDescription(l),
+                statusLabel: bot.activityLabel(l),
+                statusColor: bot.activityColor(context),
+                statusEmphasized: bot.active,
                 statusKey: ValueKey('bot_story_status_${bot.id}'),
-                unread: bot.unread != null,
+                unread: bot.hasReport,
                 onTap: () => openBots(context, id: bot.id),
-                child: BotAvatar(bot: bot, size: 50, showError: false),
+                child: BotAvatar(bot: bot, size: 50),
               );
             }
             final share = index > state.bots.length;
@@ -543,25 +540,22 @@ class _BotIssueRow extends StatelessWidget {
     final theme = Theme.of(context);
     final secondary = botSecondaryText(context);
     final operation = bot.workerIssueId;
-    final message = Text(
-      bot.error != null
-          ? botProblem(l, bot, compact: true)
-          : bot.workerIssueStatus == 'unknown'
-          ? l.botInterrupted
-          : l.botFailed,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.bodyMedium,
-    );
     return Row(
       children: [
         Expanded(
-          child: operation == null
-              ? Padding(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (bot.error?.isNotEmpty ?? false)
+                Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: message,
-                )
-              : Tooltip(
+                  child: Text(
+                    botProblem(l, bot, compact: true),
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              if (operation != null)
+                Tooltip(
                   message: l.botViewRequest,
                   child: TextButton(
                     key: ValueKey('worker_issue_${bot.id}'),
@@ -570,17 +564,19 @@ class _BotIssueRow extends StatelessWidget {
                     style: TextButton.styleFrom(padding: EdgeInsets.zero),
                     child: Row(
                       children: [
-                        Expanded(child: message),
+                        Expanded(child: Text(bot.workerProblem(l))),
                         Icon(Icons.chevron_right, size: 16, color: secondary),
                       ],
                     ),
                   ),
                 ),
+            ],
+          ),
         ),
         if (bot.issueToken case final token?)
           IconButton(
             key: ValueKey('bot_dismiss_issue_${bot.id}'),
-            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            tooltip: l.botMarkReviewed,
             icon: Icon(Icons.close_rounded, size: 18, color: secondary),
             onPressed: !ready
                 ? null

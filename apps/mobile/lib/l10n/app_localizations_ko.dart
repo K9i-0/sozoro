@@ -6240,6 +6240,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botExpired => '만료됨';
 
   @override
+  String get botRequestUnknown => '요청 결과 알 수 없음';
+
+  @override
+  String get botRequestFailed => '요청 실패';
+
+  @override
+  String get botMarkReviewed => '확인 완료로 표시';
+
+  @override
   String get botUnknown => '확인 필요';
 
   @override

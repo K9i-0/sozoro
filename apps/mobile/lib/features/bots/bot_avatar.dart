@@ -87,14 +87,12 @@ class BotAvatar extends StatefulWidget {
     this.preview,
     this.size = 48,
     this.showStatus = true,
-    this.showError = true,
   }) : plain = false;
 
   /// A static sender icon for a message or a session's project label.
   const BotAvatar.inline({super.key, required this.bot})
     : size = inlineSize,
       plain = true,
-      showError = false,
       showStatus = false,
       preview = null;
 
@@ -105,7 +103,6 @@ class BotAvatar extends StatefulWidget {
   final double size;
   final bool plain;
   final bool showStatus;
-  final bool showError;
 
   @override
   State<BotAvatar> createState() => _BotAvatarState();
@@ -146,11 +143,11 @@ class _BotAvatarState extends State<BotAvatar> {
     final bot = widget.bot;
     final colors = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context);
-    final error = widget.showStatus && widget.showError && bot?.error != null;
+    final error = widget.showStatus && (bot?.error?.isNotEmpty ?? false);
     final waiting = widget.showStatus && bot?.waiting == true;
     final busy = widget.showStatus && bot?.busy == true;
     final size = widget.size;
-    final ring = widget.showStatus && bot?.unread != null;
+    final ring = widget.showStatus && bot?.hasReport == true;
     final hue = (bot?.id ?? '').codeUnits.fold<int>(
       12,
       (n, c) => (n * 31 + c) % 360,
@@ -161,12 +158,10 @@ class _BotAvatarState extends State<BotAvatar> {
       .53,
       Theme.of(context).brightness == Brightness.dark ? .73 : .36,
     ).toColor();
-    final state = bot == null ? '' : botStatus(l, bot);
+    final state = bot?.statusDescription(l) ?? '';
     return Semantics(
       image: true,
-      label: bot == null
-          ? null
-          : [bot.name, state, if (bot.calling) l.botConnected].join(', '),
+      label: bot == null ? null : [bot.name, state].join(', '),
       child: SizedBox.square(
         dimension: size,
         child: Stack(
@@ -222,28 +217,32 @@ class _BotAvatarState extends State<BotAvatar> {
                 ),
               ),
             ),
-            if (error || waiting || busy)
+            if (widget.showStatus && bot?.hasIssue == true)
+              Positioned(
+                top: -1,
+                right: -1,
+                child: _Mark(
+                  color: colors.error,
+                  icon: Icons.priority_high_rounded,
+                ),
+              ),
+            if (waiting)
+              Positioned(
+                left: -1,
+                bottom: -1,
+                child: _Mark(
+                  color: colors.tertiary,
+                  icon: Icons.more_horiz_rounded,
+                ),
+              ),
+            if (widget.showStatus && bot != null && bot.active)
               Positioned(
                 right: -1,
                 bottom: -1,
                 child: _Mark(
-                  color: error
-                      ? colors.error
-                      : waiting
-                      ? colors.tertiary
-                      : colors.primary,
-                  icon: error
-                      ? Icons.priority_high_rounded
-                      : waiting
-                      ? Icons.more_horiz_rounded
-                      : Icons.bolt_rounded,
+                  color: bot.activityColor(context),
+                  icon: bot.calling ? Icons.call_rounded : Icons.bolt_rounded,
                 ),
-              ),
-            if (widget.showStatus && bot?.calling == true)
-              Positioned(
-                left: -1,
-                bottom: -1,
-                child: _Mark(color: colors.primary, icon: Icons.call_rounded),
               ),
           ],
         ),

@@ -19,12 +19,6 @@ class BotIdentity extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final provider = providerFromRaw(bot.provider);
     final secondary = botSecondaryText(context);
-    final status = botStatus(l, bot);
-    final statusColor = bot.error != null
-        ? theme.colorScheme.error
-        : bot.needsAttention
-        ? theme.colorScheme.primary
-        : secondary;
     final small = theme.textTheme.labelSmall?.copyWith(
       color: secondary,
       fontSize: compact ? 11 : 12,
@@ -72,16 +66,17 @@ class BotIdentity extends StatelessWidget {
                                 : null,
                             children: [
                               TextSpan(
-                                text: status,
-                                style: TextStyle(color: statusColor),
+                                text: bot.activityLabel(l),
+                                style: TextStyle(
+                                  color: bot.activityColor(context),
+                                ),
                               ),
                             ],
                           ),
                           style: small,
                           semanticsLabel: [
                             bot.providerName,
-                            status,
-                            if (bot.calling) l.botConnected,
+                            bot.statusDescription(l),
                           ].join(', '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
