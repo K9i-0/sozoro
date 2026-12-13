@@ -77,7 +77,10 @@ function parsePrompt(text: string): { items: Env[]; steeredFooters: boolean[] } 
     const header = lines[n].match(SESSION_MESSAGE_HEADER);
     if (!header) continue;
     items.push({ id: idOf(lines[n + 1] ?? ""), kind: header[1], src: header[4] });
-    const footer = lines.slice(n + 1).find((line) => line.startsWith("[ccpocket: ")) ?? "";
+    const footer =
+      lines
+        .slice(n + 1)
+        .find((line) => line.startsWith("[sozoro: ") || line.startsWith("[ccpocket: ")) ?? "";
     steeredFooters.push(footer.includes("into your running turn"));
   }
   return { items, steeredFooters };
