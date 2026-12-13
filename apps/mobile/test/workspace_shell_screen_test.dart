@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:ccpocket/features/bots/bot_chat.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/session_list/widgets/machine_edit_sheet.dart';
 import 'package:ccpocket/features/session_list/state/session_list_cubit.dart';
 import 'package:ccpocket/features/codex_session/codex_session_screen.dart';
@@ -425,6 +427,72 @@ class _StaticMachineManagerService implements MachineManagerService {
   void replaceStatuses(List<MachineWithStatus> nextStatuses) {
     statuses = nextStatuses;
     _controller.add(statuses);
+  }
+}
+
+class _WorkerBridge extends _MockBridgeService {
+  _WorkerBridge({required this.proposed});
+  final bool proposed;
+  final actions = <Object?>[];
+
+  @override
+  void send(ClientMessage message) {
+    super.send(message);
+    final request = jsonDecode(message.toJson());
+    if (request['type'] != 'bot_request') return;
+    final command = request['command'];
+    const bot = {
+      'id': 'bot',
+      'version': 1,
+      'name': 'Lead',
+      'provider': 'codex',
+    };
+    const target = {
+      'sessionId': 'worker',
+      'checkedAt': 1,
+      'projectName': 'Demo',
+      'name': 'Worker',
+      'provider': 'codex',
+      'status': 'running',
+      'owned': true,
+      'canSend': true,
+    };
+    if (command['op'] == 'execute') {
+      actions.add(command['action']);
+      final targetId = command['action']['targetId'];
+      emitStopped(targetId);
+      emitSessions(sessions.where((s) => s.id != targetId).toList());
+    }
+    emitMessage(
+      ServerMessage.fromJson({
+        'type': 'bot_response',
+        'requestId': request['requestId'],
+        'botId': command['botId'],
+        'result': switch (command['op']) {
+          'list' => {
+            'bots': [bot],
+          },
+          'get' => {
+            'bot': bot,
+            'targets': [if (actions.isEmpty) target],
+            'operations': [
+              {
+                'id': 'op',
+                'createdAt': 1,
+                'updatedAt': 2,
+                'status': proposed && actions.isEmpty ? 'proposed' : 'sent',
+                'live': actions.isEmpty,
+                'target': target,
+                'action': proposed
+                    ? {'kind': 'stop', 'targetId': 'worker'}
+                    : {'kind': 'start', 'provider': 'codex', 'prompt': 'Work'},
+              },
+            ],
+          },
+          _ => <String, dynamic>{},
+        },
+      }),
+    );
   }
 }
 
@@ -3178,6 +3246,80 @@ void main() {
       expect(bridge.stoppedSessionIds, ['swipe-working-1']);
     },
   );
+
+  for (final (selected, proposed) in [
+    ('worker', false),
+    ('other', false),
+    ('worker', true),
+  ]) {
+    final route = proposed ? 'proposal' : 'dialog';
+    testWidgets(
+      'Bot worker stop via $route keeps the same chat over $selected',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        Future<void> finishTransition() async {
+          await _pumpUi(tester);
+          await tester.pump(const Duration(milliseconds: 400));
+          await _pumpUi(tester);
+        }
+
+        final bridge = _WorkerBridge(proposed: proposed);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('bot_display_v1', 'stories');
+        final shellKey = GlobalKey<WorkspaceShellScreenState>();
+        await tester.pumpWidget(
+          BlocProvider(
+            create: (_) => BotCubit(bridge, prefs, () => {'bots_v1'}),
+            child: _buildWorkspaceApp(
+              bridge: bridge,
+              settingsCubit: await _createSettingsCubit(bridge),
+              draftService: DraftService(prefs),
+              revenueCatService: _FakeRevenueCatService(),
+              supportBannerService: await _createSupportBannerService(),
+              shellKey: shellKey,
+            ),
+          ),
+        );
+        await _pumpUi(tester);
+        final shell = shellKey.currentState!;
+        bridge.emitSessions([
+          for (final id in ['worker', 'other'])
+            _runningSession(id: id, provider: Provider.codex),
+        ]);
+        await _pumpUi(tester);
+        await tester.tap(find.byKey(ValueKey('running_session_$selected')));
+        await _pumpUi(tester);
+        await tester.tap(find.byKey(const ValueKey('bot_story_bot')));
+        await finishTransition();
+        final chat = find.byType(BotChatScreen);
+        final original = tester.state(chat);
+        if (!proposed) {
+          await tester.tap(find.byKey(const ValueKey('bot_stop_op')));
+          await finishTransition();
+        }
+        expect(bridge.actions, isEmpty);
+        expect(tester.state(chat), same(original));
+        expect(shell.selectedSession?.sessionId, selected);
+        await tester.tap(
+          find.byKey(ValueKey(proposed ? 'bot_approve_op' : 'bot_confirm')),
+        );
+        await finishTransition();
+        expect(bridge.actions, [
+          {'kind': 'stop', 'targetId': 'worker'},
+        ]);
+        expect(bridge.sessions.map((s) => s.id), ['other']);
+        expect(
+          shell.selectedSession?.sessionId,
+          selected == 'worker' ? null : 'other',
+        );
+        expect(shell.liveSessionId, selected == 'worker' ? null : 'other');
+        expect(chat, findsOneWidget);
+        expect(tester.state(chat), same(original));
+        expect(tester.widget<BotChatScreen>(chat).id, 'bot');
+      },
+    );
+  }
 
   testWidgets('remote stopped notification clears selected workspace session', (
     tester,
