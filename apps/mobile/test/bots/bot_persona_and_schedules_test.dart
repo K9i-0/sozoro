@@ -551,12 +551,22 @@ void main() {
           'stderr': '',
           'durationMs': 88,
         };
+        await Scrollable.ensureVisible(
+          tester.element(_key('bot_schedule_dry_run_op-sched')),
+          alignment: .5,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(_key('bot_schedule_dry_run_op-sched'));
         await tester.pumpAndSettle();
         expect(find.text('2 PRs open'), findsOneWidget);
         expect(find.text('成功'), findsOneWidget);
 
         // Approve proposal -> executes action and auto-clears Schedule Mode!
+        await Scrollable.ensureVisible(
+          tester.element(_key('bot_approve_op-sched')),
+          alignment: .5,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(_key('bot_approve_op-sched'));
         await tester.pumpAndSettle();
         expect(cubit.commands.last['op'], 'execute');

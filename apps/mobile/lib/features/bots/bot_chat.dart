@@ -12,6 +12,7 @@ import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/bubbles/image_preview.dart';
+import '../../widgets/frosted_action_button.dart';
 import '../../widgets/shared_low_fps_clock.dart';
 import '../chat_session/widgets/scroll_to_bottom_button.dart';
 import 'bot_avatar.dart';
@@ -372,19 +373,26 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
       NotificationService.instance.clearActiveSession(owner: this);
     }
     final missing = state.loaded && state.bot(widget.id) == null;
+    final toolbarHeight = bot == null
+        ? kToolbarHeight
+        : BotChatIdentity.height(context);
     return Scaffold(
       key: ValueKey('bot_chat_${widget.id}'),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: BackButton(onPressed: widget.onBack),
-        toolbarHeight: MediaQuery.textScalerOf(context)
-            .scale(40)
-            .clamp(kToolbarHeight, double.infinity),
-        centerTitle: false,
-        titleSpacing: 0,
-        title: bot == null
-            ? const Text('Bots')
-            : BotIdentity(bot: bot, compact: true),
+        leading: Align(
+          alignment: Alignment.topCenter,
+          child: BackButton(onPressed: widget.onBack),
+        ),
+        toolbarHeight: toolbarHeight,
+        title: bot == null ? const Text('Bots') : null,
+        flexibleSpace: bot == null
+            ? null
+            : SafeArea(bottom: false, child: BotChatIdentity(bot: bot)),
+        actionsPadding: EdgeInsetsDirectional.only(
+          end: 8,
+          bottom: toolbarHeight - kMinInteractiveDimension,
+        ),
         actions: [
           if (bot != null) BotCallButton(bot: bot),
           if (thread != null)
@@ -600,11 +608,13 @@ class _ChatMenu extends StatelessWidget {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && controller.isOpen) controller.close();
         },
-        child: IconButton(
-          tooltip: tooltip,
-          icon: Semantics(expanded: controller.isOpen, child: Icon(icon)),
-          onPressed: () =>
-              controller.isOpen ? controller.close() : controller.open(),
+        child: Tooltip(
+          message: tooltip,
+          child: FrostedActionButton(
+            child: Semantics(expanded: controller.isOpen, child: Icon(icon)),
+            onPressed: () =>
+                controller.isOpen ? controller.close() : controller.open(),
+          ),
         ),
       ),
     );

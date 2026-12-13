@@ -6,12 +6,11 @@ import 'bot_avatar.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 
-/// The same provider mark and status line on the card and in the chat header.
+/// Identity on the bot list card.
 class BotIdentity extends StatelessWidget {
-  const BotIdentity({super.key, required this.bot, this.compact = false});
+  const BotIdentity({super.key, required this.bot});
 
   final BotProfile bot;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -21,14 +20,12 @@ class BotIdentity extends StatelessWidget {
     final secondary = botSecondaryText(context);
     final small = theme.textTheme.labelSmall?.copyWith(
       color: secondary,
-      fontSize: compact ? 11 : 12,
+      fontSize: 12,
       letterSpacing: 0,
     );
     return Row(
       children: [
-        ExcludeSemantics(
-          child: BotAvatar(bot: bot, size: compact ? 36 : 48),
-        ),
+        ExcludeSemantics(child: BotAvatar(bot: bot, size: 48)),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -48,7 +45,7 @@ class BotIdentity extends StatelessWidget {
                 children: [
                   ProviderIcon(
                     provider,
-                    size: compact ? 12 : 13,
+                    size: 13,
                     color: providerStyleFor(context, provider).foreground,
                   ),
                   const SizedBox(width: 4),
@@ -90,6 +87,72 @@ class BotIdentity extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Centered independently of the back, call and menu buttons.
+class BotChatIdentity extends StatelessWidget {
+  const BotChatIdentity({super.key, required this.bot});
+
+  final BotProfile bot;
+
+  static double _size(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return media.size.height - media.viewInsets.bottom < 500 ? 48 : 64;
+  }
+
+  static double height(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    return _size(context) +
+        20 +
+        scaler.scale(16) * 1.35 +
+        scaler.scale(12) * 1.25;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ExcludeSemantics(
+            child: BotAvatar(bot: bot, size: _size(context)),
+          ),
+          const SizedBox(height: 6),
+          Semantics(
+            header: true,
+            child: Text(
+              bot.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 16,
+                height: 1.35,
+                letterSpacing: 0,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            bot.activityLabel(l),
+            semanticsLabel: bot.statusDescription(l),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 12,
+              height: 1.25,
+              letterSpacing: 0,
+              color: bot.activityColor(context),
+              fontWeight: bot.active ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

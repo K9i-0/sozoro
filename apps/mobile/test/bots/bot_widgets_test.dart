@@ -25,6 +25,7 @@ import 'package:ccpocket/models/model_picker_style.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
+import 'package:ccpocket/widgets/frosted_action_button.dart';
 import 'package:ccpocket/widgets/session_card.dart';
 import 'package:ccpocket/widgets/session_card/header_widgets.dart';
 import 'package:ccpocket/widgets/shared_low_fps_clock.dart';
@@ -1539,6 +1540,59 @@ void main() {
     variant: TargetPlatformVariant.all(),
   );
 
+  testWidgets('narrow chat centers a long bot name above a worker alert', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const name = 'A very long name for the project assistant';
+    cubit.show(
+      _thread(
+        status: 'unknown',
+        profile: const {
+          'name': name,
+          'workerIssueId': 'request',
+          'workerIssueStatus': 'unknown',
+          'issueToken': 'summary',
+        },
+        issueFields: const {'workerIssueToken': 'exact'},
+      ),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    await tester.pumpAndSettle();
+    final bar = find.byType(AppBar);
+    Finder inBar(Finder finder) => find.descendant(of: bar, matching: finder);
+    final avatar = inBar(find.byType(BotAvatar));
+    final title = inBar(find.text(name));
+    final status = inBar(find.text('待機中'));
+    for (final item in [avatar, title, status]) {
+      expect(tester.getCenter(item).dx, 160);
+    }
+    expect(
+      tester.getBottomLeft(avatar).dy,
+      lessThan(tester.getTopLeft(title).dy),
+    );
+    expect(
+      tester.getBottomLeft(title).dy,
+      lessThan(tester.getTopLeft(status).dy),
+    );
+    expect(tester.widget<Text>(title).overflow, TextOverflow.ellipsis);
+    expect(
+      inBar(find.textContaining('Codex', findRichText: true)),
+      findsNothing,
+    );
+    expect(
+      inBar(find.byType(FrostedActionButton)).hitTestable(),
+      findsOneWidget,
+    );
+    expect(inBar(find.byType(BackButton)).hitTestable(), findsOneWidget);
+    expect(
+      tester.getTopLeft(_key('bot_attention_request')).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(bar).dy),
+    );
+    expect(find.text('解決済みにする').first.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('bot menu reopens after returning from watches on iOS', (
     tester,
   ) async {
@@ -1556,6 +1610,7 @@ void main() {
     await tester.tap(find.text('Bot を編集'));
     await tester.pumpAndSettle();
     expect(_key('bot_name'), findsOneWidget);
+    expect(find.text('Codex'), findsWidgets);
     expect(cubit.commands, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
