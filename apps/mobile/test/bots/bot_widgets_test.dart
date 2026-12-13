@@ -1540,6 +1540,36 @@ void main() {
     variant: TargetPlatformVariant.all(),
   );
 
+  testWidgets(
+    'history scrolls behind the fixed avatar and clears it at the start',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 760));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.padding = const FakeViewPadding(top: 90);
+      addTearDown(tester.view.resetPadding);
+      cubit.show(_thread(summary: List.filled(30, 'History').join('\n')));
+      await tester.pumpWidget(_chat(cubit));
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byType(AppBar));
+      final avatar = tester.getRect(_key('bot_avatar_menu'));
+      final list = find.byKey(const ValueKey(('bot_timeline', 'bot')));
+      expect(tester.getTopLeft(list).dy, closeTo(bar.top, 1));
+      final position = tester.widget<ListView>(list).controller!.position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final first = _key('bot_item_request');
+      final start = tester.getTopLeft(first).dy;
+      expect(start, greaterThanOrEqualTo(bar.bottom));
+      position.jumpTo(position.pixels - (start - avatar.center.dy));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(first).dy, closeTo(avatar.center.dy, 1));
+      expect(tester.getRect(_key('bot_avatar_menu')), avatar);
+      await tester.tap(_key('bot_avatar_menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bot を編集'), findsOneWidget);
+    },
+  );
+
   testWidgets('narrow chat centers a long bot name above a worker alert', (
     tester,
   ) async {
@@ -1880,6 +1910,10 @@ void main() {
       cubit.show(_thread(unread: true));
       await tester.pumpWidget(_chat(cubit, focus: 'request'));
       await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(_key('bot_item_request')).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy - 1),
+      );
       expect(cubit.commands, isEmpty);
       expect(_key('bot_original_request'), findsOneWidget);
       expect(find.text('返信あり'), findsOneWidget);

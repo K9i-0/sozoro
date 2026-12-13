@@ -1,7 +1,10 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../theme/provider_style.dart';
+import '../../widgets/frosted_composer.dart';
 import 'bot_avatar.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
@@ -91,6 +94,63 @@ class BotIdentity extends StatelessWidget {
   }
 }
 
+class BotChatHeader extends StatelessWidget {
+  const BotChatHeader({super.key, required this.child});
+  final Widget child;
+
+  // Reduce blur in narrow bands near the name so a line of text doesn't
+  // switch abruptly from fully blurred to sharp as it scrolls past.
+  static final _bands = [
+    (65, ImageFilter.blur(sigmaX: 2.5, sigmaY: 2.5)),
+    (14, ImageFilter.blur(sigmaX: 1.4, sigmaY: 1.4)),
+    (12, ImageFilter.blur(sigmaX: .65, sigmaY: .65)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).colorScheme.surface;
+    final blur = shouldUseLiveBackdropBlur(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (blur)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (flex, filter) in _bands)
+                Expanded(
+                  flex: flex,
+                  child: ClipRect(
+                    child: BackdropFilter(
+                      filter: filter,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              const Spacer(flex: 9),
+            ],
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: const [0, .55, .8, 1],
+              colors: [
+                surface.withValues(alpha: .94),
+                surface.withValues(alpha: blur ? .65 : .85),
+                surface.withValues(alpha: .45),
+                surface.withValues(alpha: 0),
+              ],
+            ),
+          ),
+        ),
+        SafeArea(bottom: false, child: child),
+      ],
+    );
+  }
+}
+
 /// Centered independently of the back, call and menu buttons.
 class BotChatIdentity extends StatelessWidget {
   const BotChatIdentity({super.key, required this.bot, this.avatarWrapper});
@@ -107,7 +167,7 @@ class BotChatIdentity extends StatelessWidget {
   static double height(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
     return _size(context) +
-        20 +
+        26 +
         scaler.scale(16) * 1.35 +
         scaler.scale(12) * 1.25;
   }
@@ -125,33 +185,54 @@ class BotChatIdentity extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           avatarWrapper?.call(avatar) ?? avatar,
-          const SizedBox(height: 6),
-          Semantics(
-            header: true,
-            child: Text(
-              bot.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 16,
-                height: 1.35,
-                letterSpacing: 0,
-                fontWeight: FontWeight.w700,
+          const SizedBox(height: 3),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHigh.withValues(
+                alpha: .94,
+              ),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: theme.colorScheme.onSurface.withValues(alpha: .12),
               ),
             ),
-          ),
-          const SizedBox(height: 1),
-          Text(
-            bot.activityLabel(l),
-            semanticsLabel: bot.statusDescription(l),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontSize: 12,
-              height: 1.25,
-              letterSpacing: 0,
-              color: bot.activityColor(context),
-              fontWeight: bot.active ? FontWeight.w600 : FontWeight.w400,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      bot.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: 16,
+                        height: 1.35,
+                        letterSpacing: 0,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    bot.activityLabel(l),
+                    semanticsLabel: bot.statusDescription(l),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 12,
+                      height: 1.25,
+                      letterSpacing: 0,
+                      color: bot.activityColor(context),
+                      fontWeight: bot.active
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
