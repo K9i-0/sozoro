@@ -2503,6 +2503,7 @@ void main() {
         'codex_persistent',
         'show_hidden_directories',
         'show_bridge_name',
+        'hide_running_workers',
         'prioritize_pinned_running_sessions',
         'terminal_app',
         'git_diff_mode',
