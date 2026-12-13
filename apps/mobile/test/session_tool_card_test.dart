@@ -1,22 +1,51 @@
+import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/chat_session/lite_mode_projection.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/chat_display_filter.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
+import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/utils/session_tools.dart';
 import 'package:ccpocket/widgets/bubbles/assistant_bubble.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-Widget _wrap(Widget child, {List<SessionInfo> sessions = const []}) {
+class _Bots extends BotCubit {
+  _Bots(BridgeService bridge, SharedPreferences prefs)
+    : super(bridge, prefs, () => const {});
+
+  void setName(String name) => emit(
+    state.copyWith(
+      loaded: true,
+      supported: true,
+      display: BotDisplay.stories,
+      bots: [
+        BotProfile({
+          'id': 'bot-123',
+          'name': name,
+          'version': 1,
+          'provider': 'codex',
+        }),
+      ],
+    ),
+  );
+}
+
+Widget _wrap(
+  Widget child, {
+  List<SessionInfo> sessions = const [],
+  Locale locale = const Locale('en'),
+}) {
   return MaterialApp(
     theme: AppTheme.darkTheme,
     localizationsDelegates: appLocalizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('en'),
+    locale: locale,
     home: BlocProvider<ActiveSessionsCubit>(
       create: (_) => ActiveSessionsCubit(sessions, const Stream.empty()),
       child: Scaffold(body: SingleChildScrollView(child: child)),
@@ -52,6 +81,44 @@ ServerChatEntry _toolUse(String id, String name, Map<String, dynamic> input) {
 }
 
 void main() {
+  testWidgets(
+    'updates a reply when the Bot list arrives without changing its target',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final bridge = BridgeService();
+      final bots = _Bots(bridge, await SharedPreferences.getInstance());
+      addTearDown(bridge.dispose);
+      addTearDown(bots.close);
+      const input = {'to': 'bot-123', 'message': 'done', 'expect_reply': false};
+      await tester.pumpWidget(
+        BlocProvider<BotCubit>.value(
+          value: bots,
+          child: _wrap(
+            const ToolUseTile(name: sessionSendToolName, input: input),
+            locale: const Locale('ja'),
+            sessions: [_session('worker', name: 'Sozoro PdM')],
+          ),
+        ),
+      );
+      expect(find.text('bot-123へ送信'), findsOneWidget);
+      bots.setName('Sozoro PdM');
+      await tester.pumpAndSettle();
+      expect(find.text('Sozoro PdMへ送信'), findsOneWidget);
+      expect(find.text('返信不要'), findsOneWidget);
+      expect(
+        tester
+            .widget<InkWell>(
+              find.byKey(const ValueKey('session_send_recipient')),
+            )
+            .onTap,
+        isNull,
+      );
+      bots.setName('  ');
+      await tester.pumpAndSettle();
+      expect(find.text('bot-123へ送信'), findsOneWidget);
+    },
+  );
+
   testWidgets('shows a sent message with its recipient, not as a raw tool', (
     tester,
   ) async {

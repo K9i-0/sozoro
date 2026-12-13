@@ -9,6 +9,7 @@ import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../services/bridge_service.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
+import '../../widgets/bubbles/bot_sender_names.dart';
 import '../../widgets/message_bubble.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../chat_session/lite_mode_projection.dart';
@@ -277,6 +278,7 @@ class _TranscriptListState extends State<_TranscriptList> {
     }
 
     final next = _TranscriptDerivedData(
+      botSenderNames: BotSenderNames.fromEntries(source),
       rows: List.unmodifiable(rows),
       hiddenToolUseIds: Set.unmodifiable(hiddenToolUseIds),
     );
@@ -364,7 +366,7 @@ class _TranscriptListState extends State<_TranscriptList> {
     final count = rows.length + headerCount;
     // Reversed so the page opens at its newest message: the compaction
     // boundary the user came from.
-    return CcpocketSelectionScope(
+    final list = CcpocketSelectionScope(
       allowCrossDocumentSelection: false,
       isPlainTextDocument: (id) =>
           id.startsWith('user_') || id.startsWith('plain:'),
@@ -408,11 +410,14 @@ class _TranscriptListState extends State<_TranscriptList> {
         },
       ),
     );
+    return BotSenderNames(names: derived.botSenderNames, child: list);
   }
 }
 
 class _TranscriptDerivedData {
+  final Map<String, String> botSenderNames;
   const _TranscriptDerivedData({
+    required this.botSenderNames,
     required this.rows,
     required this.hiddenToolUseIds,
   });

@@ -28,6 +28,7 @@ import '../../../utils/platform_helper.dart';
 import '../../../widgets/app_spinner.dart';
 import '../../../widgets/indexed_scroll_controller.dart';
 import '../../../widgets/markdown/ccpocket_markdown.dart';
+import '../../../widgets/bubbles/bot_sender_names.dart';
 import '../../../widgets/message_bubble.dart';
 import '../../../widgets/shared_low_fps_clock.dart';
 import '../../generated_image_preview/generated_image_preview_mapper.dart';
@@ -1201,7 +1202,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       ...derivedData.redundantFileChangeToolUseIds,
     };
 
-    return MultiBlocListener(
+    final list = MultiBlocListener(
       listeners: [
         BlocListener<ChatSessionCubit, ChatSessionState>(
           listenWhen: (previous, current) =>
@@ -1464,6 +1465,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         ),
       ),
     );
+    return BotSenderNames(names: derivedData.botSenderNames, child: list);
   }
 
   _ChatListDerivedData _deriveData(
@@ -1505,6 +1507,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       for (var i = 0; i < entryKeys.length; i++) entryKeys[i]: i,
     };
     final next = _ChatListDerivedData(
+      botSenderNames: BotSenderNames.fromEntries(sessionSlice.entries),
       entryKeys: entryKeys,
       entryIndexByKey: entryIndexByKey,
       imageGroupMemberIndices: imageGroupMemberIndices,
@@ -1758,6 +1761,7 @@ class _LayoutSizeReporterRenderBox extends RenderProxyBox {
 }
 
 class _ChatListDerivedData {
+  final Map<String, String> botSenderNames;
   final List<String> entryKeys;
   final Map<String, int> entryIndexByKey;
   final Set<int> imageGroupMemberIndices;
@@ -1772,6 +1776,7 @@ class _ChatListDerivedData {
   final ToolUseContent? latestIncompleteToolUse;
 
   const _ChatListDerivedData({
+    required this.botSenderNames,
     required this.entryKeys,
     required this.entryIndexByKey,
     required this.imageGroupMemberIndices,
