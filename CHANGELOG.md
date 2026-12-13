@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.230.0] - 2026-12-13
+
+### Changed
+
+- With Bridge 1.150.0, the Bridge settings use a single "Allow viewing and sharing all files" switch for preview, download, sharing and Finder reveal outside allowed folders. The "Folders allowed for viewing only" setting is removed.
+
+### Fixed
+
+- Worker reply cards show the requesting bot's name in live chat and session history.
+- Bot status separates the bot's own activity and errors from worker alerts in stories, the list and chat. Worker problems can be marked as reviewed.
+- Transparent Codex Pets bot icons display within a single sprite frame.
+- Going back from a worker session opened from a bot returns to the bot chat.
+
 ## [1.229.0] - 2026-12-13
 
 ### Added
