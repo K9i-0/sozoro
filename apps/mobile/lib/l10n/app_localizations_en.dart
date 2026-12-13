@@ -6422,6 +6422,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botExpired => 'Expired';
 
   @override
+  String get botRequestUnknown => 'Request outcome unknown';
+
+  @override
+  String get botRequestFailed => 'Request failed';
+
+  @override
+  String get botMarkReviewed => 'Mark as reviewed';
+
+  @override
   String get botUnknown => 'Check status';
 
   @override

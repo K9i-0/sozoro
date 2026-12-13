@@ -141,12 +141,13 @@ void main() {
       }),
     ]);
     await tester.pumpWidget(_wrap(cubit, const BotStories(embedded: false)));
-    expect(find.text('要確認'), findsOneWidget);
-    expect(find.byIcon(Icons.priority_high_rounded), findsNothing);
+    expect(find.text('待機中'), findsOneWidget);
+    expect(find.byIcon(Icons.priority_high_rounded), findsOneWidget);
     expect(_key('worker_issue_issue'), findsNothing);
     await tester.pumpWidget(_wrap(cubit, const BotsScreen()));
     expect(find.textContaining('Bridge の再起動'), findsOneWidget);
     expect(_key('worker_issue_issue'), findsOneWidget);
+    expect(find.text('依頼の結果不明'), findsOneWidget);
     await tester.tap(_key('bot_dismiss_issue_issue'));
     await tester.pump();
     expect(cubit.sent, {
@@ -157,143 +158,111 @@ void main() {
     expect(find.byType(BotsScreen), findsOneWidget);
   });
 
-  group('botStoryStatus priority', () {
-    test(
-      'follows calling > error > waiting > busy > unread > ready (ja/en)',
-      () {
-        final ja = AppLocalizationsJa();
-        final en = AppLocalizationsEn();
-
-        final allActive = _profile(
-          calling: true,
-          error: 'timeout',
-          waiting: true,
-          busy: true,
-          unread: 'msg-1',
-        );
-        expect(botStoryStatus(ja, allActive), '通話中');
-        expect(botStoryStatus(en, allActive), 'In call');
-
-        final errBot = _profile(
-          error: 'timeout',
-          waiting: true,
-          busy: true,
-          unread: 'msg-1',
-        );
-        expect(botStoryStatus(ja, errBot), '要確認');
-        expect(botStoryStatus(en, errBot), 'Check status');
-
-        final waitBot = _profile(waiting: true, busy: true, unread: 'msg-1');
-        expect(botStoryStatus(ja, waitBot), '確認待ち');
-        expect(botStoryStatus(en, waitBot), 'Review needed');
-
-        final busyBot = _profile(busy: true, unread: 'msg-1');
-        expect(botStoryStatus(ja, busyBot), '作業中');
-        expect(botStoryStatus(en, busyBot), 'Working');
-
-        final unreadBot = _profile(unread: 'msg-1');
-        expect(botStoryStatus(ja, unreadBot), '未読');
-        expect(botStoryStatus(en, unreadBot), 'Unread');
-
-        final readyBot = _profile();
-        expect(botStoryStatus(ja, readyBot), '待機中');
-        expect(botStoryStatus(en, readyBot), 'Ready');
-
-        final emptyStrings = _profile(error: '', unread: '');
-        expect(botStoryStatus(ja, emptyStrings), '待機中');
-        expect(botStoryStatusEmphasized(emptyStrings), isFalse);
-      },
+  test('activity is independent of issues, reviews and reports (ja/en)', () {
+    final ja = AppLocalizationsJa();
+    final en = AppLocalizationsEn();
+    final all = _profile(
+      calling: true,
+      error: 'timeout',
+      waiting: true,
+      busy: true,
+      unread: 'msg-1',
     );
+    expect(all.activityLabel(ja), '通話中');
+    expect(all.activityLabel(en), 'In call');
+    expect(all.statusDescription(ja), contains('確認待ち'));
+    expect(all.statusDescription(ja), contains('未読の報告'));
+    final busy = _profile(waiting: true, busy: true, unread: 'msg-1');
+    expect(busy.activityLabel(ja), '作業中');
+    expect(busy.activityLabel(en), 'Working');
+    final idle = _profile(error: '', unread: '');
+    expect(idle.statusDescription(ja), '待機中');
+    expect(idle.activityLabel(en), 'Ready');
+    expect(idle.active, isFalse);
   });
 
   group('BotStories', () {
-    testWidgets(
-      'shows prioritized status labels and semantic colors for all bots',
-      (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 400));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+    testWidgets('shows activity and independent attention badges', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(800, 400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        cubit.setBots([
-          _profile(
-            id: 'call',
-            name: 'CallBot',
-            calling: true,
-            error: 'timeout',
-          ),
-          _profile(id: 'err', name: 'ErrBot', error: 'timeout', waiting: true),
-          _profile(id: 'wait', name: 'WaitBot', waiting: true, busy: true),
-          _profile(id: 'busy', name: 'BusyBot', busy: true, unread: 'm1'),
-          _profile(id: 'unread', name: 'UnreadBot', unread: 'm1'),
-          _profile(id: 'ready', name: 'ReadyBot'),
-        ]);
+      cubit.setBots([
+        _profile(id: 'call', name: 'CallBot', calling: true, error: 'timeout'),
+        _profile(id: 'err', name: 'ErrBot', error: 'timeout', waiting: true),
+        _profile(id: 'wait', name: 'WaitBot', waiting: true, busy: true),
+        _profile(id: 'busy', name: 'BusyBot', busy: true, unread: 'm1'),
+        _profile(id: 'unread', name: 'UnreadBot', unread: 'm1'),
+        _profile(id: 'ready', name: 'ReadyBot'),
+      ]);
 
-        await tester.pumpWidget(_wrap(cubit, const BotStories(embedded: true)));
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(_wrap(cubit, const BotStories(embedded: true)));
+      await tester.pumpAndSettle();
 
-        final element = tester.element(find.byType(BotStories));
-        final colors = Theme.of(element).colorScheme;
-        final secondary = botSecondaryText(element);
+      final element = tester.element(find.byType(BotStories));
+      final colors = Theme.of(element).colorScheme;
+      final secondary = botSecondaryText(element);
 
-        Text statusText(String id) =>
-            tester.widget<Text>(_key('bot_story_status_$id'));
+      Text statusText(String id) =>
+          tester.widget<Text>(_key('bot_story_status_$id'));
 
-        expect(statusText('call').data, '通話中');
-        expect(statusText('call').style?.color, colors.primary);
+      expect(statusText('call').data, '通話中');
+      expect(statusText('call').style?.color, colors.primary);
 
-        expect(statusText('err').data, '要確認');
-        expect(statusText('err').style?.color, secondary);
+      expect(statusText('err').data, '待機中');
+      expect(statusText('err').style?.color, secondary);
 
-        expect(statusText('wait').data, '確認待ち');
-        expect(statusText('wait').style?.color, colors.tertiary);
+      expect(statusText('wait').data, '作業中');
+      expect(statusText('wait').style?.color, colors.primary);
 
-        expect(statusText('busy').data, '作業中');
-        expect(statusText('busy').style?.color, colors.primary);
+      expect(statusText('busy').data, '作業中');
+      expect(statusText('busy').style?.color, colors.primary);
 
-        expect(statusText('unread').data, '未読');
-        expect(statusText('unread').style?.color, colors.primary);
-        expect(find.text('未読の報告'), findsNothing);
-        // Full unread semantics remain intact on the story widget.
-        expect(
-          tester
-              .widget<Tooltip>(
-                find.descendant(
-                  of: _key('bot_story_unread'),
-                  matching: find.byType(Tooltip),
-                ),
-              )
-              .message,
-          'UnreadBot · 未読の報告',
-        );
+      expect(statusText('unread').data, '待機中');
+      expect(statusText('unread').style?.color, secondary);
+      expect(find.text('未読の報告'), findsNothing);
+      // Full unread semantics remain intact on the story widget.
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(
+                of: _key('bot_story_unread'),
+                matching: find.byType(Tooltip),
+              ),
+            )
+            .message,
+        'UnreadBot · 待機中 · 未読の報告',
+      );
 
-        expect(statusText('ready').data, '待機中');
-        expect(statusText('ready').style?.color, secondary);
+      expect(statusText('ready').data, '待機中');
+      expect(statusText('ready').style?.color, secondary);
 
-        // Action stories have no status line and keep aligned avatar baselines.
-        final botAvatarRect = tester.getRect(
-          find.descendant(
-            of: _key('bot_story_ready'),
-            matching: find.byType(BotAvatar),
-          ),
-        );
-        final allAvatarRect = tester.getRect(
-          find.descendant(
-            of: _key('bot_story_all'),
-            matching: find.byType(BotActionAvatar),
-          ),
-        );
-        final callAvatarRect = tester.getRect(
-          find.descendant(
-            of: _key('bot_story_call'),
-            matching: find.byType(BotActionAvatar),
-          ),
-        );
-        expect(allAvatarRect.top, botAvatarRect.top);
-        expect(allAvatarRect.bottom, botAvatarRect.bottom);
-        expect(callAvatarRect.top, botAvatarRect.top);
-        expect(callAvatarRect.bottom, botAvatarRect.bottom);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      // Action stories have no status line and keep aligned avatar baselines.
+      final botAvatarRect = tester.getRect(
+        find.descendant(
+          of: _key('bot_story_ready'),
+          matching: find.byType(BotAvatar),
+        ),
+      );
+      final allAvatarRect = tester.getRect(
+        find.descendant(
+          of: _key('bot_story_all'),
+          matching: find.byType(BotActionAvatar),
+        ),
+      );
+      final callAvatarRect = tester.getRect(
+        find.descendant(
+          of: _key('bot_story_call'),
+          matching: find.byType(BotActionAvatar),
+        ),
+      );
+      expect(allAvatarRect.top, botAvatarRect.top);
+      expect(allAvatarRect.bottom, botAvatarRect.bottom);
+      expect(callAvatarRect.top, botAvatarRect.top);
+      expect(callAvatarRect.bottom, botAvatarRect.bottom);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets(
       'keeps story slot rect parity and avoids overflow at 2x text scale on narrow screen',

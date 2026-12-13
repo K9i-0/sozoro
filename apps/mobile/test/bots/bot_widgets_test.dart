@@ -55,6 +55,7 @@ const _worker = <String, dynamic>{
 };
 
 BotThread _thread({
+  BotJson profile = const {},
   String status = 'reply',
   String summary = 'A short summary',
   String original = 'Unabridged worker answer',
@@ -68,7 +69,7 @@ BotThread _thread({
 }) {
   final target = {..._worker, 'status': worker};
   return BotThread({
-    'bot': {..._bot, if (unread) 'unread': 'report'},
+    'bot': {..._bot, ...profile, if (unread) 'unread': 'report'},
     'targets': [target],
     'messages': [
       if (status == 'reply')
@@ -1614,6 +1615,64 @@ void main() {
     ]);
     expect(cubit.commands.first['shareClaude'], ['worker']);
     expect(cubit.commands.last, isNot(contains('shareClaude')));
+  });
+
+  testWidgets('worker issue remains actionable as bot finishes, then clears', (
+    tester,
+  ) async {
+    const issue = {'workerIssueId': 'request', 'workerIssueStatus': 'unknown'};
+    cubit.show(_thread(status: 'unknown', profile: {...issue, 'busy': true}));
+    await tester.pumpWidget(_chat(cubit));
+    expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.priority_high_rounded), findsWidgets);
+    expect(find.textContaining('依頼の結果不明 · Review'), findsOneWidget);
+    cubit.show(_thread(status: 'unknown', profile: issue));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.bolt_rounded), findsNothing);
+    expect(find.textContaining('待機中'), findsOneWidget);
+    await tester.tap(_key('bot_attention_request'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_latest'), findsOneWidget);
+    expect(cubit.commands, isEmpty);
+    cubit.show(_thread(status: 'unknown'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_attention_request'), findsNothing);
+    expect(find.byIcon(Icons.priority_high_rounded), findsNothing);
+  });
+
+  testWidgets('pending approval and a failed request have separate links', (
+    tester,
+  ) async {
+    cubit.show(
+      _thread(
+        status: 'sent',
+        approval: true,
+        worker: 'waiting_approval',
+        profile: const {
+          'waiting': true,
+          'workerIssueId': 'older',
+          'workerIssueStatus': 'failure',
+        },
+        additional: const [
+          {
+            'id': 'older',
+            'status': 'failure',
+            'action': {'kind': 'send', 'prompt': 'Review'},
+            'createdAt': 0,
+            'updatedAt': 1,
+          },
+        ],
+      ),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    expect(_key('bot_attention_request'), findsOneWidget);
+    expect(_key('bot_attention_older'), findsOneWidget);
+    expect(find.textContaining('承認待ち · Review'), findsOneWidget);
+    expect(find.textContaining('依頼失敗 · '), findsOneWidget);
+    await tester.tap(_key('bot_attention_request'));
+    await tester.pumpAndSettle();
+    expect(_key('bot_latest'), findsOneWidget);
+    expect(cubit.commands, isEmpty);
   });
 
   testWidgets(

@@ -6104,6 +6104,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botExpired => '已过期';
 
   @override
+  String get botRequestUnknown => '请求结果未知';
+
+  @override
+  String get botRequestFailed => '请求失败';
+
+  @override
+  String get botMarkReviewed => '标为已确认';
+
+  @override
   String get botUnknown => '需要确认';
 
   @override

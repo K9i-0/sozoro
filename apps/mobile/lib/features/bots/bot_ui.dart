@@ -65,42 +65,36 @@ String botTime(int at, {bool date = true}) =>
     DateFormat(date ? 'yyyy-MM-dd HH:mm' : 'HH:mm')
         .format(DateTime.fromMillisecondsSinceEpoch(at));
 
-String botStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
-  BotProfile(error: 'interrupted') => l.botInterruptedShort,
-  BotProfile(error: final e?) when e.isNotEmpty => l.botError,
-  BotProfile(waiting: true) => l.botWaiting,
-  BotProfile(busy: true) => l.botBusy,
-  BotProfile(unread: final id?) when id.isNotEmpty => l.botUnread,
-  _ => l.botReady,
-};
+/// Activity belongs to the bot. Worker issues, reviews and reports can
+/// coexist with any activity and never change its label or color.
+extension BotStatusPresentation on BotProfile {
+  bool get active => calling || busy;
+  bool get hasReport => unread?.isNotEmpty ?? false;
 
-String botStoryStatus(AppLocalizations l, BotProfile bot) => switch (bot) {
-  BotProfile(calling: true) => l.botConnected,
-  BotProfile(hasIssue: true) => l.botUnknown,
-  BotProfile(waiting: true) => l.botWaiting,
-  BotProfile(busy: true) => l.botBusy,
-  BotProfile(unread: final id?) when id.isNotEmpty => l.botUnreadShort,
-  _ => l.botReady,
-};
+  String activityLabel(AppLocalizations l) => calling
+      ? l.botConnected
+      : busy
+      ? l.botBusy
+      : l.botReady;
 
-Color botStoryStatusColor(BuildContext context, BotProfile bot) {
-  final colors = Theme.of(context).colorScheme;
-  return switch (bot) {
-    BotProfile(calling: true) => colors.primary,
-    BotProfile(hasIssue: true) => botSecondaryText(context),
-    BotProfile(waiting: true) => colors.tertiary,
-    BotProfile(busy: true) => colors.primary,
-    BotProfile(unread: final id?) when id.isNotEmpty => colors.primary,
-    _ => botSecondaryText(context),
+  Color activityColor(BuildContext context) => active
+      ? Theme.of(context).colorScheme.primary
+      : botSecondaryText(context);
+
+  String workerProblem(AppLocalizations l) => switch (workerIssueStatus) {
+    'unknown' => l.botRequestUnknown,
+    'failure' => l.botRequestFailed,
+    _ => l.botUnknown,
   };
-}
 
-bool botStoryStatusEmphasized(BotProfile bot) =>
-    bot.calling ||
-    bot.hasIssue ||
-    bot.waiting ||
-    bot.busy ||
-    (bot.unread?.isNotEmpty ?? false);
+  String statusDescription(AppLocalizations l) => [
+    activityLabel(l),
+    if (waiting) l.botWaiting,
+    if (error?.isNotEmpty ?? false) botProblem(l, this, compact: true),
+    if (workerIssueId != null) workerProblem(l),
+    if (hasReport) l.botUnread,
+  ].join(' · ');
+}
 
 String operationName(AppLocalizations l, String kind) => switch (kind) {
   'start' => l.botNewWorker,

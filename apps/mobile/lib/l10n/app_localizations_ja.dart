@@ -6178,6 +6178,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botExpired => '期限切れ';
 
   @override
+  String get botRequestUnknown => '依頼の結果不明';
+
+  @override
+  String get botRequestFailed => '依頼失敗';
+
+  @override
+  String get botMarkReviewed => '確認済みにする';
+
+  @override
   String get botUnknown => '要確認';
 
   @override
