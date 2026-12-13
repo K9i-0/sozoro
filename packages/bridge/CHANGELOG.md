@@ -2,6 +2,16 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.148.0] - 2026-12-13
+
+### Added
+
+- Apps can dismiss a bot alert across connected devices while preserving chat history and the ability to resume interrupted work. A dismissal only applies to the alert the user saw.
+
+### Fixed
+
+- Interrupted bot turns now leave a message in chat. Reading the corresponding failure message clears the bot error without requiring another request.
+
 ## [1.147.0] - 2026-12-13
 
 ### Added
