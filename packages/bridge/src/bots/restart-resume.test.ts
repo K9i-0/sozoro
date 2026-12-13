@@ -344,7 +344,7 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
       });
       expect(startRes.isError).toBeFalsy();
       const parsedStart = JSON.parse(startRes.text);
-      expect(parsedStart).toMatchObject({ executed: true });
+      expect(parsedStart).toMatchObject({ executed: true, note: expect.stringContaining("separate report") });
       expect(parsedStart.status).not.toBe("awaiting_user_confirmation");
 
       // Duplicate identical start in same turn -> deduped, no second worker
@@ -358,6 +358,7 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
         projectId: "project", provider: "codex", prompt: "Ambiguous task", useWorktree: true, confirm: true,
       });
       expect(JSON.parse(confirmStart.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+      expect(JSON.parse(confirmStart.text)).not.toHaveProperty("note");
 
       // 3. Send to unlinked external session -> stays proposed (privilege boundary)
       const extSend = await tools.call("send_message", { to: "external-1", message: "Touch user session" });
@@ -368,6 +369,7 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
 
     await command("chat", { messageId: "u1", text: "Fix the bug" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.error).toBeUndefined();
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
     expect(createWorker).toHaveBeenCalledTimes(1);
 
@@ -387,7 +389,9 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
     run.mockImplementationOnce(async (_prompt, tools) => {
       const followUp = await tools.call("send_message", { to: startedWorkerId, message: "Add unit tests" });
       expect(followUp.isError).toBeFalsy();
-      expect(JSON.parse(followUp.text)).toMatchObject({ executed: true, status: "sent" });
+      expect(JSON.parse(followUp.text)).toMatchObject({
+        executed: true, status: "sent", note: expect.stringContaining("Do not wait for or poll"),
+      });
 
       // Stop own worker -> ALWAYS requires confirmation (destructive)
       const stopRes = await tools.call("stop_session", { session: startedWorkerId });
@@ -411,6 +415,7 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
 
     await command("chat", { messageId: "u2", text: "Also add unit tests" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.error).toBeUndefined();
     expect(deliver).toHaveBeenCalledTimes(2);
     const sendOp = store.operations.find(op => op.action.kind === "send" && op.action.targetId === startedWorkerId)!;
     expect(sendOp).toMatchObject({ executionMode: "auto", status: "sent" });

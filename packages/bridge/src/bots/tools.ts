@@ -3,6 +3,7 @@ import type { AutoExecuteResult } from "./operations.js";
 import type { PastSessionQuery, PastSessionReadResult } from "./past-sessions.js";
 import { actionSpec, type BotAction, type BotPastSession, type BotSource, type BotTarget, BotError, requireBot, sourceOf } from "./protocol.js";
 import { sozoroHelp } from "./help.js";
+import { waitingForReply } from "./store.js";
 
 const string = (description: string, required = true): SessionToolParam => ({ type: "string", description, required });
 const target = string("Exact sessionId from list_sessions, never a display name.");
@@ -252,10 +253,18 @@ export function botTools(context: ToolContext): SessionToolHost {
         if (context.executeAuto && !context.voice) {
           const result = context.executeAuto(parsed.data, { confirm: args.confirm === true });
           if (result.executed) {
+            // The coordinator and worker run concurrently. Reading a fast
+            // worker back here would duplicate the separate reply turn.
+            const action = result.operation.action;
+            const reportPending = waitingForReply(result.operation) &&
+              (action.kind === "start" || action.kind === "send" || (action.kind === "resume" && action.prompt));
             return { text: JSON.stringify({
               operationId: result.operation.id,
               status: result.operation.status,
               executed: true,
+              ...(reportPending ? {
+                note: "Sozoro will deliver a separate report when the worker replies. Briefly acknowledge dispatch without claiming completion. Do not wait for or poll this worker in this turn.",
+              } : {}),
               ...(result.duplicate ? { duplicate: true } : {}),
               ...(result.reconnected ? { reconnected: true } : {}),
               ...(result.operation.target?.sessionId ? { sessionId: result.operation.target.sessionId, name: result.operation.target.name } : {}),
