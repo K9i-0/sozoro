@@ -6077,6 +6077,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botRequest => '作業を依頼';
 
   @override
+  String get botFollowUp => '続けて依頼';
+
+  @override
   String get botNewWorker => 'worker を起動';
 
   @override

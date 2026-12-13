@@ -490,6 +490,27 @@ class BotThread {
   final List<BotSchedule> schedules;
   final List<BotWatch> watches;
   BotSource? target(String id) => targets.where((t) => t.id == id).firstOrNull;
+
+  /// A report can outlive its worker. A reused session ID alone is not
+  /// enough to send another message or stop a session from an older card.
+  BotSource? liveTarget(BotOperation op) {
+    final source = op.target;
+    if (!op.live || source == null) return null;
+    final live = target(source.id);
+    if (live == null ||
+        live.provider != source.provider ||
+        live.conversationId != source.conversationId ||
+        live.projectId != source.projectId) {
+      return null;
+    }
+    return live;
+  }
+
+  bool canInstruct(BotSource worker) =>
+      worker.canSend &&
+      worker.status != 'waiting_approval' &&
+      (worker.status == 'running' || !waitingFor(worker.id));
+
   BotOperation? operation(String? id) =>
       operations.where((op) => op.id == id).firstOrNull;
   BotSchedule? schedule(String? id) =>

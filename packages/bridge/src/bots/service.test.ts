@@ -374,6 +374,26 @@ describe("bot coordination", () => {
     expect((await tools.call("start_session", {})).isError).toBe(true);
   });
 
+  it("follows a restarted worker only within the original conversation and project", async () => {
+    const { bot, config, command, service, message, worker, workers } = await fixture();
+    await command("execute", message);
+    workers.turnEnded(worker.id);
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    const conversationId = worker.claudeSessionId;
+    const get = async () => (await command("get")).operations;
+    worker.id = "replacement-runtime";
+    expect(await get()).toMatchObject([{
+      live: true, target: { sessionId: worker.id, conversationId, projectId: "project" },
+    }]);
+    worker.claudeSessionId = "different-conversation";
+    expect(await get()).toMatchObject([{ live: false, target: { conversationId } }]);
+    worker.claudeSessionId = conversationId;
+    const folder = service.scope.projects().find(p => p.folderPath === worker.projectPath)!;
+    await command("update", { version: bot.version, config: { ...config, projectIds: ["project", folder.id] } });
+    expect(service.scope.targets(bot).find(t => t.sessionId === worker.id)?.projectId).toBe(folder.id);
+    expect(await get()).toMatchObject([{ live: false, target: { conversationId, projectId: "project" } }]);
+  });
+
   it("proposes an explicit supplement from chat while retaining the original pending reply", async () => {
     const { command, message, bot, deliver, run, worker, store, workers, host } = await fixture();
     const steer = vi.fn(async () => ({ ok: true as const }));

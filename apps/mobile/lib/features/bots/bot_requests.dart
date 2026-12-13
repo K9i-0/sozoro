@@ -90,6 +90,18 @@ final class BotStartWorkerTarget extends BotInstructionTarget {
 /// Sends a request or immediate supplement to an existing session.
 @immutable
 final class BotSessionTarget extends BotInstructionTarget {
+  factory BotSessionTarget.fromSource(
+    BotSource source, {
+    required String kind,
+  }) => BotSessionTarget(
+    targetId: source.id,
+    kind: kind,
+    provider: source.provider,
+    conversationId: source.conversationId,
+    projectId: source.projectId,
+    label: source.label,
+  );
+
   const BotSessionTarget({
     required this.targetId,
     required this.kind,
@@ -395,15 +407,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
         useWorktree: _worktree,
       );
     } else {
-      final t = target!;
-      selected = BotSessionTarget(
-        targetId: t.id,
-        kind: kind,
-        provider: t.provider,
-        conversationId: t.conversationId,
-        projectId: t.projectId,
-        label: t.label,
-      );
+      selected = BotSessionTarget.fromSource(target!, kind: kind);
     }
     Navigator.pop(context, BotTargetSelected(selected));
   }
@@ -436,6 +440,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
         .firstOrNull;
     final waiting = target != null && thread.waitingFor(target.id);
     final running = target?.status == 'running';
+    final awaitingApproval = target?.status == 'waiting_approval';
     final actions = <String>[
       if (!waiting && target != null) 'send',
       if (running) 'supplement',
@@ -590,7 +595,11 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
                     target: target,
                     // Long selected names can hide even an ID suffix.
                     alwaysShowId: true,
-                    detail: waiting ? l.botSent : null,
+                    detail: awaitingApproval
+                        ? l.botApproval
+                        : waiting
+                        ? l.botSent
+                        : null,
                   ),
                 ),
               if (actions.isNotEmpty)
@@ -615,7 +624,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
                               end: 12,
                             ),
                             title: Text(
-                              action == 'send' && running
+                              action == 'send' && (running || awaitingApproval)
                                   ? l.botQueue
                                   : operationName(l, action),
                               style: theme.textTheme.titleSmall?.copyWith(
@@ -1008,7 +1017,7 @@ class BotRequestCard extends StatelessWidget {
   final BotThread thread;
   final BotOperation operation;
   final ValueChanged<String?> jump;
-  final ValueChanged<BotInstructionTarget>? onInstruct;
+  final ValueChanged<BotSource>? onInstruct;
   final ValueChanged<BotOperation>? onScheduleApproved;
   final void Function(String errorPrompt, BotScheduleTarget target)?
   onSendScheduleError;
@@ -1034,15 +1043,12 @@ class BotRequestCard extends StatelessWidget {
         ? l.botQueue
         : operationName(l, op.kind);
     final target = op.target;
-    final liveTarget = target != null && op.live
-        ? thread.target(target.id)
-        : null;
-    final running = liveTarget?.status == 'running';
+    final liveTarget = thread.liveTarget(op);
     final canSend =
         !op.proposed &&
+        onInstruct != null &&
         liveTarget != null &&
-        liveTarget.canSend &&
-        (!thread.waitingFor(liveTarget.id) || running);
+        thread.canInstruct(liveTarget);
     final canCancelStarting = op.status == 'starting' && state.canAutoDelegate;
     final canStopLive =
         !op.proposed && op.waiting && liveTarget != null && liveTarget.owned;
@@ -1096,24 +1102,27 @@ class BotRequestCard extends StatelessWidget {
                   : op.voice
                   ? Icons.call_outlined
                   : Icons.account_tree_outlined,
-              onOpen: op.live && target != null
+              onOpen: liveTarget != null
                   ? () {
                       final approval = op.approval
                           ? cubit
                                 .workerApprovals(id)
                                 .where(
                                   (item) =>
-                                      item.worker.id == target.id &&
-                                      item.worker.provider == target.provider &&
+                                      item.worker.id == liveTarget.id &&
+                                      item.worker.provider ==
+                                          liveTarget.provider &&
+                                      item.worker.projectId ==
+                                          liveTarget.projectId &&
                                       item.worker.conversationId ==
-                                          target.conversationId,
+                                          liveTarget.conversationId,
                                 )
                                 .firstOrNull
                           : null;
                       if (approval != null) {
                         WorkerReviewRequested(approval).dispatch(context);
                       } else {
-                        openBotSource(context, target, thread);
+                        openBotSource(context, liveTarget, thread);
                       }
                     }
                   : null,
@@ -1341,22 +1350,10 @@ class BotRequestCard extends StatelessWidget {
                     label: l.botStopWorker,
                   ),
                 if (canSend)
-                  BotLink(
+                  BotWorkerInstructionLink(
                     key: ValueKey('bot_instruct_${op.id}'),
-                    icon: running ? Icons.bolt_outlined : Icons.add_rounded,
-                    emphasized: true,
-                    onPressed: () {
-                      final instruction = BotSessionTarget(
-                        targetId: liveTarget.id,
-                        kind: running ? 'supplement' : 'send',
-                        provider: liveTarget.provider,
-                        conversationId: liveTarget.conversationId,
-                        projectId: liveTarget.projectId,
-                        label: liveTarget.label,
-                      );
-                      onInstruct?.call(instruction);
-                    },
-                    label: running ? l.botSupplement : l.botRequest,
+                    worker: liveTarget,
+                    onInstruct: onInstruct!,
                   ),
                 if (op.proposed) ...[
                   TextButton(

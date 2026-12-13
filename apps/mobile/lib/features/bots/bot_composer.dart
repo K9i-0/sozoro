@@ -235,8 +235,16 @@ class BotComposer extends HookWidget {
         !inScheduleMode &&
         draft.shared == null;
     useEffect(() {
-      if (!assistantChat) selection.value = const [];
-      return null;
+      if (assistantChat || selection.value.isEmpty) return null;
+      // The welcome message also listens to this draft. Do not invalidate
+      // that sibling during the composer's build on a mode change.
+      var active = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!active || selection.value.isEmpty) return;
+        selection.value = const [];
+        draft.messageId = null;
+      });
+      return () => active = false;
     }, [bot.id, assistantChat, cubit.bridgeId]);
     final sendError = useState<String?>(null);
     final sharedId = useState<String?>(inInstructionMode ? null : draft.shared);
@@ -1223,11 +1231,21 @@ class _BotInstructionBar extends StatelessWidget {
         summary = '${l.botNewWorker} · $projectName';
         showWorktreeBadge = useWorktree;
       case BotSessionTarget(:final label, :final kind, :final targetId):
-        final liveRunning = thread.target(targetId)?.status == 'running';
+        final live = thread.target(targetId);
+        final queue =
+            live?.status == 'running' || live?.status == 'waiting_approval';
+        final destination =
+            !invalid &&
+                live != null &&
+                thread.targets.any(
+                  (other) => other.id != live.id && other.label == live.label,
+                )
+            ? live.uniqueLabel
+            : label;
         final actionLabel = kind == 'supplement'
             ? l.botSupplementTitle
-            : (kind == 'send' && liveRunning ? l.botQueue : l.botSend);
-        summary = '$label · $actionLabel';
+            : (kind == 'send' && queue ? l.botQueue : l.botSend);
+        summary = '$destination · $actionLabel';
         showWorktreeBadge = false;
     }
 
@@ -1257,7 +1275,7 @@ class _BotInstructionBar extends StatelessWidget {
                     Expanded(
                       child: Text(
                         summary,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: invalid ? colors.error : colors.onSurface,

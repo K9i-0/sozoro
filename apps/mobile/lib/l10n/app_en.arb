@@ -2317,6 +2317,7 @@
   "botLastChecked": "Last checked",
   "botStopped": "This session is no longer active.",
   "botRequest": "Delegate work",
+  "botFollowUp": "Follow up",
   "botNewWorker": "Start a worker",
   "botToSession": "Existing session",
   "botSend": "Request a reply",

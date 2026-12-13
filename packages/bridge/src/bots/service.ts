@@ -328,8 +328,12 @@ export class BotService {
     let live = false;
     let approval = false;
     if (target) {
-      const found = targets.find(item => item.provider === target!.provider &&
-        (target!.conversationId ? item.conversationId === target!.conversationId : item.sessionId === target!.sessionId));
+      // The same root can be assigned both as a folder and via a multi-project.
+      // Never rebind an older request to a different assignment.
+      const saved = target;
+      const found = targets.find(item => item.provider === saved.provider &&
+        item.projectId === saved.projectId && item.conversationId === saved.conversationId &&
+        (saved.conversationId || item.sessionId === saved.sessionId));
       if (found) {
         target = sourceOf(found);
         live = true;

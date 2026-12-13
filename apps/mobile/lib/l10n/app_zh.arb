@@ -2324,6 +2324,7 @@
   "botLastChecked": "最后查看",
   "botStopped": "该会话已停止。",
   "botRequest": "委派工作",
+  "botFollowUp": "继续委派",
   "botNewWorker": "启动工作会话",
   "botToSession": "已有会话",
   "botSend": "请求回复",

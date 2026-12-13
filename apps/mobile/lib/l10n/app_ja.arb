@@ -2545,6 +2545,7 @@
   "botLastChecked": "最終確認",
   "botStopped": "このセッションは停止済みです。",
   "botRequest": "作業を依頼",
+  "botFollowUp": "続けて依頼",
   "botNewWorker": "worker を起動",
   "botToSession": "既存のセッション",
   "botSend": "返信を依頼",

@@ -409,6 +409,41 @@ class BotProviderSelector extends StatelessWidget {
   );
 }
 
+/// The same action on request cards, worker cards and reports. Tapping it
+/// selects a destination for the draft and never sends the draft itself.
+class BotWorkerInstructionLink extends StatelessWidget {
+  const BotWorkerInstructionLink({
+    super.key,
+    required this.worker,
+    required this.onInstruct,
+    this.followUp = false,
+  });
+
+  final BotSource worker;
+  final ValueChanged<BotSource> onInstruct;
+  final bool followUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final running = worker.status == 'running';
+    return BotLink(
+      icon: running
+          ? Icons.bolt_outlined
+          : followUp
+          ? Icons.reply_rounded
+          : Icons.add_rounded,
+      emphasized: true,
+      onPressed: () => onInstruct(worker),
+      label: running
+          ? l.botSupplement
+          : followUp
+          ? l.botFollowUp
+          : l.botRequest,
+    );
+  }
+}
+
 /// Secondary links in the transcript. Execution and approval keep their own
 /// prominent buttons.
 class BotLink extends StatelessWidget {

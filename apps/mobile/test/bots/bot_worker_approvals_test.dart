@@ -71,6 +71,7 @@ class _Bots extends BotCubit {
   void show({
     List<String> ids = const ['a', 'b', 'c'],
     String? unowned,
+    String? workerStatus,
     List<BotJson> operations = const [],
   }) {
     final thread = BotThread({
@@ -94,6 +95,10 @@ class _Bots extends BotCubit {
             'name': 'Worker $id',
             'checkedAt': 10,
             'owned': id != unowned,
+            if (workerStatus != null) ...{
+              'canSend': true,
+              'status': workerStatus,
+            },
           },
       ],
       'messages': [
@@ -229,6 +234,26 @@ void main() {
     await tester.tap(key(id));
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'quick instructions match the visible worker state and stay out of approvals',
+    (tester) async {
+      final live = _worker('a')..remove('pendingPermission');
+      live['status'] = 'running';
+      await mount(tester, [live]);
+      bots.show(ids: ['a'], workerStatus: 'idle');
+      await tester.pumpAndSettle();
+      await tap(tester, 'bot_worker_approvals');
+      expect(key('bot_worker_instruct_a'), findsNothing);
+      bots.show(ids: ['a'], workerStatus: 'running');
+      await tester.pumpAndSettle();
+      expect(key('bot_worker_instruct_a'), findsOneWidget);
+      publish([_worker('a')]);
+      await tester.pumpAndSettle();
+      expect(key('bot_worker_instruct_a'), findsNothing);
+      expect(actions, isEmpty);
+    },
+  );
 
   testWidgets(
     'panel keeps chat, attachments and send available above keyboard',

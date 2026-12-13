@@ -122,6 +122,15 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _instructWorker(BotSource source) {
+    _setInstruction(
+      BotSessionTarget.fromSource(
+        source,
+        kind: source.status == 'running' ? 'supplement' : 'send',
+      ),
+    );
+  }
+
   void _setInstruction(BotInstructionTarget? target) {
     setState(() {
       _draft.instruction = target;
@@ -453,6 +462,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                               key: ValueKey(widget.id),
                               thread: thread,
                               onRequest: () => _pickRequestTarget(thread),
+                              onInstruct: _instructWorker,
                               onSchedule: state.canSchedule
                                   ? () => _pickScheduleTarget(thread)
                                   : null,
@@ -471,7 +481,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                 focus: _focus,
                                 jump: _jump,
                                 scroll: _scroll,
-                                onInstruct: _setInstruction,
+                                onInstruct: _instructWorker,
                                 onScheduleApproved: _handleScheduleApproved,
                                 onSendScheduleError: _handleSendScheduleError,
                               ),
@@ -671,7 +681,7 @@ class _Timeline extends StatelessWidget {
   final BotThread thread;
   final String? focus;
   final ValueChanged<String?> jump;
-  final ValueChanged<BotInstructionTarget> onInstruct;
+  final ValueChanged<BotSource> onInstruct;
   final ValueChanged<BotOperation>? onScheduleApproved;
   final void Function(String errorPrompt, BotScheduleTarget target)?
   onSendScheduleError;
@@ -706,6 +716,7 @@ class _Timeline extends StatelessWidget {
                 thread: thread,
                 post: item.value as BotPost,
                 jump: jump,
+                onInstruct: onInstruct,
                 images: draft.sentImages[item.id] ?? const [],
               ),
       );
@@ -895,10 +906,12 @@ class _Post extends StatelessWidget {
     required this.thread,
     required this.post,
     required this.jump,
+    required this.onInstruct,
   });
   final BotThread thread;
   final BotPost post;
   final ValueChanged<String> jump;
+  final ValueChanged<BotSource> onInstruct;
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -907,6 +920,9 @@ class _Post extends StatelessWidget {
     final user = post.role == 'user';
     final appColors = theme.extension<AppColors>();
     final op = thread.operation(post.operationId);
+    final worker = op != null && post.role == 'reply' && !op.proposed
+        ? thread.liveTarget(op)
+        : null;
     Widget sourceLink(BotSource source) => BotLink(
       key: ValueKey('bot_source_${post.id}_${source.id}'),
       onPressed: () => openBotSource(context, source, thread),
@@ -1088,6 +1104,13 @@ class _Post extends StatelessWidget {
                         icon: Icons.article_outlined,
                         onPressed: () => viewOriginal(context, op),
                         label: l.botViewOriginal,
+                      ),
+                    if (worker != null && thread.canInstruct(worker))
+                      BotWorkerInstructionLink(
+                        key: ValueKey('bot_report_follow_up_${op.id}'),
+                        worker: worker,
+                        onInstruct: onInstruct,
+                        followUp: true,
                       ),
                   ],
                 ),

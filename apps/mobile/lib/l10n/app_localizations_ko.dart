@@ -6118,6 +6118,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botRequest => '작업 맡기기';
 
   @override
+  String get botFollowUp => '추가 요청';
+
+  @override
   String get botNewWorker => '작업 세션 시작';
 
   @override

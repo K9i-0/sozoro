@@ -553,6 +553,36 @@ void main() {
     },
   );
 
+  testWidgets(
+    'leaving the welcome chat clears setup sharing without a build notification',
+    (tester) async {
+      cubit.show(
+        _buildThread(assistant: true, messages: [], operations: []),
+        canSchedule: true,
+      );
+      await tester.pumpWidget(_wrapApp(cubit, bridge));
+      await tester.pumpAndSettle();
+      expect(_key('bot_example'), findsOneWidget);
+      await tester.tap(_key('bot_share_projects'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_project_project'));
+      await tester.tap(_key('bot_project_picker_done'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_example'), findsNothing);
+      await tester.tap(_key('bot_schedule_mode_button'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_schedule_pick_new'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_key('bot_schedule_bar'), findsOneWidget);
+      expect(_key('bot_shared_projects'), findsNothing);
+      await tester.tap(_key('bot_schedule_clear'));
+      await tester.pumpAndSettle();
+      expect(_key('bot_example'), findsOneWidget);
+      expect(_key('bot_shared_projects'), findsNothing);
+    },
+  );
+
   testWidgets('project selection is attached only to the next user chat', (
     tester,
   ) async {
@@ -837,6 +867,170 @@ void main() {
         await tester.tap(_key('bot_instruction_clear'));
         await tester.pumpAndSettle();
         expect(_key('bot_instruction_bar'), findsNothing);
+      },
+    );
+
+    for (final fromPanel in [false, true]) {
+      testWidgets(
+        'follow up from ${fromPanel ? "worker list" : "report"} keeps draft and pins conversation until send',
+        (tester) async {
+          cubit.show(
+            _buildThread(
+              targets: [
+                _worker,
+                {
+                  ..._worker,
+                  'sessionId': 'other-worker',
+                  'conversationId': 'other-thread',
+                },
+              ],
+              messages: [
+                {
+                  'id': 'report',
+                  'at': 25,
+                  'operationId': 'op1',
+                  'role': 'reply',
+                  'text': 'Done',
+                },
+              ],
+            ),
+          );
+          await tester.pumpWidget(_wrapApp(cubit, bridge));
+          await tester.pumpAndSettle();
+          await tester.enterText(_key('bot_chat_input'), 'Which line?');
+          await tester.pumpAndSettle();
+          if (fromPanel) {
+            await tester.tap(_key('bot_worker_approvals'));
+            await tester.pumpAndSettle();
+            expect(
+              tester
+                  .widget<TextField>(_key('bot_chat_input'))
+                  .focusNode
+                  ?.hasFocus,
+              isFalse,
+            );
+            await tester.ensureVisible(_key('bot_worker_instruct_worker'));
+            await tester.tap(_key('bot_worker_instruct_worker'));
+          } else {
+            await tester.tap(_key('bot_report_follow_up_op1'));
+          }
+          await tester.pumpAndSettle();
+          expect(_key('worker_approvals_close'), findsNothing);
+          expect(
+            tester
+                .widget<TextField>(_key('bot_chat_input'))
+                .focusNode
+                ?.hasFocus,
+            isTrue,
+          );
+          expect(find.text('Which line?'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: _key('bot_instruction_bar'),
+              matching: find.textContaining('App · Review · worker'),
+            ),
+            findsOneWidget,
+          );
+          expect(cubit.commands, isEmpty);
+          await tester.tap(_key('bot_send'));
+          await tester.pumpAndSettle();
+          expect(cubit.commands.single['action'], {
+            'kind': 'send',
+            'targetId': 'worker',
+            'prompt': 'Which line?',
+          });
+          expect(cubit.commands.single['expected'], {
+            'provider': 'codex',
+            'conversationId': 'thread',
+            'projectId': 'project',
+          });
+        },
+      );
+    }
+
+    testWidgets(
+      'a report cannot address a replaced, read-only or blocked worker',
+      (tester) async {
+        for (final change in [
+          {'conversationId': 'reused'},
+          {'provider': 'antigravity'},
+          {'projectId': 'other'},
+          {'canSend': false},
+          {'status': 'waiting_approval'},
+        ]) {
+          cubit.show(
+            _buildThread(
+              targets: [
+                {..._worker, ...change},
+              ],
+              messages: [
+                {
+                  'id': 'report',
+                  'at': 25,
+                  'operationId': 'op1',
+                  'role': 'reply',
+                  'text': 'Done',
+                },
+              ],
+            ),
+          );
+          await tester.pumpWidget(_wrapApp(cubit, bridge));
+          await tester.pumpAndSettle();
+          expect(
+            _key('bot_report_follow_up_op1'),
+            findsNothing,
+            reason: change.toString(),
+          );
+          expect(_key('bot_instruct_op1'), findsNothing);
+        }
+        expect(cubit.commands, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'worker panel uses supplement only while the worker is running',
+      (tester) async {
+        cubit.show(_buildThread(workerStatus: 'running', opStatus: 'sent'));
+        await tester.pumpWidget(_wrapApp(cubit, bridge));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('bot_worker_approvals'));
+        await tester.pumpAndSettle();
+        final link = _key('bot_worker_instruct_worker');
+        expect(
+          find.descendant(of: link, matching: find.textContaining('自動返信なし')),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(link);
+        await tester.tap(link);
+        await tester.pumpAndSettle();
+        await tester.enterText(_key('bot_chat_input'), 'One more detail');
+        cubit.show(_buildThread());
+        await tester.pumpAndSettle();
+        await tester.tap(_key('bot_send'));
+        await tester.pumpAndSettle();
+        expect(cubit.commands, isEmpty);
+        expect(find.text('One more detail'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a pending approval shows queue delivery on an already selected session',
+      (tester) async {
+        await tester.pumpWidget(_wrapApp(cubit, bridge));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('bot_instruct_op1'));
+        await tester.pumpAndSettle();
+        cubit.show(_buildThread(workerStatus: 'waiting_approval'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: _key('bot_instruction_bar'),
+            matching: find.textContaining('次のターンに依頼'),
+          ),
+          findsOneWidget,
+        );
+        expect(_key('bot_instruct_op1'), findsNothing);
+        expect(cubit.commands, isEmpty);
       },
     );
 

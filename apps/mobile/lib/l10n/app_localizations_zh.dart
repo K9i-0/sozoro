@@ -6002,6 +6002,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botRequest => '委派工作';
 
   @override
+  String get botFollowUp => '继续委派';
+
+  @override
   String get botNewWorker => '启动工作会话';
 
   @override

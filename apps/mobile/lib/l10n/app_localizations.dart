@@ -11255,6 +11255,12 @@ abstract class AppLocalizations {
   /// **'作業を依頼'**
   String get botRequest;
 
+  /// No description provided for @botFollowUp.
+  ///
+  /// In ja, this message translates to:
+  /// **'続けて依頼'**
+  String get botFollowUp;
+
   /// No description provided for @botNewWorker.
   ///
   /// In ja, this message translates to:

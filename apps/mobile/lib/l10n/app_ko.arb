@@ -2184,6 +2184,7 @@
   "botLastChecked": "마지막 확인",
   "botStopped": "이 세션은 종료되었습니다.",
   "botRequest": "작업 맡기기",
+  "botFollowUp": "추가 요청",
   "botNewWorker": "작업 세션 시작",
   "botToSession": "기존 세션",
   "botSend": "답변 요청",

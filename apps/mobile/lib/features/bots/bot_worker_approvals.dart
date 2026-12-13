@@ -24,6 +24,7 @@ class BotWorkerPanel extends StatefulWidget {
     required this.thread,
     required this.child,
     this.onRequest,
+    this.onInstruct,
     this.onSchedule,
     this.latest,
     this.instructionActive = false,
@@ -34,6 +35,7 @@ class BotWorkerPanel extends StatefulWidget {
   final Widget child;
   final ValueChanged<String> onJump;
   final VoidCallback? onRequest, onSchedule;
+  final ValueChanged<BotSource>? onInstruct;
   final bool instructionActive, scheduleActive;
   final Widget? latest;
   @override
@@ -53,6 +55,11 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
   }
 
   void _select(WorkerApproval? value, {bool open = true, bool failed = false}) {
+    if (open && !_open) {
+      // Give the cards room to show the request and follow-up controls.
+      // Choosing a worker puts focus back in the same draft.
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       _open = open;
@@ -232,6 +239,14 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                               failed: _failed,
                               onSelect: _select,
                               onRespond: _respond,
+                              onInstruct:
+                                  widget.onInstruct == null ||
+                                      _selection?.request.usesAskUserUi == true
+                                  ? null
+                                  : (worker) {
+                                      _select(null, open: false);
+                                      widget.onInstruct!(worker);
+                                    },
                               onJump: (id) {
                                 // Closing the last question view discards its draft.
                                 if (_selection?.request.usesAskUserUi != true) {
@@ -272,11 +287,13 @@ class _WorkerList extends StatelessWidget {
     required this.failed,
     required this.onSelect,
     required this.onRespond,
+    required this.onInstruct,
     required this.onJump,
   });
   final BotThread thread;
   final bool compact;
   final List<WorkerApproval> pending;
+  final ValueChanged<BotSource>? onInstruct;
   final WorkerApproval? selection;
   final bool failed;
   final ValueChanged<WorkerApproval?> onSelect;
@@ -324,7 +341,7 @@ class _WorkerList extends StatelessWidget {
           : target.conversationId == null
           ? sessionsById[(target.provider, target.id)]
           : conversations[(target.provider, target.conversationId)];
-      if (owner == null) {
+      if (owner == null || owner.projectId != target?.projectId) {
         other.add(op);
       } else {
         (byWorker[owner.id] ??= []).add(op);
@@ -349,6 +366,14 @@ class _WorkerList extends StatelessWidget {
       return duplicates.contains(name) ? '$name · ${worker.id}' : name;
     }
 
+    bool canInstruct(BotSource worker) {
+      final live =
+          sessions[(worker.id, worker.provider, worker.conversationId)];
+      return requests[worker.id] == null &&
+          (live == null || live.status == worker.status) &&
+          thread.canInstruct(worker);
+    }
+
     return Column(
       children: [
         if (failed || selected != null && current == null)
@@ -368,6 +393,12 @@ class _WorkerList extends StatelessWidget {
                   operation: op,
                   label: pendingLabel(worker),
                   jump: onJump,
+                ),
+              if (onInstruct != null && canInstruct(worker))
+                BotWorkerInstructionLink(
+                  key: ValueKey('bot_worker_instruct_${worker.id}'),
+                  worker: worker,
+                  onInstruct: onInstruct!,
                 ),
             ],
             request: requests[worker.id],
