@@ -92,6 +92,37 @@ bool botStoryStatusEmphasized(BotProfile bot) =>
     bot.busy ||
     (bot.unread?.isNotEmpty ?? false);
 
+String operationName(AppLocalizations l, String kind) => switch (kind) {
+  'start' => l.botNewWorker,
+  'resume' => l.botResumeWorker,
+  'send' => l.botSend,
+  'supplement' => l.botSupplement,
+  'stop' => l.botStopWorker,
+  'pauseWatch' || 'pauseSchedule' => l.botWatchPause,
+  'resumeWatch' || 'resumeSchedule' => l.botWatchResume,
+  'removeWatch' || 'removeSchedule' => l.botWatchRemove,
+  'watch' || 'schedule' => l.botWatches,
+  _ => l.botRequest,
+};
+
+String operationStatus(AppLocalizations l, BotOperation op) {
+  if (op.approval && op.waiting) return l.botApproval;
+  return switch (op.status) {
+    'proposed' => l.botWaiting,
+    'starting' => l.botStarting,
+    'queued' => l.botQueued,
+    'sent' => l.botSent,
+    'deferred' => l.botDeferred,
+    'reply' => l.botReply,
+    'failure' => l.botFailed,
+    'expired' => l.botExpired,
+    'cancelled' => l.botCancelled,
+    'unknown' => l.botUnknown,
+    'done' => op.kind == 'supplement' ? l.botDelivered : l.botDone,
+    _ => l.botUnknown,
+  };
+}
+
 String botError(AppLocalizations l, String code) => switch (code) {
   'attachment_too_large' => l.fileUploadErrorTooLarge,
   'unsupported_media' => l.mediaAttachmentUnsupported,

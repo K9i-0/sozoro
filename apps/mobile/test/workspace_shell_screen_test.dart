@@ -3247,6 +3247,68 @@ void main() {
     },
   );
 
+  Future<WorkspaceShellScreenState> openWorkerChat(
+    WidgetTester tester,
+    _WorkerBridge bridge,
+    String selected,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('bot_display_v1', 'stories');
+    final shellKey = GlobalKey<WorkspaceShellScreenState>();
+    await tester.pumpWidget(
+      BlocProvider(
+        create: (_) => BotCubit(bridge, prefs, () => {'bots_v1'}),
+        child: _buildWorkspaceApp(
+          bridge: bridge,
+          settingsCubit: await _createSettingsCubit(bridge),
+          draftService: DraftService(prefs),
+          revenueCatService: _FakeRevenueCatService(),
+          supportBannerService: await _createSupportBannerService(),
+          shellKey: shellKey,
+        ),
+      ),
+    );
+    await _pumpUi(tester);
+    final shell = shellKey.currentState!;
+    bridge.emitSessions([
+      for (final id in ['worker', 'other'])
+        _runningSession(id: id, provider: Provider.codex),
+    ]);
+    await _pumpUi(tester);
+    await tester.tap(find.byKey(ValueKey('running_session_$selected')));
+    await _pumpUi(tester);
+    await tester.tap(find.byKey(const ValueKey('bot_story_bot')));
+    await _pumpUi(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    await _pumpUi(tester);
+
+    return shell;
+  }
+
+  testWidgets(
+    'Bot worker card opens the live session without executing its pending action',
+    (tester) async {
+      final bridge = _WorkerBridge(proposed: false);
+      final shell = await openWorkerChat(tester, bridge, 'other');
+      await tester.tap(find.byKey(const ValueKey('bot_worker_approvals')));
+      await _pumpUi(tester);
+      final card = find.ancestor(
+        of: find.byKey(const ValueKey('bot_pending_op')),
+        matching: find.byType(RunningSessionCard),
+      );
+      expect(card, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: card, matching: find.text('Worker')),
+      );
+      await _pumpUi(tester);
+      expect(shell.selectedSession?.sessionId, 'worker');
+      expect(bridge.actions, isEmpty);
+    },
+  );
+
   for (final (selected, proposed) in [
     ('worker', false),
     ('other', false),
@@ -3256,8 +3318,6 @@ void main() {
     testWidgets(
       'Bot worker stop via $route keeps the same chat over $selected',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(1400, 900));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
         Future<void> finishTransition() async {
           await _pumpUi(tester);
           await tester.pump(const Duration(milliseconds: 400));
@@ -3265,33 +3325,7 @@ void main() {
         }
 
         final bridge = _WorkerBridge(proposed: proposed);
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('bot_display_v1', 'stories');
-        final shellKey = GlobalKey<WorkspaceShellScreenState>();
-        await tester.pumpWidget(
-          BlocProvider(
-            create: (_) => BotCubit(bridge, prefs, () => {'bots_v1'}),
-            child: _buildWorkspaceApp(
-              bridge: bridge,
-              settingsCubit: await _createSettingsCubit(bridge),
-              draftService: DraftService(prefs),
-              revenueCatService: _FakeRevenueCatService(),
-              supportBannerService: await _createSupportBannerService(),
-              shellKey: shellKey,
-            ),
-          ),
-        );
-        await _pumpUi(tester);
-        final shell = shellKey.currentState!;
-        bridge.emitSessions([
-          for (final id in ['worker', 'other'])
-            _runningSession(id: id, provider: Provider.codex),
-        ]);
-        await _pumpUi(tester);
-        await tester.tap(find.byKey(ValueKey('running_session_$selected')));
-        await _pumpUi(tester);
-        await tester.tap(find.byKey(const ValueKey('bot_story_bot')));
-        await finishTransition();
+        final shell = await openWorkerChat(tester, bridge, selected);
         final chat = find.byType(BotChatScreen);
         // Track the state below the bridge/Bot key, including the live composer.
         final chatScaffold = find.descendant(

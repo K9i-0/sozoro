@@ -448,10 +448,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                       onPressed: _goToLatest,
                                     )
                                   : null,
-                              operations: _PendingOperations(
-                                thread: thread,
-                                jump: _jump,
-                              ),
+                              onJump: _jump,
                               child: _Timeline(
                                 sentImages: _draft.sentImages,
                                 thread: thread,
@@ -528,70 +525,6 @@ class _ChatMenu extends StatelessWidget {
           icon: Semantics(expanded: controller.isOpen, child: Icon(icon)),
           onPressed: () =>
               controller.isOpen ? controller.close() : controller.open(),
-        ),
-      ),
-    );
-  }
-}
-
-class _PendingOperations extends StatelessWidget {
-  const _PendingOperations({required this.thread, required this.jump});
-  final BotThread thread;
-  final ValueChanged<String> jump;
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final pending = thread.operations
-        .where((op) => op.pending)
-        .toList()
-        .reversed;
-    return SizedBox(
-      width: double.infinity,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            for (final op in pending)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ActionChip(
-                  key: ValueKey('bot_pending_${op.id}'),
-                  visualDensity: VisualDensity.compact,
-                  backgroundColor: colors.primary.withValues(alpha: .08),
-                  side: BorderSide(
-                    color: colors.primary.withValues(alpha: .18),
-                  ),
-                  shape: const StadiumBorder(),
-                  labelStyle: theme.textTheme.labelMedium?.copyWith(
-                    color: colors.primary,
-                  ),
-                  avatar: Icon(
-                    op.approval || op.proposed
-                        ? Icons.pending_actions
-                        : Icons.schedule,
-                    color: colors.primary,
-                    size: 16,
-                  ),
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 208),
-                    child: Text(
-                      [
-                        operationStatus(l, op),
-                        op.target?.name ??
-                            op.project ??
-                            operationName(l, op.kind),
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  onPressed: () => jump(op.id),
-                ),
-              ),
-          ],
         ),
       ),
     );

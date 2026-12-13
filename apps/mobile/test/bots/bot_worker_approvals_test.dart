@@ -10,6 +10,8 @@ import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/widgets/session_card.dart';
+import 'package:ccpocket/widgets/session_card/header_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,6 +40,24 @@ BotJson _worker(
   },
 };
 
+BotJson _operation(String id, String sessionId, String? conversationId) => {
+  'id': id,
+  'createdAt': 1,
+  'updatedAt': 2,
+  'status': 'sent',
+  'live': true,
+  'action': {'kind': 'send', 'prompt': 'Review code', 'targetId': sessionId},
+  'target': {
+    'sessionId': sessionId,
+    'provider': 'codex',
+    'name': 'Review',
+    'conversationId': conversationId,
+    'projectId': 'p',
+    'projectName': 'App',
+    'checkedAt': 1,
+  },
+};
+
 class _Bots extends BotCubit {
   _Bots(BridgeService bridge, SharedPreferences prefs)
     : super(
@@ -48,7 +68,11 @@ class _Bots extends BotCubit {
             : bridge.botCapabilities,
       );
   final chat = <BotJson>[];
-  void show({List<String> ids = const ['a', 'b', 'c'], String? unowned}) {
+  void show({
+    List<String> ids = const ['a', 'b', 'c'],
+    String? unowned,
+    List<BotJson> operations = const [],
+  }) {
     final thread = BotThread({
       'supportsChatFiles': true,
       'bot': {
@@ -58,6 +82,7 @@ class _Bots extends BotCubit {
         'provider': 'codex',
         'projectIds': ['p'],
       },
+      'operations': operations,
       'targets': [
         for (final id in ids)
           {
@@ -234,6 +259,95 @@ void main() {
       await tap(tester, 'worker_approvals_close');
       expect(actions, isEmpty);
       expect(find.byTooltip('Awaiting approval · 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'worker cards keep reply links with their conversation in a narrow panel',
+    (tester) async {
+      await mount(tester, [
+        for (final id in ['a', 'b'])
+          {
+            ..._worker(id),
+            'name': 'Review',
+            'pendingPermission': null,
+            'status': id == 'a' ? 'idle' : 'running',
+            'lastMessage': 'Update from $id',
+          },
+      ]);
+      bots.show(
+        ids: ['a', 'b'],
+        operations: [
+          _operation('reply', 'previous-b', 'thread-b'),
+          _operation('stale', 'a', 'another-thread'),
+        ],
+      );
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      await tester.enterText(key('bot_chat_input'), 'Keep draft');
+      await tester.pumpAndSettle();
+      await tap(tester, 'bot_worker_approvals');
+      final cards = find.byType(RunningSessionCard);
+      expect(cards, findsNWidgets(2));
+      final second = find.ancestor(of: key('worker_review_b'), matching: cards);
+      expect(
+        find.descendant(of: second, matching: find.text('Review')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: second, matching: find.text('Update from b')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: second, matching: find.text('Running')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: second, matching: find.text('App')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: second, matching: key('bot_pending_reply')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: cards, matching: key('bot_pending_stale')),
+        findsNothing,
+      );
+      expect(key('bot_pending_stale'), findsOneWidget);
+      expect(key('running_session_pin_b_button'), findsNothing);
+      expect(key('bot_origin_start-b'), findsNothing);
+      expect(
+        tester
+            .widgetList<SessionProjectBadge>(
+              find.descendant(
+                of: cards,
+                matching: find.byType(SessionProjectBadge),
+              ),
+            )
+            .every((badge) => badge.heroTag == null),
+        isTrue,
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 750);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: second,
+          matching: find.text('Awaiting reply · Review · b'),
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, 'bot_pending_reply');
+      expect(
+        find.byKey(const ValueKey<(String, String?)>(('timeline', 'reply'))),
+        findsOneWidget,
+      );
+      expect(key('worker_approvals_close'), findsNothing);
+      expect(key('bot_latest').hitTestable(), findsOneWidget);
+      expect(find.text('Keep draft'), findsOneWidget);
+      expect(key('bot_send').hitTestable(), findsOneWidget);
+      expect(actions, isEmpty);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -579,8 +693,16 @@ void main() {
         },
       ),
     ]);
+    bots.show(operations: [_operation('reply', 'b', 'thread-b')]);
+    await tester.pumpAndSettle();
     await tap(tester, 'bot_worker_approvals');
     expect(key('worker_approve'), findsNothing);
+    await tester.enterText(key('ask_custom_text_input'), 'Unsent answer');
+    await tester.pumpAndSettle();
+    await tap(tester, 'bot_pending_reply');
+    expect(find.text('Unsent answer'), findsOneWidget);
+    expect(key('bot_latest'), findsOneWidget);
+    expect(actions, isEmpty);
     await tester.ensureVisible(find.text('Green'));
     await tester.tap(find.text('Green'));
     await tester.pumpAndSettle();

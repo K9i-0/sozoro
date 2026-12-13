@@ -6,6 +6,7 @@ import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../widgets/auto_review_escalation_badge.dart';
 import '../../widgets/bubbles/ask_user_question_widget.dart';
+import '../../widgets/session_card.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
@@ -26,10 +27,11 @@ class BotWorkerPanel extends StatefulWidget {
     this.latest,
     this.instructionActive = false,
     this.scheduleActive = false,
-    required this.operations,
+    required this.onJump,
   });
   final BotThread thread;
-  final Widget child, operations;
+  final Widget child;
+  final ValueChanged<String> onJump;
   final VoidCallback? onRequest, onSchedule;
   final bool instructionActive, scheduleActive;
   final Widget? latest;
@@ -220,12 +222,19 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                             child: _WorkerList(
                               thread: thread,
+                              compact: height < 320,
                               pending: pending,
                               selection: _selection,
                               failed: _failed,
                               onSelect: _select,
                               onRespond: _respond,
-                              operations: operations ? widget.operations : null,
+                              onJump: (id) {
+                                // Closing the last question view discards its draft.
+                                if (_selection?.request.usesAskUserUi != true) {
+                                  _select(null, open: false);
+                                }
+                                widget.onJump(id);
+                              },
                             ),
                           ),
                         ),
@@ -244,20 +253,22 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
 class _WorkerList extends StatelessWidget {
   const _WorkerList({
     required this.thread,
+    required this.compact,
     required this.pending,
     required this.selection,
     required this.failed,
     required this.onSelect,
     required this.onRespond,
-    required this.operations,
+    required this.onJump,
   });
   final BotThread thread;
+  final bool compact;
   final List<WorkerApproval> pending;
   final WorkerApproval? selection;
   final bool failed;
   final ValueChanged<WorkerApproval?> onSelect;
   final void Function(WorkerApproval, WorkerDecision, [String?]) onRespond;
-  final Widget? operations;
+  final ValueChanged<String> onJump;
 
   @override
   Widget build(BuildContext context) {
@@ -281,6 +292,32 @@ class _WorkerList extends StatelessWidget {
         if (worker.owned && !requests.containsKey(worker.id)) worker,
     ];
 
+    // Follow the same conversation across session restarts. Older targets
+    // without a conversation ID can only be matched by session ID.
+    final conversations = {
+      for (final worker in workers)
+        if (worker.conversationId != null)
+          (worker.provider, worker.conversationId): worker,
+    };
+    final sessionsById = {
+      for (final worker in workers) (worker.provider, worker.id): worker,
+    };
+    final byWorker = <String, List<BotOperation>>{};
+    final other = <BotOperation>[];
+    for (final op in thread.operations.reversed.where((op) => op.pending)) {
+      final target = op.target;
+      final owner = target == null
+          ? null
+          : target.conversationId == null
+          ? sessionsById[(target.provider, target.id)]
+          : conversations[(target.provider, target.conversationId)];
+      if (owner == null) {
+        other.add(op);
+      } else {
+        (byWorker[owner.id] ??= []).add(op);
+      }
+    }
+
     final names = <String, String>{};
     final seen = <String>{};
     final duplicates = <String>{};
@@ -292,6 +329,13 @@ class _WorkerList extends StatelessWidget {
       names[worker.id] = name;
       if (!seen.add(name)) duplicates.add(name);
     }
+    // A short viewport may show only the foot of the card.
+    String? pendingLabel(BotSource worker) {
+      if (!compact) return null;
+      final name = names[worker.id]!;
+      return duplicates.contains(name) ? '$name · ${worker.id}' : name;
+    }
+
     return Column(
       children: [
         if (failed || selected != null && current == null)
@@ -302,10 +346,17 @@ class _WorkerList extends StatelessWidget {
             worker: worker,
             name: names[worker.id]!,
             duplicate: duplicates.contains(names[worker.id]),
-            status:
-                sessions[(worker.id, worker.provider, worker.conversationId)]
-                    ?.status ??
-                worker.status,
+            session:
+                sessions[(worker.id, worker.provider, worker.conversationId)] ??
+                requests[worker.id]?.session,
+            operations: [
+              for (final op in byWorker[worker.id] ?? const <BotOperation>[])
+                _PendingOperation(
+                  operation: op,
+                  label: pendingLabel(worker),
+                  jump: onJump,
+                ),
+            ],
             request: requests[worker.id],
             onOpen: () => openBotSource(context, worker, thread),
             onSelect: onSelect,
@@ -322,7 +373,21 @@ class _WorkerList extends StatelessWidget {
                   )
                 : null,
           ),
-        ?operations,
+        if (other.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final op in other)
+                _PendingOperation(
+                  operation: op,
+                  jump: onJump,
+                  label:
+                      op.target?.name ??
+                      op.project ??
+                      operationName(l, op.kind),
+                ),
+            ],
+          ),
       ],
     );
   }
@@ -334,7 +399,8 @@ class _WorkerCard extends StatelessWidget {
     required this.worker,
     required this.name,
     required this.duplicate,
-    required this.status,
+    required this.session,
+    required this.operations,
     required this.request,
     required this.details,
     required this.onOpen,
@@ -343,7 +409,8 @@ class _WorkerCard extends StatelessWidget {
   final BotSource worker;
   final String name;
   final bool duplicate;
-  final String? status;
+  final SessionInfo? session;
+  final List<Widget> operations;
   final WorkerApproval? request;
   final Widget? details;
   final VoidCallback onOpen;
@@ -351,74 +418,120 @@ class _WorkerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
-
+    final info =
+        session?.copyWith(name: name) ??
+        SessionInfo(
+          id: worker.id,
+          provider: worker.provider,
+          claudeSessionId: worker.conversationId,
+          name: name,
+          projectPath: '',
+          createdAt: '',
+          lastActivityAt: '',
+          status: worker.status ?? '',
+          lastMessage: worker.lastMessage ?? '',
+        );
     final statusText = request != null
         ? l.botApproval
-        : switch (status) {
+        : switch (info.status) {
             'idle' => l.liteModeIdle,
             'running' => l.liteModeRunning,
             'starting' => l.liteModeStarting,
             'waiting_approval' => l.liteModeWaiting,
             'compacting' => l.liteModeCompacting,
-            _ => status,
+            '' => l.botUnknown,
+            _ => info.status,
           };
-    return Card(
-      color: colors.surfaceContainerHighest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: details == null
-            ? BorderSide.none
-            : BorderSide(color: colors.primary),
-      ),
-      child: Column(
-        children: [
-          ListTile(
-            key: ValueKey('worker_review_${worker.id}'),
-            dense: true,
-            minLeadingWidth: 10,
-            horizontalTitleGap: 10,
-            leading: Icon(
-              Icons.circle,
-              size: 10,
-              color: request != null
-                  ? Colors.amber
-                  : status == 'running'
-                  ? Colors.green
-                  : colors.outline,
-            ),
-            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-              [
-                botProviderName(worker.provider),
-                worker.project,
-                ?statusText,
-              ].join(' · '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: Icon(
-              details == null ? Icons.chevron_right_rounded : Icons.expand_more,
-            ),
-            onTap: request == null
-                ? onOpen
-                : () => onSelect(details == null ? request : null),
-          ),
-          if (duplicate && details == null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  worker.id,
-                  style: Theme.of(context).textTheme.bodySmall,
+    return Column(
+      children: [
+        RunningSessionCard(
+          session: info,
+          projectNameOverride: worker.project.isEmpty ? null : worker.project,
+          isSelected: details != null,
+          onTap: request == null
+              ? onOpen
+              : () => onSelect(details == null ? request : null),
+          embedded: (
+            status: Row(
+              key: ValueKey('worker_review_${worker.id}'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 116),
+                  child: Text(
+                    statusText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: request == null
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.primary,
+                    ),
+                  ),
                 ),
-              ),
+                Icon(
+                  details == null
+                      ? Icons.chevron_right_rounded
+                      : Icons.expand_more,
+                  size: 16,
+                ),
+              ],
             ),
-          ?details,
-        ],
+            footer: operations.isEmpty && (!duplicate || details != null)
+                ? null
+                : Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (duplicate && details == null)
+                        Text(worker.id, style: theme.textTheme.bodySmall),
+                      ...operations,
+                    ],
+                  ),
+          ),
+        ),
+        ?details,
+      ],
+    );
+  }
+}
+
+class _PendingOperation extends StatelessWidget {
+  const _PendingOperation({
+    required this.operation,
+    required this.label,
+    required this.jump,
+  });
+  final BotOperation operation;
+  final String? label;
+  final ValueChanged<String> jump;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final op = operation;
+    return ActionChip(
+      key: ValueKey('bot_pending_${op.id}'),
+      visualDensity: VisualDensity.compact,
+      backgroundColor: colors.primary.withValues(alpha: .08),
+      side: BorderSide(color: colors.primary.withValues(alpha: .18)),
+      shape: const StadiumBorder(),
+      labelStyle: theme.textTheme.labelMedium?.copyWith(color: colors.primary),
+      avatar: Icon(
+        op.approval || op.proposed ? Icons.pending_actions : Icons.schedule,
+        color: colors.primary,
+        size: 16,
       ),
+      label: Text(
+        [operationStatus(l, op), ?label].join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onPressed: () => jump(op.id),
     );
   }
 }
@@ -449,6 +562,7 @@ class _ReviewDetails extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(provider, style: theme.textTheme.labelMedium),
           Text(
             '${worker.id} · ${session.worktreePath ?? session.projectPath}',
             style: theme.textTheme.bodySmall,

@@ -22,6 +22,10 @@ export 'session_card/recent_session_card.dart';
 /// Card for a currently running session
 class RunningSessionCard extends StatefulWidget {
   final SessionInfo session;
+
+  /// Embedded lists supply their own status and actions. Keep the session
+  /// appearance without pin, navigation links or standalone approval controls.
+  final ({Widget status, Widget? footer})? embedded;
   final String? projectNameOverride;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -40,6 +44,7 @@ class RunningSessionCard extends StatefulWidget {
   const RunningSessionCard({
     super.key,
     required this.session,
+    this.embedded,
     this.projectNameOverride,
     required this.onTap,
     this.onLongPress,
@@ -126,7 +131,9 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
             : appColors.statusIdle,
     };
 
-    final permission = session.pendingPermission;
+    final permission = widget.embedded == null
+        ? session.pendingPermission
+        : null;
     final hasPermission = permission != null;
     final queuedInput = session.queuedInput;
     final isPlanApproval =
@@ -181,6 +188,7 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
               children: [
                 _RunningSessionCardHeader(
                   sessionId: session.id,
+                  trailing: widget.embedded?.status,
                   sessionName: hasName ? sessionName : null,
                   visualStatus: visualStatus,
                   statusDetail: statusDetail,
@@ -323,6 +331,7 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
                       ],
                       _RunningSessionCardMetaRow(
                         session: session,
+                        embedded: widget.embedded != null,
                         projectName: projectName,
                         provider: provider,
                         providerStyle: providerStyle,
@@ -336,6 +345,10 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
                         isCompacting: isCompacting,
                         isWorktree: isWorktree,
                       ),
+                      if (widget.embedded?.footer case final footer?) ...[
+                        const SizedBox(height: 4),
+                        footer,
+                      ],
                     ],
                   ),
                 ),
@@ -367,6 +380,7 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
 
 class _RunningSessionCardHeader extends StatelessWidget {
   final String sessionId;
+  final Widget? trailing;
   final String? sessionName;
   final SessionVisualStatus visualStatus;
   final String? statusDetail;
@@ -380,6 +394,7 @@ class _RunningSessionCardHeader extends StatelessWidget {
 
   const _RunningSessionCardHeader({
     required this.sessionId,
+    required this.trailing,
     required this.sessionName,
     required this.visualStatus,
     required this.statusDetail,
@@ -455,28 +470,34 @@ class _RunningSessionCardHeader extends StatelessWidget {
             ),
           ),
         ),
-        SessionCardHeaderTapRegion(
-          key: ValueKey('running_session_pin_${sessionId}_hit'),
-          onTap: onTogglePinned,
-          padding: EdgeInsets.fromLTRB(
-            6,
-            6,
-            onStop != null ? 3 : 10,
-            bottomPad,
-          ),
-          child: SizedBox(
-            height: 24,
-            child: Center(
-              child: PinToggleButton(
-                key: ValueKey('running_session_pin_${sessionId}_button'),
-                isPinned: isPinned,
-                onPressed: onTogglePinned,
-                pinTooltip: l.pin,
-                unpinTooltip: l.unpin,
+        if (trailing != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(4, 8, 10, bottomPad),
+            child: trailing!,
+          )
+        else
+          SessionCardHeaderTapRegion(
+            key: ValueKey('running_session_pin_${sessionId}_hit'),
+            onTap: onTogglePinned,
+            padding: EdgeInsets.fromLTRB(
+              6,
+              6,
+              onStop != null ? 3 : 10,
+              bottomPad,
+            ),
+            child: SizedBox(
+              height: 24,
+              child: Center(
+                child: PinToggleButton(
+                  key: ValueKey('running_session_pin_${sessionId}_button'),
+                  isPinned: isPinned,
+                  onPressed: onTogglePinned,
+                  pinTooltip: l.pin,
+                  unpinTooltip: l.unpin,
+                ),
               ),
             ),
           ),
-        ),
         if (onStop != null)
           SessionCardHeaderTapRegion(
             key: const ValueKey('running_session_stop_hit'),
@@ -491,6 +512,7 @@ class _RunningSessionCardHeader extends StatelessWidget {
 
 class _RunningSessionCardMetaRow extends StatelessWidget {
   final SessionInfo session;
+  final bool embedded;
   final String projectName;
   final Provider provider;
   final ProviderStyle providerStyle;
@@ -506,6 +528,7 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
 
   const _RunningSessionCardMetaRow({
     required this.session,
+    required this.embedded,
     required this.projectName,
     required this.provider,
     required this.providerStyle,
@@ -550,7 +573,7 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
 
     return Row(
       children: [
-        if (session.botOrigin case final origin?)
+        if (session.botOrigin case final origin? when !embedded)
           BotOriginBadge(origin: origin),
         Flexible(
           child: ConstrainedBox(
@@ -559,7 +582,7 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
               projectName: projectName,
               provider: provider,
               providerStyle: providerStyle,
-              heroTag: 'project_name_${session.id}',
+              heroTag: embedded ? null : 'project_name_${session.id}',
             ),
           ),
         ),
