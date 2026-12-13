@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.147.0] - 2026-12-13
+
+### Added
+
+- Bots can start a worker in one registered folder of a multi-folder project and keep that scope when resuming the work.
+- Session history can be filtered by launch origin or by bot before pagination. The Bridge also reports worker failures and interruptions to the app.
+
+### Fixed
+
+- Restarting the Bridge during a bot request now records the interruption as a restart. The app can distinguish it from disabling bots.
+
 ## [1.146.0] - 2026-12-13
 
 ### Added
