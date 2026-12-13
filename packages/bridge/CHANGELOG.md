@@ -2,6 +2,22 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.144.0] - 2026-12-13
+
+### Added
+
+- Support bot personas (`bot_persona_v1`, stored in `SOUL.md` and injected into chats, reports, and calls) and flexible recurring or one-shot schedules (`bot_schedules_v1`) with automatic migration from legacy watches.
+
+### Changed
+
+- Switch the session MCP server name from `ccpocket` to `sozoro` (`mcp__sozoro__*`) and update session messaging and handoff markers to `[sozoro ...]`, while still accepting legacy `mcp__ccpocket__*` tool names and `[ccpocket ...]` markers in transcripts and Lite mode.
+
+### Fixed
+
+- Resolve bot worker replies during active turns and by flexible target matching.
+- Inherit saved provider permissions when starting bot workers.
+- Report Antigravity sessions as waiting while a turn pauses for background work.
+
 ## [1.143.0] - 2026-12-13
 
 ### Added
