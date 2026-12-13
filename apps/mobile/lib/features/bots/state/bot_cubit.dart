@@ -25,6 +25,7 @@ class BotCubit extends Cubit<BotState> {
        _audioFactory = audioFactory ?? BotWebRtcAudio.new,
        super(
          BotState(
+           checkingSupport: true,
            display:
                BotDisplay.values
                    .where((v) => v.name == prefs.getString(_display))
@@ -87,7 +88,7 @@ class BotCubit extends Cubit<BotState> {
   static const _remember = 'bot_call_choices_v1';
   final BridgeServiceBase bridge;
   final SharedPreferences prefs;
-  final Set<String> Function() capabilities;
+  final Set<String>? Function() capabilities;
   final BotClient client;
   final AudioFactory _audioFactory;
   final String? Function()? bridgeIdentity;
@@ -107,7 +108,7 @@ class BotCubit extends Cubit<BotState> {
   ValueChanged<String>? onOpen;
   ValueChanged<BotProfile>? onReport;
 
-  void _reset({bool keepSupport = false}) {
+  void _reset({bool keepSupport = false, bool checkingSupport = true}) {
     _generation++;
     _debounce?.cancel();
     _debounce = null;
@@ -120,6 +121,7 @@ class BotCubit extends Cubit<BotState> {
         display: state.display,
         botsFirst: state.botsFirst,
         botsSelected: state.botsSelected,
+        checkingSupport: keepSupport ? state.checkingSupport : checkingSupport,
         supported: keepSupport && state.supported,
         canCall: keepSupport && state.canCall,
         canWatch: keepSupport && state.canWatch,
@@ -135,8 +137,11 @@ class BotCubit extends Cubit<BotState> {
   void _syncCapabilities() {
     if (!bridge.isConnected) return;
     final flags = capabilities();
+    if (flags == null) return;
     if (!flags.contains('bots_v1')) {
-      if (state.supported) _reset();
+      if (state.supported || state.checkingSupport) {
+        _reset(checkingSupport: false);
+      }
       return;
     }
     final enable = !state.supported;
@@ -144,6 +149,7 @@ class BotCubit extends Cubit<BotState> {
     if (!calls && state.activeCall != null) unawaited(hangup());
     emit(
       state.copyWith(
+        checkingSupport: false,
         supported: true,
         canCall: calls,
         canWatch: flags.contains('bot_watches_v1'),

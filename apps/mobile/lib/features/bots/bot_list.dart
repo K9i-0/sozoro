@@ -18,9 +18,7 @@ class BotStories extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<BotCubit?>();
-    if (cubit == null ||
-        !cubit.state.visible ||
-        cubit.state.showTabs(embedded)) {
+    if (cubit == null || !cubit.state.showStories(embedded)) {
       return const SizedBox.shrink();
     }
     final l = AppLocalizations.of(context);
@@ -28,7 +26,7 @@ class BotStories extends StatelessWidget {
     if (state.error != null && !state.loaded) {
       return BotErrorBanner(state.error!, retry: cubit.refresh);
     }
-    if (!state.loaded && state.bots.isEmpty) return const SizedBox.shrink();
+    final loading = !state.loaded;
 
     final first = state.bots.isEmpty;
     final scaler = MediaQuery.textScalerOf(context);
@@ -39,12 +37,30 @@ class BotStories extends StatelessWidget {
       child: SizedBox(
         height: 64 + labelSize * 1.4 + statusSize * 1.35,
         child: ListView.builder(
-          key: const ValueKey('bot_stories'),
+          key: ValueKey(loading ? 'bot_stories_loading' : 'bot_stories'),
           scrollDirection: Axis.horizontal,
           padding: EdgeInsets.zero,
           itemExtent: 74 * (labelSize / 12).clamp(1, 2.5),
-          itemCount: first ? 1 : state.bots.length + (state.canCall ? 2 : 1),
+          itemCount: loading
+              ? 6
+              : first
+              ? 1
+              : state.bots.length + (state.canCall ? 2 : 1),
           itemBuilder: (context, index) {
+            if (loading) {
+              return const ExcludeSemantics(
+                child: Column(
+                  children: [
+                    SizedBox(height: 4),
+                    _Placeholder(width: 50, height: 50),
+                    SizedBox(height: 8),
+                    _Placeholder(width: 42, height: 10),
+                    SizedBox(height: 6),
+                    _Placeholder(width: 28, height: 7),
+                  ],
+                ),
+              );
+            }
             if (first) {
               return _Story(
                 key: const ValueKey('bot_first'),
@@ -220,7 +236,13 @@ class BotOriginBadge extends StatelessWidget {
 }
 
 class BotsScreen extends StatelessWidget {
-  const BotsScreen({super.key, this.onBack, this.onSettings});
+  const BotsScreen({
+    super.key,
+    this.onBack,
+    this.onSettings,
+    this.reserveDuringHandshake = false,
+  });
+  final bool reserveDuringHandshake;
   final VoidCallback? onBack, onSettings;
 
   @override
@@ -257,7 +279,13 @@ class BotsScreen extends StatelessWidget {
             ),
         ],
       ),
-      body: !state.visible || !state.loaded
+      body:
+          (reserveDuringHandshake &&
+                  state.checkingSupport &&
+                  !state.supported) ||
+              (state.visible && !state.loaded && state.error == null)
+          ? const _BotListSkeleton()
+          : !state.visible || !state.loaded
           ? BotScreenUnavailable(
               code: !state.visible ? 'disconnected' : state.error,
             )
@@ -311,6 +339,75 @@ class BotsScreen extends StatelessWidget {
             ),
     );
   }
+}
+
+class _Placeholder extends StatelessWidget {
+  const _Placeholder({required this.width, required this.height});
+  final double width, height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(height / 2),
+    ),
+  );
+}
+
+class _BotListSkeleton extends StatelessWidget {
+  const _BotListSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: AppLocalizations.of(context).loading,
+    excludeSemantics: true,
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView.builder(
+          key: const ValueKey('bot_cards_loading'),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          itemCount: 5,
+          itemBuilder: (_, index) => const Card(
+            margin: EdgeInsets.only(bottom: 10),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _Placeholder(width: 48, height: 48),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _Placeholder(width: 110, height: 15),
+                            SizedBox(height: 7),
+                            _Placeholder(width: 72, height: 11),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 12),
+                  FractionallySizedBox(
+                    widthFactor: .85,
+                    child: _Placeholder(width: double.infinity, height: 12),
+                  ),
+                  SizedBox(height: 14),
+                  _Placeholder(width: 92, height: 18),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _BotCard extends StatelessWidget {

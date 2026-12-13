@@ -13,6 +13,7 @@ import 'package:ccpocket/features/bots/bot_settings_tile.dart';
 import 'package:ccpocket/features/bots/bot_tabs.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/bots/state/bot_state.dart';
+import 'package:ccpocket/features/session_list/widgets/session_list_loading_view.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
@@ -175,6 +176,8 @@ class _ScreenCubit extends BotCubit {
         state.copyWith(bots: [], threads: {}, loaded: loaded, display: display),
       );
 
+  void checking(BotDisplay display) =>
+      emit(BotState(display: display, checkingSupport: true));
   void disconnect() => emit(BotState(display: state.display));
   void showCall(BotCallState call) => emit(state.copyWith(activeCall: call));
 
@@ -733,6 +736,53 @@ void main() {
     expect(_key('bot_execute').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'connection skeleton reserves the story height only in story layouts',
+    (tester) async {
+      final loading = _key('bot_stories_loading');
+      cubit.checking(BotDisplay.hidden);
+      await tester.pumpWidget(_app(cubit, const SessionListLoadingView()));
+      expect(loading, findsNothing);
+      expect(find.byType(SessionListSkeleton), findsOneWidget);
+      cubit.checking(BotDisplay.tabs);
+      await tester.pump();
+      expect(loading, findsNothing);
+      await tester.pumpWidget(
+        _app(cubit, const SessionListLoadingView(embedded: true)),
+      );
+      expect(loading, findsOneWidget);
+      cubit.checking(BotDisplay.stories);
+      await tester.pumpWidget(_app(cubit, const SessionListLoadingView()));
+      final slot = tester.getRect(loading);
+      expect(_key('bot_first'), findsNothing);
+      cubit.show(_thread());
+      await tester.pump();
+      expect(tester.getRect(_key('bot_stories')), slot);
+      expect(loading, findsNothing);
+      cubit.disconnect();
+      await tester.pump();
+      expect(loading, findsNothing);
+      expect(_key('bot_stories'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'card skeleton switches directly to a bot card or the empty state',
+    (tester) async {
+      cubit.empty(loaded: false, display: BotDisplay.tabs);
+      await tester.pumpWidget(_app(cubit, const BotsScreen()));
+      expect(_key('bot_cards_loading'), findsOneWidget);
+      expect(_key('bot_create_empty'), findsNothing);
+      cubit.show(_thread(), display: BotDisplay.tabs);
+      await tester.pump();
+      expect(_key('bot_cards_loading'), findsNothing);
+      expect(_key('bot_card_bot'), findsOneWidget);
+      cubit.empty(display: BotDisplay.tabs);
+      await tester.pump();
+      expect(_key('bot_create_empty'), findsOneWidget);
+    },
+  );
 
   testWidgets('first bot occupies the same story slot and opens the editor', (
     tester,
