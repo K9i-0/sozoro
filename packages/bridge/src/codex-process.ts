@@ -1142,14 +1142,16 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     void this.bootstrap(projectPath, options);
   }
 
-  async initializeOnly(projectPath: string, timeoutMs?: number): Promise<void> {
+  async initializeOnly(projectPath: string, timeoutMs?: number, privateServer = false): Promise<void> {
     if (this.transport) {
       this.stop();
     }
     this.resetReadiness();
     try {
       this.prepareLaunch(projectPath);
-      this.launchAppServer(projectPath);
+      // A dedicated reader has no editor to receive completion updates.
+      if (privateServer) this._projectPath = null;
+      this.launchAppServer(projectPath, undefined, privateServer);
       await this.initializeRpcConnection(timeoutMs);
       this.setStatus("idle");
       this.resolveReadiness();
@@ -1157,6 +1159,24 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       this.rejectReadiness(error);
       throw error;
     }
+  }
+
+  /** MCP requires a thread. Never start a model turn or attach to a user thread. */
+  async startPetReader(timeoutMs: number) {
+    const response = asRecord(await this.request("thread/start", {
+      ephemeral: true, sandbox: "read-only", approvalPolicy: "never",
+    }, timeoutMs));
+    const threadId = asRecord(response?.thread)?.id;
+    if (typeof threadId !== "string") throw new Error("Missing Pets thread");
+    return async (tool: "pets.list_pets" | "pets.get_pet_download_link",
+      args: Record<string, unknown>, timeout: number) => {
+      const result = asRecord(await this.request("mcpServer/tool/call", {
+        threadId, server: "codex_apps", tool, arguments: args,
+      }, timeout));
+      const data = asRecord(result?.structuredContent);
+      if (result?.isError || !data) throw new Error("Pets unavailable");
+      return data;
+    };
   }
 
   async trustProject(projectPath: string): Promise<void> {
@@ -1341,6 +1361,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
   private launchAppServer(
     projectPath: string,
     options?: CodexStartOptions,
+    privateServer = false,
   ): void {
     const sandboxLog = options?.sandboxMode ?? "config";
     const approvalLog = options?.approvalPolicy ?? "config";
@@ -1349,7 +1370,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       `[codex-process] Starting app-server (cwd: ${projectPath}, sandbox: ${sandboxLog}, approval: ${approvalLog}, reviewer: ${reviewerLog}, model: ${options?.model ?? "default"}, collaboration: ${this._collaborationMode})`,
     );
 
-    const transport = options?.coordinator
+    const transport = privateServer || options?.coordinator
       ? new StdioCodexTransport(this.platform)
       : createCodexTransport(projectPath, this.platform);
     this.transport = transport;

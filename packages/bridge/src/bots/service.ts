@@ -10,7 +10,7 @@ import { sendBotPush } from "../websocket/push-notifications.js";
 import { isHandoffInProgress } from "../websocket/handlers/session-handoff.js";
 import { BotCall } from "./calls.js";
 import { assignmentGuide } from "./help.js";
-import { hostPets, prepareIcon } from "./icons.js";
+import { botPets, prepareIcon } from "./icons.js";
 import { reconcileNotes, publicNotes, TurnMemory } from "./memory.js";
 import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
 import { ProjectActions } from "./project-actions.js";
@@ -498,7 +498,7 @@ export class BotService {
         }
         return {};
       }
-      case "pets": return { pets: await hostPets() };
+      case "pets": return { pets: await botPets() };
       case "preview": {
         const icon = await prepareIcon(cmd.icon);
         return icon ? { kind: icon.kind, data: icon.bytes.toString("base64") } : {};

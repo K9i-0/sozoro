@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { CLOUD_PREFIX, cloudPets, cloudSheet } from "./cloud-pets.js";
 import sharp from "sharp";
 import { type BotIconInput, BotError, requireBot } from "./protocol.js";
 
@@ -54,6 +55,14 @@ export async function hostPets(root = PET_ROOT) {
   return pets;
 }
 
+export async function botPets(root = PET_ROOT) {
+  const [local, cloud] = await Promise.all([hostPets(root), cloudPets()]);
+  const localNames = new Set(local.map(pet => pet.name));
+  // A migrated local pet and a distinct cloud pet may have the same name.
+  return [...cloud.map(pet => localNames.has(pet.name)
+    ? { ...pet, name: "☁ " + pet.name } : pet), ...local];
+}
+
 async function petThumbnail(root: string, petId: string) {
   const pet = await petManifest(root, petId);
   const bytes = await readInside(pet.folder, pet.file, MAX_BYTES);
@@ -70,7 +79,9 @@ export async function prepareIcon(input?: BotIconInput, root = PET_ROOT) {
   if (!input || input.kind === "default") return undefined;
   try {
     let bytes: Buffer;
-    if (input.kind === "host") {
+    if (input.kind === "host" && input.petId.startsWith(CLOUD_PREFIX)) {
+      bytes = await cloudSheet(input.petId, MAX_BYTES);
+    } else if (input.kind === "host") {
       const pet = await petManifest(root, input.petId);
       bytes = await readInside(pet.folder, pet.file, MAX_BYTES);
     } else {

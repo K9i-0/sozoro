@@ -2711,6 +2711,34 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
+  it("reads Pets through a read-only ephemeral thread without a turn", async () => {
+    const proc = new CodexProcess("linux");
+    const initializing = proc.initializeOnly("/tmp/pets", 1000, true);
+    const child = fakeChildren[0];
+    const reply = (id: unknown, result: unknown) =>
+      child.stdout.emit("data", JSON.stringify({ id, result }) + "\n");
+    reply(nextOutgoingRequest(child).id, {});
+    await initializing;
+    expect(nextOutgoingNotification(child).method).toBe("initialized");
+    const starting = proc.startPetReader(1000);
+    const start = nextOutgoingRequest(child);
+    expect(start).toMatchObject({ method: "thread/start", params: {
+      ephemeral: true, sandbox: "read-only", approvalPolicy: "never",
+    } });
+    reply(start.id, { thread: { id: "pets-thread" } });
+    const call = await starting;
+    const listing = call("pets.list_pets", { limit: 20 }, 1000);
+    const request = nextOutgoingRequest(child);
+    expect(request).toMatchObject({ method: "mcpServer/tool/call", params: {
+      threadId: "pets-thread", server: "codex_apps", tool: "pets.list_pets", arguments: { limit: 20 },
+    } });
+    reply(request.id, { structuredContent: { pets: [] } });
+    expect(await listing).toEqual({ pets: [] });
+    expect(() => nextOutgoingRequest(child)).toThrow();
+    proc.stop();
+    expect(child.killed).toBe(true);
+  });
+
   it("reads account quota without creating a thread or turn", async () => {
     const proc = new CodexProcess("linux");
     const initializing = proc.initializeOnly("/tmp/project-usage", 1000);
