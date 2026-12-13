@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../bots/bot_list.dart';
 import 'section_header.dart';
 
 /// Loading state shared by Bridge connection and initial session list fetches.
 class SessionListLoadingView extends StatelessWidget {
-  const SessionListLoadingView({super.key});
+  const SessionListLoadingView({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -17,6 +19,7 @@ class SessionListLoadingView extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(12),
       children: [
+        BotStories(embedded: embedded),
         SectionHeader(
           icon: Icons.history,
           label: l.recentSessions,

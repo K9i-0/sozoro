@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/bot_tabs.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/chat_session/widgets/reconnect_banner.dart';
 import 'package:ccpocket/features/session_list/session_list_screen.dart';
 import 'package:ccpocket/features/session_list/state/session_list_cubit.dart';
@@ -192,6 +195,13 @@ void main() {
           },
         );
         final prefs = await SharedPreferences.getInstance();
+        final bots = BotCubit(
+          bridge,
+          prefs,
+          () => bridge.protocolCompatibility == null
+              ? null
+              : bridge.botCapabilities,
+        )..setDisplay(BotDisplay.tabs);
         final settingsCubit = SettingsCubit(prefs);
         final draftService = DraftService(prefs);
         final revenueCatService = _FakeRevenueCatService();
@@ -220,6 +230,7 @@ void main() {
         );
         final sessionListCubit = SessionListCubit(bridge: bridge);
         addTearDown(() async {
+          await bots.close();
           await sessionListCubit.close();
           await workspaceProjectsCubit.close();
           await projectHistoryCubit.close();
@@ -248,6 +259,7 @@ void main() {
             ],
             child: MultiBlocProvider(
               providers: [
+                BlocProvider<BotCubit>.value(value: bots),
                 BlocProvider<ConnectionCubit>.value(value: connectionCubit),
                 BlocProvider<ActiveSessionsCubit>.value(
                   value: activeSessionsCubit,
@@ -285,6 +297,7 @@ void main() {
           servers.last.sendText(
             jsonEncode({
               'type': 'session_list',
+              'protocolCapabilities': ['bots_v1'],
               'sessions': const <Map<String, dynamic>>[],
             }),
           );
@@ -313,6 +326,8 @@ void main() {
         expect(homeFinder, findsOneWidget);
         expect(find.byType(ConnectForm), findsNothing);
         expect(find.byType(SessionListLoadingView), findsNothing);
+        expect(find.byType(BotTabs), findsOneWidget);
+        expect(bots.state.supported, isTrue);
         final initialHomeElement = tester.element(homeFinder);
 
         void sendCodexUsage(int used) => servers.last.sendText(
@@ -378,6 +393,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Reconnecting…'), findsOneWidget);
 
+        // The selected Bots tab survives both transport and capability waits.
+        await tester.tap(find.byKey(const ValueKey('bot_tab_bots')));
+        await pumpUi(tester);
+        final cards = find.byKey(const ValueKey('bot_cards_loading'));
+        expect(cards, findsOneWidget);
+        expect(find.byKey(const ValueKey('bot_create')), findsNothing);
+
         // Completing the handshake clears the reconnecting label while keeping
         // the exact same HomeContent element mounted.
         final (client, server) = fakes();
@@ -395,6 +417,10 @@ void main() {
         });
         await pumpUi(tester);
 
+        expect(cards, findsOneWidget);
+        expect(bots.state.botsSelected, isTrue);
+        await tester.tap(find.byKey(const ValueKey('bot_tab_sessions')));
+        await pumpUi(tester);
         expect(find.text('Reconnecting…'), findsNothing);
         expect(homeFinder, findsOneWidget);
         expect(
@@ -406,6 +432,8 @@ void main() {
         server.sendText(jsonEncode({'type': 'session_list', 'sessions': []}));
         await pumpUi(tester);
         await expectLater(usageRequest, completes);
+        // An older Bridge without Bots removes the provisional tab bar.
+        expect(find.byType(BotTabs), findsNothing);
         sendCodexUsage(42);
         await pumpUi(tester);
         expect(

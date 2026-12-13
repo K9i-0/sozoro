@@ -297,7 +297,9 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
             create: (_) => BotCubit(
               bridge,
               prefs,
-              () => bridge.botCapabilities,
+              () => bridge.protocolCompatibility == null
+                  ? null
+                  : bridge.botCapabilities,
               bridgeIdentity: () => bridge.promptHistoryBridgeId,
             ),
             lazy: false,

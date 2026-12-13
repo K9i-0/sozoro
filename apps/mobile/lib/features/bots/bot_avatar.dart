@@ -119,6 +119,7 @@ class _BotAvatarState extends State<BotAvatar> {
   void didUpdateWidget(BotAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.bot?.icon != widget.bot?.icon ||
+        oldWidget.bot?.iconKind != widget.bot?.iconKind ||
         oldWidget.bot?.id != widget.bot?.id) {
       _load();
     }
@@ -177,7 +178,7 @@ class _BotAvatarState extends State<BotAvatar> {
                         colors.surface,
                       ),
                       child: FutureBuilder<BotArtwork>(
-                        key: ValueKey((bot?.id, bot?.icon)),
+                        key: ValueKey((bot?.id, bot?.icon, bot?.iconKind)),
                         future: _art,
                         builder: (context, snapshot) {
                           final image = widget.preview ?? snapshot.data;

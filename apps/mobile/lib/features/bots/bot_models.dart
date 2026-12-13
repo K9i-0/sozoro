@@ -58,6 +58,7 @@ class BotProfile {
             projectId: note['projectId'] as String?,
           ),
       ],
+      iconKind = json['icon']?['kind'] as String?,
       icon = json['icon']?['revision'] as String?,
       lastMessage = json['lastMessage'] as String?,
       unread = json['unread'] as String?,
@@ -75,7 +76,7 @@ class BotProfile {
       sessionIds = botIds(json['sessionIds']);
 
   final String id, name, provider, model, effort, role, persona, memory;
-  final String? lastMessage, icon, unread, reportSessionId, error;
+  final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
   final int version, workers, pending, watchCount, scheduleCount;
   final bool busy, waiting, calling, autoMemory;
   final List<BotNote> notes;

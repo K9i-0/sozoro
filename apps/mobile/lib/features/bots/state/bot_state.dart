@@ -13,6 +13,7 @@ abstract class BotState with _$BotState {
     @Default(false) bool botsFirst,
     @Default(false) bool botsSelected,
     @Default(false) bool supported,
+    @Default(false) bool checkingSupport,
     @Default(false) bool canCall,
     @Default(false) bool canWatch,
     @Default(false) bool canSetEffort,
@@ -46,8 +47,12 @@ abstract class BotState with _$BotState {
   }
 
   BotProfile? bot(String id) => bots.where((b) => b.id == id).firstOrNull;
+  // Reserve layout during negotiation without enabling commands.
   bool showTabs(bool embedded) =>
-      visible && !embedded && display == BotDisplay.tabs;
+      (supported || checkingSupport) && !embedded && display == BotDisplay.tabs;
+  bool showStories(bool embedded) =>
+      (visible || (checkingSupport && display != BotDisplay.hidden)) &&
+      !showTabs(embedded);
   List<BotProject> assigned(BotProfile bot) =>
       projects.where((p) => bot.projectIds.contains(p.id)).toList();
 }

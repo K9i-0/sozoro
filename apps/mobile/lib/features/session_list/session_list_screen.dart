@@ -2574,7 +2574,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     final shell = WorkspaceShellScreen.maybeOf(context);
     final bots = context.select<BotCubit?, (bool, bool, bool)>(
       (c) => (
-        c?.state.showTabs(widget.embedded) ?? false,
+        canDisconnect && (c?.state.showTabs(widget.embedded) ?? false),
         c?.state.botsSelected ?? false,
         c?.state.botsFirst ?? false,
       ),
@@ -2676,7 +2676,7 @@ class _SessionListScreenState extends State<SessionListScreen>
                   ),
                 ),
               )
-            : showConnectedUI || hasStrip
+            : showConnectedUI || hasStrip || botsActive
             ? null
             : chrome.wrapAppBar(
                 AppBar(
@@ -2713,7 +2713,10 @@ class _SessionListScreenState extends State<SessionListScreen>
                   TickerMode(enabled: !botsActive, child: body),
                   TickerMode(
                     enabled: botsActive,
-                    child: BotsScreen(onSettings: _openSettings),
+                    child: BotsScreen(
+                      onSettings: _openSettings,
+                      reserveDuringHandshake: true,
+                    ),
                   ),
                 ],
               )
@@ -2995,7 +2998,7 @@ class _SessionListScreenState extends State<SessionListScreen>
 
     if (_isAutoConnecting ||
         connectionState == BridgeConnectionState.connecting) {
-      return const SessionListLoadingView();
+      return SessionListLoadingView(embedded: widget.embedded);
     }
 
     return _ConnectFormWidget(
