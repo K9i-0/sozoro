@@ -57,7 +57,7 @@ class ComposerSkillButton {
 ///
 /// Pure presentation — all actions are dispatched via callbacks.
 ///
-/// Desktop keyboard shortcuts (handled in [_InputTextField]):
+/// Desktop keyboard shortcuts (handled in [ComposerInputTextField]):
 /// - Tab: indent current line(s)
 /// - Shift+Tab: dedent current line(s)
 /// - Active completion overlays handle navigation/selection first.
@@ -223,14 +223,14 @@ class ChatInputBar extends StatelessWidget {
               onClear: onClearDiffSelection,
             ),
           if (attachedImages.isNotEmpty)
-            _ImagePreview(
+            ComposerImagePreview(
               images: attachedImages,
               onClearImage: onClearImage,
               editableSketchIndices: editableSketchIndices,
               onEditSketch: onEditSketch,
               onAnnotateImage: onAnnotateImage,
             ),
-          _InputTextField(
+          ComposerInputTextField(
             controller: inputController,
             status: status,
             hintText: hintText,
@@ -272,7 +272,7 @@ class ChatInputBar extends StatelessWidget {
                 _SkillButton(spec: skillButton, onTap: onSkillButton ?? () {}),
               ],
               const SizedBox(width: 4),
-              _AttachButton(
+              ComposerAttachButton(
                 hasAttachment: attachedImages.isNotEmpty,
                 imageCount: attachedImages.length,
                 onTap: onAttachImage,
@@ -504,8 +504,9 @@ class _SkillButton extends StatelessWidget {
   }
 }
 
-class _AttachButton extends StatelessWidget {
-  const _AttachButton({
+class ComposerAttachButton extends StatelessWidget {
+  const ComposerAttachButton({
+    super.key,
     required this.hasAttachment,
     required this.imageCount,
     required this.onTap,
@@ -583,8 +584,9 @@ class _HistoryButton extends StatelessWidget {
   }
 }
 
-class _ImagePreview extends StatelessWidget {
-  const _ImagePreview({
+class ComposerImagePreview extends StatelessWidget {
+  const ComposerImagePreview({
+    super.key,
     required this.images,
     required this.onClearImage,
     required this.editableSketchIndices,
@@ -818,8 +820,14 @@ class _DiffPreview extends StatelessWidget {
   }
 }
 
-class _InputTextField extends StatefulWidget {
-  const _InputTextField({
+class ComposerInputTextField extends StatefulWidget {
+  const ComposerInputTextField({
+    super.key,
+    this.fieldKey = const ValueKey('message_input'),
+    this.readOnly = false,
+    this.maxLength,
+    this.decoration,
+    this.capitalization = TextCapitalization.none,
     required this.controller,
     required this.status,
     this.hintText,
@@ -836,6 +844,11 @@ class _InputTextField extends StatefulWidget {
     this.onIndent,
     this.onDedent,
   });
+  final Key fieldKey;
+  final bool readOnly;
+  final int? maxLength;
+  final InputDecoration? decoration;
+  final TextCapitalization capitalization;
   final TextEditingController controller;
   final ProcessStatus status;
   final String? hintText;
@@ -873,12 +886,12 @@ class _InputTextField extends StatefulWidget {
   final VoidCallback? onDedent;
 
   @override
-  State<_InputTextField> createState() => _InputTextFieldState();
+  State<ComposerInputTextField> createState() => _ComposerInputTextFieldState();
 }
 
-class _InputTextFieldState extends State<_InputTextField>
+class _ComposerInputTextFieldState extends State<ComposerInputTextField>
     with WidgetsBindingObserver {
-  static _InputTextFieldState? _androidImeOwner;
+  static _ComposerInputTextFieldState? _androidImeOwner;
 
   late final FocusNode _focusNode;
   late final ScrollController _scrollController;
@@ -902,7 +915,7 @@ class _InputTextFieldState extends State<_InputTextField>
   }
 
   @override
-  void didUpdateWidget(covariant _InputTextField oldWidget) {
+  void didUpdateWidget(covariant ComposerInputTextField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imagePasteShortcut != widget.imagePasteShortcut) {
       _syncNativePasteBridge();
@@ -1029,7 +1042,7 @@ class _InputTextFieldState extends State<_InputTextField>
   }
 
   bool _handleNativeTextPaste(String text) {
-    if (!_focusNode.hasFocus || text.isEmpty) return false;
+    if (widget.readOnly || !_focusNode.hasFocus || text.isEmpty) return false;
     _insertTextAtSelection(text);
     return true;
   }
@@ -1043,6 +1056,7 @@ class _InputTextFieldState extends State<_InputTextField>
   /// In the default mode (Cmd+V on macOS, Ctrl+V elsewhere), text paste stays
   /// native while clipboard images are still probed asynchronously.
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (widget.readOnly) return KeyEventResult.ignored;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
@@ -1398,36 +1412,44 @@ class _InputTextFieldState extends State<_InputTextField>
       child: Scrollbar(
         controller: _scrollController,
         child: TextField(
-          key: const ValueKey('message_input'),
+          key: widget.fieldKey,
+          readOnly: widget.readOnly,
+          maxLength: widget.maxLength,
+          textCapitalization: widget.capitalization,
           focusNode: _focusNode,
           controller: widget.controller,
           scrollController: _scrollController,
           undoController: _undoController,
-          decoration: InputDecoration(
-            hintText: widget.hintText ?? l.messagePlaceholder,
-            filled: true,
-            fillColor: FrostedComposer.fill(context, cs.surfaceContainerLow),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(24),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(24),
-              borderSide: BorderSide(color: cs.outlineVariant, width: 0.5),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(24),
-              borderSide: BorderSide(
-                color: cs.primary.withValues(alpha: 0.5),
-                width: 1.5,
+          decoration:
+              widget.decoration ??
+              InputDecoration(
+                hintText: widget.hintText ?? l.messagePlaceholder,
+                filled: true,
+                fillColor: FrostedComposer.fill(
+                  context,
+                  cs.surfaceContainerLow,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: cs.outlineVariant, width: 0.5),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(
+                    color: cs.primary.withValues(alpha: 0.5),
+                    width: 1.5,
+                  ),
+                ),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
               ),
-            ),
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 10,
-            ),
-          ),
           enabled: widget.status != ProcessStatus.starting,
           autofillHints: null,
           maxLines: isDesktopPlatform ? 12 : 6,

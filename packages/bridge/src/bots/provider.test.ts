@@ -36,7 +36,7 @@ function fixture(overrides: Partial<BotRecord>, ephemeral = false) {
     return true;
   });
   cleanups.push(() => { agent.stop(); rmSync(folder, { recursive: true, force: true }); });
-  return { start, input, ready, run: () => agent.run("test", { definitions: [], call: vi.fn() }) };
+  return { agent, start, input, ready, run: () => agent.run("test", { definitions: [], call: vi.fn() }) };
 }
 
 it("applies an explicit ACP thought level to the selected family", async () => {
@@ -128,4 +128,16 @@ it("never resumes the regular ACP conversation for one-off project selection", a
   const { start, run } = fixture({}, true);
   await run();
   expect(start.mock.calls[0][1].sessionId).toBeUndefined();
+});
+
+it("checks ACP media capability before dispatching mixed content", async () => {
+  const { agent, input } = fixture({});
+  const host = { definitions: [], call: vi.fn() };
+  const images = [{ mimeType: "image/png" as const, base64: "YQ==" }];
+  const attachments = [{ mimeType: "audio/wav", name: "a.wav", base64: "Yg==" }];
+  await expect(agent.run("read", host, { images, attachments })).rejects.toThrow("unsupported_media");
+  expect(input).not.toHaveBeenCalled();
+  vi.spyOn(AntigravityProcess.prototype, "supportsMediaAttachments", "get").mockReturnValue(true);
+  await agent.run("read", host, { images, attachments });
+  expect(input).toHaveBeenCalledWith("read", images, attachments);
 });

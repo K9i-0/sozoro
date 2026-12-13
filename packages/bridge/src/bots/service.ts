@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { WebSocket } from "ws";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { normalizeCodexReasoningEffortForModel } from "../codex-process.js";
+import { summarizeMediaAttachments } from "../media-attachments.js";
 import { sendBotPush } from "../websocket/push-notifications.js";
 import { isHandoffInProgress } from "../websocket/handlers/session-handoff.js";
 import { BotCall } from "./calls.js";
@@ -14,7 +15,7 @@ import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
 import { ProjectActions } from "./project-actions.js";
 import { ledgerPastSessions, listBotPastSessions, readBotPastSession } from "./past-sessions.js";
 import {
-  type BotCommand, type BotConfig, type BotMessage, type BotOperation, type BotRecord, type BotSchedule, type BotWatch,
+  type BotFiles, type BotCommand, type BotConfig, type BotMessage, type BotOperation, type BotRecord, type BotSchedule, type BotWatch,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext,
 } from "./protocol.js";
 import { type BotAgent, INSTRUCTIONS, ProviderAgent, TOOL_VERSION } from "./provider.js";
@@ -28,10 +29,25 @@ import { describeCheck, type runCheck, WatchRunner } from "./watches.js";
 
 type Chat = Extract<BotCommand, { op: "chat" }>;
 type Turn =
-  | { via: "user"; selectedProjects?: Chat["selectedProjects"]; device?: Chat["device"]; text: string; shared: string[]; scheduleContext?: ScheduleContext }
+  | { via: "user"; files?: BotFiles; selectedProjects?: Chat["selectedProjects"]; device?: Chat["device"]; text: string; shared: string[]; scheduleContext?: ScheduleContext }
   | { via: "reply"; operation: BotOperation; text: string }
   | { via: "watch"; watch: BotWatch; version: number; text: string }
   | { via: "schedule"; schedule: BotSchedule; version: number; text: string };
+
+// Active and queued turns across all bots share a single in-memory budget.
+const MAX_BUFFERED_FILE_BYTES = 128 * 1024 * 1024;
+function encodedSize(files?: BotFiles) {
+  return [...(files?.images ?? []), ...(files?.attachments ?? [])]
+    .reduce((sum, file) => sum + file.base64.length, 0);
+}
+
+function digestFiles(files: BotFiles) {
+  const hash = createHash("sha256");
+  for (const file of [...(files.images ?? []), ...(files.attachments ?? [])]) {
+    hash.update(JSON.stringify([file.mimeType, "name" in file ? file.name : null])).update(file.base64);
+  }
+  return hash.digest("hex");
+}
 
 const MAX_AUTO_STARTS_PER_TURN = 3;
 const MAX_AUTO_SENDS_PER_TURN = 4;
@@ -329,7 +345,9 @@ export class BotService {
     const targets = this.scope.targets(bot, new Set(), true);
     return {
       bot: { ...this.summary(bot, targets), role: bot.role, memory: bot.memory, notes: publicNotes(bot) },
-      messages: bot.messages,
+      supportsChatFiles: true,
+      supportsChatMedia: bot.provider === "antigravity" && this.agents.get(bot.id)?.supportsMediaAttachments !== false,
+      messages: bot.messages.map(({ fileDigest, ...message }) => message),
       targets,
       projects: this.scope.projects(),
       operations: operations.map(op => this.operationView(op, bot, targets)),
@@ -505,10 +523,29 @@ export class BotService {
         }
         return {};
       case "chat": {
+        const { images, attachments } = cmd;
+        let fileNames: string[] | undefined;
+        if (attachments) {
+          requireBot(bot.provider === "antigravity", "unsupported_media");
+          const result = summarizeMediaAttachments(attachments);
+          requireBot("summaries" in result, "invalid_arguments");
+          fileNames = result.summaries.map(file => file.name);
+        }
+        const files = images || attachments ? { images, attachments } : undefined;
+        const fileDigest = files && digestFiles(files);
         const existing = bot.messages.find(m => m.id === cmd.messageId);
         if (existing) {
-          requireBot(existing.role === "user" && existing.text === cmd.text, "operation_conflict");
+          requireBot(existing.role === "user" && existing.text === cmd.text && existing.fileDigest === fileDigest, "operation_conflict");
           return {};
+        }
+        if (files) {
+          requireBot(!attachments || this.agents.get(bot.id)?.supportsMediaAttachments !== false, "unsupported_media");
+          let bytes = encodedSize(files);
+          for (const turn of this.turns.values()) if (turn.via === "user") bytes += encodedSize(turn.files);
+          for (const queue of this.queues.values()) {
+            for (const turn of queue) if (turn.via === "user") bytes += encodedSize(turn.files);
+          }
+          requireBot(bytes <= MAX_BUFFERED_FILE_BYTES, "busy");
         }
         if (cmd.scheduleContext?.mode === "edit") {
           const targetId = cmd.scheduleContext.scheduleId;
@@ -522,9 +559,9 @@ export class BotService {
         const visible = this.scope.targets(bot, shared);
         requireBot(cmd.shareClaude.every(id => visible.some(t => t.provider === "claude" && t.sessionId === id)));
         requireBot((this.queues.get(bot)?.length ?? 0) < 16, "busy");
-        this.message(bot, { role: "user", text: cmd.text, id: cmd.messageId });
+        this.message(bot, { role: "user", text: cmd.text, id: cmd.messageId, imageCount: images?.length, fileNames, fileDigest });
         this.queue(bot, {
-          via: "user", text: cmd.text, shared: cmd.shareClaude, scheduleContext: cmd.scheduleContext,
+          via: "user", files, text: cmd.text, shared: cmd.shareClaude, scheduleContext: cmd.scheduleContext,
           selectedProjects: cmd.selectedProjects, device: cmd.device,
         });
         return {};
@@ -765,7 +802,7 @@ export class BotService {
       }
       const text = await agent.run(this.prompt(bot, turn), spoken ? {
         definitions: [], call: async () => ({ isError: true, text: "Unavailable." }),
-      } : tools);
+      } : tools, turn.via === "user" ? turn.files : undefined);
       if (!current()) return;
       if (turn.via === "watch") {
         if (turn.watch.spec.mode === "once") {

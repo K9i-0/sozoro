@@ -93,6 +93,8 @@ bool botStoryStatusEmphasized(BotProfile bot) =>
     (bot.unread?.isNotEmpty ?? false);
 
 String botError(AppLocalizations l, String code) => switch (code) {
+  'attachment_too_large' => l.fileUploadErrorTooLarge,
+  'unsupported_media' => l.mediaAttachmentUnsupported,
   'unsupported' => l.botUpdate,
   'unsupported_effort' => l.botEffortUnavailable,
   'disabled' => l.botNotEnabled,
