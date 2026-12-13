@@ -26,6 +26,8 @@ import '../prompt_history/prompt_history_recall.dart';
 import '../prompt_history/widgets/prompt_history_sheet.dart';
 import '../settings/state/settings_cubit.dart';
 import 'bot_client.dart';
+import 'bot_device_settings.dart';
+import 'bot_project_picker.dart';
 import 'bot_models.dart';
 import 'bot_requests.dart';
 import 'bot_schedules.dart';
@@ -157,6 +159,16 @@ class BotComposer extends HookWidget {
     final canDedent = useState(_currentLineHasLeadingSpaces(controller));
     final isInMentionContext = useState(false);
     final sending = useState(false);
+    final selection = useState<List<BotProject>>(const []);
+    final assistantChat =
+        bot.sozoroAssistant &&
+        !inInstructionMode &&
+        !inScheduleMode &&
+        draft.shared == null;
+    useEffect(() {
+      selection.value = const [];
+      return null;
+    }, [bot.id, assistantChat, cubit.bridgeId]);
     final sendError = useState<String?>(null);
     final sharedId = useState<String?>(inInstructionMode ? null : draft.shared);
 
@@ -634,18 +646,46 @@ class BotComposer extends HookWidget {
       sending.value = true;
       sendError.value = null;
       try {
+        final device = assistantChat ? context.read<SettingsCubit?>() : null;
+        final selected = assistantChat ? selection.value : const <BotProject>[];
+        final command = device != null && selected.isEmpty
+            ? BotDeviceCommand.parse(content)
+            : null;
+        if (command != null) {
+          await command.apply(cubit, device!, bot);
+        }
         await cubit.send(
           'chat',
           id: bot.id,
           args: {
             'messageId': id,
             'text': content,
+            if (device != null)
+              'device': {
+                'theme': device.state.themeMode.name,
+                'display': command == BotDeviceCommand.hidden
+                    ? 'hidden'
+                    : cubit.state.display.name,
+                if (command != null)
+                  'applied': ThemeMode.values.any((v) => v.name == command.name)
+                      ? 'theme'
+                      : 'display',
+              },
+            if (selected.isNotEmpty)
+              'selectedProjects': [
+                for (final p in selected)
+                  {'id': p.id, 'name': p.name, 'roots': p.roots},
+              ],
             if (shared != null) 'shareClaude': [shared],
             if (schedule != null)
               'scheduleContext': schedule.toScheduleContext(),
           },
         );
+        if (command == BotDeviceCommand.hidden) {
+          cubit.setDisplay(BotDisplay.hidden);
+        }
         if (!context.mounted) return;
+        selection.value = const [];
         hideCompletion();
         controller.clear();
         draft.messageId = null;
@@ -777,6 +817,40 @@ class BotComposer extends HookWidget {
                               sharedId.value = null;
                             },
                           ),
+                        ),
+                      ),
+                    if (assistantChat && bridge != null)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          key: const ValueKey('bot_share_projects'),
+                          icon: const Icon(
+                            Icons.create_new_folder_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            selection.value.isEmpty
+                                ? l.botShareOnce
+                                : '${l.botShareOnce} · ${selection.value.map((p) => p.name).join(', ')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: sending.value
+                              ? null
+                              : () async {
+                                  final ids = await showBotProjectPicker(
+                                    context: context,
+                                    title: l.botShareOnce,
+                                    selectedIds: selection.value
+                                        .map((p) => p.id)
+                                        .toSet(),
+                                  );
+                                  if (!context.mounted || ids == null) return;
+                                  selection.value = cubit.state.projects
+                                      .where((p) => ids.contains(p.id))
+                                      .toList();
+                                  draft.messageId = null;
+                                },
                         ),
                       ),
                     _BotInputTextField(

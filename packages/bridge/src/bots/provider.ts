@@ -11,7 +11,7 @@ import { SessionToolRelay } from "../session-tool-relay.js";
 import { BotError, type BotRecord, requireBot } from "./protocol.js";
 import { atomicWrite } from "./store.js";
 
-export const TOOL_VERSION = 6;
+export const TOOL_VERSION = 7;
 export const INSTRUCTIONS = [
   "You are a Sozoro coordinator. Answer in the user's language. Use ONLY the supplied Sozoro session tools.",
   "Do not run commands, open files, edit code, use external tools or launch subagents.",
@@ -136,7 +136,7 @@ export class ProviderAgent implements BotAgent {
       const connection = this.relay.register(tools);
       requireBot(connection);
       proc.start(folder, {
-        sessionId: bot.conversationId, permissionMode: "default",
+        sessionId: this.options.ephemeral ? undefined : bot.conversationId, permissionMode: "default",
         model: restored || bot.model || undefined, thoughtLevel: bot.effort || undefined,
         sessionToolServer: connection.server,
       });

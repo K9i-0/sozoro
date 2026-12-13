@@ -5859,6 +5859,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botRemembered => '已更新记忆';
 
   @override
+  String get botAssistant => 'Sozoro 指南与操作';
+
+  @override
+  String get botAssistantHint => '了解使用方法，更改此设备上的主题和 Bot 显示方式。明确的设置请求会立即生效。';
+
+  @override
+  String get botShareOnce => '仅本次共享项目';
+
+  @override
+  String get botProjectImpact =>
+      'Bot 访问范围将改变。通话和对话将结束，待确认的提议将失效，相关记忆可能被清除，以下计划将暂停。';
+
+  @override
+  String get botProjectUnassigned => '创建后不会自动分配给 Bot。';
+
+  @override
   String get botProjects => '负责的项目';
 
   @override

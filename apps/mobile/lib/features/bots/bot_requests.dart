@@ -1039,7 +1039,11 @@ class BotRequestCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final a = op.action;
-    final title = op.kind == 'supplement' && !op.proposed
+    final title = op.kind == 'project'
+        ? a['projectId'] == null
+              ? l.createProject
+              : l.editProject
+        : op.kind == 'supplement' && !op.proposed
         ? l.botSupplementTitle
         : op.kind == 'send' &&
               op.proposed &&
@@ -1114,7 +1118,9 @@ class BotRequestCard extends StatelessWidget {
                   : null,
             ),
             const SizedBox(height: 4),
-            if (op.kind == 'schedule' && a['schedule'] is BotJson)
+            if (op.kind == 'project')
+              _ProjectChange(action: a)
+            else if (op.kind == 'schedule' && a['schedule'] is BotJson)
               ScheduleProposalDetails(
                 botId: id,
                 operationId: op.id,
@@ -1385,6 +1391,47 @@ class BotRequestCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ProjectChange extends StatelessWidget {
+  const _ProjectChange({required this.action});
+  final BotJson action;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final previous = action['previous'] as BotJson?;
+    final affected = botRows(action['affected']);
+    final roots = botIds(action['roots']);
+    final old = botIds(previous?['roots']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          [if (previous != null) previous['name'], action['name']].join(' → '),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if (old.isNotEmpty && old.first != roots.first)
+          Text('${l.primary}  ${old.first} → ${roots.first}'),
+        for (final path in roots)
+          SelectableText(
+            '${old.contains(path) ? '' : '+ '}${path == roots.first ? '${l.primary} · ' : ''}$path',
+          ),
+        for (final path in old.where((path) => !roots.contains(path)))
+          SelectableText('− $path'),
+        if (previous == null) Text(l.botProjectUnassigned),
+        if (affected.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            l.botProjectImpact,
+            style: TextStyle(color: Theme.of(context).colorScheme.tertiary),
+          ),
+          for (final bot in affected)
+            Text('• ${[bot['name'], ...botIds(bot['schedules'])].join(' · ')}'),
+        ],
+      ],
     );
   }
 }

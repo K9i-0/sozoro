@@ -5930,6 +5930,23 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botRemembered => '記憶を更新しました';
 
   @override
+  String get botAssistant => 'Sozoroの案内と操作';
+
+  @override
+  String get botAssistantHint =>
+      '使い方の案内と、この端末のテーマ・Bot表示の変更ができます。明確な設定依頼はすぐに反映します。';
+
+  @override
+  String get botShareOnce => 'プロジェクトを今回だけ共有';
+
+  @override
+  String get botProjectImpact =>
+      'Botの参照範囲が変わります。通話と相談を終了し、保留中の提案を取り消します。該当する記憶が消え、次のスケジュールが停止します。';
+
+  @override
+  String get botProjectUnassigned => '作成後もBotの担当は変わりません。';
+
+  @override
   String get botProjects => '担当プロジェクト';
 
   @override

@@ -56,6 +56,7 @@ bool botProjectMatchesQuery(BotProject project, String rawQuery) {
 Future<Set<String>?> showBotProjectPicker({
   required BuildContext context,
   required Set<String> selectedIds,
+  String? title,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   final cubit = context.read<BotCubit>();
@@ -70,6 +71,7 @@ Future<Set<String>?> showBotProjectPicker({
     builder: (_) => BlocProvider<BotCubit>.value(
       value: cubit,
       child: _BotProjectPickerSheet(
+        title: title,
         initialSelectedIds: selectedIds,
         bridge: bridge,
         showHiddenDirectories: showHiddenDirectories,
@@ -108,11 +110,13 @@ class BotProjectRoot extends StatelessWidget {
 
 class _BotProjectPickerSheet extends StatefulWidget {
   const _BotProjectPickerSheet({
+    required this.title,
     required this.initialSelectedIds,
     required this.bridge,
     required this.showHiddenDirectories,
   });
 
+  final String? title;
   final Set<String> initialSelectedIds;
   final BridgeService bridge;
   final bool showHiddenDirectories;
@@ -195,6 +199,7 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
           child: Column(
             children: [
               _BotProjectPickerHeader(
+                title: widget.title,
                 selectedCount: validSelected.length,
                 onManage: canManage ? _manageProjects : null,
               ),
@@ -250,10 +255,12 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
 
 class _BotProjectPickerHeader extends StatelessWidget {
   const _BotProjectPickerHeader({
+    required this.title,
     required this.selectedCount,
     required this.onManage,
   });
 
+  final String? title;
   final int selectedCount;
   final VoidCallback? onManage;
 
@@ -270,7 +277,7 @@ class _BotProjectPickerHeader extends StatelessWidget {
               children: [
                 Flexible(
                   child: Text(
-                    l.botProjects,
+                    title ?? l.botProjects,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleLarge,

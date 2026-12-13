@@ -8,6 +8,7 @@ import { computeNextAt } from "./schedule-time.js";
 
 interface Registry {
   version: 1;
+  hasCreatedBot?: boolean;
   bots: BotRecord[];
   operations: BotOperation[];
   // Keep old ids hidden even after resetting or deleting their bot.
@@ -37,6 +38,7 @@ export const waitingForReply = (op: BotOperation): boolean =>
  * A failed read must never turn an old ledger into an empty one.
  */
 export class BotStore {
+  hasCreatedBot = false;
   readonly bots: BotRecord[];
   readonly operations: BotOperation[];
   readonly privateThreads: Set<string>;
@@ -82,6 +84,7 @@ export class BotStore {
           Array.isArray(data.operations) && data.operations.every(op => op?.action?.kind) &&
           Array.isArray(data.privateThreads), "invalid_store");
         this.bots = data.bots;
+        this.hasCreatedBot = !!data.hasCreatedBot || this.bots.length > 0;
         for (const bot of this.bots) {
           bot.schedules ??= [];
           if (bot.watches.length > 0) {
@@ -212,6 +215,7 @@ export class BotStore {
     }
     const snapshot: Registry = {
       version: 1,
+      hasCreatedBot: this.hasCreatedBot,
       bots: this.bots,
       operations: this.operations,
       privateThreads: [...this.privateThreads],

@@ -233,6 +233,9 @@ class BotCubit extends Cubit<BotState> {
     });
   }
 
+  bool _firstBot = true;
+  bool get firstBot => _firstBot && state.bots.isEmpty;
+
   Future<void> refresh() async {
     if (!state.visible) return;
     final serial = _loading['list'] = ++_serial;
@@ -240,6 +243,7 @@ class BotCubit extends Cubit<BotState> {
       final data = await client.request({'op': 'list'});
       if (_loading['list'] != serial || isClosed) return;
       final bots = botRows(data['bots']).map(BotProfile.new).toList();
+      _firstBot = data['firstBot'] == true;
       final ids = bots.map((bot) => bot.id).toSet();
       final projects = botRows(data['projects']).map(BotProject.new).toList();
       _icons.retain(bridgeId, bots);

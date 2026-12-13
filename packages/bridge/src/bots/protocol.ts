@@ -13,6 +13,7 @@ const config = z.strictObject({
   // An empty string explicitly restores the default. Older clients omit the key.
   effort: z.string().trim().max(64).optional(),
   projectIds: z.array(id).max(64),
+  sozoroAssistant: z.boolean().optional(),
   role: z.string().max(12_000).default(""),
   // Omitted by older clients -> preserved on update, "" on create. "" clears.
   persona: z.string().max(12_000).optional(),
@@ -95,7 +96,22 @@ export const scheduleContextSchema = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("edit"), scheduleId: id }),
 ]);
 
+const paths = z.array(z.string().min(1).max(4096)).min(1).max(128);
+export const projectSelection = z.strictObject({ id, roots: paths, name: z.string().max(4096) });
+export const projectAction = z.strictObject({
+  kind: z.literal("project"),
+  projectId: id.optional(),
+  name: z.string().trim().min(1).max(100).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  roots: paths,
+  storedPaths: paths,
+  previous: projectSelection.optional(),
+  affected: z.array(z.strictObject({ id, name: z.string(), schedules: z.array(z.string()) })),
+  selected: z.array(projectSelection).max(32),
+});
+export type ProjectAction = z.infer<typeof projectAction>;
+
 export const actionSpec = z.discriminatedUnion("kind", [
+  projectAction,
   z.strictObject({
     kind: z.literal("start"), projectId: id, provider, prompt,
     useWorktree: z.boolean(),
@@ -142,6 +158,12 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("chat"), botId, text: prompt, messageId: id,
     shareClaude: selected.default([]),
+    selectedProjects: z.array(projectSelection).max(32).optional(),
+    device: z.strictObject({
+      theme: z.enum(["light", "dark", "system"]),
+      display: z.enum(["stories", "tabs", "hidden"]),
+      applied: z.enum(["theme", "display"]).optional(),
+    }).optional(),
     scheduleContext: scheduleContextSchema.optional(),
   }),
   z.strictObject({ op: z.literal("interrupt"), botId }),

@@ -150,8 +150,9 @@ export class WorkspaceStore {
     return project ? cloneProject(project) : undefined;
   }
 
-  async createProject(name: string, rootPaths: string[]): Promise<WorkspaceProject> {
+  async createProject(name: string, rootPaths: string[], validate?: () => void): Promise<WorkspaceProject> {
     return this.mutate(async () => {
+      validate?.();
       const timestamp = this.now().toISOString();
       const project: WorkspaceProject = {
         id: randomUUID(),
@@ -177,8 +178,10 @@ export class WorkspaceStore {
     projectId: string,
     name: string,
     rootPaths: string[],
+    validate?: () => void,
   ): Promise<WorkspaceProject | undefined> {
     return this.mutate(async () => {
+      validate?.();
       const project = this.state.projects.find((item) => item.id === projectId);
       if (!project) return undefined;
       const previous = cloneProject(project);

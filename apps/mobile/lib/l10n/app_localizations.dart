@@ -10973,6 +10973,36 @@ abstract class AppLocalizations {
   /// **'記憶を更新しました'**
   String get botRemembered;
 
+  /// No description provided for @botAssistant.
+  ///
+  /// In ja, this message translates to:
+  /// **'Sozoroの案内と操作'**
+  String get botAssistant;
+
+  /// No description provided for @botAssistantHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'使い方の案内と、この端末のテーマ・Bot表示の変更ができます。明確な設定依頼はすぐに反映します。'**
+  String get botAssistantHint;
+
+  /// No description provided for @botShareOnce.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトを今回だけ共有'**
+  String get botShareOnce;
+
+  /// No description provided for @botProjectImpact.
+  ///
+  /// In ja, this message translates to:
+  /// **'Botの参照範囲が変わります。通話と相談を終了し、保留中の提案を取り消します。該当する記憶が消え、次のスケジュールが停止します。'**
+  String get botProjectImpact;
+
+  /// No description provided for @botProjectUnassigned.
+  ///
+  /// In ja, this message translates to:
+  /// **'作成後もBotの担当は変わりません。'**
+  String get botProjectUnassigned;
+
   /// No description provided for @botProjects.
   ///
   /// In ja, this message translates to:
