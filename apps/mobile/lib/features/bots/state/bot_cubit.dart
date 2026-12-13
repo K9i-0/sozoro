@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -7,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../models/messages.dart';
 import '../../../services/bridge_service_base.dart';
+import '../bot_artwork_cache.dart';
 import '../bot_audio.dart';
 import '../bot_client.dart';
 import '../bot_models.dart';
@@ -94,7 +94,7 @@ class BotCubit extends Cubit<BotState> {
   String? get bridgeId => bridgeIdentity?.call() ?? bridge.httpBaseUrl;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   final _watching = <String, int>{};
-  final _icons = <String, Future<BotArtwork>>{};
+  final _icons = BotArtworkCache();
   final _loading = <String, int>{};
   final _acting = <String>{};
   final _lastChoice = <String, String>{};
@@ -112,7 +112,7 @@ class BotCubit extends Cubit<BotState> {
     _debounce?.cancel();
     _debounce = null;
     _loading.clear();
-    _icons.clear();
+    _icons.disconnect();
     client.reset();
     unawaited(hangup(notify: false));
     emit(
@@ -236,8 +236,7 @@ class BotCubit extends Cubit<BotState> {
       final bots = botRows(data['bots']).map(BotProfile.new).toList();
       final ids = bots.map((bot) => bot.id).toSet();
       final projects = botRows(data['projects']).map(BotProject.new).toList();
-      final icons = bots.map((b) => '${b.id}/${b.icon}').toSet();
-      _icons.removeWhere((key, _) => !icons.contains(key));
+      _icons.retain(bridgeId, bots);
       _forgetDeleted(ids);
       if (state.activeCall != null && !ids.contains(state.activeCall!.botId)) {
         unawaited(hangup(notify: false));
@@ -317,28 +316,11 @@ class BotCubit extends Cubit<BotState> {
     }
   }
 
-  Future<BotArtwork> artwork(BotProfile bot) {
-    final key = '${bot.id}/${bot.icon}';
-    return _icons.putIfAbsent(key, () async {
-      try {
-        final data = await client.request({
-          'op': 'icon',
-          'botId': bot.id,
-          'revision': bot.icon,
-        });
-        if (data['revision'] != bot.icon) {
-          throw const BotException('invalid_icon');
-        }
-        return BotArtwork(
-          base64Decode(data['data'] as String),
-          animated: data['kind'] == 'pet',
-        );
-      } catch (_) {
-        _icons.remove(key);
-        rethrow;
-      }
-    });
-  }
+  Future<BotArtwork> artwork(BotProfile bot) => _icons.load(
+    bridgeId,
+    bot,
+    () => client.request({'op': 'icon', 'botId': bot.id, 'revision': bot.icon}),
+  );
 
   String _choiceKey(String id) => '${bridgeId?.hashCode ?? 0}/$id';
 
@@ -518,6 +500,7 @@ class BotCubit extends Cubit<BotState> {
     _generation++;
     _debounce?.cancel();
     _loading.clear();
+    _icons.disconnect();
     for (final sub in _subscriptions) {
       await sub.cancel();
     }
