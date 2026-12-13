@@ -148,6 +148,10 @@ export class BotOperations {
       requireBot(target && (action.kind === "stop" ? target.owned : target.canSend));
       if (action.kind === "send") {
         requireBot(!this.server.sessionManager.workers.waiting(target.sessionId, bot.id), "awaiting_reply");
+        // The report can outlive the session. Keep the checkout used for this
+        // turn, even when the source was started outside this Bot.
+        const checkout = this.server.sessionManager.get(target.sessionId)?.worktreePath;
+        if (checkout) op.worktreePath = checkout;
       }
       if (action.kind === "supplement") requireBot(target.status === "running", "supplement_refused");
       op.target = sourceOf(target);
@@ -344,6 +348,7 @@ export class BotOperations {
       requireBot((op.expiresAt ?? 0) > Date.now(), "proposal_unavailable");
       const check = this.prepare(bot, action, id, op.callId);
       requireBot((!op.roots || sameRoots(op.roots, check.roots)) &&
+        (action.kind !== "send" || check.worktreePath === op.worktreePath) &&
         check.target?.conversationId === op.target?.conversationId &&
         check.target?.projectId === op.target?.projectId &&
         check.target?.provider === op.target?.provider, "scope_changed");
@@ -647,6 +652,9 @@ export class BotOperations {
     const target = op.target!;
     const current = (): BotTarget | undefined => this.host.enabled(bot) && this.scope.assigned(bot, op)
       ? this.scope.targets(bot).find(t => t.sessionId === target.sessionId &&
+        t.provider === target.provider &&
+        (op.action.kind !== "send" ||
+          this.server.sessionManager.get(t.sessionId)?.worktreePath === op.worktreePath) &&
         t.conversationId === target.conversationId && t.projectId === target.projectId && t.canSend) : undefined;
     const allowed = () => waitingForReply(op) && !!current();
     requireBot(allowed(), "scope_changed");

@@ -9,6 +9,7 @@ import type { SessionMessengerHost, SessionToolHost } from "../session-messaging
 import { isPathAllowed, prepareFileDownload } from "../websocket/file-access.js";
 import { enrichRecentSessionWorkspace } from "../websocket/recent-sessions.js";
 import { WorkspaceStore } from "../workspace-store.js";
+import { worktreePath } from "../worktree.js";
 import { BotCall } from "./calls.js";
 import { BotService } from "./service.js";
 import { BotStore } from "./store.js";
@@ -372,6 +373,32 @@ describe("bot coordination", () => {
     expect(run.mock.calls[0][0]).not.toContain(raw);
     const tools = run.mock.calls[0][1];
     expect((await tools.call("start_session", {})).isError).toBe(true);
+  });
+
+  it("keeps the actual worktree on a follow-up report after the worker exits", async () => {
+    const { bot, command, home, message, worker, workers } = await fixture();
+    const checkout = worktreePath(home, "feature");
+    mkdirSync(checkout, { recursive: true });
+    Object.assign(worker, { worktreePath: checkout });
+    await command("execute", message);
+    workers.turnEnded(worker.id);
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    worker.process.isRunning = false;
+    expect((await command("get")).operations).toMatchObject([{
+      status: "reply", live: false, worktreePath: checkout, reply: "result",
+    }]);
+  });
+
+  it("rejects a proposed follow-up when the worker changes checkout", async () => {
+    const { command, home, message: { action }, worker, deliver } = await fixture();
+    const checkout = worktreePath(home, "feature");
+    mkdirSync(checkout, { recursive: true });
+    Object.assign(worker, { worktreePath: checkout });
+    const proposed = await command("propose", { action });
+    Object.assign(worker, { worktreePath: undefined });
+    const operationId = (proposed.operation as { id: string }).id;
+    await expect(command("execute", { operationId, action })).rejects.toThrow("scope_changed");
+    expect(deliver).not.toHaveBeenCalled();
   });
 
   it("follows a restarted worker only within the original conversation and project", async () => {
