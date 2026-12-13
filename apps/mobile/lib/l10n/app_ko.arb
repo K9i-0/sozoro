@@ -2149,6 +2149,7 @@
   "botUnassignedHelp": "Sozoro 사용법을 물어보세요. 진행 상황을 확인하거나 작업을 맡기려면 담당 프로젝트를 먼저 설정하세요.",
   "botHelpExample": "Sozoro로 무엇을 할 수 있나요?",
   "botWorkExample": "담당 프로젝트의 최근 작업을 요약해 줘",
+  "botExploreExample": "파일을 변경하지 않고 프로젝트 개요를 알려 줘",
   "botShareOnceHint": "이 메시지에서 멀티 프로젝트를 만들거나 편집할 때만 사용해요. 작업을 맡기려면 Bot의 담당 프로젝트를 설정하세요.",
   "botProjectFolder": "폴더",
   "botProjectMulti": "멀티 프로젝트",

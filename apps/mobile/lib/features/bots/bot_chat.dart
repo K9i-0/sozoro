@@ -571,14 +571,15 @@ class _ChatMenu extends StatelessWidget {
 }
 
 class _FirstConversation extends StatelessWidget {
-  const _FirstConversation({required this.bot, required this.draft});
-  final BotProfile bot;
+  const _FirstConversation({required this.thread, required this.draft});
+  final BotThread thread;
   final BotChatDraft draft;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final bot = thread.bot;
     final assigned = context.watch<BotCubit>().state.assigned(bot);
     final intro = assigned.isEmpty
         ? [
@@ -591,11 +592,11 @@ class _FirstConversation extends StatelessWidget {
         : bot.autoMemory
         ? l.botFirstTask.split('\n')
         : [bot.name, assigned.map((p) => p.name).join(', ')];
-    final example = assigned.isNotEmpty
-        ? l.botWorkExample
-        : bot.sozoroAssistant
-        ? l.botHelpExample
-        : null;
+    final example = switch (assigned.length) {
+      0 => bot.sozoroAssistant ? l.botHelpExample : null,
+      1 when thread.targets.isEmpty => l.botExploreExample,
+      _ => l.botWorkExample,
+    };
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
@@ -708,7 +709,7 @@ class _Timeline extends StatelessWidget {
     ]..sort((a, b) => a.at.compareTo(b.at));
     final showBusy = thread.bot.busy;
     if (items.isEmpty && !showBusy) {
-      return _FirstConversation(bot: thread.bot, draft: draft);
+      return _FirstConversation(thread: thread, draft: draft);
     }
     final index = items.indexWhere((item) => item.id == focus);
     Widget entry(int i) {

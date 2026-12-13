@@ -566,6 +566,45 @@ void main() {
     );
 
     testWidgets(
+      'new multi-projects lead a matching search and remain unselected',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapApp(
+            bridge: bridge,
+            cubit: cubit,
+            settings: settings,
+            workspaceProjects: workspaceProjects,
+            child: const BotEditor(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(_key('bot_select_projects'));
+        await tester.pumpAndSettle();
+        await tester.enterText(_key('bot_project_search'), 'mobile');
+        await tester.pumpAndSettle();
+        cubit.projectsOnRefresh = [
+          ..._sampleProjects(),
+          BotProject({
+            'id': 'new',
+            'name': 'Mobile Docs',
+            'roots': ['/work/docs'],
+          }),
+        ];
+        await tester.tap(_key('bot_manage_projects'));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('project_sheet_close_button'));
+        await tester.pumpAndSettle();
+        expect(find.text('mobile'), findsOneWidget);
+        expect(
+          tester.getTopLeft(_key('bot_project_new')).dy,
+          lessThan(tester.getTopLeft(_key('bot_project_p1')).dy),
+        );
+        expect(_key('bot_project_p2'), findsNothing);
+        expect(_key('bot_project_picker_count'), findsNothing);
+      },
+    );
+
+    testWidgets(
       'first assignment guides to Manage and distinguishes matching folders',
       (tester) async {
         cubit.setLoaded();

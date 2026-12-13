@@ -6007,6 +6007,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botWorkExample => '담당 프로젝트의 최근 작업을 요약해 줘';
 
   @override
+  String get botExploreExample => '파일을 변경하지 않고 프로젝트 개요를 알려 줘';
+
+  @override
   String get botShareOnceHint =>
       '이 메시지에서 멀티 프로젝트를 만들거나 편집할 때만 사용해요. 작업을 맡기려면 Bot의 담당 프로젝트를 설정하세요.';
 

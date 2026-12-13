@@ -418,12 +418,29 @@ void main() {
     },
   );
 
+  testWidgets('a project with no sessions offers a read-only first task', (
+    tester,
+  ) async {
+    cubit.show(
+      BotThread({
+        'bot': {..._bot, 'notes': []},
+      }),
+    );
+    await tester.pumpWidget(_chat(cubit));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_example'));
+    await tester.pumpAndSettle();
+    expect(find.text('ファイルを変更せずにプロジェクトの概要を調べて'), findsOneWidget);
+    expect(cubit.commands, isEmpty);
+  });
+
   testWidgets('assigned bot suggests a progress question without sending it', (
     tester,
   ) async {
     cubit.show(
       BotThread({
         'bot': {..._bot, 'notes': []},
+        'targets': [_worker],
       }),
     );
     await tester.pumpWidget(_chat(cubit));

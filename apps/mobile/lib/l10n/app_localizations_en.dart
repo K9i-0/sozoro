@@ -6202,6 +6202,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Summarize recent work in your assigned projects';
 
   @override
+  String get botExploreExample =>
+      'Give me a project overview without changing any files';
+
+  @override
   String get botShareOnceHint =>
       'This shares your selection for creating or editing a multi-project in this message only. To delegate work, assign a project to the bot.';
 

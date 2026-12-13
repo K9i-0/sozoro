@@ -130,6 +130,8 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
     widget.initialSelectedIds,
   );
   final _search = TextEditingController();
+  final _scroll = ScrollController();
+  Set<String> _added = {};
   late final String? _bridgeId;
 
   @override
@@ -141,6 +143,7 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
   @override
   void dispose() {
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -154,15 +157,21 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
       bridge: widget.bridge,
       showHiddenDirectories: widget.showHiddenDirectories,
     );
-    if (mounted && _bridgeId == cubit.bridgeId) {
-      await cubit.refresh();
-      if (mounted &&
-          _bridgeId == cubit.bridgeId &&
-          _search.text.isNotEmpty &&
-          cubit.state.projects.any((p) => !before.contains(p.id))) {
-        setState(_search.clear);
+    if (!mounted || _bridgeId != cubit.bridgeId) return;
+    await cubit.refresh();
+    if (!mounted || _bridgeId != cubit.bridgeId) return;
+    final added = cubit.state.projects
+        .where((p) => !p.folder && !before.contains(p.id))
+        .toList();
+    if (added.isEmpty) return;
+    // Return to the newly created choices, without granting access to them.
+    setState(() {
+      _added = added.map((p) => p.id).toSet();
+      if (!added.any((p) => botProjectMatchesQuery(p, _search.text))) {
+        _search.clear();
       }
-    }
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _toggle(String projectId, bool? checked) {
@@ -189,7 +198,13 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
     final cubit = context.watch<BotCubit>();
     final state = cubit.state;
     final projects = state.projects;
-    final matches = projects
+    final ordered = _added.isEmpty
+        ? projects
+        : [
+            ...projects.where((p) => _added.contains(p.id)),
+            ...projects.where((p) => !_added.contains(p.id)),
+          ];
+    final matches = ordered
         .where((project) => botProjectMatchesQuery(project, _search.text))
         .toList();
     final validSelected = state.loaded
@@ -222,6 +237,7 @@ class _BotProjectPickerSheetState extends State<_BotProjectPickerSheet> {
               Expanded(
                 child: ListView.builder(
                   key: const ValueKey('bot_project_picker_list'),
+                  controller: _scroll,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),

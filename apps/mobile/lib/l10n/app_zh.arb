@@ -2289,6 +2289,7 @@
   "botUnassignedHelp": "可以询问 Sozoro 的使用方法。如需了解进度或委派工作，请先分配项目。",
   "botHelpExample": "Sozoro 能做什么？",
   "botWorkExample": "总结一下所负责项目的近期工作",
+  "botExploreExample": "请在不修改文件的情况下介绍一下项目",
   "botShareOnceHint": "仅供本条消息创建或编辑多项目时使用。如需委派工作，请为 Bot 分配项目。",
   "botProjectFolder": "文件夹",
   "botProjectMulti": "多项目",

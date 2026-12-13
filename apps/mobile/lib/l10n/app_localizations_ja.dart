@@ -5968,6 +5968,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botWorkExample => '担当プロジェクトの最近の作業をまとめて';
 
   @override
+  String get botExploreExample => 'ファイルを変更せずにプロジェクトの概要を調べて';
+
+  @override
   String get botShareOnceHint =>
       'このメッセージでマルチプロジェクトを作成・編集するときだけ使います。作業の依頼には、Botの担当を設定してください。';
 

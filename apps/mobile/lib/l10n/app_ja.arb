@@ -2510,6 +2510,7 @@
   "botUnassignedHelp": "Sozoroの使い方を相談できます。進捗を聞いたり作業を頼んだりするには、担当プロジェクトを設定してください。",
   "botHelpExample": "Sozoroで何ができる？",
   "botWorkExample": "担当プロジェクトの最近の作業をまとめて",
+  "botExploreExample": "ファイルを変更せずにプロジェクトの概要を調べて",
   "botShareOnceHint": "このメッセージでマルチプロジェクトを作成・編集するときだけ使います。作業の依頼には、Botの担当を設定してください。",
   "botProjectFolder": "フォルダ",
   "botProjectMulti": "マルチプロジェクト",

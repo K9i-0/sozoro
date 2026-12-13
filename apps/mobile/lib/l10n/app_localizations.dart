@@ -11045,6 +11045,12 @@ abstract class AppLocalizations {
   /// **'担当プロジェクトの最近の作業をまとめて'**
   String get botWorkExample;
 
+  /// No description provided for @botExploreExample.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを変更せずにプロジェクトの概要を調べて'**
+  String get botExploreExample;
+
   /// No description provided for @botShareOnceHint.
   ///
   /// In ja, this message translates to:

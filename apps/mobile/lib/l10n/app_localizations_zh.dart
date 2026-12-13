@@ -5895,6 +5895,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botWorkExample => '总结一下所负责项目的近期工作';
 
   @override
+  String get botExploreExample => '请在不修改文件的情况下介绍一下项目';
+
+  @override
   String get botShareOnceHint => '仅供本条消息创建或编辑多项目时使用。如需委派工作，请为 Bot 分配项目。';
 
   @override
