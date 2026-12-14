@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.234.0] - 2026-12-14
+
+### Added
+
+- Cloud pet icons progressively preview in the bot icon picker before you select one.
+
+### Changed
+
+- Bot display order now persists on the Bridge and stays synchronized across clients (requires Bridge 1.156.0).
+- Remote SSH Bridge start automatically migrates legacy `@ccpocket/bridge` launchd/systemd services to `sozoro-bridge@1`, and update hints now point to `sozoro-bridge`.
+- The app now recommends Bridge 1.156.0.
+
+### Fixed
+
+- Pending worktree resume actions now clear reliably once the resume finishes.
+
 ## [1.233.0] - 2026-12-14
 
 ### Added
