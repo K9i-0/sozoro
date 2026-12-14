@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../utils/platform_helper.dart';
+import '../../../widgets/chat_chrome_visibility.dart';
 import 'chat_message_list.dart' show isEditableTextFocused;
 import 'floating_composer_layout.dart';
 
@@ -76,10 +77,14 @@ class _BottomOverlayLayoutState extends State<BottomOverlayLayout> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final visibleHeight = (constraints.maxHeight - keyboardInset).clamp(
-          0.0,
-          constraints.maxHeight,
-        );
+        // The body extends behind a collapsible chat header, which stays
+        // shown while an approval is pending. Keep the overlay below it.
+        final headerInset = ChatHeaderInsetScope.of(context);
+        final visibleHeight =
+            (constraints.maxHeight - keyboardInset - headerInset).clamp(
+              0.0,
+              constraints.maxHeight,
+            );
         final fraction = widget.maxOverlayHeightFraction;
         final overlayMaxHeight =
             fraction != null &&
