@@ -450,6 +450,12 @@ function sessionPeer(session: SessionInfo): SessionPeer {
   };
 }
 
+// Codex warnings use the error envelope for display. They carry no turn
+// outcome. Runtime errors and unclassified errors still block worker success.
+function isWorkerTurnError(message: Extract<ServerMessage, { type: "error" }>): boolean {
+  return message.errorCode !== "codex_warning";
+}
+
 /** What the agent said after the prompt recorded at `seq`. */
 function replyOutcomeSince(
   session: SessionInfo,
@@ -475,7 +481,7 @@ function replyOutcomeSince(
       if (message.subtype === "error") failed = true;
       // The turn ends here; what follows belongs to the next one.
       break;
-    } else if (message.type === "error") {
+    } else if (message.type === "error" && (!strict || isWorkerTurnError(message))) {
       failed = true;
     }
   }
@@ -1805,7 +1811,7 @@ export class SessionManager {
       if (entry.seq < seq) continue;
       const msg = entry.message;
       if (msg.type === "user_input" && entry.seq !== seq) return false;
-      if (msg.type === "error") return false;
+      if (msg.type === "error" && isWorkerTurnError(msg)) return false;
       if (msg.type === "result") {
         if (msg.subtype !== "success" || success) return false;
         success = true;
