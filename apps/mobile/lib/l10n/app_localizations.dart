@@ -12394,6 +12394,18 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。'**
   String get botScriptTampered;
+
+  /// No description provided for @collapseApproval.
+  ///
+  /// In ja, this message translates to:
+  /// **'折りたたむ'**
+  String get collapseApproval;
+
+  /// No description provided for @expandApproval.
+  ///
+  /// In ja, this message translates to:
+  /// **'開く'**
+  String get expandApproval;
 }
 
 class _AppLocalizationsDelegate

@@ -6580,4 +6580,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get botScriptTampered => '脚本完整性校验失败，已中止执行。请重新保存该定时任务。';
+
+  @override
+  String get collapseApproval => '收起';
+
+  @override
+  String get expandApproval => '展开';
 }

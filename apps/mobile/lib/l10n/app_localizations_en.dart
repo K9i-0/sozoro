@@ -6919,4 +6919,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get botScriptTampered =>
       'Script integrity check failed and execution was blocked. Re-save the schedule.';
+
+  @override
+  String get collapseApproval => 'Collapse';
+
+  @override
+  String get expandApproval => 'Expand';
 }

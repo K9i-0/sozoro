@@ -6,7 +6,6 @@ import '../file_browser/file_browser_reference.dart';
 
 import 'dart:async';
 
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter/services.dart';
@@ -31,15 +30,13 @@ import '../../services/notification_service.dart';
 import '../../widgets/session_name_title.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../../utils/diff_parser.dart';
-import '../../utils/platform_helper.dart';
 import '../settings/state/settings_cubit.dart';
 import '../../widgets/new_session_sheet.dart'
     show permissionModeFromRaw, sandboxModeFromRaw;
 import '../chat_session/widgets/session_terminal_menu_item.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../session_link/widgets/session_unavailable_view.dart';
-import '../../widgets/approval_bar.dart';
-import '../../widgets/bubbles/ask_user_question_widget.dart';
+import '../../widgets/approval_bar.dart' show PlanApprovalUiMode;
 import '../../widgets/screenshot_sheet.dart';
 import '../../widgets/plan_detail_sheet.dart';
 import '../chat_session/state/chat_session_cubit.dart';
@@ -56,6 +53,7 @@ import '../chat_session/widgets/queued_input_panel.dart';
 import '../chat_session/widgets/session_inbox_panel.dart';
 import '../chat_session/widgets/reconnect_banner.dart';
 import '../chat_session/widgets/scroll_to_bottom_button.dart';
+import '../chat_session/widgets/session_approval_overlay.dart';
 import '../chat_session/widgets/session_file_list_scope.dart';
 import '../chat_session/widgets/session_mode_bar.dart';
 import '../chat_session/widgets/status_line_flexible_space.dart';
@@ -74,7 +72,6 @@ import 'state/codex_session_cubit.dart';
 import 'widgets/codex_goal_card.dart';
 import 'widgets/codex_recovery_panel.dart';
 import 'widgets/codex_rewind_dialog.dart';
-import 'widgets/tool_suggestion_card.dart';
 import '../chat_session/session_screen_shared.dart';
 import '../chat_session/session_screen_hooks.dart';
 import '../../widgets/app_toast.dart';
@@ -953,6 +950,20 @@ class _CodexChatBody extends HookWidget {
 
     final isPlanApproval = pendingPermission?.toolName == 'ExitPlanMode';
     final isToolSuggestion = pendingPermission?.isToolSuggestion ?? false;
+    final collapsedApprovalId = useState<String?>(null);
+    final activeApprovalId = askToolUseId ?? pendingToolUseId;
+    final isApprovalCollapsed =
+        activeApprovalId != null &&
+        collapsedApprovalId.value == activeApprovalId;
+
+    void collapseApproval() {
+      FocusScope.of(context).unfocus();
+      collapsedApprovalId.value = activeApprovalId;
+    }
+
+    void expandApproval() {
+      collapsedApprovalId.value = null;
+    }
 
     Future<void> openToolSuggestionUrl(String rawUrl) async {
       final uri = Uri.tryParse(rawUrl);
@@ -1032,7 +1043,9 @@ class _CodexChatBody extends HookWidget {
             showCodexPermissionsMenu(context, cubit);
           },
           onApproveToolUse: () {
-            if (pendingToolUseId != null) approveToolUse();
+            if (!isApprovalCollapsed && pendingToolUseId != null) {
+              approveToolUse();
+            }
           },
         ),
         child: Focus(
@@ -1436,97 +1449,55 @@ class _CodexChatBody extends HookWidget {
                 Expanded(
                   child: FloatingComposerLayout(
                     content: BottomOverlayLayout(
+                      maxOverlayHeightFraction:
+                          kApprovalOverlayMaxHeightFraction,
                       overlay:
                           askToolUseId == null &&
                               askInput == null &&
                               pendingToolUseId == null
                           ? null
-                          : NotificationListener<ScrollNotification>(
-                              onNotification: (notification) {
-                                // Scrolling dismisses the keyboard; a desktop has none,
-                                // and would only lose the field's focus.
-                                if (notification is UserScrollNotification &&
-                                    notification.direction !=
-                                        ScrollDirection.idle &&
-                                    !isDesktopPlatform &&
-                                    isEditableTextFocused()) {
-                                  FocusScope.of(context).unfocus();
-                                }
-                                return false;
-                              },
-                              child: SingleChildScrollView(
-                                reverse: true,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (askToolUseId case final askId?
-                                        when askInput != null)
-                                      AskUserQuestionWidget(
-                                        toolUseId: askId,
-                                        input: askInput,
-                                        agentName: 'Codex',
-                                        onAnswer: answerQuestion,
-                                      ),
-                                    if (pendingToolUseId != null &&
-                                        isToolSuggestion &&
-                                        pendingPermission != null)
-                                      ToolSuggestionCard(
-                                        key: ValueKey(
-                                          'tool_suggestion_$pendingToolUseId',
-                                        ),
-                                        appColors: appColors,
-                                        permission: pendingPermission,
-                                        onInstall: installSuggestedTool,
-                                        onComplete: approveToolUse,
-                                        onReject: rejectToolUse,
-                                        onOpenUrl: (url) => unawaited(
-                                          openToolSuggestionUrl(url),
-                                        ),
-                                      ),
-                                    if (pendingToolUseId != null &&
-                                        !isToolSuggestion)
-                                      ApprovalBar(
-                                        key: ValueKey(
-                                          'approval_$pendingToolUseId',
-                                        ),
-                                        appColors: appColors,
-                                        pendingPermission: pendingPermission,
-                                        isPlanApproval: isPlanApproval,
-                                        planApprovalUiMode:
-                                            PlanApprovalUiMode.codex,
-                                        planFeedbackController:
-                                            planFeedbackController,
-                                        onApprove: approveToolUse,
-                                        onReject: rejectToolUse,
-                                        onApproveAlways: approveAlwaysToolUse,
-                                        onApproveClearContext: isPlanApproval
-                                            ? approveWithClearContext
-                                            : null,
-                                        onViewPlan: isPlanApproval
-                                            ? () {
-                                                final originalText =
-                                                    _extractPlanText(
-                                                      pendingPermission,
-                                                      context
-                                                          .read<
-                                                            ChatSessionCubit
-                                                          >()
-                                                          .state
-                                                          .entries,
-                                                    );
-                                                if (originalText == null) {
-                                                  return;
-                                                }
-                                                showPlanDetailSheet(
-                                                  context,
-                                                  originalText,
-                                                );
-                                              }
-                                            : null,
-                                      ),
-                                  ],
-                                ),
-                              ),
+                          : SessionApprovalOverlay(
+                              isCollapsed: isApprovalCollapsed,
+                              onCollapse: collapseApproval,
+                              onExpand: expandApproval,
+                              appColors: appColors,
+                              agentName: 'Codex',
+                              askToolUseId: askToolUseId,
+                              askInput: askInput,
+                              onAnswerQuestion: answerQuestion,
+                              pendingToolUseId: pendingToolUseId,
+                              pendingPermission: pendingPermission,
+                              isPlanApproval: isPlanApproval,
+                              isToolSuggestion: isToolSuggestion,
+                              planApprovalUiMode: PlanApprovalUiMode.codex,
+                              planFeedbackController: planFeedbackController,
+                              onApprove: approveToolUse,
+                              onReject: rejectToolUse,
+                              onApproveAlways: approveAlwaysToolUse,
+                              onApproveClearContext: isPlanApproval
+                                  ? approveWithClearContext
+                                  : null,
+                              onViewPlan: isPlanApproval
+                                  ? () {
+                                      final originalText = _extractPlanText(
+                                        pendingPermission,
+                                        context
+                                            .read<ChatSessionCubit>()
+                                            .state
+                                            .entries,
+                                      );
+                                      if (originalText == null) {
+                                        return;
+                                      }
+                                      showPlanDetailSheet(
+                                        context,
+                                        originalText,
+                                      );
+                                    }
+                                  : null,
+                              onInstallSuggestedTool: installSuggestedTool,
+                              onOpenToolSuggestionUrl: (url) =>
+                                  unawaited(openToolSuggestionUrl(url)),
                             ),
                       topOverlay: sessionSlice.sessionContextLoaded
                           ? Positioned(

@@ -6702,4 +6702,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get botScriptTampered =>
       '스크립트 무결성을 확인할 수 없어 실행이 중단되었습니다. 스케줄을 다시 저장하세요.';
+
+  @override
+  String get collapseApproval => '접기';
+
+  @override
+  String get expandApproval => '펼치기';
 }

@@ -1,8 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../utils/platform_helper.dart';
 import 'chat_message_list.dart' show isEditableTextFocused;
 import 'floating_composer_layout.dart';
+
+/// Minimum visible height required before capping the overlay to leave chat
+/// content visible above it. Smaller viewports (landscape, short windows, or
+/// when a soft keyboard is shown) let the overlay use all remaining space.
+const double _minHeightForOverlayCap = 460;
+const double _minChatPeekHeight = 96;
+const double _minCappedOverlayHeight = 320;
 
 class BottomOverlayLayout extends StatefulWidget {
   final Widget content;
@@ -10,12 +19,18 @@ class BottomOverlayLayout extends StatefulWidget {
   final Widget? topOverlay;
   final Widget Function(double overlayHeight)? floatingButtonBuilder;
 
+  /// Optional maximum height fraction (0..1) for [overlay] when the viewport
+  /// is tall enough and the soft keyboard is closed, so chat messages above
+  /// the overlay stay visible and scrollable.
+  final double? maxOverlayHeightFraction;
+
   const BottomOverlayLayout({
     super.key,
     required this.content,
     this.overlay,
     this.topOverlay,
     this.floatingButtonBuilder,
+    this.maxOverlayHeightFraction,
   });
 
   @override
@@ -25,6 +40,14 @@ class BottomOverlayLayout extends StatefulWidget {
 class _BottomOverlayLayoutState extends State<BottomOverlayLayout> {
   final GlobalKey _overlayKey = GlobalKey();
   double _overlayHeight = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.overlay != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncOverlayHeight());
+    }
+  }
 
   void _syncOverlayHeight() {
     if (!mounted) return;
@@ -57,6 +80,18 @@ class _BottomOverlayLayoutState extends State<BottomOverlayLayout> {
           0.0,
           constraints.maxHeight,
         );
+        final fraction = widget.maxOverlayHeightFraction;
+        final overlayMaxHeight =
+            fraction != null &&
+                keyboardInset == 0 &&
+                visibleHeight >= _minHeightForOverlayCap
+            ? math
+                  .min(
+                    visibleHeight * fraction,
+                    visibleHeight - _minChatPeekHeight,
+                  )
+                  .clamp(_minCappedOverlayHeight, visibleHeight)
+            : visibleHeight;
         final bottomObstruction = _overlayHeight + keyboardInset;
 
         // Clamp so the padding never exceeds the Stack height
@@ -111,7 +146,7 @@ class _BottomOverlayLayoutState extends State<BottomOverlayLayout> {
                                   child: ConstrainedBox(
                                     key: _overlayKey,
                                     constraints: BoxConstraints(
-                                      maxHeight: visibleHeight,
+                                      maxHeight: overlayMaxHeight,
                                     ),
                                     child: widget.overlay,
                                   ),

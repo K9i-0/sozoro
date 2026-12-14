@@ -7,7 +7,6 @@ import '../file_browser/file_browser_reference.dart';
 import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter/services.dart';
@@ -31,14 +30,10 @@ import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/diff_parser.dart';
 import '../../utils/exit_plan_text.dart';
-import '../../utils/platform_helper.dart';
 import '../chat_session/widgets/session_terminal_menu_item.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../session_link/widgets/session_unavailable_view.dart';
 import '../settings/state/settings_cubit.dart';
-import '../../widgets/approval_bar.dart';
-import '../../widgets/bubbles/ask_user_question_widget.dart';
-import '../../widgets/message_bubble.dart';
 import '../../widgets/new_session_sheet.dart'
     show permissionModeFromRaw, sandboxModeFromRaw;
 import '../../widgets/plan_detail_sheet.dart';
@@ -58,6 +53,7 @@ import '../chat_session/widgets/queued_input_panel.dart';
 import '../chat_session/widgets/session_inbox_panel.dart';
 import '../chat_session/widgets/reconnect_banner.dart';
 import '../chat_session/widgets/scroll_to_bottom_button.dart';
+import '../chat_session/widgets/session_approval_overlay.dart';
 import '../chat_session/widgets/session_file_list_scope.dart';
 import '../chat_session/widgets/session_mode_bar.dart';
 import '../chat_session/widgets/status_line_flexible_space.dart';
@@ -927,6 +923,20 @@ class _ChatScreenBody extends HookWidget {
     }
 
     final isPlanApproval = pendingPermission?.toolName == 'ExitPlanMode';
+    final collapsedApprovalId = useState<String?>(null);
+    final activeApprovalId = askToolUseId ?? pendingToolUseId;
+    final isApprovalCollapsed =
+        activeApprovalId != null &&
+        collapsedApprovalId.value == activeApprovalId;
+
+    void collapseApproval() {
+      FocusScope.of(context).unfocus();
+      collapsedApprovalId.value = activeApprovalId;
+    }
+
+    void expandApproval() {
+      collapsedApprovalId.value = null;
+    }
 
     // --- Action callbacks ---
     void approveToolUse() {
@@ -984,7 +994,9 @@ class _ChatScreenBody extends HookWidget {
             showPermissionModeMenu(context, cubit);
           },
           onApproveToolUse: () {
-            if (pendingToolUseId != null) approveToolUse();
+            if (!isApprovalCollapsed && pendingToolUseId != null) {
+              approveToolUse();
+            }
           },
         ),
         child: Focus(
@@ -1398,91 +1410,60 @@ class _ChatScreenBody extends HookWidget {
                 Expanded(
                   child: FloatingComposerLayout(
                     content: BottomOverlayLayout(
+                      maxOverlayHeightFraction:
+                          kApprovalOverlayMaxHeightFraction,
                       overlay:
                           askToolUseId == null &&
                               askInput == null &&
                               pendingToolUseId == null
                           ? null
-                          : NotificationListener<ScrollNotification>(
-                              onNotification: (notification) {
-                                // Scrolling dismisses the keyboard; a desktop has none,
-                                // and would only lose the field's focus.
-                                if (notification is UserScrollNotification &&
-                                    notification.direction !=
-                                        ScrollDirection.idle &&
-                                    !isDesktopPlatform &&
-                                    isEditableTextFocused()) {
-                                  FocusScope.of(context).unfocus();
-                                }
-                                return false;
-                              },
-                              child: SingleChildScrollView(
-                                reverse: true,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (askToolUseId != null &&
-                                        askInput != null)
-                                      AskUserQuestionWidget(
-                                        toolUseId: askToolUseId,
-                                        input: askInput,
-                                        agentName: context
+                          : SessionApprovalOverlay(
+                              isCollapsed: isApprovalCollapsed,
+                              onCollapse: collapseApproval,
+                              onExpand: expandApproval,
+                              appColors: appColors,
+                              agentName: context
+                                  .read<ChatSessionCubit>()
+                                  .effectiveProvider
+                                  .label,
+                              askToolUseId: askToolUseId,
+                              askInput: askInput,
+                              onAnswerQuestion: answerQuestion,
+                              pendingToolUseId: pendingToolUseId,
+                              pendingPermission: pendingPermission,
+                              isPlanApproval: isPlanApproval,
+                              // Claude, Codex and Antigravity rules
+                              // all last for the session only.
+                              useSessionApprovalLabel: true,
+                              planFeedbackController: planFeedbackController,
+                              onApprove: approveToolUse,
+                              onReject: rejectToolUse,
+                              onApproveAlways: approveAlwaysToolUse,
+                              // Only Claude can start over from
+                              // the plan with a cleared context.
+                              onApproveClearContext:
+                                  isPlanApproval &&
+                                      context.read<ChatSessionCubit>().isClaude
+                                  ? approveWithClearContext
+                                  : null,
+                              onViewPlan: isPlanApproval
+                                  ? () {
+                                      final originalText = _extractPlanText(
+                                        context
                                             .read<ChatSessionCubit>()
-                                            .effectiveProvider
-                                            .label,
-                                        onAnswer: answerQuestion,
-                                      ),
-                                    if (pendingToolUseId != null)
-                                      ApprovalBar(
-                                        key: ValueKey(
-                                          'approval_$pendingToolUseId',
-                                        ),
-                                        appColors: appColors,
+                                            .state
+                                            .entries,
                                         pendingPermission: pendingPermission,
-                                        isPlanApproval: isPlanApproval,
-                                        // Claude, Codex and Antigravity rules
-                                        // all last for the session only.
-                                        useSessionApprovalLabel: true,
-                                        planFeedbackController:
-                                            planFeedbackController,
-                                        onApprove: approveToolUse,
-                                        onReject: rejectToolUse,
-                                        onApproveAlways: approveAlwaysToolUse,
-                                        // Only Claude can start over from
-                                        // the plan with a cleared context.
-                                        onApproveClearContext:
-                                            isPlanApproval &&
-                                                context
-                                                    .read<ChatSessionCubit>()
-                                                    .isClaude
-                                            ? approveWithClearContext
-                                            : null,
-                                        onViewPlan: isPlanApproval
-                                            ? () {
-                                                final originalText =
-                                                    _extractPlanText(
-                                                      context
-                                                          .read<
-                                                            ChatSessionCubit
-                                                          >()
-                                                          .state
-                                                          .entries,
-                                                      pendingPermission:
-                                                          pendingPermission,
-                                                    );
-                                                if (originalText == null) {
-                                                  return;
-                                                }
-                                                showPlanDetailSheet(
-                                                  context,
-                                                  originalText,
-                                                );
-                                              }
-                                            : null,
-                                      ),
-                                  ],
-                                ),
-                              ),
+                                      );
+                                      if (originalText == null) {
+                                        return;
+                                      }
+                                      showPlanDetailSheet(
+                                        context,
+                                        originalText,
+                                      );
+                                    }
+                                  : null,
                             ),
                       topOverlay: sessionSlice.sessionContextLoaded
                           ? Positioned(

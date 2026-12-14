@@ -270,6 +270,76 @@ void main() {
     final inputFocus = await pumpFocusedFieldAboveOverlay(tester);
     expect(inputFocus.hasFocus, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('caps overlay height when maxOverlayHeightFraction is set', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: BottomOverlayLayout(
+            maxOverlayHeightFraction: 0.65,
+            content: SizedBox.expand(key: ValueKey('chat_content')),
+            overlay: SizedBox(
+              key: ValueKey('tall_overlay'),
+              height: 750,
+              width: double.infinity,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final overlaySize = tester.getSize(
+      find.byKey(const ValueKey('tall_overlay')),
+    );
+    final contentSize = tester.getSize(
+      find.byKey(const ValueKey('chat_content')),
+    );
+    expect(overlaySize.height, closeTo(520, 1));
+    expect(contentSize.height, closeTo(280, 1));
+  });
+
+  testWidgets(
+    'lifts overlay height cap when keyboard is open or viewport is short',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.resetViewInsets);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: BottomOverlayLayout(
+              maxOverlayHeightFraction: 0.65,
+              content: SizedBox.expand(),
+              overlay: SizedBox(
+                key: ValueKey('tall_overlay'),
+                height: 500,
+                width: double.infinity,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Open keyboard so visibleHeight = 450 (< 500, and keyboardInset > 0).
+      tester.view.viewInsets = const FakeViewPadding(bottom: 350);
+      await tester.pump();
+
+      final overlaySize = tester.getSize(
+        find.byKey(const ValueKey('tall_overlay')),
+      );
+      expect(overlaySize.height, closeTo(450, 1));
+    },
+  );
 }
 
 class _BuildCounter extends StatelessWidget {

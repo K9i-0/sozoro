@@ -6659,4 +6659,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get botScriptTampered =>
       'スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。';
+
+  @override
+  String get collapseApproval => '折りたたむ';
+
+  @override
+  String get expandApproval => '開く';
 }

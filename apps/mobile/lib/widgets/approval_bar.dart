@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../theme/code_text_style.dart';
 import '../utils/platform_helper.dart';
 import 'auto_review_escalation_badge.dart';
+import 'collapsible_approval_overlay.dart';
 import 'expandable_summary_text.dart';
 import 'google_search_text_selection.dart';
 
@@ -32,6 +33,9 @@ class ApprovalBar extends StatelessWidget {
   /// "セッション中許可") instead of permanent ("Permanently allow").
   final bool useSessionApprovalLabel;
 
+  /// Optional callback to collapse the approval sheet into a compact bar.
+  final VoidCallback? onCollapse;
+
   const ApprovalBar({
     super.key,
     required this.appColors,
@@ -45,6 +49,7 @@ class ApprovalBar extends StatelessWidget {
     this.onApproveClearContext,
     this.planApprovalUiMode = PlanApprovalUiMode.claude,
     this.useSessionApprovalLabel = false,
+    this.onCollapse,
   });
 
   @override
@@ -86,11 +91,16 @@ class ApprovalBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: EdgeInsets.fromLTRB(16, onCollapse != null ? 6 : 12, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (onCollapse != null)
+                ApprovalCollapseGestureRegion(
+                  onCollapse: onCollapse,
+                  child: const ApprovalSheetDragHandle(),
+                ),
               _ApprovalHeader(
                 appColors: appColors,
                 accentColor: accentColor,
@@ -104,6 +114,7 @@ class ApprovalBar extends StatelessWidget {
                     ? null
                     : pendingPermission?.autoReview,
                 onViewPlan: onViewPlan,
+                onCollapse: onCollapse,
               ),
               if (isPlanApproval &&
                   planApprovalUiMode == PlanApprovalUiMode.claude) ...[
@@ -144,6 +155,7 @@ class _ApprovalHeader extends StatelessWidget {
   final List<String> detailLines;
   final PermissionAutoReview? autoReview;
   final VoidCallback? onViewPlan;
+  final VoidCallback? onCollapse;
 
   const _ApprovalHeader({
     required this.appColors,
@@ -156,6 +168,7 @@ class _ApprovalHeader extends StatelessWidget {
     required this.detailLines,
     this.autoReview,
     this.onViewPlan,
+    this.onCollapse,
   });
 
   @override
@@ -193,66 +206,79 @@ class _ApprovalHeader extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: GoogleSearchSelectionArea(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      toolName ?? l.approvalRequired,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
-                        letterSpacing: -0.1,
-                      ),
-                    ),
-                    if (!isPlanApproval &&
-                        autoReview != null &&
-                        autoReview!.isEscalated) ...[
-                      const SizedBox(height: 6),
-                      AutoReviewEscalationBadge(
-                        autoReview: autoReview!,
-                        appColors: appColors,
-                      ),
-                    ],
-                    const SizedBox(height: 2),
-                    ExpandableSummaryText(
-                      text: summary,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurfaceVariant,
-                        height: 1.35,
-                      ),
-                      maxLines: 2,
-                      backgroundColor: surfaceColor,
-                    ),
-                    if (!isPlanApproval && primaryTargetText != null) ...[
-                      const SizedBox(height: 10),
-                      _PrimaryTargetCard(
-                        text: primaryTargetText,
-                        appColors: appColors,
-                      ),
-                    ],
-                    if (detailLines.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      ...detailLines.map(
-                        (line) => Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(
-                            line,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: cs.onSurfaceVariant,
-                              height: 1.35,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ApprovalCollapseGestureRegion(
+                    onCollapse: onCollapse,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: GoogleSearchSelectionArea(
+                        child: Text(
+                          toolName ?? l.approvalRequired,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
+                            letterSpacing: -0.1,
                           ),
                         ),
                       ),
-                    ],
-                  ],
-                ),
+                    ),
+                  ),
+                  GoogleSearchSelectionArea(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!isPlanApproval &&
+                            autoReview != null &&
+                            autoReview!.isEscalated) ...[
+                          const SizedBox(height: 6),
+                          AutoReviewEscalationBadge(
+                            autoReview: autoReview!,
+                            appColors: appColors,
+                          ),
+                        ],
+                        const SizedBox(height: 2),
+                        ExpandableSummaryText(
+                          text: summary,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.onSurfaceVariant,
+                            height: 1.35,
+                          ),
+                          maxLines: 2,
+                          backgroundColor: surfaceColor,
+                        ),
+                        if (!isPlanApproval && primaryTargetText != null) ...[
+                          const SizedBox(height: 10),
+                          _PrimaryTargetCard(
+                            text: primaryTargetText,
+                            appColors: appColors,
+                          ),
+                        ],
+                        if (detailLines.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          ...detailLines.map(
+                            (line) => Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text(
+                                line,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: cs.onSurfaceVariant,
+                                  height: 1.35,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
             if (isPlanApproval && onViewPlan != null)
@@ -264,6 +290,8 @@ class _ApprovalHeader extends StatelessWidget {
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                 padding: EdgeInsets.zero,
               ),
+            if (onCollapse != null)
+              ApprovalCollapseButton(onCollapse: onCollapse!),
           ],
         ),
       ],
@@ -295,12 +323,17 @@ class _PrimaryTargetCard extends StatelessWidget {
           width: 1,
         ),
       ),
-      child: Text(
-        text,
-        style: codeSettings.style(
-          fontSize: 12,
-          color: cs.onSurface,
-          height: 1.45,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 160),
+        child: SingleChildScrollView(
+          child: Text(
+            text,
+            style: codeSettings.style(
+              fontSize: 12,
+              color: cs.onSurface,
+              height: 1.45,
+            ),
+          ),
         ),
       ),
     );

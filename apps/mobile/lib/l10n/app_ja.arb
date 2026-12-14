@@ -2769,5 +2769,7 @@
   "botScheduleShowScript": "スクリプトを表示",
   "botScheduleHideScript": "スクリプトを隠す",
   "botScheduleLimit": "登録できるスケジュールの上限に達しました。不要なスケジュールを削除してください。",
-  "botScriptTampered": "スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。"
+  "botScriptTampered": "スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。",
+  "collapseApproval": "折りたたむ",
+  "expandApproval": "開く"
 }

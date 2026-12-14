@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/collapsible_approval_overlay.dart';
 
 /// Bottom card for Codex plugin and connector installation suggestions.
 class ToolSuggestionCard extends StatelessWidget {
@@ -12,6 +13,7 @@ class ToolSuggestionCard extends StatelessWidget {
   final VoidCallback onComplete;
   final VoidCallback onReject;
   final ValueChanged<String> onOpenUrl;
+  final VoidCallback? onCollapse;
 
   const ToolSuggestionCard({
     super.key,
@@ -21,6 +23,7 @@ class ToolSuggestionCard extends StatelessWidget {
     required this.onComplete,
     required this.onReject,
     required this.onOpenUrl,
+    this.onCollapse,
   });
 
   @override
@@ -57,63 +60,76 @@ class ToolSuggestionCard extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: EdgeInsets.fromLTRB(16, onCollapse != null ? 6 : 12, 16, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    margin: const EdgeInsets.only(top: 1),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(
-                        alpha: isDark ? 0.16 : 0.10,
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: accentColor.withValues(
-                          alpha: isDark ? 0.28 : 0.22,
-                        ),
-                        width: 1,
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.extension_outlined,
-                      size: 16,
-                      color: accentColor,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
+              ApprovalCollapseGestureRegion(
+                onCollapse: onCollapse,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onCollapse != null) const ApprovalSheetDragHandle(),
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          l.toolSuggestionTitle(permission.suggestedToolName),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: cs.onSurface,
-                            letterSpacing: -0.1,
+                        Container(
+                          width: 28,
+                          height: 28,
+                          margin: const EdgeInsets.only(top: 1),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(
+                              alpha: isDark ? 0.16 : 0.10,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: accentColor.withValues(
+                                alpha: isDark ? 0.28 : 0.22,
+                              ),
+                              width: 1,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.extension_outlined,
+                            size: 16,
+                            color: accentColor,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          permission.toolSuggestionReason,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: cs.onSurfaceVariant,
-                            height: 1.35,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l.toolSuggestionTitle(
+                                  permission.suggestedToolName,
+                                ),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurface,
+                                  letterSpacing: -0.1,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                permission.toolSuggestionReason,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.onSurfaceVariant,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        if (onCollapse case final collapse?)
+                          ApprovalCollapseButton(onCollapse: collapse),
                       ],
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (installState == 'needs_auth') ...[
                 const SizedBox(height: 12),

@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../services/question_draft_store.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/request_user_input.dart';
+import '../collapsible_approval_overlay.dart';
 import '../expandable_page_view.dart';
 import '../google_search_text_selection.dart';
 import 'ask_question_option_button.dart';
@@ -17,6 +18,7 @@ class AskUserQuestionWidget extends StatefulWidget {
   final String agentName;
   final void Function(String toolUseId, String result) onAnswer;
   final double? maxHeight;
+  final VoidCallback? onCollapse;
 
   const AskUserQuestionWidget({
     super.key,
@@ -25,6 +27,7 @@ class AskUserQuestionWidget extends StatefulWidget {
     this.agentName = 'Claude',
     required this.onAnswer,
     this.maxHeight,
+    this.onCollapse,
   });
 
   @override
@@ -404,69 +407,91 @@ class _AskUserQuestionWidgetState extends State<AskUserQuestionWidget> {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            widget.onCollapse != null ? 6 : 12,
+            16,
+            12,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              GestureDetector(
-                onTap: () => FocusScope.of(context).unfocus(),
-                behavior: HitTestBehavior.opaque,
-                child: Row(
+              ApprovalCollapseGestureRegion(
+                onCollapse: widget.onCollapse,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: accentColor.withValues(
-                          alpha: isDark ? 0.16 : 0.10,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: accentColor.withValues(
-                            alpha: isDark ? 0.28 : 0.22,
+                    if (widget.onCollapse != null)
+                      const ApprovalSheetDragHandle(),
+                    GestureDetector(
+                      onTap: () => FocusScope.of(context).unfocus(),
+                      behavior: HitTestBehavior.opaque,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: accentColor.withValues(
+                                alpha: isDark ? 0.16 : 0.10,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: accentColor.withValues(
+                                  alpha: isDark ? 0.28 : 0.22,
+                                ),
+                                width: 1,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.help_outline,
+                              size: 16,
+                              color: accentColor,
+                            ),
                           ),
-                          width: 1,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.help_outline,
-                        size: 16,
-                        color: accentColor,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              l.agentIsAsking(widget.agentName),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: cs.onSurface,
+                                letterSpacing: -0.1,
+                              ),
+                            ),
+                          ),
+                          if (_isMultiQuestion) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.onSurface.withValues(
+                                  alpha: isDark ? 0.08 : 0.05,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${_currentPage + 1}/$totalPages',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (widget.onCollapse case final onCollapse?)
+                            ApprovalCollapseButton(onCollapse: onCollapse),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(
-                      l.agentIsAsking(widget.agentName),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                        color: cs.onSurface,
-                        letterSpacing: -0.1,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (_isMultiQuestion)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.onSurface.withValues(
-                            alpha: isDark ? 0.08 : 0.05,
-                          ),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${_currentPage + 1}/$totalPages',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
