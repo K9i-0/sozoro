@@ -6,6 +6,7 @@ import {
 } from "../session.js";
 import { CodexProcess } from "../codex-process.js";
 import { AntigravityProcess } from "../antigravity-process.js";
+import { generatedImageResultPaths } from "../antigravity-images.js";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
 import { restoreAntigravityTranscript } from "../antigravity-transcript.js";
 import type { AssistantContent, ServerMessage } from "../parser.js";
@@ -654,9 +655,10 @@ export async function registerPastToolResultImages(
 
   const content = typeof msg.content === "string" ? msg.content : "";
   if (content) {
-    for (const path of server.imageStore.extractImagePaths(content)) {
-      paths.add(path);
-    }
+    const outputs = session.provider === "antigravity" && msg.toolName === "ImageGeneration"
+      ? generatedImageResultPaths(content)
+      : server.imageStore.extractImagePaths(content);
+    for (const path of outputs) paths.add(path);
   }
 
   const refs: ImageRef[] = [...existingImages];

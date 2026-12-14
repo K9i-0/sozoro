@@ -671,10 +671,11 @@ export async function readAntigravityTranscriptFile(
   sessionId: string,
   options?: { profileDir?: string; config?: AntigravityConfig; cwd?: string },
 ): Promise<SessionHistoryMessage[]> {
-  return readAntigravityLog(
+  const { messages } = await readAntigravityLog(
     options?.profileDir ?? resolveAntigravityProfileDir(options?.config),
     sessionId,
     describeStoredToolCall,
     options?.cwd,
   );
+  return messages;
 }

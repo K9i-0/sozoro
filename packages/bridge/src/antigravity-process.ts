@@ -32,7 +32,11 @@ import type {
   ProcessStatus,
   ServerMessage,
 } from "./parser.js";
-import { AntigravityReplayPrefix, readAntigravityLog } from "./antigravity-transcript.js";
+import {
+  type AntigravityReplayImages,
+  AntigravityReplayPrefix,
+  readAntigravityLog,
+} from "./antigravity-transcript.js";
 export { storedUserInputText } from "./antigravity-transcript.js";
 import type {
   AntigravityCompactionRecord,
@@ -525,6 +529,8 @@ interface ToolCallState {
     role: string;
     /** The subagent's conversation, once its file has been matched to the call. */
     conversationId?: string;
+    /** Artifact from the matching launch receipt and subagent report on disk. */
+    replayPath?: string;
   };
   /** Auto-review escalation metadata from `tool_call_update` `_meta`. */
   autoReview?: AutoReviewMetadata;
@@ -1463,6 +1469,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   /** History replay from `session/load` must not look like a live turn. */
   private replaying = false;
   private replayPrefix?: AntigravityReplayPrefix;
+  private replayImages?: AntigravityReplayImages;
   /** True once at least one prompt has been sent to this OS process. */
   private hasDispatchedPrompt = false;
   private replayedUserTurns = 0;
@@ -1873,11 +1880,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     let session: Record<string, unknown>;
     if (options?.sessionId) {
       this._sessionId = options.sessionId;
-      const prefix = await readAntigravityLog(
-        this.appDataDir, options.sessionId, describeStoredToolCall, projectPath, true,
-      ).catch(() => []);
-      if (prefix.length) {
-        this.replayPrefix = new AntigravityReplayPrefix(prefix, this.storedCompactions);
+      const replay = await readAntigravityLog(
+        this.appDataDir, options.sessionId, describeStoredToolCall, projectPath, "replay",
+      ).catch(() => undefined);
+      this.replayImages = replay?.images;
+      if (replay?.messages.length) {
+        this.replayPrefix = new AntigravityReplayPrefix(replay.messages, this.storedCompactions);
       }
       this.replaying = true;
       try {
@@ -1900,6 +1908,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           this.emit("message", message);
         }
         this.replayPrefix = undefined;
+        this.replayImages = undefined;
         this.replaying = false;
         // Replayed questions and plans were settled in an earlier run.
         this.planArtifact = null;
@@ -3607,6 +3616,13 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         ...(hidden ? { hidden } : {}),
       };
       this.toolCalls.set(toolUseId, call);
+      if (this.replayImages && call.imageGeneration) {
+        const image = this.replayImages.get(imagePrompt);
+        if (image && image.role === call.imageGeneration.role) {
+          call.imageGeneration.replayPath = image.path;
+          this.replayImages.delete(imagePrompt);
+        }
+      }
       if (imageGen && !this.replaying) this.watchSubagents();
       if (!hidden) {
         this.emitMessage({
@@ -4122,7 +4138,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
    */
   private resolvableImageGenerationCalls(): Array<[string, ToolCallState]> {
     const all = this.allPendingImageGenerationCalls();
-    if (this.replaying) return all;
+    if (this.replaying) return all.filter(([, call]) => !call.imageGeneration?.replayPath);
     // A call whose subagent is known closes with that subagent's report. What
     // the agent says may be about another call's image, or guesswork.
     return all.filter(
@@ -4133,7 +4149,14 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   /** Whether an image can be the output of the pending calls, not their input. */
   private isNewForPendingImages(filePath: string): boolean {
-    if (this.replaying) return true;
+    if (this.replaying) {
+      // The launch time is unknown on replay. A path already in the prompt
+      // is not evidence of an output, nor is another call's verified result.
+      return !this.allPendingImageGenerationCalls().some(([, call]) =>
+        call.imageGeneration?.replayPath === filePath ||
+        call.imageGeneration?.prompt.includes(filePath),
+      );
+    }
     const inTurn = this.resolvableImageGenerationCalls()
       .filter(([, call]) => !call.background)
       .map(([, call]) => call.imageGeneration?.startedAt ?? 0);
@@ -4230,6 +4253,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (pending.length === 0) return;
     let backgroundChanged = false;
     for (const [toolUseId, call] of pending) {
+      const path = status === "completed" ? call.imageGeneration?.replayPath : undefined;
       call.finished = true;
       if (call.background || call.detached) {
         call.background = false;
@@ -4243,8 +4267,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         content: formatAntigravityImageGenerationResult(
           status,
           call.imageGeneration?.prompt ?? "",
-          [],
+          path ? [path] : [],
         ),
+        ...(path ? { replayImagePaths: [path] } : {}),
         ...(this.replaying ? { skipGallery: true } : {}),
       });
     }
@@ -4437,6 +4462,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
               this.isNewForPendingImages(candidate),
           )
         : [];
+    // The generator card will render a verified report even if the assistant
+    // also links to it, so do not attach the same image to that reply.
+    const omitted = this.replaying && text
+      ? this.allPendingImageGenerationCalls().flatMap(([, call]) => call.imageGeneration?.replayPath ?? [])
+      : [];
+    omitted.push(...pendingImages);
     this.emitMessage({
       type: "assistant",
       message: {
@@ -4445,9 +4476,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         content,
         model: this._model ?? "antigravity",
       },
-      ...(pendingImages.length > 0
-        ? { omitAssistantImagePaths: pendingImages }
-        : {}),
+      ...(omitted.length ? { omitAssistantImagePaths: omitted } : {}),
     });
     return pendingImages.length > 0
       ? this.settlePendingImageGenerations(pendingImages)

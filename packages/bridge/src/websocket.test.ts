@@ -7527,6 +7527,29 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it("keeps reference images out of Antigravity generation results when paging history", async () => {
+    const imageStore = new ImageStore();
+    const output = { id: "result", url: "/images/result", mimeType: "image/png" };
+    const register = vi.spyOn(imageStore, "registerImages").mockResolvedValue([output]);
+    const bridge = new BridgeWebSocketServer({ server: httpServer, imageStore });
+    try {
+      const prompt = "status: completed\nrevisedPrompt: Use /workspace/input.png";
+      const base = { role: "tool_result", toolName: "ImageGeneration" };
+      const { pastMessages } = await bridge.preparePastHistoryMessages(
+        { provider: "antigravity", projectPath: "/workspace" } as import("./session.js").SessionInfo,
+        [
+          { ...base, toolUseId: "a", content: prompt },
+          { ...base, toolUseId: "b", content: prompt + "\nsavedPath: /workspace/output.png" },
+        ],
+      );
+      expect(register.mock.calls).toEqual([[["/workspace/output.png"], "/workspace"]]);
+      expect(pastMessages[0]).not.toHaveProperty("images");
+      expect(pastMessages[1]).toMatchObject({ images: [output] });
+    } finally {
+      bridge.close();
+    }
+  });
+
   it("keeps codex canonical user image refs in history snapshots", async () => {
     codexThreadToSessionHistoryMock.mockReturnValue([
       {

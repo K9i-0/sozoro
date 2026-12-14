@@ -33,6 +33,7 @@ import {
   type AntigravityStartOptions,
 } from "./antigravity-process.js";
 import { trimAntigravityTranscript } from "./antigravity-transcript.js";
+import { generatedImageResultPaths } from "./antigravity-images.js";
 import type {
   AntigravityCompactionRecord,
   AntigravityPermissionGrants,
@@ -822,6 +823,13 @@ export class SessionManager {
     const pendingProcessMessages: ProcessEvent[] = [];
     let processingAsyncProcessMessage = false;
 
+    const resultImagePaths = (msg: Extract<ServerMessage, { type: "tool_result" }>) =>
+      msg.replayImagePaths ?? (
+        proc instanceof AntigravityProcess && msg.toolName === "ImageGeneration"
+          ? generatedImageResultPaths(msg.content)
+          : this.imageStore?.extractImagePaths(msg.content) ?? []
+      );
+
     const processMessage = async ({ message: msg, replaying }: ProcessEvent): Promise<void> => {
       try {
         session.lastActivityAt = new Date();
@@ -1070,7 +1078,7 @@ export class SessionManager {
         if (msg.type === "tool_result") {
           const skipGallery = msg.skipGallery === true;
           if (this.imageStore) {
-            const paths = replayImagePaths ?? this.imageStore.extractImagePaths(msg.content);
+            const paths = resultImagePaths(msg);
             if (paths.length > 0) {
               const images = replayImagePaths && proc instanceof AntigravityProcess
                 ? await this.imageStore.registerArtifactImages(paths, proc.artifactDirectory)
@@ -1248,7 +1256,7 @@ export class SessionManager {
         return hasMarkdownImages(assistantTextBlocks(msg.message.content));
       }
       if (msg.type !== "tool_result" || !this.imageStore) return false;
-      if ((msg.replayImagePaths ?? this.imageStore.extractImagePaths(msg.content)).length > 0) {
+      if (resultImagePaths(msg).length > 0) {
         return true;
       }
       return Boolean(msg.rawContentBlocks && this.galleryStore);

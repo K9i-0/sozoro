@@ -10,6 +10,7 @@ import {
 import {
   antigravitySubagentDir,
   listSubagentFileIds,
+  readSubagentDescriptor,
   readSubagentReport,
 } from "./antigravity-subagents.js";
 import type { AssistantContent, AssistantToolUseContent, ServerMessage } from "./parser.js";
@@ -115,15 +116,22 @@ type DescribeStoredToolCall = (
   cwd?: string,
 ) => { toolName: string; input: Record<string, unknown> };
 
+/** A replayed call has a prompt and a role but lacks the launch receipt. */
+export type AntigravityReplayImages = Map<string, { role: string; path: string }>;
+
 /** The display log is supplemental. Never read or modify agy's internal database. */
 export async function readAntigravityLog(
   profileDir: string,
   sessionId: string,
   describeStoredToolCall: DescribeStoredToolCall,
   cwd?: string,
-  compactedPrefixOnly = false,
-): Promise<LogMessage[]> {
-  if (!sessionId || sessionId === "." || sessionId === ".." || /[\\/]/.test(sessionId)) return [];
+  mode: "transcript" | "replay" = "transcript",
+): Promise<{ messages: LogMessage[]; images: AntigravityReplayImages }> {
+  const images: AntigravityReplayImages = new Map();
+  if (!sessionId || sessionId === "." || sessionId === ".." || /[\\/]/.test(sessionId)) {
+    return { messages: [], images };
+  }
+  const replay = mode === "replay";
   const dir = join(profileDir, "brain", sessionId, ".system_generated", "logs");
   for (const file of ["transcript_full.jsonl", "transcript.jsonl"]) {
     let raw: string;
@@ -132,14 +140,21 @@ export async function readAntigravityLog(
     } catch {
       continue;
     }
-    if (compactedPrefixOnly && !raw.includes('"CHECKPOINT"')) continue;
-    const messages = parseLog(raw, describeStoredToolCall, cwd, compactedPrefixOnly);
+    if (replay && !raw.includes('"CHECKPOINT"') && !raw.includes("image-generator")) {
+      continue;
+    }
+    const messages = parseLog(raw, describeStoredToolCall, cwd, replay);
     if (messages.length) {
-      restoreGeneratedImages(messages, profileDir, sessionId);
-      return messages;
+      restoreGeneratedImages(messages, profileDir, sessionId, replay ? images : undefined);
+      // Keep the original ACP events after compaction. Only the validated
+      // report lookup is needed there, including in uncompacted sessions.
+      if (replay) {
+        while (messages.length && messages.at(-1)?.role !== "compaction") messages.pop();
+      }
+      return { messages, images };
     }
   }
-  return [];
+  return { messages: [], images };
 }
 
 // The immediate result of invoke_subagent is a receipt, not the generated
@@ -149,10 +164,12 @@ function restoreGeneratedImages(
   rows: LogMessage[],
   profileDir: string,
   sessionId: string,
+  replayImages?: AntigravityReplayImages,
 ): void {
   const dir = antigravitySubagentDir(profileDir, sessionId);
   if (!dir) return;
   const prompts = new Map<string, string>();
+  const promptCounts = new Map<string, number>();
   const pending = new Map<string, Extract<LogMessage, { role: "tool_result" }>>();
   for (const row of rows) {
     if (row.role === "assistant") {
@@ -160,6 +177,9 @@ function restoreGeneratedImages(
         if (block.type !== "tool_use" || block.name !== "ImageGeneration") continue;
         const prompt = block.input.revisedPrompt;
         prompts.set(block.id, typeof prompt === "string" ? prompt : "");
+        if (replayImages && typeof prompt === "string" && prompt) {
+          promptCounts.set(prompt, (promptCounts.get(prompt) ?? 0) + 1);
+        }
       }
     } else if (row.role === "tool_result" && prompts.has(row.toolUseId)) {
       const sender = /Created the following subagent:\s*\{\s*"conversationId":\s*"([\w-]+)"/
@@ -187,10 +207,18 @@ function restoreGeneratedImages(
       }
     });
     if (!image) continue;
-    result.content = formatAntigravityImageGenerationResult(
-      "completed", prompts.get(result.toolUseId) ?? "", [image],
-    );
+    const prompt = prompts.get(result.toolUseId) ?? "";
+    result.content = formatAntigravityImageGenerationResult("completed", prompt, [image]);
     result.imagePaths = [image];
+    if (replayImages && promptCounts.get(prompt) === 1) {
+      const descriptor = readSubagentDescriptor(dir, report.sender);
+      if (
+        descriptor?.conversationId === report.sender &&
+        descriptor.typeName.toLowerCase() === "image-generator" && descriptor.role
+      ) {
+        replayImages.set(prompt, { role: descriptor.role, path: image });
+      }
+    }
     pending.delete(report.sender);
     if (!pending.size) break;
   }
@@ -213,36 +241,44 @@ function parseLog(
   raw: string,
   describeStoredToolCall: DescribeStoredToolCall,
   cwd: string | undefined,
-  compactedPrefixOnly: boolean,
+  replay: boolean,
 ): LogMessage[] {
   const messages: LogMessage[] = [];
   const lines = raw.split("\n");
   let end = lines.length;
-  if (compactedPrefixOnly) {
+  if (replay) {
     // Validate the entire prefix before replacing anything returned by ACP.
     while (end > 0 && !/"type"\s*:\s*"CHECKPOINT"/.test(lines[end - 1])) end--;
   }
+  const limit = replay && raw.includes("image-generator") ? lines.length : end;
   let batch: { calls: AssistantToolUseContent[]; results: LogMessage[]; next: number } | undefined;
   let expectedStep = 0;
-  for (let i = 0; i < end; i++) {
+  let afterCheckpoint = 0;
+  let marker: Extract<LogMessage, { role: "compaction" }> | undefined;
+  for (let i = 0; i < limit; i++) {
+    const inPrefix = replay && i < end;
     const line = lines[i];
     if (!line.trim()) continue;
+    // The tail may contain thousands of tool outputs. Only the launcher
+    // batches and their consecutive receipts can supply an image preview.
+    if (replay && !inPrefix && !batch && !line.includes("image-generator")) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
     } catch {
-      if (compactedPrefixOnly) return [];
+      if (inPrefix) return [];
       batch = undefined;
       continue;
     }
     if (!isRecord(parsed)) {
-      if (compactedPrefixOnly) return [];
+      if (inPrefix) return [];
       batch = undefined;
       continue;
     }
-    if (compactedPrefixOnly && parsed.step_index !== expectedStep) return [];
+    if (inPrefix && parsed.step_index !== expectedStep) return [];
     expectedStep++;
     const type = typeof parsed.type === "string" ? parsed.type : "";
+    if (replay && i === end - 1 && type !== "CHECKPOINT") return [];
     const timestamp =
       typeof parsed.created_at === "string" ? parsed.created_at : undefined;
     const stepIndex =
@@ -321,11 +357,12 @@ function parseLog(
     }
 
     if (type === "CHECKPOINT") {
+      afterCheckpoint = expectedStep;
       // agy can surround the summary with instructions for resuming the
       // model and copies of recent messages. They aren't additional turns.
       const body = typeof parsed.content === "string" ? parsed.content : "";
       const summary = (/<summary>([\s\S]*?)<\/summary>/.exec(body)?.[1] ?? body).trim();
-      messages.push({
+      marker = {
         role: "compaction",
         ...(uuid ? { uuid } : {}),
         ...(timestamp ? { timestamp } : {}),
@@ -334,12 +371,12 @@ function parseLog(
           ...(summary ? { summary } : {}),
         },
         content: "",
-      });
+      };
+      messages.push(marker);
     }
   }
-  if (compactedPrefixOnly) {
-    const marker = messages.at(-1);
-    if (marker?.role !== "compaction") return [];
+  if (replay && end > 0) {
+    if (!marker) return [];
     // A tool can be the first event *after* compaction. Look ahead only
     // far enough to identify that event, never append the log's live tail.
     for (let i = end; i < lines.length; i++) {
@@ -350,7 +387,7 @@ function parseLog(
       } catch {
         break;
       }
-      if (!isRecord(next) || next.step_index !== expectedStep++) break;
+      if (!isRecord(next) || next.step_index !== afterCheckpoint++) break;
       if (next.type === "SYSTEM_MESSAGE") continue;
       if (
         next.type === "PLANNER_RESPONSE" &&

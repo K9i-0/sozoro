@@ -3365,6 +3365,30 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
     expect(item).not.toHaveProperty("attachments");
   });
 
+  it("registers only saved Antigravity outputs, never files in image prompts or errors", async () => {
+    vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+    const registerImages = vi.fn(async () => []);
+    const extractImagePaths = vi.fn(() => ["/workspace/input.png"]);
+    const manager = new SessionManager(() => {}, {
+      registerImages, extractImagePaths,
+    } as unknown as import("./image-store.js").ImageStore);
+    const id = manager.create("/workspace", undefined, undefined, undefined, "antigravity");
+    const proc = manager.get(id)!.process as AntigravityProcess;
+    const prompt = "revisedPrompt: Use /workspace/input.png";
+    const paths = ["/workspace/first photo.png", "/workspace/second.JPG"];
+    const outputs = paths.map((p) => "\nsavedPath: " + p).join("");
+    for (const [toolUseId, content] of [
+      ["a", `status: completed\n${prompt}${outputs}`],
+      ["b", `status: completed\n${prompt}`],
+      ["c", `status: failed\n${prompt}${outputs}`],
+    ]) {
+      proc.emit("message", { type: "tool_result", toolUseId, toolName: "ImageGeneration", content });
+    }
+    await manager.waitForPendingMessages(id);
+    expect(extractImagePaths).not.toHaveBeenCalled();
+    expect(registerImages.mock.calls).toEqual([[paths, "/workspace"]]);
+  });
+
   it("preserves queued replay and media without delivering them as new activity", async () => {
     vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
     const forwarded: ServerMessage[] = [];

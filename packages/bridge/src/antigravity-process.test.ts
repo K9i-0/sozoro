@@ -402,11 +402,12 @@ describe("AntigravityProcess compacted replay", () => {
     reply("b", "second"), reply("c", "third"), reply("d", "fourth"),
   ];
 
-  async function replay(entries: unknown[], chunks: Json[]) {
+  async function replay(entries: unknown[], chunks: Json[], setup?: (brain: string) => void) {
     const dir = mkdtempSync(join(tmpdir(), "agy-replay-"));
     try {
       const logs = join(dir, "brain", sessionId, ".system_generated", "logs");
       mkdirSync(logs, { recursive: true });
+      setup?.(join(dir, "brain", sessionId));
       writeFileSync(join(logs, "transcript_full.jsonl"), entries.map((e) => JSON.stringify(e)).join("\n"));
       const trace = loadTrace("trace-load").filter((e) => e.msg.method !== "session/update");
       trace.splice(-1, 0, ...chunks.map((update): TraceEntry => ({
@@ -425,6 +426,58 @@ describe("AntigravityProcess compacted replay", () => {
       rmSync(dir, { force: true, recursive: true });
     }
   }
+
+  it.each([
+    { checkpoint: true, role: "illustrator", repeated: false, matched: true },
+    { checkpoint: false, role: "illustrator", repeated: false, matched: true },
+    { checkpoint: true, role: "other", repeated: false, matched: false },
+    { checkpoint: true, role: "illustrator", repeated: true, matched: false },
+  ])("matches image reports on replay with checkpoint=$checkpoint, role=$role, repeated=$repeated",
+    async ({ checkpoint, role, repeated, matched }) => {
+      const input = { TypeName: "image-generator", Prompt: "Use\n/workspace/reference.png", Role: "illustrator" };
+      const launch = {
+        type: "PLANNER_RESPONSE", tool_calls: [{ name: "invoke_subagent", args: input }],
+      };
+      const entries = [
+        log[0],
+        ...(checkpoint ? [{ type: "CHECKPOINT", content: "summary" }] : []),
+        { type: "PLANNER_RESPONSE", content: "start" },
+        launch,
+        { type: "GENERIC", content: 'Created the following subagent: {"conversationId":"worker-1234"}' },
+        ...(repeated ? [launch] : []),
+      ].map((row, step_index) => ({ ...row, step_index }));
+      let output = "";
+      const link = reply("end", "");
+      const messages = await replay(entries, [
+        user, reply("start", "start"),
+        {
+          sessionUpdate: "tool_call", toolCallId: "img1", name: "invoke_subagent",
+          rawInput: input, status: "completed", kind: "other",
+        },
+        link,
+      ], (brain) => {
+        const dir = join(brain, ".system_generated");
+        mkdirSync(join(dir, "messages"));
+        mkdirSync(join(dir, "subagents"));
+        output = join(brain, "output.png");
+        link.content.text = `![preview](${output})`;
+        writeFileSync(output, "generated");
+        writeFileSync(join(dir, "subagents", "worker-1234.json"), JSON.stringify({
+          conversationId: "worker-1234", subagentDescriptor: { typeName: "image-generator", role },
+        }));
+        writeFileSync(join(dir, "messages", "message-1234.json"), JSON.stringify({
+          sender: "worker-1234", recipient: sessionId, content: `![result](${output})`,
+        }));
+      });
+      const results = ofType(messages, "tool_result");
+      expect(results).toMatchObject([{ toolUseId: "img1", toolName: "ImageGeneration", skipGallery: true }]);
+      expect(results[0].replayImagePaths).toEqual(matched ? [output] : undefined);
+      expect(ofType(messages, "assistant").at(-1)?.omitAssistantImagePaths)
+        .toEqual(matched ? [output] : undefined);
+      expect(results[0].content).toBe("status: completed\nrevisedPrompt: Use /workspace/reference.png" +
+        (matched ? "\nsavedPath: " + output : ""));
+      expect(ofType(messages, "context_compaction")).toHaveLength(checkpoint ? 1 : 0);
+    });
 
   it("restores the exact checkpoint within a turn and leaves the ACP tail intact", async () => {
     const messages = await replay(log, updates);
@@ -2628,6 +2681,7 @@ describe("AntigravityProcess image-generator subagent", () => {
 
   it("replays image-generator calls and resolves their images on session/load", async () => {
     const generated = "/home/u/.gemini/antigravity-cli/brain/s1/replayed.jpg";
+    const reference = "/workspace/input.png";
     const transport = new ScriptedTransport({
       initialize: {
         result: {
@@ -2649,8 +2703,8 @@ describe("AntigravityProcess image-generator subagent", () => {
               params: { sessionId: "s1", update },
             });
           emitUpdate({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "リンゴを作って" } });
-          emitUpdate({ sessionUpdate: "tool_call", status: "completed", ...imageGenCall("img1", "Red apple") });
-          emitUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "生成中です。" } });
+          emitUpdate({ sessionUpdate: "tool_call", status: "completed", ...imageGenCall("img1", `Red apple from ${reference}`) });
+          emitUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `Using ![input](${reference})` } });
           emitUpdate({
             sessionUpdate: "agent_message_chunk",
             content: { type: "text", text: `\n\n![リンゴ](${generated})` },
@@ -2660,7 +2714,7 @@ describe("AntigravityProcess image-generator subagent", () => {
       }
     };
 
-    const { proc, messages } = createProcess(transport, LOGIN, (p) => p === generated);
+    const { proc, messages } = createProcess(transport, LOGIN, (p) => p === generated || p === reference);
     proc.start("/workspace", { sessionId: "s1" });
     await until(() => proc.status === "idle", "loaded");
 
@@ -2670,7 +2724,7 @@ describe("AntigravityProcess image-generator subagent", () => {
         type: "tool_result",
         toolUseId: "img1",
         toolName: "ImageGeneration",
-        content: `status: completed\nrevisedPrompt: Red apple\nsavedPath: ${generated}`,
+        content: `status: completed\nrevisedPrompt: Red apple from ${reference}\nsavedPath: ${generated}`,
         skipGallery: true,
       },
     ]);

@@ -28,6 +28,16 @@ export function formatAntigravityImageGenerationResult(
   return lines.join("\n");
 }
 
+/** The prompt may name several input images. Only the paths recorded by
+ * the generator are outputs. A failed call may include arbitrary diagnostics. */
+export function generatedImageResultPaths(content: string): string[] {
+  if (!content.startsWith("status: completed\n")) return [];
+  return content.split("\n")
+    .filter((line) => line.startsWith("savedPath: "))
+    .map((line) => line.slice("savedPath: ".length))
+    .filter((path) => isAbsolute(path) && IMAGE_FILE_EXTENSIONS.has(extname(path).toLowerCase()));
+}
+
 /**
  * Extracts existing local image paths from an assistant reply that reports
  * `image-generator` output (markdown images, `file://` links, or bare paths).
