@@ -1446,6 +1446,10 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         settingSources: ["user", "project", "local"],
         enableFileCheckpointing: true,
         ...(options?.resumeSessionAt ? { resumeSessionAt: options.resumeSessionAt } : {}),
+        // Sends the inline sandbox setting over stdin, not as a `--settings`
+        // flag. Set explicitly: leaving it unset is deprecated and the SDK
+        // default is due to change from "argv" to this.
+        settingsDelivery: "initialize",
         ...(options?.sandboxEnabled === true
           ? { sandbox: { enabled: true } }
           : options?.sandboxEnabled === false
