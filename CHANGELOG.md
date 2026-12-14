@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.233.0] - 2026-12-14
+
+### Added
+
+- Bot advanced settings let you choose the bot's own permission level and the default model, effort and permissions for the workers it starts, per provider. Requires Bridge 1.155.0.
+- Reorder bots by drag and drop. The order is saved for each Bridge.
+
+### Changed
+
+- Codex session cards show separate counts for background subagents and terminals in the running color, including work started during the current turn.
+- The app now recommends Bridge 1.155.0.
+
 ## [1.232.1] - 2026-12-14
 
 ### Fixed
