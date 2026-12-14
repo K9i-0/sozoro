@@ -4223,6 +4223,269 @@ void main() {
     );
 
     test(
+      'clears worktree resume when session_created reports main projectPath',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final socketReady = Completer<WebSocket>();
+
+        server.transform(WebSocketTransformer()).listen((socket) {
+          socketReady.complete(socket);
+        });
+
+        final bridge = BridgeService();
+        bridge.connect('ws://127.0.0.1:${server.port}');
+        final socket = await socketReady.future;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        bridge.send(
+          ClientMessage.resumeSession(
+            'thread-worker-wt',
+            '/Users/dev/.ccpocket/worktrees/ccpocket-ab34508c',
+            provider: 'codex',
+            resumeRequestId: 'resume-req-wt-1',
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(bridge.offlinePendingActions, isEmpty);
+
+        // Bridge resolves the worktree mapping to the main repository path.
+        socket.add(
+          jsonEncode({
+            'type': 'system',
+            'subtype': 'session_resume_started',
+            'sourceSessionId': 'thread-worker-wt',
+            'provider': 'codex',
+            'projectPath': '/Users/dev/Workspace/sozoro',
+            'resumeRequestId': 'resume-req-wt-1',
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(bridge.offlinePendingActions, hasLength(1));
+        expect(
+          bridge.offlinePendingActions.single.state,
+          OfflinePendingActionState.processing,
+        );
+
+        // Simulate older Bridge session_created without claudeSessionId.
+        socket.add(
+          jsonEncode({
+            'type': 'system',
+            'subtype': 'session_created',
+            'sessionId': 'running-wt-1',
+            'provider': 'codex',
+            'projectPath': '/Users/dev/Workspace/sozoro',
+            'worktreePath': '/Users/dev/.ccpocket/worktrees/ccpocket-ab34508c',
+            'resumeRequestId': 'resume-req-wt-1',
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(bridge.offlinePendingActions, isEmpty);
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getStringList('bridge_offline_pending_messages_v1'),
+          isNull,
+        );
+
+        bridge.disconnect();
+        await socket.close();
+        await server.close(force: true);
+        bridge.dispose();
+      },
+    );
+
+    test('clears worktree resume via worktreePath or claudeSessionId without resumeRequestId', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final socketReady = Completer<WebSocket>();
+
+      server.transform(WebSocketTransformer()).listen((socket) {
+        socketReady.complete(socket);
+      });
+
+      final bridge = BridgeService();
+      bridge.connect('ws://127.0.0.1:${server.port}');
+      final socket = await socketReady.future;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      bridge.send(
+        ClientMessage.resumeSession(
+          'thread-worker-legacy',
+          '/Users/dev/.ccpocket/worktrees/ccpocket-ab34508c',
+          provider: 'codex',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      expect(bridge.offlinePendingActions, hasLength(1));
+
+      socket.add(
+        jsonEncode({
+          'type': 'system',
+          'subtype': 'session_created',
+          'sessionId': 'running-wt-2',
+          'provider': 'codex',
+          'projectPath': '/Users/dev/Workspace/sozoro',
+          'worktreePath': '/Users/dev/.ccpocket/worktrees/ccpocket-ab34508c',
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bridge.offlinePendingActions, isEmpty);
+
+      // Also match by claudeSessionId when worktreePath is absent.
+      bridge.send(
+        ClientMessage.resumeSession(
+          'thread-worker-id-only',
+          '/Users/dev/.ccpocket/worktrees/ccpocket-deadbeef',
+          provider: 'codex',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      expect(bridge.offlinePendingActions, hasLength(1));
+
+      socket.add(
+        jsonEncode({
+          'type': 'system',
+          'subtype': 'session_created',
+          'sessionId': 'running-wt-3',
+          'claudeSessionId': 'thread-worker-id-only',
+          'provider': 'codex',
+          'projectPath': '/Users/dev/Workspace/sozoro',
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bridge.offlinePendingActions, isEmpty);
+
+      bridge.disconnect();
+      await socket.close();
+      await server.close(force: true);
+      bridge.dispose();
+    });
+
+    test('session_list clears stale in-flight resume for active claudeSessionId but keeps fork resume', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final socketReady = Completer<WebSocket>();
+
+      server.transform(WebSocketTransformer()).listen((socket) {
+        socketReady.complete(socket);
+      });
+
+      final bridge = BridgeService();
+      bridge.connect('ws://127.0.0.1:${server.port}');
+      final socket = await socketReady.future;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      bridge.send(
+        ClientMessage.resumeSession(
+          'thread-active-1',
+          '/Users/dev/.ccpocket/worktrees/ccpocket-11111111',
+          provider: 'codex',
+        ),
+      );
+      bridge.send(
+        ClientMessage.resumeSession(
+          'claude-fork-source',
+          '/Users/dev/Workspace/sozoro',
+          provider: 'claude',
+          forkSession: true,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      expect(bridge.offlinePendingActions, hasLength(2));
+
+      socket.add(
+        jsonEncode({
+          'type': 'session_list',
+          'sessions': [
+            {
+              'id': 'running-codex-1',
+              'claudeSessionId': 'thread-active-1',
+              'provider': 'codex',
+              'projectPath': '/Users/dev/Workspace/sozoro',
+              'status': 'idle',
+            },
+            {
+              'id': 'running-claude-source',
+              'claudeSessionId': 'claude-fork-source',
+              'provider': 'claude',
+              'projectPath': '/Users/dev/Workspace/sozoro',
+              'status': 'idle',
+            },
+          ],
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(bridge.offlinePendingActions, hasLength(1));
+      expect(
+        bridge.offlinePendingActions.single.sessionId,
+        'claude-fork-source',
+      );
+
+      bridge.disconnect();
+      await socket.close();
+      await server.close(force: true);
+      bridge.dispose();
+    });
+
+    test(
+      'resume session_created does not clear unrelated pending start',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final socketReady = Completer<WebSocket>();
+
+        server.transform(WebSocketTransformer()).listen((socket) {
+          socketReady.complete(socket);
+        });
+
+        final bridge = BridgeService();
+        bridge.connect('ws://127.0.0.1:${server.port}');
+        final socket = await socketReady.future;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        bridge.send(
+          ClientMessage.start(
+            '/Users/dev/Workspace/sozoro',
+            provider: 'codex',
+            requestId: 'start-req-1',
+          ),
+        );
+        bridge.send(
+          ClientMessage.resumeSession(
+            'thread-worker-wt',
+            '/Users/dev/.ccpocket/worktrees/ccpocket-ab34508c',
+            provider: 'codex',
+            resumeRequestId: 'resume-req-1',
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        expect(bridge.offlinePendingActions, hasLength(2));
+
+        socket.add(
+          jsonEncode({
+            'type': 'system',
+            'subtype': 'session_created',
+            'sessionId': 'running-resumed',
+            'provider': 'codex',
+            'projectPath': '/Users/dev/Workspace/sozoro',
+            'resumeRequestId': 'resume-req-1',
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(bridge.offlinePendingActions, hasLength(1));
+        expect(
+          bridge.offlinePendingActions.single.kind,
+          OfflinePendingActionKind.start,
+        );
+
+        bridge.disconnect();
+        await socket.close();
+        await server.close(force: true);
+        bridge.dispose();
+      },
+    );
+
+    test(
       'clears connected pending start when session_created path differs',
       () async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

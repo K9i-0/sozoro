@@ -1304,7 +1304,7 @@ class BridgeService implements BridgeServiceBase {
                 _bridgeVersion = bridgeVersion;
                 _protocolCapabilities = protocolCapabilities;
                 _sessions = _applyLocalDeliveryPendingInputs(sessions);
-                _clearPendingStartActionsForSessions(_sessions);
+                _clearPendingSessionActionsForSessions(_sessions);
                 // Publish after capabilities and model catalogs are updated so
                 // sessionList listeners immediately observe the new metadata.
                 _publishSessionList();
@@ -3159,32 +3159,37 @@ class BridgeService implements BridgeServiceBase {
   void _clearPendingSessionActionFor(SystemMessage message) {
     final provider = message.provider ?? Provider.claude.value;
     final projectPath = message.projectPath;
+    final worktreePath = message.worktreePath;
     final claudeSessionId = message.claudeSessionId;
     final sourceSessionId = message.sourceSessionId;
+    final resumeRequestId = message.resumeRequestId;
+    final requestId = message.requestId;
+    final workspaceProjectId = message.workspace?.projectId;
 
-    bool matches(ClientMessage pending) {
-      final action = _offlinePendingActionFor(pending);
-      if (action == null || action.provider != provider) return false;
-      if (action.kind == OfflinePendingActionKind.start) return false;
-      if (projectPath != null &&
-          !samePendingProjectPath(action.projectPath, projectPath)) {
-        return false;
-      }
-      return action.sessionId == claudeSessionId ||
-          action.sessionId == sourceSessionId ||
-          (claudeSessionId == null && sourceSessionId == null);
+    bool matchesPending(ClientMessage pending) {
+      return _shouldClearPendingStartForSessionCreated(
+            pending,
+            provider: provider,
+            projectPath: projectPath,
+            requestId: requestId,
+            resumeRequestId: resumeRequestId,
+          ) ||
+          _shouldClearPendingResumeForSessionCreated(
+            pending,
+            provider: provider,
+            projectPath: projectPath,
+            worktreePath: worktreePath,
+            claudeSessionId: claudeSessionId,
+            sourceSessionId: sourceSessionId,
+            requestId: requestId,
+            resumeRequestId: resumeRequestId,
+            workspaceProjectId: workspaceProjectId,
+          );
     }
 
     var removed = false;
     for (final entry in List.of(_inFlightPendingMessages.entries)) {
-      if (!_shouldClearPendingStartForSessionCreated(
-        entry.value,
-        provider: provider,
-        projectPath: projectPath,
-        requestId: message.requestId,
-      )) {
-        if (!matches(entry.value)) continue;
-      }
+      if (!matchesPending(entry.value)) continue;
       _clearInFlightPendingMessage(entry.key);
       removed = true;
       break;
@@ -3194,14 +3199,7 @@ class BridgeService implements BridgeServiceBase {
       var didRemove = false;
       _messageQueue.removeWhere((pending) {
         if (didRemove) return false;
-        if (!_shouldClearPendingStartForSessionCreated(
-          pending,
-          provider: provider,
-          projectPath: projectPath,
-          requestId: message.requestId,
-        )) {
-          if (!matches(pending)) return false;
-        }
+        if (!matchesPending(pending)) return false;
         didRemove = true;
         return true;
       });
@@ -3246,20 +3244,31 @@ class BridgeService implements BridgeServiceBase {
 
   void _markPendingSessionActionProcessing(SystemMessage message) {
     final sourceSessionId = message.sourceSessionId;
-    if (sourceSessionId == null || sourceSessionId.isEmpty) return;
+    final resumeRequestId = message.resumeRequestId;
+    if ((sourceSessionId == null || sourceSessionId.isEmpty) &&
+        (resumeRequestId == null || resumeRequestId.isEmpty)) {
+      return;
+    }
     final provider = message.provider ?? Provider.claude.value;
-    final projectPath = message.projectPath;
 
     for (final entry in _inFlightPendingMessages.entries) {
       final action = _offlinePendingActionFor(entry.value, canCancel: false);
       if (action == null ||
           action.kind != OfflinePendingActionKind.resume ||
-          action.provider != provider ||
-          action.sessionId != sourceSessionId) {
+          action.provider != provider) {
         continue;
       }
-      if (projectPath != null &&
-          !compatiblePendingProjectPath(action.projectPath, projectPath)) {
+      final pendingJson =
+          jsonDecode(entry.value.toJson()) as Map<String, dynamic>;
+      final matchesRequestId =
+          resumeRequestId != null &&
+          resumeRequestId.isNotEmpty &&
+          pendingJson['resumeRequestId'] == resumeRequestId;
+      final matchesSessionId =
+          sourceSessionId != null &&
+          sourceSessionId.isNotEmpty &&
+          action.sessionId == sourceSessionId;
+      if (!matchesRequestId && !matchesSessionId) {
         continue;
       }
 
@@ -3311,7 +3320,11 @@ class BridgeService implements BridgeServiceBase {
     required String provider,
     required String? projectPath,
     required String? requestId,
+    required String? resumeRequestId,
   }) {
+    if (resumeRequestId != null && resumeRequestId.isNotEmpty) {
+      return false;
+    }
     final action = _offlinePendingActionFor(pending);
     if (action == null ||
         action.kind != OfflinePendingActionKind.start ||
@@ -3319,8 +3332,12 @@ class BridgeService implements BridgeServiceBase {
       return false;
     }
     final pendingJson = jsonDecode(pending.toJson()) as Map<String, dynamic>;
-    if (requestId != null && pendingJson['requestId'] == requestId) {
-      return true;
+    final pendingRequestId = pendingJson['requestId'] as String?;
+    if (requestId != null &&
+        requestId.isNotEmpty &&
+        pendingRequestId != null &&
+        pendingRequestId.isNotEmpty) {
+      return pendingRequestId == requestId;
     }
     if (projectPath == null || projectPath.isEmpty) {
       return true;
@@ -3331,10 +3348,71 @@ class BridgeService implements BridgeServiceBase {
     return false;
   }
 
-  void _clearPendingStartActionsForSessions(List<SessionInfo> sessions) {
-    // A queued start has not reached the Bridge yet, so an existing session
-    // with the same workspace cannot acknowledge it. Only reconcile starts
-    // that were actually sent on this connection.
+  bool _shouldClearPendingResumeForSessionCreated(
+    ClientMessage pending, {
+    required String provider,
+    required String? projectPath,
+    required String? worktreePath,
+    required String? claudeSessionId,
+    required String? sourceSessionId,
+    required String? requestId,
+    required String? resumeRequestId,
+    required String? workspaceProjectId,
+  }) {
+    final action = _offlinePendingActionFor(pending);
+    if (action == null ||
+        action.kind != OfflinePendingActionKind.resume ||
+        action.provider != provider) {
+      return false;
+    }
+    if (requestId != null &&
+        requestId.isNotEmpty &&
+        (resumeRequestId == null || resumeRequestId.isEmpty)) {
+      return false;
+    }
+    final pendingJson = jsonDecode(pending.toJson()) as Map<String, dynamic>;
+    final pendingResumeRequestId = pendingJson['resumeRequestId'] as String?;
+    if (resumeRequestId != null &&
+        resumeRequestId.isNotEmpty &&
+        pendingResumeRequestId == resumeRequestId) {
+      return true;
+    }
+    final hasSessionId =
+        (claudeSessionId != null && claudeSessionId.isNotEmpty) ||
+        (sourceSessionId != null && sourceSessionId.isNotEmpty);
+    if (hasSessionId) {
+      return action.sessionId == claudeSessionId ||
+          action.sessionId == sourceSessionId;
+    }
+    if (resumeRequestId != null &&
+        resumeRequestId.isNotEmpty &&
+        pendingResumeRequestId != null &&
+        pendingResumeRequestId.isNotEmpty) {
+      return false;
+    }
+    if (worktreePath != null &&
+        worktreePath.isNotEmpty &&
+        compatiblePendingProjectPath(action.projectPath, worktreePath)) {
+      return true;
+    }
+    if (projectPath != null &&
+        projectPath.isNotEmpty &&
+        compatiblePendingProjectPath(action.projectPath, projectPath)) {
+      return true;
+    }
+    if (action.projectId != null &&
+        action.projectId!.isNotEmpty &&
+        action.projectId == workspaceProjectId) {
+      return true;
+    }
+    return (projectPath == null || projectPath.isEmpty) &&
+        (worktreePath == null || worktreePath.isEmpty);
+  }
+
+  void _clearPendingSessionActionsForSessions(List<SessionInfo> sessions) {
+    // Queued actions have not reached the Bridge yet, so an existing session
+    // cannot acknowledge them. Only reconcile actions that were actually sent
+    // on this connection.
     if (sessions.isEmpty || _inFlightPendingMessages.isEmpty) {
       return;
     }
@@ -3343,13 +3421,21 @@ class BridgeService implements BridgeServiceBase {
       ClientMessage pending,
       OfflinePendingAction action,
     ) {
-      if (action.kind != OfflinePendingActionKind.start) return false;
       final pendingJson = jsonDecode(pending.toJson()) as Map<String, dynamic>;
       final sameProviderSessions = sessions.where((session) {
         final provider = session.provider ?? Provider.claude.value;
         return provider == action.provider;
       }).toList();
       if (sameProviderSessions.isEmpty) return false;
+      if (action.kind == OfflinePendingActionKind.resume) {
+        if (pendingJson['forkSession'] == true) return false;
+        final targetSessionId = action.sessionId;
+        if (targetSessionId == null || targetSessionId.isEmpty) return false;
+        return sameProviderSessions.any(
+          (session) => session.claudeSessionId == targetSessionId,
+        );
+      }
+      if (action.kind != OfflinePendingActionKind.start) return false;
       return sameProviderSessions.any((session) {
         final projectId = pendingJson['projectId'];
         if (projectId is String && projectId.isNotEmpty) {
