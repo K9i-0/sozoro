@@ -85,8 +85,9 @@ export function applyCodexCanonicalHistoryBaseline(
   canonicalEntries: HistoryEntry[],
 ): void {
   const orderedRevision = session.codexOrderedHistoryRevision ?? 0;
+  const orderedEntries = session.codexOrderedHistoryEntries ?? [];
   const liveEntries: HistoryEntry[] = [
-    ...(session.codexOrderedHistoryEntries ?? []),
+    ...orderedEntries,
     ...session.historyEntries.filter((entry) => entry.seq > orderedRevision),
   ].map((entry) => ({
     seq: entry.seq,
@@ -109,10 +110,23 @@ export function applyCodexCanonicalHistoryBaseline(
   ) {
     const historySeq = (latestUserInput as Record<string, unknown>)
       .historySeq;
-    liveEntries.unshift({
-      seq: typeof historySeq === "number" ? historySeq : 0,
+    const latestSeq = typeof historySeq === "number" ? historySeq : 0;
+    const latestEntry: HistoryEntry = {
+      seq: latestSeq,
       message: latestUserInput,
-    });
+    };
+    // Insert chronologically (or right after the previous ordered window) so
+    // the latest user input does not jump canonicalCursor past earlier turns
+    // still sitting in codexOrderedHistoryEntries.
+    const insertAt =
+      latestSeq > 0
+        ? liveEntries.findIndex((entry) => entry.seq > latestSeq)
+        : orderedEntries.length;
+    if (insertAt === -1) {
+      liveEntries.push(latestEntry);
+    } else {
+      liveEntries.splice(insertAt, 0, latestEntry);
+    }
   }
   const canonicalUserUuids = new Set<string>();
   for (const entry of canonicalEntries) {
@@ -125,6 +139,7 @@ export function applyCodexCanonicalHistoryBaseline(
   seedCodexCanonicalUserTurnUuidMap(session, history);
 
   const merged: Array<{ message: ServerMessage; retained: boolean }> = [];
+  const seenCanonicalIdKeys = new Set<string>();
   let canonicalCursor = 0;
   let hasCanonicalAnchor = false;
   let canMatchAssistantContent = false;
@@ -132,6 +147,11 @@ export function applyCodexCanonicalHistoryBaseline(
     while (canonicalCursor < endExclusive) {
       const message = canonicalEntries[canonicalCursor].message;
       merged.push({ message, retained: false });
+      for (const key of server.codexHistoryMessageIdentityKeys(message)) {
+        if (isCanonicalIdIdentityKey(key)) {
+          seenCanonicalIdKeys.add(key);
+        }
+      }
       canonicalCursor += 1;
       hasCanonicalAnchor = true;
       if (message.type === "user_input") {
@@ -150,22 +170,17 @@ export function applyCodexCanonicalHistoryBaseline(
       canMatchAssistantContent,
     );
     if (matchIndex === -1) {
-      // Codex lists input steered into a turn ahead of the tool call that
-      // was running when it arrived, so its canonical copy may already be
-      // behind the cursor. It is the same message, not one to keep twice.
-      if (liveEntry.message.type === "user_input") {
-        const liveKeys = server.codexHistoryMessageIdentityKeys(
-          liveEntry.message,
-        );
-        const alreadyListed = canonicalEntries
-          .slice(0, canonicalCursor)
-          .some((entry) =>
-            server
-              .codexHistoryMessageIdentityKeys(entry.message)
-              .some((key) => liveKeys.includes(key)),
-          );
-        if (alreadyListed) continue;
-      }
+      // A canonical copy may already sit behind the cursor (e.g. input steered
+      // into a running turn ahead of a tool call, or entries retained from an
+      // earlier snapshot window). Never re-insert an entity with an explicit
+      // ID that canonical history already emitted.
+      const liveKeys = server.codexHistoryMessageIdentityKeys(
+        liveEntry.message,
+      );
+      const alreadyListed = liveKeys.some(
+        (key) => isCanonicalIdIdentityKey(key) && seenCanonicalIdKeys.has(key),
+      );
+      if (alreadyListed) continue;
       let nextMatchIndex = -1;
       for (
         let nextLiveIndex = liveIndex + 1;
@@ -328,6 +343,13 @@ export function shouldRetainCodexLiveHistoryMessage(message: ServerMessage): boo
   return !(
     message.type === "system" &&
     (message as Record<string, unknown>).subtype === "tip"
+  );
+}
+
+function isCanonicalIdIdentityKey(key: string): boolean {
+  return (
+    !key.startsWith("assistant-content:") &&
+    !key.startsWith("tool-result-content:")
   );
 }
 
