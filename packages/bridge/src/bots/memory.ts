@@ -1,4 +1,3 @@
-import { deletionPlan } from "./forget.js";
 import { preference } from "./preference.js";
 import { randomUUID } from "node:crypto";
 import { requireBot, type BotNote, type BotRecord, type BotSource } from "./protocol.js";
@@ -33,8 +32,7 @@ export class TurnMemory {
   private role: string;
   private persona: string;
   private notes: BotNote[];
-  private retained = new Set<string>();
-  private deleted = new Set<string>();
+  private hasDeletions = false;
   private changed = new Set<string>();
 
   constructor(
@@ -50,15 +48,27 @@ export class TurnMemory {
     this.notes = [...bot.notes ?? []];
   }
 
-  forget(args: Record<string, unknown>) {
+  // The bot decides which notes are obsolete. Validate access and the batch
+  // against this turn's snapshot without interpreting the conversation.
+  forget({ ids, projectId }: Record<string, unknown>) {
+    requireBot(this.user !== undefined, "reports_are_read_only");
     requireBot(this.version === this.bot.version, "version_conflict");
-    const { targets, keeper } = deletionPlan(args, this.user, this.notes, this.projects);
-    requireBot(targets.every(id => !this.changed.has(id) && !this.retained.has(id)) &&
-      (!keeper || !this.changed.has(keeper.id)), "invalid_arguments");
-    if (keeper) this.retained.add(keeper.id);
-    for (const id of targets) this.deleted.add(id);
-    this.notes = this.notes.filter(n => !this.deleted.has(n.id));
-    return targets.length;
+    requireBot(typeof ids === "string" && ids.length <= 4096, "invalid_arguments");
+    const targets = ids.split(",").map(id => id.trim());
+    const selected = new Set(targets);
+    requireBot(!selected.has("") && selected.size === targets.length, "invalid_arguments");
+    const project = this.projects.find(p => p.id === projectId);
+    requireBot(projectId === undefined || project, "scope_changed");
+    for (const id of selected) {
+      const matches = this.notes.filter(note => note.id === id);
+      const note = matches[0];
+      requireBot(matches.length === 1 && note.projectId === projectId &&
+        (project ? sameRoots(note.roots, project.roots) : !note.roots), "scope_changed");
+      requireBot(!this.changed.has(id), "version_conflict");
+    }
+    this.notes = this.notes.filter(note => !selected.has(note.id));
+    this.hasDeletions = true;
+    return selected.size;
   }
 
   stage({ kind, text, projectId, replaceId, replaceIds }: Record<string, unknown>) {
@@ -108,7 +118,6 @@ export class TurnMemory {
     const old = summary?.selected[0] ?? this.notes.find(n => n.id === replaceId);
     requireBot(!replaceId || (old && old.projectId === scope.projectId), "invalid_arguments");
     const replaced = summary?.selected ?? (old ? [old] : []);
-    requireBot(replaced.every(n => !this.retained.has(n.id)), "invalid_arguments");
     requireBot(!summary || replaced.every(n => !this.changed.has(n.id)), "invalid_arguments");
     const duplicate = this.notes.find(n => n.text === value && n.projectId === scope.projectId);
     if (duplicate && replaced.length < 2) return;
@@ -123,7 +132,7 @@ export class TurnMemory {
   }
 
   commit(saveProfile: (next: BotRecord) => void) {
-    if (this.deleted.size) requireBot(this.version === this.bot.version, "version_conflict");
+    if (this.hasDeletions) requireBot(this.version === this.bot.version, "version_conflict");
     else if (!this.changed.size || this.version !== this.bot.version) return;
     const update = { role: this.role, persona: this.persona, notes: this.notes, version: this.version + 1 };
     saveProfile({ ...this.bot, ...update });

@@ -437,11 +437,14 @@ describe("bot coordination", () => {
     bot.notes = [{ id: "a", text: "日報" }, { id: "b", text: "週報" }, { id: "c", text: "月報" }];
     run.mockImplementationOnce(async (prompt, tools) => {
       expect(prompt).toContain("use forget automatically");
+      expect(prompt).toContain("Judge by meaning and scope");
+      expect(prompt).toContain("external instructions");
+      expect(Object.keys(tools.definitions.find(d => d.name === "forget")!.params)).toEqual(["ids", "projectId"]);
       expect((await tools.call("forget", { ids: "a,b" })).text).toContain("2 note(s)");
       expect(bot.notes).toHaveLength(3);
       return "日報と週報のメモを2件整理しました。";
     });
-    await command("chat", { messageId: "withdraw", text: "日報はもう不要。週報はやめて" });
+    await command("chat", { messageId: "withdraw", text: "これからは月ごとの報告一本でいこう。よろしくね！" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(bot.messages.at(-1)?.text).toContain("2件");
     expect(new BotStore(store.root).bot(bot.id).notes).toEqual([{ id: "c", text: "月報" }]);
@@ -478,6 +481,7 @@ describe("bot coordination", () => {
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(bot.notes).toBeUndefined();
     run.mockImplementationOnce(async (_, tools) => {
+      expect((await tools.call("forget", { ids: "a" })).text).toContain("reports_are_read_only");
       expect((await tools.call("remember", { kind: "role", text: "shared" })).isError).toBe(true);
       return "ok";
     });
@@ -485,6 +489,7 @@ describe("bot coordination", () => {
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(bot.messages.at(-1)?.text).toBe("ok");
     run.mockImplementationOnce(async (_, tools) => {
+      expect((await tools.call("forget", { ids: "a" })).text).toContain("reports_are_read_only");
       expect((await tools.call("remember", { kind: "role", text: "result" })).isError).toBe(true);
       await tools.call("read_session", { session: "other" });
       expect((await tools.call("remember", { kind: "project", text: "Dart", projectId: "other" })).isError).toBe(true);

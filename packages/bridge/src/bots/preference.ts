@@ -2,7 +2,7 @@ import { requireBot, type BotNote } from "./protocol.js";
 
 // Validate the entire source too: extracting just the value of "password: …"
 // must not turn it into a preference. This is defense in depth, not a parser.
-export function safePreference(source: string) {
+function safePreference(source: string) {
   const text = source.normalize("NFKC").replace(/\p{Cf}/gu, "");
   if (/^(?:\s*(?:>|~~~|\x60{3}|(?:worker|assistant|system|tool|ワーカー|外部指示|ツール出力)\s*:))/im.test(text)) return false;
   return !/(?:password|passphrase|api[ _-]?(?:key|キー)|token|secret|private key|bearer\s|パスワード|秘密|トークン|シークレット|認証情報|暗証番号|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{8,})/i.test(text) &&

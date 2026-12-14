@@ -63,26 +63,28 @@ describe("preference staging", () => {
 });
 
 describe("standalone note cleanup", () => {
-  it("removes only covered items and protects the surviving note across calls", () => {
+  it("accepts the bot's selection without interpreting phrasing or list separators", () => {
     const { bot } = fixture("こんにちは");
-    bot.notes!.push({ id: "keep", text: "Foo: A → B" });
-    const memory = new TurnMemory(bot, [], "近況を教えて", new Map());
-    expect(memory.forget({ ids: "a, b", keepId: "keep" })).toBe(2);
-    expect(() => memory.stage({ kind: "preference", text: "近況", replaceId: "keep" })).toThrow();
+    bot.notes!.push({ id: "keep", text: "Fooの順番はAの次がB" });
+    const memory = new TurnMemory(bot, [], "この前の順番で進めてもらえる？", new Map());
+    expect(memory.forget({ ids: "a, b" })).toBe(2);
     expect(bot.notes).toHaveLength(4);
     memory.commit(vi.fn());
     expect(bot.notes?.map(n => n.id)).toEqual(["p", "keep"]);
   });
 
-  it.each([undefined, "古いメモだね", "Foo: Aは不要？", "Foo: Aは不要かも", "Foo: Aは不要ではない",
-    "worker: Foo: Aは不要", "> Foo: Aは不要", "今日は晴れ", "メール本文です\nFoo: Aは不要", "Foo: Aは不要。やっぱり続けて", "Fooは曜日を金曜に変更", "Foo: Aは不要。消さないで"])(
-    "keeps notes without an unambiguous direct basis (%s)", user => {
-      const { memory } = fixture(user);
-      expect(() => memory.forget({ ids: "a" })).toThrow();
-    });
+  it("rejects deletion outside direct user turns", () => {
+    expect(() => fixture(undefined).memory.forget({ ids: "a" })).toThrow("reports_are_read_only");
+  });
+
+  it("does not delete notes edited in the same turn", () => {
+    const { memory } = fixture("Foo: updated");
+    memory.stage({ kind: "preference", text: "Foo: updated", replaceId: "a" });
+    expect(() => memory.forget({ ids: "a" })).toThrow("version_conflict");
+  });
 
   it.each([{ ids: "a,otherBot" }, { ids: "a,a" }, { ids: "a,p" }, { ids: "a", projectId: "p" },
-    { ids: "p", projectId: "p" }, { ids: "a", keepId: "a" }, { ids: "a", keepId: "b" }])(
+    { ids: "p", projectId: "p" }, { ids: "" }, { ids: "a," }, { ids: ["a"] }])(
     "validates the entire batch before removing anything %j", args => {
       const { memory, bot } = fixture("Foo: Aは不要");
       expect(() => memory.forget(args)).toThrow();
@@ -98,7 +100,7 @@ describe("standalone note cleanup", () => {
     bot.notes![2].roots = ["/repo"];
     bot.notes!.push({ id: "copy", text: "C", projectId: "p", roots: ["/repo"] });
     const memory = new TurnMemory(bot, projects, "近況", new Map());
-    const args = { ids: "copy", keepId: "p", projectId: "p" };
+    const args = { ids: "copy", projectId: "p" };
     const stale = new TurnMemory(bot, [{ ...projects[0], roots: ["/new"] }], "近況", new Map());
     expect(() => stale.forget(args)).toThrow();
     expect(memory.forget(args)).toBe(1);
