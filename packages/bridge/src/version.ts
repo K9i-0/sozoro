@@ -64,6 +64,11 @@ export interface VersionInfo {
   gitBranch?: string;
 }
 
+/** Returns the npm package name (e.g. "sozoro-bridge" or legacy "@ccpocket/bridge"). */
+export function getPackageName(): string {
+  return packageJson.name;
+}
+
 /** Returns the package version string (e.g. "1.17.1"). */
 export function getPackageVersion(): string {
   return packageJson.version;

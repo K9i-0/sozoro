@@ -22,7 +22,8 @@ import {
 } from "./bridge-auth.js";
 import { ProjectHistory } from "./project-history.js";
 import { WorkspaceStore } from "./workspace-store.js";
-import { getVersionInfo } from "./version.js";
+import { getPackageName, getVersionInfo } from "./version.js";
+import { legacyPackageDeprecationNotice } from "./distribution.js";
 import { fetchAllUsage } from "./usage.js";
 import { runDoctor } from "./doctor.js";
 import { getCachedToolsReport } from "./tools.js";
@@ -475,6 +476,10 @@ export async function startServer() {
   console.log(
     `[bridge] Ready. Listening on http://${HOST}:${PORT} (HTTP + WebSocket)`,
   );
+  const deprecationNotice = legacyPackageDeprecationNotice(getPackageName());
+  if (deprecationNotice) {
+    console.warn(deprecationNotice);
+  }
   if (process.stdout.isTTY || !API_KEY) {
     printStartupInfo(PORT, HOST, API_KEY);
   } else {

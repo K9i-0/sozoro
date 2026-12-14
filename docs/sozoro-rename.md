@@ -75,8 +75,21 @@ them would need data migration on user machines for no visible gain.
   run. Switch the Bridge output in a later release.
 - **Setup files written by older versions** (`npx @ccpocket/bridge@1` in
   launchd / systemd units, the macOS app's launcher) keep working because the
-  old npm name keeps receiving every release. `doctor` flags
-  `@ccpocket/bridge@latest` and `sozoro-bridge@latest` alike.
+  old npm name keeps receiving every release during the transition. To wind
+  down the dual publish:
+  - SSH remote start (`apps/mobile/lib/services/ssh_startup_service.dart`)
+    automatically rewrites `@ccpocket/bridge@(1|latest)` units to
+    `sozoro-bridge@1`.
+  - `doctor` warns when a launchd/systemd service still references
+    `@ccpocket/bridge` (as well as unbounded `@latest`) and guides users to
+    `npx --yes sozoro-bridge@1 setup`.
+  - Starting the Bridge via `@ccpocket/bridge` prints a startup deprecation
+    warning pointing to `sozoro-bridge`.
+  - App update hints point solely to `sozoro-bridge`.
+  - Once npm download metrics (`scripts/daily-metrics.sh`) show `@ccpocket/bridge`
+    usage has dropped sufficiently, deprecate the legacy package on npm
+    (`npm deprecate @ccpocket/bridge "Renamed to sozoro-bridge. Run 'npx --yes sozoro-bridge@1 setup' to migrate."`)
+    and remove the legacy publish step from `.github/workflows/bridge-release.yml`.
 - **macOS updates**: shipped apps read their Sparkle feed from
   `ccpocket.k9i.app/sparkle/appcast.xml` (1.192.0 and later) or
   `k9i-0.github.io/ccpocket/sparkle/appcast.xml` (before 1.192.0). Both must

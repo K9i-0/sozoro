@@ -119,13 +119,76 @@ describe("doctor checks", () => {
       }
     });
 
-    it("passes when systemd is pinned to the current major", async () => {
+    it("warns when launchd still uses the legacy @ccpocket/bridge package", async () => {
+      const originalPlatform = process.platform;
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      mockExecSync.mockReturnValue("com.ccpocket.bridge");
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(
+        "<string>exec npx --yes @ccpocket/bridge@1</string>",
+      );
+      try {
+        const result = await checkLaunchdService();
+        expect(result.status).toBe("warn");
+        expect(result.message).toContain("@ccpocket/bridge");
+        expect(result.remediation).toContain(
+          "npx --yes sozoro-bridge@1 setup",
+        );
+      } finally {
+        Object.defineProperty(process, "platform", {
+          value: originalPlatform,
+        });
+      }
+    });
+
+    it("warns when systemd still uses the legacy @ccpocket/bridge package", async () => {
       const originalPlatform = process.platform;
       Object.defineProperty(process, "platform", { value: "linux" });
       mockExecSync.mockReturnValue("active");
       mockExistsSync.mockReturnValue(true);
       mockReadFileSync.mockReturnValue(
         "ExecStart=npx --yes @ccpocket/bridge@1",
+      );
+      try {
+        const result = await checkSystemdService();
+        expect(result.status).toBe("warn");
+        expect(result.message).toContain("@ccpocket/bridge");
+        expect(result.remediation).toContain(
+          "npx --yes sozoro-bridge@1 setup",
+        );
+        expect(mockExecSync).not.toHaveBeenCalled();
+      } finally {
+        Object.defineProperty(process, "platform", {
+          value: originalPlatform,
+        });
+      }
+    });
+
+    it("passes when launchd uses sozoro-bridge pinned to the current major", async () => {
+      const originalPlatform = process.platform;
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      mockExecSync.mockReturnValue("com.ccpocket.bridge");
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(
+        "<string>exec npx --yes sozoro-bridge@1</string>",
+      );
+      try {
+        const result = await checkLaunchdService();
+        expect(result.status).toBe("pass");
+      } finally {
+        Object.defineProperty(process, "platform", {
+          value: originalPlatform,
+        });
+      }
+    });
+
+    it("passes when systemd uses sozoro-bridge pinned to the current major", async () => {
+      const originalPlatform = process.platform;
+      Object.defineProperty(process, "platform", { value: "linux" });
+      mockExecSync.mockReturnValue("active");
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(
+        "ExecStart=npx --yes sozoro-bridge@1",
       );
       try {
         const result = await checkSystemdService();

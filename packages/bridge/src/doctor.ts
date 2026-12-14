@@ -23,6 +23,7 @@ import {
 } from "./claude-provider.js";
 import {
   BRIDGE_STABLE_SETUP_COMMAND,
+  usesLegacyBridgePackage,
   usesUnboundedBridgeLatest,
 } from "./distribution.js";
 import { activeBrandEnvName } from "./env.js";
@@ -534,12 +535,21 @@ export async function checkLaunchdService(): Promise<CheckResult> {
     "LaunchAgents",
     "com.ccpocket.bridge.plist",
   );
-  if (serviceFileUsesUnboundedLatest(plistPath)) {
+  const plistContents = readServiceFile(plistPath);
+  if (plistContents !== null && usesUnboundedBridgeLatest(plistContents)) {
     return {
       name: "launchd service",
       status: "warn",
       message: "Configured with unbounded @latest updates",
       remediation: `Pin to the current major: ${BRIDGE_STABLE_SETUP_COMMAND}`,
+    };
+  }
+  if (plistContents !== null && usesLegacyBridgePackage(plistContents)) {
+    return {
+      name: "launchd service",
+      status: "warn",
+      message: "Configured with legacy @ccpocket/bridge package",
+      remediation: `Migrate to sozoro-bridge: ${BRIDGE_STABLE_SETUP_COMMAND}`,
     };
   }
   try {
@@ -584,12 +594,21 @@ export async function checkSystemdService(): Promise<CheckResult> {
     "user",
     "ccpocket-bridge.service",
   );
-  if (serviceFileUsesUnboundedLatest(servicePath)) {
+  const serviceContents = readServiceFile(servicePath);
+  if (serviceContents !== null && usesUnboundedBridgeLatest(serviceContents)) {
     return {
       name: "systemd service",
       status: "warn",
       message: "Configured with unbounded @latest updates",
       remediation: `Pin to the current major: ${BRIDGE_STABLE_SETUP_COMMAND}`,
+    };
+  }
+  if (serviceContents !== null && usesLegacyBridgePackage(serviceContents)) {
+    return {
+      name: "systemd service",
+      status: "warn",
+      message: "Configured with legacy @ccpocket/bridge package",
+      remediation: `Migrate to sozoro-bridge: ${BRIDGE_STABLE_SETUP_COMMAND}`,
     };
   }
   try {
@@ -623,14 +642,11 @@ export async function checkSystemdService(): Promise<CheckResult> {
   }
 }
 
-function serviceFileUsesUnboundedLatest(path: string): boolean {
+function readServiceFile(path: string): string | null {
   try {
-    return (
-      existsSync(path) &&
-      usesUnboundedBridgeLatest(readFileSync(path, "utf8"))
-    );
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
