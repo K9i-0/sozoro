@@ -2,6 +2,16 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.155.0] - 2026-12-14
+
+### Added
+
+- Bot advanced settings: choose the bot's own permission level (Codex Auto Review or Full access, Antigravity Auto or Bypass All) and per-provider model, effort and permission defaults for the workers it starts. Applied to new workers and to resumed stopped sessions. Advertised as `bot_permissions_v1`; older apps keep the existing settings.
+
+### Fixed
+
+- Codex sessions now report background terminals and subagents while the turn that started them is still running, including multi-agent v2 subagents, and seed already-running terminals when an idle thread is resumed.
+
 ## [1.154.0] - 2026-12-14
 
 ### Added
