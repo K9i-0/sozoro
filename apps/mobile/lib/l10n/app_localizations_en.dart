@@ -6411,6 +6411,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botSent => 'Awaiting reply';
 
   @override
+  String get botRequestNotSent =>
+      'This request wasn’t sent because a previous request is awaiting a reply. Try again after the reply arrives.';
+
+  @override
   String get botDeferred => 'Reply deferred';
 
   @override

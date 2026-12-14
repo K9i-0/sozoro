@@ -694,6 +694,26 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
     await vi.waitFor(() => expect(after.bot.busy).toBe(false));
   });
 
+  it("refuses a continuation during a promptless resume without promising a reply", async () => {
+    const { run, command, bot, store, deliver } = await createEnv();
+    const args = { projectId: "project", provider: "codex", conversationId: "restoring" } as const;
+    store.operations.push({
+      id: "opening", botId: bot.id, action: { ...args, kind: "resume" }, status: "starting",
+      createdAt: Date.now(), updatedAt: Date.now(),
+    });
+    run.mockImplementationOnce(async (_, tools) => {
+      const result = await tools.call("resume_session", { ...args, prompt: "Next task" });
+      return result.text;
+    });
+    await command("chat", { messageId: "continue", text: "Next task" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(JSON.parse(bot.messages.at(-1)!.text)).toMatchObject({
+      error: "busy", executed: false, queued: false, note: expect.stringContaining("still resuming"),
+    });
+    expect(store.operations).toHaveLength(1);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it("reconnects to an already-live Codex session without spawning a duplicate process and avoids double-sending", async () => {
     const env = await createEnv();
     const { bot, command, run, store, sessions, resumeWorker, deliver } = env;
@@ -756,11 +776,17 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
         prompt: "Continue tests",
       })).text);
       expect(second).toMatchObject({ duplicate: true, reconnected: true });
+      const other = await tools.call("resume_session", {
+        projectId: "project", provider: "codex", conversationId: convId, prompt: "A different task",
+      });
+      expect(other.isError).toBe(true);
+      expect(JSON.parse(other.text)).toMatchObject({ error: "awaiting_reply", executed: false });
       return "Reconnected to live session.";
     });
 
     await command("chat", { messageId: "reconn-1", text: "途中だった作業を再開して" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.error).toBeUndefined();
     expect(resumeWorker).not.toHaveBeenCalled();
     expect(deliver).toHaveBeenCalledTimes(1);
     const reconnOp = store.operations.at(-1)!;
@@ -1039,6 +1065,50 @@ describe("worker image selection", () => {
       base64: (await sharp({ create: { width: 40, height: 40, channels: 3, background } }).png().toBuffer()).toString("base64"),
     })));
   }
+
+  it("reports an unsent follow-up and never queues or steers its images while a reply is pending", async () => {
+    const { command, host, bot, run, store, sessions, workers, service, deliver, steerNow } = await createEnv();
+    const images = (await pictures()).slice(0, 1);
+    const deliverImages = vi.fn(() => 1);
+    const steerImages = vi.fn(async () => ({ ok: true }));
+    Object.assign(host, { deliverImages, steerImages });
+    await command("execute", { operationId: randomUUID(), action: {
+      kind: "start", projectId: "project", provider: "codex", prompt: "original", useWorktree: false,
+    } });
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+    const worker = sessions[0];
+    worker.status = "running";
+    const send = async () => {
+      run.mockImplementationOnce(async (prompt, tools) => {
+        const imageIds = prompt.split("\n")[0].split(": ")[1];
+        const result = await tools.call("send_message", { to: worker.id, message: "next", imageIds });
+        return JSON.stringify(result);
+      });
+      await command("chat", { messageId: randomUUID(), text: "delegate", images });
+      await vi.waitFor(() => expect(bot.busy).toBe(false));
+      return JSON.parse(bot.messages.at(-1)!.text);
+    };
+    const rejected = await send();
+    expect(rejected.isError).toBe(true);
+    const refusal = JSON.parse(rejected.text);
+    expect(refusal).toMatchObject({
+      error: "awaiting_reply", executed: false, queued: false, note: expect.stringContaining("supplement"),
+    });
+    expect(refusal.note).toContain("reattach");
+    expect(store.operations).toHaveLength(1);
+    expect(service.operations.bufferedImageBytes()).toBe(0);
+    expect(workers.waiting(worker.id, bot.id)).toBe(true);
+    worker.status = "idle";
+    workers.turnEnded(worker.id);
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(store.operations[0]).toMatchObject({ status: "reply", reply: "worker-done" });
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(deliverImages).not.toHaveBeenCalled();
+    expect(steerImages).not.toHaveBeenCalled();
+    expect(steerNow).not.toHaveBeenCalled();
+    expect(JSON.parse((await send()).text)).toMatchObject({ executed: true, status: "sent" });
+    expect(deliverImages).toHaveBeenCalledExactlyOnceWith(worker.id, expect.stringContaining("next"), images);
+  });
 
   it.each(["codex", "antigravity"] as const)("routes originals through every %s worker operation", async provider => {
     const { host, bot, command, run, store, sessions, service, workers, deliver } = await createEnv();

@@ -498,6 +498,8 @@ void main() {
       ),
     );
     expect(botError(l, 'already_completed'), l.botAlreadyCompleted);
+    expect(botError(l, 'awaiting_reply'), l.botRequestNotSent);
+    expect(l.botRequestNotSent, isNot(l.botSent));
     expect(botError(l, 'resume_unavailable'), l.botResumeFailed);
     expect(botError(l, 'codex_thread_writer_conflict'), l.botResumeFailed);
     expect(botError(l, 'workspace_missing'), l.botResumeFailed);

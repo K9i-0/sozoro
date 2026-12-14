@@ -2575,6 +2575,7 @@
   "botStarting": "起動中",
   "botQueued": "送信待ち",
   "botSent": "返信待ち",
+  "botRequestNotSent": "前の依頼への返信を待っているため、今回の依頼は送信されませんでした。返信後にもう一度送ってください。",
   "botDeferred": "返信保留中",
   "botReply": "返信あり",
   "botDelivered": "送信済み・自動返信なし",

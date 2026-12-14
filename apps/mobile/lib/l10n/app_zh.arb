@@ -2354,6 +2354,7 @@
   "botStarting": "正在启动",
   "botQueued": "排队中",
   "botSent": "等待回复",
+  "botRequestNotSent": "上一条请求仍在等待回复，本次请求未发送。请在收到回复后重新发送。",
   "botDeferred": "回复已延后",
   "botReply": "已收到回复",
   "botDelivered": "已发送，无自动回复",

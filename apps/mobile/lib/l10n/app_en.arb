@@ -2347,6 +2347,7 @@
   "botStarting": "Starting",
   "botQueued": "Queued",
   "botSent": "Awaiting reply",
+  "botRequestNotSent": "This request wasn’t sent because a previous request is awaiting a reply. Try again after the reply arrives.",
   "botDeferred": "Reply deferred",
   "botReply": "Reply received",
   "botDelivered": "Sent without auto-reply",

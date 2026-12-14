@@ -6167,6 +6167,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botSent => '返信待ち';
 
   @override
+  String get botRequestNotSent =>
+      '前の依頼への返信を待っているため、今回の依頼は送信されませんでした。返信後にもう一度送ってください。';
+
+  @override
   String get botDeferred => '返信保留中';
 
   @override
