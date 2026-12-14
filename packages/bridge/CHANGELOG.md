@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.154.0] - 2026-12-14
+
+### Added
+
+- Bots can save a multiline preference as one ordered note, combine related notes without asking you to resend them, and clean up duplicates or clearly withdrawn notes during chat.
+
+### Fixed
+
+- Codex warnings and automatic approval notices no longer hide a successful worker reply.
+- Bots distinguish unsent follow-ups from retries of the same request while a worker is busy and explain how to send the message again.
+
 ## [1.153.0] - 2026-12-14
 
 ### Added
