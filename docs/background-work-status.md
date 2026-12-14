@@ -78,24 +78,37 @@ background subagent that runs `sleep 25` in a background shell):
 
 ## Codex
 
-app-server v2 has no background-work signal. A thread becomes `Idle` when its
-turn completes, even while a unified-exec terminal or a child agent thread is
-still running. A finished child does not start a parent turn (except a parent
-in durable sleep), so Codex never repeats completions the way Claude does.
+app-server v2 has no dedicated background-task notification. A thread becomes
+`Idle` when its turn completes, even while a unified-exec terminal or a child
+agent thread is still running, and during a turn a yielded terminal or spawned
+subagent runs alongside the main turn. A finished child does not start a parent
+turn (except a parent in durable sleep), so Codex never repeats completions the
+way Claude does.
 
-`CodexBackgroundTracker` derives the set in the same way as the Codex TUI:
+`CodexBackgroundTracker` derives the live set from item, child-thread, and
+resume-time RPC signals:
 
 - `commandExecution` items with `source: unifiedExecStartup` and a `processId`
-  are live from `item/started` until `item/completed`.
-- Threads whose `thread/started` names this thread as `parentThreadId` are child
-  agents. They are active per `thread/status/changed` and `turn/started` /
-  `turn/completed`, and are removed on `thread/closed`. Their notifications are
-  consumed so that they never drive the parent's status.
-- Work that belongs to the turn in progress is foreground and is left out until
-  that turn ends.
+  are tracked from `item/started` until `item/completed`. They stay foreground
+  while they may still be a normal synchronous command, and are promoted to
+  `codex_terminal` once the model moves on to another item, sends a
+  `terminalInteraction`, or completes the turn while the command is still open.
+  On `thread/resume` of an idle thread, `thread/backgroundTerminals/list` seeds
+  already-running terminals.
+- Child agents are registered from `subAgentActivity` (`started`/`interacted`,
+  multi-agent v2 — where app-server does not emit `thread/started` for the
+  child), `collabAgentToolCall` (multi-agent v1), and child `thread/started`
+  (`parentThreadId`). They are reported as `codex_agent` while active —
+  including during the parent turn that spawned them — and cleared on
+  `subAgentActivity` (`completed`/`interrupted`), `turn/completed`, idle
+  `thread/status/changed` (after starting), or `thread/closed`. Child-thread
+  notifications are consumed so they never drive the parent's status, while
+  child tool/commentary items update `lastToolName` and `summary`.
 
-Codex sessions stay Ready. They show the count as a quiet badge and the task
-list in the chat screen's background bar. Completion pushes are not held.
+Codex sessions follow the same display rules as Claude: main-turn status stays
+Ready/Working, the card shows agent (`hub`) and terminal (`layers`) counts
+separately in the running color, and the chat screen's background bar lists
+active tasks. Completion pushes are not held.
 
 ## Protocol
 

@@ -72,7 +72,15 @@ export interface CodexStartOptions {
   /** Bridge tools for talking to other sessions (docs/session-messaging.md). */
   sessionTools?: SessionToolHost;
   /** Internal, never accepted from a start message. */
-  coordinator?: { auto?: boolean; scheduleServer?: import("./session-tool-relay.js").SessionToolServerSpec; instructions: string; voice?: boolean; ephemeral?: boolean; restoreModelDefaults?: boolean };
+  coordinator?: {
+    auto?: boolean;
+    fullAccess?: boolean;
+    scheduleServer?: import("./session-tool-relay.js").SessionToolServerSpec;
+    instructions: string;
+    voice?: boolean;
+    ephemeral?: boolean;
+    restoreModelDefaults?: boolean;
+  };
 }
 
 export interface CodexProcessEvents {
@@ -2292,7 +2300,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         }
         threadParams.developerInstructions = options.coordinator.instructions;
         if (options.coordinator.auto && autoReviewDisabled) throw new Error("Bot Auto Review disabled by policy.");
-        if (!options.coordinator.auto || options.coordinator.ephemeral) {
+        if ((!options.coordinator.auto && !options.coordinator.fullAccess) || options.coordinator.ephemeral) {
           // An empty map would be merged with inherited servers.
           threadConfig.mcp_servers = Object.fromEntries(
             Object.keys(config.mcp_servers ?? {}).map(key => [key, { enabled: false }]),
@@ -2364,7 +2372,12 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         resolvedSettings.approvalsReviewer !== "auto_review" ||
         (options.threadId && options.threadId !== threadId)
       )) throw new Error("Codex did not confirm bot Auto Review.");
-      if (options?.coordinator && !options.coordinator.auto && (
+      if (options?.coordinator?.fullAccess && (
+        resolvedSettings.sandboxMode !== (options.coordinator.ephemeral ? "read-only" : "danger-full-access") ||
+        resolvedSettings.approvalPolicy !== "never" ||
+        (options.threadId && options.threadId !== threadId)
+      )) throw new Error("Codex did not confirm bot Full Access.");
+      if (options?.coordinator && !options.coordinator.auto && !options.coordinator.fullAccess && (
         resolvedSettings.sandboxMode !== "read-only" ||
         resolvedSettings.networkAccessEnabled !== false ||
         resolvedSettings.approvalPolicy !== "never" ||
@@ -2487,11 +2500,18 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       this.resolveReadiness();
 
       if (options?.coordinator) return await this.runInputLoop(options);
-      // Fetch completion entities in background (non-blocking).
+      const resumedStatusType = stringOrNull(
+        asRecord(thread?.status)?.type,
+      )?.toLowerCase();
+      // Fetch completion entities (and any live background terminals on resume)
+      // in background (non-blocking).
       this._projectPath = projectPath;
       setTimeout(() => {
         if (!this.stopped) {
           void this.fetchCompletionEntities(projectPath);
+          if (options?.threadId && resumedStatusType !== "active") {
+            void this.seedBackgroundTerminals(threadId);
+          }
         }
       }, 25);
 
@@ -4510,6 +4530,44 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     return [...this.pendingUserInputs.values()].some(
       (request) => request.isBlocking !== false,
     );
+  }
+
+  private async seedBackgroundTerminals(threadId: string): Promise<void> {
+    if (
+      this.stopped ||
+      this._threadId !== threadId ||
+      this._status !== "idle" ||
+      this.pendingTurnId !== null
+    ) {
+      return;
+    }
+    try {
+      const response = (await this.request(
+        "thread/backgroundTerminals/list",
+        { threadId },
+        5_000,
+      )) as { data?: unknown } | undefined;
+      if (
+        this.stopped ||
+        this._threadId !== threadId ||
+        this._status !== "idle" ||
+        this.pendingTurnId !== null
+      ) {
+        return;
+      }
+      const rows = Array.isArray(response?.data) ? response.data : [];
+      const entries = rows.flatMap((entry) => {
+        const record = asRecord(entry);
+        const itemId = stringOrNull(record?.itemId);
+        if (!itemId) return [];
+        return [{ itemId, command: stringOrNull(record?.command) }];
+      });
+      if (entries.length === 0) return;
+      this.backgroundTracker.seedTerminals(entries);
+      this.emitBackgroundTasksIfChanged();
+    } catch {
+      // Older app-server versions may not expose thread/backgroundTerminals/list.
+    }
   }
 
   private resetBackgroundTasks(): void {

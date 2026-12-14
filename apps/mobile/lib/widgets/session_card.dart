@@ -109,15 +109,12 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
     final isCodexSession = session.provider == Provider.codex.value;
     final visualStatus = session.visualStatus;
     final statusDetail = visualStatus.detail;
-    // The status follows the main turn only; work left running after it
-    // (agents, shells, monitors, Codex terminals) gets its own counts, drawn
-    // in the running color so a Ready session still shows live work.
-    final subagentBadgeCount = isCodexSession
-        ? 0
-        : session.backgroundAgentCount;
-    final backgroundBadgeCount = isCodexSession
-        ? session.backgroundTaskCount
-        : session.backgroundTaskCount - session.backgroundAgentCount;
+    // The status follows the main turn only; background work (agents, shells,
+    // monitors, Codex terminals/subagents) gets its own counts, drawn in the
+    // running color so a Ready or Working session shows live background work.
+    final subagentBadgeCount = session.backgroundAgentCount;
+    final backgroundBadgeCount =
+        session.backgroundTaskCount - session.backgroundAgentCount;
     final backgroundWorkColor = appColors.statusRunning;
     final isReadyUnseen =
         visualStatus.primary == SessionPrimaryStatus.ready && widget.isUnseen;

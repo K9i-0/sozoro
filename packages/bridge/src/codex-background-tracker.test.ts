@@ -65,7 +65,7 @@ describe("CodexBackgroundTracker", () => {
     expect(t.tasks()).toEqual([]);
   });
 
-  it("tracks child agent threads and consumes their notifications", () => {
+  it("tracks child agent threads immediately during the turn and consumes their notifications", () => {
     const t = tracker();
     t.observe("turn/started", { threadId: OWN, turn: { id: "turn-1" } });
     expect(
@@ -78,8 +78,15 @@ describe("CodexBackgroundTracker", () => {
         },
       }),
     ).toBe(true);
-    // Spawned by the running turn: foreground.
-    expect(t.tasks()).toEqual([]);
+    // Child agents run asynchronously alongside the parent turn.
+    expect(t.tasks()).toEqual([
+      {
+        taskId: "child-1",
+        taskType: "codex_agent",
+        description: "Scout",
+        subagentType: "explorer",
+      },
+    ]);
 
     t.observe("turn/completed", { threadId: OWN, turn: { id: "turn-1" } });
     expect(t.tasks()).toEqual([
@@ -425,6 +432,317 @@ describe("CodexBackgroundTracker", () => {
       const [exact, long] = t.tasks();
       expect(exact.description).toBe("x".repeat(200));
       expect(long.description).toBe(`${"y".repeat(199)}…`);
+    });
+
+    it("promotes an in-flight terminal to background mid-turn when the model moves on", () => {
+      const t = tracker();
+      t.observe("turn/started", { threadId: OWN, turn: { id: "turn-1" } });
+      t.observe("item/started", {
+        threadId: OWN,
+        turnId: "turn-1",
+        item: terminalItem("cmd-bg"),
+      });
+      // Still potentially synchronous until another item starts.
+      expect(t.tasks()).toEqual([]);
+
+      // User input echo (e.g. steer) must not detach a synchronous command.
+      t.observe("item/started", {
+        threadId: OWN,
+        turnId: "turn-1",
+        item: { type: "userMessage", id: "u-1" },
+      });
+      expect(t.tasks()).toEqual([]);
+
+      // Starting another command detaches the earlier in-flight one.
+      t.observe("item/started", {
+        threadId: OWN,
+        turnId: "turn-1",
+        item: { ...terminalItem("cmd-fg"), command: "echo hi" },
+      });
+      expect(t.tasks()).toEqual([
+        { taskId: "cmd-bg", taskType: "codex_terminal", description: "npm run dev" },
+      ]);
+
+      // Completing the foreground command leaves the background one visible.
+      t.observe("item/completed", {
+        threadId: OWN,
+        turnId: "turn-1",
+        item: { ...terminalItem("cmd-fg"), status: "completed" },
+      });
+      expect(t.tasks()).toEqual([
+        { taskId: "cmd-bg", taskType: "codex_terminal", description: "npm run dev" },
+      ]);
+
+      t.observe("item/completed", {
+        threadId: OWN,
+        turnId: "turn-1",
+        item: { ...terminalItem("cmd-bg"), status: "completed" },
+      });
+      expect(t.tasks()).toEqual([]);
+    });
+
+    it("promotes an in-flight terminal on terminalInteraction", () => {
+      const t = tracker();
+      t.observe("turn/started", { threadId: OWN, turn: { id: "turn-1" } });
+      t.observe("item/started", {
+        threadId: OWN,
+        turnId: "turn-1",
+        item: terminalItem("cmd-1"),
+      });
+      expect(t.tasks()).toEqual([]);
+
+      t.observe("item/commandExecution/terminalInteraction", {
+        threadId: OWN,
+        turnId: "turn-1",
+        itemId: "cmd-1",
+        processId: "pty-1",
+        stdin: "",
+      });
+      expect(t.tasks()).toEqual([
+        { taskId: "cmd-1", taskType: "codex_terminal", description: "npm run dev" },
+      ]);
+    });
+
+    it("unwraps shell wrapper commands using commandActions or quotes", () => {
+      const t = tracker();
+      t.observe("item/started", {
+        item: {
+          ...terminalItem("cmd-actions"),
+          command: "/bin/zsh -lc 'sleep 6 && echo done_bg'",
+          commandActions: [{ type: "unknown", command: "sleep 6 && echo done_bg" }],
+        },
+      });
+      t.observe("item/started", {
+        item: {
+          ...terminalItem("cmd-quoted"),
+          command: "/bin/bash -lc 'npm run dev'",
+        },
+      });
+      expect(t.tasks()).toEqual([
+        {
+          taskId: "cmd-actions",
+          taskType: "codex_terminal",
+          description: "sleep 6 && echo done_bg",
+        },
+        {
+          taskId: "cmd-quoted",
+          taskType: "codex_terminal",
+          description: "npm run dev",
+        },
+      ]);
+    });
+
+    it("seeds existing background terminals without overwriting tracked ones", () => {
+      const t = tracker();
+      t.observe("item/started", {
+        item: { ...terminalItem("cmd-1"), command: "live command" },
+      });
+      t.seedTerminals([
+        { itemId: "cmd-1", command: "stale command" },
+        { itemId: "cmd-2", command: "npm run watch" },
+        { itemId: "", command: "ignored" },
+      ]);
+      expect(t.tasks()).toEqual([
+        { taskId: "cmd-1", taskType: "codex_terminal", description: "live command" },
+        { taskId: "cmd-2", taskType: "codex_terminal", description: "npm run watch" },
+      ]);
+    });
+  });
+
+  describe("multi-agent v2 (subAgentActivity)", () => {
+    it("tracks child agents from subAgentActivity even without thread/started and reports live activity", () => {
+      const t = tracker();
+      t.observe("turn/started", { threadId: OWN, turn: { id: "turn-1" } });
+
+      // Parent receives subAgentActivity(started); tracker does not consume parent items.
+      expect(
+        t.observe("item/started", {
+          threadId: OWN,
+          turnId: "turn-1",
+          item: {
+            type: "subAgentActivity",
+            id: "call_1",
+            kind: "started",
+            agentThreadId: "child-v2",
+            agentPath: "/root/sleep_sub",
+          },
+        }),
+      ).toBe(false);
+      expect(t.tasks()).toEqual([
+        { taskId: "child-v2", taskType: "codex_agent", description: "sleep_sub" },
+      ]);
+
+      // Initial idle status emitted right after spawn before child turn starts does not hide it.
+      expect(
+        t.observe("thread/status/changed", {
+          threadId: "child-v2",
+          status: { type: "idle" },
+        }),
+      ).toBe(true);
+      expect(t.tasks()).toHaveLength(1);
+
+      expect(
+        t.observe("thread/status/changed", {
+          threadId: "child-v2",
+          status: { type: "active", activeFlags: [] },
+        }),
+      ).toBe(true);
+      expect(
+        t.observe("turn/started", {
+          threadId: "child-v2",
+          turn: { id: "child-turn-1" },
+        }),
+      ).toBe(true);
+
+      // Child commentary and tool activity populate summary and lastToolName.
+      expect(
+        t.observe("item/completed", {
+          threadId: "child-v2",
+          item: {
+            type: "agentMessage",
+            phase: "commentary",
+            text: "Checking repository files.",
+          },
+        }),
+      ).toBe(true);
+      expect(t.tasks()).toEqual([
+        {
+          taskId: "child-v2",
+          taskType: "codex_agent",
+          description: "sleep_sub",
+          summary: "Checking repository files.",
+        },
+      ]);
+
+      expect(
+        t.observe("item/started", {
+          threadId: "child-v2",
+          item: {
+            type: "commandExecution",
+            id: "exec-child",
+            command: "/bin/zsh -lc 'sleep 6 && echo done_sub'",
+            commandActions: [{ type: "unknown", command: "sleep 6 && echo done_sub" }],
+          },
+        }),
+      ).toBe(true);
+      expect(t.tasks()).toEqual([
+        {
+          taskId: "child-v2",
+          taskType: "codex_agent",
+          description: "sleep_sub",
+          summary: "sleep 6 && echo done_sub",
+          lastToolName: "Bash",
+        },
+      ]);
+
+      // Parent turn ends while child is still working: child stays visible.
+      t.observe("turn/completed", { threadId: OWN, turn: { id: "turn-1" } });
+      expect(t.tasks()).toHaveLength(1);
+
+      // Child finishes -> cleared.
+      expect(
+        t.observe("turn/completed", {
+          threadId: "child-v2",
+          turn: { id: "child-turn-1" },
+        }),
+      ).toBe(true);
+      expect(t.tasks()).toEqual([]);
+
+      // Parent receives subAgentActivity(completed) too (idempotent).
+      expect(
+        t.observe("item/completed", {
+          threadId: OWN,
+          item: {
+            type: "subAgentActivity",
+            id: "subagent-completed-1",
+            kind: "completed",
+            agentThreadId: "child-v2",
+            agentPath: "/root/sleep_sub",
+          },
+        }),
+      ).toBe(false);
+      expect(t.tasks()).toEqual([]);
+    });
+
+    it("reactivates a child on subAgentActivity(interacted) and clears on interrupted", () => {
+      const t = tracker();
+      t.observe("item/completed", {
+        threadId: OWN,
+        item: {
+          type: "subAgentActivity",
+          id: "call_1",
+          kind: "started",
+          agentThreadId: "child-v2",
+          agentPath: "/root/reviewer",
+        },
+      });
+      t.observe("item/completed", {
+        threadId: OWN,
+        item: {
+          type: "subAgentActivity",
+          id: "call_2",
+          kind: "interrupted",
+          agentThreadId: "child-v2",
+          agentPath: "/root/reviewer",
+        },
+      });
+      expect(t.tasks()).toEqual([]);
+
+      t.observe("item/started", {
+        threadId: OWN,
+        item: {
+          type: "subAgentActivity",
+          id: "call_3",
+          kind: "interacted",
+          agentThreadId: "child-v2",
+          agentPath: "/root/reviewer",
+        },
+      });
+      expect(t.tasks()).toEqual([
+        { taskId: "child-v2", taskType: "codex_agent", description: "reviewer" },
+      ]);
+    });
+  });
+
+  describe("multi-agent v1 (collabAgentToolCall)", () => {
+    it("tracks children from collabAgentToolCall receiverThreadIds and agentsStates", () => {
+      const t = tracker();
+      t.observe("turn/started", { threadId: OWN, turn: { id: "turn-1" } });
+      expect(
+        t.observe("item/completed", {
+          threadId: OWN,
+          turnId: "turn-1",
+          item: {
+            type: "collabAgentToolCall",
+            id: "call_spawn",
+            tool: "spawnAgent",
+            status: "completed",
+            receiverThreadIds: ["child-a"],
+            agentsStates: {
+              "child-a": { status: "running", message: null },
+            },
+          },
+        }),
+      ).toBe(false);
+      expect(t.tasks()).toEqual([
+        { taskId: "child-a", taskType: "codex_agent" },
+      ]);
+
+      t.observe("item/completed", {
+        threadId: OWN,
+        turnId: "turn-1",
+        item: {
+          type: "collabAgentToolCall",
+          id: "call_wait",
+          tool: "wait",
+          status: "completed",
+          receiverThreadIds: ["child-a"],
+          agentsStates: {
+            "child-a": { status: "completed", message: "done" },
+          },
+        },
+      });
+      expect(t.tasks()).toEqual([]);
     });
   });
 });

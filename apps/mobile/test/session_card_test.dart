@@ -782,29 +782,39 @@ void main() {
       expect(badgeRect.top, greaterThan(pinRect.bottom));
     });
 
-    testWidgets('a Codex session with leftover terminals stays Ready', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _wrap(
-          RunningSessionCard(
-            session: backgroundSession(provider: 'codex', tasks: 2, agents: 1),
-            onTap: () {},
+    testWidgets(
+      'a Codex session with leftover terminals and agents stays Ready and splits badges',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            RunningSessionCard(
+              session: backgroundSession(
+                provider: 'codex',
+                tasks: 2,
+                agents: 1,
+              ),
+              onTap: () {},
+            ),
           ),
-        ),
-      );
+        );
 
-      expect(find.byTooltip('Ready'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('session_card_subagent_badge')),
-        findsNothing,
-      );
-      final badge = find.byKey(const ValueKey('session_card_background_badge'));
-      expect(
-        find.descendant(of: badge, matching: find.text('2')),
-        findsOneWidget,
-      );
-    });
+        expect(find.byTooltip('Ready'), findsOneWidget);
+        final subagentBadge = find.byKey(
+          const ValueKey('session_card_subagent_badge'),
+        );
+        expect(
+          find.descendant(of: subagentBadge, matching: find.text('1')),
+          findsOneWidget,
+        );
+        final badge = find.byKey(
+          const ValueKey('session_card_background_badge'),
+        );
+        expect(
+          find.descendant(of: badge, matching: find.text('1')),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets('shows compact queue badge when queued input exists', (
       tester,

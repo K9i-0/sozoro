@@ -677,6 +677,7 @@ describe("CodexProcess (app-server)", () => {
       .filter((message) => message.type === "background_tasks")
       .map((message) => message.tasks);
     expect(snapshots).toEqual([
+      [{ taskId: "child-1", taskType: "codex_agent", description: "Scout" }],
       [
         { taskId: "cmd-1", taskType: "codex_terminal", description: "npm run dev" },
         { taskId: "child-1", taskType: "codex_agent", description: "Scout" },
@@ -686,6 +687,130 @@ describe("CodexProcess (app-server)", () => {
     expect(
       messages.filter((message) => message.type === "result"),
     ).toHaveLength(1);
+  });
+
+  it("tracks multi-agent v2 subagents from subAgentActivity without thread/started", () => {
+    const proc = new CodexProcess("linux");
+    const messages: Array<Record<string, unknown>> = [];
+    proc.on("message", (message) =>
+      messages.push(message as Record<string, unknown>),
+    );
+    (proc as any)._threadId = "thread-1";
+
+    (proc as any).handleNotification("turn/started", {
+      threadId: "thread-1",
+      turn: { id: "turn-1" },
+    });
+    (proc as any).handleNotification("item/started", {
+      threadId: "thread-1",
+      turnId: "turn-1",
+      item: {
+        type: "subAgentActivity",
+        id: "call_1",
+        kind: "started",
+        agentThreadId: "child-v2",
+        agentPath: "/root/sleep_sub",
+      },
+    });
+    (proc as any).handleNotification("item/completed", {
+      threadId: "thread-1",
+      turnId: "turn-1",
+      item: {
+        type: "subAgentActivity",
+        id: "call_1",
+        kind: "started",
+        agentThreadId: "child-v2",
+        agentPath: "/root/sleep_sub",
+      },
+    });
+    (proc as any).handleNotification("thread/status/changed", {
+      threadId: "child-v2",
+      status: { type: "idle" },
+    });
+    (proc as any).handleNotification("thread/status/changed", {
+      threadId: "child-v2",
+      status: { type: "active", activeFlags: [] },
+    });
+    (proc as any).handleNotification("turn/started", {
+      threadId: "child-v2",
+      turn: { id: "child-turn-1" },
+    });
+    (proc as any).handleNotification("item/started", {
+      threadId: "child-v2",
+      item: {
+        type: "commandExecution",
+        id: "exec-child",
+        command: "/bin/zsh -lc 'sleep 6 && echo done'",
+        commandActions: [{ type: "unknown", command: "sleep 6 && echo done" }],
+      },
+    });
+    // Child activity must not leak into parent tool_use stream.
+    expect(
+      messages.filter(
+        (m) =>
+          m.type === "assistant" &&
+          JSON.stringify(m).includes("exec-child"),
+      ),
+    ).toEqual([]);
+    // Parent still emits its own SubAgent tool card.
+    expect(
+      messages.some(
+        (m) => m.type === "tool_result" && m.toolName === "SubAgent",
+      ),
+    ).toBe(true);
+
+    (proc as any).handleNotification("turn/completed", {
+      threadId: "child-v2",
+      turn: { id: "child-turn-1", status: "completed" },
+    });
+
+    const snapshots = messages
+      .filter((message) => message.type === "background_tasks")
+      .map((message) => message.tasks);
+    expect(snapshots).toEqual([
+      [{ taskId: "child-v2", taskType: "codex_agent", description: "sleep_sub" }],
+      [
+        {
+          taskId: "child-v2",
+          taskType: "codex_agent",
+          description: "sleep_sub",
+          summary: "sleep 6 && echo done",
+          lastToolName: "Bash",
+        },
+      ],
+      [],
+    ]);
+  });
+
+  it("seeds existing background terminals via thread/backgroundTerminals/list", async () => {
+    const proc = new CodexProcess("linux");
+    const messages: Array<Record<string, unknown>> = [];
+    proc.on("message", (message) =>
+      messages.push(message as Record<string, unknown>),
+    );
+    (proc as any)._threadId = "thread-1";
+    (proc as any)._status = "idle";
+    (proc as any).request = vi.fn().mockResolvedValue({
+      data: [
+        {
+          itemId: "exec-1",
+          processId: "42",
+          command: "npm run dev",
+          cwd: "/tmp",
+        },
+      ],
+      nextCursor: null,
+    });
+
+    await (proc as any).seedBackgroundTerminals("thread-1");
+
+    expect(
+      messages
+        .filter((message) => message.type === "background_tasks")
+        .map((message) => message.tasks),
+    ).toEqual([
+      [{ taskId: "exec-1", taskType: "codex_terminal", description: "npm run dev" }],
+    ]);
   });
 
   it("finalizes streamed agent text before turn completion", () => {
