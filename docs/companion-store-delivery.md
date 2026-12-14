@@ -92,6 +92,40 @@ before retiring an old identity. Retain any identity still used by unsubmitted
 builds until they are no longer needed. Development, Apple-managed and Developer
 ID identities have separate lifecycles.
 
+### Annual renewal
+
+Start about 30 days before the shared expiry printed by `ios-signing`.
+The initial set expires on 2027-02-14 at 13:43 JST. Plan its replacement in
+mid-January 2027. All three apps and the two extensions move together.
+
+1. On a trusted Mac with a current GitHub CLI, run the command below once
+   from the hub. Choose a fresh output filename. This manual operation asks
+   the existing GitHub key to sign a certificate signing request (CSR). The
+   runner returns only an encrypted request, retained for one day. The
+   temporary decryption key stays on this Mac and is discarded on exit.
+   If interrupted, rerun the command. It also works after expiry.
+
+   ```sh
+   bash scripts/store-review/apps/prepare-ios-renewal.sh "$HOME/Downloads/Shared-iOS.certSigningRequest"
+   ```
+
+2. As Account Holder or Admin for team `X4XA2SC7M4`, use that CSR to issue
+   **one Apple Distribution** certificate in [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/certificates/list).
+   Leave the existing GitHub secrets in place. If issuance is interrupted,
+   check for an existing replacement before issuing another certificate.
+3. Create an **App Store Connect** provisioning profile for each of the five
+   App IDs above. Select only the new certificate for all five. Use
+   `<target> - App Store - GitHub Actions YYYY-MM` with the new expiry month.
+   Retain the previous profiles during this step.
+4. Run the `ios-signing` check above and verify that all five signatures
+   succeed with the new expiry. Retire the previous set only after checking
+   pending App Store builds and any other distribution use. No app upload
+   is required for this check.
+
+The manual CSR job has no App Store Connect credentials. No certificate or
+profile is created, revoked or deleted by either GitHub check. For development
+on an iPhone or iPad see [local device signing](ios-device-signing.md).
+
 ## Lessons verified on 2026-11-01
 
 - Draft release downloads require `contents: write`; `contents: read` returned 403 even though the job only downloaded the asset. Keep the existing delivery permission and pass the token only to the validating download step. Checkout must retain `persist-credentials: false`; do not publish the draft or introduce a PAT to work around this.
