@@ -2,6 +2,18 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.156.0] - 2026-12-14
+
+### Added
+
+- Persist and synchronize bot display order across Bridge clients.
+- Support progressive previews for cloud pet icons before selection.
+- Warn in `doctor` when a launchd or systemd service still references legacy `@ccpocket/bridge`, and print a deprecation warning at startup when launched via `@ccpocket/bridge`.
+
+### Fixed
+
+- Enrich session link workspace metadata and include the provider session ID when resuming sessions.
+
 ## [1.155.0] - 2026-12-14
 
 ### Added
