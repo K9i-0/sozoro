@@ -6184,6 +6184,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'One minute after this bot’s worker marks a task complete, close its session if it can be resumed. Keep ongoing discussions and sessions awaiting replies open.';
 
   @override
+  String get botAdvancedSettings => 'Advanced settings';
+
+  @override
+  String get botPermissions => 'Bot permissions';
+
+  @override
+  String get botPermissionsHint =>
+      'Applies to bot chat and scheduled runs. Summaries and voice calls remain read-only.';
+
+  @override
+  String get botWorkerSettings => 'Worker settings';
+
+  @override
+  String get botWorkerSettingsHint =>
+      'Applies to newly started or resumed workers for each provider. Running workers are unchanged.';
+
+  @override
+  String get botWorkerPermissions => 'Permissions';
+
+  @override
+  String get botFullAccessWarning =>
+      'Full access runs commands and edits files without asking for approval.';
+
+  @override
   String get botAssistantHint =>
       'Get help and change the theme or Bot display on this device. Explicit settings requests apply immediately.';
 

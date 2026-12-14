@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../theme/provider_style.dart';
+import 'bot_advanced_settings.dart';
 import 'bot_avatar.dart';
 import 'bot_client.dart';
 import 'bot_icon_picker.dart';
@@ -99,6 +100,9 @@ class _BotEditorState extends State<BotEditor> {
   final _projectsKey = GlobalKey();
   late String _model = widget.bot?.model ?? '';
   late String _effort = widget.bot?.effort ?? '';
+  late String _permissionMode = widget.bot?.permissionMode ?? '';
+  late BotWorkerSettings _workerSettings =
+      widget.bot?.workerSettings ?? BotWorkerSettings.empty;
   final _forget = <String>{};
 
   late String _provider = widget.bot?.provider ?? widget.provider ?? 'codex';
@@ -211,6 +215,10 @@ class _BotEditorState extends State<BotEditor> {
             'name': _name.text.trim(),
             'model': _model,
             if (cubit.state.canSetEffort) 'effort': _effort,
+            if (cubit.state.canConfigurePermissions) ...{
+              'permissionMode': _permissionMode,
+              'workerSettings': _workerSettings.toJson(),
+            },
             if (cubit.state.canSetPersona) 'persona': _persona.text.trim(),
             'role': _forget.contains('role') ? '' : bot?.role ?? '',
             'memory': _forget.contains('memory') ? '' : bot?.memory ?? '',
@@ -329,7 +337,9 @@ class _BotEditorState extends State<BotEditor> {
         bot != null &&
         live != null &&
         (live.busy || live.calling) &&
-        (_model != bot.model || _effort != bot.effort);
+        (_model != bot.model ||
+            _effort != bot.effort ||
+            _permissionMode != bot.permissionMode);
     final error = state.restoring
         ? state.error
         : !state.visible || _bridgeId != cubit.bridgeId
@@ -446,6 +456,7 @@ class _BotEditorState extends State<BotEditor> {
                               _provider = provider;
                               _model = '';
                               _effort = '';
+                              _permissionMode = '';
                               _error = null;
                             }),
                           )
@@ -569,6 +580,22 @@ class _BotEditorState extends State<BotEditor> {
                                 ? (value) =>
                                       setState(() => _autoCloseWorkers = value)
                                 : null,
+                          ),
+                        if (state.canConfigurePermissions)
+                          BotAdvancedSettings(
+                            botProvider: provider,
+                            botPermissionMode: _permissionMode,
+                            workerSettings: _workerSettings,
+                            canSetEffort: state.canSetEffort,
+                            enabled: enabled,
+                            onBotPermissionChanged: (mode) => setState(() {
+                              _permissionMode = mode;
+                              _error = null;
+                            }),
+                            onWorkerSettingsChanged: (next) => setState(() {
+                              _workerSettings = next;
+                              _error = null;
+                            }),
                           ),
                         if (bot != null &&
                             !setEquals(selected, bot.projectIds.toSet())) ...[

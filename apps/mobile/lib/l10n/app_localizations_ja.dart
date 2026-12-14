@@ -5950,6 +5950,29 @@ class AppLocalizationsJa extends AppLocalizations {
       'このBotのワーカーが完了を報告した1分後に、再開できるセッションを閉じます。相談中や返信待ちのセッションは残します。';
 
   @override
+  String get botAdvancedSettings => '詳細設定';
+
+  @override
+  String get botPermissions => 'Bot の権限';
+
+  @override
+  String get botPermissionsHint =>
+      'Bot のチャットとスケジュール実行に適用します。要約と通話は読み取り専用のままです。';
+
+  @override
+  String get botWorkerSettings => 'ワーカー設定';
+
+  @override
+  String get botWorkerSettingsHint =>
+      'プロバイダーごとに新しく起動・再開するワーカーに適用します。実行中のワーカーは変わりません。';
+
+  @override
+  String get botWorkerPermissions => '権限';
+
+  @override
+  String get botFullAccessWarning => 'フルアクセスでは確認なしでコマンド実行やファイル編集を行います。';
+
+  @override
   String get botAssistantHint =>
       '使い方の案内と、この端末のテーマ・Bot表示の変更ができます。明確な設定依頼はすぐに反映します。';
 

@@ -21,12 +21,31 @@ export interface BotFiles {
 }
 const prompt = z.string().trim().min(1).max(12_000);
 const version = z.number().int().positive();
+const botPermissionMode = z.enum(["", "autoReview", "fullAccess", "auto", "bypassPermissions"]);
+const codexWorkerPermissionMode = z.enum(["", "default", "autoReview", "fullAccess"]);
+const antigravityWorkerPermissionMode = z.enum(["", "default", "acceptEdits", "auto", "bypassPermissions"]);
+const codexWorkerSettings = z.strictObject({
+  model: z.string().trim().max(160).optional(),
+  effort: z.string().trim().max(64).optional(),
+  permissionMode: codexWorkerPermissionMode.optional(),
+});
+const antigravityWorkerSettings = z.strictObject({
+  model: z.string().trim().max(160).optional(),
+  effort: z.string().trim().max(64).optional(),
+  permissionMode: antigravityWorkerPermissionMode.optional(),
+});
+const workerSettings = z.strictObject({
+  codex: codexWorkerSettings.optional(),
+  antigravity: antigravityWorkerSettings.optional(),
+});
 const config = z.strictObject({
   name: z.string().trim().min(1).max(60),
   provider,
   model: z.string().trim().max(160).default(""),
   // An empty string explicitly restores the default. Older clients omit the key.
   effort: z.string().trim().max(64).optional(),
+  permissionMode: botPermissionMode.optional(),
+  workerSettings: workerSettings.optional(),
   projectIds: z.array(id).max(64),
   autoCloseWorkers: z.boolean().optional(),
   sozoroAssistant: z.boolean().optional(),
@@ -207,6 +226,21 @@ export const commandSchema = z.discriminatedUnion("op", [
 
 export type BotCommand = z.infer<typeof commandSchema>;
 export type BotConfig = z.infer<typeof config>;
+export type BotPermissionMode = "autoReview" | "fullAccess" | "auto" | "bypassPermissions";
+export type CodexWorkerPermissionMode = "default" | "autoReview" | "fullAccess";
+export type AntigravityWorkerPermissionMode = "default" | "acceptEdits" | "auto" | "bypassPermissions";
+export interface BotWorkerSettings {
+  codex?: {
+    model?: string;
+    effort?: string;
+    permissionMode?: CodexWorkerPermissionMode;
+  };
+  antigravity?: {
+    model?: string;
+    effort?: string;
+    permissionMode?: AntigravityWorkerPermissionMode;
+  };
+}
 export type BotAction = z.infer<typeof actionSpec>;
 export type WatchSpec = z.infer<typeof watchSpec>;
 export type ScheduleTiming = z.infer<typeof scheduleTiming>;
@@ -382,7 +416,9 @@ export interface BotNote {
   roots?: string[];
 }
 
-export interface BotRecord extends BotConfig {
+export interface BotRecord extends Omit<BotConfig, "permissionMode" | "workerSettings"> {
+  permissionMode?: BotPermissionMode;
+  workerSettings?: BotWorkerSettings;
   notes?: BotNote[];
   offlineNotes?: BotNote[];
   folders?: string[];

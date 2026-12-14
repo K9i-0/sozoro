@@ -23,6 +23,9 @@ class BotModelPicker extends StatefulWidget {
     required this.effort,
     required this.canSetEffort,
     required this.onChanged,
+    this.keyPrefix = 'bot',
+    this.leadingRows = const [],
+    this.cardColor,
   });
 
   final Provider provider;
@@ -30,6 +33,9 @@ class BotModelPicker extends StatefulWidget {
   final String effort;
   final bool canSetEffort;
   final void Function(String model, String effort)? onChanged;
+  final String keyPrefix;
+  final List<Widget> leadingRows;
+  final Color? cardColor;
 
   @override
   State<BotModelPicker> createState() => _BotModelPickerState();
@@ -178,13 +184,19 @@ class _BotModelPickerState extends State<BotModelPicker> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Material(
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          color:
+              widget.cardColor ??
+              Theme.of(context).colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(14),
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
+              for (final leading in widget.leadingRows) ...[
+                leading,
+                const Divider(height: 1, indent: 16),
+              ],
               row(
-                'bot_model',
+                '${widget.keyPrefix}_model',
                 l.model,
                 widget.model,
                 models,
@@ -193,7 +205,7 @@ class _BotModelPickerState extends State<BotModelPicker> {
               ),
               const Divider(height: 1, indent: 16),
               row(
-                'bot_effort',
+                '${widget.keyPrefix}_effort',
                 l.effort,
                 widget.effort,
                 levels,

@@ -33,6 +33,104 @@ class BotNote {
   final String? projectId;
 }
 
+class BotWorkerProviderSettings {
+  const BotWorkerProviderSettings({
+    this.model = '',
+    this.effort = '',
+    this.permissionMode = '',
+  });
+
+  factory BotWorkerProviderSettings.fromJson(Object? value) {
+    if (value is! Map) return empty;
+    return BotWorkerProviderSettings(
+      model: value['model'] as String? ?? '',
+      effort: value['effort'] as String? ?? '',
+      permissionMode: value['permissionMode'] as String? ?? '',
+    );
+  }
+
+  static const empty = BotWorkerProviderSettings();
+
+  final String model;
+  final String effort;
+  final String permissionMode;
+
+  bool get isDefault =>
+      model.isEmpty && effort.isEmpty && permissionMode.isEmpty;
+
+  BotWorkerProviderSettings copyWith({
+    String? model,
+    String? effort,
+    String? permissionMode,
+  }) => BotWorkerProviderSettings(
+    model: model ?? this.model,
+    effort: effort ?? this.effort,
+    permissionMode: permissionMode ?? this.permissionMode,
+  );
+
+  BotJson toJson() => {
+    'model': model,
+    'effort': effort,
+    'permissionMode': permissionMode,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotWorkerProviderSettings &&
+          other.model == model &&
+          other.effort == effort &&
+          other.permissionMode == permissionMode;
+
+  @override
+  int get hashCode => Object.hash(model, effort, permissionMode);
+}
+
+class BotWorkerSettings {
+  const BotWorkerSettings({
+    this.codex = BotWorkerProviderSettings.empty,
+    this.antigravity = BotWorkerProviderSettings.empty,
+  });
+
+  factory BotWorkerSettings.fromJson(Object? value) {
+    if (value is! Map) return empty;
+    return BotWorkerSettings(
+      codex: BotWorkerProviderSettings.fromJson(value['codex']),
+      antigravity: BotWorkerProviderSettings.fromJson(value['antigravity']),
+    );
+  }
+
+  static const empty = BotWorkerSettings();
+
+  final BotWorkerProviderSettings codex;
+  final BotWorkerProviderSettings antigravity;
+
+  bool get isDefault => codex.isDefault && antigravity.isDefault;
+
+  BotWorkerSettings copyWith({
+    BotWorkerProviderSettings? codex,
+    BotWorkerProviderSettings? antigravity,
+  }) => BotWorkerSettings(
+    codex: codex ?? this.codex,
+    antigravity: antigravity ?? this.antigravity,
+  );
+
+  BotJson toJson() => {
+    'codex': codex.toJson(),
+    'antigravity': antigravity.toJson(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotWorkerSettings &&
+          other.codex == codex &&
+          other.antigravity == antigravity;
+
+  @override
+  int get hashCode => Object.hash(codex, antigravity);
+}
+
 class BotProfile {
   BotProfile(BotJson json)
     : id = json['id'] as String,
@@ -41,6 +139,8 @@ class BotProfile {
       provider = json['provider'] as String,
       model = json['model'] as String? ?? '',
       effort = json['effort'] as String? ?? '',
+      permissionMode = json['permissionMode'] as String? ?? '',
+      workerSettings = BotWorkerSettings.fromJson(json['workerSettings']),
       projectIds = botIds(json['projectIds']),
       role = json['role'] as String? ?? '',
       persona = json['persona'] as String? ?? '',
@@ -83,7 +183,16 @@ class BotProfile {
           (json['scheduleCount'] as int?) ?? (json['watchCount'] as int? ?? 0),
       sessionIds = botIds(json['sessionIds']);
 
-  final String id, name, provider, model, effort, role, persona, memory;
+  final String id,
+      name,
+      provider,
+      model,
+      effort,
+      permissionMode,
+      role,
+      persona,
+      memory;
+  final BotWorkerSettings workerSettings;
   final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
   final String? issueToken, errorId, workerIssueToken;
   final String? workerIssueId, workerIssueStatus, interruptedReason;

@@ -17,7 +17,8 @@ import { BotOperations, isBotAutoExecuteEnabled } from "./operations.js";
 import { ProjectActions } from "./project-actions.js";
 import { ledgerPastSessions, listBotPastSessions, needsInterruptionReview, readBotPastSession } from "./past-sessions.js";
 import {
-  type BotFiles, type BotCommand, type BotConfig, type BotOperation, type BotRecord, type BotSchedule, type BotWatch,
+  type BotFiles, type BotCommand, type BotConfig, type BotOperation, type BotPermissionMode, type BotRecord,
+  type BotSchedule, type BotWatch, type BotWorkerSettings,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext,
 } from "./protocol.js";
 import { type BotAgent, INSTRUCTIONS, ProviderAgent, TOOL_VERSION } from "./provider.js";
@@ -69,6 +70,87 @@ function clearBotError(bot: BotRecord) {
   delete bot.error;
   delete bot.errorId;
   delete bot.interruptedReason;
+}
+
+function normalizeBotPermissionMode(
+  provider: BotConfig["provider"],
+  raw: BotConfig["permissionMode"],
+  previous?: BotPermissionMode,
+): BotPermissionMode | undefined {
+  if (raw === undefined) return previous;
+  if (provider === "codex") {
+    if (raw === "" || raw === "autoReview") return undefined;
+    requireBot(raw === "fullAccess", "invalid_arguments");
+    return raw;
+  }
+  if (raw === "" || raw === "auto") return undefined;
+  requireBot(raw === "bypassPermissions", "invalid_arguments");
+  return raw;
+}
+
+function normalizeWorkerSettings(
+  raw: BotConfig["workerSettings"],
+  previous?: BotWorkerSettings,
+): BotWorkerSettings | undefined {
+  if (raw === undefined) return previous;
+  const normalizeCodex = () => {
+    const input = raw.codex;
+    const prev = previous?.codex;
+    if (input === undefined) return prev;
+    const model = input.model !== undefined ? (input.model || undefined) : prev?.model;
+    const effort = input.effort !== undefined
+      ? (input.effort || undefined)
+      : (model === prev?.model ? prev?.effort : undefined);
+    const permissionMode = input.permissionMode === undefined
+      ? prev?.permissionMode
+      : (input.permissionMode === "" || input.permissionMode === "autoReview" ? undefined : input.permissionMode);
+    if (!model && !effort && !permissionMode) return undefined;
+    return {
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
+    };
+  };
+  const normalizeAntigravity = () => {
+    const input = raw.antigravity;
+    const prev = previous?.antigravity;
+    if (input === undefined) return prev;
+    const model = input.model !== undefined ? (input.model || undefined) : prev?.model;
+    const effort = input.effort !== undefined
+      ? (input.effort || undefined)
+      : (model === prev?.model ? prev?.effort : undefined);
+    const permissionMode = input.permissionMode === undefined
+      ? prev?.permissionMode
+      : (input.permissionMode === "" || input.permissionMode === "auto" ? undefined : input.permissionMode);
+    if (!model && !effort && !permissionMode) return undefined;
+    return {
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
+    };
+  };
+  const codex = normalizeCodex();
+  const antigravity = normalizeAntigravity();
+  if (!codex && !antigravity) return undefined;
+  return {
+    ...(codex ? { codex } : {}),
+    ...(antigravity ? { antigravity } : {}),
+  };
+}
+
+function serializeWorkerSettings(settings?: BotWorkerSettings) {
+  return {
+    codex: {
+      model: settings?.codex?.model ?? "",
+      effort: settings?.codex?.effort ?? "",
+      permissionMode: settings?.codex?.permissionMode ?? "",
+    },
+    antigravity: {
+      model: settings?.antigravity?.model ?? "",
+      effort: settings?.antigravity?.effort ?? "",
+      permissionMode: settings?.antigravity?.permissionMode ?? "",
+    },
+  };
 }
 
 const errorCode = (error: unknown) => error instanceof BotError ? error.message : "agent_failed";
@@ -141,7 +223,7 @@ export class BotService {
   get capabilities(): string[] {
     return this.active ? [
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-      "bot_auto_delegate_v1", "bot_resume_v1",
+      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1",
       ...(this.callsEnabled ? ["bot_calls_v1"] : []),
     ] : [];
   }
@@ -359,6 +441,8 @@ export class BotService {
       : undefined;
     return {
       id: bot.id, version: bot.version, name: bot.name, provider: bot.provider, model: bot.model, effort: bot.effort,
+      permissionMode: bot.permissionMode ?? "",
+      workerSettings: serializeWorkerSettings(bot.workerSettings),
       autoCloseWorkers: bot.autoCloseWorkers ?? true,
       sozoroAssistant: !!bot.sozoroAssistant,
       persona: bot.persona ?? "",
@@ -424,9 +508,15 @@ export class BotService {
     return projects.flatMap(p => p.folderPath && config.projectIds.includes(p.id) ? [p.folderPath] : []);
   }
 
-  private async validateEffort({ provider, model, effort }: BotConfig, previous?: BotRecord) {
+  private async validateModelEffort(
+    provider: BotConfig["provider"],
+    model: string | undefined,
+    effort: string | undefined,
+    previousModel?: string,
+    previousEffort?: string,
+  ) {
     // Keep unrelated edits possible if a saved model is no longer advertised.
-    if (!effort || (previous?.model === model && previous.effort === effort)) return;
+    if (!effort || ((previousModel || "") === (model || "") && (previousEffort || "") === effort)) return;
     requireBot(model, "unsupported_effort");
     if (provider === "codex") {
       requireBot(this.server.codexModels.includes(model) &&
@@ -441,12 +531,38 @@ export class BotService {
   }
 
   private async edit(cmd: Extract<BotCommand, { op: "create" | "update" }>) {
-    await this.validateEffort(cmd.config, cmd.op === "update" ? this.store.bot(cmd.botId) : undefined);
+    const existing = cmd.op === "update" ? this.store.bot(cmd.botId) : undefined;
+    if (existing) {
+      requireBot(existing.provider === cmd.config.provider, "provider_locked");
+    }
+    const permissionMode = normalizeBotPermissionMode(cmd.config.provider, cmd.config.permissionMode, existing?.permissionMode);
+    const workerSettings = normalizeWorkerSettings(cmd.config.workerSettings, existing?.workerSettings);
+    await this.validateModelEffort(
+      cmd.config.provider,
+      cmd.config.model,
+      cmd.config.effort,
+      existing?.model,
+      existing?.effort,
+    );
+    await this.validateModelEffort(
+      "codex",
+      workerSettings?.codex?.model,
+      workerSettings?.codex?.effort,
+      existing?.workerSettings?.codex?.model,
+      existing?.workerSettings?.codex?.effort,
+    );
+    await this.validateModelEffort(
+      "antigravity",
+      workerSettings?.antigravity?.model,
+      workerSettings?.antigravity?.effort,
+      existing?.workerSettings?.antigravity?.model,
+      existing?.workerSettings?.antigravity?.effort,
+    );
     const icon = await prepareIcon(cmd.icon, this.store.root);
     requireBot(this.active);
     const folders = this.validate(cmd.config);
     const bot: BotRecord = cmd.op === "create" ? {
-      ...cmd.config, persona: cmd.config.persona ?? "", id: randomUUID(), version: 0, updatedAt: Date.now(), messages: [], watches: [], schedules: [],
+      ...cmd.config, permissionMode, workerSettings, persona: cmd.config.persona ?? "", id: randomUUID(), version: 0, updatedAt: Date.now(), messages: [], watches: [], schedules: [],
     } : this.store.bot(cmd.botId);
     if (cmd.op === "update") {
       requireBot(bot.version === cmd.version, "version_conflict");
@@ -460,6 +576,7 @@ export class BotService {
       bot.offlineNotes = bot.offlineNotes?.filter(n => !cmd.forget!.includes(n.id));
     }
     const effort = cmd.config.effort ?? (bot.model === cmd.config.model ? bot.effort : undefined);
+    const permissionChanged = cmd.op === "update" && bot.permissionMode !== permissionMode;
     if (bot.model !== cmd.config.model || (bot.effort || "") !== (effort || "")) {
       // A resumed thread remembers its model. ACP also remembers the level
       // even when switching model families. Keep the conversation in both cases.
@@ -469,6 +586,14 @@ export class BotService {
       // Live turns and voice calls finish with their startup settings. Scope
       // changes still revoke their access immediately in reconcileScope().
       if (!this.turns.has(bot)) this.stopAgent(bot);
+    }
+    if (permissionChanged) {
+      if (!this.turns.has(bot)) this.stopAgent(bot);
+      if (bot.provider === "codex") {
+        // Rejoining a Codex thread can retain the previous sandbox mode.
+        delete bot.conversationId;
+        delete bot.restoreModelDefaults;
+      }
     }
     const persona = cmd.config.persona !== undefined
       ? cmd.config.persona
@@ -481,7 +606,9 @@ export class BotService {
       this.operations.expire(bot, op => op.action.kind === "project");
     }
     this.operations.cancelClosures(bot);
-    Object.assign(bot, cmd.config, { folders, effort: effort || undefined, persona, sozoroAssistant });
+    Object.assign(bot, cmd.config, {
+      folders, effort: effort || undefined, permissionMode, workerSettings, persona, sozoroAssistant,
+    });
     if (cmd.icon) bot.icon = icon ? { kind: icon.kind, revision: icon.revision } : undefined;
     bot.version++;
     if (bot.notes?.length || bot.offlineNotes?.length) reconcileNotes(bot, this.scope.projects(bot));
@@ -804,8 +931,9 @@ export class BotService {
     this.changed(bot);
     const assistant = bot.sozoroAssistant;
     const key = bot.scopeKey;
-    const { model, effort } = bot;
-    const sameSettings = () => bot.model === model && bot.effort === effort;
+    const { model, effort, permissionMode } = bot;
+    const samePermission = () => bot.permissionMode === permissionMode;
+    const sameSettings = () => bot.model === model && bot.effort === effort && samePermission();
     const current = () => this.current(bot) && this.turns.get(bot) === turn &&
       assistant === bot.sozoroAssistant && key === bot.scopeKey && key === this.scope.key(bot) &&
       (turn.via !== "reply" || this.scope.assigned(bot, turn.operation)) &&
@@ -934,7 +1062,7 @@ export class BotService {
               return;
             }
             if (!this.current(bot) || this.agents.get(bot.id) !== agent) throw new BotError("interrupted");
-            bot.conversationId = id;
+            if (samePermission() || bot.provider !== "codex") bot.conversationId = id;
             if (sameSettings()) delete bot.restoreModelDefaults;
             bot.toolVersion = TOOL_VERSION;
             this.store.privateThreads.add(id);

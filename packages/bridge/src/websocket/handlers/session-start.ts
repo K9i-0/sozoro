@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { WebSocket } from "ws";
 import type { AntigravityStartOptions } from "../../antigravity-process.js";
+import type { BotWorkerSettings } from "../../bots/protocol.js";
 import type { CodexStartOptions } from "../../codex-process.js";
 import type { ClientMessage } from "../../parser.js";
 import type { ResolvedWorkspace } from "../../workspace-store.js";
@@ -107,6 +108,7 @@ function createFromStart(
   internal: InternalStartOptions & {
     botWorker?: boolean;
     pastMessages?: unknown[];
+    antigravityThoughtLevel?: string;
     antigravityResume?: Pick<
       AntigravityStartOptions,
       "modeBeforePlan" | "compactions" | "permissionGrants"
@@ -259,7 +261,7 @@ function createFromStart(
                 {
                   sessionId: msg.sessionId,
                   model: msg.model,
-                  thoughtLevel: msg.effort,
+                  thoughtLevel: internal.antigravityThoughtLevel ?? msg.effort,
                   permissionMode: antigravityPermissionMode,
                   ...(internal.antigravityResume
                     ? {
@@ -378,9 +380,14 @@ function createFromStart(
 }
 
 // Bot workers have their own policy. Never inherit a manual session's Full Access.
-function workerPermissions(provider: "codex" | "antigravity"):
-  Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
-  return provider === "codex" ? { codexPermissionsMode: "autoReview" } : { permissionMode: "auto" };
+function workerPermissions(
+  provider: "codex" | "antigravity",
+  workerSettings?: BotWorkerSettings,
+): Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
+  if (provider === "codex") {
+    return { codexPermissionsMode: workerSettings?.codex?.permissionMode || "autoReview" };
+  }
+  return { permissionMode: workerSettings?.antigravity?.permissionMode || "auto" };
 }
 
 /** Keep the project identity for history, but persist only the root used by
@@ -403,17 +410,28 @@ export function createBotWorker(
   server: BridgeWebSocketServer,
   action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; useWorktree: boolean },
   folder?: string,
+  workerSettings?: BotWorkerSettings,
 ) {
   if (!action.projectId || !["codex", "antigravity"].includes(action.provider)) {
     throw new Error("Missing worker project or provider.");
   }
+  const permissions = workerPermissions(action.provider, workerSettings);
+  const codexSettings = action.provider === "codex" ? workerSettings?.codex : undefined;
+  const agySettings = action.provider === "antigravity" ? workerSettings?.antigravity : undefined;
   const msg: StartMessage = {
     type: "start", projectId: folder ? undefined : action.projectId, projectPath: folder ?? ".",
-    provider: action.provider, ...workerPermissions(action.provider),
-    useWorktree: action.useWorktree, networkAccessEnabled: false,
+    provider: action.provider, ...permissions,
+    ...(codexSettings?.model ? { model: codexSettings.model } : {}),
+    ...(codexSettings?.effort ? { modelReasoningEffort: codexSettings.effort } : {}),
+    ...(agySettings?.model ? { model: agySettings.model } : {}),
+    useWorktree: action.useWorktree,
+    ...(permissions.codexPermissionsMode === "fullAccess" ? {} : { networkAccessEnabled: false }),
   };
   const resolved = resolveWorkerStart(server, msg, action.rootPath);
-  const created = createFromStart(server, msg, () => {}, { botWorker: true }, resolved);
+  const created = createFromStart(server, msg, () => {}, {
+    botWorker: true,
+    antigravityThoughtLevel: agySettings?.effort,
+  }, resolved);
   if (!created?.createdSession) throw new Error("Worker could not start.");
   return created.createdSession;
 }
@@ -429,6 +447,7 @@ export async function resumeBotWorker(
   },
   folder?: string,
   savedWorktreePath?: string,
+  workerSettings?: BotWorkerSettings,
 ) {
   if (!action.projectId || !action.conversationId || !["codex", "antigravity"].includes(action.provider)) {
     throw new Error("Missing worker project, provider, or conversationId.");
@@ -459,7 +478,9 @@ export async function resumeBotWorker(
   const remembered = action.provider === "antigravity"
     ? server.antigravityStore?.get?.(action.conversationId)
     : undefined;
-  const permissions = workerPermissions(action.provider);
+  const permissions = workerPermissions(action.provider, workerSettings);
+  const codexSettings = action.provider === "codex" ? workerSettings?.codex : undefined;
+  const agySettings = action.provider === "antigravity" ? workerSettings?.antigravity : undefined;
   const msg: StartMessage = {
     type: "start",
     projectId: folder ? undefined : action.projectId,
@@ -468,14 +489,18 @@ export async function resumeBotWorker(
     sessionId: action.conversationId,
     ...(action.provider === "antigravity"
       ? {
-          model: remembered?.model,
+          model: agySettings?.model || remembered?.model,
           permissionMode: permissions.permissionMode,
         }
-      : permissions),
+      : {
+          ...permissions,
+          ...(codexSettings?.model ? { model: codexSettings.model } : {}),
+          ...(codexSettings?.effort ? { modelReasoningEffort: codexSettings.effort } : {}),
+        }),
     ...(existingWorktreePath ? { existingWorktreePath } : {}),
     ...(worktreeBranch ? { worktreeBranch } : {}),
     ...(useWorktree ? { useWorktree: true } : {}),
-    networkAccessEnabled: false,
+    ...(permissions.codexPermissionsMode === "fullAccess" ? {} : { networkAccessEnabled: false }),
   };
   const resolved = resolveWorkerStart(server, msg, action.rootPath);
   if (!existsSync(existingWorktreePath ?? resolved.projectPath)) {
@@ -503,6 +528,7 @@ export async function resumeBotWorker(
       botWorker: true,
       name: remembered?.name,
       pastMessages,
+      antigravityThoughtLevel: agySettings?.effort,
       antigravityResume: remembered
         ? {
             modeBeforePlan: remembered.modeBeforePlan,

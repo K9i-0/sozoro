@@ -39,6 +39,85 @@ it("respects the Bridge Auto-review policy for saved Codex permissions", () => {
   expect(start("codex", saved, true)[5]).toMatchObject({ codexPermissionsMode: "default" });
 });
 
+it("applies per-provider worker permissions, model and effort on start and resume", async () => {
+  const create = vi.fn((..._args: unknown[]) => "worker");
+  const server = {
+    platform: process.platform,
+    allowedDirs: [],
+    debugEvents: new Map(),
+    debugTraceStore: { record: vi.fn() },
+    codexAutoReviewDisabled: false,
+    antigravityStore: { get: () => ({ model: "remembered-agy" }) },
+    sessionManager: { create, get: () => ({ id: "worker" }) },
+  } as unknown as BridgeWebSocketServer;
+
+  createBotWorker(
+    server,
+    { provider: "codex", projectId: "project", useWorktree: false },
+    process.cwd(),
+    { codex: { model: "gpt-5.4", effort: "high", permissionMode: "fullAccess" } },
+  );
+  expect(create.mock.calls[0][5]).toMatchObject({
+    codexPermissionsMode: "fullAccess",
+    approvalPolicy: "never",
+    sandboxMode: "danger-full-access",
+    model: "gpt-5.4",
+    modelReasoningEffort: "high",
+  });
+  expect((create.mock.calls[0][5] as Record<string, unknown>).networkAccessEnabled).toBeUndefined();
+
+  createBotWorker(
+    server,
+    { provider: "codex", projectId: "project", useWorktree: false },
+    process.cwd(),
+    { codex: { permissionMode: "default" } },
+  );
+  expect(create.mock.calls[1][5]).toMatchObject({
+    codexPermissionsMode: "default",
+    approvalPolicy: "on-request",
+    approvalsReviewer: "user",
+    sandboxMode: "workspace-write",
+    networkAccessEnabled: false,
+  });
+
+  createBotWorker(
+    server,
+    { provider: "antigravity", projectId: "project", useWorktree: false },
+    process.cwd(),
+    { antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" } },
+  );
+  expect(create.mock.calls[2][7]).toMatchObject({
+    permissionMode: "bypassPermissions",
+    model: "flash",
+    thoughtLevel: "low",
+  });
+
+  await resumeBotWorker(
+    server,
+    { provider: "codex", projectId: "project", conversationId: "thread-1" },
+    process.cwd(),
+    undefined,
+    { codex: { model: "gpt-5.4", effort: "xhigh", permissionMode: "fullAccess" } },
+  );
+  expect(create.mock.calls[3][5]).toMatchObject({
+    codexPermissionsMode: "fullAccess",
+    model: "gpt-5.4",
+    modelReasoningEffort: "xhigh",
+  });
+
+  await resumeBotWorker(
+    server,
+    { provider: "antigravity", projectId: "project", conversationId: "agy-1" },
+    process.cwd(),
+    undefined,
+    { antigravity: { permissionMode: "acceptEdits" } },
+  );
+  expect(create.mock.calls[4][7]).toMatchObject({
+    permissionMode: "acceptEdits",
+    model: "remembered-agy",
+  });
+});
+
 it.each(["codex", "antigravity"] as const)("passes a singleton workspace through start and worktree resume for %s", async provider => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "bot-single-")));
   try {

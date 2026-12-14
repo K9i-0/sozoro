@@ -5880,6 +5880,27 @@ class AppLocalizationsZh extends AppLocalizations {
       '此 Bot 的工作会话在报告完成 1 分钟后会自动关闭，仅限可恢复的会话。正在讨论或等待回复的会话会保留。';
 
   @override
+  String get botAdvancedSettings => '高级设置';
+
+  @override
+  String get botPermissions => 'Bot 权限';
+
+  @override
+  String get botPermissionsHint => '适用于 Bot 对话和定时任务。摘要和语音通话仍保持只读。';
+
+  @override
+  String get botWorkerSettings => '工作会话设置';
+
+  @override
+  String get botWorkerSettingsHint => '按提供方应用于新启动或恢复的工作会话。正在运行的工作会话不受影响。';
+
+  @override
+  String get botWorkerPermissions => '权限';
+
+  @override
+  String get botFullAccessWarning => '完全访问权限会在不经确认的情况下执行命令和编辑文件。';
+
+  @override
   String get botAssistantHint => '了解使用方法，更改此设备上的主题和 Bot 显示方式。明确的设置请求会立即生效。';
 
   @override

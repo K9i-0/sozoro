@@ -190,8 +190,8 @@ Bridge が実行中のセッションから呼び出し元を特定する。表�
 - 担当は [Sozoro のプロジェクト](workspace-projects.md) と許可されたルートで照合する。複数ルートの一部だけが担当なら、会話に担当外の情報が混ざるため対象から外す。担当解除やプロジェクト変更は次の操作から再判定し、許可を失った対象への更新配信も止める。
 - `list_sessions` の最終発言、同名候補、エラー、`read_session`、通話への注入に同じ範囲を適用する。名前は表示に使い、操作先は ID で確定する。通常の `@` メンションやモデルが渡した `botId` で範囲を広げない。
 - bot の専用フォルダは Bridge 内部で解決する。通常の `allowedDirs` には追加せず、担当リポジトリも bot の書き込み先に加えない。通常のファイル取得経路からも除外し、全パスのダウンロードを許可した場合も同じ扱いにする。
-- [Codex app-server](https://developers.openai.com/codex/app-server/) の通常チャットは専用プロセスで workspace-write、on-request、auto_review を起動応答で確認する。権限設定を適用できない場合は開始しない。音声と報告用の一時セッションではシェル、アプリ、継承した MCP などを無効にする。
-- [Antigravity ACP](https://antigravity.google/docs/cli/acp/) の通常チャットでは Auto の適用を確認する。Auto 非対応のアカウントでは処理を止める。一時セッションは専用の Gemini ディレクトリでコマンド・ファイル・外部通信を制限する。両プロバイダーの旧会話はツールの版が変わるため新しい会話で始める。表示履歴と保存済みメモは残す。
+- [Codex app-server](https://developers.openai.com/codex/app-server/) の通常チャットは既定で workspace-write、on-request、auto_review を起動応答で確認する。詳細設定で Bot 本人の権限を Full access にした場合は danger-full-access・approvalPolicy=never（定期スケジュール実行は read-only・approvalPolicy=never でプロバイダー審査をバイパス）を確認する。権限設定を適用できない場合は開始しない。音声と報告用の一時セッション（要約・一時共有）ではシェル、アプリ、継承した MCP などを無効にする。
+- [Antigravity ACP](https://antigravity.google/docs/cli/acp/) の通常チャットでは既定で Auto の適用を確認する（Auto 非対応のアカウントでは処理を止める）。詳細設定で Bot 本人の権限を Bypass All にした場合は通常チャット・定期スケジュール実行とも `bypassPermissions` で動かす。一時セッション（要約・一時共有）は専用の Gemini ディレクトリでコマンド・ファイル・外部通信を制限する。両プロバイダーの旧会話はツールの版が変わるため新しい会話で始める。表示履歴と保存済みメモは残す。
 - プロジェクトの割り当てと実パスの組み合わせが変わったら通話と現在のターンを終了し、未実行の提案を失効させる。失った範囲のスケジュール（`projectId` 指定分）を一時停止する。以前の会話 ID は再利用せず、表示用の履歴は残す。
 
 ### 担当 worker の承認
@@ -244,7 +244,7 @@ Bridge はユーザー入力、音声、他セッションからの連絡、ス�
 ### 起動から報告まで
 
 1. **受け付ける。** Bridge は依頼 ID、起動元の `botId`、操作内容、状態を起動前に一度だけ登録する。複数端末から同時に届いても、起動するのは最初の1回だけ。同じ ID・同じ内容には現在の状態を返し、同じ ID で内容が異なれば拒否する。上限の判定には起動中の予約も含める。
-2. **起動先を検証する。** [通常の開始処理](../packages/bridge/src/websocket/handlers/session-start.ts)から、プロジェクトの解決、全ルートの許可判定、権限設定、作成を、WebSocket への応答と分ける。クライアントが切断しても受理済みの依頼は進める。プロバイダーは agy と Codex に限定し、Claude や省略時の暗黙の選択を拒否する。新規と停止済み会話の再開では Codex Auto Review、Antigravity Auto を指定する。手動セッションの Full Access は引き継がない。Codex の管理ポリシーで Auto Review が無効なら worker は既存の Default に従う。実行中の会話へ再接続する場合は権限を変更しない。
+2. **起動先を検証する。** [通常の開始処理](../packages/bridge/src/websocket/handlers/session-start.ts)から、プロジェクトの解決、全ルートの許可判定、権限設定、作成を、WebSocket への応答と分ける。クライアントが切断しても受理済みの依頼は進める。プロバイダーは agy と Codex に限定し、Claude や省略時の暗黙の選択を拒否する。新規と停止済み会話の再開では、既定で Codex Auto Review・Antigravity Auto を指定し、手動セッションの Full Access は引き継がない。Bot の詳細設定（`bot_permissions_v1`）でプロバイダーごとのワーカー権限・モデル・エフォートを指定している場合は、新規起動と停止済み会話の再開（手動セッションの再開を含む）にその設定を適用する。Codex の管理ポリシーで Auto Review が無効なら Auto Review 指定時は既存の Default に従う。実行中の会話へ再接続する場合は権限を変更しない。
 3. **作業場所を確保する。** `useWorktree` / `worktreeBranch` を使う。[通常の SessionManager.create](../packages/bridge/src/session.ts) は作成失敗時に元のディレクトリで続行する。別 worktree を指定した worker はここで失敗を返し、元の場所に依頼文を送らない。
 4. **最初の依頼を一度だけ届ける。** 通常の `start.initialPrompt` はユーザー入力の経路を通るため使わない。worker の起動時に初回ターンを予約し、入力可能になったら返信が要る `message` として渡す。別の入力に先を越されても実行中のターンに差し込まない。[既存の配送処理](../packages/bridge/src/session-messaging.ts)では差し込んだ依頼に自動返信が付かないため。
 5. **結果を結び付ける。** worker は通常の一覧に起動元付きで出す。ターンの最後の発言を `reply`、中断・エラー・本文なしを `failure` として元の依頼に反映する。`reply_later` のときは保留と表示する。既存の実行中セッションへの追加送信では、自動返信がない場合も「送信済み」と「報告あり」を区別する。
@@ -394,12 +394,13 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 ## 互換性
 
 - **Bot 機能自身の互換性方針（暫定）**：アプリで Bot 機能を既定 ON にするまでは利用者本人のみを想定し、Bot 機能の既存ユーザー向け後方互換は考慮しない（今回は既定非表示／OFF を維持する）。**Bot 以外のプロトコル・機能の互換性方針は変更しない。**
-- [プロトコル v1 の追加規則](protocol-versioning.md)に従い、Bridge は `protocolCapabilities` に本体の `bots_v1`、後方互換の `bot_watches_v1`、エフォートの `bot_effort_v1`、人格の `bot_persona_v1`、スケジュールの `bot_schedules_v1`、承認絞り込みの `bot_auto_delegate_v1`、過去セッション検索・再開の `bot_resume_v1`、試験設定時は通話の `bot_calls_v1` を載せる。機能オフなら広告しない。接続し直すたびに再判定し、未対応の操作を隠す。
+- [プロトコル v1 の追加規則](protocol-versioning.md)に従い、Bridge は `protocolCapabilities` に本体の `bots_v1`、後方互換の `bot_watches_v1`、エフォートの `bot_effort_v1`、人格の `bot_persona_v1`、スケジュールの `bot_schedules_v1`、承認絞り込みの `bot_auto_delegate_v1`、過去セッション検索・再開の `bot_resume_v1`、Bot 権限・ワーカー設定の `bot_permissions_v1`、試験設定時は通話の `bot_calls_v1` を載せる。機能オフなら広告しない。接続し直すたびに再判定し、未対応の操作を隠す。
 - `bot_auto_delegate_v1` / `bot_resume_v1` の後方互換:
   - 旧 Bridge（未広告）に接続した新アプリは、中断カード上の「再開」ボタンや `starting` 中の取り消しボタンを隠し、従来の操作だけを送る。
   - 新 Bridge が返す `BotOperation` の `providerReview`（プロバイダーが手動確認を要求した場合のみ true） / `executionMode` / `interruptedReason` / `previousStatus` / `reconnected` や `action.kind: "resume"` は追加項目であり、旧アプリ・旧 `state.json` との互換性を保つ。
 - `bot_effort_v1` があるときだけ作成・更新の `config.effort` を送り、空文字で指定を解除する。旧アプリから省略された場合は同じモデルなら設定を維持し、モデル変更時は解除する。旧 Bridge には従来の `config.model` だけを送り、エフォート選択には更新が必要と表示する。過去に手入力したモデルや公開終了した組み合わせも、設定を変えずに名前などを編集する場合は維持する。新しい組み合わせは Bridge でも検証し、不正なら `unsupported_effort` を返す。
 - `bot_persona_v1` があるときだけ編集画面に「人格」欄を表示し、作成・更新の `config.persona` を送る（空文字でクリア）。旧アプリから省略された場合は更新時に既存の `persona` を維持し、作成時は空文字とする。
+- `bot_permissions_v1` があるときだけ編集画面に「詳細設定」を表示し、`config.permissionMode`（Bot 本人：Codex は `autoReview` / `fullAccess`、Antigravity は `auto` / `bypassPermissions`）と `config.workerSettings`（プロバイダーごとの `model` / `effort` / `permissionMode`：Codex は `default` / `autoReview` / `fullAccess`、Antigravity は `default` / `acceptEdits` / `auto` / `bypassPermissions`）を送る。既定値・空文字は既定（Auto）へ正規化して保存する。旧アプリから省略された場合は更新時に既存設定を維持する。Codex Bot の権限を変更したときは次回から新しいスレッドで開始し（履歴・記憶・人格は維持）、進行中のターンは中断しない。権限・ワーカー設定の変更は編集画面からのみ受け付ける。
 - `bot_schedules_v1` と `bot_watches_v1` の共存：
   - 新 Bridge は両方のケーパビリティを広告し、起動時に旧 `state.json` の `watches` を `schedules` へ自動移行する。旧クライアント互換のため `summary.watchCount`（`schedules.length + watches.length`）と旧コマンド（`watch` / `pauseWatch` / `resumeWatch` / `removeWatch`）を引き続き受け付け、新クライアント向けに `scheduleCount` と `schedules`・`dryRunSchedule`・`chat.scheduleContext` を提供する。
   - 新アプリが `bot_watches_v1` のみ広告する旧 Bridge に接続した場合は、チャット入力欄のスケジュールモードを隠し、管理メニューから従来の見張り管理画面へフォールバックする。

@@ -11015,6 +11015,48 @@ abstract class AppLocalizations {
   /// **'このBotのワーカーが完了を報告した1分後に、再開できるセッションを閉じます。相談中や返信待ちのセッションは残します。'**
   String get botAutoCloseWorkersHint;
 
+  /// No description provided for @botAdvancedSettings.
+  ///
+  /// In ja, this message translates to:
+  /// **'詳細設定'**
+  String get botAdvancedSettings;
+
+  /// No description provided for @botPermissions.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot の権限'**
+  String get botPermissions;
+
+  /// No description provided for @botPermissionsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot のチャットとスケジュール実行に適用します。要約と通話は読み取り専用のままです。'**
+  String get botPermissionsHint;
+
+  /// No description provided for @botWorkerSettings.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカー設定'**
+  String get botWorkerSettings;
+
+  /// No description provided for @botWorkerSettingsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロバイダーごとに新しく起動・再開するワーカーに適用します。実行中のワーカーは変わりません。'**
+  String get botWorkerSettingsHint;
+
+  /// No description provided for @botWorkerPermissions.
+  ///
+  /// In ja, this message translates to:
+  /// **'権限'**
+  String get botWorkerPermissions;
+
+  /// No description provided for @botFullAccessWarning.
+  ///
+  /// In ja, this message translates to:
+  /// **'フルアクセスでは確認なしでコマンド実行やファイル編集を行います。'**
+  String get botFullAccessWarning;
+
   /// No description provided for @botAssistantHint.
   ///
   /// In ja, this message translates to:

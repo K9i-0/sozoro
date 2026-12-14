@@ -72,18 +72,32 @@ function restrictedAgy(folder: string): AntigravityProcess {
   });
 }
 
+export function botUsesFullAccess(bot: Pick<BotRecord, "provider" | "permissionMode">): boolean {
+  return bot.provider === "codex"
+    ? bot.permissionMode === "fullAccess"
+    : bot.permissionMode === "bypassPermissions";
+}
+
 export function startBotCodex(
   process: CodexProcess, folder: string, bot: BotRecord, tools: SessionToolHost, voice = false, ephemeral = false,
   scheduleServer?: SessionToolServerSpec, restricted = voice || ephemeral,
 ): void {
+  const fullAccess = !restricted && botUsesFullAccess(bot);
   process.start(folder, {
     sessionTools: tools,
     coordinator: {
       instructions: restricted ? "Use only the supplied Sozoro tools." : INSTRUCTIONS,
-      voice, ephemeral, restoreModelDefaults: bot.restoreModelDefaults, auto: !restricted, scheduleServer,
+      voice, ephemeral, restoreModelDefaults: bot.restoreModelDefaults,
+      auto: !restricted && !fullAccess,
+      fullAccess,
+      scheduleServer: fullAccess ? undefined : scheduleServer,
     },
     ...(restricted ? {
       sandboxMode: "read-only", approvalPolicy: "never", webSearchMode: "disabled", approvalsReviewer: "user",
+    } as const : fullAccess ? {
+      sandboxMode: ephemeral ? "read-only" : "danger-full-access", approvalPolicy: "never", approvalsReviewer: "user",
+      ...(ephemeral ? {} : { codexPermissionsMode: "fullAccess" as const }),
+      webSearchMode: "live",
     } as const : {
       sandboxMode: ephemeral ? "read-only" : "workspace-write", approvalPolicy: "on-request", approvalsReviewer: "auto_review",
       codexPermissionsMode: "autoReview", webSearchMode: "live",
@@ -139,6 +153,7 @@ export class ProviderAgent implements BotAgent {
     const restored = bot.provider === "antigravity" && bot.toolVersion === TOOL_VERSION && bot.conversationId && bot.restoreModelDefaults
       ? await this.freshAgyModel(profileFolder, bot.model) : undefined;
     const restricted = this.options.restricted ?? !!this.options.ephemeral;
+    const fullAccess = !restricted && botUsesFullAccess(bot);
     const proc = bot.provider === "codex" ? new CodexProcess() :
       this.options.ephemeral ? restrictedAgy(profileFolder) : new AntigravityProcess();
     this.process = proc;
@@ -149,9 +164,9 @@ export class ProviderAgent implements BotAgent {
       if (this.process === proc) this.stop("agent_failed");
     });
     // Dynamic tools bypass Guardian and ACP auto-grants known relay tools.
-    // Require provider review for starts from isolated schedule reports.
-    const needsReview = (name: string) => name === "propose_schedule" ||
-      (this.options.ephemeral && !restricted && name === "start_session");
+    // Require provider review for schedules/starts unless the bot is set to Full Access.
+    const needsReview = (name: string) => !fullAccess && (name === "propose_schedule" ||
+      (this.options.ephemeral && !restricted && name === "start_session"));
     if (proc instanceof CodexProcess) {
       const schedule = tools.definitions.filter(d => needsReview(d.name));
       let scheduleServer: SessionToolServerSpec | undefined;
@@ -177,7 +192,7 @@ export class ProviderAgent implements BotAgent {
       requireBot(connection);
       proc.start(folder, {
         sessionId: this.options.ephemeral || bot.toolVersion !== TOOL_VERSION ? undefined : bot.conversationId,
-        permissionMode: restricted ? "default" : "auto",
+        permissionMode: restricted ? "default" : fullAccess ? "bypassPermissions" : "auto",
         model: restored || bot.model || undefined, thoughtLevel: bot.effort || undefined,
         sessionToolServer: {
           ...connection.server,
@@ -189,7 +204,12 @@ export class ProviderAgent implements BotAgent {
     await proc.waitUntilReady();
     requireBot(this.process === proc && proc.sessionId, "agent_failed");
     if (proc instanceof AntigravityProcess) {
-      if (!restricted) requireBot(proc.permissionMode === "auto", "auto_unavailable");
+      if (!restricted) {
+        requireBot(
+          proc.permissionMode === (fullAccess ? "bypassPermissions" : "auto"),
+          fullAccess ? "agent_failed" : "auto_unavailable",
+        );
+      }
       const { model, baseModel, thoughtLevel } = proc.settings;
       // ACP startup can silently retain a different model. Accept both the
       // family from the picker and full model IDs saved by older clients.

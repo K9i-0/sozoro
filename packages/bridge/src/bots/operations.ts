@@ -505,7 +505,7 @@ export class BotOperations {
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
         sameRoots(op.roots, project.roots), "scope_changed");
       const name = this.workerName(bot, action.workerName);
-      const session = (this.host.createWorker ?? createBotWorker)(this.server, action, project.folderPath);
+      const session = (this.host.createWorker ?? createBotWorker)(this.server, action, project.folderPath, bot.workerSettings);
       // Hidden until ready. No client or other session can win the first
       // turn between publication and synchronous delivery below.
       manager.renameSession(session.id, name);
@@ -520,7 +520,11 @@ export class BotOperations {
         requireBot("waitUntilReady" in session.process, "worker_failed");
         await session.process.waitUntilReady();
         if (session.provider === "antigravity") {
-          requireBot("permissionMode" in session.process && session.process.permissionMode === "auto", "auto_unavailable");
+          const expectedMode = bot.workerSettings?.antigravity?.permissionMode || "auto";
+          requireBot(
+            "permissionMode" in session.process && session.process.permissionMode === expectedMode,
+            expectedMode === "auto" ? "auto_unavailable" : "worker_failed",
+          );
         }
         op.target.conversationId = session.claudeSessionId ?? session.process.sessionId ?? undefined;
         op.target.checkedAt = Date.now();
@@ -599,6 +603,7 @@ export class BotOperations {
         rootPath === undefined ? action : { ...action, rootPath },
         project.folderPath,
         worktreePath,
+        bot.workerSettings,
       );
       const ownerOp = this.store.worker(action.provider, action.conversationId);
       if (ownerOp?.botId === bot.id) {
@@ -623,7 +628,11 @@ export class BotOperations {
         requireBot("waitUntilReady" in session.process, "resume_unavailable");
         await session.process.waitUntilReady();
         if (session.provider === "antigravity") {
-          requireBot("permissionMode" in session.process && session.process.permissionMode === "auto", "auto_unavailable");
+          const expectedMode = bot.workerSettings?.antigravity?.permissionMode || "auto";
+          requireBot(
+            "permissionMode" in session.process && session.process.permissionMode === expectedMode,
+            expectedMode === "auto" ? "auto_unavailable" : "worker_failed",
+          );
         }
         const liveConversationId = session.claudeSessionId ?? session.process.sessionId ?? undefined;
         op.target.conversationId = liveConversationId ?? action.conversationId;

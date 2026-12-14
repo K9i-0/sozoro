@@ -24,7 +24,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function fixture() {
+async function fixture(workerHooks?: ConstructorParameters<typeof BotService>[5]) {
   const root = mkdtempSync(join(tmpdir(), "sozoro-bots-"));
   const store = new BotStore(join(root, "bots"));
   const home = join(root, "project");
@@ -68,7 +68,7 @@ async function fixture() {
   const factory = vi.fn(() => ({ run, stop: vi.fn() }));
   const check = vi.fn(async () => ({ output: "1 GiB", matches: true }));
   const execSchedule = vi.fn(async () => ({ stdout: "script-output\n", stderr: "", durationMs: 4 }));
-  const service = new BotService(server, store, factory, check, execSchedule);
+  const service = new BotService(server, store, factory, check, execSchedule, workerHooks);
   Object.assign(server, { bots: service });
   service.setEnabled(true);
   const socket = {} as WebSocket;
@@ -367,6 +367,146 @@ describe("bot model settings", () => {
     });
     await edit("low");
     expect(bot.restoreModelDefaults).toBeUndefined();
+  });
+});
+
+describe("bot permissions and worker settings (bot_permissions_v1)", () => {
+  it("persists bot and worker settings, validates per-provider options, preserves on legacy updates and resets Codex thread on permission change", async () => {
+    const { bot, command, config, factory, request, server, store } = await fixture();
+    server.codexModels = ["gpt-w"];
+    server.codexModelReasoningEfforts = { "gpt-w": ["low", "high"] };
+    server.antigravityCatalog = vi.fn().mockResolvedValue({
+      modelOptions: [{ id: "flash", thoughtLevels: ["low", "high"] }],
+    });
+
+    // Rejects mismatched provider permissions and unsupported worker efforts.
+    await expect(command("update", {
+      version: bot.version,
+      config: { ...config, permissionMode: "bypassPermissions" },
+    })).rejects.toThrow("invalid_arguments");
+    await expect(command("update", {
+      version: bot.version,
+      config: { ...config, workerSettings: { codex: { model: "gpt-w", effort: "xhigh" } } },
+    })).rejects.toThrow("unsupported_effort");
+    await expect(command("update", {
+      version: bot.version,
+      config: { ...config, workerSettings: { antigravity: { model: "flash", effort: "medium" } } },
+    })).rejects.toThrow("unsupported_effort");
+
+    // Start an initial chat so an agent and thread id exist.
+    await command("chat", { text: "hello", messageId: "perm-1" });
+    const firstAgent = factory.mock.results[0].value;
+    bot.conversationId = "codex-thread-before";
+
+    await command("update", {
+      version: bot.version,
+      config: {
+        ...config,
+        permissionMode: "fullAccess",
+        workerSettings: {
+          codex: { model: "gpt-w", effort: "high", permissionMode: "fullAccess" },
+          antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" },
+        },
+      },
+    });
+    expect(firstAgent.stop).toHaveBeenCalledOnce();
+    expect(bot.conversationId).toBeUndefined();
+    expect(await command("get")).toMatchObject({
+      bot: {
+        permissionMode: "fullAccess",
+        workerSettings: {
+          codex: { model: "gpt-w", effort: "high", permissionMode: "fullAccess" },
+          antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" },
+        },
+      },
+    });
+    expect(new BotStore(store.root).bot(bot.id)).toMatchObject({
+      permissionMode: "fullAccess",
+      workerSettings: {
+        codex: { model: "gpt-w", effort: "high", permissionMode: "fullAccess" },
+        antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" },
+      },
+    });
+
+    // Legacy client omitting permissionMode and workerSettings preserves saved values.
+    await command("update", { version: bot.version, config: { ...config, name: "Renamed" } });
+    expect(bot.permissionMode).toBe("fullAccess");
+    expect(bot.workerSettings).toEqual({
+      codex: { model: "gpt-w", effort: "high", permissionMode: "fullAccess" },
+      antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" },
+    });
+
+    // Setting back to default values normalizes to undefined in storage and "" in summary.
+    await command("update", {
+      version: bot.version,
+      config: {
+        ...config,
+        permissionMode: "autoReview",
+        workerSettings: {
+          codex: { model: "", effort: "", permissionMode: "autoReview" },
+          antigravity: { model: "", effort: "", permissionMode: "auto" },
+        },
+      },
+    });
+    expect(bot.permissionMode).toBeUndefined();
+    expect(bot.workerSettings).toBeUndefined();
+    expect(await request({ op: "list" })).toMatchObject({
+      bots: [{
+        permissionMode: "",
+        workerSettings: {
+          codex: { model: "", effort: "", permissionMode: "" },
+          antigravity: { model: "", effort: "", permissionMode: "" },
+        },
+      }],
+    });
+  });
+
+  it("passes bot workerSettings to createWorker and verifies the configured Antigravity permission mode", async () => {
+    const createWorker = vi.fn();
+    const { bot, command, config, home, server, sessions: liveSessions } = await fixture({ createWorker });
+    server.antigravityCatalog = vi.fn().mockResolvedValue({
+      modelOptions: [{ id: "flash", thoughtLevels: ["low"] }],
+    });
+    await command("update", {
+      version: bot.version,
+      config: {
+        ...config,
+        workerSettings: {
+          antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" },
+        },
+      },
+    });
+    const workerProcess = {
+      isRunning: true,
+      sessionId: "agy-conv",
+      permissionMode: "bypassPermissions",
+      waitUntilReady: vi.fn().mockResolvedValue(undefined),
+    };
+    const workerSession = {
+      id: "agy-w1",
+      provider: "antigravity",
+      claudeSessionId: "agy-conv",
+      projectPath: home,
+      name: "Alice worker1",
+      status: "idle",
+      lastMessage: "",
+      additionalRoots: [] as string[],
+      process: workerProcess,
+    };
+    createWorker.mockImplementation(() => {
+      liveSessions.push(workerSession as never);
+      return workerSession;
+    });
+    (server.sessionManager as unknown as Record<string, unknown>).renameSession = vi.fn();
+
+    await command("execute", {
+      operationId: "op-agy-worker",
+      action: { kind: "start", projectId: "project", provider: "antigravity", prompt: "do it", useWorktree: false },
+    });
+    await vi.waitFor(() => expect(createWorker).toHaveBeenCalledOnce());
+    expect(createWorker.mock.calls[0][3]).toEqual({
+      antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" },
+    });
   });
 });
 
@@ -918,7 +1058,7 @@ describe("bot persona (bot_persona_v1)", () => {
     const { bot, command, config, request, run, store, workers, message, service } = await fixture();
     expect(service.capabilities).toEqual([
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-      "bot_auto_delegate_v1", "bot_resume_v1",
+      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1",
     ]);
     expect(await request({ op: "list" })).toMatchObject({ bots: [{ persona: "" }] });
     expect(readFileSync(join(store.folder(bot.id), "SOUL.md"), "utf8")).toBe("");

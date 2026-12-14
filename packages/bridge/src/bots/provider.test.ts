@@ -219,3 +219,79 @@ it("does not auto-grant or execute an ACP scheduled start requiring approval", a
   expect(onScheduleEscalation).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
 });
+
+it("starts a Codex bot with Full Access for chat and schedule reports while keeping restricted sessions read-only", async () => {
+  const proc = new CodexProcess();
+  const start = vi.spyOn(CodexProcess.prototype, "start").mockImplementation(() => {});
+  const tools = { definitions: reportDefinitions, call: vi.fn() };
+  const bot: BotRecord = {
+    provider: "codex", id: "bot", name: "Bot", version: 1, role: "", memory: "", projectIds: [],
+    permissionMode: "fullAccess", toolVersion: TOOL_VERSION, conversationId: "thread-1",
+    messages: [], watches: [], schedules: [], updatedAt: 0,
+  };
+
+  startBotCodex(proc, "/tmp/bot", bot, tools, false, false, undefined, false);
+  expect(start.mock.calls[0][1]).toMatchObject({
+    sandboxMode: "danger-full-access",
+    approvalPolicy: "never",
+    approvalsReviewer: "user",
+    codexPermissionsMode: "fullAccess",
+    coordinator: { auto: false, fullAccess: true, scheduleServer: undefined },
+  });
+
+  startBotCodex(proc, "/tmp/bot", bot, tools, true);
+  expect(start.mock.calls[1][1]).toMatchObject({
+    sandboxMode: "read-only",
+    approvalPolicy: "never",
+    webSearchMode: "disabled",
+    coordinator: { auto: false, fullAccess: false, voice: true },
+  });
+
+  const { agent } = fixture({ provider: "codex", permissionMode: "fullAccess" }, true, false);
+  vi.spyOn(CodexProcess.prototype, "waitUntilReady").mockResolvedValue(undefined);
+  vi.spyOn(CodexProcess.prototype, "sessionId", "get").mockReturnValue("report-full");
+  vi.spyOn(CodexProcess.prototype, "isWaitingForInput", "get").mockReturnValue(true);
+  const call = vi.fn(async () => ({ text: "ok" }));
+  let toolResult: unknown;
+  vi.spyOn(CodexProcess.prototype, "sendInput").mockImplementation(function (this: CodexProcess) {
+    const scheduleOptions = start.mock.calls[2][1]!;
+    void scheduleOptions.sessionTools!.call("start_session", {}).then(result => {
+      toolResult = result;
+      this.emit("message", { type: "result", subtype: "success", result: "ok" });
+    });
+  });
+  await agent.run("report", { definitions: reportDefinitions, call });
+  const scheduleOptions = start.mock.calls[2][1]!;
+  expect(scheduleOptions).toMatchObject({
+    sandboxMode: "read-only",
+    approvalPolicy: "never",
+    approvalsReviewer: "user",
+    coordinator: { auto: false, fullAccess: true, ephemeral: true, scheduleServer: undefined },
+  });
+  expect(scheduleOptions.codexPermissionsMode).toBeUndefined();
+  expect(scheduleOptions.sessionTools!.definitions.map(d => d.name)).toEqual([
+    "start_session", "propose_schedule", "list_sessions",
+  ]);
+  expect(toolResult).toEqual({ text: "ok" });
+  expect(call).toHaveBeenCalledWith("start_session", {});
+});
+
+it("applies Antigravity Bypass All to chat and schedule reports while keeping restricted sessions default", async () => {
+  const { start, run } = fixture({ permissionMode: "bypassPermissions" }, false, false);
+  vi.spyOn(AntigravityProcess.prototype, "permissionMode", "get").mockReturnValue("bypassPermissions");
+  await expect(run()).resolves.toBe("ok");
+  expect(start.mock.calls.at(-1)?.[1]).toMatchObject({ permissionMode: "bypassPermissions" });
+
+  const schedule = fixture({ permissionMode: "bypassPermissions" }, true, false);
+  vi.spyOn(AntigravityProcess.prototype, "permissionMode", "get").mockReturnValue("bypassPermissions");
+  await expect(schedule.agent.run("report", { definitions: reportDefinitions, call: vi.fn() })).resolves.toBe("ok");
+  expect(schedule.start.mock.calls.at(-1)?.[1]).toMatchObject({
+    permissionMode: "bypassPermissions",
+    sessionToolServer: { toolNames: ["start_session", "propose_schedule", "list_sessions"] },
+  });
+
+  const restricted = fixture({ permissionMode: "bypassPermissions" }, true, true);
+  vi.spyOn(AntigravityProcess.prototype, "permissionMode", "get").mockReturnValue("default");
+  await expect(restricted.run()).resolves.toBe("ok");
+  expect(restricted.start.mock.calls.at(-1)?.[1]).toMatchObject({ permissionMode: "default" });
+});

@@ -10,11 +10,13 @@ class ModelPickerRow extends StatefulWidget {
     required this.label,
     required this.value,
     required this.onTap,
+    this.valueColor,
   });
 
   final String label;
   final String value;
   final ValueChanged<BuildContext>? onTap;
+  final Color? valueColor;
 
   @override
   State<ModelPickerRow> createState() => _ModelPickerRowState();
@@ -45,7 +47,11 @@ class _ModelPickerRowState extends State<ModelPickerRow> {
               key: _anchor,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: onTap == null ? null : TextStyle(color: color),
+              style: onTap == null
+                  ? (widget.valueColor != null
+                        ? TextStyle(color: widget.valueColor)
+                        : null)
+                  : TextStyle(color: widget.valueColor ?? color),
             ),
           ),
         ],

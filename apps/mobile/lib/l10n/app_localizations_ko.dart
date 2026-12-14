@@ -5990,6 +5990,29 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 Bot의 워커가 완료를 보고하고 1분 후에 재개할 수 있는 세션을 닫습니다. 상담 중이거나 답변을 기다리는 세션은 유지합니다.';
 
   @override
+  String get botAdvancedSettings => '고급 설정';
+
+  @override
+  String get botPermissions => 'Bot 권한';
+
+  @override
+  String get botPermissionsHint =>
+      'Bot 채팅과 일정 실행에 적용됩니다. 요약과 통화는 읽기 전용으로 유지됩니다.';
+
+  @override
+  String get botWorkerSettings => '워커 설정';
+
+  @override
+  String get botWorkerSettingsHint =>
+      '프로바이더별로 새로 시작하거나 재개하는 워커에 적용됩니다. 실행 중인 워커는 변경되지 않습니다.';
+
+  @override
+  String get botWorkerPermissions => '권한';
+
+  @override
+  String get botFullAccessWarning => '전체 권한에서는 확인 없이 명령을 실행하고 파일을 편집합니다.';
+
+  @override
   String get botAssistantHint =>
       '사용법을 안내하고 이 기기의 테마와 Bot 표시를 변경합니다. 명확한 설정 요청은 즉시 적용됩니다.';
 
