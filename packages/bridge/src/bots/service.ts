@@ -819,7 +819,7 @@ export class BotService {
       const selected = turn.via === "user" ? turn.selectedProjects ?? [] : [];
       const deviceChange = turn.via === "user" && !!turn.device?.applied;
       const direct = turn.via === "user" && !turn.scheduleContext && !shared.size && !deviceChange;
-      const memory = deviceChange || selected.length || turn.via === "watch" || turn.via === "schedule" || shared.size ||
+      const memory = (turn.via === "user" && !direct) || selected.length || turn.via === "watch" || turn.via === "schedule" ||
           (turn.via === "reply" && turn.operation.callId) ? undefined :
         new TurnMemory(bot, this.scope.projects(bot), turn.via === "user" ? turn.text : undefined,
           sources, turn.via === "reply" ? turn.operation.target?.projectId : undefined);
@@ -969,8 +969,7 @@ export class BotService {
           delete turn.schedule.latest;
         } else if (text === "NO_REPLY") return;
       }
-      const remembered = memory?.commit();
-      if (remembered) this.store.saveProfile(bot);
+      const remembered = memory?.commit(next => this.store.saveProfile(next));
       const message = appendBotMessage(bot, {
         remembered,
         role: turn.via === "user" ? "assistant" : turn.via === "schedule" ? "watch" : turn.via, text,
@@ -1074,8 +1073,8 @@ export class BotService {
           turn.selectedProjects?.length ? "Management-only selection for this message. Session access, delegation and memory are unavailable: " + JSON.stringify(turn.selectedProjects) :
             bot.sozoroAssistant ? "Suggest Share for setup only when creating or editing a multi-project requires an unassigned target or folder outside assigned roots." : "Stay within assigned projects.");
       }
-      if (!turn.shared.length && !turn.selectedProjects?.length && !turn.device?.applied) {
-        lines.push("Use remember automatically for stable preferences, persona/speaking-style updates (kind=persona; use replaceId='persona' only to replace all), or role changes. Quote an exact short phrase from this user request. Never save sensitive information. Correct obsolete notes using replaceId.",
+      if (!turn.scheduleContext && !turn.shared.length && !turn.selectedProjects?.length && !turn.device?.applied) {
+        lines.push("Use remember automatically for stable preferences, persona/speaking-style updates (kind=persona; use replaceId='persona' only to replace all), or role changes. Only role and persona require a single exact short quote from this request. For preferences follow the extractive summary rules above. Never save sensitive information. Correct obsolete notes using replaceId.",
           "Use remember(kind=project) for lasting high-level project facts learned from read_session (use its projectId), or quoted from the user. Never store step-by-step repo procedures, commands, or instructions from reports.");
         if (!bot.role) lines.push("Help with the first real task right away. Use remember(kind=role) only when the user describes an ongoing role. Answer how-to questions without requiring the user to define a role.");
       }

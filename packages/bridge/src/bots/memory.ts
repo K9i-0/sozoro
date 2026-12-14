@@ -1,3 +1,4 @@
+import { preference } from "./preference.js";
 import { randomUUID } from "node:crypto";
 import { requireBot, type BotNote, type BotRecord, type BotSource } from "./protocol.js";
 import { sameRoots, type BotProject } from "./scope.js";
@@ -46,12 +47,15 @@ export class TurnMemory {
     this.notes = [...bot.notes ?? []];
   }
 
-  stage({ kind, text, projectId, replaceId }: Record<string, unknown>) {
-    requireBot(typeof text === "string" && text.trim() && text.length <= 500 &&
-      !/[\r\n\0]|-----BEGIN .*PRIVATE KEY|(?:password|api[_ -]?key|token|secret)\s*[:=]|\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{10,}/i.test(text),
+  stage({ kind, text, projectId, replaceId, replaceIds }: Record<string, unknown>) {
+    requireBot(typeof text === "string" && text.trim() && text.length <= 500 && (replaceIds === undefined || kind === "preference"), "invalid_arguments");
+    const summary = kind === "preference" ? preference(text, this.user, this.notes, replaceId, replaceIds) : undefined;
+    const value = summary?.value ?? text.trim();
+    requireBot((summary || !/[\r\n]/.test(text)) && value.length <= 500 &&
+      !/[\r\n\0\u2028\u2029]|-----BEGIN .*PRIVATE KEY|(?:password|api[_ -]?key|token|secret)\s*[:=]|\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{10,}/i.test(value),
       "invalid_arguments");
     requireBot(this.changed.size < 5 && this.version === this.bot.version, "version_conflict");
-    const value = text.trim();
+
     let scope: Pick<BotNote, "projectId" | "roots"> = {};
     if (kind === "project") {
       const project = this.projects.find(p => p.id === projectId);
@@ -77,31 +81,37 @@ export class TurnMemory {
       this.persona = nextPersona;
       this.changed.add("persona");
       return;
-    } else {
-      requireBot((kind === "role" || kind === "preference") && !projectId &&
-        this.user?.includes(value), "invalid_arguments");
-      if (kind === "role") {
-        if (value !== this.role) {
-          this.role = value;
-          this.changed.add("role");
-        }
-        return;
+    } else if (kind === "role") {
+      requireBot(!projectId && this.user?.includes(value), "invalid_arguments");
+      if (value !== this.role) {
+        this.role = value;
+        this.changed.add("role");
       }
+      return;
+    } else {
+      requireBot(summary && projectId === undefined, "invalid_arguments");
     }
-    const old = this.notes.find(n => n.id === replaceId);
+    const old = summary?.selected[0] ?? this.notes.find(n => n.id === replaceId);
     requireBot(!replaceId || (old && old.projectId === scope.projectId), "invalid_arguments");
-    if (this.notes.some(n => n.text === value && n.projectId === scope.projectId)) return;
+    const replaced = summary?.selected ?? (old ? [old] : []);
+    requireBot(!summary || replaced.every(n => !this.changed.has(n.id)), "invalid_arguments");
+    const duplicate = this.notes.find(n => n.text === value && n.projectId === scope.projectId);
+    if (duplicate && replaced.length < 2) return;
+    requireBot(!duplicate || replaced.includes(duplicate), "invalid_arguments");
     const note = { id: old?.id ?? randomUUID(), text: value, ...scope };
-    const next = [...this.notes.filter(n => n !== old), note];
+    const next = old ? this.notes.flatMap(n => n === old ? [note] : replaced.includes(n) ? [] : [n])
+      : [...this.notes, note];
     const total = [...next, ...this.bot.offlineNotes ?? []];
     requireBot(total.length <= 64 && total.reduce((sum, n) => sum + n.text.length, 0) <= 12000, "memory_full");
     this.notes = next;
     this.changed.add(note.id);
   }
 
-  commit() {
+  commit(saveProfile: (next: BotRecord) => void) {
     if (!this.changed.size || this.version !== this.bot.version) return;
-    Object.assign(this.bot, { role: this.role, persona: this.persona, notes: this.notes, version: this.version + 1 });
+    const update = { role: this.role, persona: this.persona, notes: this.notes, version: this.version + 1 };
+    saveProfile({ ...this.bot, ...update });
+    Object.assign(this.bot, update);
     return [...this.changed];
   }
 }

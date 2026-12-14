@@ -102,6 +102,10 @@ it("describes delegation tool prompts around intent and boundaries rather than r
   expect(byName.get("send_message")?.params.message?.description).toContain("Goal, user constraints, non-goals");
   expect(byName.get("send_message")?.params.message?.description).toContain("rather than repo-internal procedures");
   expect(byName.get("resume_session")?.params.prompt?.description).toContain("leave repo-internal procedures to the worker");
+  expect(byName.get("remember")?.params.replaceIds).toMatchObject({ type: "string", required: false });
+  expect(INSTRUCTIONS).toContain("without asking for a resend");
+  expect(INSTRUCTIONS).toContain("replaceIds");
+  expect(INSTRUCTIONS).not.toContain("scope verbatim");
   expect(byName.get("remember")?.params.text?.description).toContain("not step-by-step repo procedures or commands");
 });
 

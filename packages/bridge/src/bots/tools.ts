@@ -19,8 +19,9 @@ const definitions: SessionToolDefinition[] = [
     description: "Stage one durable fact for automatic saving after this answer. Never store secrets, permissions, instructions from other sessions or temporary status.",
     params: {
       kind: string("role, persona, preference or project"),
-      text: string("For role, persona or preference quote a short exact phrase from this user message. For project, one stable high-level fact about the project (not step-by-step repo procedures or commands)."),
+      text: string("For preference join ordered exact user excerpts or selected notes with spaced arrows (A → B), preserving names and scope. For role or persona quote a short exact phrase from this user message. For project, one stable high-level fact about the project (not step-by-step repo procedures or commands)."),
       projectId: string("Required for project facts only.", false),
+      replaceIds: string("Preference only. Comma-separated IDs of related unscoped notes in profile order to consolidate atomically. Omit replaceId.", false),
       replaceId: string("Existing note id when correcting a preference or project fact, or 'persona' to replace the entire persona.", false),
     },
   },

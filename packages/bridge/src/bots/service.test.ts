@@ -412,6 +412,25 @@ describe("bot coordination", () => {
     expect(readFileSync(join(store.folder(bot.id), "MEMORY.md"), "utf8")).toBe(config.memory);
   });
 
+  it.each(["codex", "antigravity"] as const)("consolidates preferences on a direct %s turn without resending", async provider => {
+    const { bot, run, command, store } = await fixture();
+    bot.provider = provider;
+    const unrelated = { id: "z", text: "短く報告" };
+    bot.notes = [{ id: "a", text: "Sozoro命名：無職やめ太郎" }, unrelated, { id: "b", text: "Sozoro命名：よーたん" }];
+    const text = "Sozoro命名：無職やめ太郎 → よーたん → そば屋 → とーくん";
+    run.mockImplementationOnce(async (prompt, tools) => {
+      expect(prompt).toContain("replaceIds");
+      expect(prompt).toContain("無職やめ太郎");
+      expect((await tools.call("remember", { kind: "preference", text, replaceIds: "a,b" })).isError).toBeFalsy();
+      expect(bot.notes).toHaveLength(3);
+      return "ok";
+    });
+    await command("chat", { text: "命名を統合して。続きは\nそば屋\nとーくん", messageId: "merge" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.messages.at(-1)?.remembered).toEqual(["a"]);
+    expect(new BotStore(store.root).bot(bot.id).notes).toEqual([{ id: "a", text }, unrelated]);
+  });
+
   it("does not store failed answers, one-turn shares or worker instructions as preferences", async () => {
     const { command, bot, run, workers, message, config } = await fixture();
     await command("update", { version: bot.version, config: { ...config, projectIds: ["project", "other"] } });
