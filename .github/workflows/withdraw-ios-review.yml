@@ -78,7 +78,7 @@ jobs:
           fi
 
       - name: Set up asc
-        uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1
+        uses: rudrankriyam/setup-asc@e6df20c8aa7c7765a2483efeabc9e6d0218582bc # v1
         with:
           version: 6.3.0
 
