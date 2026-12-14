@@ -142,7 +142,9 @@ async function startSession(
   });
   proc.on("message", (message) => messages.push(message));
   proc.start("/workspace", options);
-  await until(() => proc.status === "idle", "session ready");
+  // A resumed session can still be reading history after the transport replies.
+  await proc.waitUntilReady();
+  expect(proc.status).toBe("idle");
   const send = (sessionId: string, body: Json) =>
     transport.emit("message", {
       jsonrpc: "2.0",
