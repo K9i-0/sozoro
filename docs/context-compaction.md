@@ -232,15 +232,30 @@ advertises `context_compaction_v1`.
   live session (compacting row, live fold, summary, transcript), the same
   session restored from JSONL, and a second live compaction in performance
   mode (transcript shows both boundaries).
-- Not exercised at runtime: Codex compaction (unit tests only; the
-  `Context Compaction` / `Codex Compacting` mock scenarios exist for manual
-  checks) and the older-history card, which needs more than 100 live
-  messages.
-- Known gap: on restore, Claude Code's `/compact` command echo is written
-  after the boundary in the JSONL, so it renders below the card instead of
-  being folded as in the live view.
+- On restore, Claude Code's JSONL places the `/compact` command echo after
+  the boundary, so the echo appears below the card. The live view folds it.
 
-- An isolated agy 1.5.30 replay on the test Bridge returned all 11 user
-  inputs and 44 assistant texts in order, 478 paired calls and results, and
-  a checkpoint inside the sixth turn. The iOS simulator could page back
-  across the checkpoint to the first input.
+### Restoring existing conversations
+
+On 2026-12-14 we checked the following histories without sending prompts to
+the source sessions.
+
+- In seven **Claude** histories the Bridge's active-branch JSONL reader
+  retained messages before automatic compaction. The SDK's
+  `getSessionMessages` could omit that portion even with
+  `includeSystemMessages` enabled.
+- A read-only `thread/read` through **Codex** app-server 0.177.3 returned
+  four user inputs, 73 agent messages and two compaction markers. This
+  checked restoration only. The `Context Compaction` and `Codex Compacting`
+  mock scenarios cover the live display for manual checks.
+- The **Antigravity** database (read-only) and the session log agreed on
+  786 consecutive steps. An isolated agy 1.5.30 replay omitted the checkpoint
+  inside the sixth turn and 247 earlier tool calls. After reconciliation the
+  test Bridge returned 901 rows across five overlapping pages. The 11 user
+  inputs and 44 assistant texts matched the source in order. All 478 tool
+  calls had matching results, and 20 image previews matched the generated
+  files byte for byte.
+- The last 100 rows of the Antigravity session contained no user inputs.
+  On the **iOS simulator**, the earlier-history card opened a transcript
+  that paged back across the checkpoint to the first input. Both display
+  modes retained all 55 utterances and 20 previews in the transcript tests.
