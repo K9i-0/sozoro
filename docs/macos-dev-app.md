@@ -42,8 +42,11 @@ were found`. Fix:
 
 1. Sign in to Xcode with an Apple ID of the team (Settings > Accounts).
    `No Accounts` in the error means this step is missing.
-2. Run `bash scripts/macos-dev-signing.sh`. It builds once with
+2. Run `mise exec -- bash scripts/macos-dev-signing.sh`. It builds once with
    `-allowProvisioningUpdates`, which lets Xcode fetch or create the profile.
+   The script checks the embedded profile is present, verifies the signed
+   bundle and requires the development app ID and the team's Apple Development
+   certificate before reporting success.
 
 The first run registered the App ID `com.k9i.ccpocket.dev` and a managed
 "Mac Team Provisioning Profile" for it in the developer account.

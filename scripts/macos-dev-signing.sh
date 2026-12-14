@@ -31,5 +31,12 @@ if ! xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner \
 fi
 
 app="$work/Build/Products/Debug/Sozoro Dev.app"
-codesign -dv "$app" 2>&1 | grep -E "^(Identifier|TeamIdentifier|Authority=Apple Development)" || true
+test -s "$app/Contents/embedded.provisionprofile" || {
+  echo "Missing development profile for Sozoro Dev." >&2
+  exit 1
+}
+codesign --verify --deep --strict "$app"
+codesign --verify --strict \
+  '-R=anchor apple generic and identifier "com.k9i.ccpocket.dev" and certificate leaf[subject.OU] = "X4XA2SC7M4" and certificate leaf[subject.CN] = "Apple Development:"*' \
+  "$app"
 echo "Signing profile is ready. Run: (cd apps/mobile && flutter run -d macos)"
