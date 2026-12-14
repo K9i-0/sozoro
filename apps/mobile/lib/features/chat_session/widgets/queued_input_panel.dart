@@ -71,6 +71,7 @@ class SessionQueuedInputPanel extends StatelessWidget {
       item,
     );
     final cubit = context.read<ChatSessionCubit>();
+    final hasMedia = item.imageCount > 0 || item.attachments.isNotEmpty;
     return QueuedInputPanel(
       item: item,
       isOfflinePending: isOffline,
@@ -78,11 +79,22 @@ class SessionQueuedInputPanel extends StatelessWidget {
       onSteer: isOffline || isDeliveryPending
           ? null
           : () => cubit.steerQueuedInput(item),
-      onEdit: () => moveQueuedInputToComposer(
-        inputController: inputController,
-        item: item,
-        cancelQueuedInput: () => cubit.cancelQueuedInput(item),
-      ),
+      // Moving only the text to the composer would discard the files.
+      // An in-flight send cannot be changed until the Bridge queues it.
+      onEdit: hasMedia
+          ? null
+          : () => moveQueuedInputToComposer(
+              inputController: inputController,
+              item: item,
+              cancelQueuedInput: () => cubit.cancelQueuedInput(item),
+            ),
+      onUpdateText: !hasMedia || isDeliveryPending
+          ? null
+          : (text) {
+              if (cubit.state.queuedInput?.itemId == item.itemId) {
+                cubit.updateQueuedInput(item, text);
+              }
+            },
       onCancel: () => cubit.cancelQueuedInput(item),
     );
   }
@@ -108,6 +120,7 @@ class QueuedInputPanel extends StatelessWidget {
     required this.onSteer,
     required this.onEdit,
     required this.onCancel,
+    this.onUpdateText,
     this.isOfflinePending = false,
     this.isDeliveryPending = false,
   });
@@ -116,14 +129,52 @@ class QueuedInputPanel extends StatelessWidget {
   final VoidCallback? onSteer;
   final VoidCallback? onEdit;
   final VoidCallback? onCancel;
+  final ValueChanged<String>? onUpdateText;
   final bool isOfflinePending;
   final bool isDeliveryPending;
+
+  Future<void> _editText(BuildContext context) async {
+    final l = AppLocalizations.of(context);
+    var draft = item.text;
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text(l.editMessage),
+          content: TextFormField(
+            initialValue: item.text,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 6,
+            onChanged: (value) => setState(() => draft = value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(l.cancel),
+            ),
+            FilledButton(
+              onPressed: draft.trim().isEmpty || draft == item.text
+                  ? null
+                  : () => Navigator.pop(context, draft),
+              child: Text(l.save),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (context.mounted && edited != null) onUpdateText?.call(edited);
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final l = AppLocalizations.of(context);
+    final preview = [
+      if (item.text.isNotEmpty) item.text,
+      for (final file in item.attachments) file.name,
+    ].join('\n');
     final imageLabel = item.imageCount > 0
         ? ' · ${l.queuedInputImageCount(item.imageCount)}'
         : '';
@@ -168,11 +219,11 @@ class QueuedInputPanel extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Tooltip(
-                      message: item.text,
+                      message: preview,
                       waitDuration: const Duration(milliseconds: 500),
                       child: SelectionArea(
                         child: Text(
-                          item.text,
+                          preview,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodyMedium?.copyWith(
@@ -199,9 +250,13 @@ class QueuedInputPanel extends StatelessWidget {
                 ),
               IconButton(
                 key: const ValueKey('codex_queue_edit_button'),
-                tooltip: l.tooltipMoveQueuedMessageToInput,
+                tooltip: onUpdateText == null
+                    ? l.tooltipMoveQueuedMessageToInput
+                    : l.editMessage,
                 icon: const Icon(Icons.edit_outlined, size: 20),
-                onPressed: onEdit,
+                onPressed: onUpdateText == null
+                    ? onEdit
+                    : () => _editText(context),
               ),
               IconButton(
                 key: const ValueKey('codex_queue_cancel_button'),

@@ -75,6 +75,59 @@ void main() {
     expect(canceled, isTrue);
   });
 
+  testWidgets('shows file names for an attachment-only queue item', (
+    tester,
+  ) async {
+    final item = QueuedInputItem.fromJson({
+      'itemId': 'q1',
+      'text': '',
+      'attachmentSummaries': [
+        {'name': 'brief.pdf', 'mimeType': 'application/pdf'},
+      ],
+    });
+    await tester.pumpWidget(
+      _wrap(
+        QueuedInputPanel(
+          item: item,
+          onSteer: null,
+          onEdit: null,
+          onCancel: null,
+        ),
+      ),
+    );
+    expect(find.text('brief.pdf'), findsOneWidget);
+  });
+
+  testWidgets('edits an attachment caption in place without cancelling', (
+    tester,
+  ) async {
+    String? updated;
+    await tester.pumpWidget(
+      _wrap(
+        QueuedInputPanel(
+          item: const QueuedInputItem(
+            itemId: 'media',
+            text: 'before',
+            imageCount: 1,
+            createdAt: '',
+          ),
+          onSteer: null,
+          onEdit: () => fail('must not move the text to the composer'),
+          onUpdateText: (text) => updated = text,
+          onCancel: () => fail('must not discard media'),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('codex_queue_edit_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit message'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), 'after');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(updated, 'after');
+  });
+
   testWidgets('QueuedInputPanel exposes steer edit and cancel actions', (
     tester,
   ) async {
