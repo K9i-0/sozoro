@@ -161,6 +161,66 @@ void main() {
   final error = find.byType(BotErrorBanner);
 
   testWidgets(
+    'drag order survives refresh, membership changes and bridge switches',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester, list: true);
+      final menu = find.byKey(const ValueKey('bot_order_menu'));
+      expect(menu, findsNothing);
+      Iterable<String> ids() => f.cubit.state.bots.map((b) => b.id);
+      Future<void> snapshot(String order, {String? bridge}) async {
+        if (bridge != null) {
+          await f.suspend(tester);
+          await f.resume(tester);
+          f.announce(id: bridge);
+        } else {
+          f.cubit.refresh();
+        }
+        await tester.pump();
+        await tester.pump();
+        f.reply('list', {
+          'bots': [
+            for (final id in order.split('')) {..._bot, 'id': id, 'name': id},
+          ],
+        });
+        await tester.pumpAndSettle();
+      }
+
+      await snapshot('ba');
+      expect(ids(), ['b', 'a']);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reorder bots'));
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('bot_drag_b'))),
+      );
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(0, 10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(ids(), ['a', 'b']);
+      await tester.tap(find.byKey(const ValueKey('bot_order_done')));
+      await tester.pumpAndSettle();
+      await f.cubit.prefs.reload();
+      await snapshot('cbad');
+      expect(ids(), ['a', 'b', 'c', 'd']);
+      await snapshot('dac');
+      expect(ids(), ['a', 'c', 'd']);
+      await snapshot('dca', bridge: 'other');
+      expect(ids(), ['d', 'c', 'a']);
+      await snapshot('dca', bridge: 'home');
+      expect(ids(), ['a', 'c', 'd']);
+      f.bridge.disconnect();
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
     'worker dismissal refreshes summaries and cards across reconnect',
     (tester) async {
       const op = {

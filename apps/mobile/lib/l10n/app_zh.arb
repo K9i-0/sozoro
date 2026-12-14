@@ -2266,6 +2266,7 @@
   "botNotEnabled": "请在连接的 Bridge 上启用 Bot。",
   "botSessions": "会话",
   "botAll": "全部",
+  "botReorder": "调整 Bot 顺序",
   "botCreate": "创建 Bot",
   "botEdit": "编辑 Bot",
   "botIntro": "选择项目后即可了解进度并委派工作。",

@@ -2487,6 +2487,7 @@
   "botNotEnabled": "接続先の Bridge で Bot を有効にすると使えます。",
   "botSessions": "セッション",
   "botAll": "すべて",
+  "botReorder": "Bot を並べ替え",
   "botCreate": "Bot を作成",
   "botEdit": "Bot を編集",
   "botIntro": "プロジェクトを選ぶと、進捗の相談や作業の依頼ができます。",

@@ -5825,6 +5825,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botAll => '全部';
 
   @override
+  String get botReorder => '调整 Bot 顺序';
+
+  @override
   String get botCreate => '创建 Bot';
 
   @override

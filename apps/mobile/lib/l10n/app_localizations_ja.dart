@@ -5894,6 +5894,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botAll => 'すべて';
 
   @override
+  String get botReorder => 'Bot を並べ替え';
+
+  @override
   String get botCreate => 'Bot を作成';
 
   @override

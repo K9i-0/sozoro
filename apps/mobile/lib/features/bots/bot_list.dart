@@ -262,6 +262,7 @@ class BotsScreen extends StatelessWidget {
                   : null,
             ),
           if (state.visible) const _BotCreateButton(),
+          const _BotOrderMenu(),
         ],
       ),
       body: const _BotList(),
@@ -287,11 +288,100 @@ class BotTabContent extends StatelessWidget {
                 const SizedBox.square(dimension: 48),
               const SizedBox(width: 10),
               Expanded(child: SizedBox(height: 44, child: usageSummary)),
+              const _BotOrderMenu(),
             ],
           ),
         ),
         const Expanded(child: _BotList(reserveDuringHandshake: true)),
       ],
+    );
+  }
+}
+
+class _BotOrderMenu extends StatelessWidget {
+  const _BotOrderMenu();
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<BotCubit>();
+    final id = cubit.bridgeId;
+    final state = cubit.state;
+    if (id == null || !state.ready || state.bots.length < 2) {
+      return const SizedBox.shrink();
+    }
+    return PopupMenuButton<bool>(
+      key: const ValueKey('bot_order_menu'),
+      icon: Icon(Icons.adaptive.more),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: true,
+          child: Text(AppLocalizations.of(context).botReorder),
+        ),
+      ],
+      onSelected: (_) => showBotEditor<void>(
+        context,
+        BlocProvider.value(
+          value: cubit,
+          child: _BotOrderEditor(bridgeId: id),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotOrderEditor extends StatelessWidget {
+  const _BotOrderEditor({required this.bridgeId});
+  final String bridgeId;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<BotCubit>();
+    final bots = cubit.state.bots;
+    final l = AppLocalizations.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l.botReorder),
+        automaticallyImplyLeading: false,
+        actions: [
+          TextButton(
+            key: const ValueKey('bot_order_done'),
+            onPressed: () => Navigator.pop(context),
+            child: Text(l.done),
+          ),
+        ],
+      ),
+      body: !cubit.state.ready || cubit.bridgeId != bridgeId
+          ? const BotScreenUnavailable(code: 'disconnected')
+          : SafeArea(
+              child: ReorderableListView.builder(
+                // Cancel a pending drag if the membership changes.
+                key: ValueKey(Object.hashAllUnordered(bots.map((b) => b.id))),
+                buildDefaultDragHandles: false,
+                itemCount: bots.length,
+                onReorderItem: (from, to) =>
+                    cubit.reorderBots(bridgeId, from, to),
+                itemBuilder: (context, index) {
+                  final bot = bots[index];
+                  return ListTile(
+                    key: ValueKey(bot.id),
+                    leading: BotAvatar(bot: bot, size: 36),
+                    title: Text(
+                      bot.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: ReorderableDragStartListener(
+                      key: ValueKey('bot_drag_${bot.id}'),
+                      index: index,
+                      child: const SizedBox.square(
+                        dimension: 48,
+                        child: Icon(Icons.drag_handle),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
     );
   }
 }
