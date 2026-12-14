@@ -61,3 +61,56 @@ describe("preference staging", () => {
     expect(bot.notes).toHaveLength(3);
   });
 });
+
+describe("standalone note cleanup", () => {
+  it("removes only covered items and protects the surviving note across calls", () => {
+    const { bot } = fixture("こんにちは");
+    bot.notes!.push({ id: "keep", text: "Foo: A → B" });
+    const memory = new TurnMemory(bot, [], "近況を教えて", new Map());
+    expect(memory.forget({ ids: "a, b", keepId: "keep" })).toBe(2);
+    expect(() => memory.stage({ kind: "preference", text: "近況", replaceId: "keep" })).toThrow();
+    expect(bot.notes).toHaveLength(4);
+    memory.commit(vi.fn());
+    expect(bot.notes?.map(n => n.id)).toEqual(["p", "keep"]);
+  });
+
+  it.each([undefined, "古いメモだね", "Foo: Aは不要？", "Foo: Aは不要かも", "Foo: Aは不要ではない",
+    "worker: Foo: Aは不要", "> Foo: Aは不要", "今日は晴れ", "メール本文です\nFoo: Aは不要", "Foo: Aは不要。やっぱり続けて", "Fooは曜日を金曜に変更", "Foo: Aは不要。消さないで"])(
+    "keeps notes without an unambiguous direct basis (%s)", user => {
+      const { memory } = fixture(user);
+      expect(() => memory.forget({ ids: "a" })).toThrow();
+    });
+
+  it.each([{ ids: "a,otherBot" }, { ids: "a,a" }, { ids: "a,p" }, { ids: "a", projectId: "p" },
+    { ids: "p", projectId: "p" }, { ids: "a", keepId: "a" }, { ids: "a", keepId: "b" }])(
+    "validates the entire batch before removing anything %j", args => {
+      const { memory, bot } = fixture("Foo: Aは不要");
+      expect(() => memory.forget(args)).toThrow();
+      const save = vi.fn();
+      memory.commit(save);
+      expect(save).not.toHaveBeenCalled();
+      expect(bot.notes).toHaveLength(3);
+    });
+
+  it("requires matching assigned project roots and scope for duplicates", () => {
+    const { bot } = fixture("近況");
+    const projects = [{ id: "p", name: "Project", roots: ["/repo"] }];
+    bot.notes![2].roots = ["/repo"];
+    bot.notes!.push({ id: "copy", text: "C", projectId: "p", roots: ["/repo"] });
+    const memory = new TurnMemory(bot, projects, "近況", new Map());
+    const args = { ids: "copy", keepId: "p", projectId: "p" };
+    const stale = new TurnMemory(bot, [{ ...projects[0], roots: ["/new"] }], "近況", new Map());
+    expect(() => stale.forget(args)).toThrow();
+    expect(memory.forget(args)).toBe(1);
+    memory.commit(vi.fn());
+    expect(bot.notes?.map(n => n.id)).toEqual(["a", "b", "p"]);
+  });
+
+  it("rejects a late commit after a direct change", () => {
+    const { memory, bot } = fixture("Foo: AからBに変更");
+    memory.forget({ ids: "a" });
+    bot.version++;
+    expect(() => memory.commit(vi.fn())).toThrow("version_conflict");
+    expect(bot.notes).toHaveLength(3);
+  });
+});

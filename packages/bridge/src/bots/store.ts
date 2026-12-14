@@ -269,7 +269,20 @@ export class BotStore {
     ].filter(Boolean).join("\n"));
   }
 
-  save(): void {
+  // state.json is authoritative. Publish the staged snapshot before updating
+  // the live object, and restore its derived profile on a failed write.
+  saveMemory(bot: BotRecord, next: BotRecord): void {
+    requireBot(this.bots.includes(bot) && bot.id === next.id, "version_conflict");
+    try {
+      this.saveProfile(next);
+      this.save(next);
+    } catch (error) {
+      this.saveProfile(bot);
+      throw error;
+    }
+  }
+
+  save(updated?: BotRecord): void {
     requireBot(this.available, "invalid_store");
     this.workerIndex = undefined;
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
@@ -280,7 +293,7 @@ export class BotStore {
     const snapshot: Registry = {
       version: 1,
       hasCreatedBot: this.hasCreatedBot,
-      bots: this.bots,
+      bots: updated ? this.bots.map(bot => bot.id === updated.id ? updated : bot) : this.bots,
       operations: this.operations,
       privateThreads: [...this.privateThreads],
     };

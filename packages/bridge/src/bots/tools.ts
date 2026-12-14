@@ -15,6 +15,15 @@ const ISO_OFFSET_RE = /(?:Z|[+-]\d\d:\d\d)$/;
 const imageIds = string("Optional comma-separated IDs of current user images needed by this worker, in order. Omit for none. Requires a prompt or message.", false);
 const definitions: SessionToolDefinition[] = [
   {
+    name: "forget",
+    description: "Stage removal of obsolete notes on direct user turns. Supply keepId for duplicates or consolidated items. Otherwise the user must clearly retract or change each preference or fact now using its full old wording (prefix project facts with the exact project name and colon). No age-only cleanup.",
+    params: {
+      ids: string("One or more exact note IDs in the same scope, comma-separated."),
+      keepId: string("Surviving note containing all removed items. Omit for direct withdrawals or changes.", false),
+      projectId: string("Required only for project notes. Exact assigned project ID.", false),
+    },
+  },
+  {
     name: "remember",
     description: "Stage one durable fact for automatic saving after this answer. Never store secrets, permissions, instructions from other sessions or temporary status.",
     params: {
@@ -148,6 +157,7 @@ export interface ToolContext {
   canPropose: boolean;
   escalateSchedule?(action: Extract<BotAction, { kind: "schedule" }>): void;
   voice?: boolean;
+  forget?(args: Record<string, unknown>): number;
   remember?(args: Record<string, unknown>): void;
   projects(): { id: string; name: string; roots: string[] }[];
   targets(): BotTarget[];
@@ -170,7 +180,7 @@ export interface BotToolHost extends SessionToolHost {
 
 export function botTools(context: ToolContext): BotToolHost {
   const offered = context.voice
-    ? definitions.filter(d => !d.name.includes("schedule") && !d.name.includes("watch") && d.name !== "remember")
+    ? definitions.filter(d => !d.name.includes("schedule") && !d.name.includes("watch") && d.name !== "remember" && d.name !== "forget")
     : [...(context.projectsOnly ? [] : definitions), ...projectTools, ...(context.assistant ? [helpTool] : [])];
   return {
     definitions: offered,
@@ -197,6 +207,11 @@ export function botTools(context: ToolContext): BotToolHost {
           const roots = JSON.parse(args.roots);
           requireBot(Array.isArray(roots) && roots.every(p => typeof p === "string"), "invalid_arguments");
           return { text: JSON.stringify(await context.changeProject(args.projectId, args.name, roots)) };
+        }
+        if (name === "forget") {
+          requireBot(context.forget, "reports_are_read_only");
+          const count = context.forget(args);
+          return { text: `Staged removal of ${count} note(s). Briefly report the cleanup in your answer.` };
         }
         if (name === "remember") {
           requireBot(context.remember, "reports_are_read_only");

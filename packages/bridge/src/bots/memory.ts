@@ -1,3 +1,4 @@
+import { deletionPlan } from "./forget.js";
 import { preference } from "./preference.js";
 import { randomUUID } from "node:crypto";
 import { requireBot, type BotNote, type BotRecord, type BotSource } from "./protocol.js";
@@ -32,6 +33,8 @@ export class TurnMemory {
   private role: string;
   private persona: string;
   private notes: BotNote[];
+  private retained = new Set<string>();
+  private deleted = new Set<string>();
   private changed = new Set<string>();
 
   constructor(
@@ -45,6 +48,17 @@ export class TurnMemory {
     this.role = bot.role;
     this.persona = bot.persona ?? "";
     this.notes = [...bot.notes ?? []];
+  }
+
+  forget(args: Record<string, unknown>) {
+    requireBot(this.version === this.bot.version, "version_conflict");
+    const { targets, keeper } = deletionPlan(args, this.user, this.notes, this.projects);
+    requireBot(targets.every(id => !this.changed.has(id) && !this.retained.has(id)) &&
+      (!keeper || !this.changed.has(keeper.id)), "invalid_arguments");
+    if (keeper) this.retained.add(keeper.id);
+    for (const id of targets) this.deleted.add(id);
+    this.notes = this.notes.filter(n => !this.deleted.has(n.id));
+    return targets.length;
   }
 
   stage({ kind, text, projectId, replaceId, replaceIds }: Record<string, unknown>) {
@@ -94,6 +108,7 @@ export class TurnMemory {
     const old = summary?.selected[0] ?? this.notes.find(n => n.id === replaceId);
     requireBot(!replaceId || (old && old.projectId === scope.projectId), "invalid_arguments");
     const replaced = summary?.selected ?? (old ? [old] : []);
+    requireBot(replaced.every(n => !this.retained.has(n.id)), "invalid_arguments");
     requireBot(!summary || replaced.every(n => !this.changed.has(n.id)), "invalid_arguments");
     const duplicate = this.notes.find(n => n.text === value && n.projectId === scope.projectId);
     if (duplicate && replaced.length < 2) return;
@@ -108,10 +123,11 @@ export class TurnMemory {
   }
 
   commit(saveProfile: (next: BotRecord) => void) {
-    if (!this.changed.size || this.version !== this.bot.version) return;
+    if (this.deleted.size) requireBot(this.version === this.bot.version, "version_conflict");
+    else if (!this.changed.size || this.version !== this.bot.version) return;
     const update = { role: this.role, persona: this.persona, notes: this.notes, version: this.version + 1 };
     saveProfile({ ...this.bot, ...update });
     Object.assign(this.bot, update);
-    return [...this.changed];
+    return this.changed.size ? [...this.changed] : undefined;
   }
 }

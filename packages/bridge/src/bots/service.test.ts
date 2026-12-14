@@ -431,6 +431,42 @@ describe("bot coordination", () => {
     expect(new BotStore(store.root).bot(bot.id).notes).toEqual([{ id: "a", text }, unrelated]);
   });
 
+  it.each(["codex", "antigravity"] as const)("removes withdrawn notes on %s without asking for deletion", async provider => {
+    const { bot, store, run, command } = await fixture();
+    bot.provider = provider;
+    bot.notes = [{ id: "a", text: "日報" }, { id: "b", text: "週報" }, { id: "c", text: "月報" }];
+    run.mockImplementationOnce(async (prompt, tools) => {
+      expect(prompt).toContain("use forget automatically");
+      expect((await tools.call("forget", { ids: "a,b" })).text).toContain("2 note(s)");
+      expect(bot.notes).toHaveLength(3);
+      return "日報と週報のメモを2件整理しました。";
+    });
+    await command("chat", { messageId: "withdraw", text: "日報はもう不要。週報はやめて" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.messages.at(-1)?.text).toContain("2件");
+    expect(new BotStore(store.root).bot(bot.id).notes).toEqual([{ id: "c", text: "月報" }]);
+  });
+
+  it.each(["answer", "save", "saveProfile"] as const)("preserves live, exported and persisted notes on %s failure", async failure => {
+    const { bot, store, run, command } = await fixture();
+    const notes = [{ id: "a", text: "日報" }];
+    bot.notes = notes;
+    store.saveProfile(bot);
+    store.save();
+    run.mockImplementationOnce(async (_, tools) => {
+      expect((await tools.call("forget", { ids: "a" })).isError).toBeFalsy();
+      if (failure === "answer") throw Error("failed answer");
+      vi.spyOn(store, failure).mockImplementationOnce(() => { throw Error("disk full"); });
+      return "ok";
+    });
+    await command("chat", { messageId: "failure", text: "日報は廃止" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.messages.at(-1)?.role).toBe("failure");
+    expect(bot.notes).toEqual(notes);
+    expect(new BotStore(store.root).bot(bot.id).notes).toEqual(notes);
+    expect(readFileSync(join(store.root, bot.id, "MEMORY.md"), "utf8")).toContain("日報");
+  });
+
   it("does not store failed answers, one-turn shares or worker instructions as preferences", async () => {
     const { command, bot, run, workers, message, config } = await fixture();
     await command("update", { version: bot.version, config: { ...config, projectIds: ["project", "other"] } });

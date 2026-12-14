@@ -871,6 +871,7 @@ export class BotService {
           return { operationId: op.id, status: op.status };
         } : undefined,
         remember: memory && (args => memory.stage(args)),
+        forget: memory && direct ? args => memory.forget(args) : undefined,
         current: () => !escalated && current(), canPropose: !!repair || (turn.via === "user" && !deviceChange), sources,
         listed: turn.via === "user" ? listed : undefined,
         projects: () => this.scope.projects(bot).map(({ id, name, roots }) => ({ id, name, roots })),
@@ -969,7 +970,7 @@ export class BotService {
           delete turn.schedule.latest;
         } else if (text === "NO_REPLY") return;
       }
-      const remembered = memory?.commit(next => this.store.saveProfile(next));
+      const remembered = memory?.commit(next => this.store.saveMemory(bot, next));
       const message = appendBotMessage(bot, {
         remembered,
         role: turn.via === "user" ? "assistant" : turn.via === "schedule" ? "watch" : turn.via, text,
