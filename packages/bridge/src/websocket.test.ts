@@ -1988,6 +1988,12 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           existingWorktreePath: worktreeDir,
           worktreeBranch: "feat/agy",
         });
+        const resumeCreated = ws.send.mock.calls
+          .map((call: unknown[]) => JSON.parse(call[0] as string))
+          .findLast(
+            (m: any) => m.type === "system" && m.subtype === "session_created",
+          );
+        expect(resumeCreated?.claudeSessionId).toBe("conv-r1");
 
         // 6. resume_session falls back to main repo path when worktree directory was deleted
         vi.spyOn(internal.worktreeStore, "get").mockReturnValue(undefined);
@@ -2695,6 +2701,75 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         sessionId: "claude-recent-uuid",
         projectPath: "/tmp/project",
         resumeCwd: "/tmp/project-worktree",
+        workspace: {
+          kind: "unassigned",
+          rootPaths: ["/tmp/project"],
+        },
+      },
+    });
+
+    bridge.close();
+  });
+
+  it("enriches resolved non-antigravity session links with assigned workspace metadata", async () => {
+    const workspaceStore = {
+      resolveRecentWorkspace: vi.fn().mockReturnValue({
+        kind: "project",
+        projectId: "proj-sozoro",
+        projectName: "sozoro",
+        rootPaths: ["/tmp/sozoro"],
+      }),
+    } as any;
+    const bridge = new BridgeWebSocketServer({
+      server: httpServer,
+      workspaceStore,
+    });
+    const ws = {
+      readyState: OPEN_STATE,
+      send: vi.fn(),
+    } as any;
+    getAllRecentSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          sessionId: "codex-worker-thread",
+          provider: "codex",
+          projectPath: "/tmp/sozoro",
+          resumeCwd: "/tmp/worktrees/ccpocket-ab34508c",
+          firstPrompt: "worker task",
+        },
+      ],
+      hasMore: false,
+    });
+
+    await (bridge as any).handleClientMessage(
+      {
+        type: "resolve_session_link",
+        requestId: "req-worker-link",
+        sessionId: "codex-worker-thread",
+        provider: "codex",
+      },
+      ws,
+    );
+
+    expect(
+      ws.send.mock.calls
+        .map((call: unknown[]) => JSON.parse(call[0] as string))
+        .find((message: any) => message.type === "session_link_resolution"),
+    ).toMatchObject({
+      requestId: "req-worker-link",
+      sourceSessionId: "codex-worker-thread",
+      status: "recent",
+      provider: "codex",
+      recentSession: {
+        sessionId: "codex-worker-thread",
+        projectPath: "/tmp/sozoro",
+        resumeCwd: "/tmp/worktrees/ccpocket-ab34508c",
+        workspace: {
+          kind: "project",
+          projectId: "proj-sozoro",
+          projectName: "sozoro",
+          rootPaths: ["/tmp/sozoro"],
+        },
       },
     });
 
@@ -9588,6 +9663,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const created = sends.find((m: any) => m.type === "system" && m.subtype === "session_created");
     expect(created).toBeDefined();
     expect(created.provider).toBe("codex");
+    expect(created.claudeSessionId).toBe("codex-thread-with-mapping");
     expect(created.projectPath).toBe(resolve("/tmp/project-main"));
 
     bridge.close();

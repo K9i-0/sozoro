@@ -928,6 +928,7 @@ export class BridgeWebSocketServer {
 
   buildSessionCreatedMessage(params: {
     sessionId: string;
+    claudeSessionId?: string;
     provider: Provider;
     projectPath: string;
     session?: SessionInfo;
@@ -955,6 +956,7 @@ export class BridgeWebSocketServer {
   }): SystemServerMessage {
     const {
       sessionId,
+      claudeSessionId,
       provider,
       projectPath,
       session,
@@ -987,6 +989,7 @@ export class BridgeWebSocketServer {
       type: "system",
       subtype: "session_created",
       sessionId,
+      ...(claudeSessionId ? { claudeSessionId } : {}),
       provider,
       projectPath,
       ...(workspace ? { workspace } : {}),

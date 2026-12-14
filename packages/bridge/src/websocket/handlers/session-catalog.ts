@@ -108,9 +108,12 @@ export async function handleResolveSessionLink(
         sessionId: msg.sessionId,
         archivedSessionIds: server.archiveStore.archivedIds(),
       });
-      recentSession = sessions[0] as unknown as
-        | Record<string, unknown>
-        | undefined;
+      recentSession = sessions[0]
+        ? (enrichRecentSessionWorkspace(server, sessions[0]) as Record<
+            string,
+            unknown
+          >)
+        : undefined;
     }
     console.log(
       `[ws] Session link ${msg.sessionId} (${provider}): ${recentSession ? "recent" : "unavailable"}`,

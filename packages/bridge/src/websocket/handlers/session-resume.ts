@@ -278,6 +278,7 @@ export async function handleResumeSession(
       ws,
       server.buildSessionCreatedMessage({
         sessionId,
+        claudeSessionId: msg.sessionId,
         provider,
         projectPath: resumeProjectPath,
         session: resumed,
@@ -533,6 +534,7 @@ export async function handleResumeSession(
       nameLoadMs = Date.now() - nameStartedAt;
       const createdMessage = server.buildSessionCreatedMessage({
         sessionId,
+        claudeSessionId: sessionRefId,
         provider: "codex",
         projectPath: effectiveProjectPath,
         session: createdSession,
@@ -737,37 +739,35 @@ export async function handleResumeSession(
       );
       const nameStartedAt = Date.now();
       const finishResume = () => {
-        const createdMessage = {
-          ...server.buildSessionCreatedMessage({
-            sessionId,
-            provider: "claude",
-            projectPath: resumeProjectPath,
-            session: createdSession,
-            permissionMode: effectivePermissionMode,
-            executionMode: effectiveExecutionMode,
-            planMode: effectivePlanMode,
-            sandboxMode: msg.sandboxMode,
-            resumeRequestId: msg.resumeRequestId,
-            ...(cached
-              ? {
-                  slashCommands: cached.slashCommands,
-                  skills: cached.skills,
-                  ...(cached.skillMetadata
-                    ? { skillMetadata: cached.skillMetadata }
-                    : {}),
-                  apps: cached.apps,
-                  ...(cached.appMetadata
-                    ? { appMetadata: cached.appMetadata }
-                    : {}),
-                  plugins: cached.plugins,
-                  ...(cached.pluginMetadata
-                    ? { pluginMetadata: cached.pluginMetadata }
-                    : {}),
-                }
-              : {}),
-          }),
+        const createdMessage = server.buildSessionCreatedMessage({
+          sessionId,
           claudeSessionId,
-        } as SystemServerMessage;
+          provider: "claude",
+          projectPath: resumeProjectPath,
+          session: createdSession,
+          permissionMode: effectivePermissionMode,
+          executionMode: effectiveExecutionMode,
+          planMode: effectivePlanMode,
+          sandboxMode: msg.sandboxMode,
+          resumeRequestId: msg.resumeRequestId,
+          ...(cached
+            ? {
+                slashCommands: cached.slashCommands,
+                skills: cached.skills,
+                ...(cached.skillMetadata
+                  ? { skillMetadata: cached.skillMetadata }
+                  : {}),
+                apps: cached.apps,
+                ...(cached.appMetadata
+                  ? { appMetadata: cached.appMetadata }
+                  : {}),
+                plugins: cached.plugins,
+                ...(cached.pluginMetadata
+                  ? { pluginMetadata: cached.pluginMetadata }
+                  : {}),
+              }
+            : {}),
+        });
         if (
           !server.completeResumeOperation(
             resumeOperation.key,
