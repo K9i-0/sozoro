@@ -145,22 +145,25 @@ export class ProviderAgent implements BotAgent {
     proc.on("exit", () => {
       if (this.process === proc) this.stop("agent_failed");
     });
+    // Dynamic tools bypass Guardian and ACP auto-grants known relay tools.
+    // Require provider review for starts from isolated schedule reports.
+    const needsReview = (name: string) => name === "propose_schedule" ||
+      (this.options.ephemeral && !restricted && name === "start_session");
     if (proc instanceof CodexProcess) {
-      // Dynamic tools bypass Guardian. Route schedule writes only through MCP.
-      const schedule = tools.definitions.filter(d => d.name === "propose_schedule");
+      const schedule = tools.definitions.filter(d => needsReview(d.name));
       let scheduleServer: SessionToolServerSpec | undefined;
       if (schedule.length && !restricted) {
         this.relay = new SessionToolRelay();
         await this.relay.start();
         requireBot(this.process === proc && this.relay);
         scheduleServer = this.relay.register({ definitions: schedule, call: (name, args) =>
-          name === "propose_schedule" ? tools.call(name, args) : Promise.resolve({ text: "Unavailable", isError: true }),
+          needsReview(name) ? tools.call(name, args) : Promise.resolve({ text: "Unavailable", isError: true }),
         })?.server;
         requireBot(scheduleServer);
       }
       startBotCodex(proc, folder, bot, {
         definitions: tools.definitions.filter(d => !schedule.includes(d)),
-        call: (name, args) => name === "propose_schedule"
+        call: (name, args) => needsReview(name)
           ? Promise.resolve({ text: "Use the schedule MCP tool.", isError: true }) : tools.call(name, args),
       }, false, this.options.ephemeral, scheduleServer, restricted);
     } else {
@@ -176,7 +179,7 @@ export class ProviderAgent implements BotAgent {
         sessionToolServer: {
           ...connection.server,
           // Do not auto-answer ACP permission requests for schedule writes.
-          toolNames: connection.server.toolNames.filter(name => name !== "propose_schedule"),
+          toolNames: connection.server.toolNames.filter(name => !needsReview(name)),
         },
       });
     }

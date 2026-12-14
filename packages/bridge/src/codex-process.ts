@@ -2313,7 +2313,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
             sozoro_schedule: {
               command: server.command, args: server.args,
               env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
-              tools: { propose_schedule: { approval_mode: "prompt" } },
+              tools: Object.fromEntries(server.toolNames.map(name => [name, { approval_mode: "prompt" }])),
             },
           };
         }

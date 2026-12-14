@@ -1472,3 +1472,30 @@ describe("bot chat files", () => {
     expect(JSON.stringify(bot)).not.toContain(attachments[0].base64);
   });
 });
+
+it.each(["standalone", "once", "disabled", "no instructions", "failure", "stale"])(
+  "prevents worker starts from a %s schedule report", async mode => {
+    vi.useFakeTimers();
+    const { command, bot, run, store, execSchedule } = await fixture();
+    if (mode === "disabled") vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
+    if (mode === "failure") execSchedule.mockRejectedValue(new Error("failed"));
+    await command("execute", { operationId: "create", action: { kind: "schedule", schedule: {
+      name: "Check", timeZone: "UTC", projectId: mode === "standalone" ? undefined : "project",
+      timing: mode === "once" ? { kind: "once", at: Date.now() + 12_000 }
+        : { kind: "interval", everyMinutes: 5 },
+      run: { kind: "script", runtime: "bash", script: "echo check", trigger: "always",
+        prompt: mode === "no instructions" ? undefined : "Delegate the check" },
+    } } });
+    let response;
+    run.mockImplementationOnce(async (_, tools) => {
+      if (mode === "stale") bot.schedules[0].version++;
+      response = await tools.call("start_session", {
+        projectId: "project", provider: "codex", useWorktree: false, prompt: "check",
+      });
+      return "ok";
+    });
+    await vi.advanceTimersByTimeAsync(mode === "failure" ? 920_000 : 311_000);
+    expect(response).toMatchObject({ isError: true, ...(mode === "stale" ? {} : { text: "reports_are_read_only" }) });
+    expect(store.operations.some(op => op.action.kind === "start")).toBe(false);
+  },
+);

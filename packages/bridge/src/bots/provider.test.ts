@@ -14,14 +14,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function fixture(overrides: Partial<BotRecord>, ephemeral = false) {
+function fixture(overrides: Partial<BotRecord>, ephemeral = false, restricted = ephemeral) {
   const folder = mkdtempSync(join(tmpdir(), "bot-model-"));
   const bot: BotRecord = {
     provider: "antigravity", id: "bot", name: "Bot", version: 2, role: "", memory: "", projectIds: [],
     model: "flash", conversationId: "original", toolVersion: TOOL_VERSION, messages: [], watches: [], schedules: [], updatedAt: 0, ...overrides,
   };
   const ready = vi.fn();
-  const agent = new ProviderAgent({ bot, folder, ready, ephemeral, limited: vi.fn() });
+  const agent = new ProviderAgent({ bot, folder, ready, ephemeral, restricted, limited: vi.fn() });
   const proto = AntigravityProcess.prototype;
   vi.spyOn(proto, "permissionMode", "get").mockReturnValue("auto");
   const start = vi.spyOn(proto, "start").mockImplementation(() => {});
@@ -169,5 +169,49 @@ it("hands off only an ACP Auto escalation and never grants execution itself", as
   await expect(agent.run("schedule", { definitions: [], call, onScheduleEscalation })).resolves.toBe("");
   expect(reject).toHaveBeenCalledWith("pending");
   expect(onScheduleEscalation).toHaveBeenCalledWith({ name: "Daily" });
+  expect(call).not.toHaveBeenCalled();
+});
+
+const reportDefinitions = ["start_session", "propose_schedule", "list_sessions"].map(name =>
+  ({ name, description: name, params: {} }));
+
+it("requires MCP review for Codex schedule starts and rejects dynamic dispatch", async () => {
+  const { agent } = fixture({ provider: "codex" }, true, false);
+  const proto = CodexProcess.prototype;
+  const start = vi.spyOn(proto, "start").mockImplementation(() => {});
+  vi.spyOn(proto, "waitUntilReady").mockResolvedValue(undefined);
+  vi.spyOn(proto, "sessionId", "get").mockReturnValue("report");
+  vi.spyOn(proto, "isWaitingForInput", "get").mockReturnValue(true);
+  vi.spyOn(proto, "sendInput").mockImplementation(function (this: CodexProcess) {
+    this.emit("message", { type: "result", subtype: "success", result: "ok" });
+  });
+  const call = vi.fn();
+  await agent.run("report", { definitions: reportDefinitions, call });
+  const options = start.mock.calls[0][1]!;
+  expect(options).toMatchObject({
+    sandboxMode: "read-only", approvalsReviewer: "auto_review", approvalPolicy: "on-request",
+    coordinator: { scheduleServer: { toolNames: ["start_session", "propose_schedule"] } },
+  });
+  expect(options.sessionTools!.definitions.map(d => d.name)).toEqual(["list_sessions"]);
+  expect(await options.sessionTools!.call("start_session", {})).toMatchObject({ isError: true });
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("does not auto-grant or execute an ACP scheduled start requiring approval", async () => {
+  const { agent, start, input } = fixture({}, true, false);
+  const reject = vi.spyOn(AntigravityProcess.prototype, "reject").mockImplementation(() => {});
+  input.mockImplementationOnce(function (this: AntigravityProcess) {
+    this.emit("message", { type: "permission_request", toolName: "mcp__sozoro__start_session",
+      toolUseId: "pending", input: {}, autoReview: { decision: "escalated", mode: "auto" } });
+    this.emit("message", { type: "result", subtype: "success", result: "" });
+    return true;
+  });
+  const call = vi.fn();
+  const onScheduleEscalation = vi.fn();
+  await expect(agent.run("report", { definitions: reportDefinitions, call, onScheduleEscalation }))
+    .rejects.toThrow("provider_review_required");
+  expect(start.mock.calls[0][1]?.sessionToolServer?.toolNames).toEqual(["list_sessions"]);
+  expect(reject).toHaveBeenCalledWith("pending");
+  expect(onScheduleEscalation).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
 });

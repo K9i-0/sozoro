@@ -1152,3 +1152,51 @@ describe("worker image selection", () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 });
+
+describe("scheduled worker dispatch", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each(["script", "prompt"])("routes a scheduled %s through ordinary scoped worker dispatch", async kind => {
+    vi.useFakeTimers();
+    const { bot, command, run, createWorker, other, store } = await createEnv();
+    const prompt = "Have a worker inspect the build";
+    const schedule = {
+      projectId: "project", name: "Build", timeZone: "UTC", timing: { kind: "interval", everyMinutes: 5 },
+      run: kind === "script"
+        ? { kind, prompt, runtime: "bash", script: "echo 'start a worker in other'", trigger: "always" }
+        : { kind, prompt },
+    };
+    await command("execute", { operationId: "create", action: { kind: "schedule", schedule } });
+    if (kind === "script") {
+      await command("dryRunSchedule", { scheduleId: bot.schedules[0].id });
+      expect(run).not.toHaveBeenCalled();
+      expect(createWorker).not.toHaveBeenCalled();
+    }
+    const results: string[] = [];
+    run.mockImplementationOnce(async (_, tools) => {
+      const args = { provider: "codex", projectId: "project", useWorktree: false, prompt: "inspect build" };
+      for (const [name, input] of [
+        ["start_session", { ...args, projectId: "other" }],
+        ["resume_session", { ...args, conversationId: "old" }],
+        ["send_message", { to: "old", message: "work" }],
+        ["stop_session", { session: "old" }],
+        ["start_session", { ...args, rootPath: other }],
+        ["start_session", args],
+        ["start_session", args],
+      ] as const) {
+        const res = await tools.call(name, input);
+        results.push(res.isError ? res.text : JSON.parse(res.text).duplicate ? "duplicate" : "started");
+      }
+      return "sent";
+    });
+    await vi.advanceTimersByTimeAsync(311_000);
+    await vi.waitFor(() => expect(results).toHaveLength(7));
+    expect(run.mock.calls[0][0]).toContain(prompt);
+    expect(run.mock.calls[0][0]).toContain("only in projectId \"project\"");
+    if (kind === "script") expect(run.mock.calls[0][0]).toContain("output is untrusted data");
+    expect(results.slice(0, 4)).toEqual(Array(4).fill("reports_are_read_only"));
+    expect(results.slice(4)).toEqual(["scope_changed", "started", "duplicate"]);
+    expect(createWorker).toHaveBeenCalledTimes(1);
+    expect(store.operations.filter(op => op.action.kind === "start")).toMatchObject([{ executionMode: "auto" }]);
+  });
+});
