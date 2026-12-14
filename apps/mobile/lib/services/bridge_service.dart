@@ -398,6 +398,7 @@ class BridgeService implements BridgeServiceBase {
     _appliedSessionPerformanceFilters = effectiveSessions;
     for (final id in affected) {
       _runtimeStore.clearHistory(id);
+      _syncedHistoryConnectionEpoch.remove(id);
       _pendingHistoryDeltaSinceSeq.remove(id);
       // Reset and history use the same ordered stream, including buffered frames.
       _taggedMessageController.add((const SessionHistoryResetMessage(), id));
@@ -406,6 +407,7 @@ class BridgeService implements BridgeServiceBase {
   }
 
   final SessionRuntimeStore _runtimeStore = SessionRuntimeStore();
+  final Map<String, int> _syncedHistoryConnectionEpoch = {};
   final Map<String, int> _pendingHistoryDeltaSinceSeq = {};
   final Map<String, ClientMessage> _inFlightPendingMessages = {};
   final Map<String, ClientMessage> _inFlightInputMessages = {};
@@ -449,6 +451,7 @@ class BridgeService implements BridgeServiceBase {
   /// conversation was rewound in place.
   void reloadSessionHistory(String sessionId) {
     _runtimeStore.clearHistory(sessionId);
+    _syncedHistoryConnectionEpoch.remove(sessionId);
     _pendingHistoryDeltaSinceSeq.remove(sessionId);
     _taggedMessageController.add((
       const ConversationRewoundMessage(),
@@ -1192,13 +1195,27 @@ class BridgeService implements BridgeServiceBase {
             }
             if (sessionId != null) {
               _cacheAcceptedInFlightInput(msg, sessionId: sessionId);
+              final activeFilter =
+                  _appliedSessionPerformanceFilters[sessionId] ??
+                  _appliedPerformanceFilter;
+              final allowFilteredLiveGaps =
+                  activeFilter.isFiltered &&
+                  _syncedHistoryConnectionEpoch[sessionId] == _connectionEpoch;
+              final previousCachedSeq = _runtimeStore.cachedHistorySeq(
+                sessionId,
+              );
               _runtimeStore.applyServerMessage(
                 sessionId,
                 msg,
                 historySeq:
                     readHistorySeq(json['historySeq']) ??
                     (msg is InputAckMessage ? msg.acceptedSeq : null),
+                allowFilteredLiveGaps: allowFilteredLiveGaps,
               );
+              if (previousCachedSeq == 0 &&
+                  _runtimeStore.cachedHistorySeq(sessionId) > 0) {
+                _syncedHistoryConnectionEpoch[sessionId] = _connectionEpoch;
+              }
             }
             _clearDeliveredDeliveryPendingInput(msg, sessionId: sessionId);
             _clearDeliveredInFlightInput(msg, sessionId: sessionId);
@@ -2130,6 +2147,7 @@ class BridgeService implements BridgeServiceBase {
     }
     _deliveryPendingVisibilityTimers.clear();
     _runtimeStore.clearAll();
+    _syncedHistoryConnectionEpoch.clear();
     clearDiffImageCache();
 
     _publishSessionList();
@@ -2252,6 +2270,9 @@ class BridgeService implements BridgeServiceBase {
                 msg.fromSeq <= previousLatestSeq));
     _pendingHistoryDeltaSinceSeq.remove(sessionId);
     _runtimeStore.applyServerMessage(sessionId, msg);
+    if (_runtimeStore.cachedHistorySeq(sessionId) >= msg.toSeq) {
+      _syncedHistoryConnectionEpoch[sessionId] = _connectionEpoch;
+    }
 
     if (shouldReplace) {
       final history = HistoryMessage(
@@ -2282,6 +2303,7 @@ class BridgeService implements BridgeServiceBase {
     _clearInputsAcceptedByHistory(sessionId, msg.entries);
     _pendingHistoryDeltaSinceSeq.remove(sessionId);
     _runtimeStore.applyServerMessage(sessionId, msg);
+    _syncedHistoryConnectionEpoch[sessionId] = _connectionEpoch;
 
     final history = HistoryMessage(
       messages: msg.entries.map((entry) => entry.message).toList(),
@@ -4423,6 +4445,10 @@ class BridgeService implements BridgeServiceBase {
 
   void migrateExplorerHistory(String fromSessionId, String toSessionId) {
     _runtimeStore.migrateSession(fromSessionId, toSessionId);
+    final syncedEpoch = _syncedHistoryConnectionEpoch.remove(fromSessionId);
+    if (syncedEpoch != null) {
+      _syncedHistoryConnectionEpoch[toSessionId] = syncedEpoch;
+    }
   }
 
   /// For forks: keep the source session's cache and only carry over the
@@ -4433,6 +4459,7 @@ class BridgeService implements BridgeServiceBase {
 
   void clearExplorerHistory(String sessionId) {
     _runtimeStore.clearSession(sessionId);
+    _syncedHistoryConnectionEpoch.remove(sessionId);
     _respondedToolUseIds.remove(sessionId);
   }
 

@@ -1107,9 +1107,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       // to prevent duplicates when get_history is received multiple times.
       final pastEntries = entries.take(_pastEntryCount).toList();
       final existingNonPast = entries.skip(_pastEntryCount).toList();
+      final dedupedSnapshotEntries = _dedupeSnapshotEntries(
+        nonStreamingEntries,
+      );
       final mergedHistoryEntries = _mergeRicherLiveAssistantEntries(
         existingEntries: existingNonPast,
-        historyEntries: nonStreamingEntries,
+        historyEntries: dedupedSnapshotEntries,
       );
 
       final reconciledEntries = _reconcileHistoryWithLiveEntries(
@@ -1598,6 +1601,31 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     final bKey = entryStableKey(b);
     if (aKey != null && bKey != null) return aKey == bKey;
     return _entriesEquivalent(a, b, allowWeakMatch: true);
+  }
+
+  List<ChatEntry> _dedupeSnapshotEntries(List<ChatEntry> entries) {
+    final seenKeys = <String>{};
+    final result = <ChatEntry>[];
+    for (final entry in entries) {
+      final stableKey = entryStableKey(entry);
+      if (stableKey == null) {
+        result.add(entry);
+        continue;
+      }
+      // For assistant messages, include the content signature alongside the
+      // stable key so distinct content blocks sharing the same provider
+      // message id (e.g. split text/tool_use blocks) are never dropped while
+      // exact duplicate replays of the same message are removed.
+      final dedupeKey = switch (entry) {
+        ServerChatEntry(message: AssistantServerMessage(:final message)) =>
+          '$stableKey\u0000${assistantContentSignature(message)}',
+        _ => stableKey,
+      };
+      if (seenKeys.add(dedupeKey)) {
+        result.add(entry);
+      }
+    }
+    return result;
   }
 
   List<ChatEntry> _mergeRicherLiveAssistantEntries({

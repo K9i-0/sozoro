@@ -504,5 +504,79 @@ void main() {
       expect((timeline[2] as UserInputMessage).text, 'resume');
       expect((timeline[3] as AssistantServerMessage).message.id, 'a2');
     });
+
+    test('advances cachedHistorySeq across filtered live gaps only when allowed and already synced', () {
+      final store = SessionRuntimeStore();
+
+      // Before baseline sync (cachedHistorySeq == 0), filtered live gaps must
+      // not advance cachedHistorySeq.
+      store.applyServerMessage(
+        's1',
+        const ToolResultMessage(toolUseId: 't0', content: ''),
+        historySeq: 5,
+        allowFilteredLiveGaps: true,
+      );
+      expect(store.cachedHistorySeq('s1'), 0);
+
+      // Baseline snapshot syncs cachedHistorySeq to 10.
+      store.applyServerMessage(
+        's1',
+        const HistorySnapshotMessage(
+          fromSeq: 1,
+          toSeq: 10,
+          reason: 'reset',
+          entries: [
+            HistoryEntry(
+              seq: 10,
+              message: StatusMessage(status: ProcessStatus.running),
+            ),
+          ],
+        ),
+      );
+      expect(store.cachedHistorySeq('s1'), 10);
+
+      // seq 11 was dropped by performance mode; seq 12 arrives on the same
+      // synced connection with allowFilteredLiveGaps: true.
+      store.applyServerMessage(
+        's1',
+        const ToolResultMessage(toolUseId: 't1', content: ''),
+        historySeq: 12,
+        allowFilteredLiveGaps: true,
+      );
+      expect(store.cachedHistorySeq('s1'), 12);
+
+      // SessionActivityMessage also advances cachedHistorySeq when allowed.
+      store.applyServerMessage(
+        's1',
+        const SessionActivityMessage(),
+        historySeq: 15,
+        allowFilteredLiveGaps: true,
+      );
+      expect(store.cachedHistorySeq('s1'), 15);
+
+      // InputAckMessage never advances cachedHistorySeq even when filtered.
+      store.applyServerMessage(
+        's1',
+        const InputAckMessage(
+          sessionId: 's1',
+          clientMessageId: 'c1',
+          acceptedSeq: 18,
+        ),
+        historySeq: 18,
+        allowFilteredLiveGaps: true,
+      );
+      expect(store.cachedHistorySeq('s1'), 15);
+      expect(store.latestHistorySeq('s1'), 18);
+
+      // After a reconnect (allowFilteredLiveGaps: false), gaps stop
+      // cachedHistorySeq so missed messages are fetched via delta.
+      store.applyServerMessage(
+        's1',
+        const ToolResultMessage(toolUseId: 't2', content: ''),
+        historySeq: 22,
+        allowFilteredLiveGaps: false,
+      );
+      expect(store.cachedHistorySeq('s1'), 15);
+    });
   });
 }

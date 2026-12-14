@@ -167,10 +167,10 @@ String? entryStableKey(ChatEntry entry) {
 String? serverMessageStableKey(ServerMessage message) {
   switch (message) {
     case AssistantServerMessage(:final messageUuid, :final message):
-      if (messageUuid != null && messageUuid.isNotEmpty) {
-        return 'assistant:uuid:$messageUuid';
-      }
-      if (message.id.isNotEmpty) return 'assistant:id:${message.id}';
+      final stableId = (messageUuid != null && messageUuid.isNotEmpty)
+          ? messageUuid
+          : message.id;
+      if (stableId.isNotEmpty) return 'assistant:$stableId';
       return null;
     case final ToolResultMessage result
         when isSyntheticPermissionOutcome(result):

@@ -206,4 +206,86 @@ void main() {
       }
     },
   );
+
+  test('advances cachedHistorySeq over performance-filtered live gaps on a synced connection', () async {
+    SharedPreferences.setMockInitialValues({});
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final requests = <Map<String, dynamic>>[];
+    late WebSocket socket;
+    server.transform(WebSocketTransformer()).listen((connected) {
+      socket = connected;
+      connected.listen(
+        (data) =>
+            requests.add(jsonDecode(data as String) as Map<String, dynamic>),
+      );
+      connected.add(
+        jsonEncode({
+          'type': 'session_list',
+          'sessions': [],
+          'protocolCapabilities': [
+            'performance_mode_v1',
+            'performance_mode_v2',
+          ],
+        }),
+      );
+    });
+    final bridge = BridgeService();
+    void send(Map<String, dynamic> msg) =>
+        socket.add(jsonEncode({'sessionId': 's1', ...msg}));
+    try {
+      bridge.configurePerformanceMode(true, {});
+      bridge.connect('ws://127.0.0.1:${server.port}');
+      await until(
+        () => requests.any((r) => r['type'] == 'client_capabilities'),
+      );
+      final caps = requests.lastWhere(
+        (r) => r['type'] == 'client_capabilities',
+      );
+      send({
+        'type': 'performance_mode_state',
+        'deliveryRevision': caps['deliveryRevision'],
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // Initial snapshot establishes baseline seq 10 on this connection.
+      send({
+        'type': 'history_snapshot',
+        'fromSeq': 1,
+        'toSeq': 10,
+        'reason': 'reset',
+        'messages': [
+          {
+            'seq': 10,
+            'message': {'type': 'status', 'status': 'running'},
+          },
+        ],
+      });
+      await until(() => bridge.cachedSessionHistorySeq('s1') == 10);
+
+      // seq 11 was dropped by performance mode; seq 12 tool_result and
+      // seq 13 session_activity arrive live on the same synced connection.
+      send({
+        'type': 'tool_result',
+        'toolUseId': 't1',
+        'content': '',
+        'historySeq': 12,
+      });
+      await until(() => bridge.cachedSessionHistorySeq('s1') == 12);
+
+      send({'type': 'session_activity', 'historySeq': 13});
+      await until(() => bridge.cachedSessionHistorySeq('s1') == 13);
+
+      requests.clear();
+      bridge.requestSessionHistory('s1');
+      await until(() => requests.any((r) => r['type'] == 'get_history_delta'));
+      final deltaReq = requests.lastWhere(
+        (r) => r['type'] == 'get_history_delta',
+      );
+      expect(deltaReq['sinceSeq'], 13);
+    } finally {
+      bridge.dispose();
+      await socket.close();
+      await server.close(force: true);
+    }
+  });
 }

@@ -105,11 +105,20 @@ class SessionRuntimeStore {
     String sessionId,
     ServerMessage message, {
     int? historySeq,
+    bool allowFilteredLiveGaps = false,
   }) {
     final state = _stateFor(sessionId);
     _recordSessionMetadata(state, message);
     if (_shouldIgnore(message)) {
       _recordLatestSeq(state, historySeq);
+      if (allowFilteredLiveGaps &&
+          message is SessionActivityMessage &&
+          historySeq != null &&
+          state.cachedHistorySeq > 0 &&
+          historySeq > state.cachedHistorySeq) {
+        state.cachedHistorySeq = historySeq;
+        _advanceCachedHistorySeq(state);
+      }
       return;
     }
     if (message is HistoryMessage) {
@@ -172,7 +181,11 @@ class SessionRuntimeStore {
       _sortSequencedMessages(state);
     }
     _recordLatestSeq(state, historySeq);
-    if (messageSeq != null && messageSeq <= state.cachedHistorySeq + 1) {
+    final canAdvanceSeq =
+        messageSeq != null &&
+        (messageSeq <= state.cachedHistorySeq + 1 ||
+            (allowFilteredLiveGaps && state.cachedHistorySeq > 0));
+    if (canAdvanceSeq) {
       if (messageSeq > state.cachedHistorySeq) {
         state.cachedHistorySeq = messageSeq;
       }

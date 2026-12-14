@@ -5569,6 +5569,219 @@ void main() {
             .having((e) => e.messageUuid, 'messageUuid', isNull),
       );
     });
+
+    test('reconciling codex snapshot matches live assistant with same id even when thinking was injected live', () async {
+      final cubit = createCubit('codex-stable-key', provider: Provider.codex);
+      addTearDown(cubit.close);
+
+      mockBridge.emitMessage(
+        const UserInputMessage(
+          text: 'implement',
+          userMessageUuid: 'codex:user-turn:1',
+        ),
+        sessionId: 'codex-stable-key',
+      );
+      mockBridge.emitMessage(
+        const ThinkingDeltaMessage(text: 'Thinking before reply A'),
+        sessionId: 'codex-stable-key',
+      );
+      mockBridge.emitMessage(
+        AssistantServerMessage(
+          message: AssistantMessage(
+            id: 'msg_a',
+            role: 'assistant',
+            content: const [TextContent(text: 'Progress A')],
+            model: 'gpt-6.3-astra',
+          ),
+        ),
+        sessionId: 'codex-stable-key',
+      );
+      mockBridge.emitMessage(
+        const ToolResultMessage(toolUseId: 'exec-1', content: ''),
+        sessionId: 'codex-stable-key',
+      );
+      mockBridge.emitMessage(
+        const ThinkingDeltaMessage(text: 'Thinking before reply B'),
+        sessionId: 'codex-stable-key',
+      );
+      mockBridge.emitMessage(
+        AssistantServerMessage(
+          message: AssistantMessage(
+            id: 'msg_b',
+            role: 'assistant',
+            content: const [TextContent(text: 'Progress B')],
+            model: 'gpt-6.3-astra',
+          ),
+        ),
+        sessionId: 'codex-stable-key',
+      );
+      await pumpEventQueue();
+
+      // Snapshot carries messageUuid == message.id without the live-injected ThinkingContent.
+      mockBridge.emitMessage(
+        HistoryMessage(
+          messages: [
+            const UserInputMessage(
+              text: 'implement',
+              userMessageUuid: 'codex:user-turn:1',
+            ),
+            AssistantServerMessage(
+              messageUuid: 'msg_a',
+              message: AssistantMessage(
+                id: 'msg_a',
+                role: 'assistant',
+                content: const [TextContent(text: 'Progress A')],
+                model: 'gpt-6.3-astra',
+              ),
+            ),
+            const ToolResultMessage(toolUseId: 'exec-1', content: ''),
+            AssistantServerMessage(
+              messageUuid: 'msg_b',
+              message: AssistantMessage(
+                id: 'msg_b',
+                role: 'assistant',
+                content: const [TextContent(text: 'Progress B')],
+                model: 'gpt-6.3-astra',
+              ),
+            ),
+          ],
+        ),
+        sessionId: 'codex-stable-key',
+      );
+      await pumpEventQueue();
+
+      final texts = cubit.state.entries
+          .whereType<ServerChatEntry>()
+          .map((e) => e.message)
+          .whereType<AssistantServerMessage>()
+          .expand((m) => m.message.content.whereType<TextContent>())
+          .map((c) => c.text)
+          .toList();
+      expect(texts, ['Progress A', 'Progress B']);
+    });
+
+    test('live codex assistant arriving after snapshot with matching id does not duplicate', () async {
+      final cubit = createCubit('codex-post-snap', provider: Provider.codex);
+      addTearDown(cubit.close);
+
+      mockBridge.emitMessage(
+        HistoryMessage(
+          messages: [
+            const UserInputMessage(
+              text: 'hello',
+              userMessageUuid: 'codex:user-turn:1',
+            ),
+            AssistantServerMessage(
+              messageUuid: 'msg_same',
+              message: AssistantMessage(
+                id: 'msg_same',
+                role: 'assistant',
+                content: const [TextContent(text: 'Same reply')],
+                model: 'gpt-6.3-astra',
+              ),
+            ),
+          ],
+        ),
+        sessionId: 'codex-post-snap',
+      );
+      await pumpEventQueue();
+
+      // Same assistant arrives live without messageUuid.
+      mockBridge.emitMessage(
+        AssistantServerMessage(
+          message: AssistantMessage(
+            id: 'msg_same',
+            role: 'assistant',
+            content: const [TextContent(text: 'Same reply')],
+            model: 'gpt-6.3-astra',
+          ),
+        ),
+        sessionId: 'codex-post-snap',
+      );
+      await pumpEventQueue();
+
+      final assistants = cubit.state.entries
+          .whereType<ServerChatEntry>()
+          .map((e) => e.message)
+          .whereType<AssistantServerMessage>()
+          .toList();
+      expect(assistants, hasLength(1));
+    });
+
+    test('snapshot replacement deduplicates identical duplicate assistant entries while keeping distinct blocks with shared id', () async {
+      final cubit = createCubit('snap-dedupe', provider: Provider.codex);
+      addTearDown(cubit.close);
+
+      final dupText = AssistantServerMessage(
+        messageUuid: 'msg_dup',
+        message: AssistantMessage(
+          id: 'msg_dup',
+          role: 'assistant',
+          content: const [TextContent(text: 'Repeated text')],
+          model: 'gpt-6.3-astra',
+        ),
+      );
+      final sharedIdText = AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'msg_shared',
+          role: 'assistant',
+          content: const [TextContent(text: 'Before tool')],
+          model: 'claude',
+        ),
+      );
+      final sharedIdTool = AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'msg_shared',
+          role: 'assistant',
+          content: const [
+            ToolUseContent(
+              id: 'tool-1',
+              name: 'Bash',
+              input: {'command': 'ls'},
+            ),
+          ],
+          model: 'claude',
+        ),
+      );
+
+      mockBridge.emitMessage(
+        HistoryMessage(
+          messages: [
+            const UserInputMessage(
+              text: 'go',
+              userMessageUuid: 'codex:user-turn:1',
+            ),
+            dupText,
+            dupText,
+            sharedIdText,
+            sharedIdTool,
+          ],
+        ),
+        sessionId: 'snap-dedupe',
+      );
+      await pumpEventQueue();
+
+      final assistants = cubit.state.entries
+          .whereType<ServerChatEntry>()
+          .map((e) => e.message)
+          .whereType<AssistantServerMessage>()
+          .toList();
+      expect(assistants, hasLength(3));
+      expect(
+        assistants
+            .expand((m) => m.message.content.whereType<TextContent>())
+            .map((c) => c.text)
+            .toList(),
+        ['Repeated text', 'Before tool'],
+      );
+      expect(
+        assistants
+            .expand((m) => m.message.content.whereType<ToolUseContent>())
+            .map((c) => c.id)
+            .toList(),
+        ['tool-1'],
+      );
+    });
   });
 
   group('updateRecentPeekedFiles', () {
