@@ -85,6 +85,42 @@ async function fixture(workerHooks?: ConstructorParameters<typeof BotService>[5]
     host, deliver, factory, run, check, execSchedule, socket, command, request, message };
 }
 
+describe("shared bot order", () => {
+  it("moves by ID, notifies peers and persists through edits, additions and deletions", async () => {
+    const { request, command, config, store, bot, server } = await fixture();
+    await request({ op: "create", config: { ...config, name: "Bob" } });
+    const second = store.bots[1];
+    const { version, updatedAt } = bot;
+    await command("reorder", { beforeId: null });
+    expect(server.broadcast).toHaveBeenLastCalledWith({ type: "bot_update", botId: bot.id });
+    expect(bot).toMatchObject({ version, updatedAt });
+    expect((await request({ op: "list" }, {} as WebSocket)).bots).toMatchObject([
+      { id: second.id }, { id: bot.id },
+    ]);
+    await command("update", { version, config });
+    await request({ op: "create", config: { ...config, name: "Carol" } });
+    const third = store.bots[2];
+    const saved = () => new BotStore(store.root).bots.map(b => b.id);
+    expect(saved()).toEqual([second.id, bot.id, third.id]);
+    await request({ op: "reorder", botId: third.id, beforeId: second.id });
+    await command("delete", { version: bot.version });
+    expect(saved()).toEqual([third.id, second.id]);
+  });
+
+  it("preserves order on stale anchors and failed writes", async () => {
+    const { request, command, config, store, bot, server } = await fixture();
+    await request({ op: "create", config: { ...config, name: "Bob" } });
+    const original = [...store.bots];
+    vi.mocked(server.broadcast).mockClear();
+    await expect(command("reorder", { beforeId: randomUUID() })).rejects.toThrow();
+    await expect(command("reorder", { beforeId: bot.id })).rejects.toThrow();
+    vi.spyOn(store, "save").mockImplementationOnce(() => { throw new Error("disk"); });
+    await expect(command("reorder", { beforeId: null })).rejects.toThrow("disk");
+    expect(store.bots).toEqual(original);
+    expect(server.broadcast).not.toHaveBeenCalled();
+  });
+});
+
 describe("completed worker sessions", () => {
   it("defaults on and preserves the saved opt-out when edited by an older client", async () => {
     const { command, bot, config } = await fixture();
@@ -1058,7 +1094,7 @@ describe("bot persona (bot_persona_v1)", () => {
     const { bot, command, config, request, run, store, workers, message, service } = await fixture();
     expect(service.capabilities).toEqual([
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1",
+      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1",
     ]);
     expect(await request({ op: "list" })).toMatchObject({ bots: [{ persona: "" }] });
     expect(readFileSync(join(store.folder(bot.id), "SOUL.md"), "utf8")).toBe("");

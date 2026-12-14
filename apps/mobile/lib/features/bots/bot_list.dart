@@ -306,7 +306,7 @@ class _BotOrderMenu extends StatelessWidget {
     final cubit = context.watch<BotCubit>();
     final id = cubit.bridgeId;
     final state = cubit.state;
-    if (id == null || !state.ready || state.bots.length < 2) {
+    if (id == null || !cubit.canReorder || state.bots.length < 2) {
       return const SizedBox.shrink();
     }
     return PopupMenuButton<bool>(
@@ -350,16 +350,19 @@ class _BotOrderEditor extends StatelessWidget {
           ),
         ],
       ),
-      body: !cubit.state.ready || cubit.bridgeId != bridgeId
+      body: !cubit.canReorder || cubit.bridgeId != bridgeId
           ? const BotScreenUnavailable(code: 'disconnected')
           : SafeArea(
+              key: PageStorageKey('bot_order_$bridgeId'),
               child: ReorderableListView.builder(
-                // Cancel a pending drag if the membership changes.
-                key: ValueKey(Object.hashAllUnordered(bots.map((b) => b.id))),
+                // A remote move can put a different bot at the drag index.
+                key: ValueKey(bots.map((b) => b.id).join(',')),
                 buildDefaultDragHandles: false,
                 itemCount: bots.length,
-                onReorderItem: (from, to) =>
-                    cubit.reorderBots(bridgeId, from, to),
+                onReorderItem: (from, to) => botAction(
+                  context,
+                  () => cubit.reorderBots(bridgeId, bots, from, to),
+                ),
                 itemBuilder: (context, index) {
                   final bot = bots[index];
                   return ListTile(

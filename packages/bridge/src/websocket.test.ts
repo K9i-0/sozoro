@@ -710,8 +710,21 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(app.messages.some(m => m.type === "bot_update" && m.botId === botId)).toBe(true);
       expect(bridge.bots.capabilities).toEqual([
         "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-        "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1",
+        "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1",
       ]);
+      app.send({ type: "bot_request", requestId: "second",
+        command: { ...command, config: { ...command.config, name: "Second" } } });
+      await vi.waitFor(() => expect(app.messages.some(m => m.requestId === "second")).toBe(true));
+      const secondId = app.messages.find(m => m.requestId === "second").result.bot.id;
+      const peer = await connect(["bot_response", "bot_update"]);
+      peer.send({ type: "bot_request", requestId: "initial", command: { op: "list" } });
+      await vi.waitFor(() => expect(peer.messages.find(m => m.requestId === "initial")?.result.bots)
+        .toMatchObject([{ id: botId }, { id: secondId }]));
+      app.send({ type: "bot_request", requestId: "move", command: { op: "reorder", botId, beforeId: null } });
+      await vi.waitFor(() => expect(peer.messages).toContainEqual({ type: "bot_update", botId }));
+      peer.send({ type: "bot_request", requestId: "after", command: { op: "list" } });
+      await vi.waitFor(() => expect(peer.messages.find(m => m.requestId === "after")?.result.bots)
+        .toMatchObject([{ id: secondId }, { id: botId }]));
       app.send({ type: "bot_request", requestId: "invalid", command: { op: "chat", botId, text: "" } });
       await vi.waitFor(() => expect(app.messages).toContainEqual({
         type: "bot_response", requestId: "invalid", botId, error: "invalid_arguments",
