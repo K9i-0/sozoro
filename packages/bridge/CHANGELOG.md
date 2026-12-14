@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.153.0] - 2026-12-14
+
+### Added
+
+- Recurring bot reports can start a new worker in the scheduled project for tasks authorized by the saved instructions. Starts go through provider review and the usual worker limits. Script output is treated as untrusted data. One-time runs, test runs and reports with `BRIDGE_BOT_AUTO_EXECUTE=0` cannot start workers.
+
 ## [1.152.0] - 2026-12-14
 
 ### Added
