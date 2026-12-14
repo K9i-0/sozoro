@@ -2259,6 +2259,7 @@
   "botNotEnabled": "Enable bots on the connected Bridge to get started.",
   "botSessions": "Sessions",
   "botAll": "All bots",
+  "botReorder": "Reorder bots",
   "botCreate": "Create bot",
   "botEdit": "Edit bot",
   "botIntro": "Choose projects to check progress and delegate work.",

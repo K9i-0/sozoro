@@ -6126,6 +6126,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botAll => 'All bots';
 
   @override
+  String get botReorder => 'Reorder bots';
+
+  @override
   String get botCreate => 'Create bot';
 
   @override

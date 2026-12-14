@@ -10907,6 +10907,12 @@ abstract class AppLocalizations {
   /// **'すべて'**
   String get botAll;
 
+  /// No description provided for @botReorder.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot を並べ替え'**
+  String get botReorder;
+
   /// No description provided for @botCreate.
   ///
   /// In ja, this message translates to:

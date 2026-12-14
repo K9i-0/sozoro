@@ -5933,6 +5933,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botAll => '전체';
 
   @override
+  String get botReorder => 'Bot 순서 변경';
+
+  @override
   String get botCreate => 'Bot 만들기';
 
   @override

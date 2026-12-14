@@ -2126,6 +2126,7 @@
   "botNotEnabled": "연결된 Bridge에서 Bot을 활성화하세요.",
   "botSessions": "세션",
   "botAll": "전체",
+  "botReorder": "Bot 순서 변경",
   "botCreate": "Bot 만들기",
   "botEdit": "Bot 편집",
   "botIntro": "프로젝트를 선택하고 진행 상황을 확인하거나 작업을 맡기세요.",
