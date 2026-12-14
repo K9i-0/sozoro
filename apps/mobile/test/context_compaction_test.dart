@@ -142,6 +142,20 @@ void main() {
         ],
       );
     });
+
+    test('keeps an earlier-history link when the whole tail was filtered', () {
+      final visible = liteModeEntries(
+        compactionVisibleEntries(
+          const [],
+          olderHistoryAvailable: true,
+          compacting: false,
+        ),
+      );
+      expect(
+        (visible.single as ServerChatEntry).message,
+        isA<OlderHistoryMarkerMessage>(),
+      );
+    });
   });
 
   group('ChatMessageHandler', () {
@@ -239,8 +253,10 @@ void main() {
         const HistoryMessage(messages: [], olderHistoryAvailable: true),
       );
       expect(store.snapshot('s1').olderHistoryAvailable, isTrue);
-      store.clearHistory('s1');
-      expect(store.snapshot('s1').olderHistoryAvailable, isFalse);
+      store.migrateSession('s1', 'resumed');
+      expect(store.snapshot('resumed').olderHistoryAvailable, isTrue);
+      store.clearHistory('resumed');
+      expect(store.snapshot('resumed').olderHistoryAvailable, isFalse);
     });
   });
 
@@ -248,14 +264,16 @@ void main() {
     late StreamController<ServerMessage> messages;
     late List<Map<String, dynamic>> sent;
 
-    SessionTranscriptCubit createCubit() => SessionTranscriptCubit(
-      messages: messages.stream,
-      send: (message) =>
-          sent.add(jsonDecode(message.toJson()) as Map<String, dynamic>),
-      sessionId: 's1',
-      pageSize: 2,
-      timeout: const Duration(milliseconds: 50),
-    );
+    SessionTranscriptCubit createCubit({bool untilLatestCompaction = true}) =>
+        SessionTranscriptCubit(
+          messages: messages.stream,
+          untilLatestCompaction: untilLatestCompaction,
+          send: (message) =>
+              sent.add(jsonDecode(message.toJson()) as Map<String, dynamic>),
+          sessionId: 's1',
+          pageSize: 2,
+          timeout: const Duration(milliseconds: 50),
+        );
 
     SessionTranscriptMessage page(
       String requestId, {
@@ -284,6 +302,135 @@ void main() {
     tearDown(() => messages.close());
 
     test(
+      'pages across a compaction that fell out of the chat window',
+      () async {
+        final cubit = createCubit(untilLatestCompaction: false)..load();
+        addTearDown(cubit.close);
+        expect(sent.single.containsKey('untilLatestCompaction'), isFalse);
+        messages.add(
+          page(sent.single['requestId'] as String, start: 3, texts: ['c', 'd']),
+        );
+        await Future<void>.delayed(Duration.zero);
+        cubit.loadOlder();
+        expect(sent.last['beforeIndex'], 4);
+        messages.add(
+          SessionTranscriptMessage(
+            sessionId: 's1',
+            requestId: sent.last['requestId'] as String,
+            provider: 'antigravity',
+            startIndex: 1,
+            endIndex: 4,
+            total: 5,
+            messages: [
+              PastMessage.fromJson({'role': 'compaction', 'uuid': 'b1'}),
+              PastMessage.fromJson({'role': 'user', 'content': 'b'}),
+              PastMessage.fromJson({'role': 'assistant', 'content': 'c'}),
+            ],
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        cubit.loadOlder();
+        expect(sent.last['beforeIndex'], 2);
+        messages.add(
+          SessionTranscriptMessage(
+            sessionId: 's1',
+            requestId: sent.last['requestId'] as String,
+            provider: 'antigravity',
+            startIndex: 0,
+            endIndex: 2,
+            total: 5,
+            messages: [
+              PastMessage.fromJson({'role': 'assistant', 'content': 'a'}),
+              PastMessage.fromJson({'role': 'compaction', 'uuid': 'b1'}),
+            ],
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.hasOlder, isFalse);
+        expect(cubit.state.entries, hasLength(5));
+        expect(cubit.state.entries[2], isA<UserChatEntry>());
+        expect((cubit.state.entries[2] as UserChatEntry).text, 'b');
+      },
+    );
+
+    test(
+      'ignores late responses after closing and reopening a transcript',
+      () async {
+        final closed = createCubit()..load();
+        final oldId = sent.single['requestId'] as String;
+        await closed.close();
+        final reopened = createCubit()..load();
+        addTearDown(reopened.close);
+        messages.add(page(oldId, start: 0, texts: ['stale']));
+        messages.add(
+          page(sent.last['requestId'] as String, start: 4, texts: ['current']),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(reopened.state.startIndex, 4);
+      },
+    );
+
+    test(
+      'detects shifted rows even when the page index looks adjacent',
+      () async {
+        final cubit = createCubit(untilLatestCompaction: false)..load();
+        addTearDown(cubit.close);
+        messages.add(
+          page(sent.last['requestId'] as String, start: 4, texts: ['e', 'f']),
+        );
+        await Future<void>.delayed(Duration.zero);
+        cubit.loadOlder();
+        expect(sent.last['limit'], 3);
+        messages.add(
+          page(
+            sent.last['requestId'] as String,
+            start: 2,
+            texts: ['d', 'e', 'f'],
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.olderFailed, isTrue);
+        expect(cubit.state.entries, hasLength(2));
+        cubit.loadOlder();
+        expect(sent.last.containsKey('beforeIndex'), isFalse);
+        messages.add(
+          page(sent.last['requestId'] as String, start: 3, texts: ['e', 'f']),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.olderFailed, isFalse);
+        expect(cubit.state.startIndex, 3);
+      },
+    );
+
+    test('rejects a page that skips rows and retries the same range', () async {
+      final cubit = createCubit()..load();
+      addTearDown(cubit.close);
+      messages.add(
+        page(sent.single['requestId'] as String, start: 3, texts: ['d']),
+      );
+      await Future<void>.delayed(Duration.zero);
+      cubit.loadOlder();
+      messages.add(
+        page(sent.last['requestId'] as String, start: 0, texts: ['a']),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.olderFailed, isTrue);
+      expect(cubit.state.entries, hasLength(1));
+      cubit.loadOlder();
+      expect(sent.last['beforeIndex'], 4);
+      messages.add(
+        page(
+          sent.last['requestId'] as String,
+          start: 1,
+          texts: ['b', 'c', 'd'],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.olderFailed, isFalse);
+      expect(cubit.state.entries, hasLength(3));
+    });
+
+    test(
       'loads the page ending at the latest compaction, then older',
       () async {
         final cubit = createCubit()..load();
@@ -299,10 +446,14 @@ void main() {
         expect(cubit.state.hasOlder, isTrue);
 
         cubit.loadOlder();
-        expect(sent.last['beforeIndex'], 4);
+        expect(sent.last['beforeIndex'], 5);
         expect(sent.last.containsKey('untilLatestCompaction'), isFalse);
         messages.add(
-          page(sent.last['requestId'] as String, start: 2, texts: ['a', 'b']),
+          page(
+            sent.last['requestId'] as String,
+            start: 2,
+            texts: ['a', 'b', 'c'],
+          ),
         );
         await Future<void>.delayed(Duration.zero);
         expect(cubit.state.entries, hasLength(4));

@@ -35,6 +35,7 @@ import '../../utils/exit_plan_text.dart';
 void openSessionTranscript(
   BuildContext context, {
   required String sessionId,
+  required bool untilLatestCompaction,
   required String? httpBaseUrl,
   required bool isCodex,
   required bool liteMode,
@@ -75,6 +76,7 @@ void openSessionTranscript(
                 messages: bridge.messages,
                 send: bridge.send,
                 sessionId: sessionId,
+                untilLatestCompaction: untilLatestCompaction,
               )..load(),
             ),
             if (effectiveFileListCubit != null)
@@ -364,8 +366,7 @@ class _TranscriptListState extends State<_TranscriptList> {
     final onImageTap = _effectiveImageTap();
     final headerCount = widget.state.hasOlder ? 1 : 0;
     final count = rows.length + headerCount;
-    // Reversed so the page opens at its newest message: the compaction
-    // boundary the user came from.
+    // Open at the newest loaded row and keep it in place as older pages arrive.
     final list = CcpocketSelectionScope(
       allowCrossDocumentSelection: false,
       isPlainTextDocument: (id) =>

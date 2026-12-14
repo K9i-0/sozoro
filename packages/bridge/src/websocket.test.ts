@@ -5318,6 +5318,30 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       bridge.close();
     });
 
+    it("keeps synthetic result ids stable across overlapping transcript pages", async () => {
+      getSessionHistoryMock.mockResolvedValue([
+        compactedHistory[0],
+        { role: "tool_result", content: "older output" },
+        compactedHistory[1],
+      ]);
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const sessionId = await resumeClaude(bridge, ws);
+      const read = async (requestId: string, beforeIndex: number) => {
+        ws.send.mockClear();
+        await (bridge as any).handleClientMessage(
+          { type: "get_session_transcript", sessionId, requestId, beforeIndex, limit: 2 },
+          ws,
+        );
+        return sent(ws).find((m) => m.type === "session_transcript").messages;
+      };
+      const tail = await read("first", 3);
+      const older = await read("older", 2);
+      expect(tail[0]).toMatchObject({ role: "tool_result", toolUseId: expect.any(String) });
+      expect(older[1]).toEqual(tail[0]);
+      bridge.close();
+    });
+
     it("converts Codex compaction history into a deduplicable marker", async () => {
       const bridge = new BridgeWebSocketServer({ server: httpServer });
       const marker = await (bridge as any).codexHistoryMessageToServerMessage(

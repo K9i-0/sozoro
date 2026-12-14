@@ -677,10 +677,11 @@ class _ChatMessageListState extends State<ChatMessageList> {
     return _projectedEntries!;
   }
 
-  void _openTranscript() {
+  void _openTranscript({required bool untilLatestCompaction}) {
     openSessionTranscript(
       context,
       sessionId: widget.sessionId,
+      untilLatestCompaction: untilLatestCompaction,
       httpBaseUrl: widget.httpBaseUrl,
       isCodex: widget.isCodex,
       liteMode: _effectiveDisplayFilter.isFiltered,
@@ -1413,7 +1414,12 @@ class _ChatMessageListState extends State<ChatMessageList> {
                             .contains(entryIndex),
                         permissionTranscriptStatus: permissionTranscriptStatus,
                         hiddenToolUseIds: effectiveHiddenToolUseIds,
-                        onOpenTranscript: _openTranscript,
+                        // A trimmed window can start well after compaction,
+                        // even when an older past_history contains a marker.
+                        onOpenTranscript: () => _openTranscript(
+                          untilLatestCompaction:
+                              !sessionSlice.olderHistoryAvailable,
+                        ),
                         onFileTap: _openFilePeek,
                         onImageTap: (user) {
                           final claudeSessionId = context

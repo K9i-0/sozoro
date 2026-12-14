@@ -1164,6 +1164,7 @@ export class BridgeWebSocketServer {
   async preparePastHistoryMessages(
     session: SessionInfo,
     messages: readonly unknown[],
+    startIndex = 0,
   ): Promise<{ pastMessages: unknown[]; historyMessages: ServerMessage[] }> {
     const pastMessages: unknown[] = [];
     const historyMessages: ServerMessage[] = [];
@@ -1206,7 +1207,7 @@ export class BridgeWebSocketServer {
         toolUseId:
           typeof msg.toolUseId === "string"
             ? msg.toolUseId
-            : `past-tool-result-${pastMessages.length}`,
+            : `past-tool-result-${startIndex + pastMessages.length}`,
         content,
         ...(typeof msg.toolName === "string" ? { toolName: msg.toolName } : {}),
         ...(images.length > 0 ? { images } : {}),

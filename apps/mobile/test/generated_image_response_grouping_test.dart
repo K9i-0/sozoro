@@ -41,6 +41,18 @@ void main() {
       expect(groups[1].anchorEntryIndex, 3);
     });
 
+    test('keeps earlier images above a mid-turn compaction', () {
+      final groups = groupGeneratedImageResponses([
+        ServerChatEntry(_imageResult('before')),
+        ServerChatEntry(
+          const ContextCompactionMessage(provider: 'antigravity'),
+        ),
+        ServerChatEntry(_imageResult('after')),
+      ]);
+
+      expect(groups.map((group) => group.anchorEntryIndex), [0, 2]);
+    });
+
     test('ignores other tools and results without images', () {
       final entries = <ChatEntry>[
         ServerChatEntry(

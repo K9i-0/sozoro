@@ -18,7 +18,7 @@ class GeneratedImageResponseGroup {
 
 /// Groups completed image-generation results inside one user response turn.
 ///
-/// A result boundary or the next user message closes the group. The final
+/// A result, a compaction or the next user message closes the group. The final
 /// image result becomes the anchor where the combined gallery is rendered.
 List<GeneratedImageResponseGroup> groupGeneratedImageResponses(
   List<ChatEntry> entries,
@@ -42,9 +42,10 @@ List<GeneratedImageResponseGroup> groupGeneratedImageResponses(
 
   for (var index = 0; index < entries.length; index++) {
     final entry = entries[index];
-    final isResultBoundary =
-        entry is ServerChatEntry && entry.message is ResultMessage;
-    if (entry is UserChatEntry || isResultBoundary) {
+    if (entry is UserChatEntry ||
+        entry is ServerChatEntry &&
+            (entry.message is ResultMessage ||
+                entry.message is ContextCompactionMessage)) {
       flush();
     }
 

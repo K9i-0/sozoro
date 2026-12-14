@@ -6,14 +6,15 @@ Show context compaction in both the normal and performance chat modes:
 
 - while the provider compacts, a trailing "Compacting context…" row
 - after it, only the latest compaction boundary and later messages; the
-  boundary card shows trigger, token counts, the Claude summary, and opens a
+  boundary card shows trigger, token counts, the summary when available, and opens a
   read-only transcript of the earlier messages
 - the same transcript also covers messages dropped from the live history
   window (Bridge keeps 100 live messages, the app cache 200), which is the
   common reason a running session "cannot scroll back"
 
-Compaction never deleted messages: Claude Code keeps them in the session
-JSONL, Codex in the thread. Only the display and the live window were short.
+The model's context, the provider's saved conversation and the live chat
+window have different boundaries. A short live window tells us nothing about
+which older messages the provider can still return.
 
 ## Provider sources
 
@@ -44,6 +45,11 @@ unchanged.
 `context-compaction.ts` normalizes both casings and strips the summary
 preamble (`Summary:` heading) and `<system-reminder>` blocks.
 
+In the compacted sessions checked with Agent SDK 0.3.341,
+`getSessionMessages(id, {includeSystemMessages: true})` could omit earlier turns
+from the active branch. The transcript therefore continues to use the
+provider's JSONL with the same rewind filtering as resume.
+
 ### Codex
 
 `item/started` with a `contextCompaction` item sets status `compacting`;
@@ -53,6 +59,45 @@ Thread history (`thread/read`, item pagination) contains the same item, so
 `codexThreadToSessionHistory` and the rollout fallback (`context_compacted`
 event) produce `role: "compaction"`. The canonical-history merge keys the
 marker by item id (`compaction:<id>`) so reconnects do not duplicate it.
+
+The Bridge assigns `codex:user-turn:N` using the largest recorded ordinal
+and the number of known user turns. It keeps the latest ordinal even when
+the live window contains only tools. Local input and remote Codex items
+use the same counter, with a slot reserved for a queued input when mapping
+a remote item. If the app cannot infer the next number from a trimmed
+snapshot, it waits for the Bridge to supply it via the client message id.
+When canonical ordering moves a steered input, the Bridge carries over the
+send id only if the turn UUID and text agree. Rejected local prompts never
+reserve a turn. They can be reconciled only by their original send id.
+
+### Antigravity
+
+[agy ACP](https://antigravity.google/docs/cli/acp/) replays messages via
+[`session/load`](https://agentclientprotocol.com/protocol/session-setup).
+In agy 1.5.30 the replay of a compacted conversation kept the user/assistant
+text but omitted earlier tools, thoughts and the checkpoint itself, even
+when a probe advertised
+[`session.compaction`](https://agentclientprotocol.com/protocol/v1/prompt-turn).
+The Bridge separates adjacent replies by ACP `messageId`, including during
+replay. Chunks with the same id remain a single reply.
+
+The optional supplement is scoped to the selected agy profile and session.
+A contiguous log prefix ending at the last `CHECKPOINT` is used only after
+matching the ordered user and assistant text and known step ids against ACP.
+This places the marker inside a long turn and keeps the richer ACP tail.
+An unavailable or mismatched prefix leaves the ACP replay and recorded
+turn-level markers intact. Image resolution must retain each event's replay
+status while queued. See [Antigravity history](antigravity-acp-integration.md#過去の会話の記録ファイルtranscript_fulljsonl)
+for tool and image handling.
+
+The 5,000-entry transcript cache is separate from the 100-message chat
+window. On eviction the Bridge keeps a rolling SHA-256 digest of the ordered
+user/assistant text. It prefers to start the retained tail at a user turn.
+A transcript request can prepend the matching disk prefix while preserving
+live rows, including unflushed input. A divergent log leaves the cache
+untouched. A cut inside a long tool batch may leave a gap in tool details
+where the log and ACP group calls differently. No new transcript file is
+written.
 
 ## Protocol
 
@@ -72,12 +117,43 @@ opt-in.
 
 `get_session_transcript { sessionId, requestId, beforeIndex?,
 untilLatestCompaction?, limit? }` reads the full provider transcript
-(Claude JSONL; Codex thread via app-server) on each request and returns one
-page counted back from its exclusive end: `startIndex`, `endIndex`, `total`,
-and `messages` in past-history format including compaction markers. The first
-page uses `untilLatestCompaction` so it ends at the latest boundary. Default
-page 200, maximum 1000. Errors carry the `requestId`
+for the selected provider. The response contains `startIndex`, `endIndex`,
+`total`, and `messages` in past-history format including compaction markers
+and optional media attachment summaries. Ranges are half-open. The default
+page size is 200, with a maximum of 1,000. Errors carry the `requestId`
 (`session_transcript_failed`, `session_not_found`).
+
+| Entry point | First request | Reason |
+| --- | --- | --- |
+| Intact chat, folded at compaction | `untilLatestCompaction: true` | The chat already shows everything after the marker. |
+| Trimmed Bridge window or app cache | No end constraint | A missing interval can follow the latest marker, including when an earlier Claude marker is still in `past_history`. |
+| Load older | `beforeIndex: previous.startIndex + 1`, request one extra row | Verify that the final row is the first already loaded row, then omit the overlap. |
+
+For example, a checkpoint at index 344 and a window containing only the
+last 100 of 901 rows would leave all of rows 345–800 inaccessible if the
+reader always stopped at the checkpoint. Reading back from the tail covers
+the entire gap even if the first page only contains work on the last turn.
+Ranges come from the provider, never from the number of rendered bubbles.
+The client checks the request and session ids, range length and the raw
+overlapping row before applying any display filters. The overlap detects
+index shifts when a provider regroups tool rows during an active session.
+For tool results without a provider id the Bridge uses the absolute row
+index, so the same row has the same fallback id on both pages.
+An inconsistent page leaves loaded messages visible. Retry starts a fresh
+read if the overlap changed or the transcript shrank.
+
+The request fields already existed in v1. Older apps still choose the
+checkpoint for both entry points. Update the app to fix that selection
+and the Bridge to restore agy's compacted detail. No migration is required.
+
+Queued inputs can include optional `attachmentSummaries` (name, MIME type,
+size) alongside `imageCount`. The queue never sends file data back to the
+app. Earlier clients ignore the new field. A restored user message carries
+the same summaries in the existing `attachments` field. On a compatible
+Bridge, editing a queued caption uses `update_queued_input` and keeps the
+original attachments in the queue. This is also how the app updates text
+in its offline outbox. A delivery already in flight cannot be edited until
+the queue is confirmed.
 
 ## App display
 
@@ -85,13 +161,22 @@ page 200, maximum 1000. Errors carry the `requestId`
   later rows. Session state keeps every entry because rewind, edit and fork
   use them. A boundary arriving live folds the earlier rows immediately.
 - Without a boundary, `olderHistoryAvailable` (Bridge flag or app cache trim)
-  adds an "Earlier messages" card.
+  adds an "Earlier messages" card even if display filters hid every row.
 - The performance-mode projection runs after the fold, so both modes show the
   same boundary.
+- A checkpoint closes a group of generated images, even within a turn.
+  The transcript therefore keeps earlier previews above the boundary.
+- Acknowledgements match the client message id. Restoring local attachments
+  and timestamps uses the client id or provider UUID. Text is a fallback
+  only when unique on both sides and consistent with the known ids.
+- A trimmed snapshot can have no user in common with the current chat.
+  Confirmed rows from the previous turn stay ahead of the new tail. The
+  app does not match replies by content alone across that gap. Pending
+  local inputs stay at the end until acknowledged.
 - `session_transcript` and transcript-request errors (`requestId` prefix
   `transcript-`) are kept out of the chat and the runtime cache.
 - The transcript screen (`features/session_transcript`) opens at the newest
-  loaded message (the boundary) and loads older pages on demand. With an
+  loaded message and loads older pages on demand. With an
   older Bridge it shows the Bridge update notice inside the screen.
 
 ## Fallback removal
@@ -123,3 +208,8 @@ advertises `context_compaction_v1`.
 - Known gap: on restore, Claude Code's `/compact` command echo is written
   after the boundary in the JSONL, so it renders below the card instead of
   being folded as in the live view.
+
+- An isolated agy 1.5.30 replay on the test Bridge returned all 11 user
+  inputs and 44 assistant texts in order, 478 paired calls and results, and
+  a checkpoint inside the sixth turn. The iOS simulator could page back
+  across the checkpoint to the first input.

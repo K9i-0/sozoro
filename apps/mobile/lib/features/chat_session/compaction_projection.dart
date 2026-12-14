@@ -19,11 +19,12 @@ List<ChatEntry> compactionVisibleEntries(
   var visible = entries;
   if (boundary > 0) {
     visible = entries.sublist(boundary);
-  } else if (boundary < 0 && olderHistoryAvailable && entries.isNotEmpty) {
+  } else if (boundary < 0 && olderHistoryAvailable) {
+    // A Bridge display filter can remove every row in the retained window.
     visible = [
       ServerChatEntry(
         const OlderHistoryMarkerMessage(),
-        timestamp: entries.first.timestamp,
+        timestamp: entries.firstOrNull?.timestamp,
       ),
       ...entries,
     ];

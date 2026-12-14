@@ -115,6 +115,7 @@ export async function handleGetSessionTranscript(
     const { pastMessages } = await server.preparePastHistoryMessages(
       session,
       transcript.slice(start, end),
+      start,
     );
     server.send(ws, {
       type: "session_transcript",
