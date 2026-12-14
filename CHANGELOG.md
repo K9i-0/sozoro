@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.235.0] - 2026-12-15
+
+### Added
+
+- Single-pane chats hide the header and composer chrome while you scroll through messages and bring them back when you scroll the other way. They stay shown while the keyboard is open, an approval is pending, input is queued or the Bridge is disconnected.
+- Bot chats get a frosted floating composer and the same scroll-to-hide header.
+
+### Changed
+
+- The app now recommends Bridge 1.156.1.
+
 ## [1.234.0] - 2026-12-14
 
 ### Added
