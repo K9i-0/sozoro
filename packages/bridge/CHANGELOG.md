@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.156.1] - 2026-12-15
+
+### Changed
+
+- Pin `@anthropic-ai/claude-agent-sdk` to 0.3.346 (Claude Code 2.1.346). 0.3.347 asks for approval on every read-only Bash command that contains `$`, brackets or non-ASCII text, with no "always allow" option, and the previous `^` range let fresh installs pick it up.
+- Send the Claude sandbox setting to Claude Code over stdin instead of a `--settings` command-line flag.
+
+### Fixed
+
+- Update `ws` to 8.23.2, which fixes two remote denial-of-service vulnerabilities (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr).
+
 ## [1.156.0] - 2026-12-14
 
 ### Added
