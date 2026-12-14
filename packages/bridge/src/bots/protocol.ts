@@ -56,7 +56,7 @@ const config = z.strictObject({
 });
 
 export const iconInput = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("host"), petId: id }),
+  z.strictObject({ kind: z.literal("host"), petId: id, scope: z.string().length(64).optional() }),
   z.strictObject({
     kind: z.enum(["pet", "image"]),
     data: z.string().min(1).max(8 * 1024 * 1024),
@@ -182,7 +182,7 @@ const share = { targets: selected, shareClaude: selected.default([]) };
 export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list") }),
   z.strictObject({ op: z.literal("notifications"), enabled: z.boolean() }),
-  z.strictObject({ op: z.literal("pets") }),
+  z.strictObject({ op: z.literal("pets"), thumbnail: z.strictObject({ petId: id, scope: z.string().length(64) }).optional() }),
   z.strictObject({ op: z.literal("preview"), icon: iconInput }),
   z.strictObject({ op: z.literal("create"), config, icon: iconInput.optional() }),
   z.strictObject({ op: z.literal("get"), botId }),
