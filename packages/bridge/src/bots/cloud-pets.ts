@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ function cached(path: string, max: number) {
   try {
     const stat = lstatSync(path);
     if (stat.isFile() && stat.size > 0 && stat.size <= max) {
-      return { bytes: readFileSync(path), age: Date.now() - stat.mtimeMs };
+      return { bytes: readFileSync(path), mtime: stat.mtimeMs, age: Date.now() - stat.mtimeMs };
     }
   } catch { /* Missing or unreadable cache. */ }
 }
@@ -52,7 +52,31 @@ function save(dir: string, file: string, data: Buffer | string) {
 
 let readers = 0;
 const catalogs = new Map<string, ReturnType<typeof listCustomPets>>();
-const sheets = new Map<string, Promise<Buffer>>();
+const sheets = new Map<string, Promise<{ bytes: Buffer; thumbnail?: string }>>();
+const salt = randomUUID();
+const scopeFor = (dir: string) => hash(salt + dir);
+const fresh = (age: number) => age >= 0 && age < SHEET_TTL;
+let previews = 0;
+const waiting = new Set<() => void>();
+
+async function acquirePreview() {
+  if (previews < 2) {
+    previews++;
+    return;
+  }
+  requireBot(waiting.size < 6);
+  await new Promise<void>((resolve, reject) => {
+    const resume = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      waiting.delete(resume);
+      reject(new Error("Pets busy"));
+    }, 4000);
+    waiting.add(resume);
+  });
+}
 
 function share<T>(pending: Map<string, Promise<T>>, key: string, load: () => Promise<T>) {
   const active = pending.get(key);
@@ -129,7 +153,9 @@ async function refreshCatalog(dir: string, call: Call) {
     const current = new Set(pets.map(p => p.id));
     for (const { id } of old?.pets ?? []) {
       if (!current.has(id)) {
-        try { rmSync(join(dir, hash(id)), { force: true }); } catch { /* Best effort. */ }
+        for (const file of [hash(id), hash(id) + ".webp"]) {
+          try { rmSync(join(dir, file), { force: true }); } catch { /* Best effort. */ }
+        }
       }
     }
     return pets;
@@ -139,25 +165,46 @@ async function refreshCatalog(dir: string, call: Call) {
   }
 }
 
+function cachedFrame(path: string) {
+  const frame = cached(path + ".webp", 64 * 1024);
+  if (!frame || frame.bytes.toString("ascii", 8, 12) !== "WEBP" ||
+      frame.bytes.readUInt32LE(4) + 8 !== frame.bytes.length) return;
+  try {
+    const sheet = lstatSync(path);
+    if (!sheet.isFile() || sheet.size <= 0 || sheet.size > MAX_BYTES ||
+        sheet.mtimeMs > frame.mtime) return;
+    return { thumbnail: frame.bytes.toString("base64"), stale: !fresh(Date.now() - sheet.mtimeMs) };
+  } catch { return; }
+}
+
 export async function botPets(root = botDirectory()) {
   return withAccount(root, async (dir, call) => {
     const pets = await getCatalog(dir, call);
-    const result = [];
-    for (const pet of pets) {
-      const file = cached(join(dir, hash(pet.id)), MAX_BYTES);
-      let thumbnail: string | undefined;
-      if (file) {
-        try {
-          const frame = await sharp(file.bytes, { limitInputPixels: 1536 * 2288 })
-            .extract({ left: 0, top: 0, width: 192, height: 208 })
-            .resize(96, 104).webp().toBuffer();
-          thumbnail = frame.toString("base64");
-        } catch { /* Ignore corrupt artwork. */ }
-      }
-      result.push({ ...pet, thumbnail });
-    }
-    return result;
+    const scope = scopeFor(dir);
+    return pets.map(pet => {
+      const frame = cachedFrame(join(dir, hash(pet.id)));
+      return { ...pet, scope, thumbnail: frame?.thumbnail, pending: !frame || frame.stale };
+    });
   }).catch(() => []);
+}
+
+async function artwork(dir: string, file: string, bytes: Buffer, downloaded: boolean) {
+  let thumbnail = downloaded ? undefined : cachedFrame(join(dir, file))?.thumbnail;
+  let frame: Buffer | undefined;
+  if (!thumbnail) {
+    try {
+      frame = await sharp(bytes, { limitInputPixels: 1536 * 2288 })
+        .extract({ left: 0, top: 0, width: 192, height: 208 })
+        .resize(96, 104).webp().toBuffer();
+      thumbnail = frame.toString("base64");
+    } catch { /* A thumbnail failure must not block selection. */ }
+  }
+  // Check membership after all asynchronous work, before writing either file.
+  const latest = readCatalog(dir);
+  requireBot(!latest || latest.pets.some(p => hash(p.id) === file));
+  if (downloaded) save(dir, file, bytes);
+  if (frame) save(dir, file + ".webp", frame);
+  return { bytes, thumbnail };
 }
 
 export async function downloadSheet(link: string, max: number) {
@@ -186,32 +233,50 @@ export async function downloadSheet(link: string, max: number) {
   }
 }
 
-export async function cloudSheet(hostId: string, root = botDirectory()) {
+async function loadPet(hostId: string, root: string, scope?: string) {
   const id = hostId.slice(CLOUD_PREFIX.length);
   requireBot(hostId.startsWith(CLOUD_PREFIX) && validId(id));
   const file = hash(hostId);
-  return withAccount(root, (dir, call) => share(sheets, join(dir, file), async () => {
-    const pets = await getCatalog(dir, call);
-    requireBot(pets.some(p => p.id === hostId));
-    let old = cached(join(dir, file), MAX_BYTES);
-    if (old) {
-      try { await validatePet(old.bytes); } catch { old = undefined; }
-      if (old && old.age >= 0 && old.age < SHEET_TTL) return old.bytes;
-    }
-    let bytes: Buffer;
-    try {
-      const data = await call("pets.get_pet_download_link", { pet_id: id });
-      requireBot(data.pet_id === id && typeof data.spritesheet_url === "string");
-      bytes = await downloadSheet(data.spritesheet_url, MAX_BYTES);
-      await validatePet(bytes);
-    } catch (error) {
-      if (old) return old.bytes;
-      throw error;
-    }
-    // A newer catalog may have removed this pet during the download.
-    const latest = readCatalog(dir);
-    requireBot(!latest || latest.pets.some(p => p.id === hostId));
-    save(dir, file, bytes);
-    return bytes;
-  }));
+  return withAccount(root, (dir, call) => {
+    requireBot(scope === undefined || scope === scopeFor(dir));
+    return share(sheets, join(dir, file), async () => {
+      const pets = await getCatalog(dir, call);
+      requireBot(pets.some(p => p.id === hostId));
+      let old = cached(join(dir, file), MAX_BYTES);
+      if (old) {
+        try { await validatePet(old.bytes); } catch { old = undefined; }
+        if (old && fresh(old.age)) return artwork(dir, file, old.bytes, false);
+      }
+      let bytes: Buffer;
+      try {
+        const data = await call("pets.get_pet_download_link", { pet_id: id });
+        requireBot(data.pet_id === id && typeof data.spritesheet_url === "string");
+        bytes = await downloadSheet(data.spritesheet_url, MAX_BYTES);
+        await validatePet(bytes);
+      } catch (error) {
+        if (old) return artwork(dir, file, old.bytes, false);
+        throw error;
+      }
+      return artwork(dir, file, bytes, true);
+    });
+  });
+}
+
+export async function cloudSheet(hostId: string, root = botDirectory(), scope?: string) {
+  return (await loadPet(hostId, root, scope)).bytes;
+}
+
+export async function petThumbnail(hostId: string, scope: string, root = botDirectory()) {
+  // Reserve a reader for interactive selection even with multiple pickers.
+  await acquirePreview();
+  try {
+    const { thumbnail } = await loadPet(hostId, root, scope);
+    return { thumbnail };
+  } finally {
+    const next = waiting.values().next().value;
+    if (next) {
+      waiting.delete(next);
+      next();
+    } else previews--;
+  }
 }

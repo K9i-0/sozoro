@@ -269,10 +269,19 @@ class _BotEditorState extends State<BotEditor> {
           return;
         }
         setState(() => _loadingIcon = false);
-        final petId = await pickBotPet(context, pets);
+        final petId = await pickBotPet(context, pets, (id, scope) async {
+          final result = await cubit.send(
+            'pets',
+            args: {
+              'thumbnail': {'petId': id, 'scope': scope},
+            },
+          );
+          return result['thumbnail'] as String?;
+        });
         if (!mounted || petId == null) return;
         setState(() => _loadingIcon = true);
-        input = {'kind': 'host', 'petId': petId};
+        final scope = pets.firstWhere((pet) => pet['id'] == petId)['scope'];
+        input = {'kind': 'host', 'petId': petId, 'scope': ?scope};
       } else {
         final file = await openFile(
           acceptedTypeGroups: const [

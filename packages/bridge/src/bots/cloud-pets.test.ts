@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { CodexProcess } from "../codex-process.js";
-import { botPets, downloadSheet, listCustomPets } from "./cloud-pets.js";
+import { botPets, downloadSheet, listCustomPets, petThumbnail } from "./cloud-pets.js";
 import { prepareIcon } from "./icons.js";
 
 const link = "https://example.oaiusercontent.com/sheet";
@@ -52,6 +52,52 @@ describe("Codex Pets", () => {
       { id: "pets/pet_1", name: "New" }, { id: "pets/pet_3", name: "New" },
     ]);
     expect(call).toHaveBeenLastCalledWith("pets.list_pets", { limit: 20, cursor: "next" });
+  });
+
+  it("lists before downloading, shares selection and queues concurrent pickers", async () => {
+    const { identity } = mockProcess();
+    const { fetch } = await sheet();
+    const [row] = await botPets(root);
+    expect(row.pending).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    const preview = () => petThumbnail(row.id, row.scope, root);
+    const [a, b, c, selected] = await Promise.all([
+      preview(), preview(), preview(), prepareIcon({ ...input, scope: row.scope }, root),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(b);
+    expect(a).toEqual(c);
+    expect(Object.keys(a)).toEqual(["thumbnail"]);
+    expect(await sharp(Buffer.from(a.thumbnail!, "base64")).metadata())
+      .toMatchObject({ width: 96, height: 104, format: "webp" });
+    expect(selected?.kind).toBe("pet");
+    expect((await botPets(root))[0]).toMatchObject({ pending: false, thumbnail: a.thumbnail });
+    identity.mockResolvedValue({ ...account, workspace: "other" });
+    await expect(preview()).rejects.toThrow();
+    await expect(prepareIcon({ ...input, scope: row.scope }, root)).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rebuilds missing frames locally, then refreshes expired artwork", async () => {
+    mockProcess();
+    const { fetch } = await sheet();
+    const [row] = await botPets(root);
+    const preview = () => petThumbnail(row.id, row.scope, root);
+    const first = await preview();
+    const dir = cacheDir();
+    const frame = readdirSync(dir).find(name => name.endsWith(".webp"))!;
+    rmSync(join(dir, frame));
+    expect((await botPets(root))[0].pending).toBe(true);
+    expect(await preview()).toEqual(first);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    utimesSync(join(dir, frame.slice(0, -5)), 1, 1);
+    expect((await botPets(root))[0]).toMatchObject({ pending: true, thumbnail: first.thumbnail });
+    const changed = await sharp({ create: { width: 1536, height: 1872, channels: 4,
+      background: { r: 230, g: 0, b: 0, alpha: 0.5 } } }).png().toBuffer();
+    fetch.mockResolvedValueOnce(new Response(new Uint8Array(changed)));
+    const updated = await preview();
+    expect(updated.thumbnail).not.toEqual(first.thumbnail);
+    expect((await botPets(root))[0]).toMatchObject({ pending: false, thumbnail: updated.thumbnail });
   });
 
   it("uses the list cache, keeps complete results on pagination failure, and retires deleted sheets", async () => {

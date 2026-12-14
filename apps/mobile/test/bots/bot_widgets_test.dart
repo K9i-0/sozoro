@@ -6,6 +6,7 @@ import 'package:ccpocket/features/bots/bot_avatar.dart';
 import 'package:ccpocket/features/bots/bot_calls.dart';
 import 'package:ccpocket/features/bots/bot_chat.dart';
 import 'package:ccpocket/features/bots/bot_icon.dart';
+import 'package:ccpocket/features/bots/bot_icon_picker.dart';
 import 'package:ccpocket/features/bots/bot_client.dart';
 import 'package:ccpocket/features/bots/bot_editor.dart';
 import 'package:ccpocket/features/bots/bot_list.dart';
@@ -643,6 +644,63 @@ void main() {
       expect(update['forget'], ['one']);
       expect(update['config']['memory'], '既存の記憶');
       expect(update['config']['role'], '進捗管理');
+    },
+  );
+
+  testWidgets(
+    'pet grid loads progressively and stays selectable after failures',
+    (tester) async {
+      final first = Completer<String?>();
+      final lateFrame = Completer<String?>();
+      final requested = <String>[];
+      String? selected;
+      await tester.pumpWidget(
+        _app(
+          cubit,
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = await pickBotPet(
+                  context,
+                  [
+                    for (final id in ['one', 'two', 'three', 'four'])
+                      {
+                        'id': id,
+                        'name': id,
+                        'scope': 'account',
+                        'pending': true,
+                      },
+                  ],
+                  (id, scope) async {
+                    requested.add(id);
+                    if (id == 'one') return first.future;
+                    if (id == 'two') throw const BotException('invalid_icon');
+                    return lateFrame.future;
+                  },
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('two'), findsOneWidget);
+      expect(requested, ['one']);
+      expect(find.byType(Image), findsNothing);
+      first.complete(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+      expect(requested, ['one', 'two', 'three']);
+      await tester.tap(_key('bot_pet_two'));
+      await tester.pumpAndSettle();
+      expect(selected, 'two');
+      lateFrame.complete(null);
+      await tester.pump();
+      expect(requested, ['one', 'two', 'three']);
     },
   );
 

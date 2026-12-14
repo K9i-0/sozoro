@@ -8,7 +8,7 @@ export async function prepareIcon(input?: BotIconInput, root?: string) {
   try {
     let bytes: Buffer;
     if (input.kind === "host") {
-      bytes = await cloudSheet(input.petId, root);
+      bytes = await cloudSheet(input.petId, root, input.scope);
     } else {
       bytes = Buffer.from(input.data, "base64");
       requireBot(bytes.toString("base64") === input.data);

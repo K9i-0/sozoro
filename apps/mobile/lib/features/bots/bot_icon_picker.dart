@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -10,8 +11,11 @@ import 'bot_ui.dart';
 Future<String?> pickBotIconSource(BuildContext context) =>
     _picker(context, const _IconSources());
 
-Future<String?> pickBotPet(BuildContext context, List<BotJson> pets) =>
-    _picker(context, _PetGrid(pets: pets));
+Future<String?> pickBotPet(
+  BuildContext context,
+  List<BotJson> pets,
+  Future<String?> Function(String, String) load,
+) => _picker(context, _PetGrid(pets: pets, load: load));
 
 Future<String?> _picker(BuildContext context, Widget child) {
   if (wideBotLayout(context)) {
@@ -63,9 +67,51 @@ class _IconSources extends StatelessWidget {
   }
 }
 
-class _PetGrid extends StatelessWidget {
-  const _PetGrid({required this.pets});
+class _PetGrid extends StatefulWidget {
+  const _PetGrid({required this.pets, required this.load});
   final List<BotJson> pets;
+  final Future<String?> Function(String, String) load;
+
+  @override
+  State<_PetGrid> createState() => _PetGridState();
+}
+
+class _PetGridState extends State<_PetGrid> {
+  final _frames = <String, Uint8List>{};
+  List<BotJson> get pets => widget.pets;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final pet in pets) {
+      final thumb = pet['thumbnail'];
+      if (thumb is String) {
+        try {
+          _frames[pet['id'] as String] = base64Decode(thumb);
+        } on FormatException {
+          // Keep the placeholder for malformed cache entries.
+        }
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFrames());
+  }
+
+  Future<void> _loadFrames() async {
+    for (final pet in pets) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final id = pet['id'] as String;
+      final scope = pet['scope'];
+      if (pet['pending'] != true || scope is! String) continue;
+      try {
+        final thumb = await widget.load(id, scope);
+        if (!mounted || thumb == null) continue;
+        final bytes = base64Decode(thumb);
+        setState(() => _frames[id] = bytes);
+      } catch (_) {
+        // Keep the stale thumbnail or placeholder and continue with the next pet.
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +143,7 @@ class _PetGrid extends StatelessWidget {
                 final pet = pets[index];
                 final id = pet['id'] as String;
                 final name = pet['name'] as String;
-                final thumb = pet['thumbnail'] as String?;
+                final thumb = _frames[id];
                 return Tooltip(
                   message: name == id ? name : '$name ($id)',
                   child: Material(
@@ -124,7 +170,9 @@ class _PetGrid extends StatelessWidget {
                                     color: botSecondaryText(context),
                                   )
                                 : Image.memory(
-                                    base64Decode(thumb),
+                                    thumb,
+                                    errorBuilder: (_, _, _) =>
+                                        const Icon(Icons.pets_rounded),
                                     fit: BoxFit.contain,
                                   ),
                           ),
