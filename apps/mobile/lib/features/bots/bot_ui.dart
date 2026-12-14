@@ -162,7 +162,7 @@ String botError(AppLocalizations l, String code) => switch (code) {
   'timeout' => l.botTimeout,
   'bot_not_found' => l.botRemoved,
   'scope_changed' || 'proposal_unavailable' => l.botNotAllowed,
-  'awaiting_reply' => l.botSent,
+  'awaiting_reply' => l.botRequestNotSent,
   'busy' || 'workspace_busy' => l.botBusyError,
   'worktree_denied' => l.botWorktreeError,
   'version_conflict' ||

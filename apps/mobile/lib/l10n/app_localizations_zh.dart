@@ -6092,6 +6092,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botSent => '等待回复';
 
   @override
+  String get botRequestNotSent => '上一条请求仍在等待回复，本次请求未发送。请在收到回复后重新发送。';
+
+  @override
   String get botDeferred => '回复已延后';
 
   @override

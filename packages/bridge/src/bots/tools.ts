@@ -78,7 +78,7 @@ const definitions: SessionToolDefinition[] = [
   },
   {
     name: "send_message",
-    description: "Send a message to one specific live session. Executes immediately.",
+    description: "Request a new turn in one live session. Only one reply may be pending per bot and session. awaiting_reply means this request was neither sent nor queued.",
     params: {
       to: target, message: string("Goal, user constraints, non-goals, follow-up question, or expected output for this worker. Focus on intent and boundaries rather than repo-internal procedures."),
       supplement: {
@@ -312,6 +312,19 @@ export function botTools(context: ToolContext): BotToolHost {
         const operationId = context.propose(parsed.data);
         return { text: JSON.stringify({ operationId, status: "awaiting_user_confirmation" }) };
       } catch (error) {
+        if (error instanceof BotError && (error.message === "awaiting_reply" ||
+          (name === "resume_session" && error.message === "busy"))) {
+          const note = [
+            "Tell the user this request was not sent or queued. Do not poll or retry automatically.",
+            error.message === "busy"
+              ? "The session is still resuming. A new request can be sent once it is ready."
+              : "A new request can be sent after the earlier reply arrives. Use send_message with supplement=true only when the user explicitly requests an immediate addition without a separate reply.",
+          ];
+          if (args.imageIds) note.push("No images were sent. Ask the user to reattach them if sending in a later turn.");
+          return { isError: true, text: JSON.stringify({
+            error: error.message, executed: false, queued: false, note: note.join(" "),
+          }) };
+        }
         return { isError: true, text: error instanceof BotError ? error.message : "unavailable" };
       }
     },

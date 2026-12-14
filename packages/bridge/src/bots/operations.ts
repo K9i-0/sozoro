@@ -252,8 +252,11 @@ export class BotOperations {
   }
 
   private checkResumeDuplicate(op: BotOperation, prompt?: string, selection?: ImageSelection) {
-    if (!selection && !op.imageCount) return;
-    requireBot(op.imageDigest === selection?.digest && "prompt" in op.action &&
+    if (!prompt && !selection) return;
+    // A promptless resume will finish without a reply. A new continuation
+    // cannot claim that resume (or another pending message) as its delivery.
+    requireBot("prompt" in op.action && op.action.prompt, "busy");
+    requireBot(op.imageDigest === selection?.digest &&
       normalizePromptText(op.action.prompt) === normalizePromptText(prompt), "awaiting_reply");
   }
 

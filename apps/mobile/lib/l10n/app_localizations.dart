@@ -11435,6 +11435,12 @@ abstract class AppLocalizations {
   /// **'返信待ち'**
   String get botSent;
 
+  /// No description provided for @botRequestNotSent.
+  ///
+  /// In ja, this message translates to:
+  /// **'前の依頼への返信を待っているため、今回の依頼は送信されませんでした。返信後にもう一度送ってください。'**
+  String get botRequestNotSent;
+
   /// No description provided for @botDeferred.
   ///
   /// In ja, this message translates to:

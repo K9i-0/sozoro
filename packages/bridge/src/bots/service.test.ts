@@ -617,7 +617,9 @@ describe("bot coordination", () => {
     worker.status = "running";
     run.mockImplementationOnce(async (_prompt, tools) => {
       const args = { to: worker.id, message: "One more detail" };
-      expect((await tools.call("send_message", args)).isError).toBe(true);
+      const rejected = await tools.call("send_message", args);
+      expect(rejected.isError).toBe(true);
+      expect(JSON.parse(rejected.text)).toMatchObject({ error: "awaiting_reply", executed: false, queued: false });
       expect((await tools.call("send_message", { ...args, supplement: "yes" })).isError).toBe(true);
       expect((await tools.call("send_message", { ...args, supplement: true })).isError).not.toBe(true);
       return "Sent.";

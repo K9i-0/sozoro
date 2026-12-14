@@ -6209,6 +6209,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botSent => '답변 대기';
 
   @override
+  String get botRequestNotSent =>
+      '이전 요청의 답변을 기다리는 중이라 이번 요청을 보내지 못했습니다. 답변을 받은 후 다시 보내 주세요.';
+
+  @override
   String get botDeferred => '답변 보류';
 
   @override

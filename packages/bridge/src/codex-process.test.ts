@@ -4158,15 +4158,15 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
-  it("suppresses low-risk guardian allow decisions", () => {
+  it.each([
+    "Automatic approval review approved (risk: low, authorization: unknown):\nAuto-review returned a\n  low-risk   allow decision.",
+    "Automatic approval review approved (risk: low, authorization: high): This read-only query verifies the requested commit.",
+  ])("suppresses low-risk guardian approvals regardless of the reason (%s)", (message) => {
     const proc = new CodexProcess("linux");
     const messages: unknown[] = [];
     proc.on("message", (message) => messages.push(message));
 
-    (proc as any).handleNotification("guardianWarning", {
-      message:
-        "Automatic approval review approved (risk: low, authorization: unknown):\nAuto-review returned a\n  low-risk   allow decision.",
-    });
+    (proc as any).handleNotification("guardianWarning", { message });
     expect(messages).toEqual([]);
     proc.stop();
   });

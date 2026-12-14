@@ -1392,6 +1392,7 @@ describe("SessionManager codex path", () => {
       await tools.call("mark_worker_complete", { operationId: "op" });
       proc.emit("status", "running");
       proc.isWaitingForInput = false;
+      proc.emit("message", { type: "error", errorCode: "codex_warning", message: "Model fallback is active." });
       proc.emit("message", { type: "assistant", message: { id: "a", role: "assistant", model: "x",
         content: [{ type: "text", text: "real worker answer" }] } });
       proc.emit("message", { type: "result", subtype: "success" });
@@ -1403,6 +1404,24 @@ describe("SessionManager codex path", () => {
       expect(completed).toHaveBeenCalledOnce();
       expect(manager.canCloseCompletedWorker(id, completed.mock.calls[0][0])).toBe(true);
       manager.destroy(id);
+    });
+
+    it.each([
+      ["codex_runtime_error", "success", "error"],
+      [undefined, "success", "error"],
+      ["codex_warning", "error", "error"],
+      ["codex_warning", "interrupted", "interrupted"],
+    ] as const)("preserves worker failure for %s and result %s", (errorCode, subtype, kind) => {
+      const { manager, codexId, codex } = setup();
+      const host = manager.sessionMessengerHost(true);
+      const seq = host.deliver(codexId, "assignment")!;
+      codex.emit("message", { type: "error", errorCode, message: "notice" });
+      codex.emit("message", { type: "assistant", message: { id: "a", role: "assistant", model: "x",
+        content: [{ type: "text", text: "partial answer" }] } });
+      codex.emit("message", { type: "result", subtype });
+      expect(host.replySince(codexId, seq)).toEqual({ kind });
+      expect(manager.canCloseCompletedWorker(codexId, seq)).toBe(false);
+      manager.destroyAll();
     });
 
     it("starts a turn in the other session and returns its reply", async () => {

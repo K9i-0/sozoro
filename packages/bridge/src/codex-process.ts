@@ -3586,19 +3586,14 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         const message = stringValue(params.message);
         if (!message) break;
         const approval = parseGuardianApproval(message);
-        if (
-          approval?.risk === "low" &&
-          isLowRiskAllowDecision(approval.reason)
-        ) {
+        // The guardian may give a specific explanation for a low-risk approval.
+        if (approval?.risk === "low") {
           console.debug(
             "[codex-process] suppressed informational guardian approval notification",
           );
           break;
         }
-        if (
-          approval &&
-          (approval.risk === "medium" || approval.risk === "high")
-        ) {
+        if (approval) {
           this.emitMessage({
             type: "guardian_approval",
             risk: approval.risk,
@@ -5655,13 +5650,6 @@ function parseGuardianApproval(message: string): GuardianApproval | null {
     reason,
     ...(authorization ? { authorization } : {}),
   };
-}
-
-function isLowRiskAllowDecision(reason: string): boolean {
-  const normalized = reason.trim().replace(/\s+/g, " ");
-  return /^auto-review returned a low[- ]risk allow decision\.?$/i.test(
-    normalized,
-  );
 }
 
 function normalizeAnswerValues(value: unknown): string[] {
