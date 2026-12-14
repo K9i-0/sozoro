@@ -633,6 +633,7 @@
   "lineCountSummary": "{count} 行",
   "toolResult": "工具结果",
 
+  "browserActivityCompleted": "浏览器操作已完成",
   "answered": "已回答",
   "agentIsAsking": "{agent} 正在提问",
   "@agentIsAsking": {

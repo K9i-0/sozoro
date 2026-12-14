@@ -13,12 +13,14 @@ import 'package:ccpocket/utils/diff_parser.dart';
 import 'package:ccpocket/widgets/approval_bar.dart';
 import 'package:ccpocket/widgets/bubbles/ask_user_question_widget.dart';
 import 'package:ccpocket/widgets/bubbles/assistant_bubble.dart';
+import 'package:ccpocket/widgets/bubbles/browser_completion_notice.dart';
 import 'package:ccpocket/widgets/bubbles/error_bubble.dart';
 import 'package:ccpocket/widgets/bubbles/guardian_approval_notice.dart';
 import 'package:ccpocket/widgets/bubbles/inline_edit_diff.dart';
 import 'package:ccpocket/widgets/bubbles/message_action_bar.dart';
 import 'package:ccpocket/widgets/bubbles/permission_request_bubble.dart';
 import 'package:ccpocket/widgets/bubbles/plan_card.dart';
+import 'package:ccpocket/widgets/bubbles/question_answer_transcript_bubble.dart';
 import 'package:ccpocket/widgets/bubbles/result_chip.dart';
 import 'package:ccpocket/widgets/bubbles/streaming_bubble.dart';
 import 'package:ccpocket/widgets/bubbles/swarm_post_card.dart';
@@ -616,7 +618,78 @@ void main() {
         await tester.tap(guardianButton);
         await tester.pumpAndSettle();
 
-        expect(find.byType(GoogleSearchSelectionArea), findsNWidgets(8));
+        // Check each bubble. An extra selectable label in another bubble
+        // must not hide a regression in the question or the command text.
+        for (final type in [
+          ErrorBubble,
+          PermissionRequestBubble,
+          InlineEditDiff,
+          AskUserQuestionWidget,
+          TodoWriteWidget,
+          ToolUseSummaryBubble,
+          GuardianApprovalNotice,
+        ]) {
+          expect(
+            find.descendant(
+              of: find.byType(type),
+              matching: find.byType(GoogleSearchSelectionArea),
+            ),
+            findsOneWidget,
+            reason: '$type should have selectable content',
+          );
+        }
+        // The approval title and its command can be copied separately.
+        expect(
+          find.descendant(
+            of: find.byType(ApprovalBar),
+            matching: find.byType(GoogleSearchSelectionArea),
+          ),
+          findsNWidgets(2),
+        );
+      },
+    );
+
+    testWidgets(
+      'completed browser titles and answered questions remain selectable',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            const Column(
+              children: [
+                BrowserCompletionNotice(
+                  title: 'Compared routes',
+                  documentId: 'event',
+                ),
+                QuestionAnswerTranscriptBubble(
+                  transcript: QuestionAnswerTranscript(
+                    plainText: 'Route? Coastal',
+                    questions: [
+                      AnsweredQuestion(
+                        question: 'Route?',
+                        freeTextAnswer: 'Coastal',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(
+          tester
+              .widget<CcpocketSelectableText>(
+                find.byType(CcpocketSelectableText),
+              )
+              .text,
+          'Compared routes',
+        );
+        final text = tester.widgetList<SelectableText>(
+          find.descendant(
+            of: find.byType(QuestionAnswerTranscriptBubble),
+            matching: find.byType(SelectableText),
+          ),
+        );
+        expect(text.map((item) => item.data), ['Route?', 'Coastal']);
       },
     );
   });

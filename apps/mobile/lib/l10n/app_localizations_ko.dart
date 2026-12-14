@@ -1650,6 +1650,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get toolResult => '도구 결과';
 
   @override
+  String get browserActivityCompleted => '브라우저 작업 완료';
+
+  @override
   String get answered => '응답 완료';
 
   @override

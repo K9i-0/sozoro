@@ -127,10 +127,19 @@ already in text. There is no pending request ID. Bridge carries optional
 asyncInput on the text block for live and restored messages. Older clients
 still see one Markdown copy. The app posts quoted answers as ordinary input
 (steer during a turn), so no approval state is created. A later user message
-quoting the first question is a display hint for answered cards only. Codex
-does not provide an answer ID here. The separate requestUserInput RPC still
+quoting every question in order is a display hint for the nearest matching
+card. Codex supplies no answer ID here. The [matching rules](async-questions.md)
+also apply to read-only transcripts. The separate requestUserInput RPC still
 uses answer and server resolution. Only explicit isBlocking=false moves its
 active form into chat. Missing flags and tool approvals stay blocking.
+
+In a read-only `thread/read` on 0.177.3, browser completion appeared as
+standalone `agentMessage` commentary with text `::browser-complete{title="…"}`.
+There was no separate browser completion item in the generated schema. The
+app recognizes only the standalone Codex form with a single JSON string
+title and no images or async questions. A thinking block can accompany it.
+Malformed or mixed messages and code examples keep their ordinary rendering.
+This is a local presentation hint and carries no action or permission.
 
 When all permission fields are absent, omit the permission overrides on
 thread/resume and use its resolved settings. Do not infer elevated access

@@ -1636,6 +1636,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get toolResult => 'ツール結果';
 
   @override
+  String get browserActivityCompleted => 'ブラウザ操作完了';
+
+  @override
   String get answered => '回答済み';
 
   @override

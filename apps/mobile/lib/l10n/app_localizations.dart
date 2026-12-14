@@ -3098,6 +3098,12 @@ abstract class AppLocalizations {
   /// **'ツール結果'**
   String get toolResult;
 
+  /// No description provided for @browserActivityCompleted.
+  ///
+  /// In ja, this message translates to:
+  /// **'ブラウザ操作完了'**
+  String get browserActivityCompleted;
+
   /// No description provided for @answered.
   ///
   /// In ja, this message translates to:

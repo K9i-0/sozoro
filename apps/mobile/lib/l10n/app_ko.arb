@@ -597,6 +597,7 @@
   "diffSummaryAddedRemoved": "+{added}/-{removed}줄",
   "lineCountSummary": "{count}줄",
   "toolResult": "도구 결과",
+  "browserActivityCompleted": "브라우저 작업 완료",
   "answered": "응답 완료",
   "agentIsAsking": "{agent} 질문 중",
   "@agentIsAsking": {

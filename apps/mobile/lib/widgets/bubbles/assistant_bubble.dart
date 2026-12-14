@@ -32,6 +32,7 @@ import 'plan_card.dart';
 import '../../utils/session_tools.dart';
 import 'session_tool_card.dart';
 import 'async_question_card.dart';
+import 'browser_completion_notice.dart';
 import 'swarm_post_card.dart';
 import 'thinking_bubble.dart';
 import 'todo_write_widget.dart';
@@ -114,6 +115,15 @@ class _AssistantBubbleState extends State<AssistantBubble> {
             input: input,
             fallback: item.text,
           );
+        } else if (input == null && widget.message.images.isEmpty) {
+          final title = browserCompletionTitle(item.text);
+          if (title != null) {
+            structuredText = BrowserCompletionNotice(
+              title: title,
+              documentId: widget.documentId,
+              documentOrder: widget.documentOrder,
+            );
+          }
         }
       }
     }

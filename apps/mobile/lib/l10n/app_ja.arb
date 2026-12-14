@@ -673,6 +673,7 @@
   },
   "toolResult": "ツール結果",
 
+  "browserActivityCompleted": "ブラウザ操作完了",
   "answered": "回答済み",
   "agentIsAsking": "{agent} が質問しています",
   "@agentIsAsking": {

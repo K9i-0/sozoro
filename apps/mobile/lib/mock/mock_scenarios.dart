@@ -93,6 +93,7 @@ final List<MockScenario> mockScenarios = [
   _codexFileChangeApproval,
   _codexMcpApproval,
   _codexAskUserQuestion,
+  _codexAsyncQuestion,
   _codexWebSearch,
   _guardianApprovalNotice,
   _codexFullConversation,
@@ -2171,6 +2172,63 @@ final _codexAskUserQuestion = MockScenario(
           model: 'o3',
         ),
       ),
+    ),
+  ],
+);
+
+const _codexAsyncQuestion = MockScenario(
+  name: 'Codex Async Question',
+  icon: Icons.question_answer_outlined,
+  description: 'A completed browser activity and an inline question',
+  provider: MockScenarioProvider.codex,
+  steps: [
+    MockStep(
+      delay: Duration(milliseconds: 200),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'browser-1',
+          role: 'assistant',
+          model: 'codex',
+          content: [
+            TextContent(
+              text:
+                  '::browser-complete{title="Compared the three itineraries"}',
+            ),
+          ],
+        ),
+      ),
+    ),
+    MockStep(
+      delay: Duration(milliseconds: 400),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'question-1',
+          role: 'assistant',
+          model: 'codex',
+          content: [
+            TextContent(
+              text: 'Which route should I use for the trip?\n- Coastal route\n- Mountain route\n- Fastest route',
+              asyncInput: {
+                'questions': [
+                  {
+                    'id': '0',
+                    'question': 'Which route should I use for the trip?',
+                    'options': [
+                      {'label': 'Coastal route'},
+                      {'label': 'Mountain route'},
+                      {'label': 'Fastest route'},
+                    ],
+                  },
+                ],
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+    MockStep(
+      delay: Duration(milliseconds: 600),
+      message: StatusMessage(status: ProcessStatus.idle),
     ),
   ],
 );

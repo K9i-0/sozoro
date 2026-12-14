@@ -1712,6 +1712,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolResult => 'Tool Result';
 
   @override
+  String get browserActivityCompleted => 'Browser activity complete';
+
+  @override
   String get answered => 'Answered';
 
   @override

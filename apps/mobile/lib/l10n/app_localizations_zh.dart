@@ -1614,6 +1614,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get toolResult => '工具结果';
 
   @override
+  String get browserActivityCompleted => '浏览器操作已完成';
+
+  @override
   String get answered => '已回答';
 
   @override

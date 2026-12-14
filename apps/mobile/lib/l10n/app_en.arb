@@ -641,6 +641,7 @@
   "lineCountSummary": "{count} lines",
   "toolResult": "Tool Result",
 
+  "browserActivityCompleted": "Browser activity complete",
   "answered": "Answered",
   "agentIsAsking": "{agent} is asking",
   "@agentIsAsking": {
