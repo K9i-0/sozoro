@@ -658,6 +658,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
       expect.objectContaining({ provider: "antigravity", conversationId: originalConvId, projectId: "project" }),
       undefined,
       undefined,
+      undefined,
     );
 
     expect((await after.command("get")).bot).not.toHaveProperty("workerIssueId");
