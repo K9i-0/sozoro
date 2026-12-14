@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect, vi } from "vitest";
@@ -197,6 +197,28 @@ describe("ImageStore.extractImagePaths", () => {
 });
 
 describe("ImageStore.registerImages", () => {
+  it("rechecks the conversation directory and links on every artifact read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ccpocket-history-images-"));
+    try {
+      const dir = join(root, "conversation");
+      await mkdir(dir);
+      const path = join(dir, "artifact.png");
+      const other = join(root, "other.png");
+      await writeFile(path, "original");
+      await writeFile(other, "other");
+      const store = new ImageStore();
+      expect(await store.registerArtifactImages([path, other], dir)).toHaveLength(1);
+      await rm(path);
+      expect(await store.registerArtifactImages([path], dir)).toEqual([]);
+      if (process.platform !== "win32") {
+        await symlink(other, path);
+        expect(await store.registerArtifactImages([path], dir)).toEqual([]);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("resolves leading-slash project-relative paths with projectPath", async () => {
     const root = await mkdtemp(join(tmpdir(), "ccpocket-image-store-"));
     try {

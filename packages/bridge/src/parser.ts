@@ -1201,6 +1201,8 @@ export type ServerMessage =
        * GalleryStore entries. Stripped before sending to clients.
        */
       skipGallery?: boolean;
+      /** Internal allowlist for a log replay. Never scan its output for paths. */
+      replayImagePaths?: string[];
     }
   | {
       type: "result";

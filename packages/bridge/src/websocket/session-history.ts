@@ -5,7 +5,9 @@ import {
   type SessionInfo,
 } from "../session.js";
 import { CodexProcess } from "../codex-process.js";
+import { AntigravityProcess } from "../antigravity-process.js";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
+import { restoreAntigravityTranscript } from "../antigravity-transcript.js";
 import type { AssistantContent, ServerMessage } from "../parser.js";
 import {
   getCodexSessionHistory,
@@ -57,13 +59,17 @@ export async function sessionTranscriptMessages(
     );
   }
   if (session.provider === "antigravity") {
-    if (session.antigravityTranscript && session.antigravityTranscript.length > 0) {
-      return session.antigravityTranscript;
-    }
-    if (!session.claudeSessionId) return [];
-    return readAntigravityTranscriptFile(session.claudeSessionId, {
+    const live = session.antigravityTranscript ?? [];
+    const digest = session.antigravityEvictedDigest;
+    if (!session.claudeSessionId || (live.length && digest === undefined)) return live;
+    // The process can append or trim rows while the log is being read.
+    const retained = live.slice();
+    const stored = await readAntigravityTranscriptFile(session.claudeSessionId, {
       cwd: session.projectPath,
     });
+    return digest === undefined
+      ? stored
+      : restoreAntigravityTranscript(stored, retained, digest);
   }
   if (!session.claudeSessionId) return [];
   return getSessionHistory(session.claudeSessionId);
@@ -528,11 +534,10 @@ export async function registerPastUserMessageImages(
   session: SessionInfo,
   msg: Record<string, unknown>,
 ): Promise<ImageRef[]> {
-  if (!server.imageStore) return [];
-
   const existingImages = Array.isArray(msg.images)
     ? (msg.images as ImageRef[])
     : [];
+  if (!server.imageStore) return [...existingImages];
   const refs: ImageRef[] = [...existingImages];
 
   if (Array.isArray(msg.imagePaths)) {
@@ -566,7 +571,8 @@ export async function registerPastUserMessageImages(
   const messageUuid = typeof msg.uuid === "string" ? msg.uuid : undefined;
   const providerSessionId = session.claudeSessionId;
   if (
-    refs.length === existingImages.length &&
+    session.provider !== "antigravity" &&
+    refs.length === 0 &&
     messageUuid &&
     providerSessionId
   ) {
@@ -591,7 +597,11 @@ export async function registerPastUserMessageImages(
     }
   }
 
-  return refs;
+  return uniqueImageRefs(refs);
+}
+
+function uniqueImageRefs(refs: ImageRef[]): ImageRef[] {
+  return [...new Map(refs.map((ref) => [ref.id, ref])).values()];
 }
 
 /** Re-registers markdown-embedded images when history is restored. */
@@ -620,6 +630,13 @@ export async function registerPastToolResultImages(
   if (Array.isArray(msg.imagePaths)) {
     for (const path of msg.imagePaths) {
       if (typeof path === "string" && path.length > 0) paths.add(path);
+    }
+    if (session.provider === "antigravity") {
+      const dir = session.process instanceof AntigravityProcess
+        ? session.process.artifactDirectory
+        : undefined;
+      const refs = await server.imageStore.registerArtifactImages([...paths], dir);
+      return refs.length ? refs : existingImages;
     }
   }
 
@@ -654,7 +671,7 @@ export async function registerPastToolResultImages(
     }
   }
 
-  return refs;
+  return uniqueImageRefs(refs);
 }
 
 export async function getCodexThreadHistoryFromRpc(

@@ -7,12 +7,15 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, resolve } from "node:path";
+import { basename, extname, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
-import { extractImagePathsFromText } from "./image-store.js";
 import { deleteBrandEnv, readBrandEnv } from "./env.js";
-import { extractMarkdownImages } from "./markdown-images.js";
+import {
+  defaultIsImageFile,
+  extractGeneratedImagePaths,
+  formatAntigravityImageGenerationResult,
+} from "./antigravity-images.js";
+export { extractGeneratedImagePaths, formatAntigravityImageGenerationResult } from "./antigravity-images.js";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
 import { SESSION_TOOL_SERVER_NAMES } from "./session-messaging.js";
 import type { SessionToolServerSpec } from "./session-tool-relay.js";
@@ -29,6 +32,8 @@ import type {
   ProcessStatus,
   ServerMessage,
 } from "./parser.js";
+import { AntigravityReplayPrefix, readAntigravityLog } from "./antigravity-transcript.js";
+export { storedUserInputText } from "./antigravity-transcript.js";
 import type {
   AntigravityCompactionRecord,
   AntigravityPermissionGrants,
@@ -76,7 +81,7 @@ export const ANTIGRAVITY_API_KEY_PROFILE = "antigravity-cli-ccpocket-apikey";
 
 const ACP_PROTOCOL_VERSION = 1;
 const REQUEST_TIMEOUT_MS = 60_000;
-/** `session/load` replays the whole conversation before it answers. */
+/** `session/load` replays history before it answers. */
 const LOAD_TIMEOUT_MS = 10 * 60_000;
 /** Silence after a usage report that ends a turn the agent started itself. */
 const SELF_TURN_SETTLE_MS = 5_000;
@@ -1082,17 +1087,6 @@ function mcpToolFromAcp(
   };
 }
 
-const IMAGE_FILE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
-const FILE_URL_RE = /file:\/\/\/[^\s<>)"'`]+/gi;
-
-function defaultIsImageFile(filePath: string): boolean {
-  try {
-    return statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
-}
-
 export function isImageGeneratorSubagent(update: Record<string, unknown>): boolean {
   if (stringOr(update.name) !== "invoke_subagent") return false;
   const rawInput = isRecord(update.rawInput) ? update.rawInput : {};
@@ -1102,58 +1096,6 @@ export function isImageGeneratorSubagent(update: Record<string, unknown>): boole
 function summarizeImagePrompt(raw: string): string {
   // Mobile's ImageGeneration preview parses `revisedPrompt:` from a single line.
   return raw.replace(/\s+/g, " ").trim();
-}
-
-export function formatAntigravityImageGenerationResult(
-  status: string,
-  prompt: string,
-  savedPaths: readonly string[],
-): string {
-  const lines = [`status: ${status}`];
-  if (prompt) lines.push(`revisedPrompt: ${prompt}`);
-  for (const savedPath of savedPaths) {
-    lines.push(`savedPath: ${savedPath}`);
-  }
-  return lines.join("\n");
-}
-
-/**
- * Extracts existing local image paths from an assistant reply that reports
- * `image-generator` output (markdown images, `file://` links, or bare paths).
- */
-export function extractGeneratedImagePaths(
-  text: string,
-  cwd: string,
-  isFile: (path: string) => boolean = defaultIsImageFile,
-): string[] {
-  const candidates: string[] = [];
-  for (const image of extractMarkdownImages(text)) {
-    if (!isAbsolute(image.path) && !cwd) continue;
-    candidates.push(isAbsolute(image.path) ? resolve(image.path) : resolve(cwd, image.path));
-  }
-  for (const [rawUrl] of text.matchAll(FILE_URL_RE)) {
-    const cleaned = rawUrl.replace(/[.,;:!?]+$/, "");
-    try {
-      const localPath = fileURLToPath(cleaned);
-      if (IMAGE_FILE_EXTENSIONS.has(extname(localPath).toLowerCase())) {
-        candidates.push(resolve(localPath));
-      }
-    } catch {
-      // Ignore malformed file URLs.
-    }
-  }
-  for (const rawPath of extractImagePathsFromText(text)) {
-    candidates.push(resolve(rawPath));
-  }
-
-  const seen = new Set<string>();
-  const existing: string[] = [];
-  for (const candidate of candidates) {
-    if (seen.has(candidate)) continue;
-    seen.add(candidate);
-    if (isFile(candidate)) existing.push(candidate);
-  }
-  return existing;
 }
 
 /**
@@ -1360,8 +1302,8 @@ export function describeStoredToolCall(
     };
   }
   const described = describeAcpTool(update, cwd);
-  // The transcript has no results, so nothing would ever close these: a
-  // question stays a plain call, an image generation is shown as finished.
+  // History must not reopen prompts or show a running generation when
+  // no complete result batch was written.
   if (!described || described.toolName === "AskUserQuestion") {
     return { toolName: name, input: rawInput };
   }
@@ -1372,12 +1314,6 @@ export function describeStoredToolCall(
     };
   }
   return described;
-}
-
-/** The user's own words in a stored `USER_INPUT` entry, without the wrapper agy adds. */
-export function storedUserInputText(content: string): string {
-  const match = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(content);
-  return match ? (match[1] ?? "") : content;
 }
 
 /** Turns an ACP elicitation form schema into the questions clients render. */
@@ -1526,6 +1462,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private ready = false;
   /** History replay from `session/load` must not look like a live turn. */
   private replaying = false;
+  private replayPrefix?: AntigravityReplayPrefix;
   /** True once at least one prompt has been sent to this OS process. */
   private hasDispatchedPrompt = false;
   private replayedUserTurns = 0;
@@ -1589,6 +1526,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   private textBuffer = "";
   private thinkingBuffer = "";
+  private bufferedMessageId: string | undefined;
   private lastResultText = "";
   private readonly toolCalls = new Map<string, ToolCallState>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
@@ -1665,6 +1603,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   get sessionId(): string | null {
     return this._sessionId;
+  }
+
+  get artifactDirectory(): string | undefined {
+    if (!this._sessionId) return undefined;
+    const dir = antigravitySubagentDir(this.appDataDir, this._sessionId);
+    return dir ? resolve(dir, "..") : undefined;
   }
 
   get isRunning(): boolean {
@@ -1929,6 +1873,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     let session: Record<string, unknown>;
     if (options?.sessionId) {
       this._sessionId = options.sessionId;
+      const prefix = await readAntigravityLog(
+        this.appDataDir, options.sessionId, describeStoredToolCall, projectPath, true,
+      ).catch(() => []);
+      if (prefix.length) {
+        this.replayPrefix = new AntigravityReplayPrefix(prefix, this.storedCompactions);
+      }
       this.replaying = true;
       try {
         session = await this.request(
@@ -1946,6 +1896,10 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         this.flushAssistant();
         this.closePendingImageGenerations("completed");
         this.emitReplayedCompactionsUpTo(this.replayedUserTurns);
+        for (const message of this.replayPrefix?.finish() ?? []) {
+          this.emit("message", message);
+        }
+        this.replayPrefix = undefined;
         this.replaying = false;
         // Replayed questions and plans were settled in an earlier run.
         this.planArtifact = null;
@@ -3424,6 +3378,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         const text = isRecord(update.content) ? stringOr(update.content.text) : "";
         if (!text) return;
         this.noteAgentActivity();
+        this.beginAssistantChunk(update);
         this.textBuffer += text;
         if (!this.replaying) this.emitMessage({ type: "stream_delta", text });
         return;
@@ -3432,6 +3387,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         const text = isRecord(update.content) ? stringOr(update.content.text) : "";
         if (!text) return;
         this.noteAgentActivity();
+        this.beginAssistantChunk(update);
         this.thinkingBuffer += text;
         if (!this.replaying) this.emitMessage({ type: "thinking_delta", text });
         return;
@@ -3502,6 +3458,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           used <= previousUsed * 0.7
         ) {
           this.compactionEmittedInTurn = true;
+          this.flushAssistant();
           this.emitContextCompaction({
             trigger: "auto",
             preTokens: previousUsed,
@@ -4430,10 +4387,18 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   /** Whether a path is directly inside this session's `brain/<sessionId>/`. */
   private isOwnArtifactPath(filePath: string): boolean {
-    if (!this._sessionId) return false;
-    return (
-      resolve(filePath, "..") === resolve(this.appDataDir, "brain", this._sessionId)
-    );
+    return resolve(filePath, "..") === this.artifactDirectory;
+  }
+
+  // Compacted ACP replay can put many distinct replies back to back without
+  // the intervening tool calls. Only chunks of the same message belong together.
+  private beginAssistantChunk(update: Record<string, unknown>): void {
+    const id = stringOr(update.messageId);
+    if (!id) return; // Older servers use only user/tool boundaries.
+    if (this.bufferedMessageId && this.bufferedMessageId !== id) {
+      this.flushAssistant();
+    }
+    this.bufferedMessageId = id;
   }
 
   private flushAssistant(): boolean {
@@ -4448,6 +4413,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   }
 
   private flushReply(): boolean {
+    const messageId = this.bufferedMessageId;
+    this.bufferedMessageId = undefined;
     const thinking = this.thinkingBuffer.trim();
     const text = this.textBuffer.replace(SWARM_BOARD_HINT_RE, "").trim();
     this.thinkingBuffer = "";
@@ -4473,7 +4440,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this.emitMessage({
       type: "assistant",
       message: {
-        id: randomUUID(),
+        id: messageId ? `antigravity:${messageId}` : randomUUID(),
         role: "assistant",
         content,
         model: this._model ?? "antigravity",
@@ -4661,6 +4628,21 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   }
 
   private emitMessage(message: ServerMessage): void {
+    if (this.replayPrefix) {
+      const result = this.replayPrefix.accept(message);
+      if (!result) return;
+      this.replayPrefix = undefined;
+      // The log places checkpoints inside turns. Don't emit those markers
+      // a second time at the next user input.
+      if (result.throughTurn !== undefined) {
+        while (
+          this.nextCompactionIndex < this.storedCompactions.length &&
+          this.storedCompactions[this.nextCompactionIndex].afterUserTurns <= result.throughTurn
+        ) this.nextCompactionIndex++;
+      }
+      for (const row of result.messages) this.emit("message", row);
+      return;
+    }
     this.emit("message", message);
   }
 }

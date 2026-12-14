@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { open, readFile, stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,12 +16,12 @@ import {
   type AntigravityCatalog,
   type AntigravityConfig,
 } from "./antigravity-process.js";
+import { readAntigravityLog } from "./antigravity-transcript.js";
 import type { AntigravitySessionRecord } from "./antigravity-store.js";
 import type { PermissionMode } from "./parser.js";
 import type { RecentSessionSearchMatch } from "./recent-session-search.js";
 import {
   normalizeWorktreePath,
-  type SessionHistoryContentItem,
   type SessionHistoryMessage,
 } from "./sessions-index.js";
 
@@ -671,119 +671,10 @@ export async function readAntigravityTranscriptFile(
   sessionId: string,
   options?: { profileDir?: string; config?: AntigravityConfig; cwd?: string },
 ): Promise<SessionHistoryMessage[]> {
-  if (!sessionId || /[\\/]/.test(sessionId)) return [];
-  const profileDir =
-    options?.profileDir ?? resolveAntigravityProfileDir(options?.config);
-  const logsDir = join(profileDir, "brain", sessionId, ".system_generated", "logs");
-  const fullPath = join(logsDir, "transcript_full.jsonl");
-  const compactPath = join(logsDir, "transcript.jsonl");
-  const filePath = existsSync(fullPath)
-    ? fullPath
-    : existsSync(compactPath)
-      ? compactPath
-      : null;
-  if (!filePath) return [];
-
-  let raw: string;
-  try {
-    raw = await readFile(filePath, "utf8");
-  } catch {
-    return [];
-  }
-
-  const messages: SessionHistoryMessage[] = [];
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      continue;
-    }
-    if (!isRecord(parsed)) continue;
-    const type = typeof parsed.type === "string" ? parsed.type : "";
-    const timestamp =
-      typeof parsed.created_at === "string" ? parsed.created_at : undefined;
-    const stepIndex =
-      typeof parsed.step_index === "number" ? parsed.step_index : undefined;
-    const uuid =
-      stepIndex !== undefined ? `antigravity:log:${stepIndex}` : undefined;
-
-    if (type === "USER_INPUT") {
-      const content =
-        typeof parsed.content === "string" ? storedUserInputText(parsed.content) : "";
-      if (!content.trim()) continue;
-      messages.push({
-        role: "user",
-        ...(uuid ? { uuid } : {}),
-        ...(timestamp ? { timestamp } : {}),
-        content,
-      });
-      continue;
-    }
-
-    if (type === "PLANNER_RESPONSE") {
-      const blocks: SessionHistoryContentItem[] = [];
-      if (typeof parsed.thinking === "string" && parsed.thinking.trim()) {
-        blocks.push({ type: "thinking", thinking: parsed.thinking });
-      }
-      if (typeof parsed.content === "string" && parsed.content.trim()) {
-        blocks.push({ type: "text", text: parsed.content });
-      }
-      if (Array.isArray(parsed.tool_calls)) {
-        for (const call of parsed.tool_calls) {
-          if (!isRecord(call)) continue;
-          const name = typeof call.name === "string" ? call.name : "";
-          if (!name) continue;
-          const id =
-            typeof call.id === "string" && call.id
-              ? call.id
-              : `agy-call-${messages.length}-${blocks.length}`;
-          // agy writes `args`; the other keys are older guesses kept for safety.
-          const args = isRecord(call.args)
-            ? call.args
-            : isRecord(call.arguments)
-              ? call.arguments
-              : isRecord(call.input)
-                ? call.input
-                : {};
-          // Named and shaped as in a live session (Bash, Read, TodoWrite, ...).
-          const described = describeStoredToolCall(name, args, options?.cwd);
-          blocks.push({
-            type: "tool_use",
-            id,
-            name: described.toolName,
-            input: described.input,
-          });
-        }
-      }
-      if (blocks.length === 0) continue;
-      messages.push({
-        role: "assistant",
-        ...(uuid ? { uuid } : {}),
-        ...(timestamp ? { timestamp } : {}),
-        content: blocks,
-      });
-      continue;
-    }
-
-    if (type === "CHECKPOINT") {
-      const summary =
-        typeof parsed.content === "string" && parsed.content.trim()
-          ? parsed.content.trim()
-          : undefined;
-      messages.push({
-        role: "compaction",
-        ...(uuid ? { uuid } : {}),
-        ...(timestamp ? { timestamp } : {}),
-        compaction: {
-          trigger: "auto",
-          ...(summary ? { summary } : {}),
-        },
-        content: "",
-      });
-    }
-  }
-  return messages;
+  return readAntigravityLog(
+    options?.profileDir ?? resolveAntigravityProfileDir(options?.config),
+    sessionId,
+    describeStoredToolCall,
+    options?.cwd,
+  );
 }

@@ -3313,6 +3313,36 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
     vi.restoreAllMocks();
   });
 
+  it("preserves queued replay and media without delivering them as new activity", async () => {
+    vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+    const forwarded: ServerMessage[] = [];
+    const manager = new SessionManager((_, msg) => forwarded.push(msg));
+    manager.setAssistantImageResolver(async () => []);
+    const id = manager.create("/workspace", undefined, undefined, undefined, "antigravity");
+    const session = manager.get(id)!;
+    const proc = session.process as AntigravityProcess;
+    const replay = vi.spyOn(proc, "isReplaying", "get").mockReturnValue(true);
+    const attachments = [{ name: "clip.mp4", mimeType: "video/mp4", size: 4 }];
+    const images = [{ id: "one", url: "/images/one", mimeType: "image/png" }];
+    proc.emit("message", {
+      type: "assistant",
+      message: {
+        id: "past", role: "assistant", model: "test",
+        content: [{ type: "text", text: "![Image](/workspace/photo.png)" }],
+      },
+    });
+    proc.emit("message", { type: "user_input", text: "", attachments, images });
+    replay.mockReturnValue(false);
+    proc.emit("message", { type: "tool_result", toolUseId: "live", content: "done", images });
+    await manager.waitForPendingMessages(id);
+    expect(forwarded).toMatchObject([{ type: "tool_result", toolUseId: "live" }]);
+    expect(session.antigravityTranscript).toMatchObject([
+      { role: "assistant", uuid: "past" },
+      { role: "user", content: "", attachments, images },
+      { role: "tool_result", toolUseId: "live", images },
+    ]);
+  });
+
   it("preserves optional autoReview metadata in SessionSummary.pendingPermission", () => {
     vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
     const manager = new SessionManager(() => {});

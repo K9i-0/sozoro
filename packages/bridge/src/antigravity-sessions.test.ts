@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -1401,15 +1401,76 @@ describe("readAntigravityTranscriptFile parsing", () => {
       });
     }));
 
+  it("pairs results only for an entire adjacent tool batch with contiguous steps", () =>
+    withProfile(async (profileDir) => {
+      const calls = (step_index: number) => ({
+        step_index, type: "PLANNER_RESPONSE", tool_calls: [
+          { id: "a" + step_index, name: "run_command" },
+          { id: "b" + step_index, name: "run_command" },
+        ],
+      });
+      const result = (step_index: number) => ({
+        step_index, type: "GENERIC", content: "output " + step_index,
+      });
+      writeTranscript(profileDir, "conv-1", [
+        calls(0), result(1), result(2), result(3),
+        calls(4), result(5), { type: "SYSTEM_MESSAGE", step_index: 6 }, result(7),
+        calls(8), result(10), result(11),
+        calls(12), result(13),
+      ]);
+      const rows = await readAntigravityTranscriptFile("conv-1", { profileDir });
+      expect(rows.filter((row) => row.role === "tool_result")).toMatchObject([
+        { toolUseId: "a0", toolName: "Bash", content: "output 1" },
+        { toolUseId: "b0", toolName: "Bash", content: "output 2" },
+      ]);
+    }));
+
+  it("recovers a generated image only from its own subagent report and session directory", () =>
+    withProfile(async (profileDir) => {
+      const dir = join(profileDir, "brain", "conv-1");
+      const reports = join(dir, ".system_generated", "messages");
+      mkdirSync(reports, { recursive: true });
+      const own = join(dir, "own.png");
+      const outside = join(profileDir, "outside.png");
+      const link = join(dir, "link.png");
+      writeFileSync(own, "generated");
+      writeFileSync(outside, "other");
+      if (process.platform !== "win32") symlinkSync(outside, link);
+      for (const [sender, content] of [
+        ["unrelated", own], ["agent-two", outside + " " + link], ["agent-one", outside + " " + own],
+      ]) {
+        writeFileSync(join(reports, sender + ".json"), JSON.stringify({ sender, content }));
+      }
+      const call = (id: string) => ({
+        id, name: "invoke_subagent", args: { TypeName: "image-generator", Prompt: "draw" },
+      });
+      const result = (step_index: number, conversationId: string) => ({
+        step_index, type: "GENERIC",
+        content: "Created the following subagent:\n" + JSON.stringify({ conversationId }),
+      });
+      writeTranscript(profileDir, "conv-1", [
+        { step_index: 0, type: "PLANNER_RESPONSE", tool_calls: [call("a"), call("b")] },
+        result(1, "agent-one"), result(2, "agent-two"),
+        { step_index: 3, type: "CHECKPOINT" },
+      ]);
+      const rows = await readAntigravityTranscriptFile("conv-1", { profileDir });
+      expect(rows[1]).toMatchObject({ toolUseId: "a", imagePaths: [own] });
+      expect(rows[1].content).toContain("savedPath: " + own);
+      expect(rows[2]).toMatchObject({ toolUseId: "b", imagePaths: [] });
+      expect(JSON.stringify(rows)).not.toContain(outside);
+    }));
+
   it("trims checkpoint summaries and omits blank ones", () =>
     withProfile(async (profileDir) => {
       writeTranscript(profileDir, "conv-1", [
         { type: "CHECKPOINT", content: "  Summary of work \n" },
+        { type: "CHECKPOINT", content: "prefix <summary>\nnotes\n</summary> recent turns" },
         { type: "CHECKPOINT", content: "   " },
         { type: "CHECKPOINT", content: 5 },
       ]);
       expect(await readAntigravityTranscriptFile("conv-1", { profileDir })).toEqual([
         { role: "compaction", compaction: { trigger: "auto", summary: "Summary of work" }, content: "" },
+        { role: "compaction", compaction: { trigger: "auto", summary: "notes" }, content: "" },
         { role: "compaction", compaction: { trigger: "auto" }, content: "" },
         { role: "compaction", compaction: { trigger: "auto" }, content: "" },
       ]);

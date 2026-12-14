@@ -380,11 +380,19 @@ Bridge の対応:
 
 ### 過去の会話の記録ファイル（`transcript_full.jsonl`）
 
-未ロードの過去セッションの履歴表示で読む記録の、実際の形を確かめて読み取りを直した。
+[agy ACP](https://antigravity.google/docs/cli/acp/) の `session/load` を再開時の情報源とし、不足分は同じプロファイル・会話の表示用ログで補う。Bridge は agy の内部 DB を開かず、元の会話やログを書き換えない。
 
 - ツール呼び出しは `tool_calls[].name` と `tool_calls[].args`（`arguments` や `input` ではない）。値がそのまま入っている会話と、すべての値が JSON 文字列になっている会話（`"\"ls -la\""`、`"[{...}]"`）の両方がある。
 - `USER_INPUT` の `content` は `<USER_REQUEST>…</USER_REQUEST>` に続けて `<ADDITIONAL_METADATA>` などが付く。
-- 以前の読み取りは、ツールの入力が空になり、ユーザー発言がタグつきのまま出ていた。いまは `<USER_REQUEST>` の中身だけを出し、ツールはライブと同じ名前と入力（`Bash`、`Read`、`FileChange`、`TodoWrite`、`ExitPlanMode`、MCP の `mcp__…`）にする。ツールの結果（`GENERIC` の行）は出していない。
+- 以前の読み取りは、ツールの入力が空になり、ユーザー発言がタグつきのまま出ていた。いまは `<USER_REQUEST>` の中身だけを出し、ツールはライブと同じ名前と入力（`Bash`、`Read`、`FileChange`、`TodoWrite`、`ExitPlanMode`、MCP の `mcp__…`）にする。ツールの結果は、すべての呼び出しの直後に同数の `GENERIC` が連続し、ステップ番号も連続する組だけを呼び出し順に対応づける。途中に別の行や欠番が入った場合は対応を推測しない。
+
+#### 圧縮済みセッションの復元（agy 1.5.30）
+
+- 会話の複製で [ACP の圧縮通知](https://agentclientprotocol.com/protocol/v1/prompt-turn)を有効にしても、再開時には `compaction_update` が届かなかった。圧縮前の発言と回答本文は届いたが、ツールとその結果、思考が省略されていた。ツールを挟まなくても `messageId` が変われば別の返答として確定する。ID のない旧バージョンでは従来のユーザー入力・ツール境界を使う。
+- [antigravity-transcript.ts](../packages/bridge/src/antigravity-transcript.ts) は `brain/<会話ID>/.system_generated/logs/transcript_full.jsonl`（代替は `transcript.jsonl`）の先頭から最後の `CHECKPOINT` までを読む。0 からの `step_index` の連続、発言者・本文の順序、`step-N` 形式の ID があればその番号を照合する。同文の繰り返しは順番どおりに消費する。再生が途中で終わった場合、記録と合わない場合、ACP がツールも返す場合は保留した再生をそのまま流す。
+- 一致したときはその範囲だけログから復元する。最後の境界より後は ACP をそのまま使う。実際の境界はターンの途中にもあるため、ターン数だけで次の入力直前に置くと同じターン後半の回答まで隠れてしまう。Bridge 側で記録した ID・トークン数等は対応する境界に引き継ぎ、既存の `afterUserTurns` による境界は重ねて出さない。チェックポイントの `<summary>` がある場合、再開指示と直近の発言のコピーは表示しない。
+- 画像生成の起動結果にある `conversationId` と `messages/*.json` の `sender` で報告を照合する。並列実行時の到着順に依存しない。ライブと同様に会話フォルダ直下の最初の画像をプレビューに使う。別の場所のファイル、リンク、ツール出力に偶然含まれるパスはログの添付に使わない。履歴の再生はギャラリーに再登録せず、画像解決を待つ間に再生が完了しても新着として配信しない。
+- アプリの履歴ウィンドウから消えた境界と、まだ見えている境界とで取得範囲を区別する。履歴のページ範囲とバージョン間の互換性は [context-compaction.md](context-compaction.md) を参照。
 
 ## サブエージェントの報告（2026-11-28、APIキー、agy 1.5.18）
 
@@ -543,7 +551,7 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
 - Orchestrator のセッションを plan モードにしたとき、計画の文書と `exit_plan_mode` の両方が出るか（Orchestrator は Google ログインが要る）
 - worker の会話を開いているときの、承認の 60 秒の期限（1.5.16）
 - 画像生成で、返事に画像のパスが出なかった場合（カードはターン終了後 5 分で失敗扱いになる。従来どおり）
-- 記録ファイルから読む履歴には、ツールの結果を出していない。未回答で終わった質問は素の `ask_question` の行、画像生成は完了扱いのカードで出す
+- 保存ログから呼び出しと結果の対応が取れない場合は結果を省く。未回答で終わった質問は素の `ask_question` の行、画像生成は完了扱いのカードで出す。
 - 無料枠の APIキーで `agy` が動くか
 - 無効なキーでプロンプトを送ったときの挙動（Google ログイン側に落ちないか）。確かめるには禁止側の送信になりうるので、検証しない
 - 既定プロファイルで `authenticate` を送ったときの影響と、`oauth-personal` へ戻す経路
@@ -572,8 +580,8 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
   - 読み取り・検索・取得のツールは `Read`（`StartLine`/`EndLine` を `offset`/`limit` に変換） / `Grep` / `WebSearch` / `WebFetch` として出す。ワークスペース配下は相対パス、`brain/` 配下の文書はファイル名だけで表示する。
   - `invoke_subagent`（`TypeName: "image-generator"`）は Codex と同じ `ImageGeneration` として出し、起動直後の `completed` では閉じずにバックグラウンドタスク（`antigravity_agent` / `image-generator`）として完了通知を保留する。後続のアシスタント応答（agy 1.5.15 以降は同じターンの中の、モデルが先へ進んだあとの発言。起動より後に書かれたファイルに限る）で当該セッションの `brain/<セッションID>/` またはワークスペース配下に実在する画像ファイルパスが届いた時点で `tool_result`（`status` / `revisedPrompt` / `savedPath`）を出してカード表示・ギャラリー登録につなげる（`session/load` 再開時はギャラリーへの重複保存を行わず、同じ応答内の Markdown 埋め込み画像も重複添付しない）。本体がパスを言わなくても、サブエージェントの報告のファイルで閉じる（「サブエージェントの報告」）。
   - コンテキスト使用量（`usage_update`）は設定オブジェクトの `contextUsage` に入れる。実行中はターンの終わりにまとめて送り、アイドル中（`session/load` 完了直後など）は即時に送る。
-  - コンテキスト圧縮は、`/compact` 送信時に `status: "compacting"` を出してターン完了時に `context_compaction`（`trigger: "manual"`）を生成するほか、通常ターン中の `usage_update` の大幅減少から自動圧縮（`trigger: "auto"`）も検知する。記録した圧縮境界は `session/load` 再生時にも同じターン位置で再送する。
-  - 過去履歴閲覧（`get_session_transcript` / 「以前のやり取りを見る」）は、稼働中・再開済みセッションでは未トリムの `SessionInfo.antigravityTranscript` から返し、未ロードの過去セッションでは `~/.gemini/<プロファイル>/brain/<セッションID>/.system_generated/logs/transcript_full.jsonl`（なければ `transcript.jsonl`）から読み取る。
+  - コンテキスト圧縮は、`/compact` 送信時に `status: "compacting"` を出してターン完了時に `context_compaction`（`trigger: "manual"`）を生成するほか、通常ターン中の `usage_update` の大幅減少から自動圧縮（`trigger: "auto"`）も検知する。再開時は照合済みの `CHECKPOINT` を優先し、照合できないときは記録したターン位置で再送する。
+  - 過去履歴閲覧（`get_session_transcript` / 「以前のやり取りを見る」）は直近の `SessionInfo.antigravityTranscript` を使う。5,000 件を超えた場合は、破棄した発言・回答本文の順序を含むハッシュと接続位置を確認して、古い部分だけを保存ログから補う。未ロード時は表示用ログを読む。
   - `result` に `thoughtTokens`、`duration`、`toolCalls`、`fileEdits` を付ける。
 - [antigravity-store.ts](../packages/bridge/src/antigravity-store.ts): `agy` が `session/load` で戻さない情報（Sozoro で付けた名前、最後に使ったモデル、`permissionMode`、`modeBeforePlan`、コンテキスト圧縮境界 `compactions`）を `~/.ccpocket/antigravity-sessions.json` に保存し、再開時や最近のセッション一覧に反映する。
 - [antigravity-sessions.ts](../packages/bridge/src/antigravity-sessions.ts): 短命の `agy acp` で `session/list` を呼び、最近のセッション一覧に載せる（15 秒キャッシュ）。Worktree 配下のセッションはメインリポジトリの `projectPath` に正規化し（`WorktreeStore` またはパス規約）、Worktree が削除済みでも `resume_session` 時にメインリポジトリのパスへ自動フォールバックして再開できるようにする。`resolve_session_link` にも対応する。
@@ -631,7 +639,7 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
 - 送信済みプロンプトの取り消し（停止時の入力の巻き戻し）、巻き戻し、途中メッセージからのフォーク、メッセージ編集はできない（ACP に手段がない。会話末尾からのフォークは `agy` 1.5.23 以降で対応）。
 - プランの利用枠（5 時間 / 週）は Google ログインのときだけ表示する（下記「利用量」）。APIキーではプランの枠がないので、認証方式・`agy` のバージョン・セッションごとのコンテキスト使用量だけを出す。
 - 費用（USD）は出ない。`agy` が金額を返さない。
-- 再開時に復元した履歴には元の時刻がない（`agy` が返さない）。拒否した編集は「File change failed」と表示される。
+- ACP の再生だけでは元の発言時刻を復元できない。照合できたログのユーザー発言・圧縮境界では記録時刻を使う。拒否した編集は「File change failed」と表示される。
 - `agy` の承認は「今回だけ許可」「拒否」の 2 択。「常に許可」は Bridge が受け持つ: 選ぶと、そのセッションの間（および同じセッションを再開したあとも `antigravity-sessions.json` から引き継いで）、安全な単一コマンドは CLI と同様にバイナリ＋サブコマンドのプレフィックス単位（複合コマンド・ラッパー・破壊的コマンドは完全一致）、ファイル編集はすべての編集、MCP ツールはサーバー＋ツール単位で Bridge が `allow_once` で答える。別セッションには引き継がない。
 
 ### アプリ

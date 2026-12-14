@@ -7,7 +7,7 @@ export interface SessionHistoryCompaction {
   trigger?: "manual" | "auto";
   preTokens?: number;
   postTokens?: number;
-  /** Claude compaction summary. Codex summaries are encrypted. */
+  /** Readable Claude or Antigravity summary. Codex summaries are encrypted. */
   summary?: string;
 }
 

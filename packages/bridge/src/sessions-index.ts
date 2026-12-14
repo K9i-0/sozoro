@@ -23,6 +23,7 @@ import { isAutoRenamePromptText } from "./auto-rename.js";
 import { normalizeCodexServiceTierForClient } from "./codex-service-tier.js";
 import { createRepositoryRootResolver } from "./repository-root.js";
 import { isNarrationSignature } from "./claude-narration.js";
+import type { ImageRef, MediaAttachmentSummary } from "./parser.js";
 import { sessionToolDisplayName } from "./session-messaging.js";
 import {
   recentSessionMetadataSearchField,
@@ -3014,6 +3015,8 @@ export interface SessionHistoryMessage {
   isMeta?: boolean;
   /** Number of images attached to this user message (for display indicator). */
   imageCount?: number;
+  images?: ImageRef[];
+  attachments?: MediaAttachmentSummary[];
   toolUseId?: string;
   toolName?: string;
   imagePaths?: string[];

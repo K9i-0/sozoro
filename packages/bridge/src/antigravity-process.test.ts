@@ -378,6 +378,150 @@ describe("AntigravityProcess with recorded sessions", () => {
   });
 });
 
+describe("AntigravityProcess compacted replay", () => {
+  const sessionId = "00000000-0000-4000-8000-000000000001";
+  const log = [
+    { type: "USER_INPUT", content: "<USER_REQUEST>again</USER_REQUEST>" },
+    {
+      type: "PLANNER_RESPONSE",
+      content: "first",
+      tool_calls: [{ name: "run_command", id: "cmd", args: { CommandLine: "pwd" } }],
+    },
+    { type: "GENERIC", content: "/workspace" },
+    { type: "USER_INPUT", content: "again" },
+    { type: "PLANNER_RESPONSE", content: "second" },
+    { type: "CHECKPOINT", content: "summary" },
+    { type: "PLANNER_RESPONSE", content: "stale tail" },
+  ].map((row, step_index) => ({ ...row, step_index }));
+  const user = { sessionUpdate: "user_message_chunk", content: { type: "text", text: "again" } };
+  const reply = (messageId: string, text: string) => ({
+    sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text },
+  });
+  const updates = [
+    user, reply("a", "fir"), reply("a", "st"), user,
+    reply("b", "second"), reply("c", "third"), reply("d", "fourth"),
+  ];
+
+  async function replay(entries: unknown[], chunks: Json[]) {
+    const dir = mkdtempSync(join(tmpdir(), "agy-replay-"));
+    try {
+      const logs = join(dir, "brain", sessionId, ".system_generated", "logs");
+      mkdirSync(logs, { recursive: true });
+      writeFileSync(join(logs, "transcript_full.jsonl"), entries.map((e) => JSON.stringify(e)).join("\n"));
+      const trace = loadTrace("trace-load").filter((e) => e.msg.method !== "session/update");
+      trace.splice(-1, 0, ...chunks.map((update): TraceEntry => ({
+        dir: "in", msg: { method: "session/update", params: { sessionId, update } },
+      })));
+      const { proc, messages } = createProcess(new ReplayTransport(trace), LOGIN, undefined, dir);
+      proc.start("/workspace", {
+        sessionId,
+        compactions: [{
+          id: "checkpoint", afterUserTurns: 2, preTokens: 10_000, timestamp: "2026-05-01T00:00:00Z",
+        }],
+      });
+      await until(() => proc.status === "idle", "compacted session loaded");
+      return messages.filter((m) => m.type !== "system" && m.type !== "status");
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  }
+
+  it("restores the exact checkpoint within a turn and leaves the ACP tail intact", async () => {
+    const messages = await replay(log, updates);
+    expect(messages).toMatchObject([
+      { type: "user_input", text: "again", userMessageUuid: "antigravity:replay:1" },
+      { type: "assistant", message: { content: [
+        { type: "text", text: "first" }, { type: "tool_use", id: "cmd", name: "Bash" },
+      ] } },
+      { type: "tool_result", toolUseId: "cmd", content: "/workspace", skipGallery: true },
+      { type: "user_input", text: "again", userMessageUuid: "antigravity:replay:2" },
+      { type: "assistant", message: { content: [{ type: "text", text: "second" }] } },
+      { type: "context_compaction", id: "checkpoint", preTokens: 10_000, summary: "summary" },
+      { type: "assistant", message: { content: [{ type: "text", text: "third" }] } },
+      { type: "assistant", message: { content: [{ type: "text", text: "fourth" }] } },
+    ]);
+  });
+
+  it.each([
+    { name: "missing step", entries: log.filter((e) => e.step_index !== 2) },
+    { name: "different text", entries: log.map((e) => e.step_index === 4 ? { ...e, content: "old" } : e) },
+    { name: "absent file contents", entries: [] },
+  ])("keeps ACP messages and the recorded marker for $name", async ({ entries }) => {
+    const messages = await replay(entries, updates);
+    expect(ofType(messages, "assistant").map((m) => m.message.content)).toEqual(
+      ["first", "second", "third", "fourth"].map((text) => [{ type: "text", text }]),
+    );
+    expect(ofType(messages, "tool_result")).toHaveLength(0);
+    expect(ofType(messages, "context_compaction")).toMatchObject([{ id: "checkpoint" }]);
+  });
+
+  it("releases every held ACP row even if the replay finishes early", async () => {
+    const messages = await replay(log, updates.slice(0, 3));
+    expect(messages).toMatchObject([
+      { type: "user_input", text: "again" },
+      { type: "assistant", message: { content: [{ type: "text", text: "first" }] } },
+    ]);
+  });
+
+  it("does not duplicate tools when ACP includes a complete replay", async () => {
+    const entries = [log[0], log[1], log[2], { ...log[5], step_index: 3 }];
+    const messages = await replay(entries, [
+      user, reply("step-1", "first"),
+      {
+        sessionUpdate: "tool_call", toolCallId: "from-acp", kind: "execute",
+        status: "completed", rawInput: { CommandLine: "pwd" },
+        content: [{ type: "content", content: { type: "text", text: "/workspace" } }],
+      },
+    ]);
+    expect(ofType(messages, "assistant").flatMap((m) =>
+      m.message.content.filter((block) => block.type === "tool_use"),
+    )).toMatchObject([{ id: "from-acp" }]);
+    expect(ofType(messages, "tool_result")).toMatchObject([{ toolUseId: "from-acp" }]);
+  });
+
+  it("checks known step ids even when the words are identical", async () => {
+    const messages = await replay(log, [user, reply("step-9", "first"), ...updates.slice(3)]);
+    expect(ofType(messages, "tool_result")).toEqual([]);
+    expect(ofType(messages, "assistant")).toHaveLength(4);
+  });
+
+  it.each([true, false])("recognizes a tool immediately after a checkpoint (stored id: %s)", async (withId) => {
+    const entries = [
+      log[0], log[1], log[2], { ...log[5], step_index: 3 },
+      {
+        step_index: 4,
+        type: "PLANNER_RESPONSE",
+        tool_calls: [
+          { name: "run_command", ...(withId ? { id: "next" } : {}), args: { CommandLine: "ls" } },
+        ],
+      },
+    ];
+    const messages = await replay(entries, [
+      user, reply("step-1", "first"),
+      {
+        sessionUpdate: "tool_call", toolCallId: "next", kind: "execute",
+        status: "completed", rawInput: { CommandLine: "ls" },
+        content: [{ type: "content", content: { type: "text", text: "from ACP" } }],
+      },
+    ]);
+    expect(messages).toMatchObject([
+      { type: "user_input" },
+      { type: "assistant" },
+      { type: "tool_result", toolUseId: "cmd" },
+      { type: "context_compaction" },
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "next" }] } },
+      { type: "tool_result", toolUseId: "next", content: "from ACP" },
+    ]);
+  });
+
+  it("keeps a checkpoint at the very end when there is no later turn", async () => {
+    const messages = await replay(log, updates.slice(0, 5));
+    expect(messages.at(-1)).toMatchObject({ type: "context_compaction", id: "checkpoint" });
+    expect(ofType(messages, "context_compaction")).toHaveLength(1);
+    expect(ofType(messages, "tool_result")).toHaveLength(1);
+  });
+});
+
 describe("AntigravityProcess API-key guard", () => {
   const session = (models: string[]): Json => ({
     result: {

@@ -33,6 +33,7 @@ import {
   type AntigravitySettings,
   type AntigravityStartOptions,
 } from "./antigravity-process.js";
+import { trimAntigravityTranscript } from "./antigravity-transcript.js";
 import type {
   AntigravityCompactionRecord,
   AntigravityPermissionGrants,
@@ -102,11 +103,10 @@ export interface SessionInfo {
   historyLowWatermark: number;
   /** Past conversation loaded from disk on resume (SessionHistoryMessage[]). */
   pastMessages?: unknown[];
-  /**
-   * Untrimmed Antigravity transcript (replayed + live, capped at 5,000 entries)
-   * served by `get_session_transcript` even after live history is trimmed.
-   */
+  /** Rich replay + live tail, separate from the 100-message chat window. */
   antigravityTranscript?: SessionHistoryMessage[];
+  /** Set on eviction so transcript reads can verify and prepend older disk rows. */
+  antigravityEvictedDigest?: string;
   /**
    * True until the first Codex history response consumes the history already
    * loaded during resume. This also distinguishes a loaded empty history from
@@ -818,10 +818,13 @@ export class SessionManager {
     const toolUseNames = new Map<string, string>();
 
     const goalNotifications = new GoalNotifications();
-    const pendingProcessMessages: ServerMessage[] = [];
+    // Image resolution can outlive session/load. Capture replay status when the
+    // event arrives, so queued history never leaks back out as live messages.
+    type ProcessEvent = { message: ServerMessage; replaying: boolean };
+    const pendingProcessMessages: ProcessEvent[] = [];
     let processingAsyncProcessMessage = false;
 
-    const processMessage = async (msg: ServerMessage): Promise<void> => {
+    const processMessage = async ({ message: msg, replaying }: ProcessEvent): Promise<void> => {
       try {
         session.lastActivityAt = new Date();
         const previousProviderSessionId = session.claudeSessionId;
@@ -842,7 +845,7 @@ export class SessionManager {
 
         if (msg.type === "agent_activity") {
           session.agentActivity = msg.activity;
-          if (!(proc instanceof AntigravityProcess && proc.isReplaying)) {
+          if (!replaying) {
             deliverProcessMessage({ ...msg, sessionId: session.id });
           }
           return;
@@ -1031,7 +1034,7 @@ export class SessionManager {
         if (
           session.claudeSessionId &&
           session.claudeSessionId !== previousProviderSessionId &&
-          !(proc instanceof AntigravityProcess && proc.isReplaying)
+          !replaying
         ) {
           this.onSessionUpdated?.(session.id);
         }
@@ -1065,16 +1068,15 @@ export class SessionManager {
           }
         }
 
-        // Extract images from tool_result content for both Claude and Codex.
+        const replayImagePaths = msg.type === "tool_result" ? msg.replayImagePaths : undefined;
         if (msg.type === "tool_result") {
           const skipGallery = msg.skipGallery === true;
           if (this.imageStore) {
-            const paths = this.imageStore.extractImagePaths(msg.content);
+            const paths = replayImagePaths ?? this.imageStore.extractImagePaths(msg.content);
             if (paths.length > 0) {
-              const images = await this.imageStore.registerImages(
-                paths,
-                session.projectPath,
-              );
+              const images = replayImagePaths && proc instanceof AntigravityProcess
+                ? await this.imageStore.registerArtifactImages(paths, proc.artifactDirectory)
+                : await this.imageStore.registerImages(paths, session.projectPath);
               if (images.length > 0) {
                 msg = { ...msg, images };
               }
@@ -1146,9 +1148,9 @@ export class SessionManager {
             }
           }
 
-          if (msg.rawContentBlocks !== undefined || msg.skipGallery !== undefined) {
+          if (msg.rawContentBlocks !== undefined || msg.skipGallery !== undefined || replayImagePaths) {
             // Strip transient fields before sending to client or storing in history
-            const { rawContentBlocks: _raw, skipGallery: _skip, ...cleanMsg } = msg;
+            const { rawContentBlocks: _raw, skipGallery: _skip, replayImagePaths: _paths, ...cleanMsg } = msg;
             msg = cleanMsg as typeof msg;
           }
         }
@@ -1168,11 +1170,11 @@ export class SessionManager {
             historyMsg = mergedMsg;
           } else {
             historyMsg = this.buildHistoryProcessMessage(session, msg);
-            this.appendHistoryToSession(session, historyMsg);
+            this.appendHistoryToSession(session, historyMsg, replayImagePaths);
           }
         }
 
-        if (!(proc instanceof AntigravityProcess && proc.isReplaying)) {
+        if (!replaying) {
           deliverProcessMessage(
             this.buildLiveProcessMessage(session, historyMsg, mergedUserInput),
           );
@@ -1210,14 +1212,19 @@ export class SessionManager {
     };
 
     const drainProcessMessages = async (
-      firstMessage: ServerMessage,
+      firstMessage: ProcessEvent,
     ): Promise<void> => {
       processingAsyncProcessMessage = true;
       const run = (async () => {
-        let nextMessage: ServerMessage | undefined = firstMessage;
-        while (nextMessage) {
-          await processMessage(nextMessage);
-          nextMessage = pendingProcessMessages.shift();
+        try {
+          let nextMessage: ProcessEvent | undefined = firstMessage;
+          while (nextMessage) {
+            await processMessage(nextMessage);
+            nextMessage = pendingProcessMessages.shift();
+          }
+        } finally {
+          // Release the queue in the same tick as the last empty check.
+          processingAsyncProcessMessage = false;
         }
       })();
       this.pendingMessageDrains.set(id, run);
@@ -1227,7 +1234,6 @@ export class SessionManager {
         if (this.pendingMessageDrains.get(id) === run) {
           this.pendingMessageDrains.delete(id);
         }
-        processingAsyncProcessMessage = false;
       }
     };
 
@@ -1244,22 +1250,26 @@ export class SessionManager {
         return hasMarkdownImages(assistantTextBlocks(msg.message.content));
       }
       if (msg.type !== "tool_result" || !this.imageStore) return false;
-      if (this.imageStore.extractImagePaths(msg.content).length > 0) {
+      if ((msg.replayImagePaths ?? this.imageStore.extractImagePaths(msg.content)).length > 0) {
         return true;
       }
       return Boolean(msg.rawContentBlocks && this.galleryStore);
     };
 
     proc.on("message", (msg) => {
+      const event = {
+        message: msg,
+        replaying: proc instanceof AntigravityProcess && proc.isReplaying,
+      };
       if (processingAsyncProcessMessage) {
-        pendingProcessMessages.push(msg);
+        pendingProcessMessages.push(event);
         return;
       }
       if (processMessageMayAwait(msg)) {
-        void drainProcessMessages(msg);
+        void drainProcessMessages(event);
         return;
       }
-      void processMessage(msg);
+      void processMessage(event);
     });
 
     proc.on("status", (status) => {
@@ -2093,6 +2103,7 @@ export class SessionManager {
     }
     if (inheritedTranscript && inheritedTranscript.length > 0) {
       target.antigravityTranscript = inheritedTranscript;
+      target.antigravityEvictedDigest = source.antigravityEvictedDigest;
     }
     target.olderHistoryDropped = source.olderHistoryDropped;
     return true;
@@ -2221,6 +2232,7 @@ export class SessionManager {
   private appendHistoryToSession(
     session: SessionInfo,
     msg: ServerMessage,
+    replayImagePaths?: string[],
   ): HistoryEntry {
     const entry = {
       seq: session.historyRevision + 1,
@@ -2245,7 +2257,7 @@ export class SessionManager {
       session.codexLatestUserInput = msg;
     }
     if (session.provider === "antigravity") {
-      this.appendAntigravityTranscript(session, msg);
+      this.appendAntigravityTranscript(session, msg, replayImagePaths);
     }
     this.trimHistory(session);
     return entry;
@@ -2256,6 +2268,7 @@ export class SessionManager {
   private appendAntigravityTranscript(
     session: SessionInfo,
     msg: ServerMessage,
+    replayImagePaths?: string[],
   ): void {
     let item: SessionHistoryMessage | null = null;
     if (msg.type === "user_input") {
@@ -2265,6 +2278,8 @@ export class SessionManager {
         ...(msg.timestamp ? { timestamp: msg.timestamp } : {}),
         ...(msg.isMeta ? { isMeta: true } : {}),
         ...(msg.imageCount ? { imageCount: msg.imageCount } : {}),
+        ...(msg.images?.length ? { images: msg.images } : {}),
+        ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
         content: msg.text,
       };
     } else if (msg.type === "assistant") {
@@ -2283,14 +2298,16 @@ export class SessionManager {
       );
       item = {
         role: "assistant",
-        ...(msg.messageUuid ? { uuid: msg.messageUuid } : {}),
+        uuid: msg.messageUuid ?? msg.message.id,
         content: blocks,
       };
     } else if (msg.type === "tool_result") {
       item = {
         role: "tool_result",
         toolUseId: msg.toolUseId,
+        ...(replayImagePaths ? { imagePaths: replayImagePaths } : {}),
         ...(msg.toolName ? { toolName: msg.toolName } : {}),
+        ...(msg.images?.length ? { images: msg.images } : {}),
         content: msg.content,
       };
     } else if (msg.type === "context_compaction") {
@@ -2310,16 +2327,11 @@ export class SessionManager {
     if (!item) return;
     session.antigravityTranscript ??= [];
     session.antigravityTranscript.push(item);
-    if (
-      session.antigravityTranscript.length >
-      SessionManager.MAX_ANTIGRAVITY_TRANSCRIPT
-    ) {
-      session.antigravityTranscript.splice(
-        0,
-        session.antigravityTranscript.length -
-          SessionManager.MAX_ANTIGRAVITY_TRANSCRIPT,
-      );
-    }
+    session.antigravityEvictedDigest = trimAntigravityTranscript(
+      session.antigravityTranscript,
+      session.antigravityEvictedDigest,
+      SessionManager.MAX_ANTIGRAVITY_TRANSCRIPT,
+    );
   }
 
   private mergeUserInputIntoHistory(

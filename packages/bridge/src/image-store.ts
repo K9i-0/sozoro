@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
-import { extname, isAbsolute, resolve } from "node:path";
+import { constants, lstat, open, readFile, stat } from "node:fs/promises";
+import { dirname, extname, isAbsolute, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import sharp from "sharp";
 
@@ -229,6 +229,35 @@ export class ImageStore {
       console.warn(`[image-store] Failed to register base64 image:`, err);
       return null;
     }
+  }
+
+  /** Replay artifacts must stay in the original directory even on a later
+   * page read. No project-relative fallback or symlink traversal. */
+  async registerArtifactImages(paths: readonly string[], directory?: string): Promise<ImageRef[]> {
+    const refs: ImageRef[] = [];
+    if (!directory) return refs;
+    for (const path of paths) {
+      if (!isAbsolute(path) || dirname(resolve(path)) !== resolve(directory)) continue;
+      const mimeType = MIME_TYPES[extname(path).toLowerCase()];
+      if (!mimeType) continue;
+      try {
+        if (!(await lstat(directory)).isDirectory()) continue;
+        const before = await lstat(path);
+        if (!before.isFile() || before.size > MAX_FILE_SIZE) continue;
+        const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+          const current = await file.stat();
+          if (!current.isFile() || current.size > MAX_FILE_SIZE ||
+              current.ino !== before.ino || current.dev !== before.dev) continue;
+          refs.push(this.storeBuffer(await file.readFile(), mimeType));
+        } finally {
+          await file.close();
+        }
+      } catch {
+        // A missing or replaced artifact must never prevent text restoration.
+      }
+    }
+    return refs;
   }
 
   /** Read files from disk and store them using content-addressed ids. */
