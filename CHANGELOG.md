@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.232.1] - 2026-12-14
+
+### Fixed
+
+- Bot chat now tells you when a follow-up was not sent because a worker still owes a reply, and when to try again.
+
+### Changed
+
+- The app now recommends Bridge 1.154.0 for reliable worker replies and automatic bot note cleanup.
+
 ## [1.232.0] - 2026-12-14
 
 ### Added
