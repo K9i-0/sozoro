@@ -82,6 +82,7 @@ Bot 編集画面の「完了したワーカーセッションを積極的に閉�
 
 表示方法を変えたときの挙動は次のとおり。
 
+- **Bot の並び順**。同じ Bridge の一覧と横並びのアイコンで共有する。対応 Bridge で Bot が2件以上あるとき、一覧のメニューから「Bot を並べ替え」を開き、ハンドルをドラッグするたびに保存する。旧アプリの端末内の順序は移行しない。旧 Bridge では受信順に表示し、並べ替えを隠す。
 - **タブの並び順**。既定は左が「セッション」、右が「Bots」。設定で左を「Bots」に変更できる。左右を入れ替えても表示中のタブは維持する。起動時に開く画面の設定とは切り離す。
 - **マルチペイン**。「非表示」を優先し、表示する場合は端末の種類によらずストーリー型を使う。選択した bot のチャットは通常のセッションと同じペインに開く。シングルペイン用の表示方法とタブ順は端末ごとに保持し、ウィンドウ幅などが変わってシングルペインに戻ったときに復元する。
 - Bridge の bot 機能がオンで、端末でも表示を選んだ場合に限り、未作成なら最初の bot を作る入口を用意する。端末で非表示にしても Bridge の bot やスケジュールは停止せず、worker は通常のセッションとして表示する。
@@ -394,12 +395,13 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 ## 互換性
 
 - **Bot 機能自身の互換性方針（暫定）**：アプリで Bot 機能を既定 ON にするまでは利用者本人のみを想定し、Bot 機能の既存ユーザー向け後方互換は考慮しない（今回は既定非表示／OFF を維持する）。**Bot 以外のプロトコル・機能の互換性方針は変更しない。**
-- [プロトコル v1 の追加規則](protocol-versioning.md)に従い、Bridge は `protocolCapabilities` に本体の `bots_v1`、後方互換の `bot_watches_v1`、エフォートの `bot_effort_v1`、人格の `bot_persona_v1`、スケジュールの `bot_schedules_v1`、承認絞り込みの `bot_auto_delegate_v1`、過去セッション検索・再開の `bot_resume_v1`、Bot 権限・ワーカー設定の `bot_permissions_v1`、試験設定時は通話の `bot_calls_v1` を載せる。機能オフなら広告しない。接続し直すたびに再判定し、未対応の操作を隠す。
+- [プロトコル v1 の追加規則](protocol-versioning.md)に従い、Bridge は `protocolCapabilities` に本体の `bots_v1`、後方互換の `bot_watches_v1`、エフォートの `bot_effort_v1`、人格の `bot_persona_v1`、スケジュールの `bot_schedules_v1`、承認絞り込みの `bot_auto_delegate_v1`、過去セッション検索・再開の `bot_resume_v1`、Bot 権限・ワーカー設定の `bot_permissions_v1`、一覧の並べ替えの `bot_order_v1`、試験設定時は通話の `bot_calls_v1` を載せる。機能オフなら広告しない。接続し直すたびに再判定し、未対応の操作を隠す。
 - `bot_auto_delegate_v1` / `bot_resume_v1` の後方互換:
   - 旧 Bridge（未広告）に接続した新アプリは、中断カード上の「再開」ボタンや `starting` 中の取り消しボタンを隠し、従来の操作だけを送る。
   - 新 Bridge が返す `BotOperation` の `providerReview`（プロバイダーが手動確認を要求した場合のみ true） / `executionMode` / `interruptedReason` / `previousStatus` / `reconnected` や `action.kind: "resume"` は追加項目であり、旧アプリ・旧 `state.json` との互換性を保つ。
 - `bot_effort_v1` があるときだけ作成・更新の `config.effort` を送り、空文字で指定を解除する。旧アプリから省略された場合は同じモデルなら設定を維持し、モデル変更時は解除する。旧 Bridge には従来の `config.model` だけを送り、エフォート選択には更新が必要と表示する。過去に手入力したモデルや公開終了した組み合わせも、設定を変えずに名前などを編集する場合は維持する。新しい組み合わせは Bridge でも検証し、不正なら `unsupported_effort` を返す。
 - `bot_persona_v1` があるときだけ編集画面に「人格」欄を表示し、作成・更新の `config.persona` を送る（空文字でクリア）。旧アプリから省略された場合は更新時に既存の `persona` を維持し、作成時は空文字とする。
+- `bot_order_v1` の `reorder` は `botId` を `beforeId` の直前に移す。`beforeId: null` なら末尾。Bridge が受け付けた順に現在の配列に適用し、対象や移動先が削除済みなら拒否する。一覧全体を送らないので、他端末での追加や無関係な並べ替えは失われない。既存の登録ファイル内の配列順をそのまま永続化し、追加は末尾、削除は該当要素だけを取り除く。プロフィールの版や更新時刻は変えず、保存後の `bot_update` で各端末に再取得を促す。
 - `bot_permissions_v1` があるときだけ編集画面に「詳細設定」を表示し、`config.permissionMode`（Bot 本人：Codex は `autoReview` / `fullAccess`、Antigravity は `auto` / `bypassPermissions`）と `config.workerSettings`（プロバイダーごとの `model` / `effort` / `permissionMode`：Codex は `default` / `autoReview` / `fullAccess`、Antigravity は `default` / `acceptEdits` / `auto` / `bypassPermissions`）を送る。既定値・空文字は既定（Auto）へ正規化して保存する。旧アプリから省略された場合は更新時に既存設定を維持する。Codex Bot の権限を変更したときは次回から新しいスレッドで開始し（履歴・記憶・人格は維持）、進行中のターンは中断しない。権限・ワーカー設定の変更は編集画面からのみ受け付ける。
 - `bot_schedules_v1` と `bot_watches_v1` の共存：
   - 新 Bridge は両方のケーパビリティを広告し、起動時に旧 `state.json` の `watches` を `schedules` へ自動移行する。旧クライアント互換のため `summary.watchCount`（`schedules.length + watches.length`）と旧コマンド（`watch` / `pauseWatch` / `resumeWatch` / `removeWatch`）を引き続き受け付け、新クライアント向けに `scheduleCount` と `schedules`・`dryRunSchedule`・`chat.scheduleContext` を提供する。

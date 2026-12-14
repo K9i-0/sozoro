@@ -189,6 +189,7 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("icon"), botId, revision: id }),
   z.strictObject({ op: z.literal("update"), botId, version, config, icon: iconInput.optional(),
     forget: z.array(z.uuid()).max(64).optional() }),
+  z.strictObject({ op: z.literal("reorder"), botId, beforeId: botId.nullable() }),
   z.strictObject({ op: z.literal("delete"), botId, version }),
   z.strictObject({ op: z.literal("reset"), botId, version }),
   z.strictObject({ op: z.literal("dismissIssue"), botId, token: id, operationId: id.optional() }),

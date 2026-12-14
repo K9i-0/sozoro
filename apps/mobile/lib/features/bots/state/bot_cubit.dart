@@ -329,35 +329,40 @@ class BotCubit extends Cubit<BotState> {
     });
   }
 
-  String _orderKey(String id) => 'bot_order_v1:$id';
+  bool get canReorder =>
+      state.ready && capabilities()?.contains('bot_order_v1') == true;
 
-  List<BotProfile> _orderedBots(List<BotProfile> bots) {
-    final id = bridgeId;
-    if (id == null) return bots;
-    final key = _orderKey(id);
-    final saved = prefs.getStringList(key);
-    if (saved == null) return bots;
-
-    // Keep new bots in Bridge order at the end, then remember that order
-    // so subsequent activity updates cannot shuffle them.
-    final remaining = {for (final bot in bots) bot.id: bot};
-    final ordered = [
-      for (final botId in saved) ?remaining.remove(botId),
-      ...remaining.values,
-    ];
-    final ids = ordered.map((bot) => bot.id).toList();
-    if (!listEquals(saved, ids)) unawaited(prefs.setStringList(key, ids));
-    return ordered;
-  }
-
-  void reorderBots(String id, int from, int to) {
-    if (!state.ready || bridgeId != id || from == to) return;
-    final bots = state.bots.toList();
-    bots.insert(to, bots.removeAt(from));
+  Future<void> reorderBots(
+    String id,
+    List<BotProfile> displayed,
+    int from,
+    int to,
+  ) async {
+    if (!canReorder || bridgeId != id || from == to) return;
+    final original = state.bots;
+    if (!listEquals(
+      displayed.map((b) => b.id).toList(),
+      original.map((b) => b.id).toList(),
+    )) {
+      return;
+    }
+    final bots = original.toList();
+    final moved = bots.removeAt(from);
+    final beforeId = bots.elementAtOrNull(to)?.id;
+    bots.insert(to, moved);
     emit(state.copyWith(bots: bots));
-    unawaited(
-      prefs.setStringList(_orderKey(id), bots.map((b) => b.id).toList()),
-    );
+    final generation = _generation;
+    try {
+      await send('reorder', id: moved.id, args: {'beforeId': beforeId});
+    } catch (_) {
+      if (!isClosed && generation == _generation) {
+        if (listEquals(state.bots, bots)) {
+          emit(state.copyWith(bots: original));
+        }
+        _schedule();
+      }
+      rethrow;
+    }
   }
 
   bool _firstBot = true;
@@ -408,7 +413,7 @@ class BotCubit extends Cubit<BotState> {
         state.copyWith(
           restoring: false,
           loaded: true,
-          bots: _orderedBots(bots),
+          bots: bots,
           projects: projects,
           error: null,
           threads: threads,

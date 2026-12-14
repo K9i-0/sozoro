@@ -56,6 +56,7 @@ class _Fixture {
         'bridgeInstanceId': id,
         'protocolCapabilities': [
           if (supportsBots) 'bots_v1',
+          if (supportsBots && id == 'home') 'bot_order_v1',
           if (correlation) 'project_request_correlation_v1',
         ],
         'sessions': [],
@@ -161,7 +162,7 @@ void main() {
   final error = find.byType(BotErrorBanner);
 
   testWidgets(
-    'drag order survives refresh, membership changes and bridge switches',
+    'drag sends a move and follows Bridge order across refresh and reconnect',
     (tester) async {
       final f = _Fixture();
       await f.mount(tester, list: true);
@@ -186,12 +187,27 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await f.cubit.prefs.setStringList('bot_order_v1:home', ['a', 'b']);
       await snapshot('ba');
       expect(ids(), ['b', 'a']);
       await tester.tap(menu);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reorder bots'));
       await tester.pumpAndSettle();
+      // A different client reorders while this drag is in progress.
+      final interrupted = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('bot_drag_b'))),
+      );
+      await interrupted.moveBy(const Offset(0, 32));
+      await tester.pump();
+      await snapshot('ab');
+      await interrupted.moveBy(const Offset(0, 20));
+      await interrupted.up();
+      await tester.pumpAndSettle();
+      expect(f.requests.containsKey('reorder'), isFalse);
+      expect(ids(), ['a', 'b']);
+      await snapshot('ba');
+
       final drag = await tester.startGesture(
         tester.getCenter(find.byKey(const ValueKey('bot_drag_b'))),
       );
@@ -204,16 +220,38 @@ void main() {
       await drag.up();
       await tester.pumpAndSettle();
       expect(ids(), ['a', 'b']);
+      expect(f.requests['reorder']!['command'], {
+        'op': 'reorder',
+        'botId': 'b',
+        'beforeId': null,
+      });
+      f.reply('reorder', {});
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('bot_order_done')));
       await tester.pumpAndSettle();
-      await f.cubit.prefs.reload();
+
       await snapshot('cbad');
-      expect(ids(), ['a', 'b', 'c', 'd']);
+      expect(ids(), ['c', 'b', 'a', 'd']);
       await snapshot('dac');
-      expect(ids(), ['a', 'c', 'd']);
+      expect(ids(), ['d', 'a', 'c']);
       await snapshot('dca', bridge: 'other');
       expect(ids(), ['d', 'c', 'a']);
-      await snapshot('dca', bridge: 'home');
+      expect(menu, findsNothing);
+      await snapshot('acd', bridge: 'home');
+      expect(menu, findsOneWidget);
+      expect(ids(), ['a', 'c', 'd']);
+      final failed = f.cubit.reorderBots(
+        f.cubit.bridgeId!,
+        f.cubit.state.bots,
+        2,
+        0,
+      );
+      final rejected = expectLater(failed, throwsA(isA<BotException>()));
+      await tester.pump();
+      expect(f.requests['reorder']!['command']['beforeId'], 'a');
+      f.reply('reorder', {}, error: 'bot_not_found');
+      await tester.pump();
+      await rejected;
       expect(ids(), ['a', 'c', 'd']);
       f.bridge.disconnect();
       await tester.pump();

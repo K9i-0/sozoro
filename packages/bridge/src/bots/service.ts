@@ -223,7 +223,7 @@ export class BotService {
   get capabilities(): string[] {
     return this.active ? [
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1",
+      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1",
       ...(this.callsEnabled ? ["bot_calls_v1"] : []),
     ] : [];
   }
@@ -655,6 +655,25 @@ export class BotService {
     }
     const bot = this.store.bot(cmd.botId);
     switch (cmd.op) {
+      case "reorder": {
+        const before = cmd.beforeId === null ? null : this.store.bot(cmd.beforeId);
+        requireBot(before !== bot);
+        const bots = this.store.bots;
+        const from = bots.indexOf(bot);
+        if ((bots[from + 1] ?? null) === before) return {};
+        bots.splice(from, 1);
+        bots.splice(before ? bots.indexOf(before) : bots.length, 0, bot);
+        try {
+          this.store.save();
+        } catch (error) {
+          bots.splice(bots.indexOf(bot), 1);
+          bots.splice(from, 0, bot);
+          throw error;
+        }
+        // Reordering is not bot activity. Preserve updatedAt and profile version.
+        this.server.broadcast({ type: "bot_update", botId: bot.id });
+        return {};
+      }
       case "get": return this.detail(bot);
       case "icon": {
         requireBot(bot.icon?.revision === cmd.revision);
