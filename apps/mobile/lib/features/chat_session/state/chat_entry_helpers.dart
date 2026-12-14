@@ -166,6 +166,8 @@ String? entryStableKey(ChatEntry entry) {
 
 String? serverMessageStableKey(ServerMessage message) {
   switch (message) {
+    case ContextCompactionMessage(id: final id?) when id.isNotEmpty:
+      return 'compaction:$id';
     case AssistantServerMessage(:final messageUuid, :final message):
       final stableId = (messageUuid != null && messageUuid.isNotEmpty)
           ? messageUuid
@@ -186,8 +188,25 @@ String? serverMessageStableKey(ServerMessage message) {
   }
 }
 
-String assistantContentSignature(AssistantMessage message) {
+// Claude can split a reply into several blocks with one message id.
+// Codex can add thinking to the live text only. Preserve distinct blocks
+// while still matching a replay of that text and an empty placeholder.
+bool sameAssistantBlock(AssistantMessage a, AssistantMessage b) {
+  if (!hasRenderableAssistantContent(a) || !hasRenderableAssistantContent(b)) {
+    return true;
+  }
+  if (assistantContentSignature(a) == assistantContentSignature(b)) return true;
+  final body = assistantContentSignature(a, includeThinking: false);
+  return body.isNotEmpty &&
+      body == assistantContentSignature(b, includeThinking: false);
+}
+
+String assistantContentSignature(
+  AssistantMessage message, {
+  bool includeThinking = true,
+}) {
   return message.content
+      .where((content) => includeThinking || content is! ThinkingContent)
       .map((content) {
         return switch (content) {
           TextContent(:final text) => 'text:$text',

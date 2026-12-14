@@ -102,19 +102,6 @@ class ChatStateUpdate {
   /// duplicate messages.
   final bool replaceEntries;
 
-  /// UUID update for an existing user entry. When the SDK echoes back a
-  /// user_input with a UUID, we update the locally-added UserChatEntry rather
-  /// than creating a duplicate.
-  final ({
-    String text,
-    String uuid,
-    String? clientMessageId,
-    int imageCount,
-    List<String> imageUrls,
-    String? timestamp,
-  })?
-  userUuidUpdate;
-
   const ChatStateUpdate({
     this.status,
     this.permissionMode,
@@ -156,7 +143,6 @@ class ChatStateUpdate {
     this.claudeSessionId,
     this.toolUseIdsToHide = const {},
     this.replaceEntries = false,
-    this.userUuidUpdate,
   });
 }
 
@@ -334,45 +320,11 @@ class ChatMessageHandler {
           entriesToAdd: [ServerChatEntry(msg)],
           toolUseIdsToHide: precedingToolUseIds.toSet(),
         );
-      case UserInputMessage(
-        :final text,
-        :final clientMessageId,
-        :final userMessageUuid,
-        :final isSynthetic,
-        :final isMeta,
-        :final imageCount,
-        :final imageUrls,
-        :final attachments,
-        :final timestamp,
-      ):
-        // Skip synthetic and meta messages (e.g. plan approval, Task agent
-        // prompts, skill loading prompts).
-        if (isSynthetic || isMeta) return const ChatStateUpdate();
-        if (userMessageUuid != null) {
-          // SDK echoed user message with UUID — update existing entry's UUID
-          // so it becomes rewindable, instead of adding a duplicate.
-          return ChatStateUpdate(
-            userUuidUpdate: (
-              text: text,
-              uuid: userMessageUuid,
-              clientMessageId: clientMessageId,
-              imageCount: imageCount,
-              imageUrls: imageUrls,
-              timestamp: timestamp,
-            ),
-          );
-        }
-        // No UUID — add as new entry (fallback)
-        return ChatStateUpdate(
-          entriesToAdd: [
-            UserChatEntry(
-              text,
-              clientMessageId: clientMessageId,
-              attachments: attachments,
-              status: MessageStatus.sent,
-            ),
-          ],
-        );
+      case UserInputMessage():
+        if (msg.isSynthetic || msg.isMeta) return const ChatStateUpdate();
+        // Local echoes and remote inputs carry the same fields. The cubit
+        // reconciles both by client id / provider UUID before appending.
+        return ChatStateUpdate(entriesToAdd: [_userEntry(msg)]);
       case InputAckMessage(:final queued, :final clientMessageId):
         return ChatStateUpdate(
           markUserMessagesSent: true,
@@ -668,7 +620,7 @@ class ChatMessageHandler {
             .toList();
         final imageUrls = m.images.map((image) => image.url).toList();
         final imageCount = m.imageCount > 0 ? m.imageCount : imageUrls.length;
-        if (texts.isNotEmpty || imageCount > 0) {
+        if (texts.isNotEmpty || imageCount > 0 || m.attachments.isNotEmpty) {
           final joined = texts.join('\n');
           entries.add(
             UserChatEntry(
@@ -678,6 +630,7 @@ class ChatMessageHandler {
               messageUuid: m.uuid,
               imageCount: imageCount,
               imageUrls: imageUrls,
+              attachments: m.attachments,
             ),
           );
         }
@@ -704,6 +657,21 @@ class ChatMessageHandler {
       claudeSessionId: claudeSessionId,
     );
   }
+
+  UserChatEntry _userEntry(UserInputMessage input) => UserChatEntry(
+    input.text,
+    status: MessageStatus.sent,
+    clientMessageId: input.clientMessageId,
+    messageUuid: input.userMessageUuid,
+    imageCount: input.imageCount > 0
+        ? input.imageCount
+        : input.imageUrls.length,
+    imageUrls: input.imageUrls,
+    attachments: input.attachments,
+    timestamp: input.timestamp == null
+        ? null
+        : DateTime.tryParse(input.timestamp!)?.toLocal(),
+  );
 
   ChatStateUpdate _handleHistory(
     List<ServerMessage> messages, {
@@ -751,23 +719,9 @@ class ChatMessageHandler {
       } else if (m is UserInputMessage) {
         // Skip synthetic and meta messages
         if (m.isSynthetic || m.isMeta) continue;
-        // Convert user_input to UserChatEntry with UUID and timestamp
-        final ts = m.timestamp != null
-            ? DateTime.tryParse(m.timestamp!)?.toLocal()
-            : null;
-        if (ts != null) lastKnownTs = ts;
-        entries.add(
-          UserChatEntry(
-            m.text,
-            status: MessageStatus.sent,
-            clientMessageId: m.clientMessageId,
-            messageUuid: m.userMessageUuid,
-            imageCount: m.imageCount,
-            imageUrls: m.imageUrls,
-            attachments: m.attachments,
-            timestamp: ts,
-          ),
-        );
+        final entry = _userEntry(m);
+        if (m.timestamp != null) lastKnownTs = entry.timestamp;
+        entries.add(entry);
       } else {
         // Don't add internal metadata messages as visible entries.
         // codex_settings is re-sent after every history sync.

@@ -155,6 +155,7 @@ vi.mock("./sdk-process.js", () => ({
 
 import { SessionManager } from "./session.js";
 import { AntigravityProcess } from "./antigravity-process.js";
+import { nextCodexUserTurnUuid } from "./websocket/shared.js";
 
 describe("SessionManager codex path", () => {
   it("preserves goal transitions queued during the initial lookup", async () => {
@@ -818,6 +819,12 @@ describe("SessionManager codex path", () => {
       text: "delegate this task",
       userMessageUuid: "codex:user-turn:1",
     });
+    expect(nextCodexUserTurnUuid(session!)).toBe("codex:user-turn:2");
+    session!.process.emit("message", {
+      type: "user_input", text: "next from another client", userMessageUuid: "other-id",
+    });
+    expect(session?.codexLatestUserInput?.userMessageUuid).toBe("codex:user-turn:2");
+    expect(nextCodexUserTurnUuid(session!)).toBe("codex:user-turn:3");
   });
 
   it("keeps history delta sequences isolated per running session", () => {
@@ -2772,6 +2779,20 @@ describe("SessionManager claude UUID backfill", () => {
     expect(merged?.text).toBe("check this screenshot");
   });
 
+  it("never attaches a real Claude prompt to an internal user message", () => {
+    const manager = new SessionManager(() => {});
+    const id = manager.create("/tmp/project-internal");
+    manager.appendHistory(id, { type: "user_input", text: "skill", isMeta: true });
+    sdkInstances[0].emit("message", {
+      type: "user_input", text: "visible", userMessageUuid: "real",
+    });
+    const users = manager.get(id)!.history.filter((msg) => msg.type === "user_input");
+    expect(users).toMatchObject([
+      { text: "skill", isMeta: true },
+      { text: "visible", userMessageUuid: "real" },
+    ]);
+  });
+
   it("SDK echo merge works for text-only user_input even when echo text changes", () => {
     const manager = new SessionManager(() => {});
     const sessionId = manager.create("/tmp/project-merge-text");
@@ -3311,6 +3332,37 @@ describe("SessionManager Claude session title", () => {
 describe("SessionManager Antigravity fork & autoReview metadata", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("keeps repeated live decisions separate from a replayed Antigravity turn", () => {
+    vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+    const manager = new SessionManager(() => {});
+    const id = manager.create("/workspace", undefined, undefined, undefined, "antigravity");
+    const session = manager.get(id)!;
+    const proc = session.process as AntigravityProcess;
+    proc.emit("message", {
+      type: "user_input", text: "continue", userMessageUuid: "antigravity:replay:1",
+    });
+    for (const clientMessageId of ["new", "new", "next"]) {
+      proc.emit("message", { type: "user_input", text: "continue", clientMessageId });
+    }
+    expect(session.history.filter((row) => row.type === "user_input")).toHaveLength(3);
+    expect(session.antigravityTranscript).toHaveLength(3);
+  });
+
+  it("exposes only metadata for attachment-only Antigravity queue items", () => {
+    vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+    const manager = new SessionManager(() => {});
+    const id = manager.create("/workspace", undefined, undefined, undefined, "antigravity");
+    const file = { name: "clip.mp4", mimeType: "video/mp4" };
+    const attachmentSummaries = [{ ...file, size: 3 }];
+    expect(manager.queueInput(id, {
+      itemId: "attachment", text: "", createdAt: "2026-12-01T00:00:00Z",
+      attachments: [{ ...file, base64: "YWJj" }], attachmentSummaries,
+    })).toBe(true);
+    const item = manager.summary(id)?.queuedInput;
+    expect(item?.attachmentSummaries).toEqual(attachmentSummaries);
+    expect(item).not.toHaveProperty("attachments");
   });
 
   it("preserves queued replay and media without delivering them as new activity", async () => {

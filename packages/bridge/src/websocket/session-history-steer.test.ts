@@ -41,7 +41,12 @@ describe("applyCodexCanonicalHistoryBaseline", () => {
         BridgeWebSocketServer.prototype.codexHistoryMessageIdentityKeys,
     } as unknown as BridgeWebSocketServer;
     // Live order: the tool call started, then the steered input arrived.
-    const live = [user("run it", 1), tool("t1"), user("a notice", 2), result("t1")];
+    const live = [
+      user("run it", 1),
+      tool("t1"),
+      { ...user("a notice", 2), clientMessageId: "local-id" },
+      result("t1"),
+    ];
     const session = {
       provider: "codex",
       history: [...live],
@@ -62,6 +67,7 @@ describe("applyCodexCanonicalHistoryBaseline", () => {
       entry.message.type === "user_input" ? entry.message.text : entry.message.type,
     );
     expect(texts).toEqual(["run it", "a notice", "assistant", "tool_result"]);
+    expect(canonical[1].message).toMatchObject({ clientMessageId: "local-id" });
     expect(session.history).toHaveLength(0);
   });
 

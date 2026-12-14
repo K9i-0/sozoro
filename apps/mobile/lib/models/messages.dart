@@ -1131,6 +1131,10 @@ class GalleryImage {
 
 class QueuedInputItem {
   final String? clientMessageId;
+
+  /// Local-only identity of a Codex send awaiting acknowledgement.
+  final String? expectedUserMessageUuid;
+  final List<MediaAttachmentSummary> attachments;
   final bool waitingForUsageLimit;
   final String? retryAt;
   final String itemId;
@@ -1143,6 +1147,8 @@ class QueuedInputItem {
 
   const QueuedInputItem({
     this.clientMessageId,
+    this.expectedUserMessageUuid,
+    this.attachments = const [],
     this.waitingForUsageLimit = false,
     this.retryAt,
     required this.itemId,
@@ -1157,6 +1163,10 @@ class QueuedInputItem {
   factory QueuedInputItem.fromJson(Map<String, dynamic> json) {
     return QueuedInputItem(
       clientMessageId: json['clientMessageId'] as String?,
+      attachments: [
+        for (final item in json['attachmentSummaries'] as List? ?? const [])
+          ?MediaAttachmentSummary.fromJsonOrNull(item),
+      ],
       waitingForUsageLimit: json['waitingForUsageLimit'] as bool? ?? false,
       retryAt: json['retryAt'] as String?,
       itemId: json['itemId'] as String? ?? '',
@@ -2781,7 +2791,7 @@ class ContextCompactionMessage implements ServerMessage {
   final int? preTokens;
   final int? postTokens;
 
-  /// Claude only. Codex summaries are not readable.
+  /// Claude and Antigravity can provide a readable summary.
   final String? summary;
   final String? timestamp;
 
@@ -6089,6 +6099,7 @@ class PastMessage {
   final String? toolUseId;
   final String? toolName;
   final List<ImageRef> images;
+  final List<MediaAttachmentSummary> attachments;
   final String? toolResultContent;
   final List<AssistantContent> content;
 
@@ -6106,6 +6117,7 @@ class PastMessage {
     this.toolUseId,
     this.toolName,
     this.images = const [],
+    this.attachments = const [],
     this.toolResultContent,
     required this.content,
     this.compaction,
@@ -6139,6 +6151,10 @@ class PastMessage {
               .toList() ??
           const [],
       toolResultContent: rawContent is String ? rawContent : null,
+      attachments: [
+        for (final item in json['attachments'] as List? ?? const [])
+          ?MediaAttachmentSummary.fromJsonOrNull(item),
+      ],
       content: contentList,
       compaction: json['role'] == 'compaction'
           ? ContextCompactionMessage.fromJson({

@@ -241,9 +241,14 @@ export function parseCodexUserTurnOrdinal(uuid: string | undefined): number | nu
   return Number.isInteger(ordinal) && ordinal > 0 ? ordinal : null;
 }
 
-export function countCodexUserTurnsInSession(session: SessionInfo): number {
+export function countCodexUserTurnsInSession(
+  session: SessionInfo,
+  { includeQueued = false } = {},
+): number {
   let count = 0;
-  let maxOrdinal = 0;
+  // A long tool run can push every user row out of the live window. The
+  // latest input can also exist in pastMessages, so only use its ordinal.
+  let maxOrdinal = parseCodexUserTurnOrdinal(session.codexLatestUserInput?.userMessageUuid) ?? 0;
 
   const observe = (uuid?: string): void => {
     count += 1;
@@ -268,12 +273,18 @@ export function countCodexUserTurnsInSession(session: SessionInfo): number {
       observe(message.userMessageUuid);
     }
   }
+  if (includeQueued && session.queuedInput) {
+    observe(session.queuedInput.userMessageUuid);
+  }
 
   return Math.max(count, maxOrdinal);
 }
 
-export function nextCodexUserTurnUuid(session: SessionInfo): string {
-  return codexUserTurnUuid(countCodexUserTurnsInSession(session) + 1);
+export function nextCodexUserTurnUuid(
+  session: SessionInfo,
+  options?: { includeQueued?: boolean },
+): string {
+  return codexUserTurnUuid(countCodexUserTurnsInSession(session, options) + 1);
 }
 
 export function normalizeHistoryContent(

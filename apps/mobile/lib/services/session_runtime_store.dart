@@ -241,6 +241,9 @@ class SessionRuntimeStore {
       target._messageSeqs
         ..clear()
         ..addAll(source._messageSeqs);
+      target.olderHistoryAvailable = source.olderHistoryAvailable;
+    } else if (source.olderHistoryAvailable) {
+      target.olderHistoryAvailable = true;
     }
     target.historySeq = source.historySeq;
     target.cachedHistorySeq = source.cachedHistorySeq;

@@ -8,7 +8,6 @@ import { join, resolve } from "node:path";
 import {
   pathToSlug,
   claudeAbandonedBranchUuids,
-  codexUserTurnUuid,
   isCodexUserTurnUuid,
   getClaudeSessionAiTitle,
   renameClaudeSession,
@@ -45,7 +44,6 @@ import type {
   AssistantToolUseContent,
   AutoReviewMetadata,
   MediaAttachmentInput,
-  MediaAttachmentSummary,
   Provider,
   QueuedInputItem,
   CodexGoal,
@@ -222,7 +220,6 @@ export interface QueuedSessionInput extends QueuedInputItem {
   }>;
   imageRefs?: ImageRef[];
   attachments?: MediaAttachmentInput[];
-  attachmentSummaries?: MediaAttachmentSummary[];
 }
 
 export function providerLabel(provider: Provider): string {
@@ -411,6 +408,7 @@ function publicQueuedInput(item?: QueuedSessionInput): QueuedInputItem | undefin
     createdAt: item.createdAt,
     ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
     ...(item.imageCount ? { imageCount: item.imageCount } : {}),
+    ...(item.attachmentSummaries?.length ? { attachmentSummaries: item.attachmentSummaries } : {}),
     ...(item.skills?.length ? { skills: item.skills } : {}),
     ...(item.mentions?.length ? { mentions: item.mentions } : {}),
   };
@@ -2460,6 +2458,12 @@ export class SessionManager {
     if (existing.type !== "user_input" || incoming.type !== "user_input") {
       return false;
     }
+    // Internal messages are hidden by the client. A visible input merged
+    // into one would disappear, even if it has a real provider UUID.
+    if (
+      (existing.isMeta === true) !== (incoming.isMeta === true) ||
+      (existing.isSynthetic === true) !== (incoming.isSynthetic === true)
+    ) return false;
 
     const existingClientId =
       "clientMessageId" in existing ? existing.clientMessageId : undefined;
@@ -2477,7 +2481,11 @@ export class SessionManager {
       return true;
     }
 
-    if (session.provider !== "codex" && !existingUuid && incomingUuid) {
+    // ACP replays numbered turns. Live decisions carry separate client ids
+    // and must never be consumed as text echoes of those earlier turns.
+    if (session.provider === "antigravity") return false;
+
+    if (session.provider === "claude" && !existingUuid && incomingUuid) {
       return true;
     }
 
@@ -2557,45 +2565,9 @@ export class SessionManager {
     session.codexUserTurnUuidByRawId ??= new Map<string, string>();
     const existing = session.codexUserTurnUuidByRawId.get(rawId);
     if (existing) return existing;
-    const uuid = this.nextCodexUserTurnUuid(session);
+    const uuid = nextCodexUserTurnUuid(session, { includeQueued: true });
     session.codexUserTurnUuidByRawId.set(rawId, uuid);
     return uuid;
-  }
-
-  private nextCodexUserTurnUuid(session: SessionInfo): string {
-    let maxOrdinal = 0;
-    let userTurnCount = 0;
-
-    const observe = (uuid?: string): void => {
-      userTurnCount += 1;
-      if (!isCodexUserTurnUuid(uuid)) return;
-      const ordinal = Number(uuid.slice("codex:user-turn:".length));
-      if (Number.isInteger(ordinal)) {
-        maxOrdinal = Math.max(maxOrdinal, ordinal);
-      }
-    };
-
-    for (const message of session.pastMessages ?? []) {
-      if (!message || typeof message !== "object") continue;
-      const item = message as {
-        role?: unknown;
-        uuid?: unknown;
-        isMeta?: unknown;
-      };
-      if (item.role !== "user" || item.isMeta === true) continue;
-      observe(typeof item.uuid === "string" ? item.uuid : undefined);
-    }
-
-    for (const message of session.history) {
-      if (message.type !== "user_input") continue;
-      observe(
-        "userMessageUuid" in message ? message.userMessageUuid : undefined,
-      );
-    }
-    if (session.queuedInput) {
-      observe(session.queuedInput.userMessageUuid);
-    }
-    return codexUserTurnUuid(Math.max(maxOrdinal, userTurnCount) + 1);
   }
 
   /**

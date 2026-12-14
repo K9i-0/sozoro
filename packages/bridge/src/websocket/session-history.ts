@@ -134,11 +134,23 @@ export function applyCodexCanonicalHistoryBaseline(
       liveEntries.splice(insertAt, 0, latestEntry);
     }
   }
+  // Codex does not preserve the app's send id. Carry it across a verified
+  // match even if the canonical order places a steer before its live tools.
+  const localInputs = new Map<string, Extract<ServerMessage, { type: "user_input" }>>();
+  for (const { message } of liveEntries) {
+    if (message.type === "user_input" && message.userMessageUuid && message.clientMessageId) {
+      localInputs.set(message.userMessageUuid, message);
+    }
+  }
   const canonicalUserUuids = new Set<string>();
   for (const entry of canonicalEntries) {
     const message = entry.message;
     if (message.type === "user_input" && message.userMessageUuid) {
       canonicalUserUuids.add(message.userMessageUuid);
+      const local = localInputs.get(message.userMessageUuid);
+      if (!message.clientMessageId && local && local.text === message.text) {
+        entry.message = { ...message, clientMessageId: local.clientMessageId };
+      }
     }
   }
 

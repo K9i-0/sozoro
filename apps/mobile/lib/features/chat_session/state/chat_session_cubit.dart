@@ -236,9 +236,22 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     };
   }, isBroadcast: true);
 
-  String _nextOptimisticCodexUserTurnUuid() {
-    final userTurnCount = state.entries.whereType<UserChatEntry>().length;
-    return 'codex:user-turn:${userTurnCount + 1}';
+  String? _nextOptimisticCodexUserTurnUuid() {
+    const prefix = 'codex:user-turn:';
+    var count = 0;
+    var highest = 0;
+    for (final entry in state.entries.whereType<UserChatEntry>()) {
+      if (entry.status == MessageStatus.failed) continue;
+      count++;
+      final uuid = entry.messageUuid;
+      if (uuid == null || !uuid.startsWith(prefix)) continue;
+      final ordinal = int.tryParse(uuid.substring(prefix.length)) ?? 0;
+      if (ordinal > highest) highest = ordinal;
+    }
+    // A trimmed window may contain only tools. Let the Bridge supply the
+    // ordinal instead of reusing an earlier turn's id.
+    if (state.olderHistoryAvailable && highest == 0) return null;
+    return '$prefix${(highest > count ? highest : count) + 1}';
   }
 
   static bool isOfflineQueuedInput(QueuedInputItem? item) =>
@@ -493,13 +506,14 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   void _restoreCachedRuntimeMessages() {
     final cachedMessages = _bridge.cachedSessionMessages(sessionId);
-    if (cachedMessages.isEmpty) return;
+    final olderHistoryAvailable = _bridge.cachedSessionOlderHistoryAvailable(
+      sessionId,
+    );
+    if (cachedMessages.isEmpty && !olderHistoryAvailable) return;
     try {
       final history = HistoryMessage(
         messages: cachedMessages,
-        olderHistoryAvailable: _bridge.cachedSessionOlderHistoryAvailable(
-          sessionId,
-        ),
+        olderHistoryAvailable: olderHistoryAvailable,
       );
       final update = _handler.handle(
         history,
@@ -543,7 +557,14 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
       final clientMessageId = json['clientMessageId'] as String?;
       final text = json['text'] as String? ?? '';
-      if (text.isEmpty && (json['images'] as List?)?.isEmpty != false) {
+      final attachments = _storedPayloads(json['attachments']);
+      final summaries = [
+        for (final item in attachments ?? const [])
+          ?MediaAttachmentSummary.fromJsonOrNull(item),
+      ];
+      if (text.isEmpty &&
+          (json['images'] as List?)?.isEmpty != false &&
+          summaries.isEmpty) {
         continue;
       }
       final queuedItemId = clientMessageId == null
@@ -577,9 +598,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           text: text,
           createdAt: createdAt,
           imageCount: imageCount,
+          attachments: summaries,
         );
       } else {
-        final attachments = _storedPayloads(json['attachments']);
         if (clientMessageId != null &&
             (imageCount > 0 || attachments != null)) {
           // Kept for a retry: a rejected message leaves the outbox.
@@ -594,6 +615,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             sessionId: sessionId,
             clientMessageId: clientMessageId,
             imageCount: imageCount,
+            attachments: summaries,
             status: wasAttempted ? MessageStatus.sending : MessageStatus.queued,
           ),
         );
@@ -1051,53 +1073,6 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       }
     }
 
-    // Apply UUID update from SDK echo (makes the user entry rewindable)
-    if (update.userUuidUpdate != null) {
-      final (
-        :text,
-        :uuid,
-        :clientMessageId,
-        :imageCount,
-        :imageUrls,
-        :timestamp,
-      ) = update.userUuidUpdate!;
-      final matchIndex = userEntryMatchIndex(
-        entries,
-        text: text,
-        imageCount: imageCount,
-        clientMessageId: clientMessageId,
-        messageUuid: uuid,
-      );
-      if (matchIndex != -1) {
-        final entry = entries[matchIndex] as UserChatEntry;
-        if (entry.messageUuid != uuid || entry.status != MessageStatus.sent) {
-          entries = [...entries];
-          entries[matchIndex] = entry.copyWith(
-            status: MessageStatus.sent,
-            messageUuid: uuid,
-          );
-          didModifyEntries = true;
-        }
-      } else {
-        entries = [
-          ...entries,
-          UserChatEntry(
-            text,
-            sessionId: sessionId,
-            clientMessageId: clientMessageId,
-            imageCount: imageCount,
-            imageUrls: imageUrls,
-            status: MessageStatus.sent,
-            messageUuid: uuid,
-            timestamp: timestamp == null
-                ? null
-                : DateTime.tryParse(timestamp)?.toLocal(),
-          ),
-        ];
-        didModifyEntries = true;
-      }
-    }
-
     // Add new entries (skip streaming entries — those go to StreamingState)
     final nonStreamingEntries = entriesToAdd
         .where((e) => e is! StreamingChatEntry)
@@ -1118,42 +1093,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       final reconciledEntries = _reconcileHistoryWithLiveEntries(
         existingNonPast: existingNonPast,
         historyEntries: mergedHistoryEntries,
+        trimmed:
+            originalMsg is HistoryMessage && originalMsg.olderHistoryAvailable,
       );
 
+      _restoreLocalUserData(existingNonPast, reconciledEntries);
       entries = [...pastEntries, ...reconciledEntries];
-
-      // Preserve local data (image bytes, timestamps) from existing entries
-      // that the server history does not contain.
-      // Match by messageUuid (preferred) or text content (fallback for
-      // entries whose UUID hasn't been assigned yet).
-      final existingUserData = <String, UserChatEntry>{};
-      for (final e in existingNonPast) {
-        if (e is UserChatEntry) {
-          if (e.messageUuid != null) {
-            existingUserData[e.messageUuid!] = e;
-          } else {
-            existingUserData['text:${e.text}'] = e;
-          }
-        }
-      }
-      if (existingUserData.isNotEmpty) {
-        for (int i = 0; i < entries.length; i++) {
-          final e = entries[i];
-          if (e is! UserChatEntry) continue;
-          final existing =
-              (e.messageUuid != null
-                  ? existingUserData[e.messageUuid!]
-                  : null) ??
-              existingUserData['text:${e.text}'];
-          if (existing == null) continue;
-          final needsImages =
-              e.imageBytesList.isEmpty && existing.imageBytesList.isNotEmpty;
-          final needsTimestamp = existing.timestamp != e.timestamp;
-          if (needsImages || needsTimestamp) {
-            entries[i] = _mergeEquivalentEntry(existing, e);
-          }
-        }
-      }
 
       didModifyEntries = true;
     } else if (nonStreamingEntries.isNotEmpty) {
@@ -1521,6 +1466,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   List<ChatEntry> _reconcileHistoryWithLiveEntries({
     required List<ChatEntry> existingNonPast,
     required List<ChatEntry> historyEntries,
+    required bool trimmed,
   }) {
     final lastUserIndex = existingNonPast.lastIndexWhere(
       (entry) => entry is UserChatEntry,
@@ -1528,19 +1474,33 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     final candidates = existingNonPast.skip(
       lastUserIndex == -1 ? 0 : lastUserIndex,
     );
-    final historyCurrentUserIndex = lastUserIndex == -1
+    var historyCurrentUserIndex = lastUserIndex == -1
         ? 0
         : historyEntries.lastIndexWhere(
-            (entry) => _entriesEquivalentForTurnBoundary(
+            (entry) => _entriesEquivalent(
               entry,
               existingNonPast[lastUserIndex],
+              allowWeakMatch: true,
             ),
           );
+    // Comparing content is only safe within a known turn. After a gap,
+    // identical replies on opposite sides of a marker must stay distinct.
+    final allowWeakMatch =
+        !trimmed || (lastUserIndex >= 0 && historyCurrentUserIndex >= 0);
     if (historyCurrentUserIndex == -1) {
-      return [
-        ...historyEntries,
-        ...candidates.where(shouldPreserveEntryAcrossHistoryReplace),
-      ];
+      final user = existingNonPast[lastUserIndex] as UserChatEntry;
+      if (!trimmed ||
+          user.status != MessageStatus.sent ||
+          _unackedLocalUserMessageIds.contains(user.clientMessageId)) {
+        return [
+          ...historyEntries,
+          ...candidates.where(shouldPreserveEntryAcrossHistoryReplace),
+        ];
+      }
+      // A long turn can push the user and even the entire cached interval
+      // out of the window. Reconcile confirmed rows from the start so an old
+      // marker can never fold a newer reply away after reconnect.
+      historyCurrentUserIndex = 0;
     }
 
     final reconciled = historyEntries.take(historyCurrentUserIndex).toList();
@@ -1551,7 +1511,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         historyEntries,
         candidate,
         start: historyIndex,
-        allowWeakMatch: true,
+        allowWeakMatch: allowWeakMatch,
       );
       if (matchIndex != -1) {
         reconciled.addAll(
@@ -1564,7 +1524,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         historyEntries,
         candidate,
         start: historyCurrentUserIndex,
-        allowWeakMatch: true,
+        allowWeakMatch: allowWeakMatch,
       );
       if (canonicalMatchIndex != -1) continue;
       if (!shouldPreserveEntryAcrossHistoryReplace(candidate)) continue;
@@ -1574,33 +1534,40 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     return reconciled;
   }
 
-  bool _entriesEquivalentForTurnBoundary(ChatEntry a, ChatEntry b) {
-    if (a is UserChatEntry && b is UserChatEntry) {
-      final aUuid = a.messageUuid;
-      final bUuid = b.messageUuid;
-      if (aUuid?.isNotEmpty == true && bUuid?.isNotEmpty == true) {
-        return aUuid == bUuid;
+  // Match local images, attachments and timestamps by identity. Older
+  // Bridges can omit ids, so allow a text match only if both snapshots
+  // contain a single candidate. Never transfer data into past_history.
+  void _restoreLocalUserData(List<ChatEntry> previous, List<ChatEntry> next) {
+    final byClientId = <String, UserChatEntry>{};
+    final byUuid = <String, UserChatEntry>{};
+    final byText = <String, UserChatEntry?>{};
+    for (final user in previous.whereType<UserChatEntry>()) {
+      if (user.clientMessageId case final id? when id.isNotEmpty) {
+        byClientId[id] = user;
       }
-      final aClientId = a.clientMessageId;
-      final bClientId = b.clientMessageId;
-      if (aClientId?.isNotEmpty == true && bClientId?.isNotEmpty == true) {
-        return aClientId == bClientId;
+      if (user.status == MessageStatus.failed) continue;
+      if (user.messageUuid case final uuid? when uuid.isNotEmpty) {
+        byUuid[uuid] = user;
       }
-      // A replayed Antigravity user turn carries a synthetic replay UUID while
-      // a newly sent message carries a clientMessageId; identical text must not
-      // conflate the new prompt with an earlier replayed turn.
-      final aIsReplay = aUuid?.startsWith('antigravity:replay:') == true;
-      final bIsReplay = bUuid?.startsWith('antigravity:replay:') == true;
-      if ((aIsReplay && bClientId?.isNotEmpty == true) ||
-          (bIsReplay && aClientId?.isNotEmpty == true)) {
-        return false;
-      }
-      return _entriesEquivalent(a, b, allowWeakMatch: true);
+      byText.update(user.text, (_) => null, ifAbsent: () => user);
     }
-    final aKey = entryStableKey(a);
-    final bKey = entryStableKey(b);
-    if (aKey != null && bKey != null) return aKey == bKey;
-    return _entriesEquivalent(a, b, allowWeakMatch: true);
+    final seen = <String>{};
+    for (final user in next.whereType<UserChatEntry>()) {
+      if (!seen.add(user.text)) byText.remove(user.text);
+    }
+    for (var i = 0; i < next.length; i++) {
+      final user = next[i];
+      if (user is! UserChatEntry) continue;
+      final local =
+          byClientId[user.clientMessageId] ??
+          byUuid[user.messageUuid] ??
+          byText[user.text];
+      if (local != null &&
+          !identical(local, user) &&
+          _entriesEquivalent(local, user, allowWeakMatch: true)) {
+        next[i] = _mergeEquivalentEntry(local, user);
+      }
+    }
   }
 
   List<ChatEntry> _dedupeSnapshotEntries(List<ChatEntry> entries) {
@@ -1693,6 +1660,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           : -1;
       if (insertBefore != -1) {
         next.insert(insertBefore, addition);
+      } else if (addition is UserChatEntry && addition.sessionId == null) {
+        next.add(addition.copyWith(sessionId: sessionId));
       } else {
         next.add(addition);
       }
@@ -1773,13 +1742,55 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           bClientMessageId?.isNotEmpty == true) {
         return aClientMessageId == bClientMessageId;
       }
+      // A rejected prompt never occupied a provider turn. Its provisional
+      // ordinal may now belong to another client, even with the same text.
+      if (a.status == MessageStatus.failed ||
+          b.status == MessageStatus.failed) {
+        return false;
+      }
+      if (a.messageUuid?.isNotEmpty == true &&
+          b.messageUuid?.isNotEmpty == true) {
+        if (a.messageUuid!.startsWith('codex:user-turn:') &&
+            a.text != b.text &&
+            (a.status != MessageStatus.sent ||
+                b.status != MessageStatus.sent)) {
+          return false;
+        }
+        return a.messageUuid == b.messageUuid;
+      }
+      // ACP's replay-only ids cannot identify later live sends.
+      if ((a.messageUuid?.startsWith('antigravity:replay:') == true &&
+              bClientMessageId?.isNotEmpty == true) ||
+          (b.messageUuid?.startsWith('antigravity:replay:') == true &&
+              aClientMessageId?.isNotEmpty == true)) {
+        return false;
+      }
     }
 
     final aKey = entryStableKey(a);
     final bKey = entryStableKey(b);
-    if (aKey != null && bKey != null && aKey == bKey) return true;
+    if (aKey != null && aKey == bKey) {
+      final first = assistantMessageFromEntry(a);
+      final second = assistantMessageFromEntry(b);
+      if (first == null || second == null) return true;
+      return sameAssistantBlock(first, second);
+    }
 
     if (allowWeakMatch) {
+      // A delta can backfill a UUID on a live message. Two distinct
+      // provider UUIDs, however, represent different messages.
+      if ((a, b)
+          case (
+            ServerChatEntry(
+              message: AssistantServerMessage(messageUuid: final first?),
+            ),
+            ServerChatEntry(
+              message: AssistantServerMessage(messageUuid: final second?),
+            ),
+          )
+          when first.isNotEmpty && second.isNotEmpty && first != second) {
+        return false;
+      }
       final aWeakKey = _entryWeakKey(a);
       final bWeakKey = _entryWeakKey(b);
       if (aWeakKey != null && bWeakKey != null) return aWeakKey == bWeakKey;
@@ -1879,6 +1890,14 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   }
 
   ChatEntry _mergeEquivalentEntry(ChatEntry existing, ChatEntry incoming) {
+    final first = assistantMessageFromEntry(existing);
+    final second = assistantMessageFromEntry(incoming);
+    if (first != null &&
+        second != null &&
+        !hasRenderableAssistantContent(first) &&
+        hasRenderableAssistantContent(second)) {
+      return incoming;
+    }
     if (existing is QuestionAnswerChatEntry &&
         incoming is QuestionAnswerChatEntry) {
       return QuestionAnswerChatEntry(
@@ -1907,7 +1926,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       final status = incoming.status == MessageStatus.sent
           ? MessageStatus.sent
           : existing.status;
-      final messageUuid = existing.messageUuid ?? incoming.messageUuid;
+      final messageUuid = incoming.messageUuid ?? existing.messageUuid;
       return UserChatEntry(
         text,
         sessionId: sessionId,
@@ -1935,17 +1954,41 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     if (item == null) return entries;
     final alreadyVisible = entries.any((entry) {
       if (entry is! UserChatEntry) return false;
-      if (clientMessageId != null && entry.clientMessageId == clientMessageId) {
-        return true;
+      // The same prompt can be sent several times while a turn is running.
+      // A previous delivery is never proof that this send is already shown.
+      if (clientMessageId != null) {
+        return entry.clientMessageId == clientMessageId;
       }
-      return entry.text == item.text && entry.status == MessageStatus.sent;
+      return entry.text == item.text &&
+          entry.imageCount == item.imageCount &&
+          entry.status == MessageStatus.sent;
     });
     if (alreadyVisible) return entries;
+    // On an older Bridge the canonical snapshot can arrive before the ack
+    // and omit the client id. Only reclaim the specific turn predicted at
+    // send time, never an earlier copy of the same prompt.
+    if (item.expectedUserMessageUuid case final uuid?) {
+      final index = entries.indexWhere(
+        (entry) =>
+            entry is UserChatEntry &&
+            entry.status == MessageStatus.sent &&
+            entry.clientMessageId == null &&
+            entry.messageUuid == uuid &&
+            entry.text == item.text &&
+            entry.imageCount == item.imageCount,
+      );
+      if (index != -1) {
+        final user = entries[index] as UserChatEntry;
+        return [...entries]
+          ..[index] = user.copyWith(clientMessageId: clientMessageId);
+      }
+    }
     final entry = UserChatEntry(
       item.text,
       sessionId: sessionId,
       clientMessageId: clientMessageId,
       imageCount: item.imageCount,
+      attachments: item.attachments,
       status: MessageStatus.sent,
     );
     final trailingEntry = entries.lastOrNull;
@@ -2103,6 +2146,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     final shouldAddLocalEntry =
         !usesQueue ||
         (!shouldUseOfflineQueuePanel && state.status == ProcessStatus.idle);
+    final expectedUuid = isCodex ? _nextOptimisticCodexUserTurnUuid() : null;
+    final summaries = [
+      if (attachments != null)
+        for (final file in attachments)
+          MediaAttachmentSummary(
+            name: file.name,
+            mimeType: file.mimeType,
+            size: file.bytes.length,
+          ),
+    ];
     if (shouldAddLocalEntry) {
       // Clear any lingering stream buffer from an interrupted/stopped turn so
       // the live StreamingBubble never renders beneath the newly sent prompt.
@@ -2114,17 +2167,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         sessionId: sessionId,
         clientMessageId: clientMessageId,
         imageBytesList: images?.map((i) => i.bytes).toList(),
-        attachments: attachments
-            ?.map(
-              (a) => MediaAttachmentSummary(
-                name: a.name,
-                mimeType: a.mimeType,
-                size: a.bytes.length,
-              ),
-            )
-            .toList(),
+        attachments: summaries,
         status: isOffline ? MessageStatus.queued : MessageStatus.sending,
-        messageUuid: isCodex ? _nextOptimisticCodexUserTurnUuid() : null,
+        messageUuid: expectedUuid,
       );
       if (!isOffline && isAntigravity) {
         _unackedLocalUserMessageIds.add(clientMessageId);
@@ -2136,6 +2181,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           queuedInput: QueuedInputItem(
             itemId: '$offlineQueuedInputPrefix$clientMessageId',
             text: text,
+            attachments: summaries,
             createdAt: DateTime.now().toUtc().toIso8601String(),
             imageCount: images?.length ?? 0,
             skills: structuredMentions.skills,
@@ -2159,6 +2205,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         ? QueuedInputItem(
             itemId: '$deliveryPendingQueuedInputPrefix$clientMessageId',
             text: text,
+            expectedUserMessageUuid: expectedUuid,
+            attachments: summaries,
             createdAt: DateTime.now().toUtc().toIso8601String(),
             imageCount: images?.length ?? 0,
             skills: structuredMentions.skills,
@@ -2318,6 +2366,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         createdAt: item.createdAt,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
         imageCount: item.imageCount,
+        attachments: item.attachments,
         skills: structuredMentions.skills,
         mentions: structuredMentions.mentions,
       );

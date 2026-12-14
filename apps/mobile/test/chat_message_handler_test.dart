@@ -1798,6 +1798,28 @@ void main() {
       expect(entry.status, MessageStatus.sent);
     });
 
+    test('restores a media-only user message from a transcript page', () {
+      final update = handler.handle(
+        PastHistoryMessage(
+          claudeSessionId: 'sess-1',
+          messages: [
+            PastMessage.fromJson({
+              'role': 'user',
+              'content': '',
+              'attachments': [
+                {'name': 'clip.mp4', 'mimeType': 'video/mp4', 'size': 4},
+              ],
+            }),
+          ],
+        ),
+        isBackground: true,
+      );
+      final user = update.entriesToPrepend.single as UserChatEntry;
+      expect(user.text, isEmpty);
+      expect(user.attachments.single.name, 'clip.mp4');
+      expect(user.attachments.single.isVideo, isTrue);
+    });
+
     test('restores image-only user message', () {
       final update = handler.handle(
         const PastHistoryMessage(
@@ -2027,16 +2049,27 @@ void main() {
       expect(entry.status, MessageStatus.sent);
     });
 
-    test('user_input with UUID returns UUID update (no duplicate entry)', () {
-      final update = handler.handle(
-        const UserInputMessage(text: 'Hello', userMessageUuid: 'uuid-1'),
-        isBackground: false,
-      );
-      expect(update.entriesToAdd, isEmpty);
-      expect(update.userUuidUpdate, isNotNull);
-      expect(update.userUuidUpdate!.text, 'Hello');
-      expect(update.userUuidUpdate!.uuid, 'uuid-1');
-    });
+    for (final uuid in [null, 'uuid-1']) {
+      test('preserves media from a user input with UUID $uuid', () {
+        final update = handler.handle(
+          UserInputMessage(
+            text: 'Hello',
+            userMessageUuid: uuid,
+            imageUrls: const ['/images/one'],
+            attachments: const [
+              MediaAttachmentSummary(name: 'voice.mp3', mimeType: 'audio/mpeg'),
+            ],
+          ),
+          isBackground: false,
+        );
+        final user = update.entriesToAdd.single as UserChatEntry;
+        expect(user.text, 'Hello');
+        expect(user.messageUuid, uuid);
+        expect(user.imageCount, 1);
+        expect(user.imageUrls.single, '/images/one');
+        expect(user.attachments.single.name, 'voice.mp3');
+      });
+    }
 
     test('synthetic user_input is skipped', () {
       final update = handler.handle(
@@ -2044,7 +2077,6 @@ void main() {
         isBackground: false,
       );
       expect(update.entriesToAdd, isEmpty);
-      expect(update.userUuidUpdate, isNull);
     });
 
     test('meta user_input is skipped', () {
@@ -2053,7 +2085,6 @@ void main() {
         isBackground: false,
       );
       expect(update.entriesToAdd, isEmpty);
-      expect(update.userUuidUpdate, isNull);
     });
   });
 

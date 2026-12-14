@@ -211,6 +211,8 @@ export function isAgentBackgroundTask(task: BackgroundTaskInfo): boolean {
 
 export interface QueuedInputItem {
   clientMessageId?: string;
+  /** Public metadata only. The queued payload stays on the Bridge. */
+  attachmentSummaries?: MediaAttachmentSummary[];
   waitingForUsageLimit?: boolean;
   /** ISO reset time when this input is waiting for a usage limit. */
   retryAt?: string;

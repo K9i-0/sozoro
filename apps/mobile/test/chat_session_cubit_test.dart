@@ -1965,6 +1965,29 @@ void main() {
       expect(mockBridge.sentMessages, isEmpty);
     });
 
+    test('restores an attachment-only outbox input after reopening', () async {
+      mockBridge.antigravityQueues = true;
+      mockBridge.inputDelivery = true;
+      mockBridge.pendingInputMessages.add(
+        ClientMessage.input(
+          '',
+          sessionId: 's1',
+          clientMessageId: 'media',
+          attachments: const [
+            {
+              'base64': 'JVBERgUG',
+              'mimeType': 'application/pdf',
+              'name': 'brief.pdf',
+            },
+          ],
+        ),
+      );
+      final cubit = createCubit('s1', provider: Provider.antigravity);
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      expect(cubit.state.queuedInput?.attachments.single.name, 'brief.pdf');
+    });
+
     test('restores pending outbox input into the chat', () async {
       mockBridge.pendingInputMessages.add(
         ClientMessage.input(
@@ -2500,6 +2523,26 @@ void main() {
         });
       });
 
+      test('an ack for a repeated steer keeps both user turns', () async {
+        final cubit = await runningClaude();
+        mockBridge.emitMessage(
+          const UserInputMessage(text: 'continue', clientMessageId: 'old'),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        await cubit.sendMessage('continue', delivery: InputDelivery.steer);
+        final id =
+            jsonDecode(mockBridge.sentMessages.last.toJson())['clientMessageId']
+                as String;
+        final ack = InputAckMessage(sessionId: 's1', clientMessageId: id);
+        mockBridge.emitMessage(ack, sessionId: 's1');
+        mockBridge.emitMessage(ack, sessionId: 's1');
+        await pumpEventQueue();
+
+        final users = cubit.state.entries.whereType<UserChatEntry>();
+        expect(users.map((entry) => entry.clientMessageId), ['old', id]);
+      });
+
       test('steered input becomes a sent entry on ack', () async {
         final cubit = await runningClaude();
 
@@ -2636,6 +2679,98 @@ void main() {
             .whereType<UserChatEntry>()
             .singleWhere((entry) => entry.text == 'Follow-up prompt');
         expect(followUp.messageUuid, 'codex:user-turn:1');
+      },
+    );
+
+    test('Codex continues the user ordinal after a trimmed snapshot', () async {
+      final cubit = createCubit('s1', provider: Provider.codex);
+      addTearDown(cubit.close);
+      mockBridge.emitMessage(
+        const HistoryMessage(
+          olderHistoryAvailable: true,
+          messages: [
+            UserInputMessage(
+              text: 'continue',
+              userMessageUuid: 'codex:user-turn:2',
+            ),
+            StatusMessage(status: ProcessStatus.idle),
+          ],
+        ),
+        sessionId: 's1',
+      );
+      await pumpEventQueue();
+      await cubit.sendMessage('continue');
+      final users = cubit.state.entries.whereType<UserChatEntry>();
+      expect(users.map((e) => e.messageUuid), [
+        'codex:user-turn:2',
+        'codex:user-turn:3',
+      ]);
+    });
+
+    test('Codex waits for the Bridge ordinal when only tools remain', () async {
+      final cubit = createCubit('s1', provider: Provider.codex);
+      addTearDown(cubit.close);
+      mockBridge.emitMessage(
+        const HistoryMessage(
+          olderHistoryAvailable: true,
+          messages: [
+            ToolResultMessage(toolUseId: 'last', content: 'done'),
+            StatusMessage(status: ProcessStatus.idle),
+          ],
+        ),
+        sessionId: 's1',
+      );
+      await pumpEventQueue();
+      await cubit.sendMessage('continue');
+      final local = cubit.state.entries.whereType<UserChatEntry>().single;
+      expect(local.messageUuid, isNull);
+      mockBridge.emitMessage(
+        UserInputMessage(
+          text: local.text,
+          clientMessageId: local.clientMessageId,
+          userMessageUuid: 'codex:user-turn:42',
+        ),
+        sessionId: 's1',
+      );
+      await pumpEventQueue();
+      final sent = cubit.state.entries.whereType<UserChatEntry>().single;
+      expect(sent.messageUuid, 'codex:user-turn:42');
+    });
+
+    test(
+      'repeated prompts keep their own attachments across snapshots',
+      () async {
+        final cubit = createCubit('s1', provider: Provider.claude);
+        addTearDown(cubit.close);
+        for (final withAttachments in [true, false]) {
+          mockBridge.emitMessage(
+            HistoryMessage(
+              messages: [
+                for (final id in ['one', 'two'])
+                  UserInputMessage(
+                    text: '',
+                    clientMessageId: id,
+                    timestamp: withAttachments ? '2026-04-01T00:00:00Z' : null,
+                    attachments: [
+                      if (withAttachments)
+                        MediaAttachmentSummary(
+                          name: '$id.pdf',
+                          mimeType: 'application/pdf',
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+            sessionId: 's1',
+          );
+          await pumpEventQueue();
+        }
+        final users = cubit.state.entries.whereType<UserChatEntry>();
+        expect(users.map((e) => e.clientMessageId), ['one', 'two']);
+        expect(users.map((e) => e.attachments.single.name), [
+          'one.pdf',
+          'two.pdf',
+        ]);
       },
     );
 
@@ -3369,6 +3504,46 @@ void main() {
       expect(cubit.state.queuedInput, isNull);
       expect(mockBridge.sentMessages, hasLength(1));
     });
+
+    test(
+      'a canonical Codex input before a late ack appears only once',
+      () async {
+        final cubit = createCubit('s1', provider: Provider.codex);
+        mockBridge.emitMessage(
+          const StatusMessage(status: ProcessStatus.idle),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        await cubit.sendMessage('continue');
+        final local = cubit.state.entries.whereType<UserChatEntry>().single;
+        await cubit.close();
+        final restored = createCubit('s1', provider: Provider.codex);
+        addTearDown(restored.close);
+        await pumpEventQueue();
+        mockBridge.emitMessage(
+          HistoryMessage(
+            messages: [
+              UserInputMessage(
+                text: local.text,
+                userMessageUuid: local.messageUuid,
+              ),
+            ],
+          ),
+          sessionId: 's1',
+        );
+        mockBridge.emitMessage(
+          InputAckMessage(
+            sessionId: 's1',
+            clientMessageId: local.clientMessageId,
+          ),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        final sent = restored.state.entries.whereType<UserChatEntry>().single;
+        expect(sent.clientMessageId, local.clientMessageId);
+        expect(sent.messageUuid, local.messageUuid);
+      },
+    );
 
     test(
       'codex delivery pending input survives session cubit recreation',
@@ -4775,6 +4950,58 @@ void main() {
     );
 
     test(
+      'a rejected Codex turn cannot overwrite the same ordinal on resume',
+      () async {
+        final cubit = createCubit('s1', provider: Provider.codex);
+        addTearDown(cubit.close);
+        mockBridge.emitMessage(
+          const StatusMessage(status: ProcessStatus.idle),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        await cubit.sendMessage(
+          'rejected',
+          attachments: [
+            (
+              bytes: Uint8List(1),
+              mimeType: 'application/pdf',
+              name: 'local.pdf',
+            ),
+          ],
+        );
+        final local = cubit.state.entries.whereType<UserChatEntry>().single;
+        mockBridge.emitMessage(
+          InputRejectedMessage(
+            sessionId: 's1',
+            clientMessageId: local.clientMessageId,
+            reason: 'conflict',
+          ),
+          sessionId: 's1',
+        );
+        mockBridge.emitMessage(
+          HistoryMessage(
+            messages: [
+              UserInputMessage(
+                text: 'accepted remotely',
+                userMessageUuid: local.messageUuid,
+              ),
+            ],
+          ),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        final users = cubit.state.entries.whereType<UserChatEntry>().toList();
+        expect(users.map((user) => user.text), [
+          'accepted remotely',
+          'rejected',
+        ]);
+        expect(users.first.attachments, isEmpty);
+        expect(users.last.status, MessageStatus.failed);
+        expect(users.last.attachments.single.name, 'local.pdf');
+      },
+    );
+
+    test(
       'Codex busy input with a reused turn UUID appears before its reply',
       () async {
         final cubit = createCubit('s1', provider: Provider.codex);
@@ -5707,6 +5934,183 @@ void main() {
           .toList();
       expect(assistants, hasLength(1));
     });
+
+    for (final overlap in [true, false]) {
+      test(
+        'a trimmed reconnect keeps the older marker before replies (overlap $overlap)',
+        () async {
+          final cubit = createCubit('replay', provider: Provider.antigravity);
+          addTearDown(cubit.close);
+          const user = UserInputMessage(text: 'work', userMessageUuid: 'turn');
+          const marker = ContextCompactionMessage(
+            id: 'boundary',
+            provider: 'antigravity',
+          );
+          AssistantServerMessage reply(String id) => AssistantServerMessage(
+            message: AssistantMessage(
+              id: id,
+              role: 'assistant',
+              model: 'agy',
+              content: [TextContent(text: id)],
+            ),
+          );
+          mockBridge.emitMessage(
+            HistoryMessage(messages: [user, marker, reply('overlap')]),
+            sessionId: 'replay',
+          );
+          await pumpEventQueue();
+          mockBridge.emitMessage(
+            HistoryMessage(
+              olderHistoryAvailable: true,
+              messages: [if (overlap) reply('overlap'), reply('latest')],
+            ),
+            sessionId: 'replay',
+          );
+          mockBridge.emitMessage(marker, sessionId: 'replay');
+          await pumpEventQueue();
+          expect(
+            cubit.state.entries.map(
+              (entry) => switch (entry) {
+                UserChatEntry(:final text) => text,
+                ServerChatEntry(message: ContextCompactionMessage(:final id)) =>
+                  id,
+                ServerChatEntry(
+                  message: AssistantServerMessage(:final message),
+                ) =>
+                  message.id,
+                _ => 'unexpected',
+              },
+            ),
+            ['work', 'boundary', 'overlap', 'latest'],
+          );
+          expect(cubit.state.olderHistoryAvailable, isTrue);
+        },
+      );
+    }
+    test(
+      'matching text on opposite sides of a gap cannot hide a newer reply',
+      () async {
+        final cubit = createCubit('gap', provider: Provider.antigravity);
+        addTearDown(cubit.close);
+        AssistantServerMessage reply(int step) => AssistantServerMessage(
+          message: AssistantMessage(
+            id: 'antigravity:step-$step',
+            role: 'assistant',
+            model: 'agy',
+            content: const [TextContent(text: 'OK')],
+          ),
+        );
+        mockBridge.emitMessage(
+          HistoryMessage(
+            messages: [
+              const UserInputMessage(text: 'work', userMessageUuid: 'user'),
+              reply(1),
+              const ContextCompactionMessage(
+                id: 'marker',
+                provider: 'antigravity',
+              ),
+            ],
+          ),
+          sessionId: 'gap',
+        );
+        await pumpEventQueue();
+        mockBridge.emitMessage(
+          HistoryMessage(olderHistoryAvailable: true, messages: [reply(201)]),
+          sessionId: 'gap',
+        );
+        await pumpEventQueue();
+        final latest =
+            (cubit.state.entries.last as ServerChatEntry).message
+                as AssistantServerMessage;
+        expect(latest.message.id, 'antigravity:step-201');
+        expect(cubit.state.entries, hasLength(4));
+      },
+    );
+
+    test(
+      'a trimmed reconnect keeps an unacknowledged input at the end',
+      () async {
+        final cubit = createCubit('local', provider: Provider.antigravity);
+        addTearDown(cubit.close);
+        mockBridge.emitMessage(
+          const StatusMessage(status: ProcessStatus.idle),
+          sessionId: 'local',
+        );
+        await pumpEventQueue();
+        await cubit.sendMessage('still sending');
+        mockBridge.emitMessage(
+          const HistoryMessage(
+            olderHistoryAvailable: true,
+            messages: [
+              ContextCompactionMessage(id: 'before', provider: 'antigravity'),
+            ],
+          ),
+          sessionId: 'local',
+        );
+        await pumpEventQueue();
+        expect(
+          (cubit.state.entries.last as UserChatEntry).text,
+          'still sending',
+        );
+        expect(cubit.state.entries, hasLength(2));
+      },
+    );
+
+    test(
+      'live split blocks sharing an id survive a delta and exact replays',
+      () async {
+        final cubit = createCubit('blocks');
+        addTearDown(cubit.close);
+        AssistantServerMessage block(AssistantContent content) =>
+            AssistantServerMessage(
+              message: AssistantMessage(
+                id: 'shared',
+                role: 'assistant',
+                model: 'claude',
+                content: [content],
+              ),
+            );
+        final messages = [
+          block(const TextContent(text: 'before')),
+          block(const ToolUseContent(id: 'tool', name: 'Read', input: {})),
+          block(const TextContent(text: 'after')),
+        ];
+        for (final message in [...messages, ...messages]) {
+          mockBridge.emitMessage(message, sessionId: 'blocks');
+        }
+        await pumpEventQueue();
+        expect(
+          cubit.state.entries.whereType<ServerChatEntry>().map(
+            (e) => e.message,
+          ),
+          messages,
+        );
+      },
+    );
+
+    test(
+      'a delta keeps repeated assistant text with different provider UUIDs',
+      () async {
+        final cubit = createCubit('repeated', provider: Provider.codex);
+        addTearDown(cubit.close);
+        for (final uuid in ['one', 'two', 'two']) {
+          mockBridge.emitMessage(
+            AssistantServerMessage(
+              messageUuid: uuid,
+              message: AssistantMessage(
+                id: uuid,
+                role: 'assistant',
+                model: 'codex',
+                content: const [TextContent(text: 'same')],
+              ),
+            ),
+            sessionId: 'repeated',
+          );
+        }
+        await pumpEventQueue();
+        expect(cubit.state.entries, hasLength(2));
+      },
+    );
 
     test('snapshot replacement deduplicates identical duplicate assistant entries while keeping distinct blocks with shared id', () async {
       final cubit = createCubit('snap-dedupe', provider: Provider.codex);
