@@ -491,10 +491,9 @@ if command -v launchctl >/dev/null 2>&1; then
   fi
   MIGRATED=0
   BRIDGE_COMMAND=$(/usr/libexec/PlistBuddy -c "Print :ProgramArguments:3" "$PLIST" 2>/dev/null || true)
-  # Units written under either package name keep the name they have.
-  BRIDGE_PACKAGE=$(printf '%s\n' "$BRIDGE_COMMAND" | sed -nE 's#^exec npx( --yes)? (@ccpocket/bridge|sozoro-bridge)@(latest|1)$#\2#p')
-  if [ -n "$BRIDGE_PACKAGE" ]; then
-    /usr/libexec/PlistBuddy -c "Set :ProgramArguments:3 exec npx --yes $BRIDGE_PACKAGE@1" "$PLIST"
+  # Migrate legacy @ccpocket/bridge and unbounded @latest units to sozoro-bridge@1.
+  if [ "$BRIDGE_COMMAND" != "exec npx --yes sozoro-bridge@1" ] && printf '%s\n' "$BRIDGE_COMMAND" | grep -Eq '^exec npx( --yes)? (@ccpocket/bridge|sozoro-bridge)@(latest|1)$'; then
+    /usr/libexec/PlistBuddy -c "Set :ProgramArguments:3 exec npx --yes sozoro-bridge@1" "$PLIST"
     MIGRATED=1
   fi
   if [ "$MIGRATED" = "1" ]; then
@@ -513,12 +512,16 @@ elif command -v systemctl >/dev/null 2>&1; then
     echo "Bridge auto-start setup is required. Run: npx sozoro-bridge@1 setup" >&2
     exit 1
   fi
-  if grep -Eq "(@ccpocket/bridge|sozoro-bridge)@latest" "$SERVICE"; then
-    perl -0pi.bak -e 's#(\@ccpocket/bridge|sozoro-bridge)\@latest#$1\@1#g' "$SERVICE"
-    systemctl --user daemon-reload
+  RELOAD_SYSTEMD=0
+  if grep -Eq "(@ccpocket/bridge@(latest|1)|sozoro-bridge@latest)" "$SERVICE"; then
+    perl -0pi.bak -e 's#(?:\@ccpocket/bridge\@(?:latest|1)|sozoro-bridge\@latest)#sozoro-bridge\@1#g' "$SERVICE"
+    RELOAD_SYSTEMD=1
   fi
-  if grep -Eq "^ExecStart=.*npx (@ccpocket/bridge|sozoro-bridge)@1$" "$SERVICE"; then
-    perl -0pi.bak -e 's#^ExecStart=(.*npx) (\@ccpocket/bridge|sozoro-bridge)\@1$#ExecStart=$1 --yes $2\@1#m' "$SERVICE"
+  if grep -Eq "^ExecStart=.*npx sozoro-bridge@1('|\$)" "$SERVICE"; then
+    perl -0pi.bak -e 's#^(ExecStart=.*npx) (sozoro-bridge\@1(?:\x27|$))#$1 --yes $2#m' "$SERVICE"
+    RELOAD_SYSTEMD=1
+  fi
+  if [ "$RELOAD_SYSTEMD" = "1" ]; then
     systemctl --user daemon-reload
   fi
   systemctl --user restart ccpocket-bridge

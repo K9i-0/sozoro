@@ -57,7 +57,7 @@ String? _errorHint(
     'antigravity_cli_not_found' => 'Install the Antigravity CLI (agy) on your Mac or PC, then start the session again',
     'path_not_allowed' => 'Update BRIDGE_ALLOWED_DIRS on the Bridge server',
     'git_not_available' => l.gitUnavailableHint,
-    'bridge_update_required' => 'npm install -g sozoro-bridge@latest (or @ccpocket/bridge@latest if you installed it under that name)',
+    'bridge_update_required' => 'npm install -g sozoro-bridge@latest',
     'incompatible_protocol' => switch (_protocolUpdateTarget(message)) {
       ProtocolUpdateTarget.app => l.protocolUpdateAppBody,
       ProtocolUpdateTarget.bridge => l.protocolUpdateBridgeBody,

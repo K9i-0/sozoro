@@ -401,7 +401,7 @@ class ChatMessageHandler {
               ErrorMessage(
                 message:
                     'This feature requires a newer Bridge server.\n'
-                    'Run: npm install -g sozoro-bridge@latest (installed as @ccpocket/bridge? npm install -g @ccpocket/bridge@latest)',
+                    'Run: npm install -g sozoro-bridge@latest',
                 errorCode: 'bridge_update_required',
               ),
             ),

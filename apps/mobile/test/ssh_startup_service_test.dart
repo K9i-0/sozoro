@@ -180,19 +180,32 @@ void main() {
       expect(preflight, isNot(contains('bridge@latest setup')));
     });
 
-    test('migrates persistent services away from unbounded latest', () {
+    test('migrates persistent services away from @ccpocket/bridge and unbounded latest', () {
       final command = SshStartupService.startCommandForTest;
 
-      // Units written under either package name are matched, and keep the
-      // name they were written with.
-      expect(command, contains('(@ccpocket/bridge|sozoro-bridge)@(latest|1)'));
-      expect(command, contains(r'exec npx --yes $BRIDGE_PACKAGE@1'));
       expect(
         command,
-        contains(r's#(\@ccpocket/bridge|sozoro-bridge)\@latest#$1\@1#g'),
+        contains(
+          r'if [ "$BRIDGE_COMMAND" != "exec npx --yes sozoro-bridge@1" ]',
+        ),
       );
-      expect(command, contains(r'--yes $2\@1'));
-      expect(command, isNot(contains('exec npx --yes sozoro-bridge@1')));
+      expect(command, contains('(@ccpocket/bridge|sozoro-bridge)@(latest|1)'));
+      expect(
+        command,
+        contains('Set :ProgramArguments:3 exec npx --yes sozoro-bridge@1'),
+      );
+      expect(
+        command,
+        contains(
+          r's#(?:\@ccpocket/bridge\@(?:latest|1)|sozoro-bridge\@latest)#sozoro-bridge\@1#g',
+        ),
+      );
+      expect(
+        command,
+        contains(
+          r's#^(ExecStart=.*npx) (sozoro-bridge\@1(?:\x27|$))#$1 --yes $2#m',
+        ),
+      );
     });
 
     test('update preflight can fail before stop command runs', () {
