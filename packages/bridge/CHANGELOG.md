@@ -2,6 +2,23 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.152.0] - 2026-12-14
+
+### Added
+
+- Recurring bot jobs can revise their own prompt or script once per run when reporting results or recovering from repeated script failures. The revision takes effect on the next run and keeps the same project, schedule and job type.
+
+### Changed
+
+- Codex and Antigravity bots use the provider's Auto review and ask you when the provider requires a manual decision. The next chat starts a fresh provider thread with your saved memory and visible chat history preserved.
+- Bots now carry out worker, project and schedule actions within their assigned scope without a separate Sozoro approval, including during voice calls. Set `BRIDGE_BOT_AUTO_EXECUTE=0` to require approval for these actions and disable automatic job revisions.
+
+### Fixed
+
+- Retried messages and queued attachments keep their identities across reconnects. Delivery checks wait for pending history so delayed replies and retries no longer appear as missing or duplicate messages.
+- Loading older messages no longer skips turns at the edge of a trimmed conversation. Codex history snapshots also avoid duplicate entries.
+- Antigravity restores earlier messages and tool activity after compaction when the session log matches. Replayed images are matched to their generation reports so reference images no longer appear as generated results.
+
 ## [1.151.0] - 2026-12-13
 
 ### Added
