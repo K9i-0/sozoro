@@ -1,0 +1,222 @@
+import 'package:ccpocket/features/bots/bot_chat.dart';
+import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
+import 'package:ccpocket/features/chat_session/widgets/floating_composer_layout.dart';
+import 'package:ccpocket/features/settings/state/settings_cubit.dart';
+import 'package:ccpocket/l10n/app_localizations.dart';
+import 'package:ccpocket/l10n/app_localizations_delegates.dart';
+import 'package:ccpocket/services/bridge_service.dart';
+import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/widgets/frosted_composer.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _TestBotCubit extends BotCubit {
+  _TestBotCubit(BridgeService bridge, SharedPreferences prefs)
+    : super(bridge, prefs, () => const {});
+
+  void show(BotThread thread) {
+    emit(
+      state.copyWith(
+        loaded: true,
+        supported: true,
+        canCall: false,
+        canWatch: false,
+        display: BotDisplay.stories,
+        bots: [thread.bot],
+        threads: {thread.bot.id: thread},
+        projects: [
+          BotProject({
+            'id': 'project',
+            'name': 'App',
+            'roots': ['/root/app'],
+          }),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<void> load(String id) async {}
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<BotJson> send(
+    String op, {
+    String? id,
+    BotJson args = const {},
+  }) async => {};
+}
+
+BotThread _buildThread({int postCount = 24}) {
+  return BotThread({
+    'bot': {
+      'id': 'bot-1',
+      'version': 1,
+      'name': 'Mugi',
+      'provider': 'codex',
+      'projectIds': ['project'],
+    },
+    'messages': [
+      for (var i = 0; i < postCount; i++)
+        {
+          'id': 'post-$i',
+          'role': i.isEven ? 'user' : 'reply',
+          'text': 'Message #$i\nLine 2 of message $i\nLine 3 of message $i',
+          'at': 1700000000000 + i * 1000,
+        },
+    ],
+  });
+}
+
+void main() {
+  group('BotChatScreen frosted composer & scroll chrome', () {
+    late BridgeService bridge;
+    late SharedPreferences prefs;
+    late SettingsCubit settings;
+    late _TestBotCubit cubit;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      prefs = await SharedPreferences.getInstance();
+      bridge = BridgeService();
+      settings = SettingsCubit(prefs);
+      cubit = _TestBotCubit(bridge, prefs);
+      cubit.show(_buildThread());
+    });
+
+    tearDown(() async {
+      await cubit.close();
+      await settings.close();
+      bridge.dispose();
+    });
+
+    Widget buildScreen() {
+      return MultiRepositoryProvider(
+        providers: [RepositoryProvider<BridgeService>.value(value: bridge)],
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<SettingsCubit>.value(value: settings),
+            BlocProvider<BotCubit>.value(value: cubit),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BotChatScreen(id: 'bot-1', onBack: () {}),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('uses live frosted BackdropFilter on iOS by default', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildScreen());
+      await tester.pump();
+
+      expect(find.byType(FloatingComposerLayout), findsOneWidget);
+      final frame = find.byKey(const ValueKey('floating_composer_frame'));
+      expect(frame, findsOneWidget);
+      expect(
+        find.descendant(of: frame, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+      final frosted = tester.widget<FrostedComposer>(
+        find.descendant(of: frame, matching: find.byType(FrostedComposer)),
+      );
+      expect(frosted.enabled, isTrue);
+      expect(frosted.fillOpacity, lessThan(1.0));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets(
+      'uses opaque non-blurred composer on Android by default and honors settings toggle',
+      (tester) async {
+        await tester.pumpWidget(buildScreen());
+        await tester.pump();
+
+        final frame = find.byKey(const ValueKey('floating_composer_frame'));
+        expect(frame, findsOneWidget);
+        expect(
+          find.descendant(of: frame, matching: find.byType(BackdropFilter)),
+          findsNothing,
+        );
+        var frosted = tester.widget<FrostedComposer>(
+          find.descendant(of: frame, matching: find.byType(FrostedComposer)),
+        );
+        expect(frosted.enabled, isTrue);
+        expect(frosted.fillOpacity, 1.0);
+
+        // Enabling frosted glass in Settings activates the live blur.
+        settings.setFrostedGlassEnabled(true);
+        await tester.pump();
+        expect(
+          find.descendant(of: frame, matching: find.byType(BackdropFilter)),
+          findsOneWidget,
+        );
+        frosted = tester.widget<FrostedComposer>(
+          find.descendant(of: frame, matching: find.byType(FrostedComposer)),
+        );
+        expect(frosted.fillOpacity, lessThan(1.0));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'hides top header and composer on scroll toward past while keeping scroll-to-bottom button',
+      (tester) async {
+        await tester.pumpWidget(buildScreen());
+        await tester.pump();
+
+        final appBarSlide = find.byKey(
+          const ValueKey('collapsible_chat_appbar_slide'),
+        );
+        expect(appBarSlide, findsOneWidget);
+        expect(tester.widget<AnimatedSlide>(appBarSlide).offset, Offset.zero);
+
+        final composerFrame = find.byKey(
+          const ValueKey('floating_composer_frame'),
+        );
+        final initialComposerTop = tester.getTopLeft(composerFrame).dy;
+
+        // Scroll toward older posts (drag downward in reverse list).
+        await tester.drag(find.byType(ListView), const Offset(0, 320));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<AnimatedSlide>(appBarSlide).offset,
+          const Offset(0, -1),
+        );
+        expect(
+          tester.getTopLeft(composerFrame).dy,
+          greaterThan(initialComposerTop),
+        );
+        expect(
+          find.byKey(const ValueKey('bot_delegate')).hitTestable(),
+          findsNothing,
+        );
+
+        // Scroll-to-bottom button remains visible and tapping it restores chrome.
+        final latestButton = find.byKey(const ValueKey('bot_latest'));
+        expect(latestButton.hitTestable(), findsOneWidget);
+        await tester.tap(latestButton);
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<AnimatedSlide>(appBarSlide).offset, Offset.zero);
+        expect(
+          tester.getTopLeft(composerFrame).dy,
+          closeTo(initialComposerTop, 1),
+        );
+        expect(
+          find.byKey(const ValueKey('bot_delegate')).hitTestable(),
+          findsOneWidget,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  });
+}

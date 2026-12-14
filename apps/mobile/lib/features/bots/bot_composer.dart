@@ -11,7 +11,9 @@ import '../../models/image_paste_shortcut.dart';
 import '../../models/messages.dart' show ProcessStatus;
 import '../../services/desktop_image_drop_service.dart';
 import '../../widgets/chat_input_bar.dart';
+import '../../widgets/frosted_composer.dart';
 import '../chat_session/widgets/composer_attachments.dart';
+import '../chat_session/widgets/floating_composer_layout.dart';
 import '../../hooks/use_list_auto_complete.dart';
 import '../../hooks/use_voice_input.dart';
 import '../../l10n/app_localizations.dart';
@@ -898,6 +900,9 @@ class BotComposer extends HookWidget {
         voice.isAvailable &&
         ((draftEmpty && !bot.busy) || voice.isRecording);
     final screenWidth = MediaQuery.sizeOf(context).width;
+    final frosted = FrostedComposer.of(context);
+    FloatingComposerScope.maybeOf(context)
+        ?.onCompletionVisibilityChanged(completionVisible.value);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -937,9 +942,15 @@ class BotComposer extends HookWidget {
               enabled: enabled && isDesktopPlatform,
               onImagesDropped: attachments.handleDroppedImages,
               child: Material(
-                color: colors.surface,
+                type: frosted ? MaterialType.transparency : MaterialType.canvas,
+                color: frosted ? null : colors.surface,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    frosted ? 8 : 4,
+                    8,
+                    (frosted ? MediaQuery.paddingOf(context).bottom : 0) + 8,
+                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1516,7 +1527,7 @@ class _BotInputTextField extends StatelessWidget {
         hintText: hintText,
         counterText: '',
         filled: true,
-        fillColor: colors.surfaceContainerLow,
+        fillColor: FrostedComposer.fill(context, colors.surfaceContainerLow),
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,

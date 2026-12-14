@@ -12,9 +12,12 @@ import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/bubbles/image_preview.dart';
+import '../../widgets/chat_chrome_visibility.dart';
 import '../../widgets/frosted_action_button.dart';
 import '../../widgets/shared_low_fps_clock.dart';
+import '../chat_session/widgets/floating_composer_layout.dart';
 import '../chat_session/widgets/scroll_to_bottom_button.dart';
+import '../session_list/workspace_shell_screen.dart';
 import 'bot_avatar.dart';
 import 'bot_calls.dart';
 import 'bot_composer.dart';
@@ -94,11 +97,36 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
 
   String? _marked;
   late final BotChatDraft _draft;
+  final _chromeVisibility = ChatChromeVisibilityController();
+  bool _composerFocused = false;
+  bool _workerPanelExpanded = false;
+  bool _chromeEnabled = false;
+  bool _chromeBaseForceVisible = false;
   bool _showLatest = false;
   bool _returning = false;
   final _scroll = ScrollController(keepScrollOffset: false);
   bool _atEnd = true;
   bool _foreground = true;
+
+  void _syncChromeConstraints() {
+    final hasDraft =
+        _draft.text.text.trim().isNotEmpty ||
+        _draft.images.value.isNotEmpty ||
+        _draft.media.value.isNotEmpty ||
+        _draft.projects.value.isNotEmpty ||
+        _draft.sending.value ||
+        _draft.instruction != null ||
+        _draft.schedule != null ||
+        _draft.shared != null;
+    _chromeVisibility.setConstraints(
+      enabled: _chromeEnabled,
+      forceVisible:
+          _chromeBaseForceVisible ||
+          _composerFocused ||
+          _workerPanelExpanded ||
+          hasDraft,
+    );
+  }
 
   @override
   void initState() {
@@ -106,6 +134,11 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _cubit = context.read<BotCubit>();
     _draft = BotChatDraft.acquire(_cubit, widget.id);
+    _draft.text.addListener(_syncChromeConstraints);
+    _draft.images.addListener(_syncChromeConstraints);
+    _draft.media.addListener(_syncChromeConstraints);
+    _draft.projects.addListener(_syncChromeConstraints);
+    _draft.sending.addListener(_syncChromeConstraints);
     _cubit.watch(widget.id);
     _scroll.addListener(() {
       final atEnd = _scroll.offset <= 32;
@@ -129,6 +162,12 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _draft.text.removeListener(_syncChromeConstraints);
+    _draft.images.removeListener(_syncChromeConstraints);
+    _draft.media.removeListener(_syncChromeConstraints);
+    _draft.projects.removeListener(_syncChromeConstraints);
+    _draft.sending.removeListener(_syncChromeConstraints);
+    _chromeVisibility.dispose();
     _cubit.unwatch(widget.id);
     _draft.release();
     _scroll.dispose();
@@ -251,6 +290,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   }
 
   Future<void> _goToLatest() async {
+    _chromeVisibility.show();
     if (_focus != null || !_scroll.hasClients) {
       _jump(null);
       return;
@@ -273,6 +313,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   }
 
   void _jump(String? id) {
+    _chromeVisibility.show();
     if (id == null && _scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
       _requestedFocus = id;
@@ -397,85 +438,101 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
         child: Text(l.botEdit),
       ),
     ];
+    final isSinglePane =
+        WorkspaceShellScreen.maybeOf(context)?.isSinglePane ?? true;
+    final available = state.visible && thread != null && !missing;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final rawAppBar = AppBar(
+      automaticallyImplyLeading: false,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      leading: Align(
+        alignment: Alignment.topCenter,
+        child: BackButton(onPressed: widget.onBack),
+      ),
+      toolbarHeight: toolbarHeight,
+      title: bot == null ? const Text('Bots') : null,
+      flexibleSpace: bot == null
+          ? null
+          : BotChatHeader(
+              child: BotChatIdentity(
+                bot: bot,
+                avatarWrapper: thread == null
+                    ? null
+                    : (avatar) => _ChatMenu(
+                        key: const ValueKey('bot_avatar_menu'),
+                        tooltip:
+                            '${bot.name} · ${MaterialLocalizations.of(context).showMenuTooltip}',
+                        items: quickActions,
+                        avatar: avatar,
+                      ),
+              ),
+            ),
+      actionsPadding: EdgeInsetsDirectional.only(
+        end: 8,
+        bottom: toolbarHeight - kMinInteractiveDimension,
+      ),
+      actions: [
+        if (thread != null)
+          _ChatMenu(
+            key: const ValueKey('bot_chat_menu'),
+            tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+            items: [
+              ...quickActions,
+              MenuItemButton(
+                key: const ValueKey('bot_menu_history'),
+                leadingIcon: const Icon(Icons.history, size: 20),
+                onPressed: () => openWorkerHistory(context, thread.bot.id),
+                child: Text(l.botWorkerHistory),
+              ),
+              if (state.canManageSchedules)
+                MenuItemButton(
+                  leadingIcon: const Icon(Icons.event_repeat_rounded, size: 20),
+                  onPressed: () => _menu('watch'),
+                  child: Text(
+                    '${l.botWatches} (${state.canSchedule ? thread.schedules.length : thread.watches.length})',
+                  ),
+                ),
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.restart_alt_rounded, size: 20),
+                onPressed: thread.bot.busy || thread.bot.calling
+                    ? null
+                    : () => _menu('reset'),
+                child: Text(l.botReset),
+              ),
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.delete_outline, size: 20),
+                style: MenuItemButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                  iconColor: Theme.of(context).colorScheme.error,
+                ),
+                onPressed: () => _menu('delete'),
+                child: Text(l.botDelete),
+              ),
+            ],
+          ),
+      ],
+    );
+
+    if (!available) {
+      _chromeEnabled = false;
+      _chromeBaseForceVisible = true;
+      _syncChromeConstraints();
+    }
+
     return Scaffold(
       key: ValueKey('bot_chat_${widget.id}'),
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: Align(
-          alignment: Alignment.topCenter,
-          child: BackButton(onPressed: widget.onBack),
-        ),
-        toolbarHeight: toolbarHeight,
-        title: bot == null ? const Text('Bots') : null,
-        flexibleSpace: bot == null
-            ? null
-            : BotChatHeader(
-                child: BotChatIdentity(
-                  bot: bot,
-                  avatarWrapper: thread == null
-                      ? null
-                      : (avatar) => _ChatMenu(
-                          key: const ValueKey('bot_avatar_menu'),
-                          tooltip:
-                              '${bot.name} · ${MaterialLocalizations.of(context).showMenuTooltip}',
-                          items: quickActions,
-                          avatar: avatar,
-                        ),
-                ),
-              ),
-        actionsPadding: EdgeInsetsDirectional.only(
-          end: 8,
-          bottom: toolbarHeight - kMinInteractiveDimension,
-        ),
-        actions: [
-          if (thread != null)
-            _ChatMenu(
-              key: const ValueKey('bot_chat_menu'),
-              tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-              items: [
-                ...quickActions,
-                MenuItemButton(
-                  key: const ValueKey('bot_menu_history'),
-                  leadingIcon: const Icon(Icons.history, size: 20),
-                  onPressed: () => openWorkerHistory(context, thread.bot.id),
-                  child: Text(l.botWorkerHistory),
-                ),
-                if (state.canManageSchedules)
-                  MenuItemButton(
-                    leadingIcon: const Icon(
-                      Icons.event_repeat_rounded,
-                      size: 20,
-                    ),
-                    onPressed: () => _menu('watch'),
-                    child: Text(
-                      '${l.botWatches} (${state.canSchedule ? thread.schedules.length : thread.watches.length})',
-                    ),
-                  ),
-                MenuItemButton(
-                  leadingIcon: const Icon(Icons.restart_alt_rounded, size: 20),
-                  onPressed: thread.bot.busy || thread.bot.calling
-                      ? null
-                      : () => _menu('reset'),
-                  child: Text(l.botReset),
-                ),
-                MenuItemButton(
-                  leadingIcon: const Icon(Icons.delete_outline, size: 20),
-                  style: MenuItemButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                    iconColor: Theme.of(context).colorScheme.error,
-                  ),
-                  onPressed: () => _menu('delete'),
-                  child: Text(l.botDelete),
-                ),
-              ],
-            ),
-        ],
-      ),
-      body: !state.visible || thread == null || missing
+      extendBodyBehindAppBar: available,
+      appBar: isSinglePane && available
+          ? CollapsibleChatAppBar(
+              hiddenListenable: _chromeVisibility,
+              showStatusBarScrim: true,
+              child: rawAppBar,
+            )
+          : rawAppBar,
+      body: !available
           ? BotScreenUnavailable(
               code: missing
                   ? 'bot_not_found'
@@ -485,6 +542,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
             )
           : SafeArea(
               top: false,
+              bottom: false,
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 820),
@@ -507,129 +565,155 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                           code == null &&
                           (thread.bot.waiting ||
                               thread.bot.workerIssueId != null);
-                      final bannerLimit =
-                          code == null && !state.restoring && !showAttention
-                          ? 0.0
-                          : box.maxHeight * .25;
-                      return Column(
-                        children: [
-                          if (state.restoring && state.error == null)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: bannerLimit,
-                              ),
-                              child: const SingleChildScrollView(
-                                child: BotReconnectNotice(),
-                              ),
-                            ),
-                          if (code != null)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: bannerLimit,
-                              ),
-                              child: SingleChildScrollView(
-                                child: BotErrorBanner(
-                                  code,
-                                  description: state.error == null
-                                      ? botProblem(l, thread.bot)
-                                      : null,
-                                  retry: state.error != null
-                                      ? _cubit.refresh
-                                      : null,
+                      final hasBanner =
+                          (state.restoring && state.error == null) ||
+                          code != null ||
+                          showAttention;
+                      final unobscuredHeight = math.max(
+                        0.0,
+                        box.maxHeight - headerHeight,
+                      );
+                      final bannerLimit = hasBanner
+                          ? unobscuredHeight * .25
+                          : 0.0;
+                      _chromeEnabled = isSinglePane;
+                      _chromeBaseForceVisible = keyboardVisible || hasBanner;
+                      _syncChromeConstraints();
+
+                      return FloatingComposerLayout(
+                        chromeHiddenListenable: _chromeVisibility,
+                        onComposerFocusChanged: (focused) {
+                          _composerFocused = focused;
+                          _syncChromeConstraints();
+                        },
+                        content: Column(
+                          children: [
+                            if (hasBanner) SizedBox(height: headerHeight),
+                            if (state.restoring && state.error == null)
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: bannerLimit,
+                                ),
+                                child: const SingleChildScrollView(
+                                  child: BotReconnectNotice(),
                                 ),
                               ),
-                            ),
-                          if (showAttention)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: bannerLimit,
-                              ),
-                              child: SingleChildScrollView(
-                                child: _AttentionLinks(
-                                  thread: thread,
-                                  jump: _jump,
+                            if (code != null)
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: bannerLimit,
                                 ),
-                              ),
-                            ),
-                          Expanded(
-                            child: BotWorkerPanel(
-                              key: ValueKey(widget.id),
-                              thread: thread,
-                              onRequest: () => _pickRequestTarget(thread),
-                              onInstruct: _instructWorker,
-                              onSchedule: state.canSchedule
-                                  ? () => _pickScheduleTarget(thread)
-                                  : null,
-                              instructionActive: _draft.instruction != null,
-                              scheduleActive: _draft.schedule != null,
-                              latest: _focus != null || _showLatest
-                                  ? ScrollToBottomButton(
-                                      key: const ValueKey('bot_latest'),
-                                      onPressed: _goToLatest,
-                                    )
-                                  : null,
-                              onJump: _jump,
-                              child: _Timeline(
-                                headerInset: bannerLimit == 0
-                                    ? headerHeight
-                                    : 0,
-                                draft: _draft,
-                                thread: thread,
-                                focus: _focus,
-                                jump: _jump,
-                                scroll: _scroll,
-                                onInstruct: _instructWorker,
-                                onScheduleApproved: _handleScheduleApproved,
-                                onSendScheduleError: _handleSendScheduleError,
-                              ),
-                            ),
-                          ),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: math.max(
-                                0,
-                                box.maxHeight - bannerLimit - 68,
-                              ),
-                            ),
-                            child: SingleChildScrollView(
-                              reverse: true,
-                              child: BlocListener<BotCubit, BotState>(
-                                listenWhen: (before, after) {
-                                  final previous = before.threads[widget.id];
-                                  final current = after.threads[widget.id];
-                                  if (_draft.schedule == null ||
-                                      previous == null ||
-                                      current == null) {
-                                    return false;
-                                  }
-                                  return current.operations.any(
-                                    (op) =>
-                                        op.kind == 'schedule' &&
-                                        op.isAuto &&
-                                        op.status == 'done' &&
-                                        previous.operation(op.id)?.status !=
-                                            'done' &&
-                                        _matchesSchedule(op),
-                                  );
-                                },
-                                listener: (_, _) => _setSchedule(null),
-                                child: BotComposer(
-                                  thread: thread,
-                                  draft: _draft,
-                                  onSent: () => _jump(null),
-                                  onEditTarget: () => _pickRequestTarget(
-                                    thread,
-                                    initial: _draft.instruction,
+                                child: SingleChildScrollView(
+                                  child: BotErrorBanner(
+                                    code,
+                                    description: state.error == null
+                                        ? botProblem(l, thread.bot)
+                                        : null,
+                                    retry: state.error != null
+                                        ? _cubit.refresh
+                                        : null,
                                   ),
-                                  onClearTarget: () => _setInstruction(null),
-                                  onEditSchedule: () =>
-                                      _pickScheduleTarget(thread),
-                                  onClearSchedule: () => _setSchedule(null),
+                                ),
+                              ),
+                            if (showAttention)
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: bannerLimit,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: _AttentionLinks(
+                                    thread: thread,
+                                    jump: _jump,
+                                  ),
+                                ),
+                              ),
+                            Expanded(
+                              child: BotWorkerPanel(
+                                key: ValueKey(widget.id),
+                                thread: thread,
+                                onRequest: () => _pickRequestTarget(thread),
+                                onInstruct: _instructWorker,
+                                onSchedule: state.canSchedule
+                                    ? () => _pickScheduleTarget(thread)
+                                    : null,
+                                instructionActive: _draft.instruction != null,
+                                scheduleActive: _draft.schedule != null,
+                                topInset: hasBanner ? 0 : headerHeight,
+                                chromeHiddenListenable: _chromeVisibility,
+                                onExpandedChanged: (expanded) {
+                                  _workerPanelExpanded = expanded;
+                                  _syncChromeConstraints();
+                                },
+                                latest: _focus != null || _showLatest
+                                    ? ScrollToBottomButton(
+                                        key: const ValueKey('bot_latest'),
+                                        onPressed: _goToLatest,
+                                      )
+                                    : null,
+                                onJump: _jump,
+                                child: _Timeline(
+                                  headerInset: hasBanner ? 0 : headerHeight,
+                                  draft: _draft,
+                                  thread: thread,
+                                  focus: _focus,
+                                  jump: _jump,
+                                  scroll: _scroll,
+                                  onInstruct: _instructWorker,
+                                  onScheduleApproved: _handleScheduleApproved,
+                                  onSendScheduleError: _handleSendScheduleError,
+                                  onScrollNotification: _chromeVisibility
+                                      .handleScrollNotification,
                                 ),
                               ),
                             ),
+                          ],
+                        ),
+                        bars: const SizedBox.shrink(),
+                        composer: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: math.max(
+                              0,
+                              unobscuredHeight - bannerLimit - 68,
+                            ),
                           ),
-                        ],
+                          child: SingleChildScrollView(
+                            reverse: true,
+                            child: BlocListener<BotCubit, BotState>(
+                              listenWhen: (before, after) {
+                                final previous = before.threads[widget.id];
+                                final current = after.threads[widget.id];
+                                if (_draft.schedule == null ||
+                                    previous == null ||
+                                    current == null) {
+                                  return false;
+                                }
+                                return current.operations.any(
+                                  (op) =>
+                                      op.kind == 'schedule' &&
+                                      op.isAuto &&
+                                      op.status == 'done' &&
+                                      previous.operation(op.id)?.status !=
+                                          'done' &&
+                                      _matchesSchedule(op),
+                                );
+                              },
+                              listener: (_, _) => _setSchedule(null),
+                              child: BotComposer(
+                                thread: thread,
+                                draft: _draft,
+                                onSent: () => _jump(null),
+                                onEditTarget: () => _pickRequestTarget(
+                                  thread,
+                                  initial: _draft.instruction,
+                                ),
+                                onClearTarget: () => _setInstruction(null),
+                                onEditSchedule: () =>
+                                    _pickScheduleTarget(thread),
+                                onClearSchedule: () => _setSchedule(null),
+                              ),
+                            ),
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -877,6 +961,7 @@ class _Timeline extends StatelessWidget {
     required this.jump,
     required this.scroll,
     required this.onInstruct,
+    required this.onScrollNotification,
     this.onScheduleApproved,
     this.onSendScheduleError,
   });
@@ -885,12 +970,16 @@ class _Timeline extends StatelessWidget {
   final String? focus;
   final ValueChanged<String?> jump;
   final ValueChanged<BotSource> onInstruct;
+  final bool Function(ScrollNotification notification, {bool reverse})
+  onScrollNotification;
   final ValueChanged<BotOperation>? onScheduleApproved;
   final void Function(String errorPrompt, BotScheduleTarget target)?
   onSendScheduleError;
 
   @override
   Widget build(BuildContext context) {
+    final obscuredBottom = FloatingComposerStatus.obscuredBottomOf(context);
+    final bottomPadding = _bottomInset + obscuredBottom;
     final items = <({String id, int at, Object value})>[
       for (final op in thread.operations)
         (id: op.id, at: op.createdAt, value: op),
@@ -899,7 +988,7 @@ class _Timeline extends StatelessWidget {
     final showBusy = thread.bot.busy;
     if (items.isEmpty && !showBusy) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: _bottomInset),
+        padding: EdgeInsets.only(top: headerInset, bottom: bottomPadding),
         child: _FirstConversation(thread: thread, draft: draft),
       );
     }
@@ -933,68 +1022,62 @@ class _Timeline extends StatelessWidget {
       child: _BotBusyIndicator(bot: thread.bot),
     );
 
-    // Extend only the scroll viewport behind the toolbar. Keep the composer,
-    // worker panel, hit testing and empty state within the unobscured body.
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(
-          top: -headerInset,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              if (index == -1) {
-                final totalCount = items.length + (showBusy ? 1 : 0);
-                return ListView.builder(
-                  key: ValueKey(('bot_timeline', thread.bot.id)),
-                  reverse: true,
-                  controller: scroll,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.only(
-                    top: headerInset + 8,
-                    bottom: _bottomInset,
-                  ),
-                  itemCount: totalCount,
-                  itemBuilder: (_, i) {
-                    if (showBusy && i == 0) return busyEntry();
-                    final offset = showBusy ? i - 1 : i;
-                    return entry(items.length - 1 - offset);
-                  },
-                );
-              }
-              // Center slivers let an arbitrary older request open at the top, with
-              // scroll in both directions, without laying out every previous bubble.
-              final center = ValueKey(('bot_focus', focus));
-              final trailingCount = items.length - index;
-              return CustomScrollView(
-                key: ValueKey(('timeline', focus)),
-                center: center,
-                anchor: box.maxHeight == 0 ? 0 : headerInset / box.maxHeight,
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                slivers: [
-                  SliverToBoxAdapter(child: SizedBox(height: headerInset)),
-                  SliverList.builder(
-                    itemCount: index,
-                    itemBuilder: (_, i) => entry(index - 1 - i),
-                  ),
-                  SliverList.builder(
-                    key: center,
-                    itemCount: trailingCount + (showBusy ? 1 : 0),
-                    itemBuilder: (_, i) {
-                      if (showBusy && i == trailingCount) return busyEntry();
-                      return entry(index + i);
-                    },
-                  ),
-                  const SliverToBoxAdapter(
-                    child: SizedBox(height: _bottomInset),
-                  ),
-                ],
-              );
-            },
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (index == -1) {
+          final totalCount = items.length + (showBusy ? 1 : 0);
+          return NotificationListener<ScrollNotification>(
+            onNotification: (notification) =>
+                onScrollNotification(notification, reverse: true),
+            child: ListView.builder(
+              key: ValueKey(('bot_timeline', thread.bot.id)),
+              reverse: true,
+              controller: scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.only(
+                top: headerInset + 8,
+                bottom: bottomPadding,
+              ),
+              itemCount: totalCount,
+              itemBuilder: (_, i) {
+                if (showBusy && i == 0) return busyEntry();
+                final offset = showBusy ? i - 1 : i;
+                return entry(items.length - 1 - offset);
+              },
+            ),
+          );
+        }
+        // Center slivers let an arbitrary older request open at the top, with
+        // scroll in both directions, without laying out every previous bubble.
+        final center = ValueKey(('bot_focus', focus));
+        final trailingCount = items.length - index;
+        return NotificationListener<ScrollNotification>(
+          onNotification: (notification) =>
+              onScrollNotification(notification, reverse: false),
+          child: CustomScrollView(
+            key: ValueKey(('timeline', focus)),
+            center: center,
+            anchor: box.maxHeight == 0 ? 0 : headerInset / box.maxHeight,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: headerInset)),
+              SliverList.builder(
+                itemCount: index,
+                itemBuilder: (_, i) => entry(index - 1 - i),
+              ),
+              SliverList.builder(
+                key: center,
+                itemCount: trailingCount + (showBusy ? 1 : 0),
+                itemBuilder: (_, i) {
+                  if (showBusy && i == trailingCount) return busyEntry();
+                  return entry(index + i);
+                },
+              ),
+              SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
+            ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

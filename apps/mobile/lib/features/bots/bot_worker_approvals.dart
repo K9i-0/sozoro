@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,8 +9,10 @@ import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../widgets/auto_review_escalation_badge.dart';
 import '../../widgets/bubbles/ask_user_question_widget.dart';
+import '../../widgets/chat_chrome_visibility.dart';
 import '../../widgets/frosted_action_button.dart';
 import '../../widgets/session_card.dart';
+import '../chat_session/widgets/floating_composer_layout.dart';
 import 'bot_icon.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
@@ -31,6 +36,9 @@ class BotWorkerPanel extends StatefulWidget {
     this.latest,
     this.instructionActive = false,
     this.scheduleActive = false,
+    this.topInset = 0,
+    this.chromeHiddenListenable,
+    this.onExpandedChanged,
     required this.onJump,
   });
   final BotThread thread;
@@ -40,12 +48,18 @@ class BotWorkerPanel extends StatefulWidget {
   final ValueChanged<BotSource>? onInstruct;
   final bool instructionActive, scheduleActive;
   final Widget? latest;
+
+  /// Top height covered by an overlaid AppBar when the body extends behind it.
+  final double topInset;
+  final ValueListenable<bool>? chromeHiddenListenable;
+  final ValueChanged<bool>? onExpandedChanged;
   @override
   State<BotWorkerPanel> createState() => _BotWorkerPanelState();
 }
 
 class _BotWorkerPanelState extends State<BotWorkerPanel> {
   bool _open = false;
+  bool _reportedExpanded = false;
   WorkerApproval? _selection;
   bool _failed = false;
   final _scroll = ScrollController(keepScrollOffset: false);
@@ -54,6 +68,12 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _syncReportedExpanded(bool expanded) {
+    if (_reportedExpanded == expanded) return;
+    _reportedExpanded = expanded;
+    widget.onExpandedChanged?.call(expanded);
   }
 
   void _select(WorkerApproval? value, {bool open = true, bool failed = false}) {
@@ -98,6 +118,15 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
     final workerCount = thread.targets.where((worker) => worker.owned).length;
     final visible = workerCount > 0 || operations;
     final expanded = visible && _open;
+    _syncReportedExpanded(expanded);
+    final obscuredBottom = FloatingComposerStatus.obscuredBottomOf(context);
+    final visibleBottomListenable =
+        FloatingComposerStatus.maybeVisibleObscuredBottomListenableOf(context);
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final chromeDuration = disableAnimations
+        ? Duration.zero
+        : kChatChromeAnimationDuration;
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final label = pending.isEmpty
@@ -105,6 +134,41 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
               ? l.botPending
               : l.botWorkers
         : '${l.botApproval} · ${pending.length}';
+    final actionsWidget = _BotActions(
+      onRequest: widget.onRequest,
+      onSchedule: widget.onSchedule,
+      onWorkers: visible && !expanded
+          ? () => _select(pending.singleOrNull)
+          : null,
+      instructionActive: widget.instructionActive,
+      scheduleActive: widget.scheduleActive,
+      workerLabel: label,
+      pending: pending.length,
+    );
+    final chromeHiddenListenable = widget.chromeHiddenListenable;
+    final collapsibleActions = chromeHiddenListenable == null || expanded
+        ? actionsWidget
+        : ValueListenableBuilder<bool>(
+            valueListenable: chromeHiddenListenable,
+            builder: (context, hidden, child) => IgnorePointer(
+              ignoring: hidden,
+              child: ExcludeSemantics(
+                excluding: hidden,
+                child: AnimatedSlide(
+                  offset: hidden ? const Offset(0, 1.5) : Offset.zero,
+                  duration: chromeDuration,
+                  curve: kChatChromeAnimationCurve,
+                  child: AnimatedOpacity(
+                    opacity: hidden ? 0.0 : 1.0,
+                    duration: chromeDuration,
+                    curve: kChatChromeAnimationCurve,
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+            child: actionsWidget,
+          );
     final panel = NotificationListener<WorkerReviewRequested>(
       onNotification: (event) {
         _select(event.approval);
@@ -113,39 +177,80 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
       child: LayoutBuilder(
         builder: (context, box) {
           final height = box.maxHeight;
+          final availablePanelHeight = math.max(
+            0.0,
+            height - widget.topInset - obscuredBottom,
+          );
+          final timelineChild = expanded
+              ? FloatingComposerStatus(
+                  isFloating: false,
+                  obscuredBottom: 0,
+                  child: widget.child,
+                )
+              : widget.child;
+          Widget buildLatest(double visibleObscured) {
+            final bottomInset = obscuredBottom > 0
+                ? math.max(visibleObscured, safeBottom)
+                : visibleObscured;
+            return Positioned(
+              right: 12,
+              bottom: bottomInset + 12,
+              child: widget.latest!,
+            );
+          }
+
+          Widget buildActions(double visibleObscured) => Positioned(
+            left: 12,
+            bottom: visibleObscured + 12,
+            child: collapsibleActions,
+          );
+
           return Column(
             children: [
               Expanded(
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    widget.child,
+                    timelineChild,
                     if (widget.latest != null)
-                      Positioned(right: 12, bottom: 12, child: widget.latest!),
-                    Positioned(
-                      left: 12,
-                      bottom: 12,
-                      child: _BotActions(
-                        onRequest: widget.onRequest,
-                        onSchedule: widget.onSchedule,
-                        onWorkers: visible && !expanded
-                            ? () => _select(pending.singleOrNull)
-                            : null,
-                        instructionActive: widget.instructionActive,
-                        scheduleActive: widget.scheduleActive,
-                        workerLabel: label,
-                        pending: pending.length,
-                      ),
-                    ),
+                      expanded
+                          ? Positioned(
+                              right: 12,
+                              bottom: 12,
+                              child: widget.latest!,
+                            )
+                          : visibleBottomListenable == null
+                          ? buildLatest(obscuredBottom)
+                          : ValueListenableBuilder<double>(
+                              valueListenable: visibleBottomListenable,
+                              builder: (_, visibleObscured, _) =>
+                                  buildLatest(visibleObscured),
+                            ),
+                    expanded
+                        ? Positioned(
+                            left: 12,
+                            bottom: 12,
+                            child: collapsibleActions,
+                          )
+                        : visibleBottomListenable == null
+                        ? buildActions(obscuredBottom)
+                        : ValueListenableBuilder<double>(
+                            valueListenable: visibleBottomListenable,
+                            builder: (_, visibleObscured, _) =>
+                                buildActions(visibleObscured),
+                          ),
                   ],
                 ),
               ),
-              if (expanded)
+              if (expanded) ...[
                 ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxHeight: (height * .60).clamp(
+                    maxHeight: (availablePanelHeight * .60).clamp(
                       0,
-                      (height - 68).clamp(0, height),
+                      (availablePanelHeight - 68).clamp(
+                        0,
+                        availablePanelHeight,
+                      ),
                     ),
                   ),
                   child: Card(
@@ -156,7 +261,7 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
-                          height: (height * .28).clamp(0, 44),
+                          height: (availablePanelHeight * .28).clamp(0, 44),
                           child: Row(
                             children: [
                               const SizedBox(width: 16),
@@ -190,7 +295,7 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                             child: _WorkerList(
                               thread: thread,
-                              compact: height < 320,
+                              compact: availablePanelHeight < 320,
                               pending: pending,
                               selection: _selection,
                               failed: _failed,
@@ -218,6 +323,8 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                     ),
                   ),
                 ),
+                if (obscuredBottom > 0) SizedBox(height: obscuredBottom),
+              ],
             ],
           );
         },
