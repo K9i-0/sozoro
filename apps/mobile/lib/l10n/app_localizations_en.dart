@@ -6663,6 +6663,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn’t create a worktree. Check allowed paths.';
 
   @override
+  String get botAutoUnavailable =>
+      'Auto is unavailable. Check your provider account and permissions.';
+
+  @override
+  String get botProviderReviewRequired =>
+      'The provider required manual review, so the action did not run.';
+
+  @override
   String get botModelError =>
       'No answer from the bot. Check the provider, sign-in, model and usage limits.';
 

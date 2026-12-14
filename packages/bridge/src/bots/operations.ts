@@ -207,12 +207,12 @@ export class BotOperations {
     return op;
   }
 
-  propose(bot: BotRecord, action: BotAction, callId?: string, selection?: ImageSelection): BotOperation {
+  propose(bot: BotRecord, action: BotAction, callId?: string, selection?: ImageSelection, publish = true): BotOperation {
     requireBot(this.store.operations.filter(op => op.botId === bot.id && op.status === "proposed").length < 32, "proposal_limit");
     const op = this.prepare(bot, action, randomUUID(), callId);
     this.retain(op, selection);
     this.store.operations.push(op);
-    this.host.changed(bot);
+    if (publish) this.host.changed(bot);
     return op;
   }
 
@@ -243,30 +243,6 @@ export class BotOperations {
     requireBot(recentAutoStarts < AUTO_STARTS_PER_HOUR, "auto_start_rate_limit");
   }
 
-  private canAutoExecuteAction(bot: BotRecord, action: BotAction): boolean {
-    if (!isBotAutoExecuteEnabled()) return false;
-    if (action.kind === "start") return true;
-    if (action.kind === "send") {
-      const target = this.scope.targets(bot).find(t => t.sessionId === action.targetId);
-      return Boolean(target && target.canSend && (target.owned || target.previouslyAuthorized));
-    }
-    if (action.kind === "resume") {
-      const liveTarget = this.scope.targets(bot).find(
-        t => t.provider === action.provider && t.conversationId === action.conversationId,
-      );
-      if (liveTarget) {
-        return Boolean(
-          (!action.prompt || liveTarget.canSend) &&
-          (liveTarget.owned || liveTarget.previouslyAuthorized),
-        );
-      }
-      const owned = this.store.worker(action.provider, action.conversationId)?.botId === bot.id;
-      const authorized = owned || this.scope.previouslyAuthorized(bot, action.provider, action.conversationId, action.projectId);
-      return authorized;
-    }
-    return false;
-  }
-
   private duplicate(operation: BotOperation, reconnected = false): AutoExecuteResult {
     // An image proposal must stay visible as awaiting approval on a tool retry.
     return {
@@ -281,10 +257,13 @@ export class BotOperations {
       normalizePromptText(op.action.prompt) === normalizePromptText(prompt), "awaiting_reply");
   }
 
-  executeAuto(bot: BotRecord, action: BotAction, options: { confirm?: boolean; selection?: ImageSelection } = {}): AutoExecuteResult {
-    if (options.confirm || !this.canAutoExecuteAction(bot, action)) {
-      return { operation: this.propose(bot, action, undefined, options.selection), executed: false };
+  executeAuto(bot: BotRecord, action: BotAction, options: { callId?: string; selection?: ImageSelection } = {}): AutoExecuteResult {
+    if (!isBotAutoExecuteEnabled()) {
+      return { operation: this.propose(bot, action, options.callId, options.selection), executed: false };
     }
+    // Voice targets can be revoked mid-call. Check them before duplicate
+    // detection as well, so a prior chat operation cannot leak into a call.
+    const prepared = options.callId ? this.prepare(bot, action, randomUUID(), options.callId) : undefined;
     const now = Date.now();
     if (action.kind === "start") {
       const project = this.scope.project(bot, action.projectId, action.useWorktree, action.rootPath);
@@ -375,7 +354,7 @@ export class BotOperations {
       if (duplicate) return this.duplicate(duplicate);
     }
 
-    const op = this.prepare(bot, action, randomUUID());
+    const op = prepared ?? this.prepare(bot, action, randomUUID());
     this.retain(op, options.selection);
     op.executionMode = "auto";
     this.store.operations.push(op);
@@ -537,6 +516,9 @@ export class BotOperations {
       try {
         requireBot("waitUntilReady" in session.process, "worker_failed");
         await session.process.waitUntilReady();
+        if (session.provider === "antigravity") {
+          requireBot("permissionMode" in session.process && session.process.permissionMode === "auto", "auto_unavailable");
+        }
         op.target.conversationId = session.claudeSessionId ?? session.process.sessionId ?? undefined;
         op.target.checkedAt = Date.now();
         this.store.save();
@@ -637,6 +619,9 @@ export class BotOperations {
       try {
         requireBot("waitUntilReady" in session.process, "resume_unavailable");
         await session.process.waitUntilReady();
+        if (session.provider === "antigravity") {
+          requireBot("permissionMode" in session.process && session.process.permissionMode === "auto", "auto_unavailable");
+        }
         const liveConversationId = session.claudeSessionId ?? session.process.sessionId ?? undefined;
         op.target.conversationId = liveConversationId ?? action.conversationId;
         op.target.name = session.name?.trim() || op.target.name;
@@ -712,7 +697,8 @@ export class BotOperations {
         version: (previous?.version ?? 0) + 1,
         spec: action.schedule,
         ...(op.roots ? { roots: op.roots } : {}),
-        nextAt: computeNextAt(action.schedule.timing, action.schedule.timeZone, now),
+        nextAt: computeNextAt(action.schedule.timing, action.schedule.timeZone, now,
+          previous && isDeepStrictEqual(previous.spec.timing, action.schedule.timing) ? previous.nextAt : undefined),
         state: "active",
         consecutiveFailures: 0,
       };

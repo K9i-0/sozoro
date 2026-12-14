@@ -457,6 +457,47 @@ void main() {
       },
     );
 
+    testWidgets('Only a successful automatic save closes Schedule Mode', (
+      tester,
+    ) async {
+      void show(String status) => cubit.show(
+        BotThread({
+          'bot': _bot,
+          'operations': [
+            {
+              'id': status == 'failure' ? 'failed' : 'saved',
+              'status': status,
+              'executionMode': 'auto',
+              'createdAt': 100,
+              'updatedAt': 101,
+              'action': {
+                'kind': 'schedule',
+                'schedule': _sampleScheduleJson()['spec'],
+              },
+            },
+          ],
+        }),
+      );
+      cubit.show(BotThread({'bot': _bot}));
+      await tester.pumpWidget(
+        _wrapApp(cubit, bridge, BotChatScreen(id: 'bot', onBack: () {})),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_schedule_mode_button'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_schedule_pick_new'));
+      await tester.pumpAndSettle();
+      for (final status in ['failure', 'starting']) {
+        show(status);
+        await tester.pumpAndSettle();
+        expect(_key('bot_schedule_bar'), findsOneWidget);
+      }
+      show('done');
+      await tester.pumpAndSettle();
+      expect(_key('bot_schedule_bar'), findsNothing);
+      expect(_key('bot_approve_saved'), findsNothing);
+    });
+
     testWidgets(
       'Schedule proposal card renders details, runs Dry Run, sends error to composer, and auto-clears Schedule Mode on approve',
       (tester) async {
@@ -482,6 +523,7 @@ void main() {
           'operations': [
             {
               'id': 'op-sched',
+              'providerReview': true,
               'status': 'proposed',
               'createdAt': 100,
               'updatedAt': 100,
@@ -505,6 +547,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(_key('bot_schedule_bar'), findsOneWidget);
 
+        expect(find.textContaining('Antigravity · '), findsOneWidget);
         // Verify proposal card details.
         expect(find.text('PR Digest'), findsOneWidget);
         expect(find.text('毎週 平日 09:00, 18:00 (Asia/Tokyo)'), findsOneWidget);

@@ -6407,6 +6407,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botWorktreeError => 'worktree を作成できません。許可された場所を確認してください。';
 
   @override
+  String get botAutoUnavailable => 'プロバイダーで Auto を利用できません。アカウントと権限設定を確認してください。';
+
+  @override
+  String get botProviderReviewRequired => 'プロバイダーが手動確認を求めたため、操作を実行できませんでした。';
+
+  @override
   String get botModelError =>
       'Bot から回答を取得できませんでした。プロバイダーの認証・モデル・利用上限を確認してください。';
 

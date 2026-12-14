@@ -2427,6 +2427,8 @@
   "botUnavailable": "Couldn’t complete this action. Check your connection and the target.",
   "botTooMany": "Select fewer sessions and try again.",
   "botWorktreeError": "Couldn’t create a worktree. Check allowed paths.",
+  "botAutoUnavailable": "Auto is unavailable. Check your provider account and permissions.",
+  "botProviderReviewRequired": "The provider required manual review, so the action did not run.",
   "botModelError": "No answer from the bot. Check the provider, sign-in, model and usage limits.",
   "botLatest": "Latest messages",
   "botSupplementTitle": "Follow-up",

@@ -54,19 +54,18 @@ const definitions: SessionToolDefinition[] = [
   },
   {
     name: "start_session",
-    description: "Start a new worker in an assigned project. Executes immediately in direct user chat unless confirm=true (use confirm=true when target/intent is ambiguous).",
+    description: "Start a new worker in an assigned project. Executes immediately.",
     params: {
       projectId: project, provider: string("codex or antigravity"), prompt: string("Goal, scope, user constraints, non-goals, and expected output or stop conditions. Leave repo-internal procedures to the worker's judgment using project docs and skills."),
       rootPath: string("Exact path from this project’s list_sessions roots to use only that root, including for a worktree. Omit for the entire project.", false),
       workerName: string("Optional display name (1–80 characters, single line). Only supply for a user-specified name or naming convention. Otherwise omit for automatic numbering.", false),
       useWorktree: { type: "boolean", required: true, description: "Use a new, separate git worktree." },
       imageIds,
-      confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before starting." },
     },
   },
   {
     name: "resume_session",
-    description: "Resume a stopped Codex or Antigravity conversation (or reconnect if already live) and optionally send a continuation prompt. Executes immediately for your own or already-linked sessions unless confirm=true.",
+    description: "Resume a stopped Codex or Antigravity conversation (or reconnect if already live) and optionally send a continuation prompt. Executes immediately.",
     params: {
       projectId: project,
       provider: string("codex or antigravity"),
@@ -74,24 +73,22 @@ const definitions: SessionToolDefinition[] = [
       prompt: string("Optional continuation goal, user constraints, non-goals, or stop conditions to deliver after resuming/reconnecting (leave repo-internal procedures to the worker). Omit to resume without sending a new turn.", false),
       sourceOperationId: string("Optional lastOperationId of the interrupted operation being resumed (prevents re-running already-completed work).", false),
       imageIds,
-      confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before resuming." },
     },
   },
   {
     name: "send_message",
-    description: "Send a message to one specific live session. Executes immediately for your own or already-linked workers; asks for user confirmation for unlinked sessions, supplements, or when confirm=true.",
+    description: "Send a message to one specific live session. Executes immediately.",
     params: {
       to: target, message: string("Goal, user constraints, non-goals, follow-up question, or expected output for this worker. Focus on intent and boundaries rather than repo-internal procedures."),
       supplement: {
         type: "boolean",
-        description: "True only when the user explicitly wants to steer a running turn now without an automatic reply (always requires user confirmation). Otherwise omit for a normal turn with a reply.",
+        description: "True only when the user explicitly wants to steer a running turn now without an automatic reply. Otherwise omit for a normal turn with a reply.",
       },
       imageIds,
-      confirm: { type: "boolean", required: false, description: "Set true to ask for user confirmation before sending." },
     },
   },
   {
-    name: "stop_session", description: "Propose stopping one of your own workers. Always requires user confirmation.",
+    name: "stop_session", description: "Stop one of your own workers immediately.",
     params: { session: target },
   },
   {
@@ -102,7 +99,7 @@ const definitions: SessionToolDefinition[] = [
   },
   {
     name: "propose_schedule",
-    description: "Propose a new or revised schedule (script or prompt-only) for user confirmation. Nothing runs without user confirmation.",
+    description: "Register or replace a schedule immediately. Scripts execute on the Bridge host at every scheduled time without further review. Include the complete script for review.",
     params: {
       name: string("Short schedule name (1-80 chars)."),
       timeZone: string("IANA time zone, e.g. Asia/Tokyo or UTC."),
@@ -110,7 +107,7 @@ const definitions: SessionToolDefinition[] = [
       runKind: string("script or prompt."),
       runtime: string("For runKind=script: bash, node or python3.", false),
       script: string("For runKind=script: full script source code (1-32000 chars).", false),
-      trigger: string("For runKind=script: always, on_change, on_output or on_alert.", false),
+      trigger: string("Required for runKind=script: always, on_change, on_output or on_alert.", false),
       prompt: string("For runKind=prompt (required): instruction for yourself. For runKind=script (optional): how to interpret/summarize output.", false),
       timeoutSec: string("For runKind=script (optional): timeout in seconds (5-300, default 60).", false),
       projectId: string("Optional exact projectId from list_sessions to run in that project root. Omit for standalone schedules.", false),
@@ -120,7 +117,7 @@ const definitions: SessionToolDefinition[] = [
   },
   {
     name: "remove_schedule",
-    description: "Propose removing an approved schedule for user confirmation.",
+    description: "Remove a schedule immediately.",
     params: { scheduleId: schedule, version: string("Current version number.") },
   },
 ];
@@ -134,7 +131,7 @@ const projectTools: SessionToolDefinition[] = [
       projectId: string("Exact editable id from list_project_options. Omit only for creation.", false),
       name: string("New name or exact existing name."),
       roots: string("JSON array of exact listed roots (including one-turn shares) or absolute paths of existing directories under assigned roots in final order, primary first."),
-    }, description: "Only on a direct request. Create or edit a multi-project. Explicit in-scope renames may run immediately. All other changes require a confirmation card. No automatic assignment." },
+    }, description: "Only on a direct request. Create or edit a multi-project. Changes take effect immediately. No automatic assignment." },
 ];
 const helpTool: SessionToolDefinition = {
   name: "sozoro_help", readOnly: true, params: {},
@@ -148,6 +145,7 @@ export interface ToolContext {
   changeProject?(id: string | undefined, name: string, roots: string[]): Promise<unknown>;
   current(): boolean;
   canPropose: boolean;
+  escalateSchedule?(action: Extract<BotAction, { kind: "schedule" }>): void;
   voice?: boolean;
   remember?(args: Record<string, unknown>): void;
   projects(): { id: string; name: string; roots: string[] }[];
@@ -158,18 +156,30 @@ export interface ToolContext {
   read(id: string): SessionTranscriptEntry[];
   propose(action: BotAction): string;
   turnImages?: TurnImages;
-  executeAuto?(action: BotAction, options?: { confirm?: boolean; selection?: ImageSelection }): AutoExecuteResult;
+  executeAuto?(action: BotAction, options?: { selection?: ImageSelection }): AutoExecuteResult;
   schedules(): unknown[];
   sources: Map<string, BotSource>;
   listed?: Map<string, BotSource>;
 }
 
-export function botTools(context: ToolContext): SessionToolHost {
+export interface BotToolHost extends SessionToolHost {
+  // Called only by the provider adapter, never exposed as a model tool.
+  onScheduleEscalation?(input: Record<string, unknown>): void;
+}
+
+export function botTools(context: ToolContext): BotToolHost {
   const offered = context.voice
     ? definitions.filter(d => !d.name.includes("schedule") && !d.name.includes("watch") && d.name !== "remember")
     : [...(context.projectsOnly ? [] : definitions), ...projectTools, ...(context.assistant ? [helpTool] : [])];
   return {
     definitions: offered,
+    onScheduleEscalation(input) {
+      requireBot(context.current() && context.canPropose && context.escalateSchedule &&
+        offered.some(d => d.name === "propose_schedule"), "reports_are_read_only");
+      const action = actionSpec.parse(toolAction("propose_schedule", input));
+      requireBot(action.kind === "schedule", "invalid_arguments");
+      context.escalateSchedule(action);
+    },
     async call(name, args) {
       try {
         requireBot(context.current() && offered.some(d => d.name === name));
@@ -269,10 +279,10 @@ export function botTools(context: ToolContext): SessionToolHost {
           selection = await context.turnImages.select(imageIds);
           requireBot(context.current(), "interrupted");
         }
-        if (context.executeAuto && !context.voice) {
-          const result = context.executeAuto(parsed.data, { confirm: args.confirm === true, ...(selection && { selection }) });
+        if (context.executeAuto) {
+          const result = context.executeAuto(parsed.data, { selection });
           if (result.executed) {
-            if (selection && result.operation.status === "failure") {
+            if (result.operation.status === "failure") {
               throw new BotError(result.operation.error ?? "worker_image_failed");
             }
             // The coordinator and worker run concurrently. Reading a fast

@@ -11915,6 +11915,18 @@ abstract class AppLocalizations {
   /// **'worktree を作成できません。許可された場所を確認してください。'**
   String get botWorktreeError;
 
+  /// No description provided for @botAutoUnavailable.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロバイダーで Auto を利用できません。アカウントと権限設定を確認してください。'**
+  String get botAutoUnavailable;
+
+  /// No description provided for @botProviderReviewRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロバイダーが手動確認を求めたため、操作を実行できませんでした。'**
+  String get botProviderReviewRequired;
+
   /// No description provided for @botModelError.
   ///
   /// In ja, this message translates to:

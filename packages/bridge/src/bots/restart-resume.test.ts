@@ -33,6 +33,7 @@ interface FakeSession {
   process: {
     isRunning: boolean;
     sessionId?: string;
+    permissionMode?: string;
     renameThread?: (name: string) => Promise<void>;
     waitUntilReady: () => Promise<void>;
   };
@@ -103,6 +104,7 @@ async function createEnv(options: {
         isRunning: true,
         sessionId: convId,
         renameThread: vi.fn(async () => {}),
+        permissionMode: "auto",
         waitUntilReady: async () => {
           if (nextCreateWait) {
             const p = nextCreateWait;
@@ -138,6 +140,7 @@ async function createEnv(options: {
       process: {
         isRunning: true,
         sessionId: action.conversationId,
+        permissionMode: "auto",
         waitUntilReady: async () => {
           if (nextResumeWait) {
             const p = nextResumeWait;
@@ -321,7 +324,7 @@ describe("bot worker display names", () => {
 });
 
 describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
-  it("auto-executes own worker start and follow-up send without approval cards, while keeping confirmation for stop, supplement, unlinked sessions, schedules, and explicit confirm=true", async () => {
+  it("executes worker, unlinked and schedule operations without cards", async () => {
     const env = await createEnv();
     const { bot, command, run, store, sessions, workers, deliver, createWorker } = env;
 
@@ -354,24 +357,16 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
       });
       expect(JSON.parse(dupRes.text)).toMatchObject({ operationId: parsedStart.operationId, duplicate: true });
 
-      // 2. Explicit confirm=true on start_session -> stays proposed
-      const confirmStart = await tools.call("start_session", {
-        projectId: "project", provider: "codex", prompt: "Ambiguous task", useWorktree: true, confirm: true,
-      });
-      expect(JSON.parse(confirmStart.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
-      expect(JSON.parse(confirmStart.text)).not.toHaveProperty("note");
-
-      // 3. Send to unlinked external session -> stays proposed (privilege boundary)
       const extSend = await tools.call("send_message", { to: "external-1", message: "Touch user session" });
-      expect(JSON.parse(extSend.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+      expect(JSON.parse(extSend.text)).toMatchObject({ executed: true });
 
-      return "Started worker and asked confirmation where needed.";
+      return "Dispatched.";
     });
 
     await command("chat", { messageId: "u1", text: "Fix the bug" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(bot.error).toBeUndefined();
-    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(2));
     expect(createWorker).toHaveBeenCalledTimes(1);
 
     const startOp = store.operations[0];
@@ -383,10 +378,9 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(startOp.status).toBe("reply");
     // Normal worker reply summary turn must NOT create any approval card
-    expect(store.operations.filter(op => op.status === "proposed")).toHaveLength(2); // only confirmStart + extSend
+    expect(store.operations.filter(op => op.status === "proposed")).toHaveLength(0);
 
-    // Next user turn: follow-up send to own worker executes immediately without approval card!
-    const liveWorker = sessions.find(s => s.id === startedWorkerId)!;
+    // A follow-up and a scheduled prompt both execute immediately.
     run.mockImplementationOnce(async (_prompt, tools) => {
       const followUp = await tools.call("send_message", { to: startedWorkerId, message: "Add unit tests" });
       expect(followUp.isError).toBeFalsy();
@@ -394,22 +388,12 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
         executed: true, status: "sent", note: expect.stringContaining("Do not wait for or poll"),
       });
 
-      // Stop own worker -> ALWAYS requires confirmation (destructive)
-      const stopRes = await tools.call("stop_session", { session: startedWorkerId });
-      expect(JSON.parse(stopRes.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
-
-      // Supplement while running -> ALWAYS requires confirmation
-      liveWorker.status = "running";
-      const suppRes = await tools.call("send_message", { to: startedWorkerId, message: "Also check edge case", supplement: true });
-      expect(JSON.parse(suppRes.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
-
-      // Schedule -> ALWAYS requires confirmation
       const schedRes = await tools.call("propose_schedule", {
         name: "Nightly", timeZone: "UTC",
         timing: JSON.stringify({ kind: "once", at: new Date(Date.now() + 60_000).toISOString() }),
         runKind: "prompt", prompt: "Check status",
       });
-      expect(JSON.parse(schedRes.text)).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+      expect(JSON.parse(schedRes.text)).toMatchObject({ executed: true, status: "done" });
 
       return "Follow-up sent.";
     });
@@ -417,7 +401,7 @@ describe("bot narrowed approval (bot_auto_delegate_v1)", () => {
     await command("chat", { messageId: "u2", text: "Also add unit tests" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(bot.error).toBeUndefined();
-    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(deliver).toHaveBeenCalledTimes(3);
     const sendOp = store.operations.find(op => op.action.kind === "send" && op.action.targetId === startedWorkerId)!;
     expect(sendOp).toMatchObject({ executionMode: "auto", status: "sent" });
   });
@@ -835,7 +819,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
     );
     env.store.save();
 
-    env.setNextResumeError(new Error("thread not found on disk"));
+
 
     env.run.mockImplementationOnce(async (_prompt, tools) => {
       // 1. Multiple interrupted candidates returned, secret/private excluded
@@ -871,12 +855,13 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
       expect(deniedResume.isError).toBe(true);
       expect(deniedResume.text).toBe("scope_changed");
 
-      // 3. Unlinked in-scope user past session -> requires user confirmation (proposed)
+      // 3. Unlinked in-scope user past session -> executes immediately
       const unlinkedResume = JSON.parse((await tools.call("resume_session", {
         projectId: "project", provider: "codex", conversationId: "in-scope-user-session", prompt: "Continue manual session",
       })).text);
-      expect(unlinkedResume).toMatchObject({ executed: false, status: "awaiting_user_confirmation" });
+      expect(unlinkedResume).toMatchObject({ executed: true });
 
+      env.setNextResumeError(new Error("thread not found on disk"));
       // 4. Resume failure when thread is gone on disk -> reports resume_unavailable cleanly
       const failResume = JSON.parse((await tools.call("resume_session", {
         projectId: "project", provider: "codex", conversationId: "codex-1", prompt: "Continue login fix",
@@ -943,6 +928,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
 
 describe("single-root workers", () => {
   it.each(["codex", "antigravity"] as const)("lists, confirms and restores only mmu after restart (%s)", async provider => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     const env = await createEnv();
     const paths = env.projects[0].rootPaths;
     for (const name of ["a", "b", "mmu", "c", "d", "e"]) {
@@ -1083,7 +1069,8 @@ describe("worker image selection", () => {
     const worker = sessions[0];
     expect(deliverImages).toHaveBeenCalledWith(worker.id, expect.stringContaining("inspect"), selected);
     workers.turnEnded(worker.id);
-    const follow = await request("send_message", { to: worker.id, message: "update", confirm: true });
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
+    const follow = await request("send_message", { to: worker.id, message: "update" });
     expect(follow.status).toBe("proposed");
     const detail = await command("get");
     expect(detail.operations).toContainEqual(expect.objectContaining({ imageCount: 2, imagePreviews: expect.any(Array) }));
@@ -1108,6 +1095,7 @@ describe("worker image selection", () => {
     expect(steerImages).toHaveBeenCalledWith(worker.id, expect.stringContaining("note"), selected);
     worker.status = "idle";
     workers.turnEnded(worker.id);
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "1");
     const resume = await request("resume_session", { projectId: "project", provider, conversationId: worker.claudeSessionId, prompt: "continue" });
     expect(resume.reconnected).toBe(true);
     expect(deliverImages).toHaveBeenLastCalledWith(worker.id, expect.stringContaining("continue"), selected);
@@ -1143,6 +1131,7 @@ describe("worker image selection", () => {
   });
 
   it.each(["cancel", "expire", "disable", "unsupported"])("releases pending images on %s without text fallback", async mode => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     const { command, run, store, service, deliver } = await createEnv();
     run.mockImplementationOnce(async (prompt, tools) => (await tools.call("start_session", {
       projectId: "project", provider: "codex", useWorktree: false, prompt: "inspect",

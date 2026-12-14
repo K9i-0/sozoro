@@ -2655,6 +2655,8 @@
   "botUnavailable": "処理できませんでした。接続と対象の状態を確認してください。",
   "botTooMany": "対象を減らしてもう一度お試しください。",
   "botWorktreeError": "worktree を作成できません。許可された場所を確認してください。",
+  "botAutoUnavailable": "プロバイダーで Auto を利用できません。アカウントと権限設定を確認してください。",
+  "botProviderReviewRequired": "プロバイダーが手動確認を求めたため、操作を実行できませんでした。",
   "botModelError": "Bot から回答を取得できませんでした。プロバイダーの認証・モデル・利用上限を確認してください。",
   "botLatest": "最新のメッセージへ",
   "botSupplementTitle": "補足",

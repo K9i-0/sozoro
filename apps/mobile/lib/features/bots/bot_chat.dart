@@ -186,15 +186,18 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     _setSchedule(result);
   }
 
-  void _handleScheduleApproved(BotOperation op) {
+  bool _matchesSchedule(BotOperation op) {
     final current = _draft.schedule;
-    if (current == null) return;
+    if (current == null) return false;
     final opScheduleId = op.action['scheduleId'] as String?;
-    final matches = switch (current) {
+    return switch (current) {
       BotNewScheduleTarget() => opScheduleId == null,
       BotEditScheduleTarget(:final scheduleId) => opScheduleId == scheduleId,
     };
-    if (matches && mounted) {
+  }
+
+  void _handleScheduleApproved(BotOperation op) {
+    if (mounted && _matchesSchedule(op)) {
       setState(() => _draft.schedule = null);
     }
   }
@@ -590,18 +593,39 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                             ),
                             child: SingleChildScrollView(
                               reverse: true,
-                              child: BotComposer(
-                                thread: thread,
-                                draft: _draft,
-                                onSent: () => _jump(null),
-                                onEditTarget: () => _pickRequestTarget(
-                                  thread,
-                                  initial: _draft.instruction,
+                              child: BlocListener<BotCubit, BotState>(
+                                listenWhen: (before, after) {
+                                  final previous = before.threads[widget.id];
+                                  final current = after.threads[widget.id];
+                                  if (_draft.schedule == null ||
+                                      previous == null ||
+                                      current == null) {
+                                    return false;
+                                  }
+                                  return current.operations.any(
+                                    (op) =>
+                                        op.kind == 'schedule' &&
+                                        op.isAuto &&
+                                        op.status == 'done' &&
+                                        previous.operation(op.id)?.status !=
+                                            'done' &&
+                                        _matchesSchedule(op),
+                                  );
+                                },
+                                listener: (_, _) => _setSchedule(null),
+                                child: BotComposer(
+                                  thread: thread,
+                                  draft: _draft,
+                                  onSent: () => _jump(null),
+                                  onEditTarget: () => _pickRequestTarget(
+                                    thread,
+                                    initial: _draft.instruction,
+                                  ),
+                                  onClearTarget: () => _setInstruction(null),
+                                  onEditSchedule: () =>
+                                      _pickScheduleTarget(thread),
+                                  onClearSchedule: () => _setSchedule(null),
                                 ),
-                                onClearTarget: () => _setInstruction(null),
-                                onEditSchedule: () =>
-                                    _pickScheduleTarget(thread),
-                                onClearSchedule: () => _setSchedule(null),
                               ),
                             ),
                           ),

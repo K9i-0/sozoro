@@ -185,6 +185,7 @@ class BotOperation {
       issueDismissed = json['issueDismissed'] == true,
       workerIssueToken = json['workerIssueToken'] as String?,
       approval = json['approval'] == true,
+      providerReview = json['providerReview'] == true,
       executionMode = json['executionMode'] as String?,
       interruptedReason = json['interruptedReason'] as String?,
       reconnected = json['reconnected'] == true,
@@ -209,6 +210,7 @@ class BotOperation {
   final String? workerIssueToken;
   final BotJson? check;
   String get kind => action['kind'] as String;
+  final bool providerReview;
   bool get isAuto => executionMode == 'auto';
   bool get isInterruptedByRestart => interruptedReason == 'bridge_restart';
   bool get proposed => status == 'proposed';

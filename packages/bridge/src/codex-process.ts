@@ -72,7 +72,7 @@ export interface CodexStartOptions {
   /** Bridge tools for talking to other sessions (docs/session-messaging.md). */
   sessionTools?: SessionToolHost;
   /** Internal, never accepted from a start message. */
-  coordinator?: { instructions: string; voice?: boolean; ephemeral?: boolean; restoreModelDefaults?: boolean };
+  coordinator?: { auto?: boolean; scheduleServer?: import("./session-tool-relay.js").SessionToolServerSpec; instructions: string; voice?: boolean; ephemeral?: boolean; restoreModelDefaults?: boolean };
 }
 
 export interface CodexProcessEvents {
@@ -2279,8 +2279,6 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         threadConfig.profile = options.profile;
       }
       if (options?.coordinator) {
-        // Disable inherited MCP servers by name. An empty map is merged
-        // with the user's config and would leave those servers enabled.
         const { config } = await this.request("config/read", {
           cwd: projectPath, includeLayers: false,
         }) as { config: Record<string, unknown> };
@@ -2292,18 +2290,33 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
           if (!defaultModel) throw new Error("Codex did not report a default model.");
           threadParams.model = defaultModel;
         }
-        threadConfig.mcp_servers = Object.fromEntries(
-          Object.keys(config.mcp_servers ?? {}).map(key => [key, { enabled: false }]),
-        );
-        threadConfig.features = Object.fromEntries([
-          "shell_tool", "unified_exec", "hooks", "apps", "plugins", "computer_use",
-          "browser_use", "multi_agent", "multi_agent_v2", "image_generation",
-          "view_image", "goals", "memories", "code_mode", "in_app_browser",
-          "remote_plugin", "skill_mcp_dependency_install", "default_mode_request_user_input",
-        ].map(key => [key, false]));
-        threadConfig.web_search = "disabled";
         threadParams.developerInstructions = options.coordinator.instructions;
-        threadParams.environments = [];
+        if (options.coordinator.auto && autoReviewDisabled) throw new Error("Bot Auto Review disabled by policy.");
+        if (!options.coordinator.auto || options.coordinator.ephemeral) {
+          // An empty map would be merged with inherited servers.
+          threadConfig.mcp_servers = Object.fromEntries(
+            Object.keys(config.mcp_servers ?? {}).map(key => [key, { enabled: false }]),
+          );
+          threadConfig.features = Object.fromEntries([
+            "shell_tool", "unified_exec", "hooks", "apps", "plugins", "computer_use",
+            "browser_use", "multi_agent", "multi_agent_v2", "image_generation",
+            "view_image", "goals", "memories", "code_mode", "in_app_browser",
+            "remote_plugin", "skill_mcp_dependency_install", "default_mode_request_user_input",
+          ].map(key => [key, false]));
+          threadConfig.web_search = "disabled";
+          threadParams.environments = [];
+        }
+        const server = options.coordinator.scheduleServer;
+        if (server) {
+          threadConfig.mcp_servers = {
+            ...(threadConfig.mcp_servers ?? {}),
+            sozoro_schedule: {
+              command: server.command, args: server.args,
+              env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
+              tools: { propose_schedule: { approval_mode: "prompt" } },
+            },
+          };
+        }
         if (options.coordinator.voice || options.coordinator.ephemeral) threadParams.ephemeral = true;
       }
       const writableRoots = await this.resolveWritableRootsConfig(
@@ -2345,7 +2358,13 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       }
       const resolvedSettings =
         extractResolvedSettingsFromThreadResponse(response);
-      if (options?.coordinator && (
+      if (options?.coordinator?.auto && (
+        resolvedSettings.sandboxMode !== (options.coordinator.ephemeral ? "read-only" : "workspace-write") ||
+        resolvedSettings.approvalPolicy !== "on-request" ||
+        resolvedSettings.approvalsReviewer !== "auto_review" ||
+        (options.threadId && options.threadId !== threadId)
+      )) throw new Error("Codex did not confirm bot Auto Review.");
+      if (options?.coordinator && !options.coordinator.auto && (
         resolvedSettings.sandboxMode !== "read-only" ||
         resolvedSettings.networkAccessEnabled !== false ||
         resolvedSettings.approvalPolicy !== "never" ||

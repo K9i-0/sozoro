@@ -253,6 +253,13 @@ export class BotStore {
     return folder;
   }
 
+  workspace(id: string): string {
+    const path = join(this.folder(id), "workspace");
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    requireBot(lstatSync(path).isDirectory(), "invalid_store");
+    return path;
+  }
+
   saveProfile(bot: BotRecord): void {
     const path = this.folder(bot.id);
     atomicWrite(join(path, "ROLE.md"), bot.role);

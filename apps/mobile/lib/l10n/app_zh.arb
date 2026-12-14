@@ -2434,6 +2434,8 @@
   "botUnavailable": "无法完成操作，请检查连接和目标状态。",
   "botTooMany": "请选择较少的会话后重试。",
   "botWorktreeError": "无法创建工作树，请检查允许的目录。",
+  "botAutoUnavailable": "无法使用 Auto。请检查提供商账号和权限设置。",
+  "botProviderReviewRequired": "提供商要求手动审核，因此未执行此操作。",
   "botModelError": "Bot 未回复，请检查提供方、登录、模型及用量限制。",
   "botLatest": "回到最新消息",
   "botSupplementTitle": "补充",

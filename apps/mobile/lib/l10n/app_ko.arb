@@ -2294,6 +2294,8 @@
   "botUnavailable": "처리하지 못했습니다. 연결과 대상 상태를 확인하세요.",
   "botTooMany": "세션 수를 줄여 다시 시도하세요.",
   "botWorktreeError": "worktree를 만들 수 없습니다. 허용 경로를 확인하세요.",
+  "botAutoUnavailable": "Auto를 사용할 수 없습니다. 제공업체 계정과 권한 설정을 확인하세요.",
+  "botProviderReviewRequired": "제공업체에서 수동 검토를 요청하여 작업을 실행하지 않았습니다.",
   "botModelError": "Bot의 응답이 없습니다. 인증, 모델 및 사용 한도를 확인하세요.",
   "botLatest": "최신 메시지로",
   "botSupplementTitle": "보충",

@@ -1199,6 +1199,8 @@ class BotRequestCard extends StatelessWidget {
                   : null,
             ),
             const SizedBox(height: 4),
+            if (op.proposed && op.providerReview)
+              Text('Antigravity · ${l.autoReviewEscalatedFallback}'),
             if (op.kind == 'project')
               _ProjectChange(action: a)
             else if (op.kind == 'schedule' && a['schedule'] is BotJson)

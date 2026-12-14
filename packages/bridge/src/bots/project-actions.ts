@@ -106,24 +106,6 @@ export class ProjectActions {
       ...(target ? { projectId: target.id, previous: target } : {}) });
   }
 
-  // Only a whole, explicit rename request can bypass a card. Quoted history,
-  // questions, ambiguous names and edits outside the assignment always wait.
-  immediate(bot: BotRecord, action: ProjectAction, text: string) {
-    const old = action.previous;
-    if (!old || !sameRoots(old.roots, action.roots) || old.name === action.name ||
-        !bot.projectIds.includes(old.id) ||
-        this.catalog(bot, action.selected).filter(p => p.name === old.name).length !== 1) return false;
-    const request = text.trim().replace(/[。.!！]$/, "").replace(/してください$/, "して");
-    const variants = (value: string) => [value, "「" + value + "」", '"' + value + '"'];
-    return variants(old.name).some(from => variants(action.name).some(to => {
-      const en = "rename " + from + " to " + to;
-      if (request === en || request === "R" + en.slice(1) || request === "please " + en) return true;
-      return ["", "マルチプロジェクト", "プロジェクト"].some(prefix =>
-        ["を" + to + "に変更して", "を" + to + "に改名して", "の名前を" + to + "にして",
-          "の名前を" + to + "に変更して"].some(suffix => request === prefix + from + suffix));
-    }));
-  }
-
   async apply(bot: BotRecord, action: ProjectAction, current: () => boolean) {
     const workspace = this.server.workspaceStore;
     requireBot(workspace);

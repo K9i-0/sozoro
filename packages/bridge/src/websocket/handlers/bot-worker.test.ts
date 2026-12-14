@@ -17,7 +17,7 @@ function start(provider: "antigravity" | "codex", saved: unknown, codexAutoRevie
     sessionManager: { create, get: () => ({ id: "worker" }) },
   } as unknown as BridgeWebSocketServer;
   createBotWorker(server, { provider, projectId: "project", useWorktree: false }, process.cwd());
-  expect(get).toHaveBeenCalledWith(`session_start_defaults.${provider}`);
+  expect(get).not.toHaveBeenCalled();
   return create.mock.calls[0];
 }
 
@@ -29,12 +29,12 @@ it("starts an Antigravity worker with the user's Auto permission only", () => {
 });
 
 it.each([null, { provider: "codex", permissionMode: "bypassPermissions" },
-  { provider: "antigravity", permissionMode: "unknown" }])("defaults safely for %j", (saved) => {
-  expect(start("antigravity", saved)[7]).toMatchObject({ permissionMode: "default" });
+  { provider: "antigravity", permissionMode: "unknown" }])("uses Auto independently of %j", (saved) => {
+  expect(start("antigravity", saved)[7]).toMatchObject({ permissionMode: "auto" });
 });
 
 it("respects the Bridge Auto-review policy for saved Codex permissions", () => {
-  const saved = { provider: "codex", codexPermissionsMode: "autoReview" };
+  const saved = { provider: "codex", codexPermissionsMode: "fullAccess" };
   expect(start("codex", saved)[5]).toMatchObject({ codexPermissionsMode: "autoReview" });
   expect(start("codex", saved, true)[5]).toMatchObject({ codexPermissionsMode: "default" });
 });

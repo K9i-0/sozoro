@@ -6332,6 +6332,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botWorktreeError => '无法创建工作树，请检查允许的目录。';
 
   @override
+  String get botAutoUnavailable => '无法使用 Auto。请检查提供商账号和权限设置。';
+
+  @override
+  String get botProviderReviewRequired => '提供商要求手动审核，因此未执行此操作。';
+
+  @override
   String get botModelError => 'Bot 未回复，请检查提供方、登录、模型及用量限制。';
 
   @override

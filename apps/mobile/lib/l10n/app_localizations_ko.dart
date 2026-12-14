@@ -6449,6 +6449,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botWorktreeError => 'worktree를 만들 수 없습니다. 허용 경로를 확인하세요.';
 
   @override
+  String get botAutoUnavailable => 'Auto를 사용할 수 없습니다. 제공업체 계정과 권한 설정을 확인하세요.';
+
+  @override
+  String get botProviderReviewRequired => '제공업체에서 수동 검토를 요청하여 작업을 실행하지 않았습니다.';
+
+  @override
   String get botModelError => 'Bot의 응답이 없습니다. 인증, 모델 및 사용 한도를 확인하세요.';
 
   @override

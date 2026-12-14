@@ -310,6 +310,7 @@ export interface BotOperation {
   callId?: string;
   muted?: boolean;
   executionMode?: "manual" | "auto";
+  providerReview?: true;
   interruptedReason?: "bridge_restart" | "bot_disabled";
   issueDismissed?: true;
   previousStatus?: BotOperation["status"];

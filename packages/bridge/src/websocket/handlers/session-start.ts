@@ -377,33 +377,10 @@ function createFromStart(
   }
 }
 
-// Only read the permission choice from Flutter's sessionStartDefaultsToJson.
-// The approved operation owns the workspace and worktree selection.
-function workerPermissions(
-  server: BridgeWebSocketServer,
-  provider: "codex" | "antigravity",
-): Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
-  const saved = server.sharedStateStore?.get?.(`session_start_defaults.${provider}`);
-  const defaults = saved && typeof saved === "object" && !Array.isArray(saved)
-    && saved.provider === provider ? saved : undefined;
-  if (provider === "codex") {
-    const mode = defaults?.codexPermissionsMode;
-    return {
-      codexPermissionsMode: typeof mode === "string"
-        ? normalizeCodexPermissionsMode(mode) ?? "default"
-        : "default",
-    };
-  }
-  const mode = defaults?.permissionMode;
-  switch (mode) {
-    case "auto":
-    case "acceptEdits":
-    case "bypassPermissions":
-    case "plan":
-      return { permissionMode: mode };
-    default:
-      return { permissionMode: "default" };
-  }
+// Bot workers have their own policy. Never inherit a manual session's Full Access.
+function workerPermissions(provider: "codex" | "antigravity"):
+  Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
+  return provider === "codex" ? { codexPermissionsMode: "autoReview" } : { permissionMode: "auto" };
 }
 
 /** Keep the project identity for history, but persist only the root used by
@@ -432,7 +409,7 @@ export function createBotWorker(
   }
   const msg: StartMessage = {
     type: "start", projectId: folder ? undefined : action.projectId, projectPath: folder ?? ".",
-    provider: action.provider, ...workerPermissions(server, action.provider),
+    provider: action.provider, ...workerPermissions(action.provider),
     useWorktree: action.useWorktree, networkAccessEnabled: false,
   };
   const resolved = resolveWorkerStart(server, msg, action.rootPath);
@@ -482,7 +459,7 @@ export async function resumeBotWorker(
   const remembered = action.provider === "antigravity"
     ? server.antigravityStore?.get?.(action.conversationId)
     : undefined;
-  const permissions = workerPermissions(server, action.provider);
+  const permissions = workerPermissions(action.provider);
   const msg: StartMessage = {
     type: "start",
     projectId: folder ? undefined : action.projectId,
@@ -492,7 +469,7 @@ export async function resumeBotWorker(
     ...(action.provider === "antigravity"
       ? {
           model: remembered?.model,
-          permissionMode: remembered?.permissionMode ?? permissions.permissionMode,
+          permissionMode: permissions.permissionMode,
         }
       : permissions),
     ...(existingWorktreePath ? { existingWorktreePath } : {}),

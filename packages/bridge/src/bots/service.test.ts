@@ -590,7 +590,7 @@ describe("bot coordination", () => {
     expect(await get()).toMatchObject([{ live: false, target: { conversationId, projectId: "project" } }]);
   });
 
-  it("proposes an explicit supplement from chat while retaining the original pending reply", async () => {
+  it("sends an explicit supplement from chat while retaining the original pending reply", async () => {
     const { command, message, bot, deliver, run, worker, store, workers, host } = await fixture();
     const steer = vi.fn(async () => ({ ok: true as const }));
     host.steerNow = steer;
@@ -601,14 +601,14 @@ describe("bot coordination", () => {
       expect((await tools.call("send_message", args)).isError).toBe(true);
       expect((await tools.call("send_message", { ...args, supplement: "yes" })).isError).toBe(true);
       expect((await tools.call("send_message", { ...args, supplement: true })).isError).not.toBe(true);
-      return "Confirm the supplement.";
+      return "Sent.";
     });
     await command("chat", { messageId: "add", text: "Send a supplement now." });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     const proposed = store.operations[1];
     expect(proposed.action).toEqual({ kind: "supplement", prompt: "One more detail", targetId: worker.id });
-    expect(proposed.status).toBe("proposed");
-    expect(steer).not.toHaveBeenCalled();
+    expect(proposed.executionMode).toBe("auto");
+    expect(steer).toHaveBeenCalledOnce();
     const confirm = { operationId: proposed.id, action: proposed.action };
     await command("execute", confirm);
     await command("execute", confirm);
@@ -944,7 +944,75 @@ describe("bot persona (bot_persona_v1)", () => {
 });
 
 describe("bot schedules (bot_schedules_v1)", () => {
+  it("keeps a provider-escalated schedule inactive until manual review", async () => {
+    const { command, run, bot, store } = await fixture();
+    run.mockImplementationOnce(async (_, tools) => {
+      (tools as import("./tools.js").BotToolHost).onScheduleEscalation!({
+        name: "Weekly", timeZone: "UTC", timing: JSON.stringify({ kind: "interval", everyMinutes: 5 }),
+        runKind: "script", runtime: "bash", script: "echo check", trigger: "always",
+      });
+      return "";
+    });
+    await command("chat", { messageId: "new", text: "Schedule" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(bot.schedules).toHaveLength(0);
+    expect(store.operations[0]).toMatchObject({ status: "proposed", providerReview: true });
+    await command("execute", { operationId: store.operations[0].id, action: store.operations[0].action });
+    expect(bot.schedules).toHaveLength(1);
+  });
+
+  it("offers repair after repeated script failures without waiting for a successful output", async () => {
+    vi.useFakeTimers();
+    const { command, run, bot, execSchedule } = await fixture();
+    execSchedule.mockRejectedValue(new Error("untrusted"));
+    await command("execute", { operationId: "create", action: { kind: "schedule", schedule: {
+      name: "Recurring", timeZone: "UTC", timing: { kind: "interval", everyMinutes: 5 },
+      run: { kind: "script", runtime: "bash", script: "exit 1", trigger: "on_output" },
+    } } });
+    await vi.advanceTimersByTimeAsync(920_000);
+    expect(execSchedule).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledOnce();
+    expect(run.mock.calls[0][0]).toContain("script_failed");
+    expect(run.mock.calls[0][0]).not.toContain("exit 1");
+    expect(bot.schedules[0].consecutiveFailures).toBe(3);
+  });
+
+  it("registers immediately and lets an isolated report fix only its own current script", async () => {
+    vi.useFakeTimers();
+    const { bot, command, run, execSchedule, store } = await fixture();
+    const args = {
+      name: "Daily", timeZone: "UTC", timing: JSON.stringify({ kind: "interval", everyMinutes: 5 }),
+      runKind: "script", runtime: "bash", script: "echo old", trigger: "always",
+    };
+    run.mockImplementationOnce(async (_, tools) => {
+      await tools.call("propose_schedule", args);
+      return "Saved";
+    });
+    await command("chat", { messageId: "new", text: "Set a recurring job" });
+    await vi.advanceTimersByTimeAsync(1);
+    const job = bot.schedules[0];
+    expect(store.operations[0]).toMatchObject({ executionMode: "auto", status: "done" });
+    expect(job.scriptHash).toHaveLength(64);
+    const results: string[] = [];
+    run.mockImplementationOnce(async (_, tools) => {
+      const edit = { ...args, script: "echo fixed", scheduleId: job.id, version: String(job.version) };
+      for (const change of [{ scheduleId: randomUUID() }, { projectId: "project" }, {}, { version: "2" }]) {
+        const result = await tools.call("propose_schedule", { ...edit, ...change });
+        results.push(result.isError ? result.text : JSON.parse(result.text).status);
+      }
+      return "Fixed";
+    });
+    await vi.advanceTimersByTimeAsync(311_000);
+    expect(execSchedule).toHaveBeenCalledOnce();
+    expect(results).toEqual(["reports_are_read_only", "reports_are_read_only", "done", "reports_are_read_only"]);
+    expect(bot.schedules[0]).toMatchObject({ id: job.id, version: 2, spec: { run: { script: "echo fixed" } } });
+    expect(bot.schedules[0].scriptHash).not.toBe(job.scriptHash);
+    expect(bot.messages.at(-1)).toMatchObject({ text: "Fixed", scheduleId: job.id });
+    expect(store.operations.some(op => op.status === "proposed")).toBe(false);
+  });
+
   it("proposes via tool, supports dryRunSchedule, saves skill folder, runs on tick, and never exposes dryRun as a bot tool", async () => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const now = Date.now();
     const { bot, command, run, execSchedule, store } = await fixture();
@@ -1182,7 +1250,7 @@ describe("Sozoro assistant and multi-project actions", () => {
     expect(run.mock.calls.at(-1)![0]).not.toContain("no assigned projects");
   });
 
-  it("restricts regular bots to assigned trees and auto-runs only explicit assigned renames", async () => {
+  it("restricts regular bots to assigned trees and runs assigned renames immediately", async () => {
     const { edit, chat, command, home, other, workspace, store } = await setup();
     await edit(false);
     const rename = (tools: SessionToolHost) => tools.call("change_project",
@@ -1192,15 +1260,13 @@ describe("Sozoro assistant and multi-project actions", () => {
     await expect(command("chat", { text: "test", messageId: "x", selectedProjects: [
       { name: "Other", id: "other", roots: [other] },
     ] })).rejects.toThrow("scope_changed");
-    await chat("「rename Project to New」", rename);
-    expect(store.operations.at(-1)?.status).toBe("proposed");
-    expect(workspace.getProject("project")?.name).toBe("Project");
     await chat("Projectの名前をNewにして", rename);
     expect(workspace.getProject("project")?.name).toBe("New");
     expect(store.operations.at(-1)).toMatchObject({ status: "done", executionMode: "auto" });
   });
 
   it("lists and confirms five nested repositories for creation and editing without extra shares", async () => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     const { edit, chat, command, home, projects, workspace, store, bot, service } = await setup();
     await edit(false);
     const directory = join(home, "repos");
@@ -1243,6 +1309,7 @@ describe("Sozoro assistant and multi-project actions", () => {
   });
 
   it("rejects escapes, invalid directories, expanded one-turn shares and link swaps after approval", async () => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     const { chat, command, home, other, store, workspace } = await setup();
     const child = join(home, "child");
     const link = join(home, "link");
@@ -1273,6 +1340,7 @@ describe("Sozoro assistant and multi-project actions", () => {
   });
 
   it("isolates selected targets for a single request and requires a real approved proposal", async () => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     const { edit, chat, command, bot, other, workspace, store } = await setup();
     await edit(true, []);
     const selectedProjects = [{ name: "Other", id: "other", roots: [other] }];
@@ -1320,6 +1388,7 @@ describe("Sozoro assistant and multi-project actions", () => {
   });
 
   it("requires confirmation for a primary-only change and rejects a concurrent editor", async () => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     const { chat, home, other, command, workspace, store, projects } = await setup();
     const paths = projects.flatMap(p => p.rootPaths);
     await workspace.updateProject("project", "Project", paths);
@@ -1336,6 +1405,7 @@ describe("Sozoro assistant and multi-project actions", () => {
   });
 
   it("confirms ordinary creation and root changes, rejects stale impact and pauses other bots' schedules", async () => {
+    vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     const { edit, chat, command, request, bot, home, other, workspace, store, config } = await setup();
     await edit(false, ["other", "project"]);
     const roots = JSON.stringify([other, home]);
