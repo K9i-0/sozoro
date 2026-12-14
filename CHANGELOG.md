@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.232.0] - 2026-12-14
+
+### Added
+
+- Collapse a pending approval into a small bar to read the conversation, then expand it when you're ready to decide.
+- Standalone Codex browser completion notices show the task title in chat.
+
+### Changed
+
+- Bot messages scroll beneath the floating pet header.
+- With Bridge 1.152.0, Codex and Antigravity bots use the provider's Auto review. The app shows when a schedule needs your review or an action couldn't run. Recurring jobs can revise their own prompt or script for the next run.
+
+### Fixed
+
+- Reconnecting or loading older history keeps conversation turns in order, including their images and attachments. Retried messages no longer appear twice, and rejected messages stay available to resend.
+- Queued messages show attached file names and keep their attachments when you edit the text, even offline.
+- Questions asked while a task is running and the answers you select stay visible in chat and in the transcript.
+
 ## [1.231.0] - 2026-12-13
 
 ### Added
