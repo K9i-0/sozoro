@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io' hide WebSocketTransformer;
 import 'dart:io' as io show WebSocketTransformer;
 
+import 'package:ccpocket/features/chat_session/state/chat_session_cubit.dart';
+import 'package:ccpocket/features/chat_session/state/streaming_state_cubit.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/models/offline_pending_action.dart';
 import 'package:ccpocket/models/protocol_version.dart';
@@ -2902,119 +2904,334 @@ void main() {
       },
     );
 
+    for (final image in [true, false]) {
+      test(
+        'ack keeps a media gap until canonical history (image: $image)',
+        () async {
+          final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+          final socketReady = Completer<WebSocket>();
+
+          server.transform(WebSocketTransformer()).listen((socket) {
+            socketReady.complete(socket);
+          });
+
+          final outgoing = <ClientMessage>[];
+          final bridge = BridgeService()..onOutgoingMessage = outgoing.add;
+          bridge.connect('ws://127.0.0.1:${server.port}');
+          final socket = await socketReady.future;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+
+          socket.add(
+            jsonEncode({
+              'type': 'history_delta',
+              'sessionId': 's1',
+              'fromSeq': 1,
+              'toSeq': 7,
+              'messages': List.generate(7, (index) {
+                return {
+                  'seq': index + 1,
+                  'message': {'type': 'status', 'status': 'running'},
+                };
+              }),
+            }),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+
+          bridge.send(
+            ClientMessage.input(
+              '',
+              sessionId: 's1',
+              clientMessageId: 'cm-img',
+              images: image
+                  ? const [
+                      {'base64': 'aW1hZ2U=', 'mimeType': 'image/png'},
+                    ]
+                  : null,
+              attachments: image
+                  ? null
+                  : const [
+                      {
+                        'base64': 'AQID',
+                        'mimeType': 'application/pdf',
+                        'name': 'paper.pdf',
+                      },
+                    ],
+            ),
+          );
+          socket.add(
+            jsonEncode({
+              'type': 'input_ack',
+              'sessionId': 's1',
+              'clientMessageId': 'cm-img',
+              'acceptedSeq': 8,
+              'queued': false,
+            }),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+
+          expect(
+            bridge.cachedSessionMessages('s1').whereType<UserInputMessage>(),
+            isEmpty,
+          );
+          expect(bridge.cachedSessionHistorySeq('s1'), 7);
+
+          outgoing.clear();
+          bridge.requestSessionHistory('s1');
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          final historyRequest =
+              jsonDecode(outgoing.single.toJson()) as Map<String, dynamic>;
+          expect(historyRequest, {
+            'type': 'get_history_delta',
+            'sessionId': 's1',
+            'sinceSeq': 7,
+          });
+
+          socket.add(
+            jsonEncode({
+              'type': 'history_delta',
+              'sessionId': 's1',
+              'fromSeq': 8,
+              'toSeq': 8,
+              'messages': [
+                {
+                  'seq': 8,
+                  'message': {
+                    'type': 'user_input',
+                    'text': '',
+                    'clientMessageId': 'cm-img',
+                    if (!image)
+                      'attachments': [
+                        {
+                          'name': 'paper.pdf',
+                          'mimeType': 'application/pdf',
+                          'size': 3,
+                        },
+                      ],
+                    if (image) 'imageCount': 1,
+                    if (image)
+                      'images': [
+                        {
+                          'id': 'img-1',
+                          'url': '/images/img-1',
+                          'mimeType': 'image/png',
+                        },
+                      ],
+                  },
+                },
+              ],
+            }),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+
+          final cachedUserInputs = bridge
+              .cachedSessionMessages('s1')
+              .whereType<UserInputMessage>()
+              .toList();
+          expect(cachedUserInputs, hasLength(1));
+          if (image) {
+            expect(cachedUserInputs.single.imageCount, 1);
+            expect(cachedUserInputs.single.imageUrls, ['/images/img-1']);
+          } else {
+            expect(
+              cachedUserInputs.single.attachments.single.name,
+              'paper.pdf',
+            );
+            expect(cachedUserInputs.single.attachments.single.size, 3);
+          }
+          expect(bridge.cachedSessionHistorySeq('s1'), 8);
+
+          bridge.disconnect();
+          await socket.close();
+          await server.close(force: true);
+          bridge.dispose();
+        },
+      );
+    }
+
     test(
-      'image input ack does not hide canonical history image refs',
+      'a concurrent reply does not consume an unacknowledged input',
       () async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         final socketReady = Completer<WebSocket>();
-
-        server.transform(WebSocketTransformer()).listen((socket) {
-          socketReady.complete(socket);
-        });
-
-        final outgoing = <ClientMessage>[];
-        final bridge = BridgeService()..onOutgoingMessage = outgoing.add;
+        server.transform(WebSocketTransformer()).listen(socketReady.complete);
+        final bridge = BridgeService();
         bridge.connect('ws://127.0.0.1:${server.port}');
         final socket = await socketReady.future;
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-
-        socket.add(
-          jsonEncode({
-            'type': 'history_delta',
-            'sessionId': 's1',
-            'fromSeq': 1,
-            'toSeq': 7,
-            'messages': List.generate(7, (index) {
-              return {
-                'seq': index + 1,
-                'message': {'type': 'status', 'status': 'running'},
-              };
-            }),
-          }),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-
-        bridge.send(
-          ClientMessage.input(
-            '',
-            sessionId: 's1',
-            clientMessageId: 'cm-img',
-            images: const [
-              {'base64': 'aW1hZ2U=', 'mimeType': 'image/png'},
-            ],
-          ),
-        );
-        socket.add(
-          jsonEncode({
-            'type': 'input_ack',
-            'sessionId': 's1',
-            'clientMessageId': 'cm-img',
-            'acceptedSeq': 8,
-            'queued': false,
-          }),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-
-        expect(
-          bridge.cachedSessionMessages('s1').whereType<UserInputMessage>(),
-          isEmpty,
-        );
-        expect(bridge.cachedSessionHistorySeq('s1'), 7);
-
-        outgoing.clear();
-        bridge.requestSessionHistory('s1');
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        final historyRequest =
-            jsonDecode(outgoing.single.toJson()) as Map<String, dynamic>;
-        expect(historyRequest, {
-          'type': 'get_history_delta',
-          'sessionId': 's1',
-          'sinceSeq': 7,
+        addTearDown(() async {
+          bridge.disconnect();
+          await socket.close();
+          await server.close(force: true);
+          bridge.dispose();
         });
-
+        final connected = bridge.sessionList.firstWhere(
+          (_) => bridge.supportsInputDelivery,
+        );
         socket.add(
           jsonEncode({
-            'type': 'history_delta',
-            'sessionId': 's1',
-            'fromSeq': 8,
-            'toSeq': 8,
-            'messages': [
+            'type': 'session_list',
+            'sessions': [
               {
-                'seq': 8,
-                'message': {
-                  'type': 'user_input',
-                  'text': '',
-                  'clientMessageId': 'cm-img',
-                  'imageCount': 1,
-                  'images': [
-                    {
-                      'id': 'img-1',
-                      'url': '/images/img-1',
-                      'mimeType': 'image/png',
-                    },
-                  ],
-                },
+                'id': 's1',
+                'provider': 'codex',
+                'projectPath': '/tmp/project',
+                'status': 'running',
               },
             ],
+            'protocolCapabilities': ['input_delivery_v1'],
+            'bridgeInstanceId': 'bridge-test',
           }),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-
-        final cachedUserInputs = bridge
-            .cachedSessionMessages('s1')
-            .whereType<UserInputMessage>()
-            .toList();
-        expect(cachedUserInputs, hasLength(1));
-        expect(cachedUserInputs.single.imageCount, 1);
-        expect(cachedUserInputs.single.imageUrls, ['/images/img-1']);
-        expect(bridge.cachedSessionHistorySeq('s1'), 8);
-
-        bridge.disconnect();
-        await socket.close();
-        await server.close(force: true);
-        bridge.dispose();
+        await connected.timeout(const Duration(seconds: 3));
+        const id = 'steer-1';
+        final received = socket.firstWhere(
+          (event) => jsonDecode(event as String)['type'] == 'input',
+        );
+        await bridge.queueInput(
+          ClientMessage.input(
+            'change the route',
+            sessionId: 's1',
+            clientMessageId: id,
+            delivery: InputDelivery.steer,
+          ),
+        );
+        await received.timeout(const Duration(seconds: 3));
+        bridge.setDeliveryPendingInput(
+          's1',
+          const QueuedInputItem(
+            itemId: 'pending:steer-1',
+            text: 'change the route',
+            createdAt: '2026-05-01T00:00:00Z',
+          ),
+        );
+        final reply = bridge.messages.firstWhere(
+          (m) => m is AssistantServerMessage,
+        );
+        socket.add(
+          jsonEncode({
+            'type': 'assistant',
+            'sessionId': 's1',
+            'message': {
+              'id': 'previous',
+              'role': 'assistant',
+              'content': [
+                {'type': 'text', 'text': 'previous reply'},
+              ],
+            },
+          }),
+        );
+        await reply.timeout(const Duration(seconds: 3));
+        expect(
+          bridge.inputDeliveryWasAttempted(
+            sessionId: 's1',
+            clientMessageId: id,
+          ),
+          isTrue,
+        );
+        expect(bridge.deliveryPendingInputForSession('s1'), isNotNull);
+        final echo = bridge.messages.firstWhere((m) => m is UserInputMessage);
+        socket.add(
+          jsonEncode({
+            'type': 'user_input',
+            'sessionId': 's1',
+            'text': 'change the route',
+            'clientMessageId': id,
+          }),
+        );
+        await echo.timeout(const Duration(seconds: 3));
+        expect(
+          bridge.inputDeliveryWasAttempted(
+            sessionId: 's1',
+            clientMessageId: id,
+          ),
+          isFalse,
+        );
+        expect(bridge.deliveryPendingInputForSession('s1'), isNull);
       },
     );
+
+    test('reopen shows rejected inputs received while away and retries only on request', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final socketReady = Completer<WebSocket>();
+      final inputs = StreamController<Map<String, dynamic>>.broadcast();
+      server.transform(WebSocketTransformer()).listen((socket) {
+        socketReady.complete(socket);
+        socket.listen((raw) {
+          final json = jsonDecode(raw as String) as Map<String, dynamic>;
+          if (json['type'] == 'input') inputs.add(json);
+        });
+      });
+      final bridge = BridgeService();
+      final announced = bridge.sessionList.first;
+      bridge.connect('ws://127.0.0.1:${server.port}');
+      final socket = await socketReady.future;
+      final streaming = StreamingStateCubit();
+      addTearDown(() async {
+        await streaming.close();
+        bridge.disconnect();
+        await socket.close();
+        await inputs.close();
+        await server.close(force: true);
+        bridge.dispose();
+      });
+      await announced;
+      const media = [
+        {'name': 'note.pdf', 'mimeType': 'application/pdf', 'base64': 'AQID'},
+      ];
+      for (final id in ['one', 'two']) {
+        final received = inputs.stream.first;
+        await bridge.queueInput(
+          ClientMessage.input(
+            id,
+            sessionId: 's1',
+            clientMessageId: id,
+            attachments: media,
+            delivery: InputDelivery.steer,
+          ),
+        );
+        await received.timeout(const Duration(seconds: 3));
+        final rejected = bridge.messages.firstWhere(
+          (m) => m is InputRejectedMessage,
+        );
+        socket.add(
+          jsonEncode({
+            'type': 'input_rejected',
+            'sessionId': 's1',
+            'clientMessageId': id,
+            'reason': 'conflict',
+          }),
+        );
+        await rejected.timeout(const Duration(seconds: 3));
+      }
+      expect(await bridge.pendingInputMessagesForSession('s1'), isEmpty);
+      expect(bridge.rejectedInputsForSession('another'), isEmpty);
+      final cubit = ChatSessionCubit(
+        sessionId: 's1',
+        provider: Provider.antigravity,
+        bridge: bridge,
+        streamingCubit: streaming,
+      );
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      socket.add(
+        jsonEncode({'type': 'history', 'sessionId': 's1', 'messages': []}),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final users = cubit.state.entries.whereType<UserChatEntry>();
+      expect(users.map((e) => e.text), ['one', 'two']);
+      expect(users.every((e) => e.status == MessageStatus.failed), isTrue);
+      expect(users.first.attachments.single.name, 'note.pdf');
+      final retry = inputs.stream.first;
+      expect(await cubit.retryMessage(users.first), isTrue);
+      final retried = await retry.timeout(const Duration(seconds: 3));
+      expect(retried['clientMessageId'], isNot('one'));
+      expect(retried['attachments'], media);
+      expect(retried['delivery'], 'steer');
+      expect(bridge.rejectedInputsForSession('s1').single.inputClientId, 'two');
+      expect(
+        bridge.rejectedInputsForSession('s1').single.inputSummary('test').text,
+        'two',
+      );
+    });
 
     test('unacked in-flight input is requeued when socket closes', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -3712,85 +3929,90 @@ void main() {
       },
     );
 
-    test(
-      'does not resend input confirmed by history during delivery persistence',
-      () async {
-        final store = _GatedSharedPreferencesStore();
-        SharedPreferencesStorePlatform.instance = store;
-        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        final socketReady = Completer<WebSocket>();
-        final inputReceived = Completer<void>();
-        server.transform(WebSocketTransformer()).listen((socket) {
-          socketReady.complete(socket);
-          socket.listen((event) {
-            final json = jsonDecode(event as String) as Map<String, dynamic>;
-            if (json['type'] == 'input' && !inputReceived.isCompleted) {
-              inputReceived.complete();
-            }
+    for (final beforeAttempt in [true, false]) {
+      test(
+        'history cancels the retry during persistence (before attempt: $beforeAttempt)',
+        () async {
+          final store = _GatedSharedPreferencesStore();
+          SharedPreferencesStorePlatform.instance = store;
+          final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+          final socketReady = Completer<WebSocket>();
+          final inputReceived = Completer<void>();
+          server.transform(WebSocketTransformer()).listen((socket) {
+            socketReady.complete(socket);
+            socket.listen((event) {
+              final json = jsonDecode(event as String) as Map<String, dynamic>;
+              if (json['type'] == 'input' && !inputReceived.isCompleted) {
+                inputReceived.complete();
+              }
+            });
           });
-        });
 
-        final bridge = BridgeService();
-        store.shouldBlockWrite = () => bridge.inputDeliveryWasAttempted(
-          sessionId: 's1',
-          clientMessageId: 'cm-history-race',
-        );
-        final identityAnnounced = bridge.sessionList.firstWhere(
-          (_) => bridge.promptHistoryBridgeId == 'bridge-test',
-        );
-        bridge.connect('ws://127.0.0.1:${server.port}');
-        await identityAnnounced.timeout(const Duration(seconds: 2));
-        final socket = await socketReady.future;
-        expect(bridge.promptHistoryBridgeId, 'bridge-test');
+          final bridge = BridgeService();
+          var writes = 0;
+          store.shouldBlockWrite = () => beforeAttempt
+              ? ++writes == 2
+              : bridge.inputDeliveryWasAttempted(
+                  sessionId: 's1',
+                  clientMessageId: 'cm-history-race',
+                );
+          final identityAnnounced = bridge.sessionList.firstWhere(
+            (_) => bridge.promptHistoryBridgeId == 'bridge-test',
+          );
+          bridge.connect('ws://127.0.0.1:${server.port}');
+          await identityAnnounced.timeout(const Duration(seconds: 2));
+          final socket = await socketReady.future;
+          expect(bridge.promptHistoryBridgeId, 'bridge-test');
 
-        await bridge.queueInput(
-          ClientMessage.input(
-            'this was accepted before the retry',
-            sessionId: 's1',
-            clientMessageId: 'cm-history-race',
-          ),
-        );
-        await store.blockedWriteStarted.future.timeout(
-          const Duration(seconds: 2),
-        );
+          await bridge.queueInput(
+            ClientMessage.input(
+              'this was accepted before the retry',
+              sessionId: 's1',
+              clientMessageId: 'cm-history-race',
+            ),
+          );
+          await store.blockedWriteStarted.future.timeout(
+            const Duration(seconds: 2),
+          );
 
-        socket.add(
-          jsonEncode({
-            'type': 'history_delta',
-            'sessionId': 's1',
-            'fromSeq': 0,
-            'toSeq': 1,
-            'messages': [
-              {
-                'seq': 1,
-                'message': {
-                  'type': 'user_input',
-                  'text': 'this was accepted before the retry',
-                  'clientMessageId': 'cm-history-race',
+          socket.add(
+            jsonEncode({
+              'type': 'history_delta',
+              'sessionId': 's1',
+              'fromSeq': 0,
+              'toSeq': 1,
+              'messages': [
+                {
+                  'seq': 1,
+                  'message': {
+                    'type': 'user_input',
+                    'text': 'this was accepted before the retry',
+                    'clientMessageId': 'cm-history-race',
+                  },
                 },
-              },
-            ],
-          }),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        expect(
-          bridge.inputDeliveryWasAttempted(
-            sessionId: 's1',
-            clientMessageId: 'cm-history-race',
-          ),
-          isFalse,
-        );
+              ],
+            }),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          expect(
+            bridge.inputDeliveryWasAttempted(
+              sessionId: 's1',
+              clientMessageId: 'cm-history-race',
+            ),
+            isFalse,
+          );
 
-        store.releaseBlockedWrite.complete();
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        expect(inputReceived.isCompleted, isFalse);
-        expect(await bridge.pendingInputMessagesForSession('s1'), isEmpty);
+          store.releaseBlockedWrite.complete();
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          expect(inputReceived.isCompleted, isFalse);
+          expect(await bridge.pendingInputMessagesForSession('s1'), isEmpty);
 
-        bridge.disconnect();
-        await server.close(force: true);
-        bridge.dispose();
-      },
-    );
+          bridge.disconnect();
+          await server.close(force: true);
+          bridge.dispose();
+        },
+      );
+    }
 
     test(
       'publishes offline pending start and resume actions with dedupe',

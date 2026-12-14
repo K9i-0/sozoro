@@ -179,7 +179,12 @@ lacks image URLs and validated attachment metadata, so the app keeps the
 history gap open for a delta. A rejected local input is shown as failed
 even before its delayed queue panel appears. Explicit retry uses a new ID
 and the original payload, including its delivery mode and attachments.
-These paths use existing protocol messages.
+Rejected inputs never go into the automatic resend queue. To cover a chat
+screen closing before a rejection arrives, the app keeps recent failures
+in the current Bridge's memory. The cache holds at most 32 inputs and
+evicts older ones above 40 MiB of text and encoded media, always keeping
+the newest. It is cleared with the runtime cache and is not written to
+disk. These paths use existing protocol messages.
 
 ## App display
 

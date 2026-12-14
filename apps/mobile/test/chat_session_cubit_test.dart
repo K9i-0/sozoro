@@ -2964,6 +2964,198 @@ void main() {
       },
     );
 
+    for (final slow in [false, true]) {
+      test(
+        'keeps a rejected steer with media for retry (slow: $slow)',
+        () async {
+          mockBridge.inputDelivery = true;
+          mockBridge.antigravityQueues = true;
+          final cubit = createCubit('s1', provider: Provider.antigravity);
+          addTearDown(cubit.close);
+          mockBridge.emitMessage(
+            const StatusMessage(status: ProcessStatus.running),
+          );
+          await pumpEventQueue();
+          await cubit.sendMessage(
+            'while running',
+            delivery: InputDelivery.steer,
+            images: [
+              (bytes: Uint8List.fromList([1, 2, 3]), mimeType: 'image/png'),
+            ],
+            attachments: [
+              (
+                bytes: Uint8List.fromList([3, 4]),
+                mimeType: 'application/pdf',
+                name: 'note.pdf',
+              ),
+            ],
+          );
+          final sent = jsonDecode(mockBridge.sentMessages.last.toJson());
+          expect(cubit.state.entries.whereType<UserChatEntry>(), isEmpty);
+          if (slow) {
+            await Future<void>.delayed(const Duration(milliseconds: 650));
+            expect(cubit.state.queuedInput?.text, 'while running');
+          }
+          mockBridge.emitMessage(
+            InputRejectedMessage(
+              clientMessageId: sent['clientMessageId'],
+              sessionId: 's1',
+              reason: 'queue full',
+            ),
+          );
+          await pumpEventQueue();
+          expect(cubit.state.queuedInput, isNull);
+          final failed = cubit.state.entries.whereType<UserChatEntry>().single;
+          expect(failed.status, MessageStatus.failed);
+          expect(failed.imageCount, 1);
+          expect(failed.attachments.single.name, 'note.pdf');
+          expect(await cubit.retryMessage(failed), isTrue);
+          final retry = jsonDecode(mockBridge.sentMessages.last.toJson());
+          expect(retry['clientMessageId'], isNot(sent['clientMessageId']));
+          for (final key in ['delivery', 'text', 'images', 'attachments']) {
+            expect(retry[key], sent[key]);
+          }
+        },
+      );
+    }
+
+    test(
+      'another queue cannot hide our displaced rejected offline input',
+      () async {
+        mockBridge.connected = false;
+        final cubit = createCubit('s1', provider: Provider.codex);
+        addTearDown(cubit.close);
+        await cubit.sendMessage(
+          'offline',
+          images: [
+            (bytes: Uint8List.fromList([1]), mimeType: 'image/png'),
+          ],
+        );
+        final input = jsonDecode(mockBridge.sentMessages.last.toJson());
+        mockBridge.connected = true;
+        mockBridge.emitMessage(
+          const ConversationQueueMessage(sessionId: 's1', limit: 1, items: []),
+        );
+        await pumpEventQueue();
+        expect(cubit.state.queuedInput?.text, 'offline');
+        mockBridge.emitMessage(
+          const ConversationQueueMessage(
+            sessionId: 's1',
+            limit: 1,
+            items: [
+              QueuedInputItem(
+                itemId: 'remote',
+                clientMessageId: 'remote',
+                text: 'other device',
+                createdAt: '2026-05-01T00:00:00Z',
+              ),
+            ],
+          ),
+        );
+        mockBridge.emitMessage(
+          InputRejectedMessage(
+            sessionId: 's1',
+            clientMessageId: input['clientMessageId'],
+            reason: 'Queue is full',
+          ),
+        );
+        await pumpEventQueue();
+        expect(cubit.state.queuedInput?.text, 'other device');
+        final failed = cubit.state.entries.whereType<UserChatEntry>().single;
+        expect(failed.text, 'offline');
+        expect(failed.status, MessageStatus.failed);
+        expect(failed.imageCount, 1);
+        expect(await cubit.retryMessage(failed), isTrue);
+        expect(
+          jsonDecode(mockBridge.sentMessages.last.toJson())['images'],
+          input['images'],
+        );
+      },
+    );
+
+    test(
+      'a duplicate ack keeps an earlier answer before the next question',
+      () async {
+        final cubit = createCubit('s1', provider: Provider.codex);
+        addTearDown(cubit.close);
+        const answer = UserInputMessage(
+          text: '> Where?\n\nHere',
+          clientMessageId: 'answer',
+        );
+        AssistantServerMessage question(String id) => AssistantServerMessage(
+          message: AssistantMessage(
+            id: id,
+            role: 'assistant',
+            model: 'codex',
+            content: const [TextContent(text: 'Where?')],
+          ),
+        );
+        mockBridge.emitMessage(
+          HistoryMessage(messages: [question('q1'), answer, question('q2')]),
+        );
+        await pumpEventQueue();
+        mockBridge.emitMessage(answer);
+        mockBridge.emitMessage(
+          const InputAckMessage(
+            clientMessageId: 'answer',
+            sessionId: 's1',
+            acceptedSeq: 2,
+          ),
+        );
+        await pumpEventQueue();
+        expect(cubit.state.entries, hasLength(3));
+        expect(
+          (cubit.state.entries[1] as UserChatEntry).clientMessageId,
+          'answer',
+        );
+      },
+    );
+
+    test(
+      'a rejected offline panel retries the edited text and original media',
+      () async {
+        mockBridge.inputDelivery = true;
+        mockBridge.antigravityQueues = true;
+        mockBridge.connected = false;
+        const media = [
+          {'name': 'note.pdf', 'mimeType': 'application/pdf', 'base64': 'AQID'},
+        ];
+        mockBridge.pendingInputMessages.add(
+          ClientMessage.input(
+            '',
+            sessionId: 's1',
+            clientMessageId: 'original',
+            baseSeq: 12,
+            attachments: media,
+            delivery: InputDelivery.queue,
+          ),
+        );
+        final cubit = createCubit('s1', provider: Provider.antigravity);
+        addTearDown(cubit.close);
+        await pumpEventQueue();
+        cubit.updateQueuedInput(cubit.state.queuedInput!, 'corrected');
+        mockBridge.connected = true;
+        mockBridge.emitMessage(
+          const InputRejectedMessage(
+            sessionId: 's1',
+            clientMessageId: 'original',
+            reason: 'conflict',
+          ),
+        );
+        await pumpEventQueue();
+        expect(cubit.state.queuedInput, isNull);
+        final failed = cubit.state.entries.whereType<UserChatEntry>().single;
+        expect(failed.status, MessageStatus.failed);
+        expect(failed.text, 'corrected');
+        expect(await cubit.retryMessage(failed), isTrue);
+        final retry = jsonDecode(mockBridge.sentMessages.last.toJson());
+        expect(retry['text'], 'corrected');
+        expect(retry['attachments'], media);
+        expect(retry['delivery'], 'queue');
+        expect(retry['baseSeq'], isNull);
+      },
+    );
+
     test(
       'history replace keeps richer live content for the same assistant id',
       () async {

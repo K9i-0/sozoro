@@ -411,6 +411,34 @@ class BridgeService implements BridgeServiceBase {
   final Map<String, int> _pendingHistoryDeltaSinceSeq = {};
   final Map<String, ClientMessage> _inFlightPendingMessages = {};
   final Map<String, ClientMessage> _inFlightInputMessages = {};
+
+  // A rejection can arrive while the session screen is closed. Keep recent
+  // failures in memory, separate from the persisted, auto-sending outbox.
+  final Map<String, ClientMessage> _rejectedInputs = {};
+
+  Iterable<ClientMessage> rejectedInputsForSession(String sessionId) =>
+      _rejectedInputs.values.where((m) => m.inputSessionId == sessionId);
+
+  void clearRejectedInput(String sessionId, String clientMessageId) {
+    _rejectedInputs.remove('input:$sessionId:$clientMessageId');
+  }
+
+  void _rememberRejectedInput(String key, ClientMessage input) {
+    _rejectedInputs[key] = input;
+    // Allow one full 25 MiB upload encoded as Base64 plus small prompts.
+    // The open chat owns its own references until retry or close.
+    const maxLength = 40 * 1024 * 1024;
+    var length = _rejectedInputs.values.fold<int>(
+      0,
+      (sum, m) => sum + m.inputContentLength,
+    );
+    while (_rejectedInputs.length > 32 ||
+        (length > maxLength && _rejectedInputs.length > 1)) {
+      final oldest = _rejectedInputs.remove(_rejectedInputs.keys.first)!;
+      length -= oldest.inputContentLength;
+    }
+  }
+
   final Map<String, Timer> _inFlightPendingVisibilityTimers = {};
   final Set<String> _visibleInFlightPendingKeys = {};
   final Map<String, _DeliveryPendingInputState> _deliveryPendingInputs = {};
@@ -971,10 +999,8 @@ class BridgeService implements BridgeServiceBase {
       ..._inFlightInputMessages.values,
     ]) {
       if (message.type != 'input') continue;
-      final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
-      if (json['sessionId'] != sessionId) continue;
-      final clientMessageId = json['clientMessageId'] as String?;
-      final key = clientMessageId ?? message.toJson();
+      if (message.inputSessionId != sessionId) continue;
+      final key = message.inputClientId ?? message.toJson();
       pendingById[key] = message;
     }
     return List.unmodifiable(pendingById.values);
@@ -1217,8 +1243,7 @@ class BridgeService implements BridgeServiceBase {
                 _syncedHistoryConnectionEpoch[sessionId] = _connectionEpoch;
               }
             }
-            _clearDeliveredDeliveryPendingInput(msg, sessionId: sessionId);
-            _clearDeliveredInFlightInput(msg, sessionId: sessionId);
+            _resolveDeliveredInputs(msg, sessionId: sessionId);
             if (msg is ErrorMessage &&
                 msg.errorCode == 'recent_sessions_failed' &&
                 !_acceptRecentSessionsFailure(msg)) {
@@ -2142,6 +2167,7 @@ class BridgeService implements BridgeServiceBase {
     _pendingLiveToolResponses.clear();
     _respondedToolUseIds.clear();
     _deliveryPendingInputs.clear();
+    _rejectedInputs.clear();
     for (final timer in _deliveryPendingVisibilityTimers.values) {
       timer.cancel();
     }
@@ -2330,7 +2356,7 @@ class BridgeService implements BridgeServiceBase {
       final message = entry.message;
       if (message case UserInputMessage(:final clientMessageId)
           when clientMessageId != null) {
-        _clearInFlightInputMessage('input:$sessionId:$clientMessageId');
+        _resolveInput(sessionId, clientMessageId);
       }
     }
   }
@@ -2786,10 +2812,11 @@ class BridgeService implements BridgeServiceBase {
     final text = json['text'] as String?;
     if (text == null) return;
     final images = json['images'] as List?;
-    if (images != null && images.isNotEmpty) {
-      // The ack does not include ImageStore URLs. Let the next history delta
-      // fetch the canonical user_input so image-only messages remain visible
-      // after leaving and re-entering the running session.
+    final attachments = json['attachments'] as List?;
+    if ((images != null && images.isNotEmpty) ||
+        (attachments != null && attachments.isNotEmpty)) {
+      // An ack has neither image URLs nor validated attachment summaries.
+      // Keep this gap open for the next canonical history delta.
       return;
     }
 
@@ -2812,57 +2839,73 @@ class BridgeService implements BridgeServiceBase {
     }
   }
 
-  void _clearDeliveredDeliveryPendingInput(
+  void _resolveInput(String sessionId, String id, {bool rejected = false}) {
+    clearDeliveryPendingInput(sessionId, itemId: 'pending:$id');
+    final key = 'input:$sessionId:$id';
+    final input = _inFlightInputMessages[key];
+    if (rejected && input != null) {
+      _rememberRejectedInput(key, input);
+    } else if (!rejected) {
+      _rejectedInputs.remove(key);
+    }
+    _clearInFlightInputMessage(key);
+    // A replacement socket can send history before the retry leaves the
+    // outbox. Remove confirmed copies from both stages of an active flush.
+    bool matches(ClientMessage m) =>
+        m.inputClientId == id &&
+        m.inputSessionId == sessionId &&
+        (m.originBridgeInstanceId == null ||
+            m.originBridgeInstanceId == _inputBridgeIdentity);
+    final before = _messageQueue.length + _flushingMessageQueue.length;
+    _messageQueue.removeWhere(matches);
+    _flushingMessageQueue.removeWhere(matches);
+    if (_messageQueue.length + _flushingMessageQueue.length != before) {
+      _publishOfflinePendingActions();
+      unawaited(_persistOfflinePendingMessages());
+    }
+  }
+
+  void _resolveDeliveredInputs(
     ServerMessage message, {
     required String? sessionId,
   }) {
     if (sessionId == null) return;
     switch (message) {
-      case InputAckMessage(:final clientMessageId, :final queued):
-        if (clientMessageId == null || queued) return;
-        clearDeliveryPendingInput(
-          sessionId,
-          itemId: 'pending:$clientMessageId',
-        );
-      case InputRejectedMessage(:final clientMessageId):
-        if (clientMessageId == null) return;
-        clearDeliveryPendingInput(
-          sessionId,
-          itemId: 'pending:$clientMessageId',
-        );
-      case AssistantServerMessage(:final message):
-        final isSwarmPostOnly =
-            message.content.isNotEmpty &&
-            message.content.every(
-              (content) =>
-                  content is ToolUseContent && content.name == 'SwarmPost',
-            );
-        if (isSwarmPostOnly) return;
-        clearDeliveryPendingInput(sessionId);
-      default:
-        return;
-    }
-  }
-
-  void _clearDeliveredInFlightInput(
-    ServerMessage message, {
-    required String? sessionId,
-  }) {
-    switch (message) {
       case InputAckMessage(:final clientMessageId) ||
-          InputRejectedMessage(:final clientMessageId):
-        if (clientMessageId == null) return;
-        _clearInFlightInputMessage('input:${sessionId ?? ''}:$clientMessageId');
-      case UserInputMessage(:final clientMessageId)
-          when clientMessageId != null:
-        if (sessionId == null) return;
-        _clearInFlightInputMessage('input:$sessionId:$clientMessageId');
-      case AssistantServerMessage():
-        if (sessionId == null) return;
+          InputRejectedMessage(:final clientMessageId) ||
+          UserInputMessage(:final clientMessageId):
+        if (clientMessageId != null) {
+          _resolveInput(
+            sessionId,
+            clientMessageId,
+            rejected: message is InputRejectedMessage,
+          );
+        }
+      case ConversationQueueMessage(:final items):
+        for (final item in items) {
+          if (item.clientMessageId case final id?) _resolveInput(sessionId, id);
+        }
+      case HistoryMessage(:final messages):
+        for (final user in messages.whereType<UserInputMessage>()) {
+          if (user.clientMessageId case final id?) _resolveInput(sessionId, id);
+        }
+      case AssistantServerMessage(:final message):
+        // With delivery a concurrent answer may be for an earlier turn.
+        // Only legacy servers need inference, and even there never remove
+        // an input still being persisted before its first socket write.
+        if (supportsInputDelivery ||
+            (message.content.isNotEmpty &&
+                message.content.every(
+                  (block) =>
+                      block is ToolUseContent && block.name == 'SwarmPost',
+                ))) {
+          return;
+        }
         final prefix = 'input:$sessionId:';
-        for (final key in List<String>.from(_inFlightInputMessages.keys)) {
-          if (!key.startsWith(prefix)) continue;
-          _clearInFlightInputMessage(key);
+        for (final entry in _inFlightInputMessages.entries) {
+          if (!entry.key.startsWith(prefix)) continue;
+          if (_flushingMessageQueue.contains(entry.value)) return;
+          _resolveInput(sessionId, entry.key.substring(prefix.length));
           return;
         }
       default:
@@ -2936,6 +2979,7 @@ class BridgeService implements BridgeServiceBase {
       for (final msg in readyToSend) {
         if (generation != _offlineQueueGeneration) return;
         if (msg.type == 'input') {
+          if (!_flushingMessageQueue.contains(msg)) continue;
           final inputKey = offlineMessageDedupeKey(msg);
           if (inputKey != null) {
             _trackInFlightInputMessage(msg);
@@ -2947,8 +2991,10 @@ class BridgeService implements BridgeServiceBase {
                 error,
                 stackTrace,
               );
-              _inFlightInputMessages.remove(inputKey);
-              _addQueuedMessageIfAbsent(msg);
+              if (identical(_inFlightInputMessages[inputKey], msg)) {
+                _inFlightInputMessages.remove(inputKey);
+                _addQueuedMessageIfAbsent(msg);
+              }
               _flushingMessageQueue.removeWhere(
                 (candidate) => identical(candidate, msg),
               );
@@ -4326,22 +4372,10 @@ class BridgeService implements BridgeServiceBase {
           json['clientMessageId'] != clientMessageId) {
         continue;
       }
-      json['text'] = text;
-      if (skills != null && skills.isNotEmpty) {
-        json['skills'] = skills;
-        json['skill'] = skills.first;
-      } else {
-        json.remove('skills');
-        json.remove('skill');
-      }
-      if (mentions != null && mentions.isNotEmpty) {
-        json['mentions'] = mentions;
-      } else {
-        json.remove('mentions');
-      }
-      _messageQueue[i] = ClientMessage.raw(
-        json,
-        originBridgeInstanceId: _messageQueue[i].originBridgeInstanceId,
+      _messageQueue[i] = _messageQueue[i].editedInput(
+        text,
+        skills: skills,
+        mentions: mentions,
       );
       updated = true;
       break;
@@ -4459,6 +4493,7 @@ class BridgeService implements BridgeServiceBase {
 
   void clearExplorerHistory(String sessionId) {
     _runtimeStore.clearSession(sessionId);
+    _rejectedInputs.removeWhere((_, m) => m.inputSessionId == sessionId);
     _syncedHistoryConnectionEpoch.remove(sessionId);
     _respondedToolUseIds.remove(sessionId);
   }
@@ -5914,6 +5949,7 @@ class BridgeService implements BridgeServiceBase {
     }
     _deliveryPendingVisibilityTimers.clear();
     _deliveryPendingInputs.clear();
+    _rejectedInputs.clear();
     _channelSub?.cancel();
     _channelSub = null;
     _channel?.sink.close();

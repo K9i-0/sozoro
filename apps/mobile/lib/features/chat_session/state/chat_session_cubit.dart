@@ -70,11 +70,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// stay above these entries.
   final Set<String> _unackedLocalUserMessageIds = {};
 
-  /// Image and attachment payloads of local messages the Bridge has not
-  /// accepted yet, by client message ID, so that a retry can send them again.
-  /// The entry itself keeps no MIME types and only a summary of each
-  /// attachment. These are the lists the outbox message already holds.
-  final Map<String, _InputMedia> _unacceptedInputMedia = {};
+  /// Keep the outbox input until acceptance, including while the queue panel
+  /// hides the local bubble. A rejection removes it from the Bridge outbox.
+  final Map<String, ClientMessage> _unacceptedInputs = {};
 
   /// Number of entries prepended from past_history, so that [replaceEntries]
   /// can preserve them while replacing in-memory history entries.
@@ -269,6 +267,13 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     if (!isDeliveryPendingQueuedInput(item)) return null;
     return item!.itemId.substring(deliveryPendingQueuedInputPrefix.length);
   }
+
+  // Empty Bridge snapshots describe the remote queue only. The local
+  // outbox can still be waiting to send (or waiting for its receipt).
+  static QueuedInputItem? _localQueueItem(QueuedInputItem? item) =>
+      isDeliveryPendingQueuedInput(item) || isOfflineQueuedInput(item)
+      ? item
+      : null;
 
   ChatSessionCubit({
     required this.sessionId,
@@ -548,28 +553,24 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   Future<void> _restorePendingInputMessages() async {
     final pending = await _bridge.pendingInputMessagesForSession(sessionId);
-    if (isClosed || pending.isEmpty) return;
+    if (isClosed) return;
+    final rejected = _bridge.rejectedInputsForSession(sessionId).toSet();
+    if (pending.isEmpty && rejected.isEmpty) return;
 
     final entries = List<ChatEntry>.of(state.entries);
     var queuedInput = state.queuedInput;
     var changed = false;
-    for (final message in pending) {
-      final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
-      final clientMessageId = json['clientMessageId'] as String?;
-      final text = json['text'] as String? ?? '';
-      final attachments = _storedPayloads(json['attachments']);
-      final summaries = [
-        for (final item in attachments ?? const [])
-          ?MediaAttachmentSummary.fromJsonOrNull(item),
-      ];
-      if (text.isEmpty &&
-          (json['images'] as List?)?.isEmpty != false &&
-          summaries.isEmpty) {
+    for (final message in [...rejected, ...pending]) {
+      final failed = rejected.contains(message);
+      final clientMessageId = message.inputClientId;
+      final item = message.inputSummary(
+        '$offlineQueuedInputPrefix$clientMessageId',
+      );
+      if (item.text.isEmpty &&
+          item.imageCount == 0 &&
+          item.attachments.isEmpty) {
         continue;
       }
-      final queuedItemId = clientMessageId == null
-          ? null
-          : '$offlineQueuedInputPrefix$clientMessageId';
       if (clientMessageId != null &&
           (entries.any(
                 (entry) =>
@@ -580,9 +581,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         continue;
       }
 
-      final images = json['images'];
-      final imageCount = images is List ? images.length : 0;
-      final createdAt = DateTime.now().toUtc().toIso8601String();
+      if (clientMessageId != null) {
+        _unacceptedInputs[clientMessageId] = message;
+      }
       final wasAttempted =
           clientMessageId != null &&
           _bridge.inputDeliveryWasAttempted(
@@ -590,33 +591,22 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             clientMessageId: clientMessageId,
           );
       if (usesInputQueue &&
+          !failed &&
           !wasAttempted &&
           queuedInput == null &&
-          queuedItemId != null) {
-        queuedInput = QueuedInputItem(
-          itemId: queuedItemId,
-          text: text,
-          createdAt: createdAt,
-          imageCount: imageCount,
-          attachments: summaries,
-        );
+          clientMessageId != null) {
+        queuedInput = item;
       } else {
-        if (clientMessageId != null &&
-            (imageCount > 0 || attachments != null)) {
-          // Kept for a retry: a rejected message leaves the outbox.
-          _unacceptedInputMedia[clientMessageId] = (
-            images: _storedPayloads(images),
-            attachments: attachments,
-          );
-        }
         entries.add(
           UserChatEntry(
-            text,
+            item.text,
             sessionId: sessionId,
             clientMessageId: clientMessageId,
-            imageCount: imageCount,
-            attachments: summaries,
-            status: wasAttempted ? MessageStatus.sending : MessageStatus.queued,
+            imageCount: item.imageCount,
+            attachments: item.attachments,
+            status: failed
+                ? MessageStatus.failed
+                : (wasAttempted ? MessageStatus.sending : MessageStatus.queued),
           ),
         );
       }
@@ -900,7 +890,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             ? state.inPlanMode
             : context.resolvedPlanMode,
         sandboxMode: sandboxMode ?? state.sandboxMode,
-        queuedInput: context.queuedInput,
+        queuedInput: context.queuedInput ?? _localQueueItem(state.queuedInput),
         sessionUnavailable: false,
         sessionContextLoaded: true,
       ),
@@ -1020,6 +1010,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           : MessageStatus.sent;
       int targetIndex = -1;
       final clientMessageId = update.userStatusClientMessageId;
+      bool canInferDelivery(UserChatEntry entry) =>
+          !_unackedLocalUserMessageIds.contains(entry.clientMessageId) &&
+          (!supportsInputDelivery ||
+              !_unacceptedInputs.containsKey(entry.clientMessageId));
       if (clientMessageId != null) {
         targetIndex = entries.indexWhere(
           (e) => e is UserChatEntry && e.clientMessageId == clientMessageId,
@@ -1029,23 +1023,29 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           (e) =>
               e is UserChatEntry &&
               e.status == MessageStatus.sending &&
-              !_unackedLocalUserMessageIds.contains(e.clientMessageId),
+              canInferDelivery(e),
         );
       } else {
         targetIndex = entries.indexWhere(
-          (e) => e is UserChatEntry && e.status == MessageStatus.queued,
+          (e) =>
+              e is UserChatEntry &&
+              e.status == MessageStatus.queued &&
+              canInferDelivery(e),
         );
         if (targetIndex == -1) {
           targetIndex = entries.indexWhere(
             (e) =>
                 e is UserChatEntry &&
                 e.status == MessageStatus.sending &&
-                !_unackedLocalUserMessageIds.contains(e.clientMessageId),
+                canInferDelivery(e),
           );
         }
       }
       if (targetIndex != -1) {
         final entry = entries[targetIndex] as UserChatEntry;
+        if (clientMessageId == null && !supportsInputDelivery) {
+          _unacceptedInputs.remove(entry.clientMessageId);
+        }
         final updatedEntry = entry.copyWith(status: targetStatus);
         entries = [...entries];
         entries[targetIndex] = updatedEntry;
@@ -1098,6 +1098,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       );
 
       _restoreLocalUserData(existingNonPast, reconciledEntries);
+      _restoreUnconfirmedInputs(existingNonPast, reconciledEntries);
       entries = [...pastEntries, ...reconciledEntries];
 
       didModifyEntries = true;
@@ -1184,64 +1185,41 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
     var nextEntries = didModifyEntries ? entries : current.entries;
 
-    if (originalMsg
-        case InputAckMessage(:final clientMessageId) ||
-            InputRejectedMessage(:final clientMessageId) ||
-            UserInputMessage(:final clientMessageId)
-        when clientMessageId != null) {
-      _unackedLocalUserMessageIds.remove(clientMessageId);
-      if (originalMsg is! InputRejectedMessage) {
-        _unacceptedInputMedia.remove(clientMessageId);
-      }
-    }
-    if (originalMsg is HistoryMessage) {
-      for (final entry in nextEntries) {
-        if (entry is UserChatEntry &&
-            entry.clientMessageId != null &&
-            entry.status == MessageStatus.sent) {
-          _unackedLocalUserMessageIds.remove(entry.clientMessageId);
-        }
-      }
-    }
-    if (originalMsg is InputAckMessage &&
-        originalMsg.queued == false &&
-        originalMsg.clientMessageId != null) {
-      nextEntries = _placeAckedUserEntryAfterConfirmed(
-        nextEntries,
-        originalMsg.clientMessageId!,
-      );
-    }
-
     // --- Apply state update ---
     final newClaudeSessionId =
         update.claudeSessionId ?? current.claudeSessionId;
     final newProjectPath = update.projectPath?.trim().isNotEmpty == true
         ? update.projectPath
         : current.projectPath;
-    if (originalMsg
-        case InputAckMessage(:final clientMessageId) ||
-            InputRejectedMessage(:final clientMessageId)
-        when clientMessageId != null) {
-      _deliveryPendingTimers.remove(clientMessageId)?.cancel();
+    var nextQueuedInput = update.clearQueuedInput
+        ? _localQueueItem(current.queuedInput)
+        : (update.queuedInput ?? current.queuedInput);
+
+    // A response can arrive before the 600 ms queue delay, after the item
+    // became visible, or after a reconnect. Resolve only the matching send.
+    QueuedInputItem? resolvePending(String id, {bool rejected = false}) {
+      _unackedLocalUserMessageIds.remove(id);
+      if (!rejected) _unacceptedInputs.remove(id);
+      _deliveryPendingTimers.remove(id)?.cancel();
+      final hidden = _deliveryPendingInputs.remove(id);
       _bridge.clearDeliveryPendingInput(
         sessionId,
-        itemId: '$deliveryPendingQueuedInputPrefix$clientMessageId',
+        itemId: '$deliveryPendingQueuedInputPrefix$id',
       );
-    } else if (update.markUserMessagesSent) {
-      for (final timer in _deliveryPendingTimers.values) {
-        timer.cancel();
+      if (deliveryPendingClientMessageId(nextQueuedInput) == id ||
+          offlineQueuedClientMessageId(nextQueuedInput) == id) {
+        final item = nextQueuedInput;
+        nextQueuedInput = null;
+        return item;
       }
-      _deliveryPendingTimers.clear();
-      _bridge.clearDeliveryPendingInput(sessionId);
+      return hidden;
     }
 
-    var nextQueuedInput = update.clearQueuedInput
-        ? null
-        : (update.queuedInput ?? current.queuedInput);
     // Only a Bridge-owned queue confirms that an optimistic user bubble has
     // moved into the panel. SDK-internal queued acknowledgements keep it visible.
     final queuedClientMessageId = update.queuedInput?.clientMessageId;
     if (usesInputQueue && queuedClientMessageId != null) {
+      resolvePending(queuedClientMessageId);
       nextEntries = nextEntries
           .where(
             (entry) =>
@@ -1252,69 +1230,76 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     QueuedInputItem? deliveredPendingInput;
     String? deliveredPendingClientMessageId;
-    if (originalMsg is InputAckMessage && originalMsg.queued == false) {
-      final hiddenDeliveryPending = originalMsg.clientMessageId != null
-          ? _deliveryPendingInputs.remove(originalMsg.clientMessageId)
-          : null;
-      final offlineMatch =
-          offlineQueuedClientMessageId(nextQueuedInput) ==
-          originalMsg.clientMessageId;
-      final deliveryMatch =
-          deliveryPendingClientMessageId(nextQueuedInput) ==
-          originalMsg.clientMessageId;
-      if (deliveryMatch) {
-        deliveredPendingInput = nextQueuedInput;
-        deliveredPendingClientMessageId = originalMsg.clientMessageId;
-        if (originalMsg.clientMessageId != null) {
-          _deliveryPendingInputs.remove(originalMsg.clientMessageId);
+    if (originalMsg case InputAckMessage(clientMessageId: final id?)) {
+      final wasUnconfirmed = current.entries.whereType<UserChatEntry>().any(
+        (entry) =>
+            entry.clientMessageId == id &&
+            (entry.status == MessageStatus.sending ||
+                entry.status == MessageStatus.queued),
+      );
+      final pending = resolvePending(id);
+      if (!originalMsg.queued) {
+        if (wasUnconfirmed) {
+          nextEntries = _placeAckedUserEntryAfterConfirmed(nextEntries, id);
         }
-      } else if (hiddenDeliveryPending != null) {
-        deliveredPendingInput = hiddenDeliveryPending;
-        deliveredPendingClientMessageId = originalMsg.clientMessageId;
+        deliveredPendingInput = pending;
+        deliveredPendingClientMessageId = id;
+      } else if (pending != null && nextQueuedInput == null) {
+        nextEntries = _appendPendingInputEntry(
+          nextEntries,
+          pending,
+          id,
+          status: MessageStatus.queued,
+        );
       }
-      if (offlineMatch || deliveryMatch) {
-        nextQueuedInput = null;
+    } else if (originalMsg case InputRejectedMessage(
+      clientMessageId: final id?,
+    )) {
+      // Another client may have filled the shared slot during reconnect.
+      // The local outbox copy still identifies our displaced offline input.
+      final rejected =
+          resolvePending(id, rejected: true) ??
+          _unacceptedInputs[id]?.inputSummary('$offlineQueuedInputPrefix$id');
+      // A hidden steer or offline panel has no optimistic bubble to mark
+      // failed. Surface it so the user can see and retry the rejected input.
+      if (rejected != null) {
+        nextEntries = _appendPendingInputEntry(
+          nextEntries,
+          rejected,
+          id,
+          status: MessageStatus.failed,
+        );
       }
-    }
-    if (originalMsg is InputRejectedMessage) {
-      if (originalMsg.clientMessageId != null) {
-        _deliveryPendingInputs.remove(originalMsg.clientMessageId);
-      }
-      if (deliveryPendingClientMessageId(nextQueuedInput) ==
-          originalMsg.clientMessageId) {
-        nextQueuedInput = null;
-      }
-    }
-    if (originalMsg is InputAckMessage && originalMsg.queued == true) {
-      if (originalMsg.clientMessageId != null) {
-        _deliveryPendingInputs.remove(originalMsg.clientMessageId);
+    } else if (originalMsg case UserInputMessage(clientMessageId: final id?)) {
+      resolvePending(id);
+    } else if (originalMsg is HistoryMessage) {
+      for (final user in originalMsg.messages.whereType<UserInputMessage>()) {
+        final id = user.clientMessageId;
+        if (id != null &&
+            (_unacceptedInputs.containsKey(id) ||
+                _deliveryPendingInputs.containsKey(id) ||
+                _unackedLocalUserMessageIds.contains(id))) {
+          resolvePending(id);
+        }
       }
     }
     final allowAcklessDeliveryFallback =
-        !isAntigravity && current.status == ProcessStatus.idle;
+        !supportsInputDelivery &&
+        !isAntigravity &&
+        current.status == ProcessStatus.idle;
     if (allowAcklessDeliveryFallback &&
         originalMsg is! InputAckMessage &&
-        update.markUserMessagesSent &&
-        isDeliveryPendingQueuedInput(nextQueuedInput)) {
-      deliveredPendingInput = nextQueuedInput;
-      deliveredPendingClientMessageId = deliveryPendingClientMessageId(
-        nextQueuedInput,
-      );
-      nextQueuedInput = null;
-      if (deliveredPendingClientMessageId != null) {
-        _deliveryPendingInputs.remove(deliveredPendingClientMessageId);
+        update.markUserMessagesSent) {
+      final id =
+          deliveryPendingClientMessageId(nextQueuedInput) ??
+          _deliveryPendingInputs.keys.firstOrNull;
+      if (id != null) {
+        deliveredPendingInput = resolvePending(id);
+        deliveredPendingClientMessageId = id;
       }
-    } else if (allowAcklessDeliveryFallback &&
-        originalMsg is! InputAckMessage &&
-        update.markUserMessagesSent &&
-        _deliveryPendingInputs.isNotEmpty) {
-      final entry = _deliveryPendingInputs.entries.first;
-      _deliveryPendingInputs.remove(entry.key);
-      deliveredPendingInput = entry.value;
-      deliveredPendingClientMessageId = entry.key;
     }
     if (deliveredPendingInput != null) {
-      nextEntries = _appendDeliveredPendingInputEntry(
+      nextEntries = _appendPendingInputEntry(
         nextEntries,
         deliveredPendingInput,
         deliveredPendingClientMessageId,
@@ -1532,6 +1517,32 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     reconciled.addAll(historyEntries.skip(historyIndex));
     return reconciled;
+  }
+
+  // The current-turn merge starts at the last user. Earlier rejected or
+  // still pending inputs have no row in server history. Keep each before
+  // the next known local send, without resurrecting confirmed or rewound turns.
+  void _restoreUnconfirmedInputs(
+    List<ChatEntry> previous,
+    List<ChatEntry> next,
+  ) {
+    if (_unacceptedInputs.isEmpty) return;
+    final positions = <String, int>{
+      for (final (i, entry) in next.indexed)
+        if (entry case UserChatEntry(clientMessageId: final id?)) id: i,
+    };
+    var before = next.length;
+    for (final entry in previous.reversed.whereType<UserChatEntry>()) {
+      final id = entry.clientMessageId;
+      if (id == null) continue;
+      final index = positions[id];
+      if (index != null) {
+        if (index < before) before = index;
+      } else if (_unacceptedInputs.containsKey(id) &&
+          entry.status != MessageStatus.sent) {
+        next.insert(before, entry);
+      }
+    }
   }
 
   // Match local images, attachments and timestamps by identity. Older
@@ -1945,13 +1956,13 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     return existing;
   }
 
-  List<ChatEntry> _appendDeliveredPendingInputEntry(
+  List<ChatEntry> _appendPendingInputEntry(
     List<ChatEntry> entries,
-    QueuedInputItem? item,
+    QueuedInputItem item,
     String? clientMessageId, {
+    MessageStatus status = MessageStatus.sent,
     bool beforeTrailingAssistant = false,
   }) {
-    if (item == null) return entries;
     final alreadyVisible = entries.any((entry) {
       if (entry is! UserChatEntry) return false;
       // The same prompt can be sent several times while a turn is running.
@@ -1967,7 +1978,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     // On an older Bridge the canonical snapshot can arrive before the ack
     // and omit the client id. Only reclaim the specific turn predicted at
     // send time, never an earlier copy of the same prompt.
-    if (item.expectedUserMessageUuid case final uuid?) {
+    if (item.expectedUserMessageUuid case final uuid?
+        when status == MessageStatus.sent) {
       final index = entries.indexWhere(
         (entry) =>
             entry is UserChatEntry &&
@@ -1989,7 +2001,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       clientMessageId: clientMessageId,
       imageCount: item.imageCount,
       attachments: item.attachments,
-      status: MessageStatus.sent,
+      status: status,
     );
     final trailingEntry = entries.lastOrNull;
     if (beforeTrailingAssistant &&
@@ -2193,14 +2205,6 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
     final imagePayloads = _imagePayloads(images);
     final attachmentPayloads = _attachmentPayloads(attachments);
-    if (shouldAddLocalEntry &&
-        (imagePayloads != null || attachmentPayloads != null)) {
-      _unacceptedInputMedia[clientMessageId] = (
-        images: imagePayloads,
-        attachments: attachmentPayloads,
-      );
-    }
-
     final deliveryPendingItem = usesQueue && !isOffline
         ? QueuedInputItem(
             itemId: '$deliveryPendingQueuedInputPrefix$clientMessageId',
@@ -2222,23 +2226,21 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       );
     }
 
+    final input = ClientMessage.input(
+      text,
+      sessionId: sessionId,
+      clientMessageId: clientMessageId,
+      baseSeq: baseSeq,
+      images: imagePayloads,
+      attachments: attachmentPayloads,
+      skill: structuredMentions.skills.firstOrNull,
+      skills: structuredMentions.skills,
+      mentions: structuredMentions.mentions,
+      delivery: delivery,
+    );
+    _unacceptedInputs[clientMessageId] = input;
     try {
-      await _bridge.queueInput(
-        ClientMessage.input(
-          text,
-          sessionId: sessionId,
-          clientMessageId: clientMessageId,
-          baseSeq: baseSeq,
-          images: imagePayloads,
-          attachments: attachmentPayloads,
-          skill: structuredMentions.skills.isNotEmpty
-              ? structuredMentions.skills.first
-              : null,
-          skills: structuredMentions.skills,
-          mentions: structuredMentions.mentions,
-          delivery: delivery,
-        ),
-      );
+      await _bridge.queueInput(input);
     } catch (error, stackTrace) {
       logger.warning(
         '[session:$sessionId] Failed to queue chat input',
@@ -2247,7 +2249,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       );
       _deliveryPendingInputs.remove(clientMessageId);
       _unackedLocalUserMessageIds.remove(clientMessageId);
-      _unacceptedInputMedia.remove(clientMessageId);
+      _unacceptedInputs.remove(clientMessageId);
       if (deliveryPendingItem != null) {
         _bridge.clearDeliveryPendingInput(
           sessionId,
@@ -2328,10 +2330,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     required String clientMessageId,
     required QueuedInputItem item,
   }) {
+    // The echo, ack, or rejection can arrive before queueInput completes.
+    if (!_deliveryPendingInputs.containsKey(clientMessageId)) return;
     _deliveryPendingTimers[clientMessageId]?.cancel();
     _deliveryPendingTimers[clientMessageId] = Timer(_deliveryPendingDelay, () {
       _deliveryPendingTimers.remove(clientMessageId);
-      if (isClosed || state.queuedInput != null) return;
+      if (isClosed ||
+          state.queuedInput != null ||
+          !_deliveryPendingInputs.containsKey(clientMessageId)) {
+        return;
+      }
       _bridge.showDeliveryPendingInput(sessionId, itemId: item.itemId);
 
       final entries = state.entries;
@@ -2370,6 +2378,13 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         skills: structuredMentions.skills,
         mentions: structuredMentions.mentions,
       );
+      if (_unacceptedInputs[offlineClientMessageId] case final original?) {
+        _unacceptedInputs[offlineClientMessageId] = original.editedInput(
+          text,
+          skills: structuredMentions.skills,
+          mentions: structuredMentions.mentions,
+        );
+      }
       emit(state.copyWith(queuedInput: updated));
       unawaited(
         _bridge.updateOfflinePendingInput(
@@ -2410,6 +2425,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       final clientMessageId = deliveryPendingClientMessageId(item);
       if (clientMessageId != null) {
         _deliveryPendingInputs.remove(clientMessageId);
+        _deliveryPendingTimers.remove(clientMessageId)?.cancel();
+        _unacceptedInputs.remove(clientMessageId);
         _unackedLocalUserMessageIds.remove(clientMessageId);
       }
       _bridge.clearDeliveryPendingInput(sessionId, itemId: item.itemId);
@@ -2420,6 +2437,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     final offlineClientMessageId = offlineQueuedClientMessageId(item);
     if (offlineClientMessageId != null) {
+      _unacceptedInputs.remove(offlineClientMessageId);
       emit(state.copyWith(queuedInput: null));
       unawaited(
         _bridge.cancelOfflinePendingInput(
@@ -3213,8 +3231,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Retry a failed user message, with the images and attachments it was
   /// first sent with.
   Future<bool> retryMessage(UserChatEntry entry) async {
-    final media = _unacceptedInputMedia[entry.clientMessageId];
-    if (media == null &&
+    final original = _unacceptedInputs[entry.clientMessageId];
+    if (original == null &&
         (entry.imageBytesList.isNotEmpty ||
             entry.imageCount > 0 ||
             entry.attachments.isNotEmpty)) {
@@ -3225,10 +3243,6 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       return false;
     }
     final clientMessageId = generateUuidV4();
-    if (media != null) {
-      _unacceptedInputMedia.remove(entry.clientMessageId);
-      _unacceptedInputMedia[clientMessageId] = media;
-    }
     final retrySessionId = entry.sessionId ?? sessionId;
     final isOffline = !_bridge.isConnected;
     emit(
@@ -3245,33 +3259,43 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         }).toList(),
       ),
     );
-    // Re-attach Codex structured skills/mentions so a retried `$skill` still
-    // reaches app-server as a skill input, not just plain text.
-    final structuredMentions = isCodex
-        ? _extractCodexStructuredInputs(entry.text)
-        : (
-            skills: const <Map<String, String>>[],
-            mentions: const <Map<String, String>>[],
-          );
-    try {
-      await _bridge.queueInput(
-        ClientMessage.input(
-          entry.text,
-          sessionId: retrySessionId,
-          clientMessageId: clientMessageId,
-          baseSeq: isOffline
-              ? _bridge.cachedSessionHistorySeq(retrySessionId)
-              : null,
-          images: media?.images,
-          attachments: media?.attachments,
-          skill: structuredMentions.skills.isNotEmpty
-              ? structuredMentions.skills.first
-              : null,
-          skills: structuredMentions.skills,
-          mentions: structuredMentions.mentions,
-        ),
+    final baseSeq = isOffline
+        ? _bridge.cachedSessionHistorySeq(retrySessionId)
+        : null;
+    final ClientMessage input;
+    if (original != null) {
+      input = original.retriedInput(
+        sessionId: retrySessionId,
+        clientMessageId: clientMessageId,
+        baseSeq: baseSeq,
       );
+    } else {
+      // Legacy text-only entries may have no local outbox copy.
+      final structured = isCodex
+          ? _extractCodexStructuredInputs(entry.text)
+          : null;
+      input = ClientMessage.input(
+        entry.text,
+        sessionId: retrySessionId,
+        clientMessageId: clientMessageId,
+        baseSeq: baseSeq,
+        skill: structured?.skills.firstOrNull,
+        skills: structured?.skills,
+        mentions: structured?.mentions,
+      );
+    }
+    _unacceptedInputs.remove(entry.clientMessageId);
+    _unacceptedInputs[clientMessageId] = input;
+    try {
+      await _bridge.queueInput(input);
+      if (entry.clientMessageId case final oldId?) {
+        _bridge.clearRejectedInput(retrySessionId, oldId);
+      }
     } catch (error, stackTrace) {
+      _unacceptedInputs.remove(clientMessageId);
+      if (original != null && entry.clientMessageId != null) {
+        _unacceptedInputs[entry.clientMessageId!] = original;
+      }
       logger.warning(
         '[session:$retrySessionId] Failed to queue retried chat input',
         error,
@@ -3285,11 +3309,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
                   current.clientMessageId != clientMessageId) {
                 return current;
               }
-              return current.copyWith(
-                sessionId: retrySessionId,
-                clientMessageId: clientMessageId,
-                status: MessageStatus.failed,
-              );
+              return entry.copyWith(status: MessageStatus.failed);
             }).toList(),
           ),
         );
@@ -3396,7 +3416,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     _deliveryPendingTimers.clear();
     _deliveryPendingInputs.clear();
-    _unacceptedInputMedia.clear();
+    _unacceptedInputs.clear();
     _bridge.releaseSessionHistory(sessionId);
     _subscription?.cancel();
     _sessionContextSubscription?.cancel();
@@ -3443,24 +3463,6 @@ class _SessionSettingsHelper {
       // SharedPreferences may not be available in test environments.
     }
   }
-}
-
-typedef _InputMedia = ({
-  List<Map<String, String>>? images,
-  List<Map<String, String>>? attachments,
-});
-
-/// The image or attachment payloads of a stored input message.
-List<Map<String, String>>? _storedPayloads(Object? raw) {
-  if (raw is! List || raw.isEmpty) return null;
-  return [
-    for (final item in raw)
-      if (item is Map)
-        {
-          for (final MapEntry(:key, :value) in item.entries)
-            if (key is String && value is String) key: value,
-        },
-  ];
 }
 
 /// Images encoded as Base64 for WebSocket transmission.

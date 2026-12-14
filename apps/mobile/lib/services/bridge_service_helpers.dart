@@ -33,10 +33,11 @@ bool isPersistableOfflineMessage(ClientMessage message) {
 }
 
 String? offlineMessageDedupeKey(ClientMessage message) {
+  if (message.inputClientId case final id?) {
+    return 'input:${message.inputSessionId ?? ''}:$id';
+  }
   final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
   return switch (message.type) {
-    'input' when json['clientMessageId'] is String =>
-      'input:${json['sessionId'] ?? ''}:${json['clientMessageId']}',
     'resume_session' =>
       'resume:${json['provider'] ?? 'claude'}:${json['sessionId']}',
     'start' => 'start:${canonicalJson(json)}',

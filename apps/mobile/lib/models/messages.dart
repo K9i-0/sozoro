@@ -7095,6 +7095,84 @@ class ClientMessage {
     });
   }
 
+  /// Read outbox identity and previews without encoding large binary
+  /// payloads to JSON again. These local fields add nothing to the wire.
+  String? get inputClientId =>
+      type == 'input' ? _json['clientMessageId'] as String? : null;
+  String? get inputSessionId =>
+      type == 'input' ? _json['sessionId'] as String? : null;
+
+  /// Size of a retained prompt and its Base64 content, without serialization.
+  int get inputContentLength {
+    var length = (_json['text'] as String?)?.length ?? 0;
+    for (final key in ['images', 'attachments']) {
+      for (final file in _json[key] as List? ?? const []) {
+        if (file is Map && file['base64'] is String) {
+          length += (file['base64'] as String).length;
+        }
+      }
+    }
+    return length;
+  }
+
+  QueuedInputItem inputSummary(String itemId) {
+    assert(type == 'input');
+    return QueuedInputItem(
+      itemId: itemId,
+      text: _json['text'] as String? ?? '',
+      imageCount: (_json['images'] as List?)?.length ?? 0,
+      attachments: [
+        for (final item in _json['attachments'] as List? ?? const [])
+          ?MediaAttachmentSummary.fromJsonOrNull(item),
+      ],
+      skills: _stringMapList(_json['skills']),
+      mentions: _stringMapList(_json['mentions']),
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+    );
+  }
+
+  /// Replace just the editable part of a pending input. The outbox and the
+  /// retry path must agree on the text, mentions, and original attachments.
+  ClientMessage editedInput(
+    String text, {
+    List<Map<String, String>>? skills,
+    List<Map<String, String>>? mentions,
+  }) {
+    assert(type == 'input');
+    final data = Map<String, dynamic>.of(_json)
+      ..remove('skill')
+      ..remove('skills')
+      ..remove('mentions')
+      ..['text'] = text;
+    if (skills != null && skills.isNotEmpty) {
+      data['skill'] = skills.first;
+      data['skills'] = skills;
+    }
+    if (mentions != null && mentions.isNotEmpty) data['mentions'] = mentions;
+    return ClientMessage._(
+      data,
+      originBridgeInstanceId: originBridgeInstanceId,
+    );
+  }
+
+  /// A retry is a fresh send of the same input, including its delivery mode.
+  ClientMessage retriedInput({
+    required String sessionId,
+    required String clientMessageId,
+    required int? baseSeq,
+  }) {
+    assert(type == 'input');
+    final data = Map<String, dynamic>.of(_json)
+      ..remove('baseSeq')
+      ..['sessionId'] = sessionId
+      ..['clientMessageId'] = clientMessageId;
+    if (baseSeq != null) data['baseSeq'] = baseSeq;
+    return ClientMessage._(
+      data,
+      originBridgeInstanceId: originBridgeInstanceId,
+    );
+  }
+
   factory ClientMessage.updateQueuedInput({
     required String sessionId,
     required String itemId,
