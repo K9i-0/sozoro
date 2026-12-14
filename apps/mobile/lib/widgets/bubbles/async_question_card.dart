@@ -1,12 +1,17 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/chat_session/async_question_answers.dart';
 import '../../features/chat_session/state/chat_session_cubit.dart';
 import '../../features/chat_session/state/chat_session_state.dart';
+import '../../features/session_transcript/state/session_transcript_cubit.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
+import '../../theme/app_spacing.dart';
 import '../../utils/request_user_input.dart';
+import '../markdown/ccpocket_markdown.dart';
 import 'ask_user_question_widget.dart';
+import 'question_answer_transcript_bubble.dart';
 
 /// An ordinary chat entry. No approval state or composer replacement.
 class AsyncQuestionCard extends StatefulWidget {
@@ -33,6 +38,7 @@ class AsyncQuestionCard extends StatefulWidget {
             .toSet() ??
         <String>{};
     return AsyncQuestionCard(
+      key: ValueKey(id),
       itemId: id,
       input: {
         'questions': [
@@ -55,58 +61,89 @@ class AsyncQuestionCard extends StatefulWidget {
 
 class _AsyncQuestionCardState extends State<AsyncQuestionCard> {
   int _attempt = 0;
+  String? _submitting;
 
   @override
   Widget build(BuildContext context) {
-    final cubit = context.read<ChatSessionCubit?>();
-    if (cubit == null) return SelectableText(widget.fallback);
+    const margin = EdgeInsets.symmetric(
+      horizontal: AppSpacing.bubbleMarginH,
+      vertical: AppSpacing.bubbleMarginV,
+    );
     final questions = requestUserInputQuestions(widget.input);
-    if (questions.isEmpty) return SelectableText(widget.fallback);
+    if (questions.isEmpty) {
+      return Padding(
+        padding: margin,
+        child: CcpocketMarkdown(data: widget.fallback),
+      );
+    }
+    // The read-only route can show questions from well before the live
+    // window. It must never take answers from, or send them to, the live chat.
+    final history = context.read<SessionTranscriptCubit?>();
+    final cubit = history == null ? context.read<ChatSessionCubit?>() : null;
+    var match = noAsyncAnswer;
+    if (history != null) {
+      match = context.select<SessionTranscriptCubit, AsyncAnswerMatch>(
+        (c) => findAsyncAnswer(
+          c.state.entries,
+          widget.itemId,
+          widget.input,
+          questions,
+        ),
+      );
+    } else if (cubit != null) {
+      match = context.select<ChatSessionCubit, AsyncAnswerMatch>(
+        (c) => c.asyncAnswerFor(widget.itemId, widget.input, questions),
+      );
+    }
+    final quote = match.quote ?? _submitting;
     final intro = widget.input['intro'];
-    final key = 'async:${cubit.sessionId}:${widget.itemId}';
-    final answered = context.select<ChatSessionCubit, bool>((c) {
-      for (final entry in c.state.entries.reversed) {
-        if (entry is ServerChatEntry &&
-            entry.message is AssistantServerMessage) {
-          final msg = entry.message as AssistantServerMessage;
-          if ((msg.messageUuid ?? msg.message.id) == widget.itemId ||
-              msg.message.content.whereType<ToolUseContent>().any(
-                (t) => t.id == widget.itemId,
-              )) {
-            break;
-          }
-        }
-        if (entry is UserChatEntry &&
-            entry.text.startsWith('> ${questions.first['question']}\n\n')) {
-          return true;
-        }
-      }
-      return false;
-    });
-    if (answered) return SelectableText(widget.fallback);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (intro is String && intro.isNotEmpty) SelectableText(intro),
-          AskUserQuestionWidget(
-            key: ValueKey('$key:$_attempt'),
-            toolUseId: '$key:$_attempt',
-            input: widget.input,
-            agentName: cubit.provider?.label ?? 'Claude',
-            maxHeight: MediaQuery.sizeOf(context).height * .65,
-            onAnswer: (_, result) async {
-              final sent = await cubit.answerAsyncQuestions(questions, result);
-              if (!mounted || !context.mounted || sent) return;
-              setState(() => _attempt++);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(AppLocalizations.of(context).retry)),
-              );
-            },
+    final key = 'async:${cubit?.sessionId}:${widget.itemId}:$_attempt';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (intro is String && intro.isNotEmpty)
+          Padding(
+            padding: margin,
+            child: CcpocketMarkdown(data: intro),
           ),
-        ],
-      ),
+        if (quote != null || cubit == null || match.superseded)
+          QuestionAnswerTranscriptBubble(
+            transcript: asyncQuestionTranscript(questions, quote),
+            showAnswered: quote != null,
+          )
+        else
+          Padding(
+            padding: margin,
+            child: AskUserQuestionWidget(
+              key: ValueKey(key),
+              toolUseId: key,
+              input: widget.input,
+              inline: true,
+              agentName: cubit.provider?.label ?? 'Claude',
+              maxHeight: MediaQuery.sizeOf(context).height * .65,
+              onAnswer: (_, result) async {
+                final id = widget.itemId;
+                setState(
+                  () => _submitting = formatAsyncAnswer(questions, result),
+                );
+                final sent = await cubit.answerAsyncQuestions(
+                  questions,
+                  result,
+                );
+                if (!mounted || !context.mounted || widget.itemId != id) return;
+                setState(() {
+                  _submitting = null;
+                  if (!sent) _attempt++;
+                });
+                if (!sent) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(AppLocalizations.of(context).retry)),
+                  );
+                }
+              },
+            ),
+          ),
+      ],
     );
   }
 }

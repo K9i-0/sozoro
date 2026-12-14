@@ -11,7 +11,6 @@ import '../theme/app_theme.dart';
 import '../features/file_peek/file_path_syntax.dart';
 import 'bubbles/assistant_bubble.dart';
 import 'bubbles/async_question_card.dart';
-import '../utils/request_user_input.dart';
 import 'bubbles/error_bubble.dart';
 import 'bubbles/guardian_approval_notice.dart';
 import 'bubbles/permission_request_bubble.dart';
@@ -335,21 +334,9 @@ class ServerMessageWidget extends StatelessWidget {
     return switch (message) {
       final SystemMessage msg =>
         msg.subtype == 'tip' ? TipChip(message: msg) : SystemChip(message: msg),
-      AssistantServerMessage(
-        message: AssistantMessage(
-          :final id,
-          content: [TextContent(:final text, asyncInput: final input?)],
-        ),
-        :final messageUuid,
-      )
-          when isCodex && requestUserInputQuestions(input).isNotEmpty =>
-        AsyncQuestionCard(
-          itemId: messageUuid ?? id,
-          input: input,
-          fallback: text,
-        ),
       final AssistantServerMessage msg => AssistantBubble(
         message: msg,
+        isCodex: isCodex,
         resolvedPlanText: resolvedPlanText,
         hiddenToolUseIds: hiddenToolUseIds,
         onFileTap: onFileTap,

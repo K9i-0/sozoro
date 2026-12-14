@@ -13,6 +13,7 @@ import '../../router/app_router.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/code_text_style.dart';
+import '../../utils/request_user_input.dart';
 import '../../utils/structured_error_inference.dart';
 import '../../utils/diff_parser.dart';
 import '../../utils/tool_categories.dart';
@@ -40,6 +41,7 @@ const _imageGenerationToolName = 'ImageGeneration';
 
 class AssistantBubble extends StatefulWidget {
   final AssistantServerMessage message;
+  final bool isCodex;
 
   /// Pre-resolved plan text extracted from a Write tool in a *different*
   /// AssistantMessage.  When the real SDK writes the plan to a file via the
@@ -60,6 +62,7 @@ class AssistantBubble extends StatefulWidget {
   const AssistantBubble({
     super.key,
     required this.message,
+    this.isCodex = false,
     this.resolvedPlanText,
     this.onFileTap,
     this.httpBaseUrl,
@@ -96,6 +99,25 @@ class _AssistantBubbleState extends State<AssistantBubble> {
       (c) => c is ToolUseContent && c.name == 'ExitPlanMode',
     );
     final allText = _allText();
+    // A thinking delta may add a block to a standalone Codex item. Render
+    // the structured text in place, keeping the thinking and attachments.
+    Widget? structuredText;
+    if (widget.isCodex) {
+      final item = contents.where((c) => c is! ThinkingContent).singleOrNull;
+      if (item is TextContent) {
+        final input = item.asyncInput;
+        if (input != null && hasRequestUserInputQuestions(input)) {
+          final id = widget.message.messageUuid ?? widget.message.message.id;
+          structuredText = AsyncQuestionCard(
+            key: ValueKey(id),
+            itemId: id,
+            input: input,
+            fallback: item.text,
+          );
+        }
+      }
+    }
+
     // Only infer structured errors from short, text-only messages that are
     // likely actual error messages from the CLI — not long assistant prose
     // that happens to contain keywords like "oauth" or "credentials".
@@ -105,7 +127,9 @@ class _AssistantBubbleState extends State<AssistantBubble> {
     final hasOnlyTextContent =
         contents.isNotEmpty && contents.every((c) => c is TextContent);
 
-    if (hasOnlyTextContent && inferredErrorCode != null) {
+    if (structuredText == null &&
+        hasOnlyTextContent &&
+        inferredErrorCode != null) {
       return ErrorBubble(
         message: ErrorMessage(message: allText, errorCode: inferredErrorCode),
       );
@@ -139,6 +163,7 @@ class _AssistantBubbleState extends State<AssistantBubble> {
 
     return _DefaultLayout(
       contents: contents,
+      structuredText: structuredText,
       imageItems: imageItems,
       hasTextContent: hasTextContent,
       plainTextMode: _plainTextMode,
@@ -259,6 +284,7 @@ class _PlanLayout extends StatelessWidget {
 
 class _DefaultLayout extends StatelessWidget {
   final List<AssistantContent> contents;
+  final Widget? structuredText;
   final List<GeneratedImagePreviewItem> imageItems;
   final bool hasTextContent;
   final bool plainTextMode;
@@ -272,6 +298,7 @@ class _DefaultLayout extends StatelessWidget {
 
   const _DefaultLayout({
     required this.contents,
+    this.structuredText,
     this.imageItems = const [],
     required this.hasTextContent,
     required this.plainTextMode,
@@ -296,13 +323,15 @@ class _DefaultLayout extends StatelessWidget {
       children: [
         for (final content in contents)
           switch (content) {
-            TextContent(:final text) => _buildTextContent(
-              context,
-              text,
-              fileSuffixes,
-              textIndex++,
-              contentIndex++,
-            ),
+            TextContent(:final text) =>
+              structuredText ??
+                  _buildTextContent(
+                    context,
+                    text,
+                    fileSuffixes,
+                    textIndex++,
+                    contentIndex++,
+                  ),
             ToolUseContent(:final id, :final name, :final input) =>
               name == _imageGenerationToolName && hiddenToolUseIds.contains(id)
                   ? const SizedBox.shrink()
@@ -323,7 +352,7 @@ class _DefaultLayout extends StatelessWidget {
             ),
           },
         if (imageItems.isNotEmpty) GeneratedImageChatGroup(items: imageItems),
-        if (hasTextContent)
+        if (hasTextContent && structuredText == null)
           MessageActionBar(
             textToCopy: allText,
             isPlainTextMode: plainTextMode,

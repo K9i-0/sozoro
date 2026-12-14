@@ -16,6 +16,7 @@ import '../../../utils/skill_invocation.dart';
 import '../../../utils/uuid_v4.dart';
 import '../../session_list/services/session_resume_coordinator.dart'
     show ClaudeSessionSettingsStore;
+import '../async_question_answers.dart';
 import '../question_answer_transcript.dart';
 import 'background_completion_gate.dart';
 import 'chat_session_state.dart';
@@ -1582,7 +1583,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   }
 
   List<ChatEntry> _dedupeSnapshotEntries(List<ChatEntry> entries) {
-    final seenKeys = <String>{};
+    final seenKeys = <String, int>{};
     final result = <ChatEntry>[];
     for (final entry in entries) {
       final stableKey = entryStableKey(entry);
@@ -1599,8 +1600,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           '$stableKey\u0000${assistantContentSignature(message)}',
         _ => stableKey,
       };
-      if (seenKeys.add(dedupeKey)) {
+      final previous = seenKeys[dedupeKey];
+      if (previous == null) {
+        seenKeys[dedupeKey] = result.length;
         result.add(entry);
+      } else {
+        result[previous] = preserveAssistantDetails(result[previous], entry);
       }
     }
     return result;
@@ -1619,14 +1624,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         historyEntry,
       );
       if (existingIndex == -1) return historyEntry;
-      final existingEntry = existingEntries[existingIndex];
-      final existingAssistant = assistantMessageFromEntry(existingEntry);
-      if (existingAssistant == null) return historyEntry;
-
-      return hasRenderableAssistantContent(existingAssistant) &&
-              !hasRenderableAssistantContent(historyAssistant)
-          ? existingEntry
-          : historyEntry;
+      return preserveAssistantDetails(
+        historyEntry,
+        existingEntries[existingIndex],
+      );
     }).toList();
   }
 
@@ -1901,13 +1902,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   }
 
   ChatEntry _mergeEquivalentEntry(ChatEntry existing, ChatEntry incoming) {
-    final first = assistantMessageFromEntry(existing);
-    final second = assistantMessageFromEntry(incoming);
-    if (first != null &&
-        second != null &&
-        !hasRenderableAssistantContent(first) &&
-        hasRenderableAssistantContent(second)) {
-      return incoming;
+    if (existing is ServerChatEntry && incoming is ServerChatEntry) {
+      return preserveAssistantDetails(existing, incoming);
     }
     if (existing is QuestionAnswerChatEntry &&
         incoming is QuestionAnswerChatEntry) {
@@ -2078,22 +2074,31 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     return command == '/goal' || command.startsWith('/goal ');
   }
 
+  /// A steered answer can be in flight before its user entry arrives.
+  AsyncAnswerMatch asyncAnswerFor(
+    String itemId,
+    Map<String, dynamic> input,
+    List<Map<String, dynamic>> questions,
+  ) => findAsyncAnswer(
+    state.entries,
+    itemId,
+    input,
+    questions,
+    pending: [
+      if (state.queuedInput case final item?) item.text,
+      for (final item in _deliveryPendingInputs.values) item.text,
+    ],
+  );
+
   /// Async question cards have no outstanding RPC. Quote the questions
   /// so even a later turn can associate the answers with their prompts.
   Future<bool> answerAsyncQuestions(
     List<Map<String, dynamic>> questions,
     String result,
   ) {
-    final answers = questions.length == 1
-        ? {questions.first['id']: result}
-        : (jsonDecode(result) as Map)['answers'] as Map;
-    final text = [
-      for (final q in questions)
-        if (answers[q['id']] != null)
-          '> ${q['question']}\n\n${answers[q['id']]}',
-    ].join('\n\n');
     return sendMessage(
-      text,
+      formatAsyncAnswer(questions, result),
+      isAsyncAnswer: true,
       delivery: supportsInputDelivery ? InputDelivery.steer : null,
     );
   }
@@ -2104,13 +2109,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     List<({Uint8List bytes, String mimeType, String name})>? attachments,
     Iterable<String>? mentionablePaths,
     InputDelivery? delivery,
+    bool isAsyncAnswer = false,
   }) async {
     if (text.trim().isEmpty &&
         (images == null || images.isEmpty) &&
         (attachments == null || attachments.isEmpty)) {
       return false;
     }
-    text = toNativeSkillTriggers(text);
+    // The card sends literal questions and choices, which may mention a
+    // skill without requesting it. Preserve the exact quote for history.
+    if (!isAsyncAnswer) text = toNativeSkillTriggers(text);
     if (handlesLocally(text, hasImages: images?.isNotEmpty ?? false)) {
       final command = text.trim();
       switch (command) {
@@ -2144,7 +2152,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     final baseSeq = isOffline
         ? _bridge.cachedSessionHistorySeq(sessionId)
         : null;
-    final structuredMentions = isCodex
+    final structuredMentions = isCodex && !isAsyncAnswer
         ? _extractCodexStructuredInputs(
             text,
             mentionablePaths: mentionablePaths,

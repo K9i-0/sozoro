@@ -89,10 +89,10 @@ class AskQuestionOptionButton extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!isMulti) ...[
+              if (!isMulti && (onTap != null || isSelected)) ...[
                 const SizedBox(width: 8),
                 Icon(
-                  Icons.chevron_right,
+                  onTap == null ? Icons.check_circle : Icons.chevron_right,
                   size: 18,
                   color: isSelected
                       ? cs.primary

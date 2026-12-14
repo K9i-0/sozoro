@@ -87,6 +87,55 @@ bool hasRenderableAssistantContent(AssistantMessage message) {
   );
 }
 
+/// Merge equivalent copies without turning an inline question back into
+/// Markdown. Only carry metadata across a stable identity and matching text.
+ChatEntry preserveAssistantDetails(ChatEntry preferred, ChatEntry other) {
+  if ((preferred, other) case (
+    ServerChatEntry(message: final AssistantServerMessage base),
+    ServerChatEntry(message: final AssistantServerMessage source),
+  )) {
+    if (!hasRenderableAssistantContent(base.message) &&
+        hasRenderableAssistantContent(source.message)) {
+      // An empty text block may still carry the only copy of the images.
+      return preserveAssistantDetails(other, preferred);
+    }
+    final key = serverMessageStableKey(base);
+    if (key == null || key != serverMessageStableKey(source)) return preferred;
+    final target = base.message.content.whereType<TextContent>().singleOrNull;
+    final original = source.message.content
+        .whereType<TextContent>()
+        .singleOrNull;
+    final restoreQuestion =
+        target != null &&
+        target.asyncInput == null &&
+        original != null &&
+        original.asyncInput != null &&
+        original.text == target.text;
+    final restoreImages = base.images.isEmpty && source.images.isNotEmpty;
+    if (!restoreQuestion && !restoreImages) return preferred;
+    final message = base.message;
+    return ServerChatEntry(
+      AssistantServerMessage(
+        messageUuid: base.messageUuid ?? source.messageUuid,
+        images: restoreImages ? source.images : base.images,
+        message: restoreQuestion
+            ? AssistantMessage(
+                id: message.id,
+                role: message.role,
+                model: message.model,
+                content: [
+                  for (final block in message.content)
+                    identical(block, target) ? original : block,
+                ],
+              )
+            : message,
+      ),
+      timestamp: preferred.timestamp,
+    );
+  }
+  return preferred;
+}
+
 int userEntryMatchIndex(
   List<ChatEntry> entries, {
   required String text,

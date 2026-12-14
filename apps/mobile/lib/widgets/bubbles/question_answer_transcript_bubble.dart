@@ -7,8 +7,13 @@ import 'ask_question_option_button.dart';
 
 class QuestionAnswerTranscriptBubble extends StatelessWidget {
   final QuestionAnswerTranscript transcript;
+  final bool showAnswered;
 
-  const QuestionAnswerTranscriptBubble({super.key, required this.transcript});
+  const QuestionAnswerTranscriptBubble({
+    super.key,
+    required this.transcript,
+    this.showAnswered = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -41,40 +46,44 @@ class QuestionAnswerTranscriptBubble extends StatelessWidget {
               children: [
                 Icon(Icons.help_outline, size: 15, color: cs.onSurfaceVariant),
                 const SizedBox(width: 8),
-                Text(
-                  l.questionLabel,
-                  style: TextStyle(
-                    color: cs.onSurface.withValues(alpha: 0.86),
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: cs.onSurfaceVariant.withValues(
-                        alpha: isDark ? 0.22 : 0.18,
-                      ),
-                      width: 0.75,
-                    ),
-                  ),
+                Expanded(
                   child: Text(
-                    l.answered,
+                    l.questionLabel,
                     style: TextStyle(
-                      color: cs.onSurfaceVariant,
-                      fontSize: 10.5,
+                      color: cs.onSurface.withValues(alpha: 0.86),
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      height: 1.2,
                     ),
                   ),
                 ),
+                if (showAnswered)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.onSurface.withValues(
+                        alpha: isDark ? 0.08 : 0.06,
+                      ),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: cs.onSurfaceVariant.withValues(
+                          alpha: isDark ? 0.22 : 0.18,
+                        ),
+                        width: 0.75,
+                      ),
+                    ),
+                    child: Text(
+                      l.answered,
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 10),

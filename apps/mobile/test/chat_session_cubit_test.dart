@@ -2964,6 +2964,49 @@ void main() {
       },
     );
 
+    test(
+      'merges a text-only duplicate into an image-only assistant message',
+      () async {
+        final cubit = createCubit('media', provider: Provider.codex);
+        addTearDown(cubit.close);
+        const photo = ImageRef(
+          id: 'image',
+          url: '/images/image',
+          mimeType: 'image/png',
+        );
+        for (final imageFirst in [true, false]) {
+          final id = 'image-first-$imageFirst';
+          for (final image in [imageFirst, !imageFirst]) {
+            mockBridge.emitMessage(
+              AssistantServerMessage(
+                message: AssistantMessage(
+                  id: id,
+                  role: 'assistant',
+                  model: 'codex',
+                  content: [TextContent(text: image ? '' : 'Image caption')],
+                ),
+                images: image ? const [photo] : const [],
+              ),
+              sessionId: 'media',
+            );
+          }
+        }
+        await pumpEventQueue();
+        final messages = cubit.state.entries
+            .whereType<ServerChatEntry>()
+            .map((entry) => entry.message)
+            .whereType<AssistantServerMessage>();
+        expect(messages, hasLength(2));
+        for (final message in messages) {
+          expect(message.images, [photo]);
+          expect(
+            (message.message.content.single as TextContent).text,
+            'Image caption',
+          );
+        }
+      },
+    );
+
     for (final slow in [false, true]) {
       test(
         'keeps a rejected steer with media for retry (slow: $slow)',
@@ -3155,6 +3198,71 @@ void main() {
         expect(retry['baseSeq'], isNull);
       },
     );
+
+    test('retains async questions and media across duplicate copies and reconnects', () async {
+      final cubit = createCubit('questions', provider: Provider.codex);
+      addTearDown(cubit.close);
+      const input = {
+        'questions': [
+          {'id': '0', 'question': 'Route?'},
+        ],
+      };
+      const photo = ImageRef(
+        id: 'image',
+        url: '/images/image',
+        mimeType: 'image/png',
+      );
+      AssistantServerMessage item(String id, {bool rich = false}) =>
+          AssistantServerMessage(
+            message: AssistantMessage(
+              id: id,
+              role: 'assistant',
+              content: [
+                TextContent(text: 'Route?', asyncInput: rich ? input : null),
+              ],
+              model: 'codex',
+            ),
+            images: rich ? const [photo] : const [],
+          );
+      void emit(ServerMessage message) =>
+          mockBridge.emitMessage(message, sessionId: 'questions');
+      Iterable<AssistantServerMessage> messages() => cubit.state.entries
+          .whereType<ServerChatEntry>()
+          .map((entry) => entry.message)
+          .whereType<AssistantServerMessage>();
+      void checkRich(AssistantServerMessage message) {
+        expect(
+          (message.message.content.single as TextContent).asyncInput,
+          input,
+        );
+        expect(message.images, [photo]);
+      }
+
+      emit(item('live'));
+      emit(item('live', rich: true));
+      await pumpEventQueue();
+      checkRich(messages().single);
+      emit(
+        HistoryMessage(
+          messages: [
+            item('live'),
+            item('restored'),
+            item('restored', rich: true),
+            item('different'),
+          ],
+        ),
+      );
+      await pumpEventQueue();
+      final restored = messages().toList();
+      expect(restored, hasLength(3));
+      checkRich(restored.first);
+      checkRich(restored[1]);
+      expect(
+        (restored.last.message.content.single as TextContent).asyncInput,
+        isNull,
+      );
+      expect(restored.last.images, isEmpty);
+    });
 
     test(
       'history replace keeps richer live content for the same assistant id',

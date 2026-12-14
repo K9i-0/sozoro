@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../services/question_draft_store.dart';
+import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/request_user_input.dart';
 import '../collapsible_approval_overlay.dart';
@@ -19,6 +20,7 @@ class AskUserQuestionWidget extends StatefulWidget {
   final void Function(String toolUseId, String result) onAnswer;
   final double? maxHeight;
   final VoidCallback? onCollapse;
+  final bool inline;
 
   const AskUserQuestionWidget({
     super.key,
@@ -28,6 +30,7 @@ class AskUserQuestionWidget extends StatefulWidget {
     required this.onAnswer,
     this.maxHeight,
     this.onCollapse,
+    this.inline = false,
   });
 
   @override
@@ -389,23 +392,28 @@ class _AskUserQuestionWidgetState extends State<AskUserQuestionWidget> {
       decoration: ShapeDecoration(
         color: cs.surfaceContainerHigh,
         shape: RoundedRectangleBorder(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+          borderRadius: widget.inline
+              ? BorderRadius.circular(AppSpacing.cardRadius)
+              : const BorderRadius.vertical(top: Radius.circular(18)),
           side: BorderSide(
             color: cs.outlineVariant.withValues(alpha: isDark ? 0.85 : 0.9),
             width: 1,
           ),
         ),
-        shadows: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.08),
-            blurRadius: 18,
-            offset: const Offset(0, -4),
-          ),
-        ],
+        shadows: widget.inline
+            ? const []
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.08),
+                  blurRadius: 18,
+                  offset: const Offset(0, -4),
+                ),
+              ],
       ),
       clipBehavior: Clip.hardEdge,
       child: SafeArea(
         top: false,
+        bottom: !widget.inline,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
             16,

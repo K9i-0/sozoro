@@ -336,6 +336,14 @@ class MockBridgeService extends BridgeService {
         );
       case 'input':
         final text = json['text'] as String? ?? '';
+        // Steered input (including an async answer) becomes a user entry
+        // when the Bridge acknowledges it, before the assistant replies.
+        if (json['clientMessageId'] case final String id) {
+          _scheduleMessage(
+            const Duration(milliseconds: 100),
+            InputAckMessage(clientMessageId: id),
+          );
+        }
         _scheduleMessage(
           const Duration(milliseconds: 300),
           const StatusMessage(status: ProcessStatus.running),
