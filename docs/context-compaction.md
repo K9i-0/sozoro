@@ -155,6 +155,32 @@ original attachments in the queue. This is also how the app updates text
 in its offline outbox. A delivery already in flight cannot be edited until
 the queue is confirmed.
 
+### Input receipts and reconnects
+
+An automatic retry after a socket replacement keeps its `clientMessageId`.
+The Bridge checks the session's queue, retained user history and in-memory
+receipts before dispatch. Concurrent copies with the same ID wait for the
+first dispatch. It replays the original queue state or `user_input` when
+available, followed by `input_ack` with the original delivery sequence for
+a committed turn. The session keeps just the ID and sequence or queue state
+after the 100-row window moves. A cancelled queue item or a rewound turn
+cannot be restarted by a transport retry. Receipts end with the session.
+Identical text sent with a fresh ID remains a separate turn.
+
+Legacy gallery image lookups and earlier history writes complete before
+the busy and conflict checks. This lets a second Codex input see that the
+first has consumed the input slot. An unavailable gallery image or session
+produces an error and a rejection for the identified input.
+
+On Bridges advertising `input_delivery_v1`, another assistant reply cannot
+confirm an in-flight input. A matching echo, queue item, history row or
+receipt can. Legacy servers retain the reply fallback. A media ack alone
+lacks image URLs and validated attachment metadata, so the app keeps the
+history gap open for a delta. A rejected local input is shown as failed
+even before its delayed queue panel appears. Explicit retry uses a new ID
+and the original payload, including its delivery mode and attachments.
+These paths use existing protocol messages.
+
 ## App display
 
 - `compactionVisibleEntries` (chat list only) keeps the latest boundary and

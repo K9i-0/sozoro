@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import type { QueuedSessionInput } from "../../session.js";
+import type { QueuedSessionInput, SessionInfo } from "../../session.js";
 import { SdkProcess } from "../../sdk-process.js";
 import { CodexProcess } from "../../codex-process.js";
 import { AntigravityProcess } from "../../antigravity-process.js";
@@ -39,22 +39,90 @@ function validateAndSummarizeMediaAttachments(
   return summarizeMediaAttachments(attachments);
 }
 
+// A transport replacement can resend an input while the first socket is
+// still waiting for a steer or replay. Serialize only copies of the same id.
+// The session records receipts separately from its short history window.
+const pendingDeliveries = new WeakMap<SessionInfo, Map<string, Promise<void>>>();
+
+function acknowledgeExistingInput(
+  server: BridgeWebSocketServer,
+  session: SessionInfo,
+  ws: WebSocket,
+  clientMessageId: string,
+): boolean {
+  const sessionId = session.id;
+  if (session.queuedInput?.clientMessageId === clientMessageId) {
+    server.sendQueueState(ws, sessionId, session);
+    server.send(ws, {
+      type: "input_ack",
+      sessionId,
+      clientMessageId,
+      acceptedSeq: session.historyRevision,
+      queued: true,
+    });
+    return true;
+  }
+  const entry = session.historyEntries.find(
+    ({ message }) =>
+      message.type === "user_input" && message.clientMessageId === clientMessageId,
+  );
+  const receipt = entry?.seq ?? session.inputReceipts?.get(clientMessageId);
+  if (receipt === undefined) return false;
+  if (typeof receipt !== "number") {
+    // A cancelled queue item or a rewound turn must stay removed.
+    server.send(ws, {
+      type: "input_rejected",
+      sessionId,
+      clientMessageId,
+      reason: "Input was removed",
+    });
+    return true;
+  }
+  // Restore the actual turn, including any image references and provider
+  // UUID. A retry can be older than the current session revision.
+  if (entry) server.send(ws, { ...entry.message, sessionId, historySeq: entry.seq });
+  server.send(ws, {
+    type: "input_ack",
+    sessionId,
+    clientMessageId,
+    acceptedSeq: receipt,
+    queued: false,
+  });
+  return true;
+}
+
 export async function handleInput(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "input" }>,
   ws: WebSocket,
   echoInput: boolean,
 ): Promise<void> {
-  // Between the busy check and the send this path awaits; a message from
-  // another session must not start a turn in that gap, or this input would
-  // interrupt or steer it.
-  const sessionId = server.resolveSession(msg.sessionId)?.id;
+  // Keep a message from another session from taking the next turn while
+  // the user's input waits on replay, gallery reads or earlier output.
+  const session = server.resolveSession(msg.sessionId);
+  if (!session) return deliverUserInput(server, msg, ws, echoInput, session);
+  const id = msg.clientMessageId;
+  const pending =
+    pendingDeliveries.get(session) ?? new Map<string, Promise<void>>();
+  if (id) {
+    pendingDeliveries.set(session, pending);
+    while (pending.has(id)) await pending.get(id);
+    if (
+      server.resolveSession(session.id) === session &&
+      acknowledgeExistingInput(server, session, ws, id)
+    ) {
+      return;
+    }
+  }
   // Optional calls: test doubles of the manager do not have these.
-  if (sessionId) server.sessionManager.beginUserInput?.(sessionId);
+  server.sessionManager.beginUserInput?.(session.id);
   try {
-    await deliverUserInput(server, msg, ws, echoInput);
+    const delivery = deliverUserInput(server, msg, ws, echoInput, session);
+    if (id) pending.set(id, delivery);
+    await delivery;
   } finally {
-    if (sessionId) server.sessionManager.endUserInput?.(sessionId);
+    if (id) pending.delete(id);
+    server.sessionManager.endUserInput?.(session.id);
   }
 }
 
@@ -63,8 +131,16 @@ async function deliverUserInput(
   msg: Extract<ClientMessage, { type: "input" }>,
   ws: WebSocket,
   echoInput: boolean,
+  session: SessionInfo | undefined,
 ): Promise<void> {
-  const session = server.resolveSession(msg.sessionId);
+  const clientMessageId = msg.clientMessageId;
+  const unavailable = (message: string): void => {
+    const sessionId = session?.id ?? msg.sessionId;
+    if (sessionId && (clientMessageId || session?.provider === "claude")) {
+      server.send(ws, { type: "input_rejected", sessionId, clientMessageId, reason: message });
+    }
+    server.send(ws, { type: "error", sessionId, message });
+  };
   if (!session) {
     const pendingInputs = msg.sessionId
       ? server.pendingClaudeResumeInputs.get(ws)?.get(msg.sessionId)
@@ -73,24 +149,18 @@ async function deliverUserInput(
       pendingInputs.push(msg);
       return;
     }
-    server.send(ws, {
-      type: "error",
-      sessionId: msg.sessionId,
-      message: "No active session. Send 'start' first.",
-    });
-    return;
+    return unavailable("No active session. Send 'start' first.");
   }
+  const provider = {
+    claude: "Claude",
+    codex: "Codex",
+    antigravity: "Antigravity",
+  }[session.provider];
+  const stopped = `${provider} session is not running. Start it again.`;
   const text = msg.text;
-  const clientMessageId = msg.clientMessageId;
   const baseSeq = msg.baseSeq;
   const codexSkills = msg.skills ?? (msg.skill ? [msg.skill] : []);
   const codexMentions = msg.mentions ?? [];
-
-  // Snapshot busy state before dispatch. We prefer the actual enqueue
-  // result returned by SdkProcess sendInput* below, but keep this as a
-  // fallback for test doubles and async paths.
-  const isAgentBusySnapshot =
-    session.provider === "claude" && !session.process.isWaitingForInput;
 
   // Normalize images: support new `images` array and legacy single-image fields
   let images: Array<{ base64: string; mimeType: string }> = [];
@@ -100,6 +170,45 @@ async function deliverUserInput(
     // Legacy single-image fallback
     images = [{ base64: msg.imageBase64, mimeType: msg.mimeType }];
   }
+
+  // Resolve legacy gallery inputs before deciding where to deliver them.
+  // Otherwise a slow lookup can lose the input slot to a second message.
+  const fromGallery = !images.length && !!msg.imageId;
+  if (fromGallery && msg.imageId) {
+    const image = await server.galleryStore?.getImageAsBase64(msg.imageId).catch(() => null);
+    if (!image) return unavailable("The selected gallery image is unavailable.");
+    images = [image];
+  }
+  if (session.process instanceof AntigravityProcess) {
+    if (session.process.isReplaying) {
+      await session.process.waitUntilReady().catch(() => {});
+    }
+    if (!session.process.isRunning && !server.sessionManager.isUsageLimited(session.id)) {
+      return unavailable(stopped);
+    }
+    // Prior assistant output belongs above this input.
+    if (session.process.isRunning) session.process.flushPendingOutput();
+  }
+  if (server.sessionManager.hasPendingMessages(session.id)) {
+    await server.sessionManager.waitForPendingMessages(session.id);
+  }
+  // All asynchronous preparation must precede the busy/conflict checks.
+  // Two distinct sends can wait on the same history drain. Only the first
+  // can take the current Codex resolver, the other must steer or queue.
+  if (server.resolveSession(session.id) !== session) return unavailable(stopped);
+  const usageLimited = server.sessionManager.isUsageLimited(session.id);
+  if (
+    !usageLimited &&
+    session.status !== "starting" &&
+    session.process.isRunning === false
+  ) {
+    return unavailable(stopped);
+  }
+  // Snapshot busy state before dispatch. We prefer the actual enqueue
+  // result returned by SdkProcess sendInput* below, but keep this as a
+  // fallback for test doubles and async paths.
+  const isAgentBusySnapshot =
+    session.provider === "claude" && !session.process.isWaitingForInput;
 
   // Validate non-image media attachments (PDF / audio / video, Antigravity 1.5.27+)
   const attachments: MediaAttachmentInput[] =
@@ -181,7 +290,6 @@ async function deliverUserInput(
         : isAgentBusySnapshot;
   // Older clients omit `delivery`: Codex queues and Claude keeps the
   // legacy interrupt-and-send path below.
-  const usageLimited = server.sessionManager.isUsageLimited(session.id);
   const holdForDelivery =
     usageLimited || (turnActive &&
     (delivery !== undefined || session.provider === "codex"));
@@ -227,7 +335,7 @@ async function deliverUserInput(
       });
       return;
     }
-    if (images.length > 0 && server.galleryStore && session.projectPath) {
+    if (!fromGallery && images.length > 0 && server.galleryStore && session.projectPath) {
       for (const img of images) {
         server.galleryStore
           .addImageFromBase64(
@@ -254,50 +362,7 @@ async function deliverUserInput(
     return;
   }
 
-  if (session.provider === "claude" && session.process.isRunning === false) {
-    // The query ended (for example after an SDK error) but the session is
-    // still listed. Nothing would read this input, so say so instead of
-    // acknowledging it. Rejected before it reaches history.
-    const message = "Claude session is not running. Start it again.";
-    server.send(ws, {
-      type: "input_rejected",
-      sessionId: session.id,
-      ...(clientMessageId ? { clientMessageId } : {}),
-      reason: message,
-    });
-    server.send(ws, { type: "error", sessionId: session.id, message });
-    return;
-  }
-
-  if (session.process instanceof AntigravityProcess) {
-    if (!session.process.isRunning) {
-      // Rejected before it reaches history, so no ghost turn is left.
-      server.send(ws, {
-        type: "error",
-        sessionId: session.id,
-        message: "Antigravity session is not running. Start it again.",
-      });
-      return;
-    }
-    if (session.process.isReplaying) {
-      await session.process.waitUntilReady().catch(() => {});
-      if (!session.process.isRunning) {
-        server.send(ws, {
-          type: "error",
-          sessionId: session.id,
-          message: "Antigravity session is not running. Start it again.",
-        });
-        return;
-      }
-    }
-    // Commit any buffered assistant text/thinking before recording the new
-    // user message so prior agent output never lands below it.
-    session.process.flushPendingOutput();
-  }
-  if (server.sessionManager.hasPendingMessages(session.id)) {
-    await server.sessionManager.waitForPendingMessages(session.id);
-  }
-
+  if (session.process.isRunning === false) return unavailable(stopped);
   const userEntry = server.sessionManager.appendHistory(session.id, {
     type: "user_input",
     text,
@@ -331,7 +396,7 @@ async function deliverUserInput(
   }
 
   // Persist images to Gallery Store asynchronously (fire-and-forget)
-  if (images.length > 0 && server.galleryStore && session.projectPath) {
+  if (!fromGallery && images.length > 0 && server.galleryStore && session.projectPath) {
     for (const img of images) {
       server.galleryStore
         .addImageFromBase64(
@@ -347,27 +412,12 @@ async function deliverUserInput(
   }
 
   if (session.process instanceof AntigravityProcess) {
-    // Legacy clients name a gallery image instead of sending its bytes.
-    const galleryImage =
-      images.length === 0 && msg.imageId && server.galleryStore
-        ? await server.galleryStore
-            .getImageAsBase64(msg.imageId)
-            .catch(() => null)
-        : null;
-    const inputImages = galleryImage ? [galleryImage] : images;
     const accepted = session.process.sendInput(
       text,
-      inputImages.length > 0 ? inputImages : undefined,
+      images.length > 0 ? images : undefined,
       attachments.length > 0 ? attachments : undefined,
     );
-    if (!accepted) {
-      server.send(ws, {
-        type: "error",
-        sessionId: session.id,
-        message: "Antigravity session is not running. Start it again.",
-      });
-      return;
-    }
+    if (!accepted) return unavailable(stopped);
     server.send(ws, {
       type: "input_ack",
       sessionId: session.id,
@@ -380,13 +430,6 @@ async function deliverUserInput(
 
   // Codex input path
   if (session.provider === "codex") {
-    server.send(ws, {
-      type: "input_ack",
-      sessionId: session.id,
-      ...(clientMessageId ? { clientMessageId } : {}),
-      acceptedSeq,
-      queued: false,
-    });
     const codexProc = session.process as CodexProcess;
     if (images.length > 0) {
       codexProc.sendInputStructured(text, {
@@ -394,31 +437,6 @@ async function deliverUserInput(
         skills: codexSkills,
         mentions: codexMentions,
       });
-    } else if (msg.imageId && server.galleryStore) {
-      server.galleryStore
-        .getImageAsBase64(msg.imageId)
-        .then((imageData) => {
-          if (imageData) {
-            codexProc.sendInputStructured(text, {
-              images: [imageData],
-              skills: codexSkills,
-              mentions: codexMentions,
-            });
-          } else {
-            console.warn(`[ws] Image not found: ${msg.imageId}`);
-            codexProc.sendInputStructured(text, {
-              skills: codexSkills,
-              mentions: codexMentions,
-            });
-          }
-        })
-        .catch((err) => {
-          console.error(`[ws] Failed to load image: ${err}`);
-          codexProc.sendInputStructured(text, {
-            skills: codexSkills,
-            mentions: codexMentions,
-          });
-        });
     } else if (codexSkills.length > 0 || codexMentions.length > 0) {
       codexProc.sendInputStructured(text, {
         skills: codexSkills,
@@ -427,6 +445,13 @@ async function deliverUserInput(
     } else {
       codexProc.sendInput(text);
     }
+    server.send(ws, {
+      type: "input_ack",
+      sessionId: session.id,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      acceptedSeq,
+      queued: false,
+    });
     return;
   }
 
@@ -448,69 +473,7 @@ async function deliverUserInput(
         typeof result === "boolean" ? result : isAgentBusySnapshot;
       shouldInterrupt = wasQueued;
     }
-  }
-  // Legacy imageId mode (backward compatibility)
-  else if (msg.imageId && server.galleryStore) {
-    server.send(ws, {
-      type: "input_ack",
-      sessionId: session.id,
-      ...(clientMessageId ? { clientMessageId } : {}),
-      acceptedSeq,
-      queued: isAgentBusySnapshot,
-    });
-    server.galleryStore
-      .getImageAsBase64(msg.imageId)
-      .then((imageData) => {
-        let queuedAfterResolve = false;
-        if (imageData) {
-          if (typeof claudeProc.dispatchInputWithImages === "function") {
-            const result = claudeProc.dispatchInputWithImages(text, [
-              imageData,
-            ]);
-            queuedAfterResolve = result.queued;
-            if (result.shouldInterrupt) claudeProc.interrupt();
-          } else {
-            const result = claudeProc.sendInputWithImages(text, [
-              imageData,
-            ]);
-            queuedAfterResolve =
-              typeof result === "boolean"
-                ? result
-                : isAgentBusySnapshot;
-            if (queuedAfterResolve) claudeProc.interrupt();
-          }
-        } else {
-          console.warn(`[ws] Image not found: ${msg.imageId}`);
-          if (typeof claudeProc.dispatchInput === "function") {
-            const result = claudeProc.dispatchInput(text);
-            queuedAfterResolve = result.queued;
-            if (result.shouldInterrupt) claudeProc.interrupt();
-          } else {
-            const result = session.process.sendInput(text);
-            queuedAfterResolve =
-              typeof result === "boolean"
-                ? result
-                : isAgentBusySnapshot;
-            if (queuedAfterResolve) claudeProc.interrupt();
-          }
-        }
-      })
-      .catch((err) => {
-        console.error(`[ws] Failed to load image: ${err}`);
-        if (typeof claudeProc.dispatchInput === "function") {
-          const result = claudeProc.dispatchInput(text);
-          if (result.shouldInterrupt) claudeProc.interrupt();
-        } else {
-          const result = session.process.sendInput(text);
-          const queuedAfterResolve =
-            typeof result === "boolean" ? result : isAgentBusySnapshot;
-          if (queuedAfterResolve) claudeProc.interrupt();
-        }
-      });
-    return;
-  }
-  // Text-only message
-  else {
+  } else {
     if (typeof claudeProc.dispatchInput === "function") {
       const result = claudeProc.dispatchInput(text);
       wasQueued = result.queued;

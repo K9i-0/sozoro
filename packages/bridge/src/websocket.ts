@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
 import { WebSocketServer, WebSocket } from "ws";
 import {
+  publicQueuedInput,
   SessionManager,
   type HistoryEntry,
   type SessionInfo,
@@ -3551,28 +3552,13 @@ export class BridgeWebSocketServer {
     sessionId: string,
     session: SessionInfo,
   ): void {
-    const item = session.queuedInput;
+    const item = publicQueuedInput(session.queuedInput);
     sendConversationQueue(this, ws, {
       type: "conversation_queue",
       sessionId,
       limit: 1,
-      items: item
-        ? [
-            {
-              ...(item.clientMessageId ? { clientMessageId: item.clientMessageId } : {}),
-              ...(item.waitingForUsageLimit ? { waitingForUsageLimit: true } : {}),
-              ...(item.retryAt ? { retryAt: item.retryAt } : {}),
-              itemId: item.itemId,
-              text: item.text,
-              createdAt: item.createdAt,
-              ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
-              ...(item.imageCount ? { imageCount: item.imageCount } : {}),
-              ...(item.skills?.length ? { skills: item.skills } : {}),
-              ...(item.mentions?.length ? { mentions: item.mentions } : {}),
-            },
-          ]
-        : [],
-    } as Record<string, unknown>);
+      items: item ? [item] : [],
+    });
   }
 
   sendCachedCommands(

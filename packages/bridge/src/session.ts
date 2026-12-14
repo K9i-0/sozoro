@@ -98,6 +98,8 @@ export interface SessionInfo {
   provider: Provider;
   history: ServerMessage[];
   historyEntries: HistoryEntry[];
+  /** IDs only. Automatic retries can arrive long after the history window moved. */
+  inputReceipts?: Map<string, number | "queued" | "removed">;
   historyRevision: number;
   historyLowWatermark: number;
   /** Past conversation loaded from disk on resume (SessionHistoryMessage[]). */
@@ -398,7 +400,7 @@ function pastMessageText(content: unknown): string {
     .join("");
 }
 
-function publicQueuedInput(item?: QueuedSessionInput): QueuedInputItem | undefined {
+export function publicQueuedInput(item?: QueuedSessionInput): QueuedInputItem | undefined {
   if (!item) return undefined;
   return {
     ...(item.clientMessageId ? { clientMessageId: item.clientMessageId } : {}),
@@ -2256,6 +2258,9 @@ export class SessionManager {
     }
     session.history.push(msg);
     session.historyEntries.push(entry);
+    if (msg.type === "user_input" && msg.clientMessageId) {
+      (session.inputReceipts ??= new Map()).set(msg.clientMessageId, entry.seq);
+    }
     if (msg.type === "user_input" && !msg.isMeta) {
       session.turnOutputSinceUserInput = false;
     }
@@ -2769,6 +2774,9 @@ export class SessionManager {
       session.process.noteManualInput();
     }
     session.queuedInput = input;
+    if (input.clientMessageId) {
+      (session.inputReceipts ??= new Map()).set(input.clientMessageId, "queued");
+    }
     this.scheduleUsageLimitQueue(session);
     session.lastActivityAt = new Date();
     this.broadcastQueue(session);
@@ -3296,6 +3304,13 @@ export class SessionManager {
       );
     }
 
+    // A late transport retry must not re-run a prompt removed by rewind.
+    const firstRemoved = target.source === "past" ? 0 : target.index;
+    for (const { message } of session.historyEntries.slice(firstRemoved)) {
+      if (message.type === "user_input" && message.clientMessageId) {
+        session.inputReceipts?.set(message.clientMessageId, "removed");
+      }
+    }
     // Drop the prompt and everything after it from Bridge-side history.
     if (target.source === "past") {
       session.pastMessages = (session.pastMessages ?? []).slice(0, target.index);

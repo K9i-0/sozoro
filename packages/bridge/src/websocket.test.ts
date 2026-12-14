@@ -152,7 +152,8 @@ vi.mock("./git-operations.js", async () => {
   };
 });
 
-vi.mock("./session.js", () => ({
+vi.mock("./session.js", async (importOriginal) => ({
+  publicQueuedInput: (await importOriginal<typeof import("./session.js")>()).publicQueuedInput,
   MAX_HISTORY_PER_SESSION: 100,
   SessionManager: class MockSessionManager {
     private sessions = new Map<string, any>();
@@ -337,6 +338,9 @@ vi.mock("./session.js", () => ({
         return false;
       }
       session.queuedInput = input;
+      if (input.clientMessageId) {
+        (session.inputReceipts ??= new Map()).set(input.clientMessageId, "queued");
+      }
       return true;
     }
 
@@ -435,6 +439,9 @@ vi.mock("./session.js", () => ({
       session.historyRevision = entry.seq;
       session.history.push(msg);
       session.historyEntries.push(entry);
+      if (msg.type === "user_input" && msg.clientMessageId) {
+        (session.inputReceipts ??= new Map()).set(msg.clientMessageId, entry.seq);
+      }
       if (session.provider === "codex" && msg.type === "user_input") {
         session.codexLatestUserInput = msg;
       }
@@ -2743,7 +2750,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
 
     await (bridge as any).handleClientMessage(
-      { type: "input", sessionId: "missing-session", text: "hello" },
+      { type: "input", sessionId: "missing-session", text: "hello", clientMessageId: "missing" },
       ws,
     );
 
@@ -2756,6 +2763,14 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       sessionId: "missing-session",
       message: "No active session. Send 'start' first.",
     });
+
+    expect(ws.send.mock.calls.map(([body]: string[]) => JSON.parse(body))).toContainEqual(
+      expect.objectContaining({
+        type: "input_rejected",
+        sessionId: "missing-session",
+        clientMessageId: "missing",
+      }),
+    );
 
     bridge.close();
   });
@@ -3471,6 +3486,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         itemId: "q-limit", clientMessageId: "cm-limit", text: "after reset",
         createdAt: "2026-11-03T01:00:00.000Z", waitingForUsageLimit: true, retryAt,
         images: [{ base64: "private-payload", mimeType: "image/png" }],
+        attachments: [{ base64: "private-pdf", name: "notes.pdf", mimeType: "application/pdf" }],
+        attachmentSummaries: [{ name: "notes.pdf", mimeType: "application/pdf", size: 10 }],
       },
     });
     const snapshot = JSON.parse(ws.send.mock.calls.at(-1)![0]);
@@ -3478,6 +3495,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       type: "conversation_queue", sessionId: "limited-session", limit: 1,
       items: [{ itemId: "q-limit", clientMessageId: "cm-limit", text: "after reset",
         createdAt: "2026-11-03T01:00:00.000Z", waitingForUsageLimit: true,
+        attachmentSummaries: [{ name: "notes.pdf", mimeType: "application/pdf", size: 10 }],
         ...(retryAt ? { retryAt } : {}),
       }],
     });
@@ -12374,6 +12392,181 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     ).toBe(false);
 
     bridge.close();
+  });
+
+  it("acknowledges a replayed client id without delivering it twice", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const internal = bridge as any;
+    const first = { readyState: OPEN_STATE, send: vi.fn() };
+    const retry = { readyState: OPEN_STATE, send: vi.fn() };
+    const sessionId = internal.sessionManager.create("/tmp/project-a", {}, undefined, undefined, "claude");
+    const session = internal.sessionManager.get(sessionId);
+    const input = { type: "input", sessionId, text: "hello", clientMessageId: "stable", baseSeq: 0 };
+    try {
+      let resume!: () => void;
+      const gate = new Promise<void>((resolve) => { resume = resolve; });
+      internal.sessionManager.hasPendingMessages = vi.fn().mockReturnValueOnce(true);
+      internal.sessionManager.waitForPendingMessages = () => gate;
+      const initial = internal.handleClientMessage(input, first);
+      const repeated = internal.handleClientMessage(input, retry);
+      resume();
+      await Promise.all([initial, repeated]);
+      expect(session.history.filter((m: any) => m.type === "user_input")).toHaveLength(1);
+      expect(session.process.sendInput).toHaveBeenCalledTimes(1);
+      const acceptedSeq = session.historyRevision;
+      internal.sessionManager.appendHistory(sessionId, { type: "user_input", text: "later" });
+      await internal.handleClientMessage(input, retry);
+      const replies = retry.send.mock.calls.map(([body]) => JSON.parse(body));
+      expect(replies.filter((m) => m.type === "input_ack")).toEqual([
+        expect.objectContaining({ acceptedSeq, clientMessageId: "stable", queued: false }),
+        expect.objectContaining({ acceptedSeq, clientMessageId: "stable", queued: false }),
+      ]);
+      expect(replies.filter((m) => m.type === "input_rejected")).toHaveLength(0);
+      expect(session.process.sendInput).toHaveBeenCalledTimes(1);
+      await internal.handleClientMessage(
+        { ...input, baseSeq: undefined, clientMessageId: "another" }, first,
+      );
+      for (let i = 0; i < 110; i++) {
+        internal.sessionManager.appendHistory(sessionId, { type: "tool_result", toolUseId: String(i) });
+      }
+      expect(session.historyEntries.some((e: any) => e.message.clientMessageId === "stable")).toBe(false);
+      retry.send.mockClear();
+      await internal.handleClientMessage({ ...input, baseSeq: undefined }, retry);
+      expect(JSON.parse(retry.send.mock.calls.at(-1)![0])).toMatchObject({
+        type: "input_ack", acceptedSeq, clientMessageId: "stable", queued: false,
+      });
+      expect(session.process.sendInput).toHaveBeenCalledTimes(2);
+    } finally {
+      bridge.close();
+    }
+  });
+
+  it("restores an already queued delivery without exposing the attachment payload", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const internal = bridge as any;
+    const ws = { readyState: OPEN_STATE, send: vi.fn() };
+    const sessionId = internal.sessionManager.create("/tmp/p", {}, undefined, undefined, "codex");
+    const session = internal.sessionManager.get(sessionId);
+    session.process.isWaitingForInput = false;
+    const input = {
+      type: "input", text: "queued", sessionId, clientMessageId: "queued",
+      images: [{ mimeType: "image/png", base64: "AQID" }],
+    };
+    try {
+      await internal.handleClientMessage({
+        type: "client_capabilities", supportedServerMessages: ["conversation_queue"],
+      }, ws);
+      await internal.handleClientMessage(input, ws);
+      const itemId = session.queuedInput.itemId;
+      ws.send.mockClear();
+      await internal.handleClientMessage(input, ws);
+      const replies = ws.send.mock.calls.map(([body]) => JSON.parse(body));
+      expect(replies).toContainEqual(expect.objectContaining({
+        type: "conversation_queue",
+        items: [expect.objectContaining({ itemId, imageCount: 1, clientMessageId: "queued" })],
+      }));
+      expect(replies).toContainEqual(expect.objectContaining({
+        type: "input_ack", clientMessageId: "queued", queued: true,
+      }));
+      expect(JSON.stringify(replies)).not.toContain("AQID");
+      expect(session.queuedInput.itemId).toBe(itemId);
+      session.queuedInput = undefined;
+      ws.send.mockClear();
+      await internal.handleClientMessage(input, ws);
+      expect(session.queuedInput).toBeUndefined();
+      expect(JSON.parse(ws.send.mock.calls.at(-1)![0])).toMatchObject({
+        type: "input_rejected", clientMessageId: "queued",
+      });
+    } finally {
+      bridge.close();
+    }
+  });
+
+  it("checks the Codex input slot after waiting for earlier history", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const internal = bridge as any;
+    const ws = { readyState: OPEN_STATE, send: vi.fn() };
+    const sessionId = internal.sessionManager.create("/tmp/p", {}, undefined, undefined, "codex");
+    const session = internal.sessionManager.get(sessionId);
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    internal.sessionManager.hasPendingMessages = () => true;
+    internal.sessionManager.waitForPendingMessages = () => gate;
+    session.process.sendInput.mockImplementation(() => { session.process.isWaitingForInput = false; });
+    try {
+      const sends = ["one", "two"].map((id) => internal.handleClientMessage(
+        { type: "input", text: id, sessionId, clientMessageId: id }, ws,
+      ));
+      resume();
+      await Promise.all(sends);
+      expect(session.process.sendInput).toHaveBeenCalledTimes(1);
+      expect(session.history).toHaveLength(1);
+      expect(session.history[0].text).toBe("one");
+      expect(session.queuedInput).toMatchObject({ clientMessageId: "two", text: "two" });
+      const replies = ws.send.mock.calls.map(([body]) => JSON.parse(body));
+      expect(replies.filter((m) => m.type === "input_ack")).toEqual([
+        expect.objectContaining({ clientMessageId: "one", queued: false }),
+        expect.objectContaining({ clientMessageId: "two", queued: true }),
+      ]);
+    } finally {
+      bridge.close();
+    }
+  });
+
+  it("does not acknowledge a legacy image as a text-only turn when the file is gone", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const internal = bridge as any;
+    const ws = { readyState: OPEN_STATE, send: vi.fn() };
+    const sessionId = internal.sessionManager.create("/tmp/p", {}, undefined, undefined, "codex");
+    const session = internal.sessionManager.get(sessionId);
+    session.process.sendInputStructured = vi.fn();
+    internal.galleryStore = { getImageAsBase64: vi.fn(async () => null) };
+    try {
+      const input = { type: "input", text: "describe", sessionId, imageId: "photo", clientMessageId: "cm-gallery" };
+      await internal.handleClientMessage(input, ws);
+      expect(session.history).toHaveLength(0);
+      expect(ws.send.mock.calls.map(([body]) => JSON.parse(body))).toContainEqual(
+        expect.objectContaining({ type: "input_rejected", clientMessageId: "cm-gallery" }),
+      );
+      const image = { base64: "AQID", mimeType: "image/png" };
+      internal.galleryStore.getImageAsBase64.mockResolvedValue(image);
+      await internal.handleClientMessage({ ...input, clientMessageId: "cm-retry" }, ws);
+      expect(session.process.sendInputStructured).toHaveBeenCalledWith(
+        "describe", expect.objectContaining({ images: [image] }),
+      );
+      expect(session.history[0]).toMatchObject({ imageCount: 1 });
+    } finally {
+      bridge.close();
+    }
+  });
+
+  it("rejects an input by id when Antigravity stops during replay", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const internal = bridge as any;
+    const ws = { readyState: OPEN_STATE, send: vi.fn() };
+    const sessionId = internal.sessionManager.create("/tmp/p", {}, undefined, undefined, "antigravity");
+    const session = internal.sessionManager.get(sessionId);
+    let running = true;
+    session.process = Object.create(AntigravityProcess.prototype, {
+      isRunning: { get: () => running },
+      isReplaying: { get: () => true },
+      isTurnActive: { get: () => false },
+      waitUntilReady: { value: async () => { running = false; } },
+      stop: { value: vi.fn() },
+    });
+    try {
+      await internal.handleClientMessage(
+        { type: "input", text: "prompt", sessionId, clientMessageId: "stopped" }, ws,
+      );
+      const replies = ws.send.mock.calls.map(([body]) => JSON.parse(body));
+      expect(replies).toContainEqual(expect.objectContaining({
+        type: "input_rejected", sessionId, clientMessageId: "stopped",
+      }));
+      expect(replies.some((m) => m.type === "input_ack")).toBe(false);
+      expect(session.history).toHaveLength(0);
+    } finally {
+      bridge.close();
+    }
   });
 
   it("rejects input for a Claude session whose query has ended", async () => {

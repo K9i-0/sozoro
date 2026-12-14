@@ -753,6 +753,7 @@ describe("SessionManager codex path", () => {
       manager.appendHistory(sessionId, {
         type: "user_input",
         text: `question ${i}`,
+        clientMessageId: `send-${i}`,
       } as ServerMessage);
       manager.appendHistory(sessionId, {
         type: "assistant",
@@ -768,6 +769,8 @@ describe("SessionManager codex path", () => {
     const session = manager.get(sessionId);
     const result = manager.getHistorySince(sessionId, 0);
 
+    expect(session?.inputReceipts?.get("send-0")).toBe(1);
+    expect(session?.inputReceipts?.get("send-59")).toBe(119);
     expect(session?.history).toHaveLength(100);
     expect(result).toMatchObject({
       kind: "snapshot",
