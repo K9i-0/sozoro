@@ -13,6 +13,7 @@ on:
           - both
           - ios
           - android
+          - ios-signing
 
 permissions:
   contents: read
@@ -22,6 +23,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ios-signing:
+    if: inputs.platform == 'ios-signing' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 10
+    environment: store-review
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install signing tools
+        run: pipx install codemagic-cli-tools==0.73.2
+      - name: Check the shared identity and sign disposable probes for all five targets
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+        run: |
+          "$(dirname "$(realpath "$(command -v app-store-connect)")")/python" scripts/store-review/apps/ios_signing.py all
+
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'both' }}
     runs-on: ubuntu-latest

@@ -71,7 +71,7 @@ jobs:
           version: 6.3.0
       - name: Install signing tools
         if: inputs.platform == 'ios' && env.STORE_NEEDS_SIGNING == 'true'
-        run: pipx install codemagic-cli-tools==0.70.2
+        run: pipx install codemagic-cli-tools==0.73.2
       - name: Fetch existing signing resources
         if: inputs.platform == 'ios' && env.STORE_NEEDS_SIGNING == 'true'
         env:
@@ -80,9 +80,7 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
           CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
         run: |
-          "$(dirname "$(realpath "$(command -v app-store-connect)")")/python" scripts/store-review/apps/fetch-signing.py fetch-signing-files "$STORE_BUNDLE_ID" --type IOS_APP_STORE --create
-          keychain initialize
-          keychain add-certificates
+          "$(dirname "$(realpath "$(command -v app-store-connect)")")/python" scripts/store-review/apps/ios_signing.py "$TARGET_APP"
       - name: Export and verify signed IPA
         if: inputs.platform == 'ios' && env.STORE_NEEDS_SIGNING == 'true'
         run: python3 scripts/store-review/apps/export-ios.py

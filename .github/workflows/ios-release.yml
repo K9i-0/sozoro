@@ -24,10 +24,6 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
-      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
       REVENUECAT_PUBLIC_KEY: ${{ secrets.REVENUECAT_PUBLIC_KEY_IOS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,10 +40,6 @@ jobs:
           # Restores the main-branch macOS arm64 Flutter/Pub caches warmed by
           # ci-cache-warm.yml (exact hits skip post-job cache saves).
           cache: true
-      - name: Install Codemagic CLI Tools
-        run: |
-          pipx install codemagic-cli-tools
-          pipx ensurepath
       - name: Setup Firebase config
         run: echo "${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}" | base64 -d > apps/mobile/ios/Runner/GoogleService-Info.plist
       - run: flutter pub get
@@ -62,18 +54,18 @@ jobs:
           key: ios-build-v1-${{ hashFiles('.mise.toml', 'apps/mobile/pubspec.lock', 'apps/mobile/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/mobile/ios/Runner.xcodeproj/project.pbxproj') }}
           restore-keys: |
             ios-build-v1-
-      - name: Fetch signing files
-        run: |
-          app-store-connect fetch-signing-files "$BUNDLE_ID" \
-            --type IOS_APP_STORE --create
+      - name: Install signing tools
+        run: pipx install codemagic-cli-tools==0.73.2
+      - name: Fetch shared Apple Distribution identity and Sozoro profile
         env:
-          BUNDLE_ID: com.k9i.ccpocket
-      - name: Setup keychain
-        run: keychain initialize
-      - name: Add certs to keychain
-        run: keychain add-certificates
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+        run: |
+          "$(dirname "$(realpath "$(command -v app-store-connect)")")/python" scripts/store-review/apps/ios_signing.py Sozoro
       - name: Set up code signing
-        run: xcode-project use-profiles
+        run: xcode-project use-profiles --profile "$IOS_APP_PROFILE"
       - name: Build iOS release
         working-directory: apps/mobile
         run: |
@@ -98,6 +90,7 @@ jobs:
           rm -rf "$EXTRACT_DIR"
           mkdir -p "$EXTRACT_DIR"
           unzip -q "${{ steps.find_ipa.outputs.ipa_path }}" -d "$EXTRACT_DIR"
+          python3 scripts/store-review/apps/ios_signing.py verify-sozoro "$EXTRACT_DIR/Payload/Runner.app"
           codesign -d --entitlements :- "$EXTRACT_DIR/Payload/Runner.app" > "$ENTITLEMENTS_PATH"
           APS_ENV=$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$ENTITLEMENTS_PATH")
           echo "aps-environment=$APS_ENV"

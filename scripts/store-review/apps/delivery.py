@@ -21,8 +21,11 @@ def validate_manifest(manifest, env):
                           ("platform", "PLATFORM")]:
         if manifest.get(key) != env[variable]:
             raise ValueError(f"Payload {key} mismatch")
-    expected = ({"archive.zip"} if "archive.zip" in manifest.get("files", {}) else {"app.ipa"}) if env["PLATFORM"] == "ios" else {"app.aab"}
+    expected = {"app.aab"}
     if env["PLATFORM"] == "ios":
+        # Old signed payloads can only resume screenshots for a build already uploaded.
+        retry_ipa = env.get("DELIVERY_OPERATION") == "screenshots" and "app.ipa" in manifest.get("files", {})
+        expected = {"app.ipa" if retry_ipa else "archive.zip"}
         suffix = "png" if env["TARGET_APP"] == "T2QR" else "jpg"
         for locale in ("en-US", "ja"):
             for display in ("inner", "cover"):
@@ -113,7 +116,8 @@ def main():
     with open(env["GITHUB_ENV"], "a") as output:
         output.write(f"STORE_DELIVERY={destination}\nASC_BUNDLE_ID={APPS[env['TARGET_APP']][0]}\n")
         output.write(f"STORE_BUNDLE_ID={APPS[env['TARGET_APP']][0]}\nSTORE_RELEASE_TYPE={APPS[env['TARGET_APP']][1]}\n")
-        output.write(f"STORE_NEEDS_SIGNING={'true' if (destination / 'archive.zip').exists() else 'false'}\n")
+        needs_signing = env["DELIVERY_OPERATION"] == "upload" and env["PLATFORM"] == "ios"
+        output.write(f"STORE_NEEDS_SIGNING={'true' if needs_signing else 'false'}\n")
 
 
 if __name__ == "__main__":
