@@ -349,7 +349,8 @@ describe("AntigravityProcess with recorded sessions", () => {
     proc.start("/workspace", {
       sessionId: "00000000-0000-4000-8000-000000000001",
     });
-    await until(() => proc.status === "idle", "session loaded");
+    await proc.waitUntilReady();
+    expect(proc.status).toBe("idle");
 
     expect(transport.written.map((m) => m.method)).toEqual([
       "initialize",
@@ -420,7 +421,10 @@ describe("AntigravityProcess compacted replay", () => {
           id: "checkpoint", afterUserTurns: 2, preTokens: 10_000, timestamp: "2026-05-01T00:00:00Z",
         }],
       });
-      await until(() => proc.status === "idle", "compacted session loaded");
+      // Replay reads a file before the first ACP event. A fixed number of
+      // event-loop ticks can elapse before the filesystem worker runs.
+      await proc.waitUntilReady();
+      expect(proc.status).toBe("idle");
       return messages.filter((m) => m.type !== "system" && m.type !== "status");
     } finally {
       rmSync(dir, { force: true, recursive: true });
@@ -1165,7 +1169,8 @@ describe("AntigravityProcess settings", () => {
         },
       ],
     });
-    await until(() => loaded.proc.status === "idle", "loaded with compaction");
+    await loaded.proc.waitUntilReady();
+    expect(loaded.proc.status).toBe("idle");
     const replayedCards = ofType(loaded.messages, "context_compaction");
     expect(replayedCards).toHaveLength(1);
     expect(replayedCards[0]).toMatchObject({
@@ -2716,7 +2721,8 @@ describe("AntigravityProcess image-generator subagent", () => {
 
     const { proc, messages } = createProcess(transport, LOGIN, (p) => p === generated || p === reference);
     proc.start("/workspace", { sessionId: "s1" });
-    await until(() => proc.status === "idle", "loaded");
+    await proc.waitUntilReady();
+    expect(proc.status).toBe("idle");
 
     expect(ofType(messages, "assistant").at(-1)?.omitAssistantImagePaths).toEqual([generated]);
     expect(ofType(messages, "tool_result")).toEqual([
