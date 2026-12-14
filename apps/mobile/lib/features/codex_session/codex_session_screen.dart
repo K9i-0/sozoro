@@ -56,7 +56,9 @@ import '../chat_session/widgets/scroll_to_bottom_button.dart';
 import '../chat_session/widgets/session_approval_overlay.dart';
 import '../chat_session/widgets/session_file_list_scope.dart';
 import '../chat_session/widgets/session_mode_bar.dart';
+import '../chat_session/widgets/status_line.dart';
 import '../chat_session/widgets/status_line_flexible_space.dart';
+import '../../widgets/chat_chrome_visibility.dart';
 import '../explore/state/explore_state.dart';
 import '../git/state/git_status_cubit.dart';
 import '../github/widgets/empty_chat_github_button.dart';
@@ -1025,6 +1027,34 @@ class _CodexChatBody extends HookWidget {
       context.read<ChatSessionCubit>().answer(toolUseId, result);
     }
 
+    final chromeVisibility = useChatChromeVisibility(sessionId);
+    final composerFocusedRef = useRef(false);
+    final chromeConstraintsRef =
+        useRef<({bool enabled, bool baseForceVisible})>((
+          enabled: false,
+          baseForceVisible: false,
+        ));
+    void syncChromeConstraints() {
+      final c = chromeConstraintsRef.value;
+      chromeVisibility.setConstraints(
+        enabled: c.enabled,
+        forceVisible:
+            c.baseForceVisible ||
+            composerFocusedRef.value ||
+            chatInputController.text.trim().isNotEmpty,
+      );
+    }
+
+    useEffect(() {
+      chatInputController.addListener(syncChromeConstraints);
+      return () => chatInputController.removeListener(syncChromeConstraints);
+    }, [chatInputController]);
+
+    void goToLatest() {
+      chromeVisibility.show();
+      scroll.goToLatest();
+    }
+
     // --- Build ---
     return BlocListener<ConnectionCubit, BridgeConnectionState>(
       listener: (context, state) {
@@ -1067,10 +1097,46 @@ class _CodexChatBody extends HookWidget {
                   : (leading == null ? 16 : 12);
 
               final pane = WorkspacePaneScope.maybeOf(context);
+              final stripMode = DuoStripScope.hasStrip(context);
+              final useCollapsibleChrome =
+                  isSinglePane &&
+                  !stripMode &&
+                  !sessionSlice.sessionUnavailable;
+              final isDisconnected = context.select<ConnectionCubit, bool>(
+                (cubit) => cubit.state != BridgeConnectionState.connected,
+              );
+              final keyboardVisible =
+                  MediaQuery.viewInsetsOf(context).bottom > 0;
+              chromeConstraintsRef.value = (
+                enabled: useCollapsibleChrome,
+                baseForceVisible:
+                    keyboardVisible ||
+                    approval is! ApprovalNone ||
+                    queuedInput != null ||
+                    diffSelectionFromNav.value != null ||
+                    isDisconnected,
+              );
+              syncChromeConstraints();
+              final headerTopInset = useCollapsibleChrome
+                  ? MediaQuery.paddingOf(context).top + chrome.toolbarHeight
+                  : 0.0;
+
               return DuoAdaptiveScaffold(
                 useStrip: true,
                 publish: pane?.active ?? true,
-                wrapAppBar: chrome.wrapAppBar,
+                extendBodyBehindAppBar: useCollapsibleChrome,
+                wrapAppBar: (appBar) {
+                  final wrapped = chrome.wrapAppBar(appBar);
+                  if (!useCollapsibleChrome) return wrapped;
+                  return CollapsibleChatAppBar(
+                    hiddenListenable: chromeVisibility,
+                    persistentTopOverlay: StatusLine(
+                      status: status,
+                      inPlanMode: inPlanMode,
+                    ),
+                    child: wrapped,
+                  );
+                },
                 reserveBottomSlot: true,
                 // The list's New is out of reach while a chat owns the strip.
                 stripTools: [
@@ -1107,10 +1173,12 @@ class _CodexChatBody extends HookWidget {
                       workspace: workspace,
                     ),
                   ),
-                  flexibleSpace: StatusLineFlexibleSpace(
-                    status: status,
-                    inPlanMode: inPlanMode,
-                  ),
+                  flexibleSpace: useCollapsibleChrome
+                      ? null
+                      : StatusLineFlexibleSpace(
+                          status: status,
+                          inPlanMode: inPlanMode,
+                        ),
                   actions: [
                     SessionCallButton(sessionId: sessionId),
                     if (effectiveProjectPath != null)
@@ -1440,14 +1508,21 @@ class _CodexChatBody extends HookWidget {
                               context.router.replaceAll([AdaptiveHomeRoute()]);
                             },
                       )
-                    : child,
+                    : ChatHeaderInsetScope(
+                        topInset: headerTopInset,
+                        child: child!,
+                      ),
               );
             },
-            child: Column(
+            child: Stack(
               children: [
-                const BridgeReconnectBanner(),
-                Expanded(
+                Positioned.fill(
                   child: FloatingComposerLayout(
+                    chromeHiddenListenable: chromeVisibility,
+                    onComposerFocusChanged: (focused) {
+                      composerFocusedRef.value = focused;
+                      syncChromeConstraints();
+                    },
                     content: BottomOverlayLayout(
                       maxOverlayHeightFraction:
                           kApprovalOverlayMaxHeightFraction,
@@ -1500,29 +1575,29 @@ class _CodexChatBody extends HookWidget {
                                   unawaited(openToolSuggestionUrl(url)),
                             ),
                       topOverlay: sessionSlice.sessionContextLoaded
-                          ? Positioned(
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              child: Center(
-                                child: SessionModeBar(
-                                  showExtendedCodexEfforts: context
-                                      .select<SettingsCubit, bool>(
-                                        (cubit) => cubit
-                                            .state
-                                            .showExtendedCodexEfforts,
-                                      ),
-                                  showCodexPersistent: context
-                                      .select<SettingsCubit, bool>(
-                                        (cubit) =>
-                                            cubit.state.showCodexPersistent,
-                                      ),
-                                  onBeforeRestart: () async {
-                                    draftService.saveDraft(
-                                      sessionId,
-                                      chatInputController.text,
-                                    );
-                                  },
+                          ? ChatHeaderInsetPositioned(
+                              child: CollapsibleTopOverlay(
+                                hiddenListenable: chromeVisibility,
+                                child: Center(
+                                  child: SessionModeBar(
+                                    showExtendedCodexEfforts: context
+                                        .select<SettingsCubit, bool>(
+                                          (cubit) => cubit
+                                              .state
+                                              .showExtendedCodexEfforts,
+                                        ),
+                                    showCodexPersistent: context
+                                        .select<SettingsCubit, bool>(
+                                          (cubit) =>
+                                              cubit.state.showCodexPersistent,
+                                        ),
+                                    onBeforeRestart: () async {
+                                      draftService.saveDraft(
+                                        sessionId,
+                                        chatInputController.text,
+                                      );
+                                    },
+                                  ),
                                 ),
                               ),
                             )
@@ -1536,67 +1611,69 @@ class _CodexChatBody extends HookWidget {
                                 scroll.showScrollToLatestListenable,
                             builder: (context, show, child) =>
                                 show ? child! : const SizedBox.shrink(),
-                            child: ScrollToBottomButton(
-                              onPressed: scroll.goToLatest,
-                            ),
+                            child: ScrollToBottomButton(onPressed: goToLatest),
                           ),
                         );
                       },
                       content: Stack(
                         fit: StackFit.expand,
                         children: [
-                          ChatMessageList(
-                            displayFilter: context
-                                .select<SettingsCubit, ChatDisplayFilter>(
-                                  (cubit) => cubit.state
-                                      .displayFilterForSession(sessionId),
-                                ),
-                            sessionId: sessionId,
-                            scrollController: scroll.controller,
-                            httpBaseUrl: context
-                                .read<BridgeService>()
-                                .httpBaseUrl,
-                            projectPath: effectiveProjectPath,
-                            onRetryMessage: null,
-                            onRewindMessage: supportsMessageEdit
-                                ? null
-                                : (entry) {
-                                    _showCodexRewindDialog(
-                                      context,
-                                      entry,
-                                      sessionId: sessionId,
-                                      inputController: chatInputController,
-                                      draftService: draftService,
-                                    );
-                                  },
-                            onEditMessage:
-                                supportsMessageEdit &&
-                                    status == ProcessStatus.idle
-                                ? (entry, text) => context
-                                      .read<ChatSessionCubit>()
-                                      .editMessage(entry, text)
-                                : null,
-                            onForkMessage: (message) {
-                              unawaited(
-                                _forkCodexFromAssistant(context, message),
-                              );
-                            },
-                            scrollToUserEntry: scrollToUserEntry,
-                            collapseToolResults: collapseToolResults,
-                            bottomPadding:
-                                effectiveProjectPath != null &&
-                                    effectiveProjectPath.isNotEmpty &&
-                                    sessionSlice.showsEmptyGitHubEntry
-                                ? 8 + emptyChatGitHubEntryHeight
-                                : 8,
-                            isCodex: true,
-                            isReadingHistoryListenable:
-                                scroll.isReadingHistoryListenable,
-                            onScrollMetricsChanged:
-                                scroll.onScrollMetricsChanged,
-                            onFilePeekOpened: context
-                                .read<ChatSessionCubit>()
-                                .recordPeekedFile,
+                          NotificationListener<ScrollNotification>(
+                            onNotification:
+                                chromeVisibility.handleScrollNotification,
+                            child: ChatMessageList(
+                              displayFilter: context
+                                  .select<SettingsCubit, ChatDisplayFilter>(
+                                    (cubit) => cubit.state
+                                        .displayFilterForSession(sessionId),
+                                  ),
+                              sessionId: sessionId,
+                              scrollController: scroll.controller,
+                              httpBaseUrl: context
+                                  .read<BridgeService>()
+                                  .httpBaseUrl,
+                              projectPath: effectiveProjectPath,
+                              onRetryMessage: null,
+                              onRewindMessage: supportsMessageEdit
+                                  ? null
+                                  : (entry) {
+                                      _showCodexRewindDialog(
+                                        context,
+                                        entry,
+                                        sessionId: sessionId,
+                                        inputController: chatInputController,
+                                        draftService: draftService,
+                                      );
+                                    },
+                              onEditMessage:
+                                  supportsMessageEdit &&
+                                      status == ProcessStatus.idle
+                                  ? (entry, text) => context
+                                        .read<ChatSessionCubit>()
+                                        .editMessage(entry, text)
+                                  : null,
+                              onForkMessage: (message) {
+                                unawaited(
+                                  _forkCodexFromAssistant(context, message),
+                                );
+                              },
+                              scrollToUserEntry: scrollToUserEntry,
+                              collapseToolResults: collapseToolResults,
+                              bottomPadding:
+                                  effectiveProjectPath != null &&
+                                      effectiveProjectPath.isNotEmpty &&
+                                      sessionSlice.showsEmptyGitHubEntry
+                                  ? 8 + emptyChatGitHubEntryHeight
+                                  : 8,
+                              isCodex: true,
+                              isReadingHistoryListenable:
+                                  scroll.isReadingHistoryListenable,
+                              onScrollMetricsChanged:
+                                  scroll.onScrollMetricsChanged,
+                              onFilePeekOpened: context
+                                  .read<ChatSessionCubit>()
+                                  .recordPeekedFile,
+                            ),
                           ),
                           Positioned.fill(
                             child: EmptyChatGitHubButton(
@@ -1659,7 +1736,7 @@ class _CodexChatBody extends HookWidget {
                                 sessionId: sessionId,
                                 workspace: workspace,
                                 status: status,
-                                onGoToLatest: scroll.goToLatest,
+                                onGoToLatest: goToLatest,
                                 inputController: chatInputController,
                                 hintText: l.codexMessagePlaceholder,
                                 inputBlocked: queuedInput != null,
@@ -1685,6 +1762,7 @@ class _CodexChatBody extends HookWidget {
                         : null,
                   ),
                 ),
+                const ChatHeaderInsetPositioned(child: BridgeReconnectBanner()),
               ],
             ),
           ),

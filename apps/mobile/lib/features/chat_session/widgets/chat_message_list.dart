@@ -46,6 +46,7 @@ import '../../../utils/exit_plan_text.dart';
 import '../state/streaming_state_cubit.dart';
 import 'maintain_reading_position_physics.dart';
 import 'floating_composer_layout.dart';
+import '../../../widgets/chat_chrome_visibility.dart';
 
 @visibleForTesting
 bool shouldShowForkForAssistant(List<ChatEntry> entries, int entryIndex) {
@@ -575,6 +576,7 @@ class ChatMessageList extends StatefulWidget {
   final void Function(UserChatEntry)? onRestoreFilesMessage;
   final void Function(AssistantServerMessage)? onForkMessage;
   final ValueNotifier<int>? collapseToolResults;
+  final double topPadding;
   final double bottomPadding;
   final bool isCodex;
   final bool liteMode;
@@ -606,6 +608,7 @@ class ChatMessageList extends StatefulWidget {
     required this.collapseToolResults,
     this.scrollToUserEntry,
     this.onScrollMetricsChanged,
+    this.topPadding = 36,
     this.bottomPadding = 8,
     this.projectPath,
     this.isCodex = false,
@@ -1273,7 +1276,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
                   // Reach the newest message above the frosted composer while
                   // older ones scroll behind it.
                   padding: EdgeInsets.only(
-                    top: 36,
+                    top: widget.topPadding + ChatHeaderInsetScope.of(context),
                     bottom: widget.bottomPadding + obscuredBottom,
                   ),
                   itemCount: totalCount,

@@ -400,6 +400,62 @@ void main() {
         0,
       );
     });
+
+    testWidgets(
+      'slides bars and composer offscreen while keeping obscuredBottom stable',
+      (tester) async {
+        final chromeHidden = ValueNotifier<bool>(false);
+        addTearDown(chromeHidden.dispose);
+        final focusEvents = <bool>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: FloatingComposerLayout(
+                keyboardFrame: keyboard,
+                chromeHiddenListenable: chromeHidden,
+                onComposerFocusChanged: focusEvents.add,
+                content: const SizedBox.expand(key: _contentKey),
+                bars: const SizedBox(key: _barsKey, height: 40),
+                composer: const _Composer(completionVisible: false),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final contentElement = tester.element(find.byKey(_contentKey));
+        final visibleBottom =
+            FloatingComposerStatus.visibleObscuredBottomListenableOf(
+              contentElement,
+            );
+        expect(FloatingComposerStatus.obscuredBottomOf(contentElement), 140);
+        expect(visibleBottom.value, 140);
+        expect(rectOf(tester, _composerKey).bottom, 600);
+
+        // Hide chrome: composer & bars slide offscreen, visibleBottom drops to 0,
+        // while obscuredBottom stays 140 so lists do not jump.
+        chromeHidden.value = true;
+        await tester.pumpAndSettle();
+
+        expect(FloatingComposerStatus.obscuredBottomOf(contentElement), 140);
+        expect(visibleBottom.value, 0);
+        expect(rectOf(tester, _composerKey).top, greaterThanOrEqualTo(600));
+        expect(rectOf(tester, _barsKey).top, greaterThanOrEqualTo(600));
+
+        // Restore chrome.
+        chromeHidden.value = false;
+        await tester.pumpAndSettle();
+
+        expect(visibleBottom.value, 140);
+        expect(rectOf(tester, _composerKey).bottom, 600);
+
+        // Focus callback fires when the composer receives focus.
+        await tester.tap(find.byKey(_fieldKey));
+        await tester.pump();
+        expect(focusEvents, [true]);
+      },
+    );
   });
 
   group('FloatingKeyboardService', () {
