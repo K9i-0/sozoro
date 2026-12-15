@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.236.0] - 2026-12-15
+
+### Added
+
+- Settings has a Bots category that groups bot display, display order and shared worker defaults. Shared worker defaults set the permissions, model and reasoning effort every bot's workers start with per provider (requires Bridge 1.157.0).
+- Bot advanced settings show the worker permissions, model and reasoning effort a bot inherits, and let you override each one. Sharing full access asks for confirmation first.
+
+### Changed
+
+- The app now recommends Bridge 1.157.0.
+
+### Fixed
+
+- Chat headers now collapse on scroll while you are typing; the composer and keyboard stay in place. Bot chats, Claude and Codex sessions behave the same way.
+
 ## [1.235.0] - 2026-12-15
 
 ### Added
