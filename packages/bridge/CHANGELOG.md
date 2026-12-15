@@ -2,6 +2,16 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.157.0] - 2026-12-15
+
+### Added
+
+- Share worker launch defaults (permissions, model and reasoning effort) across all bots per provider. A bot's own setting takes precedence, then the shared default, then the built-in default.
+
+### Fixed
+
+- Keep the reply of a bot worker that removed its own worktree before its final answer, as a worker does after merging its branch. The reply was recorded as a failure and the completed session stayed open.
+
 ## [1.156.1] - 2026-12-15
 
 ### Changed
