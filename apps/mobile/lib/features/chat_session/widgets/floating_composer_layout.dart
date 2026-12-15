@@ -295,6 +295,7 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
       _onChromeHiddenChanged();
     }
     if (oldWidget.composer != null && widget.composer == null) {
+      _clearComposerFocus();
       _updateVisibleObscuredBottom();
     }
   }
@@ -312,6 +313,7 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
   @override
   void dispose() {
     widget.chromeHiddenListenable?.removeListener(_onChromeHiddenChanged);
+    _clearComposerFocus();
     _hideController.removeListener(_onHideProgressChanged);
     _hideController.dispose();
     _visibleObscuredBottom.dispose();
@@ -327,6 +329,14 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
     if (focused == _composerFocused) return;
     setState(() => _composerFocused = focused);
     widget.onComposerFocusChanged?.call(focused);
+  }
+
+  // Removing the Focus widget for an approval or a disconnect can dispose
+  // its listener before the focus loss is delivered.
+  void _clearComposerFocus() {
+    if (!_composerFocused) return;
+    _composerFocused = false;
+    widget.onComposerFocusChanged?.call(false);
   }
 
   /// Called from the composer's build (via hooks), so defer the rebuild.

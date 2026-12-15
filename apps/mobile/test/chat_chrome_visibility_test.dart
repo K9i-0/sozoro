@@ -127,7 +127,9 @@ void main() {
         buildScrollable(controller: chrome, scrollController: scroll),
       );
 
+      chrome.setComposerFocused(true);
       chrome.setConstraints(enabled: false, forceVisible: false);
+      expect(chrome.keepComposerFocus, isFalse);
       await tester.drag(find.byType(ListView), const Offset(0, 220));
       await tester.pumpAndSettle();
       expect(chrome.isHidden, isFalse);
@@ -136,12 +138,66 @@ void main() {
       chrome.setConstraints(enabled: true, forceVisible: false);
       await tester.drag(find.byType(ListView), const Offset(0, 220));
       await tester.pumpAndSettle();
-      expect(chrome.isHidden, isTrue);
+      expect(chrome.keepComposerFocus, isTrue);
+      expect(chrome.headerHidden.value, isTrue);
+      expect(chrome.composerHidden.value, isFalse);
 
       // Setting forceVisible immediately restores chrome.
       chrome.setConstraints(enabled: true, forceVisible: true);
-      expect(chrome.isHidden, isFalse);
+      expect(chrome.headerHidden.value, isFalse);
+      await tester.drag(find.byType(ListView), const Offset(0, 220));
+      await tester.pumpAndSettle();
+      expect(chrome.headerHidden.value, isFalse);
+      expect(chrome.composerHidden.value, isFalse);
     });
+
+    testWidgets(
+      'keeps both bars visible for unfocused drafts and other keyboards',
+      (tester) async {
+        final chrome = ChatChromeVisibilityController();
+        final scroll = ScrollController();
+        addTearDown(chrome.dispose);
+        addTearDown(scroll.dispose);
+        await tester.pumpWidget(
+          buildScrollable(controller: chrome, scrollController: scroll),
+        );
+
+        Future<void> readHistory({
+          required bool headerHidden,
+          required bool composerHidden,
+        }) async {
+          await tester.drag(find.byType(ListView), const Offset(0, 180));
+          await tester.pumpAndSettle();
+          expect(chrome.headerHidden.value, headerHidden);
+          expect(chrome.composerHidden.value, composerHidden);
+        }
+
+        chrome.setHasDraft(true);
+        await readHistory(headerHidden: false, composerHidden: false);
+        chrome.setHasDraft(false);
+        chrome.setConstraints(
+          enabled: true,
+          forceVisible: false,
+          keyboardVisible: true,
+        );
+        await readHistory(headerHidden: false, composerHidden: false);
+        chrome.setComposerFocused(true);
+        await readHistory(headerHidden: true, composerHidden: false);
+        chrome.setHasDraft(true);
+        expect(chrome.headerHidden.value, isTrue);
+        chrome.setComposerFocused(false);
+        expect(chrome.headerHidden.value, isFalse);
+        chrome.setConstraints(enabled: true, forceVisible: false);
+        chrome.setHasDraft(false);
+        await readHistory(headerHidden: true, composerHidden: true);
+        chrome.setComposerFocused(true);
+        expect(chrome.headerHidden.value, isTrue);
+        expect(chrome.composerHidden.value, isFalse);
+        chrome.reset();
+        expect(chrome.headerHidden.value, isFalse);
+        expect(chrome.composerHidden.value, isFalse);
+      },
+    );
 
     testWidgets('does not hide when scrollable extent is too short', (
       tester,

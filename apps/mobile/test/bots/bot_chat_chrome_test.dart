@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/chat_chrome.dart';
+
 class _TestBotCubit extends BotCubit {
   _TestBotCubit(BridgeService bridge, SharedPreferences prefs)
     : super(bridge, prefs, () => const {});
@@ -37,6 +39,8 @@ class _TestBotCubit extends BotCubit {
       ),
     );
   }
+
+  void disconnect() => emit(state.copyWith(supported: false));
 
   @override
   Future<void> load(String id) async {}
@@ -95,7 +99,7 @@ void main() {
       bridge.dispose();
     });
 
-    Widget buildScreen() {
+    Widget buildScreen({String? focusOperation}) {
       return MultiRepositoryProvider(
         providers: [RepositoryProvider<BridgeService>.value(value: bridge)],
         child: MultiBlocProvider(
@@ -107,11 +111,65 @@ void main() {
             theme: AppTheme.lightTheme,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: BotChatScreen(id: 'bot-1', onBack: () {}),
+            home: BotChatScreen(
+              id: 'bot-1',
+              focusOperation: focusOperation,
+              onBack: () {},
+            ),
           ),
         ),
       );
     }
+
+    for (final focusedPost in [null, 'post-12']) {
+      testWidgets(
+        'scrolling while typing only hides the header (post: $focusedPost)',
+        (tester) async {
+          tester.view.physicalSize = const Size(430, 880);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await tester.pumpWidget(buildScreen(focusOperation: focusedPost));
+          await tester.pump();
+          await checkScrollingWhileComposing(
+            tester,
+            input: find.byKey(const ValueKey('bot_chat_input')),
+            pinnedAction: find.byKey(const ValueKey('bot_delegate')),
+            timeline: focusedPost == null
+                ? find.byType(ListView)
+                : find.byType(CustomScrollView),
+            reverse: focusedPost == null,
+            showKeyboardInset: focusedPost == null,
+          );
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        }),
+      );
+    }
+
+    testWidgets('reconnecting leaves the restored draft unfocused', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildScreen());
+      await tester.pump();
+      final input = find.byKey(const ValueKey('bot_chat_input'));
+      await tester.enterText(input, 'Saved draft');
+      await tester.pump();
+      cubit.disconnect();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(input, findsNothing);
+      cubit.show(_buildThread());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await checkUnfocusedDraft(
+        tester,
+        input: input,
+        timeline: find.byType(ListView),
+      );
+    });
 
     testWidgets('uses live frosted BackdropFilter on iOS by default', (
       tester,

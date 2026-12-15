@@ -1027,28 +1027,10 @@ class _CodexChatBody extends HookWidget {
       context.read<ChatSessionCubit>().answer(toolUseId, result);
     }
 
-    final chromeVisibility = useChatChromeVisibility(sessionId);
-    final composerFocusedRef = useRef(false);
-    final chromeConstraintsRef =
-        useRef<({bool enabled, bool baseForceVisible})>((
-          enabled: false,
-          baseForceVisible: false,
-        ));
-    void syncChromeConstraints() {
-      final c = chromeConstraintsRef.value;
-      chromeVisibility.setConstraints(
-        enabled: c.enabled,
-        forceVisible:
-            c.baseForceVisible ||
-            composerFocusedRef.value ||
-            chatInputController.text.trim().isNotEmpty,
-      );
-    }
-
-    useEffect(() {
-      chatInputController.addListener(syncChromeConstraints);
-      return () => chatInputController.removeListener(syncChromeConstraints);
-    }, [chatInputController]);
+    final chromeVisibility = useChatChromeVisibility(
+      sessionId,
+      chatInputController,
+    );
 
     void goToLatest() {
       chromeVisibility.show();
@@ -1105,18 +1087,15 @@ class _CodexChatBody extends HookWidget {
               final isDisconnected = context.select<ConnectionCubit, bool>(
                 (cubit) => cubit.state != BridgeConnectionState.connected,
               );
-              final keyboardVisible =
-                  MediaQuery.viewInsetsOf(context).bottom > 0;
-              chromeConstraintsRef.value = (
+              chromeVisibility.setConstraints(
                 enabled: useCollapsibleChrome,
-                baseForceVisible:
-                    keyboardVisible ||
+                keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
+                forceVisible:
                     approval is! ApprovalNone ||
                     queuedInput != null ||
                     diffSelectionFromNav.value != null ||
                     isDisconnected,
               );
-              syncChromeConstraints();
               final headerTopInset = useCollapsibleChrome
                   ? MediaQuery.paddingOf(context).top + chrome.toolbarHeight
                   : 0.0;
@@ -1129,7 +1108,7 @@ class _CodexChatBody extends HookWidget {
                   final wrapped = chrome.wrapAppBar(appBar);
                   if (!useCollapsibleChrome) return wrapped;
                   return CollapsibleChatAppBar(
-                    hiddenListenable: chromeVisibility,
+                    hiddenListenable: chromeVisibility.headerHidden,
                     persistentTopOverlay: StatusLine(
                       status: status,
                       inPlanMode: inPlanMode,
@@ -1518,11 +1497,8 @@ class _CodexChatBody extends HookWidget {
               children: [
                 Positioned.fill(
                   child: FloatingComposerLayout(
-                    chromeHiddenListenable: chromeVisibility,
-                    onComposerFocusChanged: (focused) {
-                      composerFocusedRef.value = focused;
-                      syncChromeConstraints();
-                    },
+                    chromeHiddenListenable: chromeVisibility.composerHidden,
+                    onComposerFocusChanged: chromeVisibility.setComposerFocused,
                     content: BottomOverlayLayout(
                       maxOverlayHeightFraction:
                           kApprovalOverlayMaxHeightFraction,
@@ -1577,7 +1553,7 @@ class _CodexChatBody extends HookWidget {
                       topOverlay: sessionSlice.sessionContextLoaded
                           ? ChatHeaderInsetPositioned(
                               child: CollapsibleTopOverlay(
-                                hiddenListenable: chromeVisibility,
+                                hiddenListenable: chromeVisibility.headerHidden,
                                 child: Center(
                                   child: SessionModeBar(
                                     showExtendedCodexEfforts: context
@@ -1622,6 +1598,8 @@ class _CodexChatBody extends HookWidget {
                             onNotification:
                                 chromeVisibility.handleScrollNotification,
                             child: ChatMessageList(
+                              keepKeyboardOnScroll: () =>
+                                  chromeVisibility.keepComposerFocus,
                               displayFilter: context
                                   .select<SettingsCubit, ChatDisplayFilter>(
                                     (cubit) => cubit.state

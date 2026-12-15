@@ -3308,6 +3308,38 @@ void main() {
     return shell;
   }
 
+  Future<void> checkWideChatScroll(
+    WidgetTester tester, {
+    required Finder timeline,
+    required String inputKey,
+  }) async {
+    final input = find.byKey(ValueKey(inputKey));
+    await tester.enterText(input, 'Wide draft');
+    await _pumpUi(tester);
+    final field = tester.widget<TextField>(input);
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(
+      find.byKey(const ValueKey('collapsible_chat_appbar_slide')),
+      findsNothing,
+    );
+    await tester.drag(timeline, const Offset(0, 230));
+    await _pumpUi(tester);
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, 'Wide draft');
+    expect(input.hitTestable(), findsOneWidget);
+  }
+
+  testWidgets('wide Bot chat retains dismiss-on-drag', (tester) async {
+    final bridge = _WorkerBridge(proposed: false);
+    final shell = await openWorkerChat(tester, bridge, 'other');
+    expect(shell.isSinglePane, isFalse);
+    await checkWideChatScroll(
+      tester,
+      timeline: find.byKey(const ValueKey(('bot_timeline', 'bot'))),
+      inputKey: 'bot_chat_input',
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   for (final mode in ['button', 'system', 'swipe', 'same worker']) {
     testWidgets('Bot request returns to the same chat via $mode', (
       tester,
@@ -3764,6 +3796,36 @@ void main() {
         isTrue,
       );
     });
+
+    testWidgets('wide session chat retains dismiss-on-drag', (tester) async {
+      final (:bridge, :shellKey, machines: _) = await pumpShell(
+        tester,
+        const Size(1200, 900),
+      );
+      shellKey.currentState!.selectSession(
+        const WorkspaceSessionSelection(
+          sessionId: 'wide-chat',
+          provider: Provider.codex,
+          projectPath: '/tmp/wide-chat',
+        ),
+      );
+      await _pumpUi(tester);
+      bridge.emitMessage(
+        HistoryMessage(
+          messages: [
+            for (var i = 0; i < 24; i++) UserInputMessage(text: 'Message $i'),
+            const StatusMessage(status: ProcessStatus.idle),
+          ],
+        ),
+      );
+      await _pumpUi(tester);
+      expect(shellKey.currentState!.isSinglePane, isFalse);
+      await checkWideChatScroll(
+        tester,
+        timeline: find.byType(ChatMessageList),
+        inputKey: 'message_input',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('wide list scroll keeps the center pane keyboard', (
       tester,
