@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:ccpocket/features/bots/bot_editor.dart';
 import 'package:ccpocket/features/bots/bot_models.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
+import 'package:ccpocket/features/settings/sections/bot_settings_section.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +18,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _TestBridge extends BridgeService {
   final _lists = StreamController<List<SessionInfo>>.broadcast();
   final _catalogs = StreamController<AntigravityCatalogMessage>.broadcast();
+
+  @override
+  bool codexAutoReviewDisabled = false;
 
   @override
   List<String> codexModels = ['gpt-a', 'gpt-b'];
@@ -64,7 +69,12 @@ class _TestBridge extends BridgeService {
 
 class _TestCubit extends BotCubit {
   _TestCubit(BridgeService bridge, SharedPreferences prefs)
-    : super(bridge, prefs, () => const {});
+    : super(
+        bridge,
+        prefs,
+        () => const {'bot_worker_defaults_v1', 'bot_order_v1'},
+        bridgeIdentity: () => 'home',
+      );
 
   final commands = <BotJson>[];
 
@@ -72,6 +82,8 @@ class _TestCubit extends BotCubit {
     required BotProfile bot,
     bool canConfigurePermissions = true,
     bool canSetEffort = true,
+    BotWorkerSettings? defaults,
+    int version = 1,
   }) {
     emit(
       state.copyWith(
@@ -79,6 +91,9 @@ class _TestCubit extends BotCubit {
         supported: true,
         canSetEffort: canSetEffort,
         canConfigurePermissions: canConfigurePermissions,
+        workerDefaults: defaults == null
+            ? null
+            : (version: version, settings: defaults),
         display: BotDisplay.stories,
         bots: [bot],
         projects: [
@@ -101,6 +116,15 @@ class _TestCubit extends BotCubit {
   @override
   Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
     commands.add({'op': op, 'botId': ?id, ...args});
+    if (op == 'setWorkerDefaults') {
+      final defaults = args['workerDefaults'] as BotJson;
+      return {
+        'workerDefaults': {
+          ...defaults,
+          'version': (defaults['version'] as int) + 1,
+        },
+      };
+    }
     return {
       'bot': {
         'id': id ?? 'new-bot',
@@ -122,6 +146,15 @@ Future<void> _scrollAndTap(WidgetTester tester, String key) async {
     240,
     scrollable: find.byType(Scrollable).first,
   );
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _select(WidgetTester tester, String field, String option) async {
+  await _scrollAndTap(tester, field);
+  final target = _key('${field}_$option');
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
@@ -197,6 +230,316 @@ void main() {
     expect(parsed.antigravity.permissionMode, 'bypassPermissions');
     expect(BotWorkerSettings.fromJson(parsed.toJson()), parsed);
   });
+
+  const defaults = BotWorkerSettings(
+    codex: BotWorkerProviderSettings(
+      model: 'gpt-a',
+      effort: 'low',
+      permissionMode: 'default',
+    ),
+    antigravity: BotWorkerProviderSettings(
+      model: 'flash',
+      effort: 'high',
+      permissionMode: 'auto',
+    ),
+  );
+
+  Future<void> openDefaults(
+    WidgetTester tester, {
+    BotWorkerSettings initial = BotWorkerSettings.empty,
+  }) async {
+    cubit.seed(bot: sampleBot(), defaults: initial);
+    await tester.pumpWidget(
+      wrap(
+        const Scaffold(
+          body: SingleChildScrollView(child: BotSettingsSection()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('すべての Bot'), findsOneWidget);
+    expect(find.textContaining('ほかの端末'), findsOneWidget);
+    await tester.tap(_key('bot_worker_defaults'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'settings saves one versioned worker snapshot for both providers',
+    (tester) async {
+      await openDefaults(tester);
+      expect(find.text('既定 · Auto-review'), findsOneWidget);
+      expect(find.text('既定 · Auto'), findsOneWidget);
+      await _select(tester, 'bot_defaults_codex_permission', 'default');
+      await _select(tester, 'bot_defaults_codex_model', 'gpt-a_option');
+      await _select(tester, 'bot_defaults_codex_effort', 'low_option');
+      await _select(tester, 'bot_defaults_antigravity_permission', 'auto');
+      await _select(tester, 'bot_defaults_antigravity_model', 'flash_option');
+      await _select(tester, 'bot_defaults_antigravity_effort', 'high_option');
+      await tester.tap(_key('bot_worker_defaults_save'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single, {
+        'op': 'setWorkerDefaults',
+        'workerDefaults': defaults.toDefaultsJson(1),
+      });
+      expect(cubit.state.workerDefaults, (version: 2, settings: defaults));
+      expect(cubit.state.bots.single.workerSettings.isDefault, isTrue);
+    },
+  );
+
+  testWidgets(
+    'new shared unrestricted modes require confirmation, which can be cancelled',
+    (tester) async {
+      await openDefaults(tester, initial: defaults);
+      await _select(tester, 'bot_defaults_codex_permission', 'fullAccess');
+      await _select(
+        tester,
+        'bot_defaults_antigravity_permission',
+        'bypassPermissions',
+      );
+      await tester.tap(_key('bot_worker_defaults_save'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Codex / Antigravity'), findsOneWidget);
+      await tester.tap(find.text('キャンセル'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands, isEmpty);
+      expect(cubit.state.workerDefaults?.settings, defaults);
+      await tester.tap(_key('bot_worker_defaults_save'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('bot_defaults_confirm_full_access'));
+      await tester.pumpAndSettle();
+      expect(cubit.commands.single['confirmFullAccess'], true);
+      expect(
+        cubit.state.workerDefaults!.settings.codex,
+        defaults.codex.copyWith(permissionMode: 'fullAccess'),
+      );
+      expect(
+        cubit.state.workerDefaults!.settings.antigravity,
+        defaults.antigravity.copyWith(permissionMode: 'bypassPermissions'),
+      );
+    },
+  );
+
+  testWidgets(
+    'editing a single worker field never copies inherited values into the bot',
+    (tester) async {
+      final bot = sampleBot(
+        workerSettings: {
+          'antigravity': {'permissionMode': 'acceptEdits'},
+        },
+      );
+      cubit.seed(bot: bot, defaults: defaults);
+      await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+      await _scrollAndTap(tester, 'bot_advanced_settings');
+      expect(find.text('共通 · Default permissions'), findsOneWidget);
+      expect(find.text('共通 · A'), findsOneWidget);
+      expect(find.text('共通 · Light'), findsOneWidget);
+      expect(find.text('共通 · Flash'), findsOneWidget);
+      expect(find.text('共通 · High'), findsOneWidget);
+      await _select(tester, 'bot_worker_codex_permission', 'autoReview');
+      await _select(tester, 'bot_worker_codex_effort', 'high_option');
+      await tester.tap(_key('bot_save'));
+      await tester.pumpAndSettle();
+      final command = cubit.commands.single;
+      expect(command['workerDefaultsVersion'], 1);
+      final config = command['config'] as BotJson;
+      expect(config['permissionMode'], '');
+      expect(config['workerSettings'], {
+        'codex': {
+          'model': '',
+          'effort': 'high',
+          'permissionMode': 'autoReview',
+        },
+        'antigravity': {
+          'model': '',
+          'effort': '',
+          'permissionMode': 'acceptEdits',
+        },
+      });
+    },
+  );
+
+  testWidgets('model, effort and permission can each return to inheritance', (
+    tester,
+  ) async {
+    final bot = sampleBot(
+      workerSettings: {
+        'codex': {
+          'model': 'gpt-b',
+          'effort': 'high',
+          'permissionMode': 'autoReview',
+        },
+      },
+    );
+    cubit.seed(bot: bot, defaults: defaults);
+    await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    await _select(tester, 'bot_worker_codex_permission', 'inherit');
+    expect(find.text('共通 · Default permissions'), findsOneWidget);
+    await _select(tester, 'bot_worker_codex_model', 'default_option');
+    expect(find.text('共通 · A'), findsOneWidget);
+    expect(find.text('High'), findsOneWidget);
+    await _select(tester, 'bot_worker_codex_effort', 'default_option');
+    expect(find.text('共通 · Light'), findsOneWidget);
+    await tester.tap(_key('bot_save'));
+    await tester.pumpAndSettle();
+    final config = cubit.commands.single['config'] as BotJson;
+    expect(config['workerSettings'], BotWorkerSettings.empty.toJson());
+  });
+
+  testWidgets('inherited permissions remain readable on a small phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final bot = sampleBot();
+    cubit.seed(bot: bot, defaults: defaults);
+    await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    final value = find.text('共通 · Default permissions');
+    await tester.ensureVisible(value);
+    await tester.pumpAndSettle();
+    expect(
+      tester.renderObject<RenderParagraph>(value).didExceedMaxLines,
+      isFalse,
+    );
+    expect(
+      tester.getRect(value).right,
+      lessThan(tester.getRect(_key('bot_worker_codex_permission')).right),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'clearing a shared model and permission falls back without changing the other provider',
+    (tester) async {
+      await openDefaults(tester, initial: defaults);
+      await _select(tester, 'bot_defaults_codex_permission', 'inherit');
+      await _select(tester, 'bot_defaults_codex_model', 'default_option');
+      expect(find.text('既定 · Auto-review'), findsOneWidget);
+      await tester.tap(_key('bot_worker_defaults_save'));
+      await tester.pumpAndSettle();
+      expect(cubit.state.workerDefaults!.settings.codex.isDefault, isTrue);
+      expect(
+        cubit.state.workerDefaults!.settings.antigravity,
+        defaults.antigravity,
+      );
+      expect(cubit.commands.single.containsKey('confirmFullAccess'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'a saved incompatible level stays dormant, with the effective level displayed',
+    (tester) async {
+      final bot = sampleBot(
+        workerSettings: {
+          'codex': {'effort': 'low'},
+        },
+      );
+      cubit.seed(
+        bot: bot,
+        defaults: defaults.copyWith(
+          codex: const BotWorkerProviderSettings(
+            model: 'gpt-b',
+            effort: 'medium',
+            permissionMode: 'fullAccess',
+          ),
+        ),
+      );
+      await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+      expect(find.textContaining('共通 · Full access'), findsOneWidget);
+      await _scrollAndTap(tester, 'bot_advanced_settings');
+      expect(find.text('共通 · Medium'), findsOneWidget);
+      expect(find.textContaining('「Light」'), findsOneWidget);
+      expect(find.textContaining('フルアクセスでは'), findsOneWidget);
+      await tester.tap(_key('bot_save'));
+      await tester.pumpAndSettle();
+      final config = cubit.commands.single['config'] as BotJson;
+      expect(config['workerSettings'], bot.workerSettings.toJson());
+    },
+  );
+
+  testWidgets(
+    'returning to no shared model clears only an incompatible draft level',
+    (tester) async {
+      final bot = sampleBot();
+      cubit.seed(bot: bot, defaults: BotWorkerSettings.empty);
+      await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+      await _scrollAndTap(tester, 'bot_advanced_settings');
+      await _select(tester, 'bot_worker_codex_model', 'gpt-b_option');
+      await _select(tester, 'bot_worker_codex_effort', 'medium_option');
+      await _select(tester, 'bot_worker_codex_model', 'default_option');
+      await tester.tap(_key('bot_save'));
+      await tester.pumpAndSettle();
+      final config = cubit.commands.single['config'] as BotJson;
+      expect(config['workerSettings'], BotWorkerSettings.empty.toJson());
+    },
+  );
+
+  testWidgets(
+    'remote defaults changes invalidate the open individual permission sheet',
+    (tester) async {
+      final bot = sampleBot(
+        workerSettings: {
+          'codex': {'permissionMode': 'default'},
+        },
+      );
+      cubit.seed(bot: bot, defaults: BotWorkerSettings.empty);
+      await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+      await _scrollAndTap(tester, 'bot_advanced_settings');
+      await _scrollAndTap(tester, 'bot_worker_codex_permission');
+      expect(find.text('共通 · Auto-review'), findsOneWidget);
+      cubit.seed(
+        bot: bot,
+        version: 2,
+        defaults: const BotWorkerSettings(
+          codex: BotWorkerProviderSettings(permissionMode: 'fullAccess'),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(_key('bot_worker_codex_permission_inherit'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(_key('bot_save')).onPressed, isNull);
+      expect(find.textContaining('別の端末で変更'), findsOneWidget);
+      expect(cubit.commands, isEmpty);
+    },
+  );
+
+  testWidgets('remote defaults changes disable the stale shared draft', (
+    tester,
+  ) async {
+    await openDefaults(tester);
+    await _select(tester, 'bot_defaults_codex_permission', 'default');
+    expect(
+      tester.widget<TextButton>(_key('bot_worker_defaults_save')).onPressed,
+      isNotNull,
+    );
+    cubit.seed(bot: sampleBot(), version: 2, defaults: defaults);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextButton>(_key('bot_worker_defaults_save')).onPressed,
+      isNull,
+    );
+    expect(find.textContaining('別の端末で変更'), findsOneWidget);
+    expect(cubit.commands, isEmpty);
+  });
+
+  testWidgets(
+    'policy-disabled Auto-review shows the effective mode and a disabled option',
+    (tester) async {
+      bridge.codexAutoReviewDisabled = true;
+      await openDefaults(tester);
+      expect(find.text('既定 · Default permissions'), findsOneWidget);
+      await _scrollAndTap(tester, 'bot_defaults_codex_permission');
+      final row = find.descendant(
+        of: _key('bot_defaults_codex_permission_autoReview'),
+        matching: find.byType(ListTile),
+      );
+      expect(tester.widget<ListTile>(row).enabled, isFalse);
+      expect(cubit.commands, isEmpty);
+    },
+  );
 
   testWidgets(
     'BotEditor configures bot permissions and per-provider worker settings',

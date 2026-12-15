@@ -216,6 +216,9 @@ class BotCubit extends Cubit<BotState> {
         canAutoDelegate: flags.contains('bot_auto_delegate_v1'),
         canResume: flags.contains('bot_resume_v1'),
         canConfigurePermissions: flags.contains('bot_permissions_v1'),
+        workerDefaults: flags.contains('bot_worker_defaults_v1')
+            ? state.workerDefaults
+            : null,
       ),
     );
     if (enable) {
@@ -332,6 +335,42 @@ class BotCubit extends Cubit<BotState> {
   bool get canReorder =>
       state.ready && capabilities()?.contains('bot_order_v1') == true;
 
+  Future<void> saveWorkerDefaults(
+    String id,
+    int version,
+    BotWorkerSettings settings, {
+    bool confirmFullAccess = false,
+  }) async {
+    if (!state.ready || !state.loaded || bridgeId != id) {
+      throw const BotException('disconnected');
+    }
+    if (state.workerDefaults == null ||
+        capabilities()?.contains('bot_worker_defaults_v1') != true) {
+      throw const BotException('unsupported');
+    }
+    if (state.workerDefaults?.version != version) {
+      throw const BotException('version_conflict');
+    }
+    try {
+      final result = await send(
+        'setWorkerDefaults',
+        args: {
+          'workerDefaults': settings.toDefaultsJson(version),
+          if (confirmFullAccess) 'confirmFullAccess': true,
+        },
+      );
+      final saved = botWorkerDefaults(result['workerDefaults']);
+      if (saved == null) throw const BotException('unsupported');
+      final current = state.workerDefaults;
+      if (current != null && current.version < saved.version) {
+        emit(state.copyWith(workerDefaults: saved));
+      }
+    } catch (_) {
+      if (!isClosed && bridgeId == id) _schedule();
+      rethrow;
+    }
+  }
+
   Future<void> reorderBots(
     String id,
     List<BotProfile> displayed,
@@ -414,6 +453,10 @@ class BotCubit extends Cubit<BotState> {
           restoring: false,
           loaded: true,
           bots: bots,
+          workerDefaults:
+              capabilities()?.contains('bot_worker_defaults_v1') == true
+              ? botWorkerDefaults(data['workerDefaults'])
+              : null,
           projects: projects,
           error: null,
           threads: threads,

@@ -7,6 +7,8 @@ import 'package:ccpocket/features/bots/bot_models.dart';
 import 'package:ccpocket/features/bots/bot_ui.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/session_list/widgets/session_reconnect_banner.dart';
+import 'package:ccpocket/features/settings/sections/bot_settings_section.dart';
+import 'package:ccpocket/features/settings/widgets/settings_tiles.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
@@ -57,6 +59,7 @@ class _Fixture {
         'protocolCapabilities': [
           if (supportsBots) 'bots_v1',
           if (supportsBots && id == 'home') 'bot_order_v1',
+          if (supportsBots && id == 'home') 'bot_worker_defaults_v1',
           if (correlation) 'project_request_correlation_v1',
         ],
         'sessions': [],
@@ -94,6 +97,8 @@ class _Fixture {
     WidgetTester tester, {
     bool list = false,
     bool stories = false,
+    bool settings = false,
+    VoidCallback? onOpenLocalBridge,
   }) async {
     SharedPreferences.setMockInitialValues({'bot_display_v1': 'tabs'});
     cubit = BotCubit(
@@ -113,6 +118,7 @@ class _Fixture {
     await tester.pump();
     reply('list', {
       'bots': [profile],
+      if (settings) 'workerDefaults': BotWorkerSettings.empty.toDefaultsJson(0),
     });
     await tester.pump();
     await tester.pumpWidget(
@@ -124,7 +130,15 @@ class _Fixture {
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: const [Locale('en')],
             theme: AppTheme.lightTheme,
-            home: stories
+            home: settings
+                ? Scaffold(
+                    body: SingleChildScrollView(
+                      child: BotSettingsSection(
+                        onOpenLocalBridge: onOpenLocalBridge,
+                      ),
+                    ),
+                  )
+                : stories
                 ? const Scaffold(body: BotStories(embedded: true))
                 : list
                 ? const Scaffold(
@@ -135,7 +149,7 @@ class _Fixture {
         ),
       ),
     );
-    if (!list && !stories) {
+    if (!list && !stories && !settings) {
       detail('Before');
       await tester.pump();
     }
@@ -160,6 +174,115 @@ void main() {
   final send = find.byKey(const ValueKey('bot_send'));
   final notice = find.byType(SessionReconnectBanner);
   final error = find.byType(BotErrorBanner);
+
+  testWidgets(
+    'display stays editable when Bridge bots are disabled and shared settings work before the first bot',
+    (tester) async {
+      var opened = false;
+      final f = _Fixture();
+      await f.mount(
+        tester,
+        settings: true,
+        onOpenLocalBridge: () => opened = true,
+      );
+      f.cubit.setDisplay(BotDisplay.hidden);
+      f.announce(supportsBots: false);
+      await tester.pumpAndSettle();
+      final defaults = find.byKey(const ValueKey('bot_worker_defaults'));
+      expect(tester.widget<SettingsNavTile>(defaults).onTap, isNull);
+      await tester.tap(find.byKey(const ValueKey('bot_local_bridge')));
+      expect(opened, isTrue);
+      await tester.tap(find.byKey(const ValueKey('bot_display')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bot_display_stories')));
+      await tester.pumpAndSettle();
+      expect(f.cubit.state.display, BotDisplay.stories);
+      expect(f.requests.containsKey('list'), isFalse);
+      f.announce();
+      await tester.pump();
+      await tester.pump();
+      f.reply('list', {
+        'firstBot': true,
+        'bots': <BotJson>[],
+        'workerDefaults': BotWorkerSettings.empty.toDefaultsJson(0),
+      });
+      await tester.pumpAndSettle();
+      expect(f.cubit.firstBot, isTrue);
+      expect(tester.widget<SettingsNavTile>(defaults).onTap, isNotNull);
+      expect(find.byKey(const ValueKey('bot_local_bridge')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'settings tracks shared changes, opens the same order editor and drops unsupported defaults on reconnect',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester, settings: true);
+      final order = find.byKey(const ValueKey('bot_reorder'));
+      final defaults = find.byKey(const ValueKey('bot_worker_defaults'));
+      final original = f.cubit.bridgeId!;
+      expect(tester.widget<SettingsNavTile>(order).onTap, isNull);
+      expect(tester.widget<SettingsNavTile>(defaults).onTap, isNotNull);
+      expect(f.cubit.state.workerDefaults?.version, 0);
+      f.peer.sendText(
+        jsonEncode({
+          'type': 'bot_update',
+          'botId': '',
+          'reason': 'worker_defaults',
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      const shared = BotWorkerSettings(
+        codex: BotWorkerProviderSettings(
+          model: 'gpt-a',
+          effort: 'low',
+          permissionMode: 'default',
+        ),
+      );
+      final response = {
+        'bots': [
+          _bot,
+          {..._bot, 'id': 'a', 'name': 'Sora'},
+        ],
+        'workerDefaults': shared.toDefaultsJson(1),
+      };
+      f.reply('list', response);
+      await tester.pumpAndSettle();
+      expect(f.cubit.state.workerDefaults, (version: 1, settings: shared));
+      await expectLater(
+        f.cubit.saveWorkerDefaults(original, 0, shared),
+        throwsA(
+          isA<BotException>().having((e) => e.code, 'code', 'version_conflict'),
+        ),
+      );
+      expect(f.requests.containsKey('setWorkerDefaults'), isFalse);
+      await tester.tap(order);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bot_drag_b')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bot_drag_a')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('bot_order_done')));
+      await tester.pumpAndSettle();
+
+      await f.suspend(tester);
+      await f.resume(tester);
+      f.announce(id: 'other');
+      await tester.pump();
+      await tester.pump();
+      f.reply('list', response);
+      await tester.pumpAndSettle();
+      expect(f.cubit.state.workerDefaults, isNull);
+      expect(tester.widget<SettingsNavTile>(order).onTap, isNull);
+      expect(tester.widget<SettingsNavTile>(defaults).onTap, isNull);
+      await expectLater(
+        f.cubit.saveWorkerDefaults(original, 1, shared),
+        throwsA(
+          isA<BotException>().having((e) => e.code, 'code', 'disconnected'),
+        ),
+      );
+      expect(f.requests.containsKey('setWorkerDefaults'), isFalse);
+    },
+  );
 
   testWidgets(
     'drag sends a move and follows Bridge order across refresh and reconnect',

@@ -5885,6 +5885,72 @@ class AppLocalizationsKo extends AppLocalizations {
   String get panoramaShowFlat => '일반 이미지로 보기';
 
   @override
+  String get settingsCategoryBot => 'Bot';
+
+  @override
+  String get settingsCategoryBotSummary => '표시, 순서, 워커 기본 설정';
+
+  @override
+  String get botThisDevice => '이 기기';
+
+  @override
+  String get botAllBots => '모든 Bot';
+
+  @override
+  String get botOtherDevices => '같은 Bridge에 연결된 다른 기기에도 적용됩니다.';
+
+  @override
+  String get botShowForSettings =>
+      '스토리 또는 하단 탭을 선택하면 Bot 순서와 워커 기본 설정을 변경할 수 있어요.';
+
+  @override
+  String get botReorderMin => 'Bot이 2개 이상이면 순서를 바꿀 수 있어요.';
+
+  @override
+  String get botWorkerDefaults => '워커 기본 설정';
+
+  @override
+  String get botWorkerDefaultsSummary => '권한, 모델 및 추론 강도';
+
+  @override
+  String get botWorkerDefaultsHint =>
+      '모든 Bot이 새로 시작하거나 재개하는 워커에 적용됩니다. Bot별로 지정한 항목이 우선합니다. 실행 중인 워커에는 영향을 주지 않습니다.';
+
+  @override
+  String get botWorkerInheritHint =>
+      '“공통”을 선택하면 설정 → Bot의 값을 따릅니다. 공통 설정도 없으면 기존 기본값을 사용합니다.';
+
+  @override
+  String get botWorkerUsesShared => '워커에 공통 설정 사용';
+
+  @override
+  String get botWorkerEffort => '추론 강도';
+
+  @override
+  String get botWorkerOverrides => '워커 개별 설정 사용 중';
+
+  @override
+  String get botWorkerFullAccessTitle => '전체 액세스를 기본값으로 설정할까요?';
+
+  @override
+  String get botWorkerFullAccessConfirm =>
+      '이 프로바이더의 권한을 따로 지정하지 않은 모든 Bot에 적용됩니다. 새로 시작하거나 재개하는 워커는 확인 없이 명령을 실행하고 파일을 편집할 수 있습니다.';
+
+  @override
+  String botWorkerInherited(String value) {
+    return '공통 · $value';
+  }
+
+  @override
+  String botWorkerInactiveEffort(String value) {
+    return '이 모델에서 “$value” 지원 여부를 확인할 수 없어 저장된 설정을 유지하고 표시된 값으로 시작해요.';
+  }
+
+  @override
+  String get botWorkerModelUnavailable =>
+      '이 프로바이더에서 선택한 모델을 사용할 수 없어요. 다른 모델이나 기본값을 선택하세요.';
+
+  @override
   String get botDisplay => 'Bot 표시 방법';
 
   @override
@@ -5912,7 +5978,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botHiddenHint => '이 기기에서 Bot과 보고 알림을 숨깁니다. 스케줄과 작업 승인 알림은 계속됩니다.';
 
   @override
-  String get botHiddenNotice => 'Bot을 숨겼어요. 설정 → 화면에서 다시 표시할 수 있어요.';
+  String get botHiddenNotice => 'Bot을 숨겼어요. 설정 → Bot에서 다시 표시할 수 있어요.';
 
   @override
   String get botMentionSession => '세션 멘션';

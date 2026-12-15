@@ -27,12 +27,21 @@ String normalizeBotPermissionForDisplay(Provider provider, String raw) {
       : PermissionMode.auto.value;
 }
 
-String normalizeWorkerPermissionForDisplay(Provider provider, String raw) {
+String normalizeWorkerPermissionForDisplay(
+  Provider provider,
+  String raw, {
+  String inherited = '',
+  bool codexAutoReviewDisabled = false,
+}) {
+  if (raw.isEmpty) raw = inherited;
   if (provider == Provider.codex) {
     return switch (raw) {
       'default' => CodexPermissionsMode.defaultPermissions.value,
       'fullAccess' => CodexPermissionsMode.fullAccess.value,
-      _ => CodexPermissionsMode.autoReview.value,
+      _ =>
+        codexAutoReviewDisabled
+            ? CodexPermissionsMode.defaultPermissions.value
+            : CodexPermissionsMode.autoReview.value,
     };
   }
   return switch (raw) {
@@ -111,6 +120,8 @@ class BotAdvancedSettings extends StatelessWidget {
     required this.botProvider,
     required this.botPermissionMode,
     required this.workerSettings,
+    this.workerDefaults,
+    this.savedWorkerSettings,
     required this.canSetEffort,
     required this.enabled,
     required this.onBotPermissionChanged,
@@ -120,6 +131,8 @@ class BotAdvancedSettings extends StatelessWidget {
   final Provider botProvider;
   final String botPermissionMode;
   final BotWorkerSettings workerSettings;
+  final BotWorkerSettings? workerDefaults;
+  final BotWorkerSettings? savedWorkerSettings;
   final bool canSetEffort;
   final bool enabled;
   final ValueChanged<String> onBotPermissionChanged;
@@ -144,10 +157,13 @@ class BotAdvancedSettings extends StatelessWidget {
     final codexWorkerPerm = normalizeWorkerPermissionForDisplay(
       Provider.codex,
       workerSettings.codex.permissionMode,
+      inherited: workerDefaults?.codex.permissionMode ?? '',
+      codexAutoReviewDisabled: codexAutoReviewDisabled,
     );
     final agyWorkerPerm = normalizeWorkerPermissionForDisplay(
       Provider.antigravity,
       workerSettings.antigravity.permissionMode,
+      inherited: workerDefaults?.antigravity.permissionMode ?? '',
     );
     final hasAnyFullAccess =
         botFullAccess ||
@@ -156,11 +172,18 @@ class BotAdvancedSettings extends StatelessWidget {
 
     final summaryParts = <String>[
       if (botFullAccess)
-        'Bot: ${_permissionLabel(botProvider, effectiveBotPerm)}',
-      if (!workerSettings.codex.isDefault)
-        'Codex: ${_workerSummary(Provider.codex, workerSettings.codex)}',
-      if (!workerSettings.antigravity.isDefault)
-        'Antigravity: ${_workerSummary(Provider.antigravity, workerSettings.antigravity)}',
+        'Bot · ${_permissionLabel(botProvider, effectiveBotPerm)}',
+      for (final (provider, settings, permission) in [
+        (Provider.codex, workerSettings.codex, codexWorkerPerm),
+        (Provider.antigravity, workerSettings.antigravity, agyWorkerPerm),
+      ])
+        if (isBotFullAccessPermission(provider, permission) ||
+            !settings.isDefault)
+          '${provider.label} · ${_workerSummary(l, provider, settings, permission)}',
+      if (workerSettings.isDefault &&
+          workerDefaults?.isDefault == false &&
+          !hasAnyFullAccess)
+        l.botWorkerUsesShared,
     ];
 
     return Padding(
@@ -206,13 +229,17 @@ class BotAdvancedSettings extends StatelessWidget {
             const SizedBox(height: 16),
             _WorkerSettingsHeader(
               title: l.botWorkerSettings,
-              hint: l.botWorkerSettingsHint,
+              hint: workerDefaults == null
+                  ? l.botWorkerSettingsHint
+                  : '${l.botWorkerSettingsHint}\n${l.botWorkerInheritHint}',
             ),
             const SizedBox(height: 10),
-            _WorkerProviderSection(
+            BotWorkerProviderSection(
               provider: Provider.codex,
               keyPrefix: 'bot_worker_codex',
               settings: workerSettings.codex,
+              inherited: workerDefaults?.codex,
+              savedEffort: savedWorkerSettings?.codex.effort,
               canSetEffort: canSetEffort,
               codexAutoReviewDisabled: codexAutoReviewDisabled,
               enabled: enabled,
@@ -220,10 +247,12 @@ class BotAdvancedSettings extends StatelessWidget {
                   onWorkerSettingsChanged(workerSettings.copyWith(codex: next)),
             ),
             const SizedBox(height: 14),
-            _WorkerProviderSection(
+            BotWorkerProviderSection(
               provider: Provider.antigravity,
               keyPrefix: 'bot_worker_antigravity',
               settings: workerSettings.antigravity,
+              inherited: workerDefaults?.antigravity,
+              savedEffort: savedWorkerSettings?.antigravity.effort,
               canSetEffort: canSetEffort,
               codexAutoReviewDisabled: codexAutoReviewDisabled,
               enabled: enabled,
@@ -237,14 +266,24 @@ class BotAdvancedSettings extends StatelessWidget {
     );
   }
 
-  String _workerSummary(Provider provider, BotWorkerProviderSettings settings) {
+  String _workerSummary(
+    AppLocalizations l,
+    Provider provider,
+    BotWorkerProviderSettings settings,
+    String permission,
+  ) {
     final parts = <String>[
       if (settings.permissionMode.isNotEmpty)
-        _permissionLabel(provider, settings.permissionMode),
+        _permissionLabel(provider, permission)
+      else if (isBotFullAccessPermission(provider, permission))
+        l.botWorkerInherited(_permissionLabel(provider, permission)),
       if (settings.model.isNotEmpty) settings.model,
-      if (settings.effort.isNotEmpty) settings.effort,
+      // A saved effort alone can be dormant. Only the expanded picker has
+      // the live catalog to show its effective value.
+      if (settings.effort.isNotEmpty && settings.model.isNotEmpty)
+        settings.effort,
     ];
-    return parts.join(' / ');
+    return parts.isEmpty ? l.botWorkerOverrides : parts.join(' / ');
   }
 }
 
@@ -356,11 +395,15 @@ class _WorkerSettingsHeader extends StatelessWidget {
   }
 }
 
-class _WorkerProviderSection extends StatelessWidget {
-  const _WorkerProviderSection({
+class BotWorkerProviderSection extends StatelessWidget {
+  const BotWorkerProviderSection({
+    super.key,
     required this.provider,
     required this.keyPrefix,
     required this.settings,
+    this.inherited,
+    this.savedEffort,
+    this.editingDefaults = false,
     required this.canSetEffort,
     required this.codexAutoReviewDisabled,
     required this.enabled,
@@ -370,6 +413,9 @@ class _WorkerProviderSection extends StatelessWidget {
   final Provider provider;
   final String keyPrefix;
   final BotWorkerProviderSettings settings;
+  final BotWorkerProviderSettings? inherited;
+  final String? savedEffort;
+  final bool editingDefaults;
   final bool canSetEffort;
   final bool codexAutoReviewDisabled;
   final bool enabled;
@@ -381,11 +427,30 @@ class _WorkerProviderSection extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final style = providerStyleFor(context, provider);
-    final effectivePerm = normalizeWorkerPermissionForDisplay(
-      provider,
-      settings.permissionMode,
-    );
+    String effectivePermission(String mode) =>
+        normalizeWorkerPermissionForDisplay(
+          provider,
+          mode,
+          inherited: inherited?.permissionMode ?? '',
+          codexAutoReviewDisabled: codexAutoReviewDisabled,
+        );
+    final effectivePerm = effectivePermission(settings.permissionMode);
+    final fallback = effectivePermission('');
+    final fallbackLabel = _permissionLabel(provider, fallback);
+    final inheritedLabel = inherited != null
+        ? l.botWorkerInherited(fallbackLabel)
+        : editingDefaults
+        ? '${l.botDefault} · $fallbackLabel'
+        : null;
     final fullAccess = isBotFullAccessPermission(provider, effectivePerm);
+    final selectedMode = settings.permissionMode.isEmpty
+        ? inherited?.permissionMode ?? ''
+        : settings.permissionMode;
+    final restrictedByPolicy =
+        provider == Provider.codex &&
+        codexAutoReviewDisabled &&
+        (selectedMode.isEmpty ||
+            selectedMode == CodexPermissionsMode.autoReview.value);
     final modes = provider == Provider.codex
         ? [
             CodexPermissionsMode.defaultPermissions.value,
@@ -405,7 +470,10 @@ class _WorkerProviderSection extends StatelessWidget {
     final permissionRow = ModelPickerRow(
       key: ValueKey('${keyPrefix}_permission'),
       label: l.botWorkerPermissions,
-      value: _permissionLabel(provider, effectivePerm),
+      wrapValue: inheritedLabel != null,
+      value: settings.permissionMode.isEmpty && inheritedLabel != null
+          ? inheritedLabel
+          : _permissionLabel(provider, effectivePerm),
       valueColor: fullAccess ? colors.error : null,
       onTap: !enabled
           ? null
@@ -414,12 +482,21 @@ class _WorkerProviderSection extends StatelessWidget {
               title: '${provider.label} · ${l.botWorkerPermissions}',
               provider: provider,
               modes: modes,
-              current: effectivePerm,
+              current: inheritedLabel != null
+                  ? settings.permissionMode
+                  : settings.permissionMode.isEmpty
+                  ? defaultVal
+                  : settings.permissionMode,
+              resetMode: inheritedLabel == null ? null : fallback,
+              resetLabel: inheritedLabel,
               optionKeyPrefix: '${keyPrefix}_permission',
               codexAutoReviewDisabled: codexAutoReviewDisabled,
               onSelected: (selected) => onChanged(
                 settings.copyWith(
-                  permissionMode: selected == defaultVal ? '' : selected,
+                  permissionMode:
+                      inheritedLabel == null && selected == defaultVal
+                      ? ''
+                      : selected,
                 ),
               ),
             ),
@@ -443,21 +520,30 @@ class _WorkerProviderSection extends StatelessWidget {
           provider: provider,
           model: settings.model,
           effort: settings.effort,
+          inherited: inherited,
+          editingDefaults: editingDefaults,
+          savedEffort: savedEffort,
           canSetEffort: canSetEffort,
           keyPrefix: keyPrefix,
-          cardColor: colors.surfaceContainer,
+          cardColor: editingDefaults
+              ? colors.surfaceContainerHigh
+              : colors.surfaceContainer,
           leadingRows: [permissionRow],
           onChanged: enabled
               ? (model, effort) =>
                     onChanged(settings.copyWith(model: model, effort: effort))
               : null,
         ),
-        if (fullAccess)
+        if (fullAccess || restrictedByPolicy)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              l.botFullAccessWarning,
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+              fullAccess
+                  ? l.botFullAccessWarning
+                  : l.codexAutoReviewDisabledByPolicy,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: fullAccess ? colors.error : botSecondaryText(context),
+              ),
             ),
           ),
       ],
@@ -471,6 +557,8 @@ Future<void> _showPermissionSheet({
   required Provider provider,
   required List<String> modes,
   required String current,
+  String? resetLabel,
+  String? resetMode,
   required String optionKeyPrefix,
   required bool codexAutoReviewDisabled,
   required ValueChanged<String> onSelected,
@@ -498,6 +586,28 @@ Future<void> _showPermissionSheet({
                   style: Theme.of(sheetContext).textTheme.titleLarge,
                 ),
               ),
+              if (resetLabel != null && resetMode != null)
+                _PermissionOptionTile(
+                  key: ValueKey('${optionKeyPrefix}_inherit'),
+                  icon: Icons.restore_rounded,
+                  label: resetLabel,
+                  description: _permissionDescription(
+                    l,
+                    provider,
+                    resetMode,
+                    codexAutoReviewDisabled: codexAutoReviewDisabled,
+                  ),
+                  selected: current.isEmpty,
+                  disabled: false,
+                  accentColor: isBotFullAccessPermission(provider, resetMode)
+                      ? cs.error
+                      : cs.primary,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.pop(sheetContext);
+                    onSelected('');
+                  },
+                ),
               for (final mode in modes)
                 _PermissionOptionTile(
                   key: ValueKey('${optionKeyPrefix}_$mode'),

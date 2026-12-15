@@ -2471,6 +2471,35 @@
   "antigravityPermissionsErrorTitle": "Antigravity の許可ルールを読み込めませんでした",
   "panoramaShow360": "360°パノラマで見る",
   "panoramaShowFlat": "通常の画像で見る",
+  "settingsCategoryBot": "Bot",
+  "settingsCategoryBotSummary": "表示方法・並べ替え・ワーカー設定",
+  "botThisDevice": "この端末",
+  "botAllBots": "すべての Bot",
+  "botOtherDevices": "同じ Bridge に接続したほかの端末にも反映されます。",
+  "botShowForSettings": "ストーリー型かボトムタブ型を選ぶと、並べ替えとワーカーの共通設定が使えます。",
+  "botReorderMin": "Bot が2つ以上あると並べ替えられます。",
+  "botWorkerDefaults": "ワーカーの共通設定",
+  "botWorkerDefaultsSummary": "権限・モデル・推論強度",
+  "botWorkerDefaultsHint": "すべての Bot で、ワーカーの起動・再開時に使います。Bot ごとに指定した項目が優先されます。実行中のワーカーには影響しません。",
+  "botWorkerInheritHint": "「共通」を選ぶと「設定 → Bot」の値を使います。共通設定がない項目は既定値に戻ります。",
+  "botWorkerUsesShared": "ワーカーは共通設定を使用",
+  "botWorkerEffort": "推論強度",
+  "botWorkerOverrides": "ワーカーの個別指定あり",
+  "botWorkerFullAccessTitle": "フルアクセスを共通設定にしますか？",
+  "botWorkerFullAccessConfirm": "このプロバイダーの権限を個別に指定していないすべての Bot が対象です。新しく起動・再開するワーカーは、確認なしでコマンドの実行やファイルの編集ができます。",
+  "botWorkerInherited": "共通 · {value}",
+  "@botWorkerInherited": {
+    "placeholders": {
+      "value": { "type": "String" }
+    }
+  },
+  "botWorkerInactiveEffort": "このモデルで「{value}」の対応を確認できないため、保存した指定は使わず、表示中の値で起動します。",
+  "@botWorkerInactiveEffort": {
+    "placeholders": {
+      "value": { "type": "String" }
+    }
+  },
+  "botWorkerModelUnavailable": "選んだモデルをこのプロバイダーで利用できません。別のモデルか「既定」を選んでください。",
   "botDisplay": "Bot の表示方法",
   "botBridge": "Bot を有効にする",
   "botBridgeDetail": "担当プロジェクトの相談・委任・スケジュールを許可します。各端末の表示は別に設定します。",
@@ -2480,7 +2509,7 @@
   "botFirst": "Bots を左に表示",
   "botPaneHint": "マルチペインではストーリー型で表示します。",
   "botHiddenHint": "この端末の入口と報告通知を隠します。スケジュールと worker の承認通知は継続します。",
-  "botHiddenNotice": "Botを非表示にしました。「設定 → 外観」で再表示できます。",
+  "botHiddenNotice": "Botを非表示にしました。「設定 → Bot」で再表示できます。",
   "botMentionSession": "セッションをメンション",
   "botMentionFile": "ファイルをメンション",
   "botNoMentions": "候補がありません。担当プロジェクトの実行中のセッションがここに表示されます。",

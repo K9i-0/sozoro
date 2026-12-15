@@ -228,6 +228,7 @@ class _CategoryList extends StatelessWidget {
       SettingsCategory.appearance,
       SettingsCategory.input,
       SettingsCategory.agents,
+      SettingsCategory.bot,
       SettingsCategory.git,
       SettingsCategory.shortcuts,
     ],
@@ -302,6 +303,7 @@ class _CategoryList extends StatelessWidget {
         state.newSessionTabs,
         antigravity: state.showAntigravityTab,
       ).map((agent) => agent.localizedLabel(l)).join(', '),
+      SettingsCategory.bot => l.settingsCategoryBotSummary,
       SettingsCategory.git => switch (state.gitDiffInteractionMode) {
         GitDiffInteractionMode.quickActions => l.gitDiffQuickActions,
         GitDiffInteractionMode.scrollFirst => l.gitDiffScrollFirst,

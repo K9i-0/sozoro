@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/local_bridge/state/local_bridge_cubit.dart';
 import 'package:ccpocket/features/settings/models/settings_catalog.dart';
 import 'package:ccpocket/features/settings/settings_screen.dart';
@@ -2460,6 +2462,84 @@ void main() {
   });
 
   group('Settings categories', () {
+    for (final wide in [false, true]) {
+      testWidgets(
+        'Bot follows Agents and stays accessible while hidden (wide: $wide)',
+        (tester) async {
+          tester.view.physicalSize = Size(wide ? 1100 : 400, 1024);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          SharedPreferences.setMockInitialValues({
+            'bot_display_v1': 'hidden',
+            'bots_first_v1': true,
+          });
+          final prefs = await SharedPreferences.getInstance();
+          final bridge = _FakeBridgeService(connected: false);
+          final bots = BotCubit(bridge, prefs, () => const {});
+          final settings = _SeededSettingsCubit(prefs, activeMachineId: null);
+          final machines = _createMachineManagerCubit(
+            MachineManagerService(prefs, _FakeSecureStorage()),
+          );
+          addTearDown(bridge.dispose);
+          addTearDown(bots.close);
+          addTearDown(settings.close);
+          addTearDown(machines.close);
+          await tester.pumpWidget(
+            BlocProvider<BotCubit>.value(
+              value: bots,
+              child: await _buildScreen(
+                bridge: bridge,
+                settingsCubit: settings,
+                machineManagerCubit: machines,
+                wide: wide,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          Finder key(String name) => find.byKey(ValueKey(name));
+          final categories = tester
+              .widgetList<ListTile>(find.byType(ListTile))
+              .map((tile) => tile.key)
+              .toList();
+          final agents = categories.indexOf(
+            const ValueKey('settings_category_agents'),
+          );
+          expect(agents, greaterThanOrEqualTo(0));
+          expect(
+            categories[agents + 1],
+            const ValueKey('settings_category_bot'),
+          );
+          await _openCategory(tester, SettingsCategory.appearance);
+          expect(key('bot_display'), findsNothing);
+          await _openCategory(tester, SettingsCategory.bot);
+          expect(key('bot_display'), findsOneWidget);
+          expect(key('bot_tabs_first'), findsNothing);
+          await tester.tap(key('bot_display'));
+          await tester.pumpAndSettle();
+          await tester.tap(key('bot_display_tabs'));
+          await tester.pumpAndSettle();
+          expect(bots.state.display, BotDisplay.tabs);
+          expect(
+            tester.widget<SettingsSwitchTile>(key('bot_tabs_first')).value,
+            isTrue,
+          );
+          expect(prefs.getString('bot_display_v1'), 'tabs');
+          await tester.tap(key('bot_tabs_first'));
+          await tester.pumpAndSettle();
+          expect(prefs.getBool('bots_first_v1'), isFalse);
+          expect(
+            tester.widget<SettingsNavTile>(key('bot_reorder')).onTap,
+            isNull,
+          );
+          expect(
+            tester.widget<SettingsNavTile>(key('bot_worker_defaults')).onTap,
+            isNull,
+          );
+        },
+      );
+    }
+
     test('catalog keeps every setting that the old single list had', () {
       expect(settingsEntries.map((e) => e.id).toSet(), {
         'bridge_machine',
@@ -2481,7 +2561,6 @@ void main() {
         'app_icon',
         'frosted_glass',
         'text_density',
-        'bot_display',
         'multi_pane_breakpoint',
         'code_font',
         'indent_size',
@@ -2506,6 +2585,9 @@ void main() {
         'hide_running_workers',
         'prioritize_pinned_running_sessions',
         'terminal_app',
+        'bot_display',
+        'bot_reorder',
+        'bot_worker_defaults',
         'git_diff_mode',
         'git_diff_auto_landscape',
         'remote_git_status_badge',
@@ -2543,6 +2625,10 @@ void main() {
       expect(ids('dark'), contains('theme'));
       expect(ids('ダーク'), contains('theme'));
       expect(ids('ボット'), contains('bot_display'));
+      expect(ids('bot 推論'), ['bot_worker_defaults']);
+      expect(ids('bot 権限'), ['bot_worker_defaults']);
+      expect(ids('bot order'), ['bot_reorder']);
+      expect(settingsEntryById('bot_display')?.category, SettingsCategory.bot);
       expect(ids('git landscape'), ['git_diff_auto_landscape']);
       expect(ids('   '), isEmpty);
       // Hidden rows are not searchable.

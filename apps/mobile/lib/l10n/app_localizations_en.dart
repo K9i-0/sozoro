@@ -6073,6 +6073,74 @@ class AppLocalizationsEn extends AppLocalizations {
   String get panoramaShowFlat => 'View as flat image';
 
   @override
+  String get settingsCategoryBot => 'Bot';
+
+  @override
+  String get settingsCategoryBotSummary => 'Display, order and worker defaults';
+
+  @override
+  String get botThisDevice => 'This device';
+
+  @override
+  String get botAllBots => 'All bots';
+
+  @override
+  String get botOtherDevices =>
+      'Changes also apply on other devices connected to the same Bridge.';
+
+  @override
+  String get botShowForSettings =>
+      'Choose Stories or Bottom tabs to reorder bots and edit worker defaults.';
+
+  @override
+  String get botReorderMin => 'Create at least two bots to change their order.';
+
+  @override
+  String get botWorkerDefaults => 'Worker defaults';
+
+  @override
+  String get botWorkerDefaultsSummary =>
+      'Permissions, model and reasoning effort';
+
+  @override
+  String get botWorkerDefaultsHint =>
+      'These settings apply when any bot starts or resumes a worker. Each bot can override individual settings. Running workers are unaffected.';
+
+  @override
+  String get botWorkerInheritHint =>
+      'Choose “Shared” to follow Settings → Bot. Unset values use the original defaults.';
+
+  @override
+  String get botWorkerUsesShared => 'Workers use shared settings';
+
+  @override
+  String get botWorkerEffort => 'Reasoning effort';
+
+  @override
+  String get botWorkerOverrides => 'Custom worker settings';
+
+  @override
+  String get botWorkerFullAccessTitle => 'Use full access by default?';
+
+  @override
+  String get botWorkerFullAccessConfirm =>
+      'This affects all bots without a permission override for this provider. New and resumed workers can run commands and edit files without asking for confirmation.';
+
+  @override
+  String botWorkerInherited(String value) {
+    return 'Shared · $value';
+  }
+
+  @override
+  String botWorkerInactiveEffort(String value) {
+    return '“$value” is saved but could not be verified for this model. Workers will use the value shown.';
+  }
+
+  @override
+  String get botWorkerModelUnavailable =>
+      'This provider does not offer the selected model. Choose another model or Default.';
+
+  @override
   String get botDisplay => 'Bot display';
 
   @override
@@ -6103,7 +6171,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botHiddenNotice =>
-      'Bots hidden. Show them again in Settings → Appearance.';
+      'Bots hidden. Show them again in Settings → Bot.';
 
   @override
   String get botMentionSession => 'Mention a session';

@@ -10811,6 +10811,120 @@ abstract class AppLocalizations {
   /// **'通常の画像で見る'**
   String get panoramaShowFlat;
 
+  /// No description provided for @settingsCategoryBot.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot'**
+  String get settingsCategoryBot;
+
+  /// No description provided for @settingsCategoryBotSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'表示方法・並べ替え・ワーカー設定'**
+  String get settingsCategoryBotSummary;
+
+  /// No description provided for @botThisDevice.
+  ///
+  /// In ja, this message translates to:
+  /// **'この端末'**
+  String get botThisDevice;
+
+  /// No description provided for @botAllBots.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべての Bot'**
+  String get botAllBots;
+
+  /// No description provided for @botOtherDevices.
+  ///
+  /// In ja, this message translates to:
+  /// **'同じ Bridge に接続したほかの端末にも反映されます。'**
+  String get botOtherDevices;
+
+  /// No description provided for @botShowForSettings.
+  ///
+  /// In ja, this message translates to:
+  /// **'ストーリー型かボトムタブ型を選ぶと、並べ替えとワーカーの共通設定が使えます。'**
+  String get botShowForSettings;
+
+  /// No description provided for @botReorderMin.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot が2つ以上あると並べ替えられます。'**
+  String get botReorderMin;
+
+  /// No description provided for @botWorkerDefaults.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーの共通設定'**
+  String get botWorkerDefaults;
+
+  /// No description provided for @botWorkerDefaultsSummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'権限・モデル・推論強度'**
+  String get botWorkerDefaultsSummary;
+
+  /// No description provided for @botWorkerDefaultsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'すべての Bot で、ワーカーの起動・再開時に使います。Bot ごとに指定した項目が優先されます。実行中のワーカーには影響しません。'**
+  String get botWorkerDefaultsHint;
+
+  /// No description provided for @botWorkerInheritHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'「共通」を選ぶと「設定 → Bot」の値を使います。共通設定がない項目は既定値に戻ります。'**
+  String get botWorkerInheritHint;
+
+  /// No description provided for @botWorkerUsesShared.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーは共通設定を使用'**
+  String get botWorkerUsesShared;
+
+  /// No description provided for @botWorkerEffort.
+  ///
+  /// In ja, this message translates to:
+  /// **'推論強度'**
+  String get botWorkerEffort;
+
+  /// No description provided for @botWorkerOverrides.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーの個別指定あり'**
+  String get botWorkerOverrides;
+
+  /// No description provided for @botWorkerFullAccessTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'フルアクセスを共通設定にしますか？'**
+  String get botWorkerFullAccessTitle;
+
+  /// No description provided for @botWorkerFullAccessConfirm.
+  ///
+  /// In ja, this message translates to:
+  /// **'このプロバイダーの権限を個別に指定していないすべての Bot が対象です。新しく起動・再開するワーカーは、確認なしでコマンドの実行やファイルの編集ができます。'**
+  String get botWorkerFullAccessConfirm;
+
+  /// No description provided for @botWorkerInherited.
+  ///
+  /// In ja, this message translates to:
+  /// **'共通 · {value}'**
+  String botWorkerInherited(String value);
+
+  /// No description provided for @botWorkerInactiveEffort.
+  ///
+  /// In ja, this message translates to:
+  /// **'このモデルで「{value}」の対応を確認できないため、保存した指定は使わず、表示中の値で起動します。'**
+  String botWorkerInactiveEffort(String value);
+
+  /// No description provided for @botWorkerModelUnavailable.
+  ///
+  /// In ja, this message translates to:
+  /// **'選んだモデルをこのプロバイダーで利用できません。別のモデルか「既定」を選んでください。'**
+  String get botWorkerModelUnavailable;
+
   /// No description provided for @botDisplay.
   ///
   /// In ja, this message translates to:
@@ -10868,7 +10982,7 @@ abstract class AppLocalizations {
   /// No description provided for @botHiddenNotice.
   ///
   /// In ja, this message translates to:
-  /// **'Botを非表示にしました。「設定 → 外観」で再表示できます。'**
+  /// **'Botを非表示にしました。「設定 → Bot」で再表示できます。'**
   String get botHiddenNotice;
 
   /// No description provided for @botMentionSession.

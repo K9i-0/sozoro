@@ -6,7 +6,6 @@ import '../../../l10n/app_localizations.dart';
 import '../../../models/app_icon.dart';
 import '../../../router/app_router.dart';
 import '../../../services/revenuecat_service.dart';
-import '../../bots/bot_settings_tile.dart';
 import '../code_font_settings_screen.dart';
 import '../models/settings_catalog.dart';
 import '../state/settings_cubit.dart';
@@ -128,10 +127,6 @@ class AppearanceSettingsSection extends StatelessWidget {
                 value: state.textScale,
                 onChanged: cubit.setTextScale,
               ),
-            ),
-            const SettingsItem(
-              id: SettingsEntryIds.botDisplay,
-              child: BotSettingsTile(),
             ),
             SettingsItem(
               id: SettingsEntryIds.multiPaneBreakpoint,
