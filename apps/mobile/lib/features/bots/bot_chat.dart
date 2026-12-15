@@ -98,10 +98,10 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   String? _marked;
   late final BotChatDraft _draft;
   final _chromeVisibility = ChatChromeVisibilityController();
-  bool _composerFocused = false;
   bool _workerPanelExpanded = false;
   bool _chromeEnabled = false;
-  bool _chromeBaseForceVisible = false;
+  bool _keyboardVisible = false;
+  bool _hasBanner = false;
   bool _showLatest = false;
   bool _returning = false;
   final _scroll = ScrollController(keepScrollOffset: false);
@@ -114,17 +114,14 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
         _draft.images.value.isNotEmpty ||
         _draft.media.value.isNotEmpty ||
         _draft.projects.value.isNotEmpty ||
-        _draft.sending.value ||
         _draft.instruction != null ||
         _draft.schedule != null ||
         _draft.shared != null;
+    _chromeVisibility.setHasDraft(hasDraft);
     _chromeVisibility.setConstraints(
       enabled: _chromeEnabled,
-      forceVisible:
-          _chromeBaseForceVisible ||
-          _composerFocused ||
-          _workerPanelExpanded ||
-          hasDraft,
+      keyboardVisible: _keyboardVisible,
+      forceVisible: _hasBanner || _workerPanelExpanded || _draft.sending.value,
     );
   }
 
@@ -441,7 +438,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     final isSinglePane =
         WorkspaceShellScreen.maybeOf(context)?.isSinglePane ?? true;
     final available = state.visible && thread != null && !missing;
-    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    _keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final rawAppBar = AppBar(
       automaticallyImplyLeading: false,
       backgroundColor: Colors.transparent,
@@ -518,7 +515,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
 
     if (!available) {
       _chromeEnabled = false;
-      _chromeBaseForceVisible = true;
       _syncChromeConstraints();
     }
 
@@ -527,7 +523,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
       extendBodyBehindAppBar: available,
       appBar: isSinglePane && available
           ? CollapsibleChatAppBar(
-              hiddenListenable: _chromeVisibility,
+              hiddenListenable: _chromeVisibility.headerHidden,
               showStatusBarScrim: true,
               child: rawAppBar,
             )
@@ -577,15 +573,14 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                           ? unobscuredHeight * .25
                           : 0.0;
                       _chromeEnabled = isSinglePane;
-                      _chromeBaseForceVisible = keyboardVisible || hasBanner;
+                      _hasBanner = hasBanner;
                       _syncChromeConstraints();
 
                       return FloatingComposerLayout(
-                        chromeHiddenListenable: _chromeVisibility,
-                        onComposerFocusChanged: (focused) {
-                          _composerFocused = focused;
-                          _syncChromeConstraints();
-                        },
+                        chromeHiddenListenable:
+                            _chromeVisibility.composerHidden,
+                        onComposerFocusChanged:
+                            _chromeVisibility.setComposerFocused,
                         content: Column(
                           children: [
                             if (hasBanner) SizedBox(height: headerHeight),
@@ -639,7 +634,8 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                 instructionActive: _draft.instruction != null,
                                 scheduleActive: _draft.schedule != null,
                                 topInset: hasBanner ? 0 : headerHeight,
-                                chromeHiddenListenable: _chromeVisibility,
+                                chromeHiddenListenable:
+                                    _chromeVisibility.composerHidden,
                                 onExpandedChanged: (expanded) {
                                   _workerPanelExpanded = expanded;
                                   _syncChromeConstraints();
@@ -658,11 +654,10 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                   focus: _focus,
                                   jump: _jump,
                                   scroll: _scroll,
+                                  chromeVisibility: _chromeVisibility,
                                   onInstruct: _instructWorker,
                                   onScheduleApproved: _handleScheduleApproved,
                                   onSendScheduleError: _handleSendScheduleError,
-                                  onScrollNotification: _chromeVisibility
-                                      .handleScrollNotification,
                                 ),
                               ),
                             ),
@@ -960,18 +955,17 @@ class _Timeline extends StatelessWidget {
     required this.focus,
     required this.jump,
     required this.scroll,
+    required this.chromeVisibility,
     required this.onInstruct,
-    required this.onScrollNotification,
     this.onScheduleApproved,
     this.onSendScheduleError,
   });
   final ScrollController scroll;
+  final ChatChromeVisibilityController chromeVisibility;
   final BotThread thread;
   final String? focus;
   final ValueChanged<String?> jump;
   final ValueChanged<BotSource> onInstruct;
-  final bool Function(ScrollNotification notification, {bool reverse})
-  onScrollNotification;
   final ValueChanged<BotOperation>? onScheduleApproved;
   final void Function(String errorPrompt, BotScheduleTarget target)?
   onSendScheduleError;
@@ -993,6 +987,24 @@ class _Timeline extends StatelessWidget {
       );
     }
     final index = items.indexWhere((item) => item.id == focus);
+    // Switching ScrollView.keyboardDismissBehavior on focus would replace
+    // the Scrollable and reset its offset. Keep the tree stable and apply
+    // the usual onDrag dismissal here unless the composer owns the gesture.
+    bool onScroll(ScrollNotification notification) {
+      if (notification is ScrollUpdateNotification &&
+          notification.dragDetails != null &&
+          !chromeVisibility.keepComposerFocus) {
+        final scope = FocusScope.of(context);
+        if (scope.hasFocus && !scope.hasPrimaryFocus) {
+          FocusManager.instance.primaryFocus?.unfocus();
+        }
+      }
+      return chromeVisibility.handleScrollNotification(
+        notification,
+        reverse: index == -1,
+      );
+    }
+
     Widget entry(int i) {
       final item = items[i];
       return Padding(
@@ -1027,13 +1039,12 @@ class _Timeline extends StatelessWidget {
         if (index == -1) {
           final totalCount = items.length + (showBusy ? 1 : 0);
           return NotificationListener<ScrollNotification>(
-            onNotification: (notification) =>
-                onScrollNotification(notification, reverse: true),
+            onNotification: onScroll,
             child: ListView.builder(
               key: ValueKey(('bot_timeline', thread.bot.id)),
               reverse: true,
               controller: scroll,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
               padding: EdgeInsets.only(
                 top: headerInset + 8,
                 bottom: bottomPadding,
@@ -1052,13 +1063,12 @@ class _Timeline extends StatelessWidget {
         final center = ValueKey(('bot_focus', focus));
         final trailingCount = items.length - index;
         return NotificationListener<ScrollNotification>(
-          onNotification: (notification) =>
-              onScrollNotification(notification, reverse: false),
+          onNotification: onScroll,
           child: CustomScrollView(
             key: ValueKey(('timeline', focus)),
             center: center,
             anchor: box.maxHeight == 0 ? 0 : headerInset / box.maxHeight,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: headerInset)),
               SliverList.builder(

@@ -1,5 +1,4 @@
-import 'package:flutter/foundation.dart'
-    show ValueListenable, visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -16,8 +15,7 @@ const Curve kChatChromeAnimationCurve = Curves.easeOutCubic;
 ///
 /// Responds only to user-initiated vertical scroll gestures, ignoring
 /// programmatic jumps and streaming auto-scroll.
-class ChatChromeVisibilityController extends ChangeNotifier
-    implements ValueListenable<bool> {
+class ChatChromeVisibilityController {
   ChatChromeVisibilityController({
     this.hideScrollThreshold = 48.0,
     this.showScrollThreshold = 64.0,
@@ -37,35 +35,59 @@ class ChatChromeVisibilityController extends ChangeNotifier
   /// Minimum total scrollable extent required before hiding is allowed.
   final double minScrollableExtent;
 
+  final _headerHidden = ValueNotifier(false);
+  final _composerHidden = ValueNotifier(false);
   bool _hidden = false;
   bool _enabled = true;
   bool _forceVisible = false;
+  bool _keyboardVisible = false;
+  bool _composerFocused = false;
+  bool _hasDraft = false;
   bool _userScrollActive = false;
   double _accumulatedTowardPast = 0.0;
   bool _disposed = false;
   bool _notifyScheduled = false;
 
-  /// Whether the chrome is currently hidden.
-  @override
-  bool get value => _hidden;
-
+  /// The AppBar and top overlays follow the transcript even while typing.
+  ValueListenable<bool> get headerHidden => _headerHidden;
+  ValueListenable<bool> get composerHidden => _composerHidden;
   bool get isHidden => _hidden;
-  bool get isVisible => !_hidden;
 
-  @visibleForTesting
-  bool get enabled => _enabled;
+  /// Only the active chat composer opts out of dismiss-on-scroll.
+  bool get keepComposerFocus => _enabled && _composerFocused;
 
-  @visibleForTesting
-  bool get forceVisible => _forceVisible;
+  // Preserve both bars for an inactive draft or another field's keyboard.
+  bool get _pinned =>
+      !_enabled ||
+      _forceVisible ||
+      (!_composerFocused && (_hasDraft || _keyboardVisible));
 
-  /// Updates external constraints (single-pane mode, focus, keyboard, draft,
-  /// approval overlays). Safe to call during `build`.
-  void setConstraints({required bool enabled, required bool forceVisible}) {
+  /// Updates external constraints (single-pane mode, keyboard, approval
+  /// overlays). Safe to call during `build`.
+  void setConstraints({
+    required bool enabled,
+    required bool forceVisible,
+    bool keyboardVisible = false,
+  }) {
     _enabled = enabled;
     _forceVisible = forceVisible;
-    if ((!_enabled || _forceVisible) && _hidden) {
-      _accumulatedTowardPast = 0.0;
-      _setHidden(false, deferIfBuilding: true);
+    _keyboardVisible = keyboardVisible;
+    if (_pinned) show();
+  }
+
+  void setHasDraft(bool hasDraft) {
+    if (_hasDraft == hasDraft) return;
+    _hasDraft = hasDraft;
+    if (_pinned) show();
+  }
+
+  void setComposerFocused(bool focused) {
+    if (_composerFocused == focused) return;
+    _composerFocused = focused;
+    if (_pinned) {
+      show();
+    } else {
+      _syncVisibility(deferIfBuilding: true);
     }
   }
 
@@ -124,8 +146,7 @@ class ChatChromeVisibilityController extends ChangeNotifier
         ? (metrics.pixels - metrics.minScrollExtent)
         : (metrics.maxScrollExtent - metrics.pixels);
 
-    if (!_enabled ||
-        _forceVisible ||
+    if (_pinned ||
         scrollableExtent < minScrollableExtent ||
         distanceFromLatest <= nearLatestThreshold) {
       _accumulatedTowardPast = 0.0;
@@ -168,6 +189,11 @@ class ChatChromeVisibilityController extends ChangeNotifier
   void _setHidden(bool next, {bool deferIfBuilding = false}) {
     if (_disposed || _hidden == next) return;
     _hidden = next;
+    _syncVisibility(deferIfBuilding: deferIfBuilding);
+  }
+
+  void _syncVisibility({required bool deferIfBuilding}) {
+    if (_disposed) return;
     if (deferIfBuilding &&
         SchedulerBinding.instance.schedulerPhase ==
             SchedulerPhase.persistentCallbacks) {
@@ -175,18 +201,23 @@ class ChatChromeVisibilityController extends ChangeNotifier
         _notifyScheduled = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _notifyScheduled = false;
-          if (!_disposed) notifyListeners();
+          if (!_disposed) _publishVisibility();
         });
       }
     } else {
-      notifyListeners();
+      _publishVisibility();
     }
   }
 
-  @override
+  void _publishVisibility() {
+    _headerHidden.value = _hidden;
+    _composerHidden.value = _hidden && !_composerFocused;
+  }
+
   void dispose() {
     _disposed = true;
-    super.dispose();
+    _headerHidden.dispose();
+    _composerHidden.dispose();
   }
 }
 
@@ -287,13 +318,22 @@ class CollapsibleChatAppBar extends StatelessWidget
 /// Creates and disposes a [ChatChromeVisibilityController] scoped to [resetKey]
 /// (e.g. the active session ID), resetting visibility whenever [resetKey]
 /// changes.
-ChatChromeVisibilityController useChatChromeVisibility(Object? resetKey) {
+ChatChromeVisibilityController useChatChromeVisibility(
+  Object? resetKey,
+  TextEditingController input,
+) {
   final controller = useMemoized(ChatChromeVisibilityController.new);
   useEffect(() => controller.dispose, const []);
   useEffect(() {
     controller.reset();
     return null;
   }, [resetKey]);
+  useEffect(() {
+    void syncDraft() => controller.setHasDraft(input.text.trim().isNotEmpty);
+    syncDraft();
+    input.addListener(syncDraft);
+    return () => input.removeListener(syncDraft);
+  }, [input]);
   return controller;
 }
 

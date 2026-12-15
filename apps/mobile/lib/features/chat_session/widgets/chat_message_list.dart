@@ -595,6 +595,9 @@ class ChatMessageList extends StatefulWidget {
   /// Notifies scroll tracking when lazy layout changes the reachable extent.
   final VoidCallback? onScrollMetricsChanged;
 
+  /// Read at gesture time so focus changes need no transcript rebuild.
+  final bool Function()? keepKeyboardOnScroll;
+
   const ChatMessageList({
     super.key,
     required this.sessionId,
@@ -608,6 +611,7 @@ class ChatMessageList extends StatefulWidget {
     required this.collapseToolResults,
     this.scrollToUserEntry,
     this.onScrollMetricsChanged,
+    this.keepKeyboardOnScroll,
     this.topPadding = 36,
     this.bottomPadding = 8,
     this.projectPath,
@@ -1242,6 +1246,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
             if (notification is UserScrollNotification &&
                 notification.direction != ScrollDirection.idle &&
                 !isDesktopPlatform &&
+                widget.keepKeyboardOnScroll?.call() != true &&
                 isEditableTextFocused() &&
                 !FloatingComposerStatus.isFloatingOf(context)) {
               FocusScope.of(context).unfocus();
