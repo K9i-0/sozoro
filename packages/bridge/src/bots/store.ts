@@ -2,13 +2,16 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { type BotMessage, type BotRecord, type BotOperation, requireBot } from "./protocol.js";
+import {
+  type BotMessage, type BotRecord, type BotOperation, type BotWorkerDefaults, requireBot, workerDefaultsSchema,
+} from "./protocol.js";
 import { migrateWatchToSchedule, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt } from "./schedule-time.js";
 
 interface Registry {
   version: 1;
   hasCreatedBot?: boolean;
+  workerDefaults?: BotWorkerDefaults;
   bots: BotRecord[];
   operations: BotOperation[];
   // Keep old ids hidden even after resetting or deleting their bot.
@@ -47,6 +50,11 @@ export const waitingForReply = (op: BotOperation): boolean =>
  */
 export class BotStore {
   hasCreatedBot = false;
+  workerDefaults: BotWorkerDefaults = {
+    version: 0,
+    codex: { model: "", effort: "", permissionMode: "" },
+    antigravity: { model: "", effort: "", permissionMode: "" },
+  };
   readonly bots: BotRecord[];
   readonly operations: BotOperation[];
   readonly privateThreads: Set<string>;
@@ -92,6 +100,7 @@ export class BotStore {
           Array.isArray(data.operations) && data.operations.every(op => op?.action?.kind) &&
           Array.isArray(data.privateThreads), "invalid_store");
         this.bots = data.bots;
+        if (data.workerDefaults !== undefined) this.workerDefaults = workerDefaultsSchema.parse(data.workerDefaults);
         this.hasCreatedBot = !!data.hasCreatedBot || this.bots.length > 0;
         for (const bot of this.bots) {
           bot.schedules ??= [];
@@ -282,7 +291,14 @@ export class BotStore {
     }
   }
 
-  save(updated?: BotRecord): void {
+  saveWorkerDefaults(next: BotWorkerDefaults): void {
+    requireBot(next.version === this.workerDefaults.version, "version_conflict");
+    const snapshot = { ...next, version: next.version + 1 };
+    this.save(undefined, snapshot);
+    this.workerDefaults = snapshot;
+  }
+
+  save(updated?: BotRecord, workerDefaults = this.workerDefaults): void {
     requireBot(this.available, "invalid_store");
     this.workerIndex = undefined;
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
@@ -293,6 +309,7 @@ export class BotStore {
     const snapshot: Registry = {
       version: 1,
       hasCreatedBot: this.hasCreatedBot,
+      workerDefaults,
       bots: updated ? this.bots.map(bot => bot.id === updated.id ? updated : bot) : this.bots,
       operations: this.operations,
       privateThreads: [...this.privateThreads],

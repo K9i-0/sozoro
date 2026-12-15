@@ -710,7 +710,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(app.messages.some(m => m.type === "bot_update" && m.botId === botId)).toBe(true);
       expect(bridge.bots.capabilities).toEqual([
         "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-        "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1",
+        "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1", "bot_worker_defaults_v1",
       ]);
       app.send({ type: "bot_request", requestId: "second",
         command: { ...command, config: { ...command.config, name: "Second" } } });
@@ -720,11 +720,24 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       peer.send({ type: "bot_request", requestId: "initial", command: { op: "list" } });
       await vi.waitFor(() => expect(peer.messages.find(m => m.requestId === "initial")?.result.bots)
         .toMatchObject([{ id: botId }, { id: secondId }]));
+      const workerDefaults = {
+        version: 0, codex: { model: bridge.codexModels[0], effort: "", permissionMode: "default" },
+        antigravity: { model: "", effort: "", permissionMode: "acceptEdits" },
+      };
+      app.send({ type: "bot_request", requestId: "defaults", command: { op: "setWorkerDefaults", workerDefaults } });
+      await vi.waitFor(() => expect(peer.messages).toContainEqual({
+        type: "bot_update", botId: "", reason: "worker_defaults",
+      }));
+      expect(app.messages.find(m => m.requestId === "defaults")?.result.workerDefaults)
+        .toEqual({ ...workerDefaults, version: 1 });
+      expect(legacy.messages.some(m => m.type.startsWith("bot_"))).toBe(false);
       app.send({ type: "bot_request", requestId: "move", command: { op: "reorder", botId, beforeId: null } });
       await vi.waitFor(() => expect(peer.messages).toContainEqual({ type: "bot_update", botId }));
       peer.send({ type: "bot_request", requestId: "after", command: { op: "list" } });
       await vi.waitFor(() => expect(peer.messages.find(m => m.requestId === "after")?.result.bots)
         .toMatchObject([{ id: secondId }, { id: botId }]));
+      expect(peer.messages.find(m => m.requestId === "after").result.workerDefaults)
+        .toEqual({ ...workerDefaults, version: 1 });
       app.send({ type: "bot_request", requestId: "invalid", command: { op: "chat", botId, text: "" } });
       await vi.waitFor(() => expect(app.messages).toContainEqual({
         type: "bot_response", requestId: "invalid", botId, error: "invalid_arguments",

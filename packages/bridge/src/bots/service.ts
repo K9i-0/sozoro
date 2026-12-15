@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { WebSocket } from "ws";
 import type { BridgeWebSocketServer } from "../websocket.js";
-import { normalizeCodexReasoningEffortForModel } from "../codex-process.js";
 import { summarizeMediaAttachments } from "../media-attachments.js";
 import { sendBotPush } from "../websocket/push-notifications.js";
 import { isHandoffInProgress } from "../websocket/handlers/session-handoff.js";
@@ -18,7 +17,7 @@ import { ProjectActions } from "./project-actions.js";
 import { ledgerPastSessions, listBotPastSessions, needsInterruptionReview, readBotPastSession } from "./past-sessions.js";
 import {
   type BotFiles, type BotCommand, type BotConfig, type BotOperation, type BotPermissionMode, type BotRecord,
-  type BotSchedule, type BotWatch, type BotWorkerSettings,
+  type BotSchedule, type BotWatch, type BotWorkerDefaults, type BotWorkerSettings,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext,
 } from "./protocol.js";
 import { type BotAgent, INSTRUCTIONS, ProviderAgent, TOOL_VERSION } from "./provider.js";
@@ -28,6 +27,7 @@ import {
 import { BotScope, sameRoots } from "./scope.js";
 import { appendBotMessage, atomicWrite, BotStore, waitingForReply } from "./store.js";
 import { TurnImages } from "./worker-images.js";
+import { botModelEfforts } from "./worker-settings.js";
 import { botTools } from "./tools.js";
 import { describeCheck, type runCheck, WatchRunner } from "./watches.js";
 
@@ -98,12 +98,10 @@ function normalizeWorkerSettings(
     const prev = previous?.codex;
     if (input === undefined) return prev;
     const model = input.model !== undefined ? (input.model || undefined) : prev?.model;
-    const effort = input.effort !== undefined
-      ? (input.effort || undefined)
-      : (model === prev?.model ? prev?.effort : undefined);
+    const effort = input.effort !== undefined ? (input.effort || undefined) : prev?.effort;
     const permissionMode = input.permissionMode === undefined
       ? prev?.permissionMode
-      : (input.permissionMode === "" || input.permissionMode === "autoReview" ? undefined : input.permissionMode);
+      : (input.permissionMode || undefined);
     if (!model && !effort && !permissionMode) return undefined;
     return {
       ...(model ? { model } : {}),
@@ -116,12 +114,10 @@ function normalizeWorkerSettings(
     const prev = previous?.antigravity;
     if (input === undefined) return prev;
     const model = input.model !== undefined ? (input.model || undefined) : prev?.model;
-    const effort = input.effort !== undefined
-      ? (input.effort || undefined)
-      : (model === prev?.model ? prev?.effort : undefined);
+    const effort = input.effort !== undefined ? (input.effort || undefined) : prev?.effort;
     const permissionMode = input.permissionMode === undefined
       ? prev?.permissionMode
-      : (input.permissionMode === "" || input.permissionMode === "auto" ? undefined : input.permissionMode);
+      : (input.permissionMode || undefined);
     if (!model && !effort && !permissionMode) return undefined;
     return {
       ...(model ? { model } : {}),
@@ -223,7 +219,7 @@ export class BotService {
   get capabilities(): string[] {
     return this.active ? [
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1",
+      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1", "bot_worker_defaults_v1",
       ...(this.callsEnabled ? ["bot_calls_v1"] : []),
     ] : [];
   }
@@ -508,26 +504,44 @@ export class BotService {
     return projects.flatMap(p => p.folderPath && config.projectIds.includes(p.id) ? [p.folderPath] : []);
   }
 
-  private async validateModelEffort(
+  private async validateModel(
     provider: BotConfig["provider"],
-    model: string | undefined,
-    effort: string | undefined,
-    previousModel?: string,
-    previousEffort?: string,
+    selection: { model?: string; effort?: string } | undefined,
+    previous: { model?: string; effort?: string } | undefined,
+    scope: "bot" | "worker" | "defaults",
+    inheritedModel?: string,
   ) {
-    // Keep unrelated edits possible if a saved model is no longer advertised.
-    if (!effort || ((previousModel || "") === (model || "") && (previousEffort || "") === effort)) return;
-    requireBot(model, "unsupported_effort");
-    if (provider === "codex") {
-      requireBot(this.server.codexModels.includes(model) &&
-        !this.server.codexFallbackEffortModels.includes(model) &&
-        this.server.codexModelReasoningEfforts[model]?.includes(effort) &&
-        normalizeCodexReasoningEffortForModel(model, effort) === effort, "unsupported_effort");
-    } else {
-      const catalog = await this.server.antigravityCatalog().catch(() => undefined);
-      requireBot(catalog?.modelOptions.some(option =>
-        option.id === model && option.thoughtLevels.includes(effort)), "unsupported_effort");
+    const { model, effort } = selection ?? {};
+    // Keep unrelated edits possible even when an old model is no longer listed.
+    if ((model || "") === (previous?.model || "") && (!effort || effort === previous?.effort)) return;
+    if (!effort && (!model || scope === "bot")) return;
+    // Returning just the model to inheritance may leave an existing effort dormant.
+    if (scope === "worker" && !model && effort === previous?.effort) return;
+    const effectiveModel = model || inheritedModel;
+    requireBot(effectiveModel, "unsupported_effort");
+    const catalog = provider === "antigravity"
+      ? await this.server.antigravityCatalog().catch(() => undefined) : undefined;
+    const levels = botModelEfforts(this.server, provider, effectiveModel, catalog);
+    if (effort) requireBot(levels?.includes(effort), "unsupported_effort");
+    else requireBot(levels, "unsupported_model");
+  }
+
+  private async setWorkerDefaults(next: BotWorkerDefaults, confirmFullAccess?: boolean) {
+    const previous = this.store.workerDefaults;
+    requireBot(previous.version === next.version, "version_conflict");
+    if ((next.codex.permissionMode === "fullAccess" && previous.codex.permissionMode !== "fullAccess") ||
+        (next.antigravity.permissionMode === "bypassPermissions" && previous.antigravity.permissionMode !== "bypassPermissions")) {
+      requireBot(confirmFullAccess, "invalid_arguments");
     }
+    for (const provider of ["codex", "antigravity"] as const) {
+      await this.validateModel(provider, next[provider], previous[provider], "defaults");
+    }
+    requireBot(this.active, "disabled");
+    // Commit against the original version after any asynchronous catalog read.
+    this.store.saveWorkerDefaults(next);
+    // A list-wide invalidation also works before the very first bot exists.
+    this.server.broadcast({ type: "bot_update", botId: "", reason: "worker_defaults" });
+    return { workerDefaults: this.store.workerDefaults };
   }
 
   private async edit(cmd: Extract<BotCommand, { op: "create" | "update" }>) {
@@ -537,29 +551,38 @@ export class BotService {
     }
     const permissionMode = normalizeBotPermissionMode(cmd.config.provider, cmd.config.permissionMode, existing?.permissionMode);
     const workerSettings = normalizeWorkerSettings(cmd.config.workerSettings, existing?.workerSettings);
-    await this.validateModelEffort(
-      cmd.config.provider,
-      cmd.config.model,
-      cmd.config.effort,
-      existing?.model,
-      existing?.effort,
-    );
-    await this.validateModelEffort(
-      "codex",
-      workerSettings?.codex?.model,
-      workerSettings?.codex?.effort,
-      existing?.workerSettings?.codex?.model,
-      existing?.workerSettings?.codex?.effort,
-    );
-    await this.validateModelEffort(
-      "antigravity",
-      workerSettings?.antigravity?.model,
-      workerSettings?.antigravity?.effort,
-      existing?.workerSettings?.antigravity?.model,
-      existing?.workerSettings?.antigravity?.effort,
-    );
+    await this.validateModel(cmd.config.provider, cmd.config, existing, "bot");
+    const defaults = this.store.workerDefaults;
+    for (const provider of ["codex", "antigravity"] as const) {
+      await this.validateModel(
+        provider, workerSettings?.[provider], existing?.workerSettings?.[provider], "worker", defaults[provider].model,
+      );
+    }
     const icon = await prepareIcon(cmd.icon, this.store.root);
     requireBot(this.active);
+    if (cmd.workerDefaultsVersion !== undefined) {
+      requireBot(cmd.workerDefaultsVersion === this.store.workerDefaults.version, "version_conflict");
+    } else {
+      // Older clients show "Auto" for empty modes. Require a client that
+      // showed the live defaults before creating or resetting to elevated modes.
+      for (const provider of ["codex", "antigravity"] as const) {
+        const shared = this.store.workerDefaults[provider].permissionMode;
+        const clearing = !workerSettings?.[provider]?.permissionMode &&
+          (!existing || existing.workerSettings?.[provider]?.permissionMode);
+        if (clearing &&
+            (shared === "fullAccess" || shared === "bypassPermissions" || shared === "acceptEdits")) {
+          throw new BotError("unsupported");
+        }
+      }
+    }
+    if (defaults !== this.store.workerDefaults) {
+      for (const provider of ["codex", "antigravity"] as const) {
+        const own = workerSettings?.[provider];
+        if (!own?.model && own?.effort && own.effort !== existing?.workerSettings?.[provider]?.effort) {
+          requireBot(defaults[provider].model === this.store.workerDefaults[provider].model, "version_conflict");
+        }
+      }
+    }
     const folders = this.validate(cmd.config);
     const bot: BotRecord = cmd.op === "create" ? {
       ...cmd.config, permissionMode, workerSettings, persona: cmd.config.persona ?? "", id: randomUUID(), version: 0, updatedAt: Date.now(), messages: [], watches: [], schedules: [],
@@ -634,7 +657,12 @@ export class BotService {
     this.reconcileScope();
     switch (cmd.op) {
       case "list":
-        return { firstBot: !this.store.hasCreatedBot, bots: this.store.bots.map(bot => this.summary(bot)), projects: this.scope.projects() };
+        return {
+          firstBot: !this.store.hasCreatedBot, bots: this.store.bots.map(bot => this.summary(bot)),
+          projects: this.scope.projects(), workerDefaults: this.store.workerDefaults,
+        };
+      case "setWorkerDefaults":
+        return this.setWorkerDefaults(cmd.workerDefaults, cmd.confirmFullAccess);
       case "notifications": {
         const token = this.server.botTokensByClient.get(ws);
         if (cmd.enabled) this.subscriptions.add(ws);

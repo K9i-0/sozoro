@@ -48,7 +48,7 @@ sozoro-bridge --version
 | Environment Variable | Default | Description |
 |---------------------|---------|-------------|
 | `BRIDGE_PORT` | `8765` | WebSocket port |
-| `BRIDGE_BOTS` | Enabled | Bots stay hidden on each device until you choose Stories or Bottom tabs in Settings → Appearance → Bot display. Set to `0` or `false` to disable bots and their watches across the Bridge. The Mac setting applies immediately. |
+| `BRIDGE_BOTS` | Enabled | Bots stay hidden on each device until you choose Stories or Bottom tabs in Settings → Bot → Bot display. Bot order and worker defaults for permissions, model and reasoning effort apply across devices using this Bridge. Individual bots can override each worker setting per provider. Set to `0` or `false` to disable bots and their watches across the Bridge. The Mac setting applies immediately. |
 | `BRIDGE_BOT_CALLS` | Disabled | Set to `1` to enable experimental Codex voice calls when bots are enabled. |
 | `BRIDGE_IDLE_SESSION_TTL_MINUTES` | Disabled | Automatically stop idle sessions after this many minutes. Only a finite positive number enables this; unset, empty, zero, negative, or invalid values disable it. The 30-idle-session retention cap still applies. |
 | `BRIDGE_NOTIFY_GOAL_TURN_COMPLETED` | `false` | Set exactly to `true` to notify intermediate Codex turns while a Goal is active. Goal completion, blockers, limits, approvals and errors remain enabled. Read at session creation; restart Bridge to apply to all sessions. |
