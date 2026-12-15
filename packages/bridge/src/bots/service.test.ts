@@ -406,6 +406,138 @@ describe("bot model settings", () => {
   });
 });
 
+describe("shared worker defaults", () => {
+  const empty = { model: "", effort: "", permissionMode: "" };
+  const initial = { version: 0, codex: empty, antigravity: empty };
+  const defaults = {
+    version: 0, codex: { model: "gpt-a", effort: "high", permissionMode: "autoReview" },
+    antigravity: { model: "flash", effort: "low", permissionMode: "default" },
+  };
+  async function setup() {
+    const env = await fixture();
+    env.server.codexModels = ["gpt-a", "gpt-b"];
+    env.server.codexModelReasoningEfforts = { "gpt-a": ["low", "high"], "gpt-b": ["low"] };
+    env.server.antigravityCatalog = vi.fn().mockResolvedValue({
+      modelOptions: [{ id: "flash", thoughtLevels: ["low"] }],
+    });
+    const save = (workerDefaults: unknown) => env.request({ op: "setWorkerDefaults", workerDefaults });
+    return { ...env, save };
+  }
+
+  it("stores one snapshot across clients and restarts without rewriting old or new profiles", async () => {
+    const { bot, store, command, config, request, server, save } = await setup();
+    const explicit = {
+      codex: { model: "gpt-b", effort: "low", permissionMode: "default" },
+      antigravity: { permissionMode: "acceptEdits" },
+    };
+    await command("update", { version: bot.version, config: { ...config, workerSettings: explicit } });
+    const { version, updatedAt } = bot;
+    expect(await request({ op: "list" })).toMatchObject({ workerDefaults: initial });
+    const saved = { ...defaults, version: 1 };
+    expect(await save(defaults)).toEqual({ workerDefaults: saved });
+    expect(server.broadcast).toHaveBeenLastCalledWith({ type: "bot_update", botId: "", reason: "worker_defaults" });
+    expect(bot).toMatchObject({ version, updatedAt, workerSettings: explicit });
+    await command("update", { version, config: { ...config, name: "Renamed" } });
+    await request({ op: "create", config: { ...config, name: "Bob" } });
+    expect(await request({ op: "list" }, {} as WebSocket)).toMatchObject({
+      workerDefaults: saved, bots: [{ workerSettings: explicit }, { workerSettings: { codex: empty, antigravity: empty } }],
+    });
+    const restored = new BotStore(store.root);
+    expect(restored.workerDefaults).toEqual(saved);
+    expect(restored.bot(bot.id).workerSettings).toEqual(explicit);
+    expect(restored.bots[1].workerSettings).toBeUndefined();
+    await save({ ...initial, version: 1 });
+    expect(new BotStore(store.root).workerDefaults).toEqual({ ...initial, version: 2 });
+    expect(bot.workerSettings).toEqual(explicit);
+  });
+
+  it("validates effort-only overrides against the inherited model and keeps them separate", async () => {
+    const { bot, command, config, save } = await setup();
+    const update = (codex: unknown) => command("update", {
+      version: bot.version, config: { ...config, workerSettings: { codex } },
+    });
+    await expect(update({ effort: "low" })).rejects.toThrow("unsupported_effort");
+    await save(defaults);
+    await expect(update({ effort: "medium" })).rejects.toThrow("unsupported_effort");
+    await update({ model: "", effort: "high", permissionMode: "default" });
+    expect(bot.workerSettings?.codex).toEqual({ effort: "high", permissionMode: "default" });
+    await save({ ...defaults, version: 1, codex: { ...empty, model: "gpt-b", effort: "low" } });
+    await update({ permissionMode: "default" });
+    expect(bot.workerSettings?.codex).toEqual({ effort: "high", permissionMode: "default" });
+    await update({ effort: "" });
+    expect(bot.workerSettings?.codex).toEqual({ permissionMode: "default" });
+    await update({ model: "gpt-b" });
+    await update({ model: "" });
+    expect(bot.workerSettings?.codex).toEqual({ permissionMode: "default" });
+  });
+
+  it("rejects incomplete snapshots, crossed providers, unknown models and unadvertised efforts", async () => {
+    const { save, store, server } = await setup();
+    expect(() => save({ ...defaults, codex: { model: "gpt-a", effort: "high" } })).toThrow();
+    expect(() => save({ ...defaults, antigravity: { ...empty, permissionMode: "autoReview" } })).toThrow();
+    for (const permissionMode of ["auto", "bypassPermissions", "acceptEdits"]) {
+      expect(() => save({ ...defaults, codex: { ...defaults.codex, permissionMode } })).toThrow();
+    }
+    expect(() => save({ ...defaults, claude: empty })).toThrow();
+    await expect(save({ ...defaults, codex: { ...empty, model: "flash" } })).rejects.toThrow("unsupported_model");
+    await expect(save({ ...defaults, antigravity: { ...empty, model: "gpt-a" } })).rejects.toThrow("unsupported_model");
+    await expect(save({ ...defaults, antigravity: { ...empty, effort: "low" } })).rejects.toThrow("unsupported_effort");
+    await expect(save({ ...defaults, antigravity: { ...empty, model: "flash", effort: "high" } })).rejects.toThrow("unsupported_effort");
+    server.codexFallbackEffortModels = ["gpt-a"];
+    await expect(save(defaults)).rejects.toThrow("unsupported_effort");
+    expect(store.workerDefaults).toEqual(initial);
+  });
+
+  it("requires explicit confirmation for new unrestricted defaults and guards legacy permission resets", async () => {
+    const { bot, command, config, request, save, store } = await setup();
+    const update = (codex: string, antigravity: string, workerDefaultsVersion?: number) => command("update", {
+      version: bot.version, workerDefaultsVersion, config: { ...config, workerSettings: {
+        codex: { permissionMode: codex }, antigravity: { permissionMode: antigravity },
+      } },
+    });
+    await update("autoReview", "auto");
+    const codex = { ...empty, permissionMode: "fullAccess" };
+    const antigravity = { ...empty, permissionMode: "bypassPermissions" };
+    for (const input of [{ codex }, { antigravity }]) {
+      await expect(save({ ...initial, ...input })).rejects.toThrow("invalid_arguments");
+    }
+    expect(store.workerDefaults).toEqual(initial);
+    await request({ op: "setWorkerDefaults", workerDefaults: { ...initial, codex, antigravity }, confirmFullAccess: true });
+    expect(new BotStore(store.root).workerDefaults).toEqual({ codex, antigravity, version: 1 });
+    await expect(request({ op: "create", config })).rejects.toThrow("unsupported");
+    await expect(request({ op: "create", config: { ...config, workerSettings: {
+      codex: { permissionMode: "default" }, antigravity: { permissionMode: "" },
+    } } })).rejects.toThrow("unsupported");
+    await request({ op: "create", config, workerDefaultsVersion: 1 });
+    expect(store.bots[1].workerSettings).toBeUndefined();
+    await expect(update("", "", 0)).rejects.toThrow("version_conflict");
+    await expect(update("", "")).rejects.toThrow("unsupported");
+    expect(bot.workerSettings).toEqual({
+      codex: { permissionMode: "autoReview" }, antigravity: { permissionMode: "auto" },
+    });
+    expect(bot.permissionMode).toBeUndefined();
+    await update("", "", 1);
+    expect(bot.workerSettings).toBeUndefined();
+    await save({ ...initial, version: 1 });
+    expect(store.workerDefaults).toEqual({ ...initial, version: 2 });
+  });
+
+  it("rejects racing writes and leaves no published or in-memory changes on disk failure", async () => {
+    const { save, store, server } = await setup();
+    vi.mocked(server.broadcast).mockClear();
+    vi.spyOn(store, "save").mockImplementationOnce(() => { throw new Error("disk"); });
+    await expect(save(defaults)).rejects.toThrow("disk");
+    expect(store.workerDefaults).toEqual(initial);
+    expect(server.broadcast).not.toHaveBeenCalled();
+    const results = await Promise.allSettled([save(defaults), save(defaults)]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find(r => r.status === "rejected")?.reason.message).toBe("version_conflict");
+    expect(server.broadcast).toHaveBeenCalledOnce();
+    expect(store.workerDefaults.version).toBe(1);
+    await expect(save(initial)).rejects.toThrow("version_conflict");
+  });
+});
+
 describe("bot permissions and worker settings (bot_permissions_v1)", () => {
   it("persists bot and worker settings, validates per-provider options, preserves on legacy updates and resets Codex thread on permission change", async () => {
     const { bot, command, config, factory, request, server, store } = await fixture();
@@ -472,7 +604,7 @@ describe("bot permissions and worker settings (bot_permissions_v1)", () => {
       antigravity: { model: "flash", effort: "low", permissionMode: "bypassPermissions" },
     });
 
-    // Setting back to default values normalizes to undefined in storage and "" in summary.
+    // A worker can explicitly pin Auto even if the inherited mode changes later.
     await command("update", {
       version: bot.version,
       config: {
@@ -485,6 +617,14 @@ describe("bot permissions and worker settings (bot_permissions_v1)", () => {
       },
     });
     expect(bot.permissionMode).toBeUndefined();
+    expect(bot.workerSettings).toEqual({
+      codex: { permissionMode: "autoReview" }, antigravity: { permissionMode: "auto" },
+    });
+    await command("update", {
+      version: bot.version, config: { ...config, workerSettings: {
+        codex: { permissionMode: "" }, antigravity: { permissionMode: "" },
+      } },
+    });
     expect(bot.workerSettings).toBeUndefined();
     expect(await request({ op: "list" })).toMatchObject({
       bots: [{
@@ -515,6 +655,7 @@ describe("bot permissions and worker settings (bot_permissions_v1)", () => {
     const workerProcess = {
       isRunning: true,
       sessionId: "agy-conv",
+      settings: { baseModel: "flash", thoughtLevel: "low" },
       permissionMode: "bypassPermissions",
       waitUntilReady: vi.fn().mockResolvedValue(undefined),
     };
@@ -1094,7 +1235,7 @@ describe("bot persona (bot_persona_v1)", () => {
     const { bot, command, config, request, run, store, workers, message, service } = await fixture();
     expect(service.capabilities).toEqual([
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
-      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1",
+      "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1", "bot_worker_defaults_v1",
     ]);
     expect(await request({ op: "list" })).toMatchObject({ bots: [{ persona: "" }] });
     expect(readFileSync(join(store.folder(bot.id), "SOUL.md"), "utf8")).toBe("");
@@ -1453,7 +1594,9 @@ describe("Sozoro assistant and multi-project actions", () => {
     const { bot, edit, config, request, command, store, chat } = await setup();
     expect(bot.sozoroAssistant).toBe(true);
     await edit(true, []);
-    expect(await chat("help", t => t.call("sozoro_help", {}))).toMatchObject({ text: expect.stringContaining("Appearance") });
+    const help = await chat("help", t => t.call("sozoro_help", {}));
+    expect(help).toMatchObject({ text: expect.stringContaining("Settings → Bot → Bot display") });
+    expect(help).toMatchObject({ text: expect.stringContaining("Settings → Appearance") });
     await edit(false, []);
     expect(new BotStore(store.root).bot(bot.id).sozoroAssistant).toBe(false);
     expect(await chat("help", t => t.call("sozoro_help", {}))).toMatchObject({ isError: true });

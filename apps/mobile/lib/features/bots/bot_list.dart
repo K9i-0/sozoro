@@ -318,16 +318,19 @@ class _BotOrderMenu extends StatelessWidget {
           child: Text(AppLocalizations.of(context).botReorder),
         ),
       ],
-      onSelected: (_) => showBotEditor<void>(
-        context,
-        BlocProvider.value(
-          value: cubit,
-          child: _BotOrderEditor(bridgeId: id),
-        ),
-      ),
+      onSelected: (_) => showBotOrderEditor(context, id),
     );
   }
 }
+
+Future<void> showBotOrderEditor(BuildContext context, String bridgeId) =>
+    showBotEditor<void>(
+      context,
+      BlocProvider.value(
+        value: context.read<BotCubit>(),
+        child: _BotOrderEditor(bridgeId: bridgeId),
+      ),
+    );
 
 class _BotOrderEditor extends StatelessWidget {
   const _BotOrderEditor({required this.bridgeId});

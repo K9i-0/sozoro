@@ -11,12 +11,16 @@ class ModelPickerRow extends StatefulWidget {
     required this.value,
     required this.onTap,
     this.valueColor,
+    this.wrapValue = false,
   });
 
   final String label;
   final String value;
   final ValueChanged<BuildContext>? onTap;
   final Color? valueColor;
+
+  /// Let a long value use space left by a short label before wrapping.
+  final bool wrapValue;
 
   @override
   State<ModelPickerRow> createState() => _ModelPickerRowState();
@@ -31,31 +35,43 @@ class _ModelPickerRowState extends State<ModelPickerRow> {
   Widget build(BuildContext context) {
     final onTap = widget.onTap;
     final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    Widget row([double? labelLimit]) => Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        if (labelLimit == null)
+          Flexible(child: Text(widget.label))
+        else
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: labelLimit),
+            child: Text(widget.label),
+          ),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 2,
+          child: Text(
+            widget.value,
+            key: _anchor,
+            maxLines: widget.wrapValue ? null : 1,
+            overflow: widget.wrapValue
+                ? TextOverflow.visible
+                : TextOverflow.ellipsis,
+            textAlign: widget.wrapValue ? TextAlign.end : null,
+            style: onTap == null
+                ? (widget.valueColor != null
+                      ? TextStyle(color: widget.valueColor)
+                      : null)
+                : TextStyle(color: widget.valueColor ?? color),
+          ),
+        ),
+      ],
+    );
     return ListTile(
       dense: true,
       minTileHeight: 48,
       enabled: onTap != null,
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(child: Text(widget.label)),
-          const SizedBox(width: 8),
-          Flexible(
-            flex: 2,
-            child: Text(
-              widget.value,
-              key: _anchor,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: onTap == null
-                  ? (widget.valueColor != null
-                        ? TextStyle(color: widget.valueColor)
-                        : null)
-                  : TextStyle(color: widget.valueColor ?? color),
-            ),
-          ),
-        ],
-      ),
+      title: widget.wrapValue
+          ? LayoutBuilder(builder: (_, bounds) => row(bounds.maxWidth * 0.4))
+          : row(),
       horizontalTitleGap: 4,
       trailing: onTap == null
           ? const SizedBox(width: 24)

@@ -5777,6 +5777,69 @@ class AppLocalizationsZh extends AppLocalizations {
   String get panoramaShowFlat => '以普通图片查看';
 
   @override
+  String get settingsCategoryBot => 'Bot';
+
+  @override
+  String get settingsCategoryBotSummary => '显示、排序与工作会话默认设置';
+
+  @override
+  String get botThisDevice => '此设备';
+
+  @override
+  String get botAllBots => '所有 Bot';
+
+  @override
+  String get botOtherDevices => '更改也会应用到连接同一 Bridge 的其他设备。';
+
+  @override
+  String get botShowForSettings => '选择故事栏或底部标签栏后，即可调整 Bot 顺序并编辑工作会话默认设置。';
+
+  @override
+  String get botReorderMin => '有两个或更多 Bot 时即可调整顺序。';
+
+  @override
+  String get botWorkerDefaults => '工作会话默认设置';
+
+  @override
+  String get botWorkerDefaultsSummary => '权限、模型和推理强度';
+
+  @override
+  String get botWorkerDefaultsHint =>
+      '这些设置适用于所有 Bot 新建或恢复的工作会话。各 Bot 的单独设置优先，正在运行的会话不受影响。';
+
+  @override
+  String get botWorkerInheritHint => '选择“共享”后将使用“设置 → Bot”中的值。未设置的项目沿用原有默认值。';
+
+  @override
+  String get botWorkerUsesShared => '工作会话使用共享设置';
+
+  @override
+  String get botWorkerEffort => '推理强度';
+
+  @override
+  String get botWorkerOverrides => '已单独设置工作会话';
+
+  @override
+  String get botWorkerFullAccessTitle => '将完全访问权限设为默认值？';
+
+  @override
+  String get botWorkerFullAccessConfirm =>
+      '此更改会影响所有未单独设置此提供方权限的 Bot。新建或恢复的工作会话无需确认即可执行命令和编辑文件。';
+
+  @override
+  String botWorkerInherited(String value) {
+    return '共享 · $value';
+  }
+
+  @override
+  String botWorkerInactiveEffort(String value) {
+    return '无法确认此模型支持“$value”。已保留该设置，工作会话将使用当前显示的值。';
+  }
+
+  @override
+  String get botWorkerModelUnavailable => '此提供方不支持所选模型。请选择其他模型或默认值。';
+
+  @override
   String get botDisplay => 'Bot 显示方式';
 
   @override
@@ -5804,7 +5867,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botHiddenHint => '在此设备隐藏入口和报告通知。定时任务和工作会话的审批通知继续运行。';
 
   @override
-  String get botHiddenNotice => '已隐藏 Bot。可在“设置 → 外观”中重新显示。';
+  String get botHiddenNotice => '已隐藏 Bot。可在“设置 → Bot”中重新显示。';
 
   @override
   String get botMentionSession => '提及会话';

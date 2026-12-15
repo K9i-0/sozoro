@@ -17,6 +17,7 @@ enum SettingsCategory {
   appearance,
   input,
   agents,
+  bot,
   git,
   shortcuts,
   support,
@@ -127,7 +128,6 @@ abstract final class SettingsEntryIds {
   static const frostedGlass = 'frosted_glass';
   static const textDensity = 'text_density';
   static const multiPaneBreakpoint = 'multi_pane_breakpoint';
-  static const botDisplay = 'bot_display';
   static const codeFont = 'code_font';
   static const indentSize = 'indent_size';
   static const voiceInput = 'voice_input';
@@ -152,6 +152,9 @@ abstract final class SettingsEntryIds {
   static const prioritizePinnedRunningSessions =
       'prioritize_pinned_running_sessions';
   static const terminalApp = 'terminal_app';
+  static const botDisplay = 'bot_display';
+  static const botReorder = 'bot_reorder';
+  static const botWorkerDefaults = 'bot_worker_defaults';
   static const gitDiffMode = 'git_diff_mode';
   static const gitDiffAutoLandscape = 'git_diff_auto_landscape';
   static const remoteGitStatusBadge = 'remote_git_status_badge';
@@ -328,12 +331,6 @@ final List<SettingsEntry> settingsEntries = [
     keywords: 'text scale font size 文字 サイズ 拡大',
   ),
   SettingsEntry(
-    id: SettingsEntryIds.botDisplay,
-    category: SettingsCategory.appearance,
-    title: (l) => l.botDisplay,
-    keywords: 'bots assistant stories tabs 秘書 ボット ストーリー タブ',
-  ),
-  SettingsEntry(
     id: SettingsEntryIds.multiPaneBreakpoint,
     category: SettingsCategory.appearance,
     title: (l) => l.multiPaneBreakpoint,
@@ -487,6 +484,26 @@ final List<SettingsEntry> settingsEntries = [
     title: (l) => l.terminalApp,
     keywords: 'terminal ssh ターミナル',
     visibleWhen: (v) => v.terminalAppEnabled,
+  ),
+
+  // ── Bot ──
+  SettingsEntry(
+    id: SettingsEntryIds.botDisplay,
+    category: SettingsCategory.bot,
+    title: (l) => l.botDisplay,
+    keywords: 'bots assistant stories tabs left 秘書 ボット ストーリー タブ 非表示 左 有効',
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.botReorder,
+    category: SettingsCategory.bot,
+    title: (l) => l.botReorder,
+    keywords: 'bots sort order ボット 並び順 並べ替え',
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.botWorkerDefaults,
+    category: SettingsCategory.bot,
+    title: (l) => l.botWorkerDefaults,
+    keywords: 'bots worker defaults model effort reasoning permissions codex antigravity ボット ワーカー 共通 既定 モデル 推論 強度 エフォート 権限 パーミッション',
   ),
 
   // ── Git ──

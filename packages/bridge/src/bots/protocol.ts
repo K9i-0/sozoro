@@ -38,6 +38,14 @@ const workerSettings = z.strictObject({
   codex: codexWorkerSettings.optional(),
   antigravity: antigravityWorkerSettings.optional(),
 });
+// Require a complete snapshot. A partial write must not reset a permission.
+const workerDefaultsVersion = z.number().int().nonnegative();
+export const workerDefaultsSchema = z.strictObject({
+  version: workerDefaultsVersion,
+  codex: codexWorkerSettings.required(),
+  antigravity: antigravityWorkerSettings.required(),
+});
+export type BotWorkerDefaults = z.infer<typeof workerDefaultsSchema>;
 const config = z.strictObject({
   name: z.string().trim().min(1).max(60),
   provider,
@@ -181,13 +189,16 @@ const selected = z.array(id).max(32);
 const share = { targets: selected, shareClaude: selected.default([]) };
 export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list") }),
+  z.strictObject({ op: z.literal("setWorkerDefaults"), workerDefaults: workerDefaultsSchema,
+    confirmFullAccess: z.literal(true).optional() }),
   z.strictObject({ op: z.literal("notifications"), enabled: z.boolean() }),
   z.strictObject({ op: z.literal("pets"), thumbnail: z.strictObject({ petId: id, scope: z.string().length(64) }).optional() }),
   z.strictObject({ op: z.literal("preview"), icon: iconInput }),
-  z.strictObject({ op: z.literal("create"), config, icon: iconInput.optional() }),
+  z.strictObject({ op: z.literal("create"), config, icon: iconInput.optional(), workerDefaultsVersion: workerDefaultsVersion.optional() }),
   z.strictObject({ op: z.literal("get"), botId }),
   z.strictObject({ op: z.literal("icon"), botId, revision: id }),
   z.strictObject({ op: z.literal("update"), botId, version, config, icon: iconInput.optional(),
+    workerDefaultsVersion: workerDefaultsVersion.optional(),
     forget: z.array(z.uuid()).max(64).optional() }),
   z.strictObject({ op: z.literal("reorder"), botId, beforeId: botId.nullable() }),
   z.strictObject({ op: z.literal("delete"), botId, version }),

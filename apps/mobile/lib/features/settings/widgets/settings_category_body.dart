@@ -14,6 +14,7 @@ import '../models/settings_catalog.dart';
 import '../sections/about_settings_section.dart';
 import '../sections/agents_settings_section.dart';
 import '../sections/appearance_settings_section.dart';
+import '../sections/bot_settings_section.dart';
 import '../sections/connection_settings_section.dart';
 import '../sections/git_settings_section.dart';
 import '../sections/input_settings_section.dart';
@@ -189,6 +190,15 @@ class SettingsCategoryBody extends StatelessWidget {
               SettingsCategory.agents => AgentsSettingsSection(
                 state: state,
                 visibility: visibility,
+              ),
+              SettingsCategory.bot => BotSettingsSection(
+                onOpenLocalBridge:
+                    visibility.localBridgeMerged && onOpenCategory != null
+                    ? () => onOpenCategory!(
+                        SettingsCategory.connection,
+                        entryId: SettingsEntryIds.localBridge,
+                      )
+                    : null,
               ),
               SettingsCategory.git => GitSettingsSection(state: state),
               SettingsCategory.shortcuts => const ShortcutsSettingsSection(),

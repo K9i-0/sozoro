@@ -5846,6 +5846,71 @@ class AppLocalizationsJa extends AppLocalizations {
   String get panoramaShowFlat => '通常の画像で見る';
 
   @override
+  String get settingsCategoryBot => 'Bot';
+
+  @override
+  String get settingsCategoryBotSummary => '表示方法・並べ替え・ワーカー設定';
+
+  @override
+  String get botThisDevice => 'この端末';
+
+  @override
+  String get botAllBots => 'すべての Bot';
+
+  @override
+  String get botOtherDevices => '同じ Bridge に接続したほかの端末にも反映されます。';
+
+  @override
+  String get botShowForSettings => 'ストーリー型かボトムタブ型を選ぶと、並べ替えとワーカーの共通設定が使えます。';
+
+  @override
+  String get botReorderMin => 'Bot が2つ以上あると並べ替えられます。';
+
+  @override
+  String get botWorkerDefaults => 'ワーカーの共通設定';
+
+  @override
+  String get botWorkerDefaultsSummary => '権限・モデル・推論強度';
+
+  @override
+  String get botWorkerDefaultsHint =>
+      'すべての Bot で、ワーカーの起動・再開時に使います。Bot ごとに指定した項目が優先されます。実行中のワーカーには影響しません。';
+
+  @override
+  String get botWorkerInheritHint =>
+      '「共通」を選ぶと「設定 → Bot」の値を使います。共通設定がない項目は既定値に戻ります。';
+
+  @override
+  String get botWorkerUsesShared => 'ワーカーは共通設定を使用';
+
+  @override
+  String get botWorkerEffort => '推論強度';
+
+  @override
+  String get botWorkerOverrides => 'ワーカーの個別指定あり';
+
+  @override
+  String get botWorkerFullAccessTitle => 'フルアクセスを共通設定にしますか？';
+
+  @override
+  String get botWorkerFullAccessConfirm =>
+      'このプロバイダーの権限を個別に指定していないすべての Bot が対象です。新しく起動・再開するワーカーは、確認なしでコマンドの実行やファイルの編集ができます。';
+
+  @override
+  String botWorkerInherited(String value) {
+    return '共通 · $value';
+  }
+
+  @override
+  String botWorkerInactiveEffort(String value) {
+    return 'このモデルで「$value」の対応を確認できないため、保存した指定は使わず、表示中の値で起動します。';
+  }
+
+  @override
+  String get botWorkerModelUnavailable =>
+      '選んだモデルをこのプロバイダーで利用できません。別のモデルか「既定」を選んでください。';
+
+  @override
   String get botDisplay => 'Bot の表示方法';
 
   @override
@@ -5873,7 +5938,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botHiddenHint => 'この端末の入口と報告通知を隠します。スケジュールと worker の承認通知は継続します。';
 
   @override
-  String get botHiddenNotice => 'Botを非表示にしました。「設定 → 外観」で再表示できます。';
+  String get botHiddenNotice => 'Botを非表示にしました。「設定 → Bot」で再表示できます。';
 
   @override
   String get botMentionSession => 'セッションをメンション';

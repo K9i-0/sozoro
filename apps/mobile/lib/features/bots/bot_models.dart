@@ -86,6 +86,27 @@ class BotWorkerProviderSettings {
   int get hashCode => Object.hash(model, effort, permissionMode);
 }
 
+/// A snapshot belongs to one Bridge. Its revision is independent of the
+/// versions of individual bots.
+typedef BotWorkerDefaults = ({int version, BotWorkerSettings settings});
+
+BotWorkerDefaults? botWorkerDefaults(Object? value) {
+  if (value is! BotJson || value['version'] is! int) return null;
+  for (final name in ['codex', 'antigravity']) {
+    final provider = value[name];
+    if (provider is! BotJson ||
+        provider['model'] is! String ||
+        provider['effort'] is! String ||
+        provider['permissionMode'] is! String) {
+      return null;
+    }
+  }
+  return (
+    version: value['version'] as int,
+    settings: BotWorkerSettings.fromJson(value),
+  );
+}
+
 class BotWorkerSettings {
   const BotWorkerSettings({
     this.codex = BotWorkerProviderSettings.empty,
@@ -119,6 +140,8 @@ class BotWorkerSettings {
     'codex': codex.toJson(),
     'antigravity': antigravity.toJson(),
   };
+
+  BotJson toDefaultsJson(int version) => {'version': version, ...toJson()};
 
   @override
   bool operator ==(Object other) =>

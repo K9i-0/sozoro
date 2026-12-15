@@ -11,7 +11,7 @@ import { BotService } from "./service.js";
 import { canonical } from "./scope.js";
 import { BotStore } from "./store.js";
 import { WorkerMailbox } from "./worker-mailbox.js";
-import { type BotConfig, type BotOperation, commandSchema } from "./protocol.js";
+import { type BotConfig, type BotOperation, type BotWorkerSettings, commandSchema } from "./protocol.js";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -34,6 +34,10 @@ interface FakeSession {
     isRunning: boolean;
     sessionId?: string;
     permissionMode?: string;
+    approvalPolicy?: string;
+    approvalsReviewer?: string;
+    codexPermissionsMode?: string;
+    settings?: { baseModel?: string; thoughtLevel?: string };
     renameThread?: (name: string) => Promise<void>;
     waitUntilReady: () => Promise<void>;
   };
@@ -87,7 +91,7 @@ async function createEnv(options: {
   let nextResumeWait: Promise<void> | undefined;
   let nextResumeError: Error | undefined;
 
-  const createWorker = vi.fn((_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; useWorktree: boolean }, folder?: string) => {
+  const createWorker = vi.fn((_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; useWorktree: boolean }, folder?: string, settings?: BotWorkerSettings) => {
     createdCounter++;
     const id = `live-${action.provider}-${createdCounter}`;
     const convId = `conv-${action.provider}-${createdCounter}`;
@@ -104,7 +108,10 @@ async function createEnv(options: {
         isRunning: true,
         sessionId: convId,
         renameThread: vi.fn(async () => {}),
-        permissionMode: "auto",
+        permissionMode: settings?.antigravity?.permissionMode || "auto",
+        approvalPolicy: "on-request",
+        approvalsReviewer: settings?.codex?.permissionMode === "default" ? "user" : "auto_review",
+        settings: { baseModel: settings?.antigravity?.model, thoughtLevel: settings?.antigravity?.effort },
         waitUntilReady: async () => {
           if (nextCreateWait) {
             const p = nextCreateWait;
@@ -119,7 +126,7 @@ async function createEnv(options: {
     return created as never;
   });
 
-  const resumeWorker = vi.fn(async (_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; conversationId: string }, folder?: string, savedWorktreePath?: string) => {
+  const resumeWorker = vi.fn(async (_server: BridgeWebSocketServer, action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; conversationId: string }, folder?: string, savedWorktreePath?: string, settings?: BotWorkerSettings) => {
     if (nextResumeError) {
       const err = nextResumeError;
       nextResumeError = undefined;
@@ -140,7 +147,10 @@ async function createEnv(options: {
       process: {
         isRunning: true,
         sessionId: action.conversationId,
-        permissionMode: "auto",
+        permissionMode: settings?.antigravity?.permissionMode || "auto",
+        approvalPolicy: "on-request",
+        approvalsReviewer: settings?.codex?.permissionMode === "default" ? "user" : "auto_review",
+        settings: { baseModel: settings?.antigravity?.model, thoughtLevel: settings?.antigravity?.effort },
         waitUntilReady: async () => {
           if (nextResumeWait) {
             const p = nextResumeWait;
@@ -233,6 +243,220 @@ async function createEnv(options: {
     setNextResumeError: (e: Error) => { nextResumeError = e; },
   };
 }
+
+describe("worker launch settings", () => {
+  const defaults = {
+    version: 0, codex: { model: "gpt-a", effort: "high", permissionMode: "" },
+    antigravity: { model: "flash", effort: "high", permissionMode: "" },
+  };
+  function catalog(server: BridgeWebSocketServer) {
+    server.codexModels = ["gpt-a", "gpt-b", "gpt-c"];
+    server.codexModelReasoningEfforts = { "gpt-a": ["low", "high"], "gpt-b": ["high"], "gpt-c": ["low"] };
+    server.antigravityCatalog = vi.fn().mockResolvedValue({ modelOptions: [
+      { id: "flash", thoughtLevels: ["low", "high"] },
+      { id: "pro", thoughtLevels: ["high"] },
+      { id: "mini", thoughtLevels: ["low"] },
+    ] });
+  }
+
+  it.each(["codex", "antigravity"] as const)("resolves each field at start and again on stopped resume (%s)", async provider => {
+    const env = await createEnv();
+    catalog(env.server);
+    await env.request({ op: "setWorkerDefaults", workerDefaults: defaults });
+    const permission = provider === "codex" ? { permissionMode: "default" } : {};
+    const config = {
+      provider: "codex", name: "Dev", projectIds: ["project"],
+      workerSettings: { [provider]: { ...permission, effort: "low" } },
+    };
+    await env.command("update", { version: env.bot.version, config });
+    const action = { kind: "start", provider, projectId: "project", prompt: "work", useWorktree: false };
+    await env.command("execute", { operationId: randomUUID(), action });
+    await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledOnce());
+    expect(env.createWorker).toHaveBeenCalledWith(env.server, expect.objectContaining(action), undefined, {
+      [provider]: { ...permission, model: defaults[provider].model, effort: "low" },
+    });
+    const conversationId = env.sessions[0].claudeSessionId;
+    const resume = { kind: "resume", provider, projectId: "project", conversationId };
+    const model = provider === "codex" ? "gpt-b" : "pro";
+    await env.request({ op: "setWorkerDefaults", workerDefaults: {
+      ...defaults, version: 1, [provider]: { model, effort: "high", permissionMode: "default" },
+    } });
+    await env.command("execute", { operationId: randomUUID(), action: resume });
+    expect(env.resumeWorker).not.toHaveBeenCalled();
+    env.service.setEnabled(false);
+
+    const after = await createEnv({
+      existingStoreRoot: env.botsDir, existingAllowedRoot: env.root, existingProjects: env.projects,
+    });
+    catalog(after.server);
+    await after.command("execute", { operationId: randomUUID(), action: resume });
+    await vi.waitFor(() => expect(after.resumeWorker).toHaveBeenCalledOnce());
+    // The old low override is now incompatible. Use the shared level without
+    // losing the user's choice. Antigravity also picks up the shared mode.
+    expect(after.resumeWorker).toHaveBeenCalledWith(after.server, expect.objectContaining(resume), undefined, undefined, {
+      [provider]: { permissionMode: "default", model, effort: "high" },
+    });
+    expect(after.bot.workerSettings).toEqual(config.workerSettings);
+  });
+
+  it.each([
+    ["codex", "autoReview", "fullAccess"],
+    ["antigravity", "auto", "bypassPermissions"],
+  ] as const)("honors explicit Auto, then a permission-only default, and aborts after revocation (%s)", async (provider, auto, elevated) => {
+    const env = await createEnv();
+    const empty = { model: "", effort: "", permissionMode: "" };
+    const snapshot = { version: 0, codex: empty, antigravity: empty };
+    await env.request({
+      op: "setWorkerDefaults", confirmFullAccess: true,
+      workerDefaults: { ...snapshot, [provider]: { ...empty, permissionMode: elevated } },
+    });
+    const change = (permissionMode: string) => env.command("update", {
+      version: env.bot.version, workerDefaultsVersion: 1,
+      config: {
+        provider: "codex", name: "Dev", projectIds: ["project"],
+        workerSettings: { [provider]: { permissionMode } },
+      },
+    });
+    const start = (prompt: string) => env.command("execute", {
+      operationId: randomUUID(), action: { kind: "start", provider, projectId: "project", prompt, useWorktree: false },
+    });
+    await change(auto);
+    await start("first");
+    await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledOnce());
+    expect(env.createWorker.mock.calls[0][3]).toEqual({ [provider]: { permissionMode: auto } });
+    await change("");
+    await start("second");
+    await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledTimes(2));
+    expect(env.createWorker.mock.calls[1][3]).toEqual({ [provider]: { permissionMode: elevated } });
+    let release!: () => void;
+    env.setNextCreateWait(new Promise<void>(resolve => { release = resolve; }));
+    await start("third");
+    await vi.waitFor(() => expect(env.createWorker).toHaveBeenCalledTimes(3));
+    // SessionManager hides deferred sessions until the first turn is safe.
+    const manager = env.server.sessionManager;
+    const summary = manager.summary;
+    vi.spyOn(manager, "summary").mockImplementation(id => id === env.sessions[2]?.id ? undefined : summary(id));
+    await env.request({ op: "setWorkerDefaults", workerDefaults: { ...snapshot, version: 1 } });
+    release();
+    await vi.waitFor(() => expect(env.store.operations.at(-1)).toMatchObject({ status: "failure", error: "scope_changed" }));
+    expect(env.deliver).toHaveBeenCalledTimes(2);
+    expect(manager.releaseDeferredProcessMessages).toHaveBeenCalledTimes(2);
+    expect(env.destroySession).toHaveBeenCalledWith(`live-${provider}-3`);
+  });
+
+  it.each([
+    ["default", "auto_review", "on-request", false],
+    ["default", "user", "never", false],
+    ["autoReview", "user", "on-request", true],
+  ] as const)("checks the active Codex reviewer on resume (%s, %s, %s)", async (mode, reviewer, policy, allowed) => {
+    const env = await createEnv();
+    const provider = "codex";
+    await env.request({ op: "setWorkerDefaults", workerDefaults: {
+      version: 0, codex: { model: "", effort: "", permissionMode: mode },
+      antigravity: { model: "", effort: "", permissionMode: "" },
+    } });
+    await env.command("execute", {
+      operationId: randomUUID(), action: { kind: "start", provider, projectId: "project", prompt: "first", useWorktree: false },
+    });
+    await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledOnce());
+    const conversationId = env.sessions[0].claudeSessionId;
+    env.destroySession(env.sessions[0].id);
+    env.deliver.mockClear();
+    let ready!: () => void;
+    env.setNextResumeWait(new Promise<void>(resolve => { ready = resolve; }));
+    await env.command("execute", {
+      operationId: randomUUID(), action: { kind: "resume", provider, projectId: "project", conversationId, prompt: "second" },
+    });
+    await vi.waitFor(() => expect(env.sessions).toHaveLength(1));
+    Object.assign(env.sessions[0].process, { approvalsReviewer: reviewer, approvalPolicy: policy });
+    ready();
+    if (allowed) {
+      await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledOnce());
+    } else {
+      await vi.waitFor(() => expect(env.store.operations.at(-1)).toMatchObject({ status: "failure", error: "worker_failed" }));
+      expect(env.deliver).not.toHaveBeenCalled();
+    }
+  });
+
+  it("waits for the live Codex catalog after restart before applying an effort-only override", async () => {
+    const env = await createEnv();
+    catalog(env.server);
+    await env.request({ op: "setWorkerDefaults", workerDefaults: defaults });
+    await env.command("update", {
+      version: env.bot.version,
+      config: { provider: "codex", name: "Dev", projectIds: ["project"], workerSettings: { codex: { effort: "low" } } },
+    });
+    env.service.setEnabled(false);
+    const after = await createEnv({
+      existingStoreRoot: env.botsDir, existingAllowedRoot: env.root, existingProjects: env.projects,
+    });
+    after.server.codexModels = ["gpt-a"];
+    after.server.codexFallbackEffortModels = ["gpt-a"];
+    after.server.refreshCodexMetadata = vi.fn(async () => {
+      catalog(after.server);
+      after.server.codexFallbackEffortModels = [];
+    });
+    await after.command("execute", {
+      operationId: randomUUID(), action: { kind: "start", provider: "codex", projectId: "project", prompt: "work", useWorktree: false },
+    });
+    await vi.waitFor(() => expect(after.deliver).toHaveBeenCalledOnce());
+    expect(after.server.refreshCodexMetadata).toHaveBeenCalledOnce();
+    expect(after.createWorker.mock.calls[0][3]).toEqual({ codex: { model: "gpt-a", effort: "low" } });
+  });
+
+  it.each(["start", "resume"] as const)("withholds the first input when ACP ignores the requested %s settings", async kind => {
+    const env = await createEnv();
+    catalog(env.server);
+    await env.request({ op: "setWorkerDefaults", workerDefaults: defaults });
+    const provider = "antigravity";
+    const start = { kind: "start", provider, projectId: "project", prompt: "work", useWorktree: false };
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    if (kind === "start") {
+      env.setNextCreateWait(wait);
+      await env.command("execute", { operationId: randomUUID(), action: start });
+    } else {
+      await env.command("execute", { operationId: randomUUID(), action: start });
+      await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledOnce());
+      const conversationId = env.sessions[0].claudeSessionId;
+      env.destroySession(env.sessions[0].id);
+      env.deliver.mockClear();
+      env.setNextResumeWait(wait);
+      await env.command("execute", {
+        operationId: randomUUID(), action: { kind, provider, projectId: "project", conversationId, prompt: "more" },
+      });
+    }
+    await vi.waitFor(() => expect(env.sessions).toHaveLength(1));
+    env.sessions[0].process.settings = kind === "start"
+      ? { baseModel: "different", thoughtLevel: "high" } : { baseModel: "flash", thoughtLevel: "low" };
+    release();
+    await vi.waitFor(() => expect(env.store.operations.at(-1)).toMatchObject({
+      status: "failure", error: kind === "start" ? "unsupported_model" : "unsupported_effort",
+    }));
+    expect(env.deliver).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["codex", "gpt-b", "high"], ["codex", "gpt-c", undefined],
+    ["antigravity", "pro", "high"], ["antigravity", "mini", undefined],
+  ] as const)("inherits only compatible levels for %s model %s", async (provider, model, effort) => {
+    const env = await createEnv();
+    catalog(env.server);
+    await env.request({ op: "setWorkerDefaults", workerDefaults: defaults });
+    await env.command("update", {
+      version: env.bot.version,
+      config: { provider: "codex", name: "Dev", projectIds: ["project"], workerSettings: { [provider]: { model } } },
+    });
+    await env.command("execute", {
+      operationId: randomUUID(), action: { kind: "start", provider, projectId: "project", prompt: "work", useWorktree: false },
+    });
+    await vi.waitFor(() => expect(env.deliver).toHaveBeenCalledOnce());
+    expect(env.createWorker).toHaveBeenCalledWith(env.server, expect.anything(), undefined, {
+      [provider]: { model, ...(effort && { effort }) },
+    });
+    expect(env.bot.workerSettings).toEqual({ [provider]: { model } });
+  });
+});
 
 describe("bot worker display names", () => {
   it.each([

@@ -152,6 +152,7 @@ String botError(AppLocalizations l, String code) => switch (code) {
   'unsupported_media' => l.mediaAttachmentUnsupported,
   'unsupported' => l.botUpdate,
   'unsupported_effort' => l.botEffortUnavailable,
+  'unsupported_model' => l.botWorkerModelUnavailable,
   'disabled' => l.botNotEnabled,
   'disconnected' => l.botDisconnected,
   'invalid_icon' => l.botInvalidIcon,

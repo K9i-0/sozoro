@@ -13,6 +13,7 @@ extension SettingsCategoryVisuals on SettingsCategory {
     SettingsCategory.appearance => l.settingsCategoryAppearance,
     SettingsCategory.input => l.settingsCategoryInput,
     SettingsCategory.agents => l.settingsCategoryAgents,
+    SettingsCategory.bot => l.settingsCategoryBot,
     SettingsCategory.git => l.settingsCategoryGit,
     SettingsCategory.shortcuts => l.settingsCategoryShortcuts,
     SettingsCategory.support => l.settingsCategorySupport,
@@ -28,6 +29,7 @@ extension SettingsCategoryVisuals on SettingsCategory {
     SettingsCategory.appearance => Icons.palette_rounded,
     SettingsCategory.input => Icons.chat_bubble_rounded,
     SettingsCategory.agents => Icons.smart_toy_rounded,
+    SettingsCategory.bot => Icons.support_agent_rounded,
     SettingsCategory.git => Icons.difference_rounded,
     SettingsCategory.shortcuts => Icons.keyboard_rounded,
     SettingsCategory.support => Icons.favorite_rounded,
@@ -54,6 +56,8 @@ extension SettingsCategoryVisuals on SettingsCategory {
         dark ? const Color(0xFFFB923C) : const Color(0xFFD4450A),
       SettingsCategory.agents =>
         dark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
+      SettingsCategory.bot =>
+        dark ? const Color(0xFF2DD4BF) : const Color(0xFF0F766E),
       SettingsCategory.git =>
         dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
       SettingsCategory.shortcuts =>

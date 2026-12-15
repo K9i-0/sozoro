@@ -110,6 +110,7 @@ class _BotEditorState extends State<BotEditor> {
     ...?widget.initialProjects ?? widget.bot?.projectIds,
   };
   late final String? _bridgeId;
+  late final int? _workerDefaultsVersion;
   late bool _autoCloseWorkers;
   late bool _assistant;
   bool _saving = false;
@@ -117,6 +118,11 @@ class _BotEditorState extends State<BotEditor> {
   void initState() {
     super.initState();
     _bridgeId = context.read<BotCubit>().bridgeId;
+    _workerDefaultsVersion = context
+        .read<BotCubit>()
+        .state
+        .workerDefaults
+        ?.version;
     _autoCloseWorkers = widget.bot?.autoCloseWorkers ?? true;
     _assistant =
         widget.bot?.sozoroAssistant ?? context.read<BotCubit>().firstBot;
@@ -146,6 +152,7 @@ class _BotEditorState extends State<BotEditor> {
         state.loaded &&
         state.error == null &&
         _bridgeId == cubit.bridgeId &&
+        _workerDefaultsVersion == state.workerDefaults?.version &&
         (widget.bot == null ||
             state.bot(widget.bot!.id)?.version == widget.bot!.version);
   }
@@ -208,6 +215,7 @@ class _BotEditorState extends State<BotEditor> {
         id: bot?.id,
         args: {
           'version': ?bot?.version,
+          'workerDefaultsVersion': ?_workerDefaultsVersion,
           'icon': ?_icon,
           if (_forget.any((id) => id != 'role' && id != 'memory'))
             'forget': _forget.difference({'role', 'memory'}).toList(),
@@ -595,6 +603,8 @@ class _BotEditorState extends State<BotEditor> {
                             botProvider: provider,
                             botPermissionMode: _permissionMode,
                             workerSettings: _workerSettings,
+                            workerDefaults: state.workerDefaults?.settings,
+                            savedWorkerSettings: bot?.workerSettings,
                             canSetEffort: state.canSetEffort,
                             enabled: enabled,
                             onBotPermissionChanged: (mode) => setState(() {

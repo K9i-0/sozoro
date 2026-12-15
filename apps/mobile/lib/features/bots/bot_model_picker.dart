@@ -12,9 +12,10 @@ import '../../widgets/codex_effort_slider.dart';
 import '../../widgets/model_picker.dart';
 import '../settings/state/settings_cubit.dart';
 import '../settings/state/settings_state.dart';
+import 'bot_models.dart';
 
-/// The empty value leaves the choice to the provider, including on a new bot.
-/// Never pick the first model or synthesize reasoning levels for a missing list.
+/// Empty fields follow the shared worker selection, when provided, and
+/// otherwise the provider. Keep the selection itself separate from its label.
 class BotModelPicker extends StatefulWidget {
   const BotModelPicker({
     super.key,
@@ -23,6 +24,9 @@ class BotModelPicker extends StatefulWidget {
     required this.effort,
     required this.canSetEffort,
     required this.onChanged,
+    this.inherited,
+    this.savedEffort,
+    this.editingDefaults = false,
     this.keyPrefix = 'bot',
     this.leadingRows = const [],
     this.cardColor,
@@ -33,6 +37,9 @@ class BotModelPicker extends StatefulWidget {
   final String effort;
   final bool canSetEffort;
   final void Function(String model, String effort)? onChanged;
+  final BotWorkerProviderSettings? inherited;
+  final String? savedEffort;
+  final bool editingDefaults;
   final String keyPrefix;
   final List<Widget> leadingRows;
   final Color? cardColor;
@@ -80,21 +87,40 @@ class _BotModelPickerState extends State<BotModelPicker> {
     super.dispose();
   }
 
-  List<String> _codexLevels(SettingsState settings) {
-    if (_bridge.codexFallbackEffortModels.contains(widget.model)) {
-      return const [];
+  List<String> _supportedLevels(String model) {
+    if (!widget.canSetEffort || model.isEmpty) return const [];
+    if (!_codex) {
+      final families = _bridge.antigravityCatalog?.modelOptions ?? const [];
+      final family = families.where((o) => o.id == model).firstOrNull;
+      return sortAntigravityThoughtLevels(family?.thoughtLevels ?? const []);
     }
-    final levels = _bridge.codexModelReasoningEfforts[widget.model] ?? const [];
+    if (_bridge.codexFallbackEffortModels.contains(model)) return const [];
+    final levels = _bridge.codexModelReasoningEfforts[model] ?? const [];
     return [
       for (final effort in levels.map(reasoningEffortByValue).nonNulls)
-        if (codexSupportsReasoningEffort(widget.model, effort) &&
-            (settings.showCodexPersistent ||
-                effort != ReasoningEffort.persistent) &&
-            (settings.showExtendedCodexEfforts ||
-                (effort != ReasoningEffort.max &&
-                    effort != ReasoningEffort.ultra)))
-          effort.value,
+        if (codexSupportsReasoningEffort(model, effort)) effort.value,
     ];
+  }
+
+  bool _visibleLevel(String value, SettingsState settings) {
+    if (!_codex) return true;
+    final effort = reasoningEffortByValue(value);
+    return (settings.showCodexPersistent ||
+            effort != ReasoningEffort.persistent) &&
+        (settings.showExtendedCodexEfforts ||
+            (effort != ReasoningEffort.max && effort != ReasoningEffort.ultra));
+  }
+
+  void _selectModel(String id) {
+    // Returning to inheritance can leave a previously saved level dormant.
+    // A new draft level must be supported by the resulting model.
+    final inherit = id.isEmpty && widget.inherited != null;
+    final model = inherit ? widget.inherited!.model : id;
+    final keepEffort =
+        (inherit && widget.savedEffort == widget.effort) ||
+        ((widget.inherited != null || widget.editingDefaults) &&
+            _supportedLevels(model).contains(widget.effort));
+    widget.onChanged?.call(id, keepEffort ? widget.effort : '');
   }
 
   @override
@@ -117,23 +143,37 @@ class _BotModelPickerState extends State<BotModelPicker> {
         for (final option in agy?.models ?? const <AntigravityModel>[])
           option.id: option.name,
     };
+    final shared = widget.inherited;
+    final model = widget.model.isNotEmpty ? widget.model : shared?.model ?? '';
     final models = filterEnabledModels(
       models: names.keys.toList(),
       enabledIds: settings.enabledModelsForProvider(widget.provider),
-      currentId: widget.model,
+      currentId: model,
       idOf: (id) => id,
     );
-    final levels = <String>[];
-    if (widget.canSetEffort && models.contains(widget.model)) {
-      if (_codex) {
-        levels.addAll(_codexLevels(settings));
-      } else {
-        final family = families.where((o) => o.id == widget.model).firstOrNull;
-        levels.addAll(
-          sortAntigravityThoughtLevels(family?.thoughtLevels ?? const []),
-        );
-      }
-    }
+    // Visibility preferences only filter the menu, never a saved setting.
+    final supported = models.contains(model)
+        ? _supportedLevels(model)
+        : const <String>[];
+    final levels = supported.where((v) => _visibleLevel(v, settings)).toList();
+    final sharedEffort = shared?.effort ?? '';
+    final inheritedEffort =
+        model == shared?.model || supported.contains(sharedEffort)
+        ? sharedEffort
+        : '';
+    final inactive =
+        shared != null &&
+        widget.model.isEmpty &&
+        widget.effort.isNotEmpty &&
+        !supported.contains(widget.effort);
+    final skipped = inactive
+        ? widget.effort
+        : widget.effort.isEmpty && inheritedEffort.isEmpty
+        ? sharedEffort
+        : '';
+    String effortLabel(String id) => _codex
+        ? ReasoningEffort.fromValue(id).label
+        : antigravityThoughtLevelLabel(id);
 
     Widget row(
       String key,
@@ -141,13 +181,23 @@ class _BotModelPickerState extends State<BotModelPicker> {
       String selected,
       List<String> values,
       String Function(String) label,
-      ValueChanged<String> select,
-    ) {
-      String display(String id) => id.isEmpty ? l.botDefault : label(id);
+      ValueChanged<String> select, {
+      required String inherited,
+      bool inactive = false,
+    }) {
+      String display(String id) {
+        if (id.isNotEmpty) return label(id);
+        if (shared == null) return l.botDefault;
+        return l.botWorkerInherited(
+          inherited.isEmpty ? l.botDefault : label(inherited),
+        );
+      }
+
       return ModelPickerRow(
         key: ValueKey(key),
         label: title,
-        value: display(selected),
+        value: display(inactive ? '' : selected),
+        wrapValue: shared != null || widget.editingDefaults,
         onTap: widget.onChanged == null || (values.isEmpty && selected.isEmpty)
             ? null
             : (anchor) {
@@ -201,22 +251,33 @@ class _BotModelPickerState extends State<BotModelPicker> {
                 widget.model,
                 models,
                 (id) => names[id] ?? id,
-                (id) => widget.onChanged?.call(id, ''),
+                _selectModel,
+                inherited: shared?.model ?? '',
               ),
               const Divider(height: 1, indent: 16),
               row(
                 '${widget.keyPrefix}_effort',
-                l.effort,
+                shared != null || widget.editingDefaults
+                    ? l.botWorkerEffort
+                    : l.effort,
                 widget.effort,
                 levels,
-                (id) => _codex
-                    ? ReasoningEffort.fromValue(id).label
-                    : antigravityThoughtLevelLabel(id),
+                effortLabel,
                 (id) => widget.onChanged?.call(widget.model, id),
+                inherited: inheritedEffort,
+                inactive: inactive,
               ),
             ],
           ),
         ),
+        if (skipped.isNotEmpty && (!_loading || models.isNotEmpty))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              l.botWorkerInactiveEffort(effortLabel(skipped)),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         if (hint != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
