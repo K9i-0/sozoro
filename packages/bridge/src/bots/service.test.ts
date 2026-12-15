@@ -130,9 +130,16 @@ describe("completed worker sessions", () => {
     expect((await command("get")).bot).toMatchObject({ autoCloseWorkers: false });
   });
 
-  it.each(["complete", "consulting", "deferred", "disabled", "unowned", "no-history", "new-input", "opt-out"])(
+  it.each(["complete", "consulting", "deferred", "disabled", "unowned", "no-history", "new-input", "opt-out",
+    "worktree-removed"])(
     "guards completion and checks again after reading saved history (%s)", async mode => {
-      const { command, bot, server, workers, message, store, worker, deliver } = await fixture();
+      const { command, bot, home, server, workers, message, store, worker, deliver } = await fixture();
+      // A worker that merges its branch removes its own checkout before the final answer.
+      const checkout = worktreePath(home, "feature");
+      if (mode === "worktree-removed") {
+        mkdirSync(checkout, { recursive: true });
+        Object.assign(worker, { worktreePath: checkout });
+      }
       if (mode !== "unowned") {
         store.operations.push({ id: "owner", botId: bot.id, action: { kind: "start" }, target: {
           provider: worker.provider, conversationId: worker.claudeSessionId, sessionId: "old",
@@ -155,6 +162,7 @@ describe("completed worker sessions", () => {
       cleanup.push(() => history.mockRestore());
       vi.useFakeTimers();
       await command("execute", message);
+      if (mode === "worktree-removed") rmSync(checkout, { recursive: true });
       const tools = workers.tools("worker", undefined, true);
       const mark = (operationId: string) => tools.call("mark_worker_complete", { operationId });
       expect((await mark("stale")).isError).toBe(true);
@@ -168,8 +176,9 @@ describe("completed worker sessions", () => {
       if (mode === "complete") bot.version++; // automatic memory update
       if (mode === "opt-out") bot.autoCloseWorkers = false;
       await vi.advanceTimersByTimeAsync(1);
-      expect(destroy).toHaveBeenCalledTimes(mode === "complete" ? 1 : 0);
-      if (mode === "complete") expect(destroy).toHaveBeenCalledWith(worker.id);
+      const closes = mode === "complete" || mode === "worktree-removed";
+      expect(destroy).toHaveBeenCalledTimes(closes ? 1 : 0);
+      if (closes) expect(destroy).toHaveBeenCalledWith(worker.id);
       expect(store.operations.at(-1)?.status).toBe(mode === "deferred" ? "deferred" : "reply");
     },
   );

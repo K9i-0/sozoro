@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { isCodexThreadWriterConflict } from "../codex-process.js";
 import type { SessionInfo } from "../session.js";
@@ -816,7 +817,9 @@ export class BotOperations {
       const session = manager.get(id)!;
       const project = this.scope.project(bot, projectId);
       const root = this.scope.resumeRoot(provider, conversationId, project);
-      const cwd = session.worktreePath ?? root ?? session.projectPath;
+      // The history is read by conversation id. A removed checkout must not keep the worker open.
+      const cwd = (session.worktreePath && existsSync(session.worktreePath) ? session.worktreePath : undefined) ??
+        root ?? session.projectPath;
       if (await hasSavedWorkerTurn(this.server, provider, conversationId, cwd, op.id) &&
         manager.get(id) === session && eligible(seq)) stopSessionAndNotify(this.server, id);
     };

@@ -241,10 +241,6 @@ export class BotScope {
         p.roots.includes(primary) && extra.every(path => path && p.roots.includes(path)));
       const project = matches.find(p => p.folderPath) ?? matches[0];
       if (!project) continue;
-      if (session.worktreePath) {
-        const worktree = this.allowed(session.worktreePath);
-        if (!worktree || dirname(worktree) !== resolve(worktreesRoot(primary))) continue;
-      }
       const origin = this.origin(session);
       const selected = origin?.action.kind === "start" ? origin.action.rootPath : undefined;
       if (selected !== undefined && (primary !== selected || extra.some(path => path !== selected) ||
