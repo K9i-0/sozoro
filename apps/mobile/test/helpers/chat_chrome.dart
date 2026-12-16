@@ -2,7 +2,15 @@ import 'package:ccpocket/widgets/chat_chrome_visibility.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A draft survives temporary removal of the composer, but its focus does not.
+void _expectHeader(WidgetTester tester, {required bool hidden}) {
+  final header = find.byKey(const ValueKey('collapsible_chat_appbar_slide'));
+  expect(
+    tester.widget<AnimatedSlide>(header).offset,
+    hidden ? const Offset(0, -1) : Offset.zero,
+  );
+}
+
+/// A draft survives temporary removal of the composer without pinning the header.
 Future<void> checkUnfocusedDraft(
   WidgetTester tester, {
   required Finder input,
@@ -18,18 +26,19 @@ Future<void> checkUnfocusedDraft(
   await tester.pump();
   await tester.pump(kChatChromeAnimationDuration);
   expect(timelineController.offset, greaterThan(100));
-  final header = find.byKey(const ValueKey('collapsible_chat_appbar_slide'));
-  expect(tester.widget<AnimatedSlide>(header).offset, Offset.zero);
+  _expectHeader(tester, hidden: true);
   expect(input.hitTestable(), findsOneWidget);
 
-  // The replacement composer can acquire focus again.
+  // Tapping a visible composer can resume the draft at this scroll position.
   await tester.tap(input);
   await tester.pump();
-  await tester.drag(timeline, const Offset(0, 180));
+  expect(field.focusNode!.hasPrimaryFocus, isTrue);
+  expect(field.controller!.text, 'Saved draft');
+  await tester.drag(timeline, const Offset(0, -130));
   await tester.pump();
   await tester.pump(kChatChromeAnimationDuration);
-  expect(tester.widget<AnimatedSlide>(header).offset, const Offset(0, -1));
-  expect(field.focusNode!.hasPrimaryFocus, isTrue);
+  _expectHeader(tester, hidden: false);
+  expect(field.focusNode!.hasFocus, isFalse);
   expect(field.controller!.text, 'Saved draft');
 }
 
@@ -39,10 +48,9 @@ Future<void> checkScrollingWhileComposing(
   required Finder input,
   required Finder timeline,
   required bool reverse,
+  required Future<void> Function() receiveMessage,
   Finder? pinnedAction,
-  bool showKeyboardInset = true,
 }) async {
-  final header = find.byKey(const ValueKey('collapsible_chat_appbar_slide'));
   final composer = find.byKey(const ValueKey('floating_composer_frame'));
   final scrollable = find
       .descendant(of: timeline, matching: find.byType(Scrollable))
@@ -50,77 +58,106 @@ Future<void> checkScrollingWhileComposing(
   ScrollPosition position() =>
       tester.state<ScrollableState>(scrollable).position;
 
-  // Start composing from history. Switching keyboard gestures must not
-  // recreate the scrollable at its initial offset.
-  // The session may have a saved offset from an earlier visit.
+  // Start composing from history, including a centered Bot timeline.
   final reading = reverse ? 120.0 : -120.0;
   position().jumpTo(reading);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
   expect(position().pixels, closeTo(reading, 0.5));
+  final dockedBottom = tester.getBottomLeft(composer).dy;
   await tester.tap(input);
   await tester.pump();
   expect(position().pixels, closeTo(reading, 0.5));
-  var draft = const TextEditingValue(
+  const draft = TextEditingValue(
     text: 'Work in progress',
     selection: TextSelection.collapsed(offset: 7),
     composing: TextRange(start: 5, end: 7),
   );
   tester.testTextInput.updateEditingValue(draft);
-  if (showKeyboardInset) {
-    tester.view.viewInsets = const FakeViewPadding(bottom: 212);
-    addTearDown(tester.view.resetViewInsets);
-  }
+  tester.view.viewInsets = const FakeViewPadding(bottom: 212);
+  addTearDown(tester.view.resetViewInsets);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
   final field = tester.widget<TextField>(input);
-  final frame = tester.getRect(composer);
   final transcript = position();
 
-  void checkState({required bool hidden}) {
-    expect(
-      tester.widget<AnimatedSlide>(header).offset,
-      hidden ? const Offset(0, -1) : Offset.zero,
-    );
-    expect(tester.getRect(composer), frame);
-    expect(input.hitTestable(), findsOneWidget);
-    if (pinnedAction != null) {
-      expect(pinnedAction.hitTestable(), findsOneWidget);
-    }
+  void expectEditing() {
+    _expectHeader(tester, hidden: false);
     expect(field.focusNode!.hasPrimaryFocus, isTrue);
     expect(tester.testTextInput.isVisible, isTrue);
     expect(field.controller!.value, draft);
   }
 
-  Future<void> drag(double dy) async {
-    final before = transcript.pixels;
-    await tester.drag(timeline, Offset(0, dy));
-    final after = transcript.pixels;
-    final delta = reverse ? after - before : before - after;
-    expect(delta, dy > 0 ? greaterThan(0) : lessThan(0));
-    await tester.pump();
-    await tester.pump(kChatChromeAnimationDuration);
-    await tester.pump();
-    expect(position(), same(transcript));
-    expect(transcript.pixels, closeTo(after, 0.5));
-  }
-
-  checkState(hidden: false);
-  await drag(220);
-  checkState(hidden: true);
-  final whileHidden = transcript.pixels;
-  draft = draft.copyWith(text: 'Work in progress!');
-  tester.testTextInput.updateEditingValue(draft);
+  // Neither a jump nor an animated scroll to newer messages should commit
+  // the IME composition or dismiss the keyboard.
+  expectEditing();
+  transcript.jumpTo(reading * 2);
   await tester.pump();
-  expect(transcript.pixels, closeTo(whileHidden, 0.5));
-  checkState(hidden: true);
-  await drag(-32);
-  checkState(hidden: true);
-  await drag(-100);
-  checkState(hidden: false);
-  final offset = transcript.pixels;
-  field.focusNode!.unfocus();
+  expectEditing();
+  final animation = transcript.animateTo(
+    reverse ? 0 : transcript.maxScrollExtent,
+    duration: const Duration(milliseconds: 100),
+    curve: Curves.linear,
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 120));
+  await animation;
+  expectEditing();
+  await receiveMessage();
+  await tester.pump();
+  expectEditing();
+  transcript.jumpTo(reading);
+  await tester.pump();
+
+  // The keyboard closes at the start of the drag, before the threshold for
+  // hiding the header. Continue the same gesture as the keyboard disappears.
+  final gesture = await tester.startGesture(tester.getCenter(timeline));
+  await gesture.moveBy(const Offset(0, 36));
+  await tester.pump();
+  await tester.pump();
+  expect(field.focusNode!.hasFocus, isFalse);
+  expect(tester.testTextInput.isVisible, isFalse);
+  expect(field.controller!.text, draft.text);
+  _expectHeader(tester, hidden: false);
+  tester.view.resetViewInsets();
+  await tester.pump();
+  await gesture.moveBy(const Offset(0, 190));
+  await gesture.up();
   await tester.pump();
   await tester.pump(kChatChromeAnimationDuration);
-  expect(position().pixels, closeTo(offset, 0.5));
+  await tester.pump();
+
+  void expectReading({required bool hidden}) {
+    _expectHeader(tester, hidden: hidden);
+    expect(position(), same(transcript));
+    expect(tester.getBottomLeft(composer).dy, closeTo(dockedBottom, 0.5));
+    expect(input.hitTestable(), findsOneWidget);
+    if (pinnedAction != null) {
+      expect(pinnedAction.hitTestable(), findsOneWidget);
+    }
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, draft.text);
+  }
+
+  expectReading(hidden: true);
+  await tester.drag(timeline, const Offset(0, -32));
+  await tester.pump();
+  await tester.pump(kChatChromeAnimationDuration);
+  expectReading(hidden: true);
+  await tester.drag(timeline, const Offset(0, -100));
+  await tester.pump();
+  await tester.pump(kChatChromeAnimationDuration);
+  expectReading(hidden: false);
+
+  // A wheel scroll on a phone or tablet has no drag details, but is still
+  // manual. It should also dismiss the keyboard after resuming the draft.
+  await tester.tap(input);
+  await tester.pump();
+  expect(field.focusNode!.hasPrimaryFocus, isTrue);
+  expect(tester.testTextInput.isVisible, isTrue);
+  transcript.pointerScroll(reverse ? 160 : -160);
+  await tester.pump();
+  await tester.pump(kChatChromeAnimationDuration);
+  expect(tester.testTextInput.isVisible, isFalse);
+  expectReading(hidden: true);
 }

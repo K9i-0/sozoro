@@ -7,7 +7,6 @@ import 'package:flutter/rendering.dart'
         RenderSliverMultiBoxAdaptor,
         RenderViewportBase,
         ScrollCacheExtent,
-        ScrollDirection,
         applyGrowthDirectionToAxisDirection;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:markdown_kit/markdown_kit.dart';
@@ -543,12 +542,6 @@ Set<String> redundantFileChangeToolUseIds(List<ChatEntry> entries) {
   return hidden;
 }
 
-/// Displays the chat message list with [ListView.builder] (reverse: true).
-///
-/// Reads entries directly from [ChatSessionCubit] state (SSOT).
-/// With reverse list, offset 0 = bottom of chat, so new messages appear
-/// immediately without scroll adjustment, and history prepend does not
-/// shift the viewport.
 /// Whether the primary focus is an editable (keyboard-driven) text field.
 ///
 /// Read-only focus owners such as [SelectionArea] or [SelectableText] return
@@ -561,11 +554,39 @@ bool isEditableTextFocused() {
   return editable != null && !editable.widget.readOnly;
 }
 
+/// Dismiss only the keyboard belonging to the manually scrolled chat.
+/// Nested code blocks, transcript jumps and new messages leave input alone.
+void dismissChatKeyboardOnScroll(
+  BuildContext context,
+  ScrollNotification notification,
+) {
+  if (!isManualChatScroll(notification) ||
+      notification.depth != 0 ||
+      notification.metrics.axis != Axis.vertical ||
+      isDesktopPlatform ||
+      !isEditableTextFocused()) {
+    return;
+  }
+  final focus = FocusManager.instance.primaryFocus;
+  final owner = focus?.context
+      ?.findAncestorWidgetOfExactType<FloatingComposerLayout>();
+  if (owner ==
+      context.findAncestorWidgetOfExactType<FloatingComposerLayout>()) {
+    focus?.unfocus();
+  }
+}
+
 /// Test hook invoked whenever [_ChatMessageListState._measureVisibleAnchor]
 /// walks the visible render tree to compute a scroll anchor.
 @visibleForTesting
 VoidCallback? debugOnChatListMeasureVisibleAnchor;
 
+/// Displays the chat message list with [ListView.builder] (reverse: true).
+///
+/// Reads entries directly from [ChatSessionCubit] state (SSOT).
+/// With reverse list, offset 0 = bottom of chat, so new messages appear
+/// immediately without scroll adjustment, and history prepend does not
+/// shift the viewport.
 class ChatMessageList extends StatefulWidget {
   final String sessionId;
   final IndexedScrollController scrollController;
@@ -595,9 +616,6 @@ class ChatMessageList extends StatefulWidget {
   /// Notifies scroll tracking when lazy layout changes the reachable extent.
   final VoidCallback? onScrollMetricsChanged;
 
-  /// Read at gesture time so focus changes need no transcript rebuild.
-  final bool Function()? keepKeyboardOnScroll;
-
   const ChatMessageList({
     super.key,
     required this.sessionId,
@@ -611,7 +629,6 @@ class ChatMessageList extends StatefulWidget {
     required this.collapseToolResults,
     this.scrollToUserEntry,
     this.onScrollMetricsChanged,
-    this.keepKeyboardOnScroll,
     this.topPadding = 36,
     this.bottomPadding = 8,
     this.projectPath,
@@ -1237,20 +1254,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         },
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            // Only unfocus when user drags the list (not programmatic scroll),
-            // and only to dismiss the keyboard: a message's text selection
-            // also holds focus, and unfocusing it would clear the selection.
-            // A composer floating above an iPad floating keyboard keeps
-            // the keyboard while the chat scrolls (closed by tapping the
-            // chat or swiping the composer down instead).
-            if (notification is UserScrollNotification &&
-                notification.direction != ScrollDirection.idle &&
-                !isDesktopPlatform &&
-                widget.keepKeyboardOnScroll?.call() != true &&
-                isEditableTextFocused() &&
-                !FloatingComposerStatus.isFloatingOf(context)) {
-              FocusScope.of(context).unfocus();
-            }
+            dismissChatKeyboardOnScroll(context, notification);
             if (notification.depth == 0 &&
                 notification is ScrollEndNotification) {
               _scheduleAnchorMeasurement(ignoreCurrentScrollingFlag: true);

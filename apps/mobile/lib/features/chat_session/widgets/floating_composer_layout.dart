@@ -7,7 +7,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../services/floating_keyboard_service.dart';
-import '../../../widgets/chat_chrome_visibility.dart';
 import '../../../widgets/frosted_composer.dart';
 import '../../../widgets/soft_keyboard_dismissal.dart';
 
@@ -59,32 +58,21 @@ class FloatingComposerScope extends InheritedWidget {
   bool updateShouldNotify(FloatingComposerScope oldWidget) => false;
 }
 
-/// Exposes the composer state to the chat content: whether it floats above
-/// an iPad floating keyboard (to switch keyboard-dismiss gestures) and how
-/// much of the content's bottom it covers.
+/// Tells chat content whether the composer floats above an iPad keyboard
+/// and how much of the bottom of the content it covers.
 class FloatingComposerStatus extends InheritedWidget {
   const FloatingComposerStatus({
     super.key,
     required this.isFloating,
     this.obscuredBottom = 0,
-    this.visibleObscuredBottomListenable,
     required super.child,
   });
 
   final bool isFloating;
 
-  /// Height at the bottom of the content covered by the bars and the frosted
-  /// composer when shown. Scrollables pad by this stable value so their last
-  /// item stays reachable without jumping when the chrome hides on scroll.
+  /// Height covered by the bars and the frosted composer. Scrollables and
+  /// floating buttons use this inset so the newest message stays reachable.
   final double obscuredBottom;
-
-  /// Live height of the currently visible bottom chrome (animates toward `0`
-  /// as the composer slides out of view). Floating buttons above the composer
-  /// listen to this so they track the chrome smoothly without rebuilding the
-  /// message list.
-  final ValueListenable<double>? visibleObscuredBottomListenable;
-
-  static final ValueNotifier<double> _zeroNotifier = ValueNotifier<double>(0);
 
   /// [obscuredBottom] of the nearest status, registering a dependency.
   static double obscuredBottomOf(BuildContext context) =>
@@ -92,22 +80,6 @@ class FloatingComposerStatus extends InheritedWidget {
           .dependOnInheritedWidgetOfExactType<FloatingComposerStatus>()
           ?.obscuredBottom ??
       0;
-
-  /// Live [ValueListenable] of the currently visible bottom chrome height, or
-  /// `null` when [FloatingComposerLayout] is not providing animated visibility
-  /// (e.g. standalone [FloatingComposerStatus] in tests).
-  static ValueListenable<double>? maybeVisibleObscuredBottomListenableOf(
-    BuildContext context,
-  ) => context
-      .dependOnInheritedWidgetOfExactType<FloatingComposerStatus>()
-      ?.visibleObscuredBottomListenable;
-
-  /// Live [ValueListenable] of the currently visible bottom chrome height.
-  /// Falls back to a constant zero listenable when outside
-  /// [FloatingComposerLayout].
-  static ValueListenable<double> visibleObscuredBottomListenableOf(
-    BuildContext context,
-  ) => maybeVisibleObscuredBottomListenableOf(context) ?? _zeroNotifier;
 
   /// Reads the current value without registering a dependency (for gesture
   /// and notification callbacks).
@@ -120,9 +92,7 @@ class FloatingComposerStatus extends InheritedWidget {
   @override
   bool updateShouldNotify(FloatingComposerStatus oldWidget) =>
       oldWidget.isFloating != isFloating ||
-      oldWidget.obscuredBottom != obscuredBottom ||
-      oldWidget.visibleObscuredBottomListenable !=
-          visibleObscuredBottomListenable;
+      oldWidget.obscuredBottom != obscuredBottom;
 }
 
 /// Chat body + bottom bars + composer.
@@ -135,9 +105,8 @@ class FloatingComposerStatus extends InheritedWidget {
 /// stay visible above and below it. Without a composer (approval UI), the
 /// content simply ends above the bars.
 ///
-/// While floating, the keyboard follows ChatGPT's behavior: scrolling the
-/// chat keeps it open (see [FloatingComposerStatus]); tapping the chat area
-/// or swiping the composer down closes it.
+/// While floating, tapping the chat area or swiping the composer down also
+/// closes the keyboard.
 ///
 /// The composer keeps the same element in both modes, so in-progress input,
 /// attachments and overlay state survive switching keyboard modes.
@@ -148,8 +117,6 @@ class FloatingComposerLayout extends StatefulWidget {
     required this.bars,
     this.composer,
     this.keyboardFrame,
-    this.chromeHiddenListenable,
-    this.onComposerFocusChanged,
   });
 
   final Widget content;
@@ -159,122 +126,25 @@ class FloatingComposerLayout extends StatefulWidget {
   /// Overrides the [FloatingKeyboardService] lookup (tests).
   final ValueListenable<KeyboardGuideFrame?>? keyboardFrame;
 
-  /// When its value becomes `true`, [bars] and [composer] slide down out of
-  /// view while [content] stays full height without shifting its scroll anchor.
-  final ValueListenable<bool>? chromeHiddenListenable;
-
-  /// Notifies the parent when focus enters or leaves [composer].
-  final ValueChanged<bool>? onComposerFocusChanged;
-
   @override
   State<FloatingComposerLayout> createState() => _FloatingComposerLayoutState();
 }
 
-class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
-    with SingleTickerProviderStateMixin {
+class _FloatingComposerLayoutState extends State<FloatingComposerLayout> {
   final BackdropKey _backdropKey = BackdropKey();
-  late final AnimationController _hideController;
-  late final Animation<double> _hideAnimation;
-  final ValueNotifier<double> _visibleObscuredBottom = ValueNotifier<double>(0);
   ValueListenable<KeyboardGuideFrame?>? _keyboardFrame;
   bool _composerFocused = false;
   bool _completionVisible = false;
-  bool _chromeHidden = false;
-  bool _chromeOffscreen = false;
-  bool _clipping = false;
   Offset _origin = Offset.zero;
   double _obscuredBottom = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _hideController = AnimationController(
-      vsync: this,
-      duration: kChatChromeAnimationDuration,
-    );
-    _hideAnimation = CurvedAnimation(
-      parent: _hideController,
-      curve: kChatChromeAnimationCurve,
-    );
-    _hideController.addListener(_onHideProgressChanged);
-    _chromeHidden = widget.chromeHiddenListenable?.value ?? false;
-    if (_chromeHidden) {
-      _hideController.value = 1.0;
-      _chromeOffscreen = true;
-      _clipping = true;
-    }
-    widget.chromeHiddenListenable?.addListener(_onChromeHiddenChanged);
-  }
-
   /// Reported by the layout delegate; applied on the next frame.
   void _onObscuredBottomChanged(double value) {
-    final visible = _computeVisibleObscuredBottom(value);
-    if ((_visibleObscuredBottom.value - visible).abs() > 0.5) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _updateVisibleObscuredBottom();
-      });
-    }
     if ((value - _obscuredBottom).abs() <= 0.5) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || (value - _obscuredBottom).abs() <= 0.5) return;
-      setState(() {
-        _obscuredBottom = value;
-        _updateVisibleObscuredBottom();
-      });
+      setState(() => _obscuredBottom = value);
     });
-  }
-
-  double _computeVisibleObscuredBottom(double obscured) {
-    final progress = _effectiveHideProgress;
-    return math.max(0.0, obscured * (1.0 - progress));
-  }
-
-  double get _effectiveHideProgress {
-    if (widget.composer == null) return 0.0;
-    return _hideAnimation.value;
-  }
-
-  void _updateVisibleObscuredBottom() {
-    final next = _computeVisibleObscuredBottom(_obscuredBottom);
-    if ((_visibleObscuredBottom.value - next).abs() > 0.5 ||
-        (next == 0 && _visibleObscuredBottom.value != 0)) {
-      _visibleObscuredBottom.value = next;
-    }
-  }
-
-  void _onHideProgressChanged() {
-    _updateVisibleObscuredBottom();
-    final offscreen = _hideController.value >= 1.0 && _chromeHidden;
-    final clipping = _chromeHidden || _hideController.value > 0.0;
-    if ((offscreen != _chromeOffscreen || clipping != _clipping) && mounted) {
-      setState(() {
-        _chromeOffscreen = offscreen;
-        _clipping = clipping;
-      });
-    }
-  }
-
-  void _onChromeHiddenChanged() {
-    final next = widget.chromeHiddenListenable?.value ?? false;
-    if (next == _chromeHidden) return;
-    _chromeHidden = next;
-    if (!mounted) return;
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (disableAnimations) {
-      _hideController.value = next ? 1.0 : 0.0;
-      _updateVisibleObscuredBottom();
-      setState(() {
-        _chromeOffscreen = next;
-        _clipping = next;
-      });
-    } else {
-      setState(() {
-        if (!next) _chromeOffscreen = false;
-        _clipping = true;
-      });
-      unawaited(_hideController.animateTo(next ? 1.0 : 0.0));
-    }
   }
 
   @override
@@ -289,15 +159,8 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
     if (oldWidget.keyboardFrame != widget.keyboardFrame) {
       _resolveKeyboardFrame();
     }
-    if (oldWidget.chromeHiddenListenable != widget.chromeHiddenListenable) {
-      oldWidget.chromeHiddenListenable?.removeListener(_onChromeHiddenChanged);
-      widget.chromeHiddenListenable?.addListener(_onChromeHiddenChanged);
-      _onChromeHiddenChanged();
-    }
-    if (oldWidget.composer != null && widget.composer == null) {
-      _clearComposerFocus();
-      _updateVisibleObscuredBottom();
-    }
+    // An approval can remove the Focus widget before it reports focus loss.
+    if (widget.composer == null) _composerFocused = false;
   }
 
   void _resolveKeyboardFrame() {
@@ -312,11 +175,6 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
 
   @override
   void dispose() {
-    widget.chromeHiddenListenable?.removeListener(_onChromeHiddenChanged);
-    _clearComposerFocus();
-    _hideController.removeListener(_onHideProgressChanged);
-    _hideController.dispose();
-    _visibleObscuredBottom.dispose();
     _keyboardFrame?.removeListener(_onKeyboardFrameChanged);
     super.dispose();
   }
@@ -328,15 +186,6 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
   void _onComposerFocusChanged(bool focused) {
     if (focused == _composerFocused) return;
     setState(() => _composerFocused = focused);
-    widget.onComposerFocusChanged?.call(focused);
-  }
-
-  // Removing the Focus widget for an approval or a disconnect can dispose
-  // its listener before the focus loss is delivered.
-  void _clearComposerFocus() {
-    if (!_composerFocused) return;
-    _composerFocused = false;
-    widget.onComposerFocusChanged?.call(false);
   }
 
   /// Called from the composer's build (via hooks), so defer the rebuild.
@@ -387,100 +236,60 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout>
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncOrigin());
     }
 
-    final hideActive = !floating && composer != null;
-    final chromeHidden = hideActive && _chromeHidden;
-    final chromeOffscreen = hideActive && _chromeOffscreen;
-
     return BackdropGroup(
       backdropKey: _backdropKey,
-      child: ClipRect(
-        clipBehavior: hideActive && _clipping ? Clip.hardEdge : Clip.none,
-        child: CustomMultiChildLayout(
-          delegate: _FloatingComposerLayoutDelegate(
-            keyboardTop: floating ? frame.rect.top - _origin.dy : null,
-            completionReserve: _completionVisible
-                ? floatingComposerCompletionReserve
-                : 0,
-            onObscuredBottomChanged: _onObscuredBottomChanged,
-            hideProgress: hideActive ? _hideAnimation : null,
+      child: CustomMultiChildLayout(
+        delegate: _FloatingComposerLayoutDelegate(
+          keyboardTop: floating ? frame.rect.top - _origin.dy : null,
+          completionReserve: _completionVisible
+              ? floatingComposerCompletionReserve
+              : 0,
+          onObscuredBottomChanged: _onObscuredBottomChanged,
+        ),
+        children: [
+          LayoutId(
+            id: _Slot.content,
+            child: FloatingComposerStatus(
+              isFloating: floating,
+              obscuredBottom: _obscuredBottom,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                // Inner taps (buttons, links) win the arena; plain chat area
+                // taps close the floating keyboard.
+                onTap: floating ? _dismissKeyboard : null,
+                child: widget.content,
+              ),
+            ),
           ),
-          children: [
+          LayoutId(id: _Slot.bars, child: widget.bars),
+          if (composer != null)
             LayoutId(
-              id: _Slot.content,
-              child: FloatingComposerStatus(
-                isFloating: floating,
-                obscuredBottom: _obscuredBottom,
-                visibleObscuredBottomListenable: _visibleObscuredBottom,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  // Inner taps (buttons, links) win the arena; plain chat area
-                  // taps close the floating keyboard.
-                  onTap: floating ? _dismissKeyboard : null,
-                  child: widget.content,
-                ),
-              ),
-            ),
-            LayoutId(
-              id: _Slot.bars,
-              child: IgnorePointer(
-                ignoring: chromeHidden,
-                child: ExcludeSemantics(
-                  excluding: chromeHidden,
-                  child: Visibility(
-                    visible: !chromeOffscreen,
-                    maintainState: true,
-                    maintainAnimation: true,
-                    maintainSize: true,
-                    child: widget.bars,
-                  ),
-                ),
-              ),
-            ),
-            if (composer != null)
-              LayoutId(
-                id: _Slot.composer,
-                child: IgnorePointer(
-                  ignoring: chromeHidden,
-                  child: ExcludeSemantics(
-                    excluding: chromeHidden,
-                    child: Visibility(
-                      visible: !chromeOffscreen,
-                      maintainState: true,
-                      maintainAnimation: true,
-                      maintainSize: true,
-                      child: FloatingComposerScope(
-                        onCompletionVisibilityChanged:
-                            _onCompletionVisibilityChanged,
-                        child: Focus(
-                          canRequestFocus: false,
-                          skipTraversal: true,
-                          includeSemantics: false,
-                          onFocusChange: _onComposerFocusChanged,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onVerticalDragStart: floating
-                                ? (_) => _composerDragDistance = 0
-                                : null,
-                            onVerticalDragUpdate: floating
-                                ? (details) =>
-                                      _composerDragDistance += details.delta.dy
-                                : null,
-                            onVerticalDragEnd: floating
-                                ? _onComposerDragEnd
-                                : null,
-                            child: _FloatingComposerFrame(
-                              floating: floating,
-                              child: composer,
-                            ),
-                          ),
-                        ),
-                      ),
+              id: _Slot.composer,
+              child: FloatingComposerScope(
+                onCompletionVisibilityChanged: _onCompletionVisibilityChanged,
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  includeSemantics: false,
+                  onFocusChange: _onComposerFocusChanged,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragStart: floating
+                        ? (_) => _composerDragDistance = 0
+                        : null,
+                    onVerticalDragUpdate: floating
+                        ? (details) => _composerDragDistance += details.delta.dy
+                        : null,
+                    onVerticalDragEnd: floating ? _onComposerDragEnd : null,
+                    child: _FloatingComposerFrame(
+                      floating: floating,
+                      child: composer,
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -493,14 +302,12 @@ class _FloatingComposerLayoutDelegate extends MultiChildLayoutDelegate {
     required this.keyboardTop,
     required this.completionReserve,
     required this.onObscuredBottomChanged,
-    required this.hideProgress,
-  }) : super(relayout: hideProgress);
+  });
 
   /// Floating keyboard top in local coordinates; null when not floating.
   final double? keyboardTop;
   final double completionReserve;
   final ValueChanged<double> onObscuredBottomChanged;
-  final Animation<double>? hideProgress;
 
   @override
   void performLayout(Size size) {
@@ -542,25 +349,21 @@ class _FloatingComposerLayoutDelegate extends MultiChildLayoutDelegate {
     final coveredFrom = hasComposer ? math.min(composerTop, barsTop) : barsTop;
     onObscuredBottomChanged(math.max(0, contentHeight - coveredFrom));
 
-    final slideOffset =
-        (hideProgress?.value ?? 0.0) * (barsHeight + composerHeight);
-
     layoutChild(
       _Slot.content,
       BoxConstraints.tightFor(width: size.width, height: contentHeight),
     );
     positionChild(_Slot.content, Offset.zero);
-    positionChild(_Slot.bars, Offset(0, barsTop + slideOffset));
+    positionChild(_Slot.bars, Offset(0, barsTop));
     if (hasChild(_Slot.composer)) {
-      positionChild(_Slot.composer, Offset(0, composerTop + slideOffset));
+      positionChild(_Slot.composer, Offset(0, composerTop));
     }
   }
 
   @override
   bool shouldRelayout(_FloatingComposerLayoutDelegate oldDelegate) =>
       oldDelegate.keyboardTop != keyboardTop ||
-      oldDelegate.completionReserve != completionReserve ||
-      oldDelegate.hideProgress != hideProgress;
+      oldDelegate.completionReserve != completionReserve;
 }
 
 /// Frosts the composer so the chat shows through, and rounds and lifts it

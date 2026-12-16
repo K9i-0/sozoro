@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +8,6 @@ import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../widgets/auto_review_escalation_badge.dart';
 import '../../widgets/bubbles/ask_user_question_widget.dart';
-import '../../widgets/chat_chrome_visibility.dart';
 import '../../widgets/frosted_action_button.dart';
 import '../../widgets/session_card.dart';
 import '../chat_session/widgets/floating_composer_layout.dart';
@@ -37,7 +35,6 @@ class BotWorkerPanel extends StatefulWidget {
     this.instructionActive = false,
     this.scheduleActive = false,
     this.topInset = 0,
-    this.chromeHiddenListenable,
     this.onExpandedChanged,
     required this.onJump,
   });
@@ -51,7 +48,6 @@ class BotWorkerPanel extends StatefulWidget {
 
   /// Top height covered by an overlaid AppBar when the body extends behind it.
   final double topInset;
-  final ValueListenable<bool>? chromeHiddenListenable;
   final ValueChanged<bool>? onExpandedChanged;
   @override
   State<BotWorkerPanel> createState() => _BotWorkerPanelState();
@@ -120,13 +116,10 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
     final expanded = visible && _open;
     _syncReportedExpanded(expanded);
     final obscuredBottom = FloatingComposerStatus.obscuredBottomOf(context);
-    final visibleBottomListenable =
-        FloatingComposerStatus.maybeVisibleObscuredBottomListenableOf(context);
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final chromeDuration = disableAnimations
-        ? Duration.zero
-        : kChatChromeAnimationDuration;
+    final actionsInset = expanded ? 0.0 : obscuredBottom;
+    final latestInset = actionsInset > 0
+        ? math.max(actionsInset, MediaQuery.paddingOf(context).bottom)
+        : 0.0;
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final label = pending.isEmpty
@@ -145,30 +138,6 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
       workerLabel: label,
       pending: pending.length,
     );
-    final chromeHiddenListenable = widget.chromeHiddenListenable;
-    final collapsibleActions = chromeHiddenListenable == null || expanded
-        ? actionsWidget
-        : ValueListenableBuilder<bool>(
-            valueListenable: chromeHiddenListenable,
-            builder: (context, hidden, child) => IgnorePointer(
-              ignoring: hidden,
-              child: ExcludeSemantics(
-                excluding: hidden,
-                child: AnimatedSlide(
-                  offset: hidden ? const Offset(0, 1.5) : Offset.zero,
-                  duration: chromeDuration,
-                  curve: kChatChromeAnimationCurve,
-                  child: AnimatedOpacity(
-                    opacity: hidden ? 0.0 : 1.0,
-                    duration: chromeDuration,
-                    curve: kChatChromeAnimationCurve,
-                    child: child,
-                  ),
-                ),
-              ),
-            ),
-            child: actionsWidget,
-          );
     final panel = NotificationListener<WorkerReviewRequested>(
       onNotification: (event) {
         _select(event.approval);
@@ -188,23 +157,6 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                   child: widget.child,
                 )
               : widget.child;
-          Widget buildLatest(double visibleObscured) {
-            final bottomInset = obscuredBottom > 0
-                ? math.max(visibleObscured, safeBottom)
-                : visibleObscured;
-            return Positioned(
-              right: 12,
-              bottom: bottomInset + 12,
-              child: widget.latest!,
-            );
-          }
-
-          Widget buildActions(double visibleObscured) => Positioned(
-            left: 12,
-            bottom: visibleObscured + 12,
-            child: collapsibleActions,
-          );
-
           return Column(
             children: [
               Expanded(
@@ -213,32 +165,16 @@ class _BotWorkerPanelState extends State<BotWorkerPanel> {
                   children: [
                     timelineChild,
                     if (widget.latest != null)
-                      expanded
-                          ? Positioned(
-                              right: 12,
-                              bottom: 12,
-                              child: widget.latest!,
-                            )
-                          : visibleBottomListenable == null
-                          ? buildLatest(obscuredBottom)
-                          : ValueListenableBuilder<double>(
-                              valueListenable: visibleBottomListenable,
-                              builder: (_, visibleObscured, _) =>
-                                  buildLatest(visibleObscured),
-                            ),
-                    expanded
-                        ? Positioned(
-                            left: 12,
-                            bottom: 12,
-                            child: collapsibleActions,
-                          )
-                        : visibleBottomListenable == null
-                        ? buildActions(obscuredBottom)
-                        : ValueListenableBuilder<double>(
-                            valueListenable: visibleBottomListenable,
-                            builder: (_, visibleObscured, _) =>
-                                buildActions(visibleObscured),
-                          ),
+                      Positioned(
+                        right: 12,
+                        bottom: latestInset + 12,
+                        child: widget.latest!,
+                      ),
+                    Positioned(
+                      left: 12,
+                      bottom: actionsInset + 12,
+                      child: actionsWidget,
+                    ),
                   ],
                 ),
               ),

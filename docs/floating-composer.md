@@ -40,12 +40,13 @@ full width at the bottom. Neither counts as floating.
 
 ## Layout (`FloatingComposerLayout`)
 
-The Claude and Codex session screens place three slots in one
-`CustomMultiChildLayout`:
+Bot chat and the Claude and Codex session screens share a
+`CustomMultiChildLayout` with three slots.
 
-- the chat content
-- the bottom bars: Lite activity, background tasks, Codex recovery and goal
-- the composer: the queued input panel and `ChatInputWithOverlays`
+- The content holds the chat history.
+- The bottom bars show session activity, background tasks, Codex recovery and goals.
+- The composer holds the Bot input or the session's queued input panel and
+  `ChatInputWithOverlays`.
 
 The composer always stays in the same tree position, so the draft, the
 attachments and the overlay state survive mode changes. Two things to keep in
@@ -69,10 +70,14 @@ mind when changing it:
   offset by the same amount.
 - While a slash, `$` or `@` completion is open, the floating composer stays at
   least 228 pt below the top, so the options (which grow upward) stay visible.
-- While floating, the keyboard follows ChatGPT's behavior:
-  - Scrolling the chat keeps it open.
-  - Tapping the chat area closes it. Taps on inner buttons and links still win.
-  - Swiping the composer down closes it.
+- On mobile, scrolling through history by touch or mouse wheel dismisses
+  the docked or floating keyboard and keeps the draft. Programmatic scrolling
+  and incoming messages leave the keyboard and text composition alone.
+- Scrolling can hide the header and its top overlays, even with a draft.
+  The composer and bottom bars stay visible. When the floating keyboard
+  closes, the composer docks at the bottom.
+- Tapping the chat area or swiping the composer down also closes a floating
+  keyboard. Taps on inner buttons and links still win.
 
 ### Short windows
 

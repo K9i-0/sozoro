@@ -978,10 +978,7 @@ class _ChatScreenBody extends HookWidget {
       context.read<ChatSessionCubit>().answer(toolUseId, result);
     }
 
-    final chromeVisibility = useChatChromeVisibility(
-      sessionId,
-      chatInputController,
-    );
+    final chromeVisibility = useChatChromeVisibility(sessionId);
 
     void goToLatest() {
       chromeVisibility.show();
@@ -1040,7 +1037,6 @@ class _ChatScreenBody extends HookWidget {
               );
               chromeVisibility.setConstraints(
                 enabled: useCollapsibleChrome,
-                keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
                 forceVisible:
                     approval is! ApprovalNone ||
                     queuedInput != null ||
@@ -1059,7 +1055,7 @@ class _ChatScreenBody extends HookWidget {
                   final wrapped = chrome.wrapAppBar(appBar);
                   if (!useCollapsibleChrome) return wrapped;
                   return CollapsibleChatAppBar(
-                    hiddenListenable: chromeVisibility.headerHidden,
+                    hiddenListenable: chromeVisibility,
                     persistentTopOverlay: StatusLine(
                       status: sessionSlice.activityStatus,
                       inPlanMode: inPlanMode,
@@ -1457,8 +1453,6 @@ class _ChatScreenBody extends HookWidget {
               children: [
                 Positioned.fill(
                   child: FloatingComposerLayout(
-                    chromeHiddenListenable: chromeVisibility.composerHidden,
-                    onComposerFocusChanged: chromeVisibility.setComposerFocused,
                     content: BottomOverlayLayout(
                       maxOverlayHeightFraction:
                           kApprovalOverlayMaxHeightFraction,
@@ -1519,7 +1513,7 @@ class _ChatScreenBody extends HookWidget {
                           showsUsageSummary || sessionSlice.sessionContextLoaded
                           ? ChatHeaderInsetPositioned(
                               child: CollapsibleTopOverlay(
-                                hiddenListenable: chromeVisibility.headerHidden,
+                                hiddenListenable: chromeVisibility,
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -1567,8 +1561,6 @@ class _ChatScreenBody extends HookWidget {
                             onNotification:
                                 chromeVisibility.handleScrollNotification,
                             child: ChatMessageList(
-                              keepKeyboardOnScroll: () =>
-                                  chromeVisibility.keepComposerFocus,
                               displayFilter: context
                                   .select<SettingsCubit, ChatDisplayFilter>(
                                     (cubit) => cubit.state

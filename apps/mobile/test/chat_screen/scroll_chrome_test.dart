@@ -38,34 +38,72 @@ void main() {
       return bridge;
     }
 
-    testWidgets('$provider releases composer focus across an approval', (
-      tester,
-    ) async {
-      final bridge = await pumpChat(tester);
-      await tester.enterText(input, 'Saved draft');
-      await tester.pump();
-      await emitAndPump(tester, bridge, [
-        makeBashPermission('request'),
-        const StatusMessage(status: ProcessStatus.waitingApproval),
-      ]);
-      await pumpN(tester);
-      expect(input, findsNothing);
-      await tester.tap(find.byKey(const ValueKey('approve_button')));
-      await pumpN(tester);
-      await checkUnfocusedDraft(tester, input: input, timeline: timeline);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+    testWidgets(
+      '$provider releases composer focus across an approval',
+      (tester) async {
+        final bridge = await pumpChat(tester);
+        await tester.enterText(input, 'Saved draft');
+        await tester.pump();
+        await emitAndPump(tester, bridge, [
+          makeBashPermission('request'),
+          const StatusMessage(status: ProcessStatus.waitingApproval),
+        ]);
+        await pumpN(tester);
+        expect(input, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('approve_button')));
+        await pumpN(tester);
+        await checkUnfocusedDraft(tester, input: input, timeline: timeline);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
 
     testWidgets(
-      '$provider scrolling while typing only hides the header',
+      '$provider keeps the empty composer visible in history',
       (tester) async {
         await pumpChat(tester);
+        final frame = find.byKey(const ValueKey('floating_composer_frame'));
+        final before = tester.getRect(frame);
+        tester.widget<ListView>(timeline).controller!.jumpTo(0);
+        await tester.pump();
+        await tester.drag(timeline, const Offset(0, 250));
+        await pumpN(tester);
+        final header = find.byKey(
+          const ValueKey('collapsible_chat_appbar_slide'),
+        );
+        expect(
+          tester.widget<AnimatedSlide>(header).offset,
+          const Offset(0, -1),
+        );
+        expect(tester.getRect(frame), before);
+        expect(input.hitTestable(), findsOneWidget);
+        final latest = find.byKey(const ValueKey('scroll_to_bottom_button'));
+        expect(latest.hitTestable(), findsOneWidget);
+        expect(tester.getBottomLeft(latest).dy, lessThanOrEqualTo(before.top));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+
+    testWidgets(
+      '$provider only manual history scrolling dismisses the keyboard',
+      (tester) async {
+        final bridge = await pumpChat(tester);
         await checkScrollingWhileComposing(
           tester,
           input: input,
           timeline: timeline,
           reverse: true,
-          showKeyboardInset: provider == 'claude',
+          receiveMessage: () => emitAndPump(tester, bridge, [
+            const StatusMessage(status: ProcessStatus.running),
+            const StreamDeltaMessage(text: 'New reply'),
+          ]),
         );
         await tester.pumpWidget(const SizedBox.shrink());
       },
