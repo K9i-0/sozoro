@@ -6356,6 +6356,147 @@ void main() {
       },
     );
 
+    test('trimmed snapshot does not duplicate ResultMessage when user is out of window', () async {
+      final cubit = createCubit('codex-trim', provider: Provider.codex);
+      addTearDown(cubit.close);
+      final finalAssistant = AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'item-final',
+          role: 'assistant',
+          model: 'gpt-6.3-astra',
+          content: const [TextContent(text: 'Final summary')],
+        ),
+      );
+      const finalResult = ResultMessage(
+        subtype: 'success',
+        result: 'Final summary',
+      );
+
+      // Initial trimmed state without a UserChatEntry in the cached window,
+      // followed by a live ResultMessage and a full/trimmed history resync.
+      mockBridge.emitMessage(
+        HistoryMessage(olderHistoryAvailable: true, messages: [finalAssistant]),
+        sessionId: 'codex-trim',
+      );
+      await pumpEventQueue();
+      mockBridge.emitMessage(finalResult, sessionId: 'codex-trim');
+      await pumpEventQueue();
+
+      mockBridge.emitMessage(
+        HistoryMessage(
+          olderHistoryAvailable: true,
+          messages: [
+            const UserInputMessage(
+              text: 'make video',
+              userMessageUuid: 'codex:user-turn:1',
+            ),
+            finalAssistant,
+            finalResult,
+          ],
+        ),
+        sessionId: 'codex-trim',
+      );
+      await pumpEventQueue();
+
+      final results = cubit.state.entries
+          .whereType<ServerChatEntry>()
+          .map((entry) => entry.message)
+          .whereType<ResultMessage>()
+          .toList();
+      expect(results, hasLength(1));
+      expect(results.single.result, 'Final summary');
+    });
+
+    test('trimmed snapshot with evicted user does not duplicate trailing ResultMessage', () async {
+      final cubit = createCubit('codex-evict', provider: Provider.codex);
+      addTearDown(cubit.close);
+      final finalAssistant = AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'item-final',
+          role: 'assistant',
+          model: 'gpt-6.3-astra',
+          content: const [TextContent(text: 'Final summary')],
+        ),
+      );
+      const finalResult = ResultMessage(
+        subtype: 'success',
+        result: 'Final summary',
+      );
+
+      mockBridge.emitMessage(
+        HistoryMessage(
+          messages: [
+            const UserInputMessage(
+              text: 'make video',
+              userMessageUuid: 'codex:user-turn:1',
+            ),
+            finalAssistant,
+            finalResult,
+          ],
+        ),
+        sessionId: 'codex-evict',
+      );
+      await pumpEventQueue();
+
+      // Snapshot trimmed so the user prompt fell off the front, while the
+      // anchored assistant and its trailing result remain.
+      mockBridge.emitMessage(
+        HistoryMessage(
+          olderHistoryAvailable: true,
+          messages: [finalAssistant, finalResult],
+        ),
+        sessionId: 'codex-evict',
+      );
+      await pumpEventQueue();
+
+      final results = cubit.state.entries
+          .whereType<ServerChatEntry>()
+          .map((entry) => entry.message)
+          .whereType<ResultMessage>()
+          .toList();
+      expect(results, hasLength(1));
+    });
+
+    test('snapshot dedupes adjacent identical ResultMessage entries', () async {
+      final cubit = createCubit('codex-dup', provider: Provider.codex);
+      addTearDown(cubit.close);
+      final finalAssistant = AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'item-final',
+          role: 'assistant',
+          model: 'gpt-6.3-astra',
+          content: const [TextContent(text: 'Final summary')],
+        ),
+      );
+      const finalResult = ResultMessage(
+        subtype: 'success',
+        result: 'Final summary',
+      );
+
+      mockBridge.emitMessage(
+        HistoryMessage(
+          messages: [
+            const UserInputMessage(
+              text: 'make video',
+              userMessageUuid: 'codex:user-turn:1',
+            ),
+            finalAssistant,
+            finalResult,
+            finalResult,
+          ],
+        ),
+        sessionId: 'codex-dup',
+      );
+      await pumpEventQueue();
+
+      final results = cubit.state.entries
+          .whereType<ServerChatEntry>()
+          .map((entry) => entry.message)
+          .whereType<ResultMessage>()
+          .toList();
+      expect(results, hasLength(1));
+    });
+
     test(
       'live split blocks sharing an id survive a delta and exact replays',
       () async {

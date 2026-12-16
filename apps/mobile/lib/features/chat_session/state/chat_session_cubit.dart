@@ -1471,7 +1471,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           );
     // Comparing content is only safe within a known turn. After a gap,
     // identical replies on opposite sides of a marker must stay distinct.
-    final allowWeakMatch =
+    var allowWeakMatch =
         !trimmed || (lastUserIndex >= 0 && historyCurrentUserIndex >= 0);
     if (historyCurrentUserIndex == -1) {
       final user = existingNonPast[lastUserIndex] as UserChatEntry;
@@ -1504,6 +1504,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
           historyEntries.getRange(historyIndex, matchIndex + 1),
         );
         historyIndex = matchIndex + 1;
+        // Once a stable key anchors the live tail onto the incoming snapshot,
+        // subsequent keyless entries (such as ResultMessage) belong to the
+        // same synchronized timeline and can safely weak-match.
+        allowWeakMatch = true;
         continue;
       }
       final canonicalMatchIndex = _indexOfEquivalentEntry(
@@ -1588,6 +1592,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     for (final entry in entries) {
       final stableKey = entryStableKey(entry);
       if (stableKey == null) {
+        if (entry case ServerChatEntry(message: ResultMessage())
+            when result.isNotEmpty &&
+                _entriesEquivalent(result.last, entry, allowWeakMatch: true)) {
+          continue;
+        }
         result.add(entry);
         continue;
       }

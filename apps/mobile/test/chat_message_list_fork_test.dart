@@ -226,6 +226,34 @@ void main() {
 
       expect(successResultFallbackEntryIndices(entries), {3});
     });
+
+    test(
+      'does not render a fallback bubble for a back-to-back duplicate result',
+      () {
+        final entries = <ChatEntry>[
+          UserChatEntry('inspect this'),
+          ServerChatEntry(_assistantWithText('final', 'Final summary')),
+          ServerChatEntry(_result(result: 'Final summary')),
+          ServerChatEntry(_result(result: 'Final summary')),
+        ];
+
+        expect(successResultFallbackEntryIndices(entries), isEmpty);
+      },
+    );
+
+    test(
+      'still shows a different missing result after an already shown result',
+      () {
+        final entries = <ChatEntry>[
+          UserChatEntry('inspect this'),
+          ServerChatEntry(_assistantWithText('final', 'First summary')),
+          ServerChatEntry(_result(result: 'First summary')),
+          ServerChatEntry(_result(result: 'Second summary')),
+        ];
+
+        expect(successResultFallbackEntryIndices(entries), {3});
+      },
+    );
   });
 }
 

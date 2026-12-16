@@ -122,6 +122,7 @@ Set<int> intermediateResultEntryIndices(
 Set<int> successResultFallbackEntryIndices(List<ChatEntry> entries) {
   final fallbackIndices = <int>{};
   final assistantTexts = <String>[];
+  String? lastShownResultText;
   ({int index, String text, List<String> assistantTexts})? pendingResult;
 
   bool isAlreadyShown(String resultText, List<String> texts) {
@@ -148,12 +149,14 @@ Set<int> successResultFallbackEntryIndices(List<ChatEntry> entries) {
     if (!shown) {
       fallbackIndices.add(pending.index);
     }
+    lastShownResultText = shown ? pending.text : null;
     pendingResult = null;
   }
 
   void finishTurn() {
     resolvePendingResult(includeTrailingAssistants: true);
     assistantTexts.clear();
+    lastShownResultText = null;
   }
 
   for (var index = 0; index < entries.length; index++) {
@@ -170,18 +173,29 @@ Set<int> successResultFallbackEntryIndices(List<ChatEntry> entries) {
             .map((content) => content.text)
             .join('\n\n')
             .trim();
-        if (text.isNotEmpty) assistantTexts.add(text);
+        if (text.isNotEmpty) {
+          assistantTexts.add(text);
+          lastShownResultText = null;
+        }
       case ResultMessage(:final subtype, :final result):
         // Result messages are turn boundaries even when old history omitted
         // the corresponding user entry. Only the final pending result may use
         // trailing assistant text as a late-arrival reconciliation.
         resolvePendingResult();
-        if (subtype == 'success' && result?.trim().isNotEmpty == true) {
+        final trimmed = result?.trim();
+        if (subtype == 'success' && trimmed != null && trimmed.isNotEmpty) {
+          // A back-to-back duplicate of a result that was just matched to its
+          // assistant text must not re-render that text as a fallback bubble.
+          if (assistantTexts.isEmpty && lastShownResultText == trimmed) {
+            break;
+          }
           pendingResult = (
             index: index,
-            text: result!.trim(),
+            text: trimmed,
             assistantTexts: List.of(assistantTexts),
           );
+        } else {
+          lastShownResultText = null;
         }
         assistantTexts.clear();
       default:
