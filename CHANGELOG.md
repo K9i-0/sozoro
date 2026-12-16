@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.237.0] - 2026-12-16
+
+### Changed
+
+- The Bots category in Settings uses the same icon as the Bots tab.
+- Scrolling through chat history now hides only the header. The composer, bottom bars and actions stay in place in bot chats, Claude and Codex sessions.
+
+### Fixed
+
+- Scrolling a chat by hand on mobile dismisses the keyboard, and the input stays visible.
+
 ## [1.236.0] - 2026-12-15
 
 ### Added
