@@ -8,11 +8,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../l10n/app_localizations.dart';
 import 'landing_preview_screen.dart';
+import '../features/antigravity_permissions/antigravity_permissions_screen.dart';
+import '../features/antigravity_permissions/state/antigravity_permissions_cubit.dart';
 import '../features/generated_image_preview/generated_image_preview_item.dart';
 import '../features/generated_image_preview/generated_image_preview_screen.dart';
 import '../features/session_list/state/session_list_cubit.dart';
 import '../features/settings/supporter_screen.dart';
 import '../features/settings/widgets/support_section.dart';
+import '../features/settings/widgets/usage_section.dart';
 import '../features/git/widgets/diff_image_viewer.dart';
 import '../features/github/github_screen.dart';
 import '../features/github/state/github_selection_cubit.dart';
@@ -130,6 +133,16 @@ Route<void>? buildMockScenarioRoute(
   if (scenario == generatedImageChatPreviewScenario) {
     return MaterialPageRoute(
       builder: (_) => const _MockGeneratedImageChatPreviewWrapper(),
+    );
+  }
+  if (scenario == antigravityPermissionRulesScenario) {
+    return MaterialPageRoute(
+      builder: (_) => const _MockAntigravityPermissionsWrapper(),
+    );
+  }
+  if (scenario == antigravityUsageScenario) {
+    return MaterialPageRoute(
+      builder: (_) => const _MockAntigravityUsageWrapper(),
     );
   }
   if (scenario == generatedImagePreviewScenario) {
@@ -498,7 +511,11 @@ class _ScenarioCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isCodex = scenario.provider == MockScenarioProvider.codex;
+    final providerBadge = switch (scenario.provider) {
+      MockScenarioProvider.codex => ('Codex', cs.tertiary),
+      MockScenarioProvider.antigravity => ('Antigravity', cs.secondary),
+      MockScenarioProvider.claude => null,
+    };
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
@@ -534,7 +551,7 @@ class _ScenarioCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (isCodex) ...[
+                        if (providerBadge case (final label, final color)) ...[
                           const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -542,15 +559,15 @@ class _ScenarioCard extends StatelessWidget {
                               vertical: 1,
                             ),
                             decoration: BoxDecoration(
-                              color: cs.tertiary.withValues(alpha: 0.15),
+                              color: color.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
-                              'Codex',
+                              label,
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
-                                color: cs.tertiary,
+                                color: color,
                               ),
                             ),
                           ),
@@ -1076,6 +1093,14 @@ class _MockChatWrapperState extends State<_MockChatWrapper> {
         updatedAt: 1,
       );
     }
+    if (widget.scenario == antigravitySwarmScenario) {
+      widget.mockService.nameMockSession(
+        'mock-antigravity-swarm',
+        '通知設定の並行実装',
+        projectPath: '/Users/dev/projects/sozoro',
+        provider: 'antigravity',
+      );
+    }
     // Start playback after the frame so ClaudeSessionScreen's listener is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.mockService.playScenario(widget.scenario);
@@ -1119,6 +1144,13 @@ class _MockChatWrapperState extends State<_MockChatWrapper> {
           MockScenarioProvider.claude => ClaudeSessionScreen(
             sessionId: sessionId,
             projectPath: '/mock/preview',
+          ),
+          MockScenarioProvider.antigravity => ClaudeSessionScreen(
+            sessionId: sessionId,
+            provider: Provider.antigravity,
+            projectPath: widget.scenario == antigravitySwarmScenario
+                ? '/Users/dev/projects/sozoro'
+                : '/mock/preview',
           ),
         },
       ),
@@ -1759,5 +1791,217 @@ class _MockImageDiffWrapperState extends State<_MockImageDiffWrapper> {
     );
 
     return DiffImageViewer(file: file, imageData: file.imageData!);
+  }
+}
+
+// =============================================================================
+// Mock: Antigravity Permission Rules & Usage Previews
+// =============================================================================
+
+class _MockAntigravityPermissionsWrapper extends StatefulWidget {
+  const _MockAntigravityPermissionsWrapper();
+
+  @override
+  State<_MockAntigravityPermissionsWrapper> createState() =>
+      _MockAntigravityPermissionsWrapperState();
+}
+
+class _MockAntigravityPermissionsWrapperState
+    extends State<_MockAntigravityPermissionsWrapper> {
+  static const _sessionId = 'mock-antigravity-permissions';
+  late final MockBridgeService _mockBridge;
+
+  @override
+  void initState() {
+    super.initState();
+    _mockBridge = MockBridgeService()
+      ..mockAntigravityConfigPath = '/Users/dev/.gemini/config/config.json'
+      ..mockAntigravityPermissions = const AntigravityPermissionLists(
+        allow: [
+          'command(git status)',
+          'command(git diff)',
+          'command(flutter test)',
+          'command(npm run test)',
+          'mcp(dart-mcp/*)',
+          'read_url(docs.flutter.dev)',
+        ],
+        ask: ['command(git push)', 'mcp(cloudflare/*)'],
+        deny: ['command(rm -rf)', 'command(flutter install)'],
+      )
+      ..mockAntigravityApprovalHistory = const [
+        AntigravityApprovalHistoryItem(
+          id: 'command:command(gh pr view)',
+          action: 'command',
+          suggestedRule: 'command(gh pr view)',
+          candidateRules: ['command(gh pr view)', 'command(gh pr view 412)'],
+          toolName: 'Bash',
+          targetSummary: 'gh pr view 412 --json title,state',
+          lastRawTarget: 'gh pr view 412 --json title,state',
+          count: 4,
+          firstSeenAt: 1000,
+          lastSeenAt: 4000,
+          lastSessionId: _sessionId,
+          sessionIds: [_sessionId],
+          alreadyAllowed: false,
+        ),
+        AntigravityApprovalHistoryItem(
+          id: 'mcp:mcp(cloudflare/deploy)',
+          action: 'mcp',
+          suggestedRule: 'mcp(cloudflare/deploy)',
+          candidateRules: ['mcp(cloudflare/deploy)', 'mcp(cloudflare/*)'],
+          toolName: 'mcp__cloudflare__deploy',
+          targetSummary: 'cloudflare/deploy',
+          lastRawTarget: 'cloudflare/deploy',
+          count: 2,
+          firstSeenAt: 1200,
+          lastSeenAt: 3600,
+          lastSessionId: _sessionId,
+          sessionIds: [_sessionId],
+          alreadyAllowed: false,
+          blockedBy: AntigravityPermissionConflict(
+            list: AntigravityPermissionListType.ask,
+            rule: 'mcp(cloudflare/*)',
+          ),
+        ),
+        AntigravityApprovalHistoryItem(
+          id: 'command:command(dart analyze)',
+          action: 'command',
+          suggestedRule: 'command(dart analyze)',
+          candidateRules: [
+            'command(dart analyze)',
+            'command(dart analyze apps/mobile)',
+          ],
+          toolName: 'Bash',
+          targetSummary: 'dart analyze apps/mobile',
+          lastRawTarget: 'dart analyze apps/mobile',
+          count: 5,
+          firstSeenAt: 800,
+          lastSeenAt: 3200,
+          lastSessionId: 'mock-other-session',
+          sessionIds: ['mock-other-session'],
+          alreadyAllowed: false,
+        ),
+        AntigravityApprovalHistoryItem(
+          id: 'command:command(flutter test)',
+          action: 'command',
+          suggestedRule: 'command(flutter test)',
+          candidateRules: ['command(flutter test)'],
+          toolName: 'Bash',
+          targetSummary: 'flutter test test/antigravity_swarm_test.dart',
+          lastRawTarget: 'flutter test test/antigravity_swarm_test.dart',
+          count: 7,
+          firstSeenAt: 500,
+          lastSeenAt: 2800,
+          lastSessionId: 'mock-other-session',
+          sessionIds: ['mock-other-session'],
+          alreadyAllowed: true,
+        ),
+      ];
+  }
+
+  @override
+  void dispose() {
+    _mockBridge.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepositoryProvider<BridgeService>.value(
+      value: _mockBridge,
+      child: BlocProvider(
+        create: (_) => AntigravityPermissionsCubit(
+          bridge: _mockBridge,
+          sessionId: _sessionId,
+        ),
+        child: const AntigravityPermissionsScreen(
+          sessionId: _sessionId,
+          initialTabIndex: 1,
+        ),
+      ),
+    );
+  }
+}
+
+class _MockAntigravityUsageWrapper extends StatefulWidget {
+  const _MockAntigravityUsageWrapper();
+
+  @override
+  State<_MockAntigravityUsageWrapper> createState() =>
+      _MockAntigravityUsageWrapperState();
+}
+
+class _MockAntigravityUsageWrapperState
+    extends State<_MockAntigravityUsageWrapper> {
+  late final MockBridgeService _mockBridge;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now().toUtc();
+    _mockBridge = MockBridgeService()
+      ..mockAntigravityCatalog = const AntigravitySettings(
+        authMode: 'login',
+        tierName: 'Google AI Ultra',
+      )
+      ..mockUsageResult = UsageResultMessage(
+        providers: [
+          UsageInfo(
+            provider: 'antigravity',
+            label: 'Gemini Models',
+            fiveHour: UsageWindow(
+              utilization: 26,
+              resetsAt: now
+                  .add(const Duration(hours: 2, minutes: 40))
+                  .toIso8601String(),
+            ),
+            sevenDay: UsageWindow(
+              utilization: 42,
+              resetsAt: now
+                  .add(const Duration(days: 4, hours: 2))
+                  .toIso8601String(),
+            ),
+          ),
+          UsageInfo(
+            provider: 'antigravity',
+            label: 'Claude and GPT models',
+            fiveHour: UsageWindow(
+              utilization: 74,
+              resetsAt: now
+                  .add(const Duration(hours: 1, minutes: 55))
+                  .toIso8601String(),
+            ),
+            sevenDay: UsageWindow(
+              utilization: 36,
+              resetsAt: now
+                  .add(const Duration(days: 4, hours: 2))
+                  .toIso8601String(),
+            ),
+          ),
+        ],
+      );
+  }
+
+  @override
+  void dispose() {
+    _mockBridge.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return RepositoryProvider<BridgeService>.value(
+      value: _mockBridge,
+      child: Scaffold(
+        appBar: AppBar(title: Text(l.settingsUsageSectionTitle)),
+        body: ListView(
+          padding: const EdgeInsets.only(top: 4, bottom: 32),
+          children: [
+            UsageSection(bridgeService: _mockBridge, showTitle: false),
+          ],
+        ),
+      ),
+    );
   }
 }

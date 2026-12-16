@@ -1781,6 +1781,11 @@ class _MockScenarioChatRouteState extends State<_MockScenarioChatRoute> {
             sessionId: sessionId,
             projectPath: widget.projectPath,
           ),
+          MockScenarioProvider.antigravity => ClaudeSessionScreen(
+            sessionId: sessionId,
+            provider: Provider.antigravity,
+            projectPath: widget.projectPath,
+          ),
         },
       ),
     );

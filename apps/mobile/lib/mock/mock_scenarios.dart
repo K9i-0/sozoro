@@ -14,7 +14,7 @@ class MockStep {
   const MockStep({required this.delay, required this.message});
 }
 
-enum MockScenarioProvider { claude, codex }
+enum MockScenarioProvider { claude, codex, antigravity }
 
 /// Section category for grouping scenarios in the preview screen.
 enum MockScenarioSection {
@@ -100,6 +100,10 @@ final List<MockScenario> mockScenarios = [
   codexGoalPreviewScenario,
   _codexQueuedInput,
   _codexCompacting,
+  // Chat session & feature scenarios — Antigravity
+  antigravitySwarmScenario,
+  antigravityPermissionRulesScenario,
+  antigravityUsageScenario,
   // Session list scenarios — Claude
   _sessionListAllStatuses,
   _sessionListAllProviders,
@@ -151,6 +155,271 @@ final List<MockScenario> mockScenarios = [
   // File Peek
   _filePeek,
 ];
+
+// ---------------------------------------------------------------------------
+// Antigravity: Swarm, Permission Rules, Usage
+// ---------------------------------------------------------------------------
+final antigravitySwarmScenario = MockScenario(
+  name: 'Antigravity Swarm',
+  icon: Icons.hub_outlined,
+  description: 'Multi-worker Antigravity Swarm board posts and live status bar',
+  section: MockScenarioSection.chat,
+  provider: MockScenarioProvider.antigravity,
+  steps: [
+    MockStep(
+      delay: const Duration(milliseconds: 50),
+      message: const SystemMessage(
+        subtype: 'init',
+        sessionId: 'mock-antigravity-swarm',
+        model: 'gemini-3.5-pro',
+        projectPath: '/Users/dev/projects/sozoro',
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 80),
+      message: const StatusMessage(status: ProcessStatus.running),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 100),
+      message: const UserInputMessage(
+        text: '/swarm 通知設定画面の実装・テスト・レビューを並行で進めてください',
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 140),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'mock-swarm-coord-intro',
+          role: 'assistant',
+          content: const [
+            TextContent(
+              text: '3 人のワーカー（`backend`・`mobile-ui`・`reviewer`）を起動して並行で進めます。共有ボードのやり取りをリアルタイムで表示します。',
+            ),
+          ],
+          model: 'gemini-3.5-pro',
+        ),
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 170),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'swarm-post:mock:1',
+          role: 'assistant',
+          content: const [
+            ToolUseContent(
+              id: 'swarm-post:mock:1',
+              name: 'SwarmPost',
+              input: {
+                'seq': 1,
+                'agent': 'coordinator',
+                'targetIndex': 0,
+                'time': '09:38:12',
+                'text': '@backend 通知設定の Bridge プロトコルと保存 API を実装してください。完了したら @mobile-ui に型定義を共有してください。',
+              },
+            ),
+          ],
+          model: 'gemini-3.5-pro',
+        ),
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 185),
+      message: const ToolResultMessage(
+        toolUseId: 'swarm-post:mock:1',
+        toolName: 'SwarmPost',
+        content: '',
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 210),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'swarm-post:mock:2',
+          role: 'assistant',
+          content: const [
+            ToolUseContent(
+              id: 'swarm-post:mock:2',
+              name: 'SwarmPost',
+              input: {
+                'seq': 2,
+                'agent': 'backend',
+                'agentIndex': 0,
+                'targetIndex': 1,
+                'time': '09:39:04',
+                'text': '@mobile-ui `notificationSettings` の送受信とバリデーションを実装しました。`packages/bridge/src/notifications.ts` を確認してください。',
+              },
+            ),
+          ],
+          model: 'gemini-3.5-pro',
+        ),
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 225),
+      message: const ToolResultMessage(
+        toolUseId: 'swarm-post:mock:2',
+        toolName: 'SwarmPost',
+        content: '',
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 250),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'swarm-post:mock:3',
+          role: 'assistant',
+          content: const [
+            ToolUseContent(
+              id: 'swarm-post:mock:3',
+              name: 'SwarmPost',
+              input: {
+                'seq': 3,
+                'agent': 'mobile-ui',
+                'agentIndex': 1,
+                'targetIndex': 2,
+                'time': '09:40:18',
+                'text': '@reviewer 通知設定画面のトグル一覧と Cubit 状態管理を実装し、ウィジェットテスト 8 件が通りました。差分レビューをお願いします。',
+              },
+            ),
+          ],
+          model: 'gemini-3.5-pro',
+        ),
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 265),
+      message: const ToolResultMessage(
+        toolUseId: 'swarm-post:mock:3',
+        toolName: 'SwarmPost',
+        content: '',
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 290),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'swarm-post:mock:4',
+          role: 'assistant',
+          content: const [
+            ToolUseContent(
+              id: 'swarm-post:mock:4',
+              name: 'SwarmPost',
+              input: {
+                'seq': 4,
+                'agent': 'reviewer',
+                'agentIndex': 2,
+                'time': '09:40:52',
+                'text': '@coordinator 差分レビュー完了。境界値テスト 1 件を追加すればマージ可能です。@mobile-ui に確認事項を 2 点渡しています。',
+              },
+            ),
+          ],
+          model: 'gemini-3.5-pro',
+        ),
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 305),
+      message: const ToolResultMessage(
+        toolUseId: 'swarm-post:mock:4',
+        toolName: 'SwarmPost',
+        content: '',
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 330),
+      message: AssistantServerMessage(
+        message: AssistantMessage(
+          id: 'swarm-post:mock:5',
+          role: 'assistant',
+          content: const [
+            ToolUseContent(
+              id: 'swarm-post:mock:5',
+              name: 'SwarmPost',
+              input: {
+                'seq': 5,
+                'agent': 'mobile-ui',
+                'agentIndex': 1,
+                'time': '09:41:08',
+                'text':
+                    '@coordinator 指摘 2 点を反映して `flutter test` 全件グリーンになりました。\n'
+                    'PR マージの準備ができています。\n\n'
+                    '## 更新ファイル\n'
+                    '- `apps/mobile/lib/features/settings/sections/notification_settings_section.dart`\n'
+                    '- `apps/mobile/test/notification_settings_test.dart`',
+              },
+            ),
+          ],
+          model: 'gemini-3.5-pro',
+        ),
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 345),
+      message: const ToolResultMessage(
+        toolUseId: 'swarm-post:mock:5',
+        toolName: 'SwarmPost',
+        content: '',
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 365),
+      message: const BackgroundTasksMessage(
+        tasks: [
+          BackgroundTaskInfo(
+            taskId: 'swarm:backend',
+            taskType: 'antigravity_agent',
+            subagentType: 'swarm',
+            description: 'Swarm: backend',
+            summary: 'Running tests',
+            lastToolName: 'Bash',
+            swarmIndex: 0,
+          ),
+          BackgroundTaskInfo(
+            taskId: 'swarm:mobile-ui',
+            taskType: 'antigravity_agent',
+            subagentType: 'swarm',
+            description: 'Swarm: mobile-ui',
+            summary: 'Updating widget tests',
+            lastToolName: 'Edit',
+            swarmIndex: 1,
+          ),
+          BackgroundTaskInfo(
+            taskId: 'swarm:reviewer',
+            taskType: 'antigravity_agent',
+            subagentType: 'swarm',
+            description: 'Swarm: reviewer',
+            summary: 'Waiting',
+            swarmIndex: 2,
+          ),
+        ],
+      ),
+    ),
+    MockStep(
+      delay: const Duration(milliseconds: 380),
+      message: const StatusMessage(status: ProcessStatus.idle),
+    ),
+  ],
+);
+
+const antigravityPermissionRulesScenario = MockScenario(
+  name: 'Antigravity Permission Rules',
+  icon: Icons.verified_user_outlined,
+  description:
+      'Persistent allow / ask / deny rules manager backed by config.json',
+  section: MockScenarioSection.chat,
+  provider: MockScenarioProvider.antigravity,
+  steps: [],
+);
+
+const antigravityUsageScenario = MockScenario(
+  name: 'Antigravity Usage',
+  icon: Icons.data_usage_outlined,
+  description: 'Antigravity quota bars, reset countdowns, and usage pace',
+  section: MockScenarioSection.chat,
+  provider: MockScenarioProvider.antigravity,
+  steps: [],
+);
 
 // ---------------------------------------------------------------------------
 // 0. Long Tool Commands (expandable preview)

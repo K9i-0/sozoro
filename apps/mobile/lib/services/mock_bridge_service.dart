@@ -31,6 +31,13 @@ class MockBridgeService extends BridgeService {
   String? _mockDiff;
   final Set<String> _stagedFiles = {};
   CodexGoal? _mockGoal;
+  UsageResultMessage? mockUsageResult;
+  AntigravitySettings? mockAntigravityCatalog;
+  String mockAntigravityConfigPath = '/Users/dev/.gemini/config/config.json';
+  AntigravityPermissionLists mockAntigravityPermissions =
+      const AntigravityPermissionLists();
+  List<AntigravityApprovalHistoryItem> mockAntigravityApprovalHistory =
+      const [];
 
   /// Set mock diff data for projectPath-mode GitScreen previews.
   set mockDiff(String value) {
@@ -39,6 +46,35 @@ class MockBridgeService extends BridgeService {
   }
 
   set mockGoal(CodexGoal? value) => _mockGoal = value;
+
+  @override
+  Stream<UsageResultMessage> get usageResults => _mockMessageController.stream
+      .where((m) => m is UsageResultMessage)
+      .cast<UsageResultMessage>();
+
+  @override
+  UsageResultMessage? get lastUsageResult => mockUsageResult;
+
+  @override
+  bool get supportsAntigravityUsage => mockUsageResult != null;
+
+  @override
+  bool get supportsAntigravityCatalog => mockAntigravityCatalog != null;
+
+  @override
+  bool get supportsPerformanceMode => true;
+
+  @override
+  bool get supportsPerformanceModeV2 => true;
+
+  @override
+  AntigravitySettings? get antigravityCatalog => mockAntigravityCatalog;
+
+  @override
+  Stream<AntigravityCatalogMessage> get antigravityCatalogResults =>
+      _mockMessageController.stream
+          .where((m) => m is AntigravityCatalogMessage)
+          .cast<AntigravityCatalogMessage>();
 
   @override
   Stream<ServerMessage> get messages => _mockMessageController.stream;
@@ -625,6 +661,101 @@ class MockBridgeService extends BridgeService {
       case 'refresh_branch':
         // No-op for mock (session branch refresh)
         break;
+      case 'get_usage':
+        if (mockUsageResult case final usage?) {
+          _scheduleMessage(const Duration(milliseconds: 80), usage);
+        }
+      case 'get_antigravity_catalog':
+        if (mockAntigravityCatalog case final catalog?) {
+          _scheduleMessage(
+            const Duration(milliseconds: 80),
+            AntigravityCatalogMessage(catalog: catalog),
+          );
+        }
+      case 'get_antigravity_permissions':
+        _scheduleMessage(
+          const Duration(milliseconds: 60),
+          AntigravityPermissionsMessage(
+            requestId: json['requestId'] as String?,
+            configPath: mockAntigravityConfigPath,
+            permissions: mockAntigravityPermissions,
+            history: mockAntigravityApprovalHistory,
+          ),
+        );
+      case 'update_antigravity_permission':
+        final action = json['action'] as String? ?? 'add';
+        final listType = AntigravityPermissionListType.fromWire(
+          json['list'] as String?,
+        );
+        final rule = (json['rule'] as String? ?? '').trim();
+        if (rule.isNotEmpty) {
+          final allow = List<String>.from(mockAntigravityPermissions.allow);
+          final ask = List<String>.from(mockAntigravityPermissions.ask);
+          final deny = List<String>.from(mockAntigravityPermissions.deny);
+          final target = switch (listType) {
+            AntigravityPermissionListType.allow => allow,
+            AntigravityPermissionListType.ask => ask,
+            AntigravityPermissionListType.deny => deny,
+          };
+          if (action == 'add') {
+            if (!target.contains(rule)) target.add(rule);
+          } else if (action == 'remove') {
+            target.remove(rule);
+          }
+          mockAntigravityPermissions = AntigravityPermissionLists(
+            allow: allow,
+            ask: ask,
+            deny: deny,
+          );
+          mockAntigravityApprovalHistory = [
+            for (final item in mockAntigravityApprovalHistory)
+              AntigravityApprovalHistoryItem(
+                id: item.id,
+                action: item.action,
+                suggestedRule: item.suggestedRule,
+                candidateRules: item.candidateRules,
+                toolName: item.toolName,
+                targetSummary: item.targetSummary,
+                lastRawTarget: item.lastRawTarget,
+                count: item.count,
+                firstSeenAt: item.firstSeenAt,
+                lastSeenAt: item.lastSeenAt,
+                lastSessionId: item.lastSessionId,
+                sessionIds: item.sessionIds,
+                alreadyAllowed: allow.contains(item.suggestedRule),
+                blockedBy: item.blockedBy,
+              ),
+          ];
+        }
+        _scheduleMessage(
+          const Duration(milliseconds: 80),
+          AntigravityPermissionsMessage(
+            requestId: json['requestId'] as String?,
+            configPath: mockAntigravityConfigPath,
+            permissions: mockAntigravityPermissions,
+            history: mockAntigravityApprovalHistory,
+          ),
+        );
+      case 'dismiss_antigravity_approval_history':
+        final clearAll = json['clearAll'] == true;
+        final id = json['id'] as String?;
+        if (clearAll) {
+          mockAntigravityApprovalHistory = const [];
+        } else if (id != null && id.isNotEmpty) {
+          mockAntigravityApprovalHistory = [
+            for (final item in mockAntigravityApprovalHistory)
+              if (item.id != id) item,
+          ];
+        }
+        _scheduleMessage(
+          const Duration(milliseconds: 80),
+          AntigravityPermissionsMessage(
+            requestId: json['requestId'] as String?,
+            configPath: mockAntigravityConfigPath,
+            permissions: mockAntigravityPermissions,
+            history: mockAntigravityApprovalHistory,
+          ),
+        );
       default:
         break;
     }

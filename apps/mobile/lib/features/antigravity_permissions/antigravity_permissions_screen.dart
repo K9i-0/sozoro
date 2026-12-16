@@ -45,8 +45,13 @@ Future<void> showAntigravityPermissions(
 
 class AntigravityPermissionsScreen extends StatelessWidget {
   final String? sessionId;
+  final int initialTabIndex;
 
-  const AntigravityPermissionsScreen({super.key, this.sessionId});
+  const AntigravityPermissionsScreen({
+    super.key,
+    this.sessionId,
+    this.initialTabIndex = 0,
+  });
 
   Future<void> _openAddDialog(
     BuildContext context, {
@@ -126,6 +131,7 @@ class AntigravityPermissionsScreen extends StatelessWidget {
             .length;
         return DefaultTabController(
           length: 2,
+          initialIndex: initialTabIndex.clamp(0, 1),
           child: Scaffold(
             appBar: AppBar(
               automaticallyImplyLeading: false,
