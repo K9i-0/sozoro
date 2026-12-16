@@ -120,28 +120,15 @@ class _BottomOverlayLayoutState extends State<BottomOverlayLayout> {
                 builder: (context) {
                   final obscuredBottom =
                       FloatingComposerStatus.obscuredBottomOf(context);
-                  final visibleListenable =
-                      FloatingComposerStatus.maybeVisibleObscuredBottomListenableOf(
-                        context,
-                      );
-                  final safeBottom = MediaQuery.paddingOf(context).bottom;
-                  Widget buildForVisible(double visibleObscured) {
-                    final hasComposer = obscuredBottom > 0;
-                    final composerInset = bottomObstruction > 0 || !hasComposer
-                        ? visibleObscured
-                        : math.max(visibleObscured, safeBottom);
-                    return widget.floatingButtonBuilder!(
-                      bottomObstruction + composerInset,
-                    );
-                  }
-
-                  if (visibleListenable == null) {
-                    return buildForVisible(obscuredBottom);
-                  }
-                  return ValueListenableBuilder<double>(
-                    valueListenable: visibleListenable,
-                    builder: (_, visibleObscured, _) =>
-                        buildForVisible(visibleObscured),
+                  final composerInset =
+                      bottomObstruction > 0 || obscuredBottom == 0
+                      ? obscuredBottom
+                      : math.max(
+                          obscuredBottom,
+                          MediaQuery.paddingOf(context).bottom,
+                        );
+                  return widget.floatingButtonBuilder!(
+                    bottomObstruction + composerInset,
                   );
                 },
               ),

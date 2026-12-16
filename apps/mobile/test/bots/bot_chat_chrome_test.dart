@@ -123,7 +123,7 @@ void main() {
 
     for (final focusedPost in [null, 'post-12']) {
       testWidgets(
-        'scrolling while typing only hides the header (post: $focusedPost)',
+        'only manual history scrolling dismisses the keyboard (post: $focusedPost)',
         (tester) async {
           tester.view.physicalSize = const Size(430, 880);
           tester.view.devicePixelRatio = 1;
@@ -138,7 +138,10 @@ void main() {
                 ? find.byType(ListView)
                 : find.byType(CustomScrollView),
             reverse: focusedPost == null,
-            showKeyboardInset: focusedPost == null,
+            receiveMessage: () async {
+              cubit.show(_buildThread(postCount: 25));
+              await tester.pump();
+            },
           );
           await tester.pumpWidget(const SizedBox.shrink());
         },
@@ -149,27 +152,32 @@ void main() {
       );
     }
 
-    testWidgets('reconnecting leaves the restored draft unfocused', (
-      tester,
-    ) async {
-      await tester.pumpWidget(buildScreen());
-      await tester.pump();
-      final input = find.byKey(const ValueKey('bot_chat_input'));
-      await tester.enterText(input, 'Saved draft');
-      await tester.pump();
-      cubit.disconnect();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(input, findsNothing);
-      cubit.show(_buildThread());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await checkUnfocusedDraft(
-        tester,
-        input: input,
-        timeline: find.byType(ListView),
-      );
-    });
+    testWidgets(
+      'reconnecting leaves the restored draft unfocused',
+      (tester) async {
+        await tester.pumpWidget(buildScreen());
+        await tester.pump();
+        final input = find.byKey(const ValueKey('bot_chat_input'));
+        await tester.enterText(input, 'Saved draft');
+        await tester.pump();
+        cubit.disconnect();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(input, findsNothing);
+        cubit.show(_buildThread());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await checkUnfocusedDraft(
+          tester,
+          input: input,
+          timeline: find.byType(ListView),
+        );
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
 
     testWidgets('uses live frosted BackdropFilter on iOS by default', (
       tester,
@@ -225,7 +233,7 @@ void main() {
     );
 
     testWidgets(
-      'hides top header and composer on scroll toward past while keeping scroll-to-bottom button',
+      'keeps empty composer and actions above the bottom edge when the header hides',
       (tester) async {
         await tester.pumpWidget(buildScreen());
         await tester.pump();
@@ -251,16 +259,25 @@ void main() {
         );
         expect(
           tester.getTopLeft(composerFrame).dy,
-          greaterThan(initialComposerTop),
+          closeTo(initialComposerTop, 1),
         );
         expect(
           find.byKey(const ValueKey('bot_delegate')).hitTestable(),
-          findsNothing,
+          findsOneWidget,
         );
 
-        // Scroll-to-bottom button remains visible and tapping it restores chrome.
+        expect(
+          find.byKey(const ValueKey('bot_chat_input')).hitTestable(),
+          findsOneWidget,
+        );
+
+        // Scroll-to-bottom stays clear of the composer and restores the header.
         final latestButton = find.byKey(const ValueKey('bot_latest'));
         expect(latestButton.hitTestable(), findsOneWidget);
+        expect(
+          tester.getBottomLeft(latestButton).dy,
+          lessThanOrEqualTo(initialComposerTop),
+        );
         await tester.tap(latestButton);
         await tester.pumpAndSettle();
 
@@ -274,7 +291,10 @@ void main() {
           findsOneWidget,
         );
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
     );
   });
 }

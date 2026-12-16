@@ -4,18 +4,27 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Standard animation duration for hiding/showing chat top & bottom chrome.
+/// Standard animation duration for hiding/showing the chat header.
 const Duration kChatChromeAnimationDuration = Duration(milliseconds: 220);
 
-/// Standard animation curve for hiding/showing chat top & bottom chrome.
+/// Standard animation curve for hiding/showing the chat header.
 const Curve kChatChromeAnimationCurve = Curves.easeOutCubic;
 
-/// Tracks whether the top & bottom chat chrome (AppBar, mode bar, composer)
-/// should hide on scroll to expand the reading viewport in single-pane mode.
+/// A drag starts with drag details. A mouse wheel reports the user's
+/// direction *before* a scroll start with no drag details.
+bool isManualChatScroll(ScrollNotification notification) =>
+    (notification is ScrollStartNotification &&
+        notification.dragDetails != null) ||
+    (notification is UserScrollNotification &&
+        notification.direction != ScrollDirection.idle);
+
+/// Tracks the AppBar and top overlays in single-pane chat. The composer
+/// stays visible independently of scroll position and keyboard focus.
 ///
 /// Responds only to user-initiated vertical scroll gestures, ignoring
 /// programmatic jumps and streaming auto-scroll.
-class ChatChromeVisibilityController {
+class ChatChromeVisibilityController extends ChangeNotifier
+    implements ValueListenable<bool> {
   ChatChromeVisibilityController({
     this.hideScrollThreshold = 48.0,
     this.showScrollThreshold = 64.0,
@@ -35,63 +44,26 @@ class ChatChromeVisibilityController {
   /// Minimum total scrollable extent required before hiding is allowed.
   final double minScrollableExtent;
 
-  final _headerHidden = ValueNotifier(false);
-  final _composerHidden = ValueNotifier(false);
   bool _hidden = false;
-  bool _enabled = true;
-  bool _forceVisible = false;
-  bool _keyboardVisible = false;
-  bool _composerFocused = false;
-  bool _hasDraft = false;
+  bool _pinned = false;
   bool _userScrollActive = false;
   double _accumulatedTowardPast = 0.0;
   bool _disposed = false;
   bool _notifyScheduled = false;
 
-  /// The AppBar and top overlays follow the transcript even while typing.
-  ValueListenable<bool> get headerHidden => _headerHidden;
-  ValueListenable<bool> get composerHidden => _composerHidden;
+  /// Whether the header is hidden.
+  @override
+  bool get value => _hidden;
+
   bool get isHidden => _hidden;
 
-  /// Only the active chat composer opts out of dismiss-on-scroll.
-  bool get keepComposerFocus => _enabled && _composerFocused;
-
-  // Preserve both bars for an inactive draft or another field's keyboard.
-  bool get _pinned =>
-      !_enabled ||
-      _forceVisible ||
-      (!_composerFocused && (_hasDraft || _keyboardVisible));
-
-  /// Updates external constraints (single-pane mode, keyboard, approval
-  /// overlays). Safe to call during `build`.
-  void setConstraints({
-    required bool enabled,
-    required bool forceVisible,
-    bool keyboardVisible = false,
-  }) {
-    _enabled = enabled;
-    _forceVisible = forceVisible;
-    _keyboardVisible = keyboardVisible;
+  /// Layout and blocking overlays can pin the header. Safe during build.
+  void setConstraints({required bool enabled, required bool forceVisible}) {
+    _pinned = !enabled || forceVisible;
     if (_pinned) show();
   }
 
-  void setHasDraft(bool hasDraft) {
-    if (_hasDraft == hasDraft) return;
-    _hasDraft = hasDraft;
-    if (_pinned) show();
-  }
-
-  void setComposerFocused(bool focused) {
-    if (_composerFocused == focused) return;
-    _composerFocused = focused;
-    if (_pinned) {
-      show();
-    } else {
-      _syncVisibility(deferIfBuilding: true);
-    }
-  }
-
-  /// Explicitly restores the chrome (e.g. when tapping Scroll to Bottom).
+  /// Explicitly restores the header (e.g. when tapping Scroll to Bottom).
   void show() {
     _accumulatedTowardPast = 0.0;
     _setHidden(false, deferIfBuilding: true);
@@ -100,8 +72,7 @@ class ChatChromeVisibilityController {
   /// Resets scroll tracking state when switching sessions or bots.
   void reset() {
     _userScrollActive = false;
-    _accumulatedTowardPast = 0.0;
-    _setHidden(false, deferIfBuilding: true);
+    show();
   }
 
   /// Feeds a vertical [ScrollNotification] from the chat transcript.
@@ -119,16 +90,9 @@ class ChatChromeVisibilityController {
       return false;
     }
 
+    if (isManualChatScroll(notification)) _userScrollActive = true;
     if (notification is ScrollStartNotification) {
-      _userScrollActive = notification.dragDetails != null;
       _accumulatedTowardPast = 0.0;
-      return false;
-    }
-
-    if (notification is UserScrollNotification) {
-      if (notification.direction != ScrollDirection.idle) {
-        _userScrollActive = true;
-      }
       return false;
     }
 
@@ -189,11 +153,6 @@ class ChatChromeVisibilityController {
   void _setHidden(bool next, {bool deferIfBuilding = false}) {
     if (_disposed || _hidden == next) return;
     _hidden = next;
-    _syncVisibility(deferIfBuilding: deferIfBuilding);
-  }
-
-  void _syncVisibility({required bool deferIfBuilding}) {
-    if (_disposed) return;
     if (deferIfBuilding &&
         SchedulerBinding.instance.schedulerPhase ==
             SchedulerPhase.persistentCallbacks) {
@@ -201,23 +160,18 @@ class ChatChromeVisibilityController {
         _notifyScheduled = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _notifyScheduled = false;
-          if (!_disposed) _publishVisibility();
+          if (!_disposed) notifyListeners();
         });
       }
     } else {
-      _publishVisibility();
+      notifyListeners();
     }
   }
 
-  void _publishVisibility() {
-    _headerHidden.value = _hidden;
-    _composerHidden.value = _hidden && !_composerFocused;
-  }
-
+  @override
   void dispose() {
     _disposed = true;
-    _headerHidden.dispose();
-    _composerHidden.dispose();
+    super.dispose();
   }
 }
 
@@ -318,22 +272,13 @@ class CollapsibleChatAppBar extends StatelessWidget
 /// Creates and disposes a [ChatChromeVisibilityController] scoped to [resetKey]
 /// (e.g. the active session ID), resetting visibility whenever [resetKey]
 /// changes.
-ChatChromeVisibilityController useChatChromeVisibility(
-  Object? resetKey,
-  TextEditingController input,
-) {
+ChatChromeVisibilityController useChatChromeVisibility(Object? resetKey) {
   final controller = useMemoized(ChatChromeVisibilityController.new);
   useEffect(() => controller.dispose, const []);
   useEffect(() {
     controller.reset();
     return null;
   }, [resetKey]);
-  useEffect(() {
-    void syncDraft() => controller.setHasDraft(input.text.trim().isNotEmpty);
-    syncDraft();
-    input.addListener(syncDraft);
-    return () => input.removeListener(syncDraft);
-  }, [input]);
   return controller;
 }
 

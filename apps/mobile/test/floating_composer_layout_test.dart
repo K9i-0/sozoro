@@ -1,3 +1,5 @@
+import 'package:ccpocket/features/chat_session/widgets/chat_message_list.dart'
+    show dismissChatKeyboardOnScroll;
 import 'package:ccpocket/features/chat_session/widgets/floating_composer_layout.dart';
 import 'package:ccpocket/services/floating_keyboard_service.dart';
 import 'package:ccpocket/widgets/frosted_composer.dart';
@@ -401,60 +403,127 @@ void main() {
       );
     });
 
-    testWidgets(
-      'slides bars and composer offscreen while keeping obscuredBottom stable',
-      (tester) async {
-        final chromeHidden = ValueNotifier<bool>(false);
-        addTearDown(chromeHidden.dispose);
-        final focusEvents = <bool>[];
+    Widget history(ScrollController scroll, {Widget? first}) {
+      return Builder(
+        builder: (context) => NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            dismissChatKeyboardOnScroll(context, notification);
+            return false;
+          },
+          child: ListView(
+            controller: scroll,
+            children: [?first, const SizedBox(height: 1500)],
+          ),
+        ),
+      );
+    }
 
+    testWidgets(
+      'a sibling pane and a nested message scroll leave the draft focused',
+      (tester) async {
+        final chat = ScrollController();
+        final other = ScrollController();
+        final nested = ScrollController();
+        addTearDown(chat.dispose);
+        addTearDown(other.dispose);
+        addTearDown(nested.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Row(
+                children: [
+                  Expanded(
+                    child: FloatingComposerLayout(
+                      content: history(
+                        chat,
+                        first: SizedBox(
+                          height: 180,
+                          child: ListView(
+                            controller: nested,
+                            children: const [SizedBox(height: 600)],
+                          ),
+                        ),
+                      ),
+                      bars: const SizedBox.shrink(),
+                      composer: const _Composer(completionVisible: false),
+                    ),
+                  ),
+                  Expanded(
+                    child: FloatingComposerLayout(
+                      content: history(other),
+                      bars: const SizedBox.shrink(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.enterText(find.byKey(_fieldKey), 'draft');
+        await tester.pump();
+        await tester.dragFrom(const Offset(600, 200), const Offset(0, -120));
+        await tester.pumpAndSettle();
+        expect(other.offset, greaterThan(0));
+        expect(fieldFocused(tester), isTrue);
+        await tester.dragFrom(const Offset(200, 145), const Offset(0, -100));
+        await tester.pumpAndSettle();
+        expect(nested.offset, greaterThan(0));
+        expect(chat.offset, 0);
+        expect(fieldFocused(tester), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+
+    testWidgets(
+      'dragging history closes a floating keyboard and docks the same draft',
+      (tester) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
               body: FloatingComposerLayout(
                 keyboardFrame: keyboard,
-                chromeHiddenListenable: chromeHidden,
-                onComposerFocusChanged: focusEvents.add,
-                content: const SizedBox.expand(key: _contentKey),
+                content: history(scroll),
                 bars: const SizedBox(key: _barsKey, height: 40),
                 composer: const _Composer(completionVisible: false),
               ),
             ),
           ),
         );
-        await tester.pump();
-
-        final contentElement = tester.element(find.byKey(_contentKey));
-        final visibleBottom =
-            FloatingComposerStatus.visibleObscuredBottomListenableOf(
-              contentElement,
-            );
-        expect(FloatingComposerStatus.obscuredBottomOf(contentElement), 140);
-        expect(visibleBottom.value, 140);
-        expect(rectOf(tester, _composerKey).bottom, 600);
-
-        // Hide chrome: composer & bars slide offscreen, visibleBottom drops to 0,
-        // while obscuredBottom stays 140 so lists do not jump.
-        chromeHidden.value = true;
+        await tester.enterText(find.byKey(_fieldKey), 'draft');
+        keyboard.value = _floatingAt(420);
         await tester.pumpAndSettle();
-
-        expect(FloatingComposerStatus.obscuredBottomOf(contentElement), 140);
-        expect(visibleBottom.value, 0);
-        expect(rectOf(tester, _composerKey).top, greaterThanOrEqualTo(600));
-        expect(rectOf(tester, _barsKey).top, greaterThanOrEqualTo(600));
-
-        // Restore chrome.
-        chromeHidden.value = false;
-        await tester.pumpAndSettle();
-
-        expect(visibleBottom.value, 140);
-        expect(rectOf(tester, _composerKey).bottom, 600);
-
-        // Focus callback fires when the composer receives focus.
-        await tester.tap(find.byKey(_fieldKey));
+        final composer = tester.state<_ComposerState>(find.byType(_Composer));
+        scroll.jumpTo(200);
         await tester.pump();
-        expect(focusEvents, [true]);
+        expect(fieldFocused(tester), isTrue);
+        expect(
+          rectOf(tester, _composerKey).bottom,
+          420 - floatingComposerKeyboardGap,
+        );
+
+        await tester.dragFrom(const Offset(300, 200), const Offset(0, -100));
+        await tester.pumpAndSettle();
+        expect(scroll.offset, greaterThan(200));
+        expect(fieldFocused(tester), isFalse);
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(
+          tester.state<_ComposerState>(find.byType(_Composer)),
+          same(composer),
+        );
+        expect(find.text('draft'), findsOneWidget);
+        expect(rectOf(tester, _composerKey).bottom, 600);
+        expect(
+          rectOf(tester, _barsKey).bottom,
+          rectOf(tester, _composerKey).top,
+        );
       },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
   });
 

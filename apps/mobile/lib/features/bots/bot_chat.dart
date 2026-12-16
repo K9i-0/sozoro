@@ -15,6 +15,8 @@ import '../../widgets/bubbles/image_preview.dart';
 import '../../widgets/chat_chrome_visibility.dart';
 import '../../widgets/frosted_action_button.dart';
 import '../../widgets/shared_low_fps_clock.dart';
+import '../chat_session/widgets/chat_message_list.dart'
+    show dismissChatKeyboardOnScroll;
 import '../chat_session/widgets/floating_composer_layout.dart';
 import '../chat_session/widgets/scroll_to_bottom_button.dart';
 import '../session_list/workspace_shell_screen.dart';
@@ -100,7 +102,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   final _chromeVisibility = ChatChromeVisibilityController();
   bool _workerPanelExpanded = false;
   bool _chromeEnabled = false;
-  bool _keyboardVisible = false;
   bool _hasBanner = false;
   bool _showLatest = false;
   bool _returning = false;
@@ -109,18 +110,8 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   bool _foreground = true;
 
   void _syncChromeConstraints() {
-    final hasDraft =
-        _draft.text.text.trim().isNotEmpty ||
-        _draft.images.value.isNotEmpty ||
-        _draft.media.value.isNotEmpty ||
-        _draft.projects.value.isNotEmpty ||
-        _draft.instruction != null ||
-        _draft.schedule != null ||
-        _draft.shared != null;
-    _chromeVisibility.setHasDraft(hasDraft);
     _chromeVisibility.setConstraints(
       enabled: _chromeEnabled,
-      keyboardVisible: _keyboardVisible,
       forceVisible: _hasBanner || _workerPanelExpanded || _draft.sending.value,
     );
   }
@@ -131,10 +122,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _cubit = context.read<BotCubit>();
     _draft = BotChatDraft.acquire(_cubit, widget.id);
-    _draft.text.addListener(_syncChromeConstraints);
-    _draft.images.addListener(_syncChromeConstraints);
-    _draft.media.addListener(_syncChromeConstraints);
-    _draft.projects.addListener(_syncChromeConstraints);
     _draft.sending.addListener(_syncChromeConstraints);
     _cubit.watch(widget.id);
     _scroll.addListener(() {
@@ -159,10 +146,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _draft.text.removeListener(_syncChromeConstraints);
-    _draft.images.removeListener(_syncChromeConstraints);
-    _draft.media.removeListener(_syncChromeConstraints);
-    _draft.projects.removeListener(_syncChromeConstraints);
     _draft.sending.removeListener(_syncChromeConstraints);
     _chromeVisibility.dispose();
     _cubit.unwatch(widget.id);
@@ -438,7 +421,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     final isSinglePane =
         WorkspaceShellScreen.maybeOf(context)?.isSinglePane ?? true;
     final available = state.visible && thread != null && !missing;
-    _keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final rawAppBar = AppBar(
       automaticallyImplyLeading: false,
       backgroundColor: Colors.transparent,
@@ -523,7 +505,7 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
       extendBodyBehindAppBar: available,
       appBar: isSinglePane && available
           ? CollapsibleChatAppBar(
-              hiddenListenable: _chromeVisibility.headerHidden,
+              hiddenListenable: _chromeVisibility,
               showStatusBarScrim: true,
               child: rawAppBar,
             )
@@ -577,10 +559,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                       _syncChromeConstraints();
 
                       return FloatingComposerLayout(
-                        chromeHiddenListenable:
-                            _chromeVisibility.composerHidden,
-                        onComposerFocusChanged:
-                            _chromeVisibility.setComposerFocused,
                         content: Column(
                           children: [
                             if (hasBanner) SizedBox(height: headerHeight),
@@ -634,8 +612,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                 instructionActive: _draft.instruction != null,
                                 scheduleActive: _draft.schedule != null,
                                 topInset: hasBanner ? 0 : headerHeight,
-                                chromeHiddenListenable:
-                                    _chromeVisibility.composerHidden,
                                 onExpandedChanged: (expanded) {
                                   _workerPanelExpanded = expanded;
                                   _syncChromeConstraints();
@@ -987,18 +963,8 @@ class _Timeline extends StatelessWidget {
       );
     }
     final index = items.indexWhere((item) => item.id == focus);
-    // Switching ScrollView.keyboardDismissBehavior on focus would replace
-    // the Scrollable and reset its offset. Keep the tree stable and apply
-    // the usual onDrag dismissal here unless the composer owns the gesture.
     bool onScroll(ScrollNotification notification) {
-      if (notification is ScrollUpdateNotification &&
-          notification.dragDetails != null &&
-          !chromeVisibility.keepComposerFocus) {
-        final scope = FocusScope.of(context);
-        if (scope.hasFocus && !scope.hasPrimaryFocus) {
-          FocusManager.instance.primaryFocus?.unfocus();
-        }
-      }
+      dismissChatKeyboardOnScroll(context, notification);
       return chromeVisibility.handleScrollNotification(
         notification,
         reverse: index == -1,
