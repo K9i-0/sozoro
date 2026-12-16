@@ -241,10 +241,14 @@ class SettingsCategoryBadge extends StatelessWidget {
     super.key,
     required this.icon,
     required this.color,
+    this.iconWidget,
     this.size = 36,
   });
 
   final IconData icon;
+
+  /// Replaces [icon] for categories drawn with a custom glyph.
+  final Widget? iconWidget;
   final Color color;
   final double size;
 
@@ -260,7 +264,12 @@ class SettingsCategoryBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.28),
         border: Border.all(color: color.withValues(alpha: 0.22), width: 1),
       ),
-      child: Icon(icon, size: size * 0.54, color: color),
+      child: iconWidget != null
+          ? IconTheme.merge(
+              data: IconThemeData(size: size * 0.54, color: color),
+              child: iconWidget!,
+            )
+          : Icon(icon, size: size * 0.54, color: color),
     );
   }
 }

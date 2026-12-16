@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:ccpocket/features/bots/bot_icon.dart';
 import 'package:ccpocket/features/session_list/session_list_screen.dart';
 import 'package:ccpocket/features/session_list/widgets/section_header.dart';
 import 'package:ccpocket/features/session_list/widgets/session_list_app_bar.dart';
@@ -332,6 +333,27 @@ void main() {
         expect(icon.color, badgeColor);
       },
     );
+
+    testWidgets('Bot category badge uses the Bots tab glyph', (tester) async {
+      final badgeColor = SettingsCategory.bot.color(Brightness.light);
+      await tester.pumpWidget(
+        _app(
+          AppTheme.lightTheme,
+          SettingsCategoryBadge(
+            icon: SettingsCategory.bot.icon,
+            iconWidget: SettingsCategory.bot.iconWidget,
+            color: badgeColor,
+          ),
+        ),
+      );
+
+      expect(find.byType(Icon), findsNothing);
+      final glyph = tester.widget<BotIcon>(find.byType(BotIcon));
+      expect(glyph.glyph, BotGlyph.selected);
+      final context = tester.element(find.byType(BotIcon));
+      expect(IconTheme.of(context).color, badgeColor);
+      expect(IconTheme.of(context).size, 36 * 0.54);
+    });
 
     testWidgets(
       'SettingsStatusCard uses neutral elevated surface without gradient',

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../bots/bot_icon.dart';
 import '../models/settings_catalog.dart';
 
 extension SettingsCategoryVisuals on SettingsCategory {
@@ -34,6 +35,12 @@ extension SettingsCategoryVisuals on SettingsCategory {
     SettingsCategory.shortcuts => Icons.keyboard_rounded,
     SettingsCategory.support => Icons.favorite_rounded,
     SettingsCategory.about => Icons.info_rounded,
+  };
+
+  /// Custom glyph shown instead of [icon], matching the Bots tab.
+  Widget? get iconWidget => switch (this) {
+    SettingsCategory.bot => const BotIcon(BotGlyph.selected),
+    _ => null,
   };
 
   /// Accent hue for the category. Tuned to read well on light and dark.

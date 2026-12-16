@@ -339,7 +339,11 @@ class _CategoryTile extends StatelessWidget {
       selected: selected,
       selectedTileColor: color.withValues(alpha: 0.12),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-      leading: SettingsCategoryBadge(icon: category.icon, color: color),
+      leading: SettingsCategoryBadge(
+        icon: category.icon,
+        iconWidget: category.iconWidget,
+        color: color,
+      ),
       title: Text(
         category.title(l),
         style: theme.textTheme.titleSmall?.copyWith(
@@ -410,6 +414,7 @@ class _SearchResults extends StatelessWidget {
             key: ValueKey('settings_search_result_${entry.id}'),
             leading: SettingsCategoryBadge(
               icon: entry.category.icon,
+              iconWidget: entry.category.iconWidget,
               color: entry.category.color(theme.brightness),
               size: 30,
             ),

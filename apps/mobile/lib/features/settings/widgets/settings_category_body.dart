@@ -278,6 +278,7 @@ class _CategoryHeader extends StatelessWidget {
         children: [
           SettingsCategoryBadge(
             icon: category.icon,
+            iconWidget: category.iconWidget,
             color: category.color(theme.brightness),
             size: 40,
           ),
