@@ -3,6 +3,7 @@ import {
   getAntigravityConfig,
   isAntigravityCliAvailable,
 } from "./antigravity-process.js";
+import { captureBotTtsConfigFromEnv } from "./bots/tts.js";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setupProxy } from "./proxy.js";
@@ -427,8 +428,9 @@ export async function startServer() {
   // Other HTTP requests retain a five-minute total deadline above.
   httpServer.requestTimeout = 60 * 60 * 1000;
 
-  // Capture the Antigravity key before any provider child can inherit it.
+  // Capture secrets before any provider child can inherit them.
   getAntigravityConfig();
+  captureBotTtsConfigFromEnv();
   wsServer = new BridgeWebSocketServer({
     detectAntigravity: () => isAntigravityCliAvailable(),
     server: httpServer,

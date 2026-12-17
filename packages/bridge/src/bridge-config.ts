@@ -18,6 +18,8 @@ export type BridgeSettingType =
   | "port"
   | "string"
   | "wsUrl"
+  | "httpUrl"
+  | "jsonObject"
   | "boolean"
   | "dirs"
   | "enum"
@@ -115,6 +117,31 @@ export const BRIDGE_SETTINGS: readonly BridgeSettingDefinition[] = [
     legacyEnv: "CCPOCKET_ANTIGRAVITY_API_KEY",
     type: "secret",
   },
+  {
+    key: "ttsBaseUrl",
+    env: "BRIDGE_TTS_BASE_URL",
+    type: "httpUrl",
+  },
+  {
+    key: "ttsApiKey",
+    env: "BRIDGE_TTS_API_KEY",
+    type: "secret",
+  },
+  {
+    key: "ttsDefaultModel",
+    env: "BRIDGE_TTS_DEFAULT_MODEL",
+    type: "string",
+  },
+  {
+    key: "ttsDefaultVoice",
+    env: "BRIDGE_TTS_DEFAULT_VOICE",
+    type: "string",
+  },
+  {
+    key: "ttsDefaultExtraParams",
+    env: "BRIDGE_TTS_DEFAULT_EXTRA_PARAMS",
+    type: "jsonObject",
+  },
 ];
 
 const SETTINGS_BY_KEY = new Map(BRIDGE_SETTINGS.map((def) => [def.key, def]));
@@ -174,6 +201,41 @@ function normalizeValue(
         throw new Error("expected a ws:// or wss:// URL");
       }
       return value.trim();
+    }
+    case "httpUrl": {
+      if (typeof value !== "string" || /[\r\n]/.test(value)) {
+        throw new Error("expected an http:// or https:// URL");
+      }
+      const trimmed = value.trim();
+      let parsed: URL;
+      try {
+        parsed = new URL(trimmed);
+      } catch {
+        throw new Error("expected an http:// or https:// URL");
+      }
+      if (
+        (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+        !parsed.hostname
+      ) {
+        throw new Error("expected an http:// or https:// URL");
+      }
+      return trimmed.replace(/\/+$/, "");
+    }
+    case "jsonObject": {
+      if (typeof value !== "string" || !value.trim() || /[\r\n]/.test(value)) {
+        throw new Error("expected a single-line JSON object");
+      }
+      const trimmed = value.trim();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        throw new Error("expected a valid JSON object");
+      }
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("expected a JSON object");
+      }
+      return trimmed;
     }
     case "string":
     case "secret": {
@@ -468,6 +530,11 @@ export const LIVE_BRIDGE_SETTINGS: ReadonlySet<string> = new Set([
   "sessionMessagingExcludeAntigravity",
   "notifyGoalTurnCompleted",
   "antigravityApiKey",
+  "ttsBaseUrl",
+  "ttsApiKey",
+  "ttsDefaultModel",
+  "ttsDefaultVoice",
+  "ttsDefaultExtraParams",
 ]);
 
 export interface LiveBridgeSettingChange {

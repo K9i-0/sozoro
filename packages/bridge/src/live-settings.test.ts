@@ -4,6 +4,10 @@ import {
   setAntigravityApiKey,
 } from "./antigravity-process.js";
 import {
+  readBotTtsRuntimeConfig,
+  resetBotTtsRuntimeForTests,
+} from "./bots/tts.js";
+import {
   applyBridgeConfig,
   applyLiveBridgeSettings,
   type BridgeSettings,
@@ -93,6 +97,32 @@ describe("applyLiveSetting", () => {
       expect(getAntigravityConfig().apiKey).toBeUndefined();
     } finally {
       setAntigravityApiKey(before);
+    }
+  });
+
+  it("updates TTS settings live and notifies clients when ttsBaseUrl changes", async () => {
+    try {
+      const server = fakeServer();
+      const env: NodeJS.ProcessEnv = {};
+      const applied = applyBridgeConfig({}, env, "/home/u");
+      const keys = applyLiveBridgeSettings(
+        applied,
+        { ttsBaseUrl: "http://127.0.0.1:8080/v1", ttsApiKey: "tts-live-secret" },
+        (change) => applyLiveSetting(server, change, "darwin", "/home/u"),
+        env,
+        "/home/u",
+      );
+      expect(keys).toEqual(["ttsBaseUrl", "ttsApiKey"]);
+      expect(env.BRIDGE_TTS_BASE_URL).toBe("http://127.0.0.1:8080/v1");
+      expect(env.BRIDGE_TTS_API_KEY).toBeUndefined();
+      expect(readBotTtsRuntimeConfig(env)).toEqual({
+        baseUrl: "http://127.0.0.1:8080/v1",
+        apiKey: "tts-live-secret",
+      });
+      await Promise.resolve();
+      expect(server.broadcastSessionList).toHaveBeenCalledTimes(1);
+    } finally {
+      resetBotTtsRuntimeForTests();
     }
   });
 

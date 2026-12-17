@@ -17,9 +17,10 @@ import { ProjectActions } from "./project-actions.js";
 import { ledgerPastSessions, listBotPastSessions, needsInterruptionReview, readBotPastSession } from "./past-sessions.js";
 import {
   type BotFiles, type BotCommand, type BotConfig, type BotOperation, type BotPermissionMode, type BotRecord,
-  type BotSchedule, type BotWatch, type BotWorkerDefaults, type BotWorkerSettings,
+  type BotSchedule, type BotTtsConfig, type BotWatch, type BotWorkerDefaults, type BotWorkerSettings,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext,
 } from "./protocol.js";
+import { BotTtsService, parseTtsExtraParams } from "./tts.js";
 import { type BotAgent, INSTRUCTIONS, ProviderAgent, TOOL_VERSION } from "./provider.js";
 import {
   dryRunScheduleScript, recordScheduleFailure, type runScheduleScript, scheduleFolder, ScheduleRunner, scheduleView,
@@ -86,6 +87,42 @@ function normalizeBotPermissionMode(
   if (raw === "" || raw === "auto") return undefined;
   requireBot(raw === "bypassPermissions", "invalid_arguments");
   return raw;
+}
+
+function normalizeBotTts(
+  raw: BotTtsConfig | undefined,
+  previous?: BotTtsConfig,
+): BotTtsConfig | undefined {
+  if (raw === undefined) return previous;
+  const voice = raw.voice?.trim() || undefined;
+  const model = raw.model?.trim() || undefined;
+  const instructions = raw.instructions?.trim() || undefined;
+  const speed = raw.speed !== undefined && raw.speed !== 1 ? raw.speed : undefined;
+  let extraParams: string | undefined;
+  if (raw.extraParams !== undefined && raw.extraParams.trim()) {
+    const parsed = parseTtsExtraParams(raw.extraParams);
+    requireBot(parsed !== null, "invalid_arguments");
+    extraParams = raw.extraParams.trim();
+  }
+  const enabled = raw.enabled === false ? false : undefined;
+  if (
+    enabled === undefined &&
+    !voice &&
+    !model &&
+    !instructions &&
+    speed === undefined &&
+    !extraParams
+  ) {
+    return undefined;
+  }
+  return {
+    ...(enabled === false ? { enabled: false } : {}),
+    ...(voice ? { voice } : {}),
+    ...(model ? { model } : {}),
+    ...(instructions ? { instructions } : {}),
+    ...(speed !== undefined ? { speed } : {}),
+    ...(extraParams ? { extraParams } : {}),
+  };
 }
 
 function normalizeWorkerSettings(
@@ -178,6 +215,7 @@ export class BotService {
       createWorker?: ConstructorParameters<typeof BotOperations>[3]["createWorker"];
       resumeWorker?: ConstructorParameters<typeof BotOperations>[3]["resumeWorker"];
     },
+    readonly tts = new BotTtsService(),
   ) {
     this.scope = new BotScope(server, store);
     this.projects = new ProjectActions(server, store, this.scope);
@@ -216,11 +254,13 @@ export class BotService {
 
   get enabled() { return this.active; }
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
+  get ttsEnabled() { return this.active && this.tts.isEnabled() && !!this.server.mediaStore; }
   get capabilities(): string[] {
     return this.active ? [
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
       "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1", "bot_worker_defaults_v1",
       ...(this.callsEnabled ? ["bot_calls_v1"] : []),
+      ...(this.ttsEnabled ? ["bot_tts_v1"] : []),
     ] : [];
   }
 
@@ -442,6 +482,7 @@ export class BotService {
       autoCloseWorkers: bot.autoCloseWorkers ?? true,
       sozoroAssistant: !!bot.sozoroAssistant,
       persona: bot.persona ?? "",
+      ...(bot.tts ? { tts: bot.tts } : {}),
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
       lastMessage: last?.role === "failure" ? undefined : last?.text.slice(0, 240), unread: bot.unread, reportSessionId, error: bot.error,
       interruptedReason: bot.interruptedReason, issueToken, errorId: bot.errorId,
@@ -551,6 +592,7 @@ export class BotService {
     }
     const permissionMode = normalizeBotPermissionMode(cmd.config.provider, cmd.config.permissionMode, existing?.permissionMode);
     const workerSettings = normalizeWorkerSettings(cmd.config.workerSettings, existing?.workerSettings);
+    const tts = normalizeBotTts(cmd.config.tts, existing?.tts);
     await this.validateModel(cmd.config.provider, cmd.config, existing, "bot");
     const defaults = this.store.workerDefaults;
     for (const provider of ["codex", "antigravity"] as const) {
@@ -630,8 +672,9 @@ export class BotService {
     }
     this.operations.cancelClosures(bot);
     Object.assign(bot, cmd.config, {
-      folders, effort: effort || undefined, permissionMode, workerSettings, persona, sozoroAssistant,
+      folders, effort: effort || undefined, permissionMode, workerSettings, persona, sozoroAssistant, tts,
     });
+    if (!tts) delete bot.tts;
     if (cmd.icon) bot.icon = icon ? { kind: icon.kind, revision: icon.revision } : undefined;
     bot.version++;
     if (bot.notes?.length || bot.offlineNotes?.length) reconcileNotes(bot, this.scope.projects(bot));
@@ -682,6 +725,37 @@ export class BotService {
       }
       case "create":
       case "update": return this.edit(cmd);
+      case "ttsVoices": {
+        requireBot(this.ttsEnabled, "tts_not_configured");
+        return { ...(await this.tts.listVoices()) };
+      }
+      case "speak": {
+        requireBot(this.ttsEnabled && this.server.mediaStore, "tts_not_configured");
+        if (cmd.postId) {
+          requireBot(cmd.botId && !cmd.text, "invalid_arguments");
+          const targetBot = this.store.bot(cmd.botId);
+          const message = targetBot.messages.find(m => m.id === cmd.postId);
+          requireBot(message && message.role !== "user" && message.role !== "voice", "invalid_arguments");
+          return {
+            ...(await this.tts.synthesizePost(
+              this.store.folder(targetBot.id),
+              targetBot,
+              message.text,
+              this.server.mediaStore,
+            )),
+          };
+        }
+        requireBot(cmd.text, "invalid_arguments");
+        const baseTts = cmd.botId ? this.store.bot(cmd.botId).tts : undefined;
+        const previewTts = cmd.tts !== undefined ? normalizeBotTts(cmd.tts) : baseTts;
+        return {
+          ...(await this.tts.synthesizePreview(
+            cmd.text,
+            previewTts,
+            this.server.mediaStore,
+          )),
+        };
+      }
     }
     const bot = this.store.bot(cmd.botId);
     switch (cmd.op) {
@@ -755,6 +829,7 @@ export class BotService {
         bot.messages = [];
         bot.version++;
         this.operations.expire(bot, () => true);
+        void this.tts.clearBotCache(this.store.folder(bot.id));
         this.changed(bot);
         return {};
       case "dismissIssue": {

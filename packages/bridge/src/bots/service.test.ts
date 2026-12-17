@@ -14,6 +14,8 @@ import * as sessions from "../websocket/session-history.js";
 import { BotCall } from "./calls.js";
 import { BotService } from "./service.js";
 import { BotStore } from "./store.js";
+import { BotTtsService } from "./tts.js";
+import { MediaStore } from "../media-store.js";
 import { WorkerMailbox } from "./worker-mailbox.js";
 import { type BotConfig, type BotTarget, commandSchema } from "./protocol.js";
 
@@ -1889,3 +1891,101 @@ it.each(["standalone", "once", "disabled", "no instructions", "failure", "stale"
     expect(store.operations.some(op => op.action.kind === "start")).toBe(false);
   },
 );
+
+describe("bot TTS (bot_tts_v1)", () => {
+  it("advertises bot_tts_v1 only when TTS is configured with mediaStore, persists bot tts settings with legacy preservation, and serves ttsVoices and speak", async () => {
+    const { bot, command, config, request, server, service } = await fixture();
+    expect(service.capabilities).not.toContain("bot_tts_v1");
+    await expect(request({ op: "ttsVoices" })).rejects.toThrow("tts_not_configured");
+
+    const mediaStore = new MediaStore();
+    Object.assign(server, { mediaStore });
+    vi.stubEnv("BRIDGE_TTS_BASE_URL", "http://127.0.0.1:8080/v1");
+    vi.stubEnv("BRIDGE_TTS_DEFAULT_VOICE", "sobaya");
+    expect(service.capabilities).toContain("bot_tts_v1");
+
+    // Persist bot.tts and preserve it when omitted by legacy clients
+    await command("update", {
+      version: bot.version,
+      config: {
+        ...config,
+        tts: {
+          voice: "sobaya",
+          instructions: "cheerful",
+          speed: 1.1,
+          extraParams: '{"codec_decoder":"w384-48k"}',
+        },
+      },
+    });
+    expect(await command("get")).toMatchObject({
+      bot: {
+        tts: {
+          voice: "sobaya",
+          instructions: "cheerful",
+          speed: 1.1,
+          extraParams: '{"codec_decoder":"w384-48k"}',
+        },
+      },
+    });
+
+    await command("update", { version: bot.version, config: { ...config, name: "Alice TTS" } });
+    expect(bot.tts?.voice).toBe("sobaya");
+
+    // Invalid JSON in extraParams is rejected
+    await expect(
+      command("update", {
+        version: bot.version,
+        config: { ...config, tts: { extraParams: "not-json" } },
+      }),
+    ).rejects.toThrow("invalid_arguments");
+
+    // Stub TTS service on BotService for ttsVoices + speak (post and preview)
+    const mockTts = new BotTtsService({
+      fetchImpl: (async (url: string | URL | Request) => {
+        if (String(url).endsWith("/models")) {
+          return new Response(
+            JSON.stringify({ data: [{ id: "irodori", speech: { task: "synthesis", voices: ["sobaya"] } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00]), {
+          status: 200,
+          headers: { "Content-Type": "audio/mpeg" },
+        });
+      }) as unknown as typeof fetch,
+      getConfig: () => ({ baseUrl: "http://127.0.0.1:8080/v1", defaultVoice: "sobaya" }),
+    });
+    Object.assign(service, { tts: mockTts });
+
+    expect(await request({ op: "ttsVoices" })).toEqual({
+      models: ["irodori"],
+      voices: ["sobaya"],
+      defaultModel: "",
+      defaultVoice: "sobaya",
+      reachable: true,
+    });
+
+    await command("chat", { messageId: "u1", text: "進捗どう？" });
+    await vi.waitFor(() => expect(bot.busy).toBe(false));
+    const userMsg = bot.messages.find(m => m.role === "user")!;
+    const assistantMsg = bot.messages.find(m => m.role === "assistant")!;
+
+    // User messages cannot be spoken
+    await expect(command("speak", { postId: userMsg.id })).rejects.toThrow("invalid_arguments");
+
+    const spoken = await command("speak", { postId: assistantMsg.id });
+    expect(spoken).toMatchObject({
+      url: expect.stringMatching(/^\/api\/media\/[a-f0-9]{48}$/),
+      mimeType: "audio/mpeg",
+      cached: false,
+      truncated: false,
+    });
+
+    const preview = await request({ op: "speak", text: "テスト音声です", tts: { voice: "sobaya" } });
+    expect(preview).toMatchObject({
+      url: expect.stringMatching(/^\/api\/media\/[a-f0-9]{48}$/),
+      mimeType: "audio/mpeg",
+      cached: false,
+    });
+  });
+});
