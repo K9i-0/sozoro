@@ -74,7 +74,13 @@ class BotClient {
     try {
       bridge.send(ClientMessage.botRequest(id, command));
       return await entry.pending.future.timeout(
-        Duration(seconds: command['op'] == 'call' ? 45 : 20),
+        Duration(
+          seconds: switch (command['op']) {
+            'call' => 45,
+            'speak' => 65,
+            _ => 20,
+          },
+        ),
         onTimeout: () => throw const BotException('timeout'),
       );
     } finally {

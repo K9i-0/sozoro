@@ -6769,4 +6769,129 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get expandApproval => '開く';
+
+  @override
+  String get localBridgeGroupVoice => '音声読み上げ（TTS）';
+
+  @override
+  String get localBridgeSettingTtsBaseUrl => 'TTS サーバー URL';
+
+  @override
+  String get localBridgeSettingTtsBaseUrlDesc =>
+      'OpenAI 互換の /v1 エンドポイント（speech.cpp や OpenAI API など）。空欄のままなら Bot の音声読み上げは無効です。';
+
+  @override
+  String get localBridgeSettingTtsApiKey => 'TTS API キー';
+
+  @override
+  String get localBridgeSettingTtsApiKeyDesc =>
+      'TTS サーバーへ送る任意の Bearer トークン。speech.cpp などのローカルサーバーでは不要です。';
+
+  @override
+  String get localBridgeSettingTtsDefaultModel => '既定の TTS モデル';
+
+  @override
+  String get localBridgeSettingTtsDefaultModelDesc =>
+      'Bot 個別に指定しないときに使う既定モデル ID（省略可）。';
+
+  @override
+  String get localBridgeSettingTtsDefaultVoice => '既定の TTS ボイス';
+
+  @override
+  String get localBridgeSettingTtsDefaultVoiceDesc =>
+      'Bot 個別に指定しないときに使う既定ボイス名（省略可）。';
+
+  @override
+  String get localBridgeSettingTtsDefaultExtraParams => '既定の TTS パラメータ（JSON）';
+
+  @override
+  String get localBridgeSettingTtsDefaultExtraParamsDesc =>
+      '全リクエストに付与する任意の JSON オブジェクト（例: codec_decoder や seed など）。';
+
+  @override
+  String get localBridgeTtsGuide => '音声セットアップ手順';
+
+  @override
+  String get localBridgeTtsGuideDesc =>
+      'speech.cpp（Irodori-TTS / Qwen3-TTS）・OpenAI API・独自サーバーの接続方法。';
+
+  @override
+  String get botTtsSection => '音声読み上げ（TTS）';
+
+  @override
+  String get botTtsEnabled => 'この Bot で音声読み上げを使う';
+
+  @override
+  String get botTtsVoice => 'ボイス名';
+
+  @override
+  String get botTtsVoiceHint => '例: sobaya, alloy（空欄なら Bridge 既定）';
+
+  @override
+  String get botTtsInstructions => '話し方・スタイル指示';
+
+  @override
+  String get botTtsInstructionsHint => 'トーン・テンポ・感情などの任意メモ';
+
+  @override
+  String get botTtsSpeed => '再生速度';
+
+  @override
+  String get botTtsModel => 'モデル上書き';
+
+  @override
+  String get botTtsModelHint => '空欄なら Bridge 既定';
+
+  @override
+  String get botTtsExtraParams => '拡張パラメータ（JSON）';
+
+  @override
+  String get botTtsExtraParamsHint =>
+      '任意の JSON オブジェクト（例: codec_decoder, seed など）';
+
+  @override
+  String get botTtsTest => 'テスト再生';
+
+  @override
+  String get botTtsTestSample => 'お疲れさまです！準備はバッチリです。';
+
+  @override
+  String get botTtsServerUnreachable =>
+      'TTS サーバーからボイス候補を取得できませんでした。ボイス名は手入力できます。';
+
+  @override
+  String get botTtsInvalidJson => '拡張パラメータは JSON オブジェクト形式で入力してください。';
+
+  @override
+  String get botTtsPlay => '読み上げる';
+
+  @override
+  String get botTtsStop => '読み上げを停止';
+
+  @override
+  String get botTtsAutoSpeak => '返答を自動で読み上げ';
+
+  @override
+  String get botTtsAutoSpeakOn => '自動読み上げオン（この端末）';
+
+  @override
+  String get botTtsAutoSpeakOff => '自動読み上げオフ';
+
+  @override
+  String get botTtsNotConfigured => 'この Bridge では TTS が設定されていません。';
+
+  @override
+  String get botTtsVoiceRequired => 'Bot 編集または Bridge 設定でボイス名を指定してください。';
+
+  @override
+  String get botTtsDisabled => 'この Bot の音声読み上げはオフになっています。';
+
+  @override
+  String get botTtsEmptyText => '読み上げられる本文がありません。';
+
+  @override
+  String get botTtsFailed => '音声を生成できませんでした。';
+
+  @override
+  String get botTtsUnreachable => 'TTS サーバーに接続できませんでした。';
 }

@@ -198,6 +198,13 @@ String botError(AppLocalizations l, String code) => switch (code) {
   'call_timeout' ||
   'call_ended' ||
   'calls_unavailable' => l.botCallError,
+  'tts_not_configured' => l.botTtsNotConfigured,
+  'tts_voice_required' => l.botTtsVoiceRequired,
+  'tts_disabled' => l.botTtsDisabled,
+  'tts_empty_text' => l.botTtsEmptyText,
+  'tts_unreachable' => l.botTtsUnreachable,
+  'tts_timeout' => l.botTimeout,
+  'tts_failed' => l.botTtsFailed,
   _ => l.botUnavailable,
 };
 

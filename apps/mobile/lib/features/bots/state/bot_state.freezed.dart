@@ -17,7 +17,7 @@ mixin _$BotState {
 
  BotDisplay get display; bool get botsFirst; bool get botsSelected; bool get supported; bool get checkingSupport;/// Keep the last snapshot on screen until the same Bridge supplies a
 /// fresh list and the details of the open conversations.
- bool get restoring; bool get canCall; bool get canWatch; bool get canAutoCloseWorkers; bool get canSetEffort; bool get canSetPersona; bool get canSchedule; bool get canAutoDelegate; bool get canResume; bool get canConfigurePermissions; BotWorkerDefaults? get workerDefaults; bool get loaded; List<BotProfile> get bots; List<BotProject> get projects; Map<String, BotThread> get threads; BotCallState? get activeCall; String? get error; String? get callError;
+ bool get restoring; bool get canCall; bool get canSpeak; bool get canWatch; bool get canAutoCloseWorkers; bool get canSetEffort; bool get canSetPersona; bool get canSchedule; bool get canAutoDelegate; bool get canResume; bool get canConfigurePermissions; BotWorkerDefaults? get workerDefaults; bool get loaded; List<BotProfile> get bots; List<BotProject> get projects; Map<String, BotThread> get threads; BotCallState? get activeCall; String? get error; String? get callError;
 /// Create a copy of BotState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -29,20 +29,20 @@ $BotStateCopyWith<BotState> get copyWith => _$BotStateCopyWithImpl<BotState>(thi
 @override
 bool operator ==(Object other) {
   final _this = this as BotState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is BotState&&(identical(other.display, _this.display) || other.display == _this.display)&&(identical(other.botsFirst, _this.botsFirst) || other.botsFirst == _this.botsFirst)&&(identical(other.botsSelected, _this.botsSelected) || other.botsSelected == _this.botsSelected)&&(identical(other.supported, _this.supported) || other.supported == _this.supported)&&(identical(other.checkingSupport, _this.checkingSupport) || other.checkingSupport == _this.checkingSupport)&&(identical(other.restoring, _this.restoring) || other.restoring == _this.restoring)&&(identical(other.canCall, _this.canCall) || other.canCall == _this.canCall)&&(identical(other.canWatch, _this.canWatch) || other.canWatch == _this.canWatch)&&(identical(other.canAutoCloseWorkers, _this.canAutoCloseWorkers) || other.canAutoCloseWorkers == _this.canAutoCloseWorkers)&&(identical(other.canSetEffort, _this.canSetEffort) || other.canSetEffort == _this.canSetEffort)&&(identical(other.canSetPersona, _this.canSetPersona) || other.canSetPersona == _this.canSetPersona)&&(identical(other.canSchedule, _this.canSchedule) || other.canSchedule == _this.canSchedule)&&(identical(other.canAutoDelegate, _this.canAutoDelegate) || other.canAutoDelegate == _this.canAutoDelegate)&&(identical(other.canResume, _this.canResume) || other.canResume == _this.canResume)&&(identical(other.canConfigurePermissions, _this.canConfigurePermissions) || other.canConfigurePermissions == _this.canConfigurePermissions)&&(identical(other.workerDefaults, _this.workerDefaults) || other.workerDefaults == _this.workerDefaults)&&(identical(other.loaded, _this.loaded) || other.loaded == _this.loaded)&&const DeepCollectionEquality().equals(other.bots, _this.bots)&&const DeepCollectionEquality().equals(other.projects, _this.projects)&&const DeepCollectionEquality().equals(other.threads, _this.threads)&&(identical(other.activeCall, _this.activeCall) || other.activeCall == _this.activeCall)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.callError, _this.callError) || other.callError == _this.callError));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is BotState&&(identical(other.display, _this.display) || other.display == _this.display)&&(identical(other.botsFirst, _this.botsFirst) || other.botsFirst == _this.botsFirst)&&(identical(other.botsSelected, _this.botsSelected) || other.botsSelected == _this.botsSelected)&&(identical(other.supported, _this.supported) || other.supported == _this.supported)&&(identical(other.checkingSupport, _this.checkingSupport) || other.checkingSupport == _this.checkingSupport)&&(identical(other.restoring, _this.restoring) || other.restoring == _this.restoring)&&(identical(other.canCall, _this.canCall) || other.canCall == _this.canCall)&&(identical(other.canSpeak, _this.canSpeak) || other.canSpeak == _this.canSpeak)&&(identical(other.canWatch, _this.canWatch) || other.canWatch == _this.canWatch)&&(identical(other.canAutoCloseWorkers, _this.canAutoCloseWorkers) || other.canAutoCloseWorkers == _this.canAutoCloseWorkers)&&(identical(other.canSetEffort, _this.canSetEffort) || other.canSetEffort == _this.canSetEffort)&&(identical(other.canSetPersona, _this.canSetPersona) || other.canSetPersona == _this.canSetPersona)&&(identical(other.canSchedule, _this.canSchedule) || other.canSchedule == _this.canSchedule)&&(identical(other.canAutoDelegate, _this.canAutoDelegate) || other.canAutoDelegate == _this.canAutoDelegate)&&(identical(other.canResume, _this.canResume) || other.canResume == _this.canResume)&&(identical(other.canConfigurePermissions, _this.canConfigurePermissions) || other.canConfigurePermissions == _this.canConfigurePermissions)&&(identical(other.workerDefaults, _this.workerDefaults) || other.workerDefaults == _this.workerDefaults)&&(identical(other.loaded, _this.loaded) || other.loaded == _this.loaded)&&const DeepCollectionEquality().equals(other.bots, _this.bots)&&const DeepCollectionEquality().equals(other.projects, _this.projects)&&const DeepCollectionEquality().equals(other.threads, _this.threads)&&(identical(other.activeCall, _this.activeCall) || other.activeCall == _this.activeCall)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.callError, _this.callError) || other.callError == _this.callError));
 }
 
 
 @override
 int get hashCode {
   final _this = this as BotState;
-  return Object.hashAll([runtimeType,_this.display,_this.botsFirst,_this.botsSelected,_this.supported,_this.checkingSupport,_this.restoring,_this.canCall,_this.canWatch,_this.canAutoCloseWorkers,_this.canSetEffort,_this.canSetPersona,_this.canSchedule,_this.canAutoDelegate,_this.canResume,_this.canConfigurePermissions,_this.workerDefaults,_this.loaded,const DeepCollectionEquality().hash(_this.bots),const DeepCollectionEquality().hash(_this.projects),const DeepCollectionEquality().hash(_this.threads),_this.activeCall,_this.error,_this.callError]);
+  return Object.hashAll([runtimeType,_this.display,_this.botsFirst,_this.botsSelected,_this.supported,_this.checkingSupport,_this.restoring,_this.canCall,_this.canSpeak,_this.canWatch,_this.canAutoCloseWorkers,_this.canSetEffort,_this.canSetPersona,_this.canSchedule,_this.canAutoDelegate,_this.canResume,_this.canConfigurePermissions,_this.workerDefaults,_this.loaded,const DeepCollectionEquality().hash(_this.bots),const DeepCollectionEquality().hash(_this.projects),const DeepCollectionEquality().hash(_this.threads),_this.activeCall,_this.error,_this.callError]);
 }
 
 @override
 String toString() {
   final _this = this as BotState;
-  return 'BotState(display: ${_this.display}, botsFirst: ${_this.botsFirst}, botsSelected: ${_this.botsSelected}, supported: ${_this.supported}, checkingSupport: ${_this.checkingSupport}, restoring: ${_this.restoring}, canCall: ${_this.canCall}, canWatch: ${_this.canWatch}, canAutoCloseWorkers: ${_this.canAutoCloseWorkers}, canSetEffort: ${_this.canSetEffort}, canSetPersona: ${_this.canSetPersona}, canSchedule: ${_this.canSchedule}, canAutoDelegate: ${_this.canAutoDelegate}, canResume: ${_this.canResume}, canConfigurePermissions: ${_this.canConfigurePermissions}, workerDefaults: ${_this.workerDefaults}, loaded: ${_this.loaded}, bots: ${_this.bots}, projects: ${_this.projects}, threads: ${_this.threads}, activeCall: ${_this.activeCall}, error: ${_this.error}, callError: ${_this.callError})';
+  return 'BotState(display: ${_this.display}, botsFirst: ${_this.botsFirst}, botsSelected: ${_this.botsSelected}, supported: ${_this.supported}, checkingSupport: ${_this.checkingSupport}, restoring: ${_this.restoring}, canCall: ${_this.canCall}, canSpeak: ${_this.canSpeak}, canWatch: ${_this.canWatch}, canAutoCloseWorkers: ${_this.canAutoCloseWorkers}, canSetEffort: ${_this.canSetEffort}, canSetPersona: ${_this.canSetPersona}, canSchedule: ${_this.canSchedule}, canAutoDelegate: ${_this.canAutoDelegate}, canResume: ${_this.canResume}, canConfigurePermissions: ${_this.canConfigurePermissions}, workerDefaults: ${_this.workerDefaults}, loaded: ${_this.loaded}, bots: ${_this.bots}, projects: ${_this.projects}, threads: ${_this.threads}, activeCall: ${_this.activeCall}, error: ${_this.error}, callError: ${_this.callError})';
 }
 
 
@@ -53,7 +53,7 @@ abstract mixin class $BotStateCopyWith<$Res>  {
   factory $BotStateCopyWith(BotState value, $Res Function(BotState) _then) = _$BotStateCopyWithImpl;
 @useResult
 $Res call({
- BotDisplay display, bool botsFirst, bool botsSelected, bool supported, bool checkingSupport, bool restoring, bool canCall, bool canWatch, bool canAutoCloseWorkers, bool canSetEffort, bool canSetPersona, bool canSchedule, bool canAutoDelegate, bool canResume, bool canConfigurePermissions, BotWorkerDefaults? workerDefaults, bool loaded, List<BotProfile> bots, List<BotProject> projects, Map<String, BotThread> threads, BotCallState? activeCall, String? error, String? callError
+ BotDisplay display, bool botsFirst, bool botsSelected, bool supported, bool checkingSupport, bool restoring, bool canCall, bool canSpeak, bool canWatch, bool canAutoCloseWorkers, bool canSetEffort, bool canSetPersona, bool canSchedule, bool canAutoDelegate, bool canResume, bool canConfigurePermissions, BotWorkerDefaults? workerDefaults, bool loaded, List<BotProfile> bots, List<BotProject> projects, Map<String, BotThread> threads, BotCallState? activeCall, String? error, String? callError
 });
 
 
@@ -70,7 +70,7 @@ class _$BotStateCopyWithImpl<$Res>
 
 /// Create a copy of BotState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? display = null,Object? botsFirst = null,Object? botsSelected = null,Object? supported = null,Object? checkingSupport = null,Object? restoring = null,Object? canCall = null,Object? canWatch = null,Object? canAutoCloseWorkers = null,Object? canSetEffort = null,Object? canSetPersona = null,Object? canSchedule = null,Object? canAutoDelegate = null,Object? canResume = null,Object? canConfigurePermissions = null,Object? workerDefaults = freezed,Object? loaded = null,Object? bots = null,Object? projects = null,Object? threads = null,Object? activeCall = freezed,Object? error = freezed,Object? callError = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? display = null,Object? botsFirst = null,Object? botsSelected = null,Object? supported = null,Object? checkingSupport = null,Object? restoring = null,Object? canCall = null,Object? canSpeak = null,Object? canWatch = null,Object? canAutoCloseWorkers = null,Object? canSetEffort = null,Object? canSetPersona = null,Object? canSchedule = null,Object? canAutoDelegate = null,Object? canResume = null,Object? canConfigurePermissions = null,Object? workerDefaults = freezed,Object? loaded = null,Object? bots = null,Object? projects = null,Object? threads = null,Object? activeCall = freezed,Object? error = freezed,Object? callError = freezed,}) {
   return _then(BotState(
 display: null == display ? _self.display : display // ignore: cast_nullable_to_non_nullable
 as BotDisplay,botsFirst: null == botsFirst ? _self.botsFirst : botsFirst // ignore: cast_nullable_to_non_nullable
@@ -79,6 +79,7 @@ as bool,supported: null == supported ? _self.supported : supported // ignore: ca
 as bool,checkingSupport: null == checkingSupport ? _self.checkingSupport : checkingSupport // ignore: cast_nullable_to_non_nullable
 as bool,restoring: null == restoring ? _self.restoring : restoring // ignore: cast_nullable_to_non_nullable
 as bool,canCall: null == canCall ? _self.canCall : canCall // ignore: cast_nullable_to_non_nullable
+as bool,canSpeak: null == canSpeak ? _self.canSpeak : canSpeak // ignore: cast_nullable_to_non_nullable
 as bool,canWatch: null == canWatch ? _self.canWatch : canWatch // ignore: cast_nullable_to_non_nullable
 as bool,canAutoCloseWorkers: null == canAutoCloseWorkers ? _self.canAutoCloseWorkers : canAutoCloseWorkers // ignore: cast_nullable_to_non_nullable
 as bool,canSetEffort: null == canSetEffort ? _self.canSetEffort : canSetEffort // ignore: cast_nullable_to_non_nullable
@@ -192,10 +193,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( BotDisplay display,  bool botsFirst,  bool botsSelected,  bool supported,  bool checkingSupport,  bool restoring,  bool canCall,  bool canWatch,  bool canAutoCloseWorkers,  bool canSetEffort,  bool canSetPersona,  bool canSchedule,  bool canAutoDelegate,  bool canResume,  bool canConfigurePermissions,  BotWorkerDefaults? workerDefaults,  bool loaded,  List<BotProfile> bots,  List<BotProject> projects,  Map<String, BotThread> threads,  BotCallState? activeCall,  String? error,  String? callError)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( BotDisplay display,  bool botsFirst,  bool botsSelected,  bool supported,  bool checkingSupport,  bool restoring,  bool canCall,  bool canSpeak,  bool canWatch,  bool canAutoCloseWorkers,  bool canSetEffort,  bool canSetPersona,  bool canSchedule,  bool canAutoDelegate,  bool canResume,  bool canConfigurePermissions,  BotWorkerDefaults? workerDefaults,  bool loaded,  List<BotProfile> bots,  List<BotProject> projects,  Map<String, BotThread> threads,  BotCallState? activeCall,  String? error,  String? callError)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _BotState() when $default != null:
-return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported,_that.checkingSupport,_that.restoring,_that.canCall,_that.canWatch,_that.canAutoCloseWorkers,_that.canSetEffort,_that.canSetPersona,_that.canSchedule,_that.canAutoDelegate,_that.canResume,_that.canConfigurePermissions,_that.workerDefaults,_that.loaded,_that.bots,_that.projects,_that.threads,_that.activeCall,_that.error,_that.callError);case _:
+return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported,_that.checkingSupport,_that.restoring,_that.canCall,_that.canSpeak,_that.canWatch,_that.canAutoCloseWorkers,_that.canSetEffort,_that.canSetPersona,_that.canSchedule,_that.canAutoDelegate,_that.canResume,_that.canConfigurePermissions,_that.workerDefaults,_that.loaded,_that.bots,_that.projects,_that.threads,_that.activeCall,_that.error,_that.callError);case _:
   return orElse();
 
 }
@@ -213,10 +214,10 @@ return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( BotDisplay display,  bool botsFirst,  bool botsSelected,  bool supported,  bool checkingSupport,  bool restoring,  bool canCall,  bool canWatch,  bool canAutoCloseWorkers,  bool canSetEffort,  bool canSetPersona,  bool canSchedule,  bool canAutoDelegate,  bool canResume,  bool canConfigurePermissions,  BotWorkerDefaults? workerDefaults,  bool loaded,  List<BotProfile> bots,  List<BotProject> projects,  Map<String, BotThread> threads,  BotCallState? activeCall,  String? error,  String? callError)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( BotDisplay display,  bool botsFirst,  bool botsSelected,  bool supported,  bool checkingSupport,  bool restoring,  bool canCall,  bool canSpeak,  bool canWatch,  bool canAutoCloseWorkers,  bool canSetEffort,  bool canSetPersona,  bool canSchedule,  bool canAutoDelegate,  bool canResume,  bool canConfigurePermissions,  BotWorkerDefaults? workerDefaults,  bool loaded,  List<BotProfile> bots,  List<BotProject> projects,  Map<String, BotThread> threads,  BotCallState? activeCall,  String? error,  String? callError)  $default,) {final _that = this;
 switch (_that) {
 case _BotState():
-return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported,_that.checkingSupport,_that.restoring,_that.canCall,_that.canWatch,_that.canAutoCloseWorkers,_that.canSetEffort,_that.canSetPersona,_that.canSchedule,_that.canAutoDelegate,_that.canResume,_that.canConfigurePermissions,_that.workerDefaults,_that.loaded,_that.bots,_that.projects,_that.threads,_that.activeCall,_that.error,_that.callError);case _:
+return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported,_that.checkingSupport,_that.restoring,_that.canCall,_that.canSpeak,_that.canWatch,_that.canAutoCloseWorkers,_that.canSetEffort,_that.canSetPersona,_that.canSchedule,_that.canAutoDelegate,_that.canResume,_that.canConfigurePermissions,_that.workerDefaults,_that.loaded,_that.bots,_that.projects,_that.threads,_that.activeCall,_that.error,_that.callError);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -233,10 +234,10 @@ return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( BotDisplay display,  bool botsFirst,  bool botsSelected,  bool supported,  bool checkingSupport,  bool restoring,  bool canCall,  bool canWatch,  bool canAutoCloseWorkers,  bool canSetEffort,  bool canSetPersona,  bool canSchedule,  bool canAutoDelegate,  bool canResume,  bool canConfigurePermissions,  BotWorkerDefaults? workerDefaults,  bool loaded,  List<BotProfile> bots,  List<BotProject> projects,  Map<String, BotThread> threads,  BotCallState? activeCall,  String? error,  String? callError)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( BotDisplay display,  bool botsFirst,  bool botsSelected,  bool supported,  bool checkingSupport,  bool restoring,  bool canCall,  bool canSpeak,  bool canWatch,  bool canAutoCloseWorkers,  bool canSetEffort,  bool canSetPersona,  bool canSchedule,  bool canAutoDelegate,  bool canResume,  bool canConfigurePermissions,  BotWorkerDefaults? workerDefaults,  bool loaded,  List<BotProfile> bots,  List<BotProject> projects,  Map<String, BotThread> threads,  BotCallState? activeCall,  String? error,  String? callError)?  $default,) {final _that = this;
 switch (_that) {
 case _BotState() when $default != null:
-return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported,_that.checkingSupport,_that.restoring,_that.canCall,_that.canWatch,_that.canAutoCloseWorkers,_that.canSetEffort,_that.canSetPersona,_that.canSchedule,_that.canAutoDelegate,_that.canResume,_that.canConfigurePermissions,_that.workerDefaults,_that.loaded,_that.bots,_that.projects,_that.threads,_that.activeCall,_that.error,_that.callError);case _:
+return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported,_that.checkingSupport,_that.restoring,_that.canCall,_that.canSpeak,_that.canWatch,_that.canAutoCloseWorkers,_that.canSetEffort,_that.canSetPersona,_that.canSchedule,_that.canAutoDelegate,_that.canResume,_that.canConfigurePermissions,_that.workerDefaults,_that.loaded,_that.bots,_that.projects,_that.threads,_that.activeCall,_that.error,_that.callError);case _:
   return null;
 
 }
@@ -248,7 +249,7 @@ return $default(_that.display,_that.botsFirst,_that.botsSelected,_that.supported
 
 
 class _BotState extends BotState {
-  const _BotState({this.display = BotDisplay.hidden, this.botsFirst = false, this.botsSelected = false, this.supported = false, this.checkingSupport = false, this.restoring = false, this.canCall = false, this.canWatch = false, this.canAutoCloseWorkers = false, this.canSetEffort = false, this.canSetPersona = false, this.canSchedule = false, this.canAutoDelegate = false, this.canResume = false, this.canConfigurePermissions = false, this.workerDefaults, this.loaded = false,  List<BotProfile> bots = const <BotProfile>[],  List<BotProject> projects = const <BotProject>[],  Map<String, BotThread> threads = const <String, BotThread>{}, this.activeCall, this.error, this.callError}): _bots = bots,_projects = projects,_threads = threads,super._();
+  const _BotState({this.display = BotDisplay.hidden, this.botsFirst = false, this.botsSelected = false, this.supported = false, this.checkingSupport = false, this.restoring = false, this.canCall = false, this.canSpeak = false, this.canWatch = false, this.canAutoCloseWorkers = false, this.canSetEffort = false, this.canSetPersona = false, this.canSchedule = false, this.canAutoDelegate = false, this.canResume = false, this.canConfigurePermissions = false, this.workerDefaults, this.loaded = false,  List<BotProfile> bots = const <BotProfile>[],  List<BotProject> projects = const <BotProject>[],  Map<String, BotThread> threads = const <String, BotThread>{}, this.activeCall, this.error, this.callError}): _bots = bots,_projects = projects,_threads = threads,super._();
   
 
 @override@JsonKey() final  BotDisplay display;
@@ -260,6 +261,7 @@ class _BotState extends BotState {
 /// fresh list and the details of the open conversations.
 @override@JsonKey() final  bool restoring;
 @override@JsonKey() final  bool canCall;
+@override@JsonKey() final  bool canSpeak;
 @override@JsonKey() final  bool canWatch;
 @override@JsonKey() final  bool canAutoCloseWorkers;
 @override@JsonKey() final  bool canSetEffort;
@@ -305,18 +307,18 @@ _$BotStateCopyWith<_BotState> get copyWith => __$BotStateCopyWithImpl<_BotState>
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BotState&&(identical(other.display, display) || other.display == display)&&(identical(other.botsFirst, botsFirst) || other.botsFirst == botsFirst)&&(identical(other.botsSelected, botsSelected) || other.botsSelected == botsSelected)&&(identical(other.supported, supported) || other.supported == supported)&&(identical(other.checkingSupport, checkingSupport) || other.checkingSupport == checkingSupport)&&(identical(other.restoring, restoring) || other.restoring == restoring)&&(identical(other.canCall, canCall) || other.canCall == canCall)&&(identical(other.canWatch, canWatch) || other.canWatch == canWatch)&&(identical(other.canAutoCloseWorkers, canAutoCloseWorkers) || other.canAutoCloseWorkers == canAutoCloseWorkers)&&(identical(other.canSetEffort, canSetEffort) || other.canSetEffort == canSetEffort)&&(identical(other.canSetPersona, canSetPersona) || other.canSetPersona == canSetPersona)&&(identical(other.canSchedule, canSchedule) || other.canSchedule == canSchedule)&&(identical(other.canAutoDelegate, canAutoDelegate) || other.canAutoDelegate == canAutoDelegate)&&(identical(other.canResume, canResume) || other.canResume == canResume)&&(identical(other.canConfigurePermissions, canConfigurePermissions) || other.canConfigurePermissions == canConfigurePermissions)&&(identical(other.workerDefaults, workerDefaults) || other.workerDefaults == workerDefaults)&&(identical(other.loaded, loaded) || other.loaded == loaded)&&const DeepCollectionEquality().equals(other.bots, _bots)&&const DeepCollectionEquality().equals(other.projects, _projects)&&const DeepCollectionEquality().equals(other.threads, _threads)&&(identical(other.activeCall, activeCall) || other.activeCall == activeCall)&&(identical(other.error, error) || other.error == error)&&(identical(other.callError, callError) || other.callError == callError));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BotState&&(identical(other.display, display) || other.display == display)&&(identical(other.botsFirst, botsFirst) || other.botsFirst == botsFirst)&&(identical(other.botsSelected, botsSelected) || other.botsSelected == botsSelected)&&(identical(other.supported, supported) || other.supported == supported)&&(identical(other.checkingSupport, checkingSupport) || other.checkingSupport == checkingSupport)&&(identical(other.restoring, restoring) || other.restoring == restoring)&&(identical(other.canCall, canCall) || other.canCall == canCall)&&(identical(other.canSpeak, canSpeak) || other.canSpeak == canSpeak)&&(identical(other.canWatch, canWatch) || other.canWatch == canWatch)&&(identical(other.canAutoCloseWorkers, canAutoCloseWorkers) || other.canAutoCloseWorkers == canAutoCloseWorkers)&&(identical(other.canSetEffort, canSetEffort) || other.canSetEffort == canSetEffort)&&(identical(other.canSetPersona, canSetPersona) || other.canSetPersona == canSetPersona)&&(identical(other.canSchedule, canSchedule) || other.canSchedule == canSchedule)&&(identical(other.canAutoDelegate, canAutoDelegate) || other.canAutoDelegate == canAutoDelegate)&&(identical(other.canResume, canResume) || other.canResume == canResume)&&(identical(other.canConfigurePermissions, canConfigurePermissions) || other.canConfigurePermissions == canConfigurePermissions)&&(identical(other.workerDefaults, workerDefaults) || other.workerDefaults == workerDefaults)&&(identical(other.loaded, loaded) || other.loaded == loaded)&&const DeepCollectionEquality().equals(other.bots, _bots)&&const DeepCollectionEquality().equals(other.projects, _projects)&&const DeepCollectionEquality().equals(other.threads, _threads)&&(identical(other.activeCall, activeCall) || other.activeCall == activeCall)&&(identical(other.error, error) || other.error == error)&&(identical(other.callError, callError) || other.callError == callError));
 }
 
 
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,display,botsFirst,botsSelected,supported,checkingSupport,restoring,canCall,canWatch,canAutoCloseWorkers,canSetEffort,canSetPersona,canSchedule,canAutoDelegate,canResume,canConfigurePermissions,workerDefaults,loaded,const DeepCollectionEquality().hash(_bots),const DeepCollectionEquality().hash(_projects),const DeepCollectionEquality().hash(_threads),activeCall,error,callError]);
+    return Object.hashAll([runtimeType,display,botsFirst,botsSelected,supported,checkingSupport,restoring,canCall,canSpeak,canWatch,canAutoCloseWorkers,canSetEffort,canSetPersona,canSchedule,canAutoDelegate,canResume,canConfigurePermissions,workerDefaults,loaded,const DeepCollectionEquality().hash(_bots),const DeepCollectionEquality().hash(_projects),const DeepCollectionEquality().hash(_threads),activeCall,error,callError]);
 }
 
 @override
 String toString() {
-    return 'BotState(display: $display, botsFirst: $botsFirst, botsSelected: $botsSelected, supported: $supported, checkingSupport: $checkingSupport, restoring: $restoring, canCall: $canCall, canWatch: $canWatch, canAutoCloseWorkers: $canAutoCloseWorkers, canSetEffort: $canSetEffort, canSetPersona: $canSetPersona, canSchedule: $canSchedule, canAutoDelegate: $canAutoDelegate, canResume: $canResume, canConfigurePermissions: $canConfigurePermissions, workerDefaults: $workerDefaults, loaded: $loaded, bots: $bots, projects: $projects, threads: $threads, activeCall: $activeCall, error: $error, callError: $callError)';
+    return 'BotState(display: $display, botsFirst: $botsFirst, botsSelected: $botsSelected, supported: $supported, checkingSupport: $checkingSupport, restoring: $restoring, canCall: $canCall, canSpeak: $canSpeak, canWatch: $canWatch, canAutoCloseWorkers: $canAutoCloseWorkers, canSetEffort: $canSetEffort, canSetPersona: $canSetPersona, canSchedule: $canSchedule, canAutoDelegate: $canAutoDelegate, canResume: $canResume, canConfigurePermissions: $canConfigurePermissions, workerDefaults: $workerDefaults, loaded: $loaded, bots: $bots, projects: $projects, threads: $threads, activeCall: $activeCall, error: $error, callError: $callError)';
 }
 
 
@@ -327,7 +329,7 @@ abstract mixin class _$BotStateCopyWith<$Res> implements $BotStateCopyWith<$Res>
   factory _$BotStateCopyWith(_BotState value, $Res Function(_BotState) _then) = __$BotStateCopyWithImpl;
 @override @useResult
 $Res call({
- BotDisplay display, bool botsFirst, bool botsSelected, bool supported, bool checkingSupport, bool restoring, bool canCall, bool canWatch, bool canAutoCloseWorkers, bool canSetEffort, bool canSetPersona, bool canSchedule, bool canAutoDelegate, bool canResume, bool canConfigurePermissions, BotWorkerDefaults? workerDefaults, bool loaded, List<BotProfile> bots, List<BotProject> projects, Map<String, BotThread> threads, BotCallState? activeCall, String? error, String? callError
+ BotDisplay display, bool botsFirst, bool botsSelected, bool supported, bool checkingSupport, bool restoring, bool canCall, bool canSpeak, bool canWatch, bool canAutoCloseWorkers, bool canSetEffort, bool canSetPersona, bool canSchedule, bool canAutoDelegate, bool canResume, bool canConfigurePermissions, BotWorkerDefaults? workerDefaults, bool loaded, List<BotProfile> bots, List<BotProject> projects, Map<String, BotThread> threads, BotCallState? activeCall, String? error, String? callError
 });
 
 
@@ -344,7 +346,7 @@ class __$BotStateCopyWithImpl<$Res>
 
 /// Create a copy of BotState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? display = null,Object? botsFirst = null,Object? botsSelected = null,Object? supported = null,Object? checkingSupport = null,Object? restoring = null,Object? canCall = null,Object? canWatch = null,Object? canAutoCloseWorkers = null,Object? canSetEffort = null,Object? canSetPersona = null,Object? canSchedule = null,Object? canAutoDelegate = null,Object? canResume = null,Object? canConfigurePermissions = null,Object? workerDefaults = freezed,Object? loaded = null,Object? bots = null,Object? projects = null,Object? threads = null,Object? activeCall = freezed,Object? error = freezed,Object? callError = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? display = null,Object? botsFirst = null,Object? botsSelected = null,Object? supported = null,Object? checkingSupport = null,Object? restoring = null,Object? canCall = null,Object? canSpeak = null,Object? canWatch = null,Object? canAutoCloseWorkers = null,Object? canSetEffort = null,Object? canSetPersona = null,Object? canSchedule = null,Object? canAutoDelegate = null,Object? canResume = null,Object? canConfigurePermissions = null,Object? workerDefaults = freezed,Object? loaded = null,Object? bots = null,Object? projects = null,Object? threads = null,Object? activeCall = freezed,Object? error = freezed,Object? callError = freezed,}) {
   return _then(_BotState(
 display: null == display ? _self.display : display // ignore: cast_nullable_to_non_nullable
 as BotDisplay,botsFirst: null == botsFirst ? _self.botsFirst : botsFirst // ignore: cast_nullable_to_non_nullable
@@ -353,6 +355,7 @@ as bool,supported: null == supported ? _self.supported : supported // ignore: ca
 as bool,checkingSupport: null == checkingSupport ? _self.checkingSupport : checkingSupport // ignore: cast_nullable_to_non_nullable
 as bool,restoring: null == restoring ? _self.restoring : restoring // ignore: cast_nullable_to_non_nullable
 as bool,canCall: null == canCall ? _self.canCall : canCall // ignore: cast_nullable_to_non_nullable
+as bool,canSpeak: null == canSpeak ? _self.canSpeak : canSpeak // ignore: cast_nullable_to_non_nullable
 as bool,canWatch: null == canWatch ? _self.canWatch : canWatch // ignore: cast_nullable_to_non_nullable
 as bool,canAutoCloseWorkers: null == canAutoCloseWorkers ? _self.canAutoCloseWorkers : canAutoCloseWorkers // ignore: cast_nullable_to_non_nullable
 as bool,canSetEffort: null == canSetEffort ? _self.canSetEffort : canSetEffort // ignore: cast_nullable_to_non_nullable

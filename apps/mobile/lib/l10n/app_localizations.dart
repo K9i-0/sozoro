@@ -12592,6 +12592,240 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'開く'**
   String get expandApproval;
+
+  /// No description provided for @localBridgeGroupVoice.
+  ///
+  /// In ja, this message translates to:
+  /// **'音声読み上げ（TTS）'**
+  String get localBridgeGroupVoice;
+
+  /// No description provided for @localBridgeSettingTtsBaseUrl.
+  ///
+  /// In ja, this message translates to:
+  /// **'TTS サーバー URL'**
+  String get localBridgeSettingTtsBaseUrl;
+
+  /// No description provided for @localBridgeSettingTtsBaseUrlDesc.
+  ///
+  /// In ja, this message translates to:
+  /// **'OpenAI 互換の /v1 エンドポイント（speech.cpp や OpenAI API など）。空欄のままなら Bot の音声読み上げは無効です。'**
+  String get localBridgeSettingTtsBaseUrlDesc;
+
+  /// No description provided for @localBridgeSettingTtsApiKey.
+  ///
+  /// In ja, this message translates to:
+  /// **'TTS API キー'**
+  String get localBridgeSettingTtsApiKey;
+
+  /// No description provided for @localBridgeSettingTtsApiKeyDesc.
+  ///
+  /// In ja, this message translates to:
+  /// **'TTS サーバーへ送る任意の Bearer トークン。speech.cpp などのローカルサーバーでは不要です。'**
+  String get localBridgeSettingTtsApiKeyDesc;
+
+  /// No description provided for @localBridgeSettingTtsDefaultModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'既定の TTS モデル'**
+  String get localBridgeSettingTtsDefaultModel;
+
+  /// No description provided for @localBridgeSettingTtsDefaultModelDesc.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot 個別に指定しないときに使う既定モデル ID（省略可）。'**
+  String get localBridgeSettingTtsDefaultModelDesc;
+
+  /// No description provided for @localBridgeSettingTtsDefaultVoice.
+  ///
+  /// In ja, this message translates to:
+  /// **'既定の TTS ボイス'**
+  String get localBridgeSettingTtsDefaultVoice;
+
+  /// No description provided for @localBridgeSettingTtsDefaultVoiceDesc.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot 個別に指定しないときに使う既定ボイス名（省略可）。'**
+  String get localBridgeSettingTtsDefaultVoiceDesc;
+
+  /// No description provided for @localBridgeSettingTtsDefaultExtraParams.
+  ///
+  /// In ja, this message translates to:
+  /// **'既定の TTS パラメータ（JSON）'**
+  String get localBridgeSettingTtsDefaultExtraParams;
+
+  /// No description provided for @localBridgeSettingTtsDefaultExtraParamsDesc.
+  ///
+  /// In ja, this message translates to:
+  /// **'全リクエストに付与する任意の JSON オブジェクト（例: codec_decoder や seed など）。'**
+  String get localBridgeSettingTtsDefaultExtraParamsDesc;
+
+  /// No description provided for @localBridgeTtsGuide.
+  ///
+  /// In ja, this message translates to:
+  /// **'音声セットアップ手順'**
+  String get localBridgeTtsGuide;
+
+  /// No description provided for @localBridgeTtsGuideDesc.
+  ///
+  /// In ja, this message translates to:
+  /// **'speech.cpp（Irodori-TTS / Qwen3-TTS）・OpenAI API・独自サーバーの接続方法。'**
+  String get localBridgeTtsGuideDesc;
+
+  /// No description provided for @botTtsSection.
+  ///
+  /// In ja, this message translates to:
+  /// **'音声読み上げ（TTS）'**
+  String get botTtsSection;
+
+  /// No description provided for @botTtsEnabled.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Bot で音声読み上げを使う'**
+  String get botTtsEnabled;
+
+  /// No description provided for @botTtsVoice.
+  ///
+  /// In ja, this message translates to:
+  /// **'ボイス名'**
+  String get botTtsVoice;
+
+  /// No description provided for @botTtsVoiceHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: sobaya, alloy（空欄なら Bridge 既定）'**
+  String get botTtsVoiceHint;
+
+  /// No description provided for @botTtsInstructions.
+  ///
+  /// In ja, this message translates to:
+  /// **'話し方・スタイル指示'**
+  String get botTtsInstructions;
+
+  /// No description provided for @botTtsInstructionsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'トーン・テンポ・感情などの任意メモ'**
+  String get botTtsInstructionsHint;
+
+  /// No description provided for @botTtsSpeed.
+  ///
+  /// In ja, this message translates to:
+  /// **'再生速度'**
+  String get botTtsSpeed;
+
+  /// No description provided for @botTtsModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'モデル上書き'**
+  String get botTtsModel;
+
+  /// No description provided for @botTtsModelHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'空欄なら Bridge 既定'**
+  String get botTtsModelHint;
+
+  /// No description provided for @botTtsExtraParams.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡張パラメータ（JSON）'**
+  String get botTtsExtraParams;
+
+  /// No description provided for @botTtsExtraParamsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'任意の JSON オブジェクト（例: codec_decoder, seed など）'**
+  String get botTtsExtraParamsHint;
+
+  /// No description provided for @botTtsTest.
+  ///
+  /// In ja, this message translates to:
+  /// **'テスト再生'**
+  String get botTtsTest;
+
+  /// No description provided for @botTtsTestSample.
+  ///
+  /// In ja, this message translates to:
+  /// **'お疲れさまです！準備はバッチリです。'**
+  String get botTtsTestSample;
+
+  /// No description provided for @botTtsServerUnreachable.
+  ///
+  /// In ja, this message translates to:
+  /// **'TTS サーバーからボイス候補を取得できませんでした。ボイス名は手入力できます。'**
+  String get botTtsServerUnreachable;
+
+  /// No description provided for @botTtsInvalidJson.
+  ///
+  /// In ja, this message translates to:
+  /// **'拡張パラメータは JSON オブジェクト形式で入力してください。'**
+  String get botTtsInvalidJson;
+
+  /// No description provided for @botTtsPlay.
+  ///
+  /// In ja, this message translates to:
+  /// **'読み上げる'**
+  String get botTtsPlay;
+
+  /// No description provided for @botTtsStop.
+  ///
+  /// In ja, this message translates to:
+  /// **'読み上げを停止'**
+  String get botTtsStop;
+
+  /// No description provided for @botTtsAutoSpeak.
+  ///
+  /// In ja, this message translates to:
+  /// **'返答を自動で読み上げ'**
+  String get botTtsAutoSpeak;
+
+  /// No description provided for @botTtsAutoSpeakOn.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動読み上げオン（この端末）'**
+  String get botTtsAutoSpeakOn;
+
+  /// No description provided for @botTtsAutoSpeakOff.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動読み上げオフ'**
+  String get botTtsAutoSpeakOff;
+
+  /// No description provided for @botTtsNotConfigured.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Bridge では TTS が設定されていません。'**
+  String get botTtsNotConfigured;
+
+  /// No description provided for @botTtsVoiceRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot 編集または Bridge 設定でボイス名を指定してください。'**
+  String get botTtsVoiceRequired;
+
+  /// No description provided for @botTtsDisabled.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Bot の音声読み上げはオフになっています。'**
+  String get botTtsDisabled;
+
+  /// No description provided for @botTtsEmptyText.
+  ///
+  /// In ja, this message translates to:
+  /// **'読み上げられる本文がありません。'**
+  String get botTtsEmptyText;
+
+  /// No description provided for @botTtsFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'音声を生成できませんでした。'**
+  String get botTtsFailed;
+
+  /// No description provided for @botTtsUnreachable.
+  ///
+  /// In ja, this message translates to:
+  /// **'TTS サーバーに接続できませんでした。'**
+  String get botTtsUnreachable;
 }
 
 class _AppLocalizationsDelegate

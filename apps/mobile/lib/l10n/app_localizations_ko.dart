@@ -6813,4 +6813,128 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get expandApproval => '펼치기';
+
+  @override
+  String get localBridgeGroupVoice => '음성 읽기 (TTS)';
+
+  @override
+  String get localBridgeSettingTtsBaseUrl => 'TTS 서버 URL';
+
+  @override
+  String get localBridgeSettingTtsBaseUrlDesc =>
+      'OpenAI 호환 /v1 엔드포인트(speech.cpp, OpenAI API 등). 비워 두면 Bot 음성 읽기가 꺼집니다.';
+
+  @override
+  String get localBridgeSettingTtsApiKey => 'TTS API 키';
+
+  @override
+  String get localBridgeSettingTtsApiKeyDesc =>
+      'TTS 서버로 보낼 선택적 Bearer 토큰. speech.cpp 같은 로컬 서버에서는 필요 없습니다.';
+
+  @override
+  String get localBridgeSettingTtsDefaultModel => '기본 TTS 모델';
+
+  @override
+  String get localBridgeSettingTtsDefaultModelDesc =>
+      'Bot에서 지정하지 않을 때 사용할 기본 모델 ID(선택).';
+
+  @override
+  String get localBridgeSettingTtsDefaultVoice => '기본 TTS 보이스';
+
+  @override
+  String get localBridgeSettingTtsDefaultVoiceDesc =>
+      'Bot에서 지정하지 않을 때 사용할 기본 보이스 이름(선택).';
+
+  @override
+  String get localBridgeSettingTtsDefaultExtraParams => '기본 TTS 파라미터 (JSON)';
+
+  @override
+  String get localBridgeSettingTtsDefaultExtraParamsDesc =>
+      '모든 TTS 요청에 병합되는 선택적 JSON 객체(예: codec_decoder, seed 등).';
+
+  @override
+  String get localBridgeTtsGuide => '음성 설정 가이드';
+
+  @override
+  String get localBridgeTtsGuideDesc =>
+      'speech.cpp(Irodori-TTS / Qwen3-TTS), OpenAI API 또는 사용자 지정 서버 연결 방법.';
+
+  @override
+  String get botTtsSection => '음성 읽기 (TTS)';
+
+  @override
+  String get botTtsEnabled => '이 Bot에서 음성 읽기 사용';
+
+  @override
+  String get botTtsVoice => '보이스';
+
+  @override
+  String get botTtsVoiceHint => '예: sobaya, alloy (비우면 Bridge 기본값)';
+
+  @override
+  String get botTtsInstructions => '말투·스타일 지시';
+
+  @override
+  String get botTtsInstructionsHint => '톤, 속도, 감정 등에 대한 선택적 지시';
+
+  @override
+  String get botTtsSpeed => '재생 속도';
+
+  @override
+  String get botTtsModel => '모델 재정의';
+
+  @override
+  String get botTtsModelHint => '비우면 Bridge 기본값';
+
+  @override
+  String get botTtsExtraParams => '추가 파라미터 (JSON)';
+
+  @override
+  String get botTtsExtraParamsHint => '선택적 JSON 객체(예: codec_decoder, seed)';
+
+  @override
+  String get botTtsTest => '음성 테스트';
+
+  @override
+  String get botTtsTestSample => '안녕하세요! 모든 준비가 완료되었습니다.';
+
+  @override
+  String get botTtsServerUnreachable =>
+      'TTS 서버에서 보이스 목록을 가져올 수 없습니다. 보이스 이름을 직접 입력할 수 있습니다.';
+
+  @override
+  String get botTtsInvalidJson => '추가 파라미터는 JSON 객체여야 합니다.';
+
+  @override
+  String get botTtsPlay => '읽어주기';
+
+  @override
+  String get botTtsStop => '읽기 중지';
+
+  @override
+  String get botTtsAutoSpeak => '답변 자동 읽기';
+
+  @override
+  String get botTtsAutoSpeakOn => '자동 읽기 켜짐(이 기기)';
+
+  @override
+  String get botTtsAutoSpeakOff => '자동 읽기 꺼짐';
+
+  @override
+  String get botTtsNotConfigured => '이 Bridge에 TTS가 설정되어 있지 않습니다.';
+
+  @override
+  String get botTtsVoiceRequired => 'Bot 편집 또는 Bridge 설정에서 보이스 이름을 지정하세요.';
+
+  @override
+  String get botTtsDisabled => '이 Bot의 음성 읽기가 꺼져 있습니다.';
+
+  @override
+  String get botTtsEmptyText => '읽을 수 있는 텍스트가 없습니다.';
+
+  @override
+  String get botTtsFailed => '음성 오디오를 생성할 수 없습니다.';
+
+  @override
+  String get botTtsUnreachable => 'TTS 서버에 연결할 수 없습니다.';
 }

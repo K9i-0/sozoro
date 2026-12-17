@@ -7035,4 +7035,133 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get expandApproval => 'Expand';
+
+  @override
+  String get localBridgeGroupVoice => 'Voice playback (TTS)';
+
+  @override
+  String get localBridgeSettingTtsBaseUrl => 'TTS server URL';
+
+  @override
+  String get localBridgeSettingTtsBaseUrlDesc =>
+      'OpenAI-compatible /v1 endpoint (e.g. speech.cpp or OpenAI API). Leave empty to keep bot voice playback off.';
+
+  @override
+  String get localBridgeSettingTtsApiKey => 'TTS API key';
+
+  @override
+  String get localBridgeSettingTtsApiKeyDesc =>
+      'Optional Bearer token sent to the TTS server. Not needed for local servers like speech.cpp.';
+
+  @override
+  String get localBridgeSettingTtsDefaultModel => 'Default TTS model';
+
+  @override
+  String get localBridgeSettingTtsDefaultModelDesc =>
+      'Optional default model ID used when a bot does not specify one.';
+
+  @override
+  String get localBridgeSettingTtsDefaultVoice => 'Default TTS voice';
+
+  @override
+  String get localBridgeSettingTtsDefaultVoiceDesc =>
+      'Optional default voice name used when a bot does not specify one.';
+
+  @override
+  String get localBridgeSettingTtsDefaultExtraParams =>
+      'Default TTS parameters (JSON)';
+
+  @override
+  String get localBridgeSettingTtsDefaultExtraParamsDesc =>
+      'Optional JSON object merged into every TTS request (e.g. codec_decoder or seed).';
+
+  @override
+  String get localBridgeTtsGuide => 'Voice setup guide';
+
+  @override
+  String get localBridgeTtsGuideDesc =>
+      'How to connect speech.cpp (Irodori-TTS / Qwen3-TTS), OpenAI API, or a custom server.';
+
+  @override
+  String get botTtsSection => 'Voice playback (TTS)';
+
+  @override
+  String get botTtsEnabled => 'Enable voice for this bot';
+
+  @override
+  String get botTtsVoice => 'Voice';
+
+  @override
+  String get botTtsVoiceHint =>
+      'e.g. sobaya, alloy (blank uses Bridge default)';
+
+  @override
+  String get botTtsInstructions => 'Speaking style';
+
+  @override
+  String get botTtsInstructionsHint =>
+      'Optional tone, pace, or expression instructions';
+
+  @override
+  String get botTtsSpeed => 'Speed';
+
+  @override
+  String get botTtsModel => 'Model override';
+
+  @override
+  String get botTtsModelHint => 'Blank uses Bridge default';
+
+  @override
+  String get botTtsExtraParams => 'Extra parameters (JSON)';
+
+  @override
+  String get botTtsExtraParamsHint =>
+      'Optional JSON object (e.g. codec_decoder, seed)';
+
+  @override
+  String get botTtsTest => 'Test voice';
+
+  @override
+  String get botTtsTestSample => 'Hello! Everything is ready to go.';
+
+  @override
+  String get botTtsServerUnreachable =>
+      'Could not load voice list from the TTS server. You can still enter a voice name.';
+
+  @override
+  String get botTtsInvalidJson => 'Extra parameters must be a JSON object.';
+
+  @override
+  String get botTtsPlay => 'Read aloud';
+
+  @override
+  String get botTtsStop => 'Stop reading';
+
+  @override
+  String get botTtsAutoSpeak => 'Auto-read replies';
+
+  @override
+  String get botTtsAutoSpeakOn => 'Auto-read on (this device)';
+
+  @override
+  String get botTtsAutoSpeakOff => 'Auto-read off';
+
+  @override
+  String get botTtsNotConfigured => 'TTS is not configured on this Bridge.';
+
+  @override
+  String get botTtsVoiceRequired =>
+      'Set a voice name in Edit bot or Bridge settings.';
+
+  @override
+  String get botTtsDisabled => 'Voice playback is turned off for this bot.';
+
+  @override
+  String get botTtsEmptyText => 'This message has no readable text.';
+
+  @override
+  String get botTtsFailed => 'Could not generate voice audio.';
+
+  @override
+  String get botTtsUnreachable => 'Could not reach the TTS server.';
 }

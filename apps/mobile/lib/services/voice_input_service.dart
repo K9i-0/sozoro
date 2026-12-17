@@ -3,6 +3,7 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../utils/platform_helper.dart';
+import '../features/bots/bot_tts_player.dart';
 import '../features/file_peek/playback/background_media_handler.dart';
 
 class VoiceInputService {
@@ -45,6 +46,7 @@ class VoiceInputService {
     if (!_isAvailable || _isListening) return;
     _isListening = true;
     await BackgroundMediaHandler.instance?.pause();
+    await BotTtsPlayer.stopActive();
     if (!_isListening) return;
     await _speech.listen(
       onResult: (SpeechRecognitionResult result) {

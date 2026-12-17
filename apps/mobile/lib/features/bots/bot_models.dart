@@ -154,6 +154,138 @@ class BotWorkerSettings {
   int get hashCode => Object.hash(codex, antigravity);
 }
 
+class BotTtsConfig {
+  const BotTtsConfig({
+    this.enabled = true,
+    this.voice = '',
+    this.model = '',
+    this.instructions = '',
+    this.speed = 1.0,
+    this.extraParams = '',
+  });
+
+  factory BotTtsConfig.fromJson(Object? value) {
+    if (value is! Map) return empty;
+    final rawSpeed = value['speed'];
+    final speed = rawSpeed is num && rawSpeed.isFinite
+        ? rawSpeed.toDouble().clamp(0.25, 4.0)
+        : 1.0;
+    return BotTtsConfig(
+      enabled: value['enabled'] != false,
+      voice: value['voice'] as String? ?? '',
+      model: value['model'] as String? ?? '',
+      instructions: value['instructions'] as String? ?? '',
+      speed: speed,
+      extraParams: value['extraParams'] as String? ?? '',
+    );
+  }
+
+  static const empty = BotTtsConfig();
+
+  final bool enabled;
+  final String voice;
+  final String model;
+  final String instructions;
+  final double speed;
+  final String extraParams;
+
+  bool get isDefault =>
+      enabled &&
+      voice.isEmpty &&
+      model.isEmpty &&
+      instructions.isEmpty &&
+      speed == 1.0 &&
+      extraParams.isEmpty;
+
+  BotTtsConfig copyWith({
+    bool? enabled,
+    String? voice,
+    String? model,
+    String? instructions,
+    double? speed,
+    String? extraParams,
+  }) => BotTtsConfig(
+    enabled: enabled ?? this.enabled,
+    voice: voice ?? this.voice,
+    model: model ?? this.model,
+    instructions: instructions ?? this.instructions,
+    speed: speed ?? this.speed,
+    extraParams: extraParams ?? this.extraParams,
+  );
+
+  BotJson toJson() => {
+    'enabled': enabled,
+    'voice': voice.trim(),
+    'model': model.trim(),
+    'instructions': instructions.trim(),
+    'speed': speed,
+    'extraParams': extraParams.trim(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotTtsConfig &&
+          other.enabled == enabled &&
+          other.voice == voice &&
+          other.model == model &&
+          other.instructions == instructions &&
+          other.speed == speed &&
+          other.extraParams == extraParams;
+
+  @override
+  int get hashCode =>
+      Object.hash(enabled, voice, model, instructions, speed, extraParams);
+}
+
+class BotTtsVoices {
+  const BotTtsVoices({
+    this.models = const [],
+    this.voices = const [],
+    this.defaultModel = '',
+    this.defaultVoice = '',
+    this.reachable = false,
+  });
+
+  factory BotTtsVoices.fromJson(BotJson json) => BotTtsVoices(
+    models: botIds(json['models']),
+    voices: botIds(json['voices']),
+    defaultModel: json['defaultModel'] as String? ?? '',
+    defaultVoice: json['defaultVoice'] as String? ?? '',
+    reachable: json['reachable'] == true,
+  );
+
+  final List<String> models;
+  final List<String> voices;
+  final String defaultModel;
+  final String defaultVoice;
+  final bool reachable;
+}
+
+class BotTtsSpeech {
+  const BotTtsSpeech({
+    required this.url,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.cached,
+    required this.truncated,
+  });
+
+  factory BotTtsSpeech.fromJson(BotJson json) => BotTtsSpeech(
+    url: json['url'] as String? ?? '',
+    mimeType: json['mimeType'] as String? ?? 'audio/mpeg',
+    sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+    cached: json['cached'] == true,
+    truncated: json['truncated'] == true,
+  );
+
+  final String url;
+  final String mimeType;
+  final int sizeBytes;
+  final bool cached;
+  final bool truncated;
+}
+
 class BotProfile {
   BotProfile(BotJson json)
     : id = json['id'] as String,
@@ -168,6 +300,7 @@ class BotProfile {
       role = json['role'] as String? ?? '',
       persona = json['persona'] as String? ?? '',
       memory = json['memory'] as String? ?? '',
+      tts = BotTtsConfig.fromJson(json['tts']),
       autoCloseWorkers = json['autoCloseWorkers'] != false,
       sozoroAssistant = json['sozoroAssistant'] == true,
       autoMemory = json.containsKey('notes'),
@@ -216,6 +349,7 @@ class BotProfile {
       persona,
       memory;
   final BotWorkerSettings workerSettings;
+  final BotTtsConfig tts;
   final String? lastMessage, icon, iconKind, unread, reportSessionId, error;
   final String? issueToken, errorId, workerIssueToken;
   final String? workerIssueId, workerIssueStatus, interruptedReason;

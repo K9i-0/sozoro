@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
@@ -14,6 +15,7 @@ import 'bot_icon_picker.dart';
 import 'bot_model_picker.dart';
 import 'bot_models.dart';
 import 'bot_project_picker.dart';
+import 'bot_tts_widgets.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
 
@@ -103,6 +105,8 @@ class _BotEditorState extends State<BotEditor> {
   late String _permissionMode = widget.bot?.permissionMode ?? '';
   late BotWorkerSettings _workerSettings =
       widget.bot?.workerSettings ?? BotWorkerSettings.empty;
+  late BotTtsConfig _tts = widget.bot?.tts ?? BotTtsConfig.empty;
+  late final BotCubit _cubit;
   final _forget = <String>{};
 
   late String _provider = widget.bot?.provider ?? widget.provider ?? 'codex';
@@ -117,7 +121,8 @@ class _BotEditorState extends State<BotEditor> {
   @override
   void initState() {
     super.initState();
-    _bridgeId = context.read<BotCubit>().bridgeId;
+    _cubit = context.read<BotCubit>();
+    _bridgeId = _cubit.bridgeId;
     _workerDefaultsVersion = context
         .read<BotCubit>()
         .state
@@ -164,6 +169,9 @@ class _BotEditorState extends State<BotEditor> {
 
   @override
   void dispose() {
+    if (_cubit.ttsPlayer.state.isPreviewActive) {
+      unawaited(_cubit.ttsPlayer.stop());
+    }
     _name.dispose();
     _persona.dispose();
     _personaFocus.dispose();
@@ -201,6 +209,10 @@ class _BotEditorState extends State<BotEditor> {
       setState(() => _error = 'unsupported');
       return;
     }
+    if (cubit.state.canSpeak && !isValidBotTtsExtraParams(_tts.extraParams)) {
+      setState(() => _error = 'invalid_arguments');
+      return;
+    }
     final projects = cubit.state.projects
         .where((p) => _selected.contains(p.id))
         .map((p) => p.id)
@@ -228,6 +240,7 @@ class _BotEditorState extends State<BotEditor> {
               'workerSettings': _workerSettings.toJson(),
             },
             if (cubit.state.canSetPersona) 'persona': _persona.text.trim(),
+            if (cubit.state.canSpeak) 'tts': _tts.toJson(),
             'role': _forget.contains('role') ? '' : bot?.role ?? '',
             'memory': _forget.contains('memory') ? '' : bot?.memory ?? '',
             'provider': _provider,
@@ -597,6 +610,16 @@ class _BotEditorState extends State<BotEditor> {
                                 ? (value) =>
                                       setState(() => _autoCloseWorkers = value)
                                 : null,
+                          ),
+                        if (state.canSpeak)
+                          BotTtsSettingsSection(
+                            botId: bot?.id,
+                            value: _tts,
+                            enabled: enabled,
+                            onChanged: (next) => setState(() {
+                              _tts = next;
+                              _error = null;
+                            }),
                           ),
                         if (state.canConfigurePermissions)
                           BotAdvancedSettings(
