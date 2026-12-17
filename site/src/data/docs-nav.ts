@@ -47,14 +47,6 @@ export const DOCS_ITEMS: readonly DocsNavItem[] = [
     group: 'guides',
   },
   {
-    slug: 'bot-voice',
-    titleEn: 'Bot Voice Playback (TTS)',
-    titleJa: 'Bot の音声読み上げ（TTS）',
-    descEn: 'Optional OpenAI-compatible TTS setup with speech.cpp (Irodori-TTS / Qwen3-TTS), OpenAI API, or custom proxies.',
-    descJa: 'speech.cpp（Irodori-TTS / Qwen3-TTS）・OpenAI API・独自プロキシで Bot の返答を読み上げるオプショナル設定。',
-    group: 'guides',
-  },
-  {
     slug: 'security',
     titleEn: 'Security & macOS Permissions',
     titleJa: '仕組み・セキュリティ・macOS 権限',

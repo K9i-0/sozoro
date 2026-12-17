@@ -29,7 +29,6 @@ import 'bot_markdown.dart';
 import 'bot_models.dart';
 import 'bot_requests.dart';
 import 'bot_schedules.dart';
-import 'bot_tts_widgets.dart';
 import 'bot_ui.dart';
 import 'bot_watches.dart';
 import 'bot_worker_approvals.dart';
@@ -109,7 +108,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
   final _scroll = ScrollController(keepScrollOffset: false);
   bool _atEnd = true;
   bool _foreground = true;
-  Set<String>? _seenSpeakablePostIds;
 
   void _syncChromeConstraints() {
     _chromeVisibility.setConstraints(
@@ -150,9 +148,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _draft.sending.removeListener(_syncChromeConstraints);
     _chromeVisibility.dispose();
-    if (_cubit.ttsPlayer.state.botId == widget.id) {
-      unawaited(_cubit.ttsPlayer.stop());
-    }
     _cubit.unwatch(widget.id);
     _draft.release();
     _scroll.dispose();
@@ -389,40 +384,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     });
   }
 
-  bool _isSpeakablePost(BotPost post) =>
-      post.role != 'user' &&
-      post.role != 'voice' &&
-      post.role != 'failure' &&
-      post.text.trim().isNotEmpty;
-
-  void _syncAutoSpeak(BotState state, BotThread thread) {
-    final speakable = thread.posts.where(_isSpeakablePost).toList();
-    final seen = _seenSpeakablePostIds;
-    if (seen == null) {
-      _seenSpeakablePostIds = {for (final p in speakable) p.id};
-      return;
-    }
-    final arrived = <String>[];
-    for (final post in speakable) {
-      if (seen.add(post.id)) arrived.add(post.id);
-    }
-    if (arrived.isEmpty) return;
-    if (!_foreground ||
-        !state.ready ||
-        !state.canSpeak ||
-        !thread.bot.tts.enabled ||
-        state.activeCall != null ||
-        !_cubit.autoSpeakEnabled(widget.id)) {
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_foreground) return;
-      for (final postId in arrived) {
-        _cubit.ttsPlayer.enqueueAutoRead(widget.id, postId);
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = context.watch<BotCubit>().state;
@@ -431,7 +392,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
     final bot = thread?.bot ?? state.bot(widget.id);
     if (bot != null && thread != null && state.ready) {
       _markWhenVisible(bot);
-      _syncAutoSpeak(state, thread);
     } else {
       _marked = null;
       NotificationService.instance.clearActiveSession(owner: this);
@@ -494,8 +454,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
         bottom: toolbarHeight - kMinInteractiveDimension,
       ),
       actions: [
-        if (thread != null && state.canSpeak && thread.bot.tts.enabled)
-          BotAutoSpeakButton(botId: widget.id),
         if (thread != null)
           _ChatMenu(
             key: const ValueKey('bot_chat_menu'),
@@ -1252,13 +1210,6 @@ class _Post extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final user = post.role == 'user';
-    final canSpeak = context.select<BotCubit, bool>((c) => c.state.canSpeak);
-    final showSpeakButton =
-        !user &&
-        canSpeak &&
-        thread.bot.tts.enabled &&
-        post.role != 'failure' &&
-        post.text.trim().isNotEmpty;
     final appColors = theme.extension<AppColors>();
     final op = thread.operation(post.operationId);
     final worker = op != null && post.role == 'reply' && !op.proposed
@@ -1326,27 +1277,16 @@ class _Post extends StatelessWidget {
               if (!user)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          [
-                            thread.bot.name,
-                            if (isSchedulePost) (scheduleName ?? l.botWatches),
-                            if (op != null) op.target?.name ?? l.botReply,
-                            botTime(post.at, date: false),
-                          ].join(' · '),
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: botSecondaryText(context),
-                          ),
-                        ),
-                      ),
-                      if (showSpeakButton)
-                        BotPostSpeakButton(
-                          botId: thread.bot.id,
-                          postId: post.id,
-                        ),
-                    ],
+                  child: Text(
+                    [
+                      thread.bot.name,
+                      if (isSchedulePost) (scheduleName ?? l.botWatches),
+                      if (op != null) op.target?.name ?? l.botReply,
+                      botTime(post.at, date: false),
+                    ].join(' · '),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: botSecondaryText(context),
+                    ),
                   ),
                 ),
               if (post.imageCount > 0 || post.fileNames.isNotEmpty)

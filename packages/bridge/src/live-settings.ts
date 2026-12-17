@@ -1,6 +1,5 @@
 import { homedir } from "node:os";
 import { setAntigravityApiKey } from "./antigravity-process.js";
-import { setBotTtsApiKey } from "./bots/tts.js";
 import type { LiveBridgeSettingChange } from "./bridge-config.js";
 import { parseAllowedDirectories } from "./path-utils.js";
 
@@ -45,20 +44,6 @@ export function applyLiveSetting(
       setAntigravityApiKey(
         typeof change.value === "string" ? change.value : undefined,
       );
-      return true;
-    case "ttsApiKey":
-      setBotTtsApiKey(
-        typeof change.value === "string" ? change.value : undefined,
-      );
-      return true;
-    case "ttsBaseUrl":
-      // applyLiveBridgeSettings updates process.env[def.env] after applyChange
-      // returns true; broadcast on next microtask so protocolCapabilities sees it.
-      queueMicrotask(() => server.broadcastSessionList());
-      return true;
-    case "ttsDefaultModel":
-    case "ttsDefaultVoice":
-    case "ttsDefaultExtraParams":
       return true;
     case "bots":
       if (!server.bots) return false;

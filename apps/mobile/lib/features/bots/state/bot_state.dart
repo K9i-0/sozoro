@@ -19,7 +19,6 @@ abstract class BotState with _$BotState {
     /// fresh list and the details of the open conversations.
     @Default(false) bool restoring,
     @Default(false) bool canCall,
-    @Default(false) bool canSpeak,
     @Default(false) bool canWatch,
     @Default(false) bool canAutoCloseWorkers,
     @Default(false) bool canSetEffort,

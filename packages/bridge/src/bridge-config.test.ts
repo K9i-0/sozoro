@@ -457,43 +457,4 @@ describe("applyLiveBridgeSettings", () => {
     expect(view.restartRequired).toBe(false);
     expect(JSON.stringify(view)).not.toContain("fixture-key");
   });
-
-  it("validates TTS httpUrl and jsonObject settings and keeps ttsApiKey out of env", () => {
-    expect(
-      mergeBridgeSettings({}, {
-        ttsBaseUrl: "http://127.0.0.1:8080/v1/",
-        ttsApiKey: "tts-secret",
-        ttsDefaultModel: "irodori-tts-v5-pdd4",
-        ttsDefaultVoice: "sobaya",
-        ttsDefaultExtraParams: '{"codec_decoder":"w384-48k"}',
-      }),
-    ).toEqual({
-      ok: true,
-      settings: {
-        ttsBaseUrl: "http://127.0.0.1:8080/v1",
-        ttsApiKey: "tts-secret",
-        ttsDefaultModel: "irodori-tts-v5-pdd4",
-        ttsDefaultVoice: "sobaya",
-        ttsDefaultExtraParams: '{"codec_decoder":"w384-48k"}',
-      },
-    });
-
-    expect(mergeBridgeSettings({}, { ttsBaseUrl: "file:///etc/passwd" })).toMatchObject({
-      ok: false,
-      errors: { ttsBaseUrl: expect.any(String) },
-    });
-    expect(mergeBridgeSettings({}, { ttsDefaultExtraParams: "[1,2]" })).toMatchObject({
-      ok: false,
-      errors: { ttsDefaultExtraParams: expect.any(String) },
-    });
-
-    const env: NodeJS.ProcessEnv = {};
-    const applied = applyBridgeConfig({}, env, "/home/u");
-    const saved = { ttsBaseUrl: "http://127.0.0.1:8080/v1", ttsApiKey: "tts-secret" };
-    applyLiveBridgeSettings(applied, saved, () => true, env, "/home/u");
-    expect(env.BRIDGE_TTS_BASE_URL).toBe("http://127.0.0.1:8080/v1");
-    expect(env.BRIDGE_TTS_API_KEY).toBeUndefined();
-    const view = describeBridgeConfig(applied, saved, "/c.json");
-    expect(JSON.stringify(view)).not.toContain("tts-secret");
-  });
 });

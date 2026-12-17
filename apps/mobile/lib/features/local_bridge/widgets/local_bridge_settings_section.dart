@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../settings/widgets/settings_tiles.dart';
@@ -120,38 +119,6 @@ final _groups = <_SettingGroupInfo>[
       (l) => l.localBridgeSettingNotifyGoalTurnCompletedDesc,
     ),
   ]),
-  _SettingGroupInfo((l) => l.localBridgeGroupVoice, [
-    LocalBridgeSettingInfo(
-      'ttsBaseUrl',
-      Icons.record_voice_over_outlined,
-      (l) => l.localBridgeSettingTtsBaseUrl,
-      (l) => l.localBridgeSettingTtsBaseUrlDesc,
-    ),
-    LocalBridgeSettingInfo(
-      'ttsApiKey',
-      Icons.key_rounded,
-      (l) => l.localBridgeSettingTtsApiKey,
-      (l) => l.localBridgeSettingTtsApiKeyDesc,
-    ),
-    LocalBridgeSettingInfo(
-      'ttsDefaultModel',
-      Icons.memory_outlined,
-      (l) => l.localBridgeSettingTtsDefaultModel,
-      (l) => l.localBridgeSettingTtsDefaultModelDesc,
-    ),
-    LocalBridgeSettingInfo(
-      'ttsDefaultVoice',
-      Icons.graphic_eq_rounded,
-      (l) => l.localBridgeSettingTtsDefaultVoice,
-      (l) => l.localBridgeSettingTtsDefaultVoiceDesc,
-    ),
-    LocalBridgeSettingInfo(
-      'ttsDefaultExtraParams',
-      Icons.tune_rounded,
-      (l) => l.localBridgeSettingTtsDefaultExtraParams,
-      (l) => l.localBridgeSettingTtsDefaultExtraParamsDesc,
-    ),
-  ]),
   _SettingGroupInfo((l) => l.localBridgeGroupSecurity, [
     LocalBridgeSettingInfo(
       'insecureNoAuth',
@@ -190,63 +157,27 @@ class LocalBridgeSettingsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final group in _groups)
-          if (group.settings.any((info) => config.setting(info.key) != null))
-            SettingsGroup(
-              title: group.title(l),
-              children: [
-                for (final info in group.settings)
-                  if (config.setting(info.key) case final setting?)
-                    LocalBridgeSettingTile(
-                      info:
-                          info.key == _legacyDownload.key &&
-                              config.setting('readOnlyDirs') != null
-                          ? _legacyDownload
-                          : info,
-                      setting: setting,
-                      value: state.displayValue(setting),
-                      edited: state.edits.containsKey(setting.key),
-                      error: state.settingErrors[setting.key],
-                      enabled: state.busy == LocalBridgeBusy.none,
-                      onEdit: (value) => onEdit(setting.key, value),
-                    ),
-                if (group.settings.any((info) => info.key == 'ttsBaseUrl'))
-                  const _LocalBridgeTtsGuideTile(),
-              ],
-            ),
+          SettingsGroup(
+            title: group.title(l),
+            children: [
+              for (final info in group.settings)
+                if (config.setting(info.key) case final setting?)
+                  LocalBridgeSettingTile(
+                    info:
+                        info.key == _legacyDownload.key &&
+                            config.setting('readOnlyDirs') != null
+                        ? _legacyDownload
+                        : info,
+                    setting: setting,
+                    value: state.displayValue(setting),
+                    edited: state.edits.containsKey(setting.key),
+                    error: state.settingErrors[setting.key],
+                    enabled: state.busy == LocalBridgeBusy.none,
+                    onEdit: (value) => onEdit(setting.key, value),
+                  ),
+            ],
+          ),
       ],
-    );
-  }
-}
-
-class _LocalBridgeTtsGuideTile extends StatelessWidget {
-  const _LocalBridgeTtsGuideTile();
-
-  Uri _guideUri(BuildContext context) {
-    final locale = Localizations.localeOf(context).languageCode;
-    return Uri.parse(
-      locale == 'ja'
-          ? 'https://sozoro.k9i.app/ja/docs/bot-voice/'
-          : 'https://sozoro.k9i.app/docs/bot-voice/',
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    return ListTile(
-      key: const ValueKey('local_bridge_tts_guide_tile'),
-      leading: const SettingsLeadingIcon(Icons.menu_book_outlined),
-      title: Text(l.localBridgeTtsGuide),
-      subtitle: Text(
-        l.localBridgeTtsGuideDesc,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-      onTap: () =>
-          launchUrl(_guideUri(context), mode: LaunchMode.externalApplication),
     );
   }
 }

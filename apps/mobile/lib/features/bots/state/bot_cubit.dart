@@ -12,7 +12,6 @@ import '../bot_artwork_cache.dart';
 import '../bot_audio.dart';
 import '../bot_client.dart';
 import '../bot_models.dart';
-import '../bot_tts_player.dart';
 import 'bot_state.dart';
 
 part 'bot_worker_approvals.dart';
@@ -25,7 +24,6 @@ class BotCubit extends Cubit<BotState> {
     this.prefs,
     this.capabilities, {
     AudioFactory? audioFactory,
-    BotTtsAudioBackend? ttsBackend,
     this.bridgeIdentity,
   }) : client = BotClient(bridge),
        _audioFactory = audioFactory ?? BotWebRtcAudio.new,
@@ -40,12 +38,6 @@ class BotCubit extends Cubit<BotState> {
            botsFirst: prefs.getBool(_first) ?? false,
          ),
        ) {
-    ttsPlayer = BotTtsPlayer(
-      speakPost: speakPost,
-      speakPreview: speakPreview,
-      httpBaseUrl: () => bridge.httpBaseUrl,
-      backend: ttsBackend,
-    );
     _subscriptions.addAll([
       bridge.connectionStatus.listen((status) {
         if (status == BridgeConnectionState.connected) {
@@ -116,15 +108,11 @@ class BotCubit extends Cubit<BotState> {
   static const _display = 'bot_display_v1';
   static const _first = 'bots_first_v1';
   static const _remember = 'bot_call_choices_v1';
-  static const _autoSpeakPrefix = 'bot_auto_speak_v1_';
   final BridgeServiceBase bridge;
   final SharedPreferences prefs;
   final Set<String>? Function() capabilities;
   final BotClient client;
   final AudioFactory _audioFactory;
-  late final BotTtsPlayer ttsPlayer;
-  final _autoSpeakChanges = ValueNotifier<int>(0);
-  ValueListenable<int> get autoSpeakChanges => _autoSpeakChanges;
   final String? Function()? bridgeIdentity;
   String? get _reportedBridgeId => bridgeIdentity?.call() ?? bridge.httpBaseUrl;
   // The instance ID is briefly absent between connect() and session_list.
@@ -165,7 +153,6 @@ class BotCubit extends Cubit<BotState> {
     // reconnect manually or automatically retry an unacknowledged operation.
     client.reset(restoring ? 'timeout' : 'disconnected');
     unawaited(hangup(notify: false));
-    unawaited(ttsPlayer.stop());
     if (restoring) {
       emit(
         state.copyWith(
@@ -187,7 +174,6 @@ class BotCubit extends Cubit<BotState> {
         checkingSupport: keepSupport ? state.checkingSupport : checkingSupport,
         supported: keepSupport && state.supported,
         canCall: keepSupport && state.canCall,
-        canSpeak: keepSupport && state.canSpeak,
         canWatch: keepSupport && state.canWatch,
         canAutoCloseWorkers: keepSupport && state.canAutoCloseWorkers,
         canSetEffort: keepSupport && state.canSetEffort,
@@ -216,15 +202,12 @@ class BotCubit extends Cubit<BotState> {
     final enable = !state.supported;
     _snapshotBridgeId = _reportedBridgeId;
     final calls = flags.contains('bot_calls_v1');
-    final speak = flags.contains('bot_tts_v1');
     if (!calls && state.activeCall != null) unawaited(hangup());
-    if (!speak && ttsPlayer.state.isActive) unawaited(ttsPlayer.stop());
     emit(
       state.copyWith(
         checkingSupport: false,
         supported: true,
         canCall: calls,
-        canSpeak: speak,
         canWatch: flags.contains('bot_watches_v1'),
         canAutoCloseWorkers: flags.contains('bot_auto_close_workers_v1'),
         canSetEffort: flags.contains('bot_effort_v1'),
@@ -258,7 +241,6 @@ class BotCubit extends Cubit<BotState> {
     if (display == state.display) return;
     if (display == BotDisplay.hidden) {
       unawaited(hangup());
-      unawaited(ttsPlayer.stop());
       _pendingLink = null;
       _reset(keepSupport: true);
     }
@@ -540,57 +522,8 @@ class BotCubit extends Cubit<BotState> {
     if (generation != _generation || isClosed) {
       throw const BotException('disconnected');
     }
-    if (op != 'pets' &&
-        op != 'preview' &&
-        op != 'dryRunSchedule' &&
-        op != 'ttsVoices' &&
-        op != 'speak') {
-      _schedule();
-    }
+    if (op != 'pets' && op != 'preview' && op != 'dryRunSchedule') _schedule();
     return result;
-  }
-
-  String _autoSpeakKey(String botId) =>
-      '$_autoSpeakPrefix${bridgeId?.hashCode ?? 0}_$botId';
-
-  bool autoSpeakEnabled(String botId) =>
-      prefs.getBool(_autoSpeakKey(botId)) ?? false;
-
-  void setAutoSpeakEnabled(String botId, bool enabled) {
-    final key = _autoSpeakKey(botId);
-    if (enabled) {
-      unawaited(prefs.setBool(key, true));
-    } else {
-      unawaited(prefs.remove(key));
-      if (ttsPlayer.state.botId == botId) unawaited(ttsPlayer.stop());
-    }
-    _autoSpeakChanges.value++;
-  }
-
-  Future<BotTtsVoices> ttsVoices() async {
-    if (!state.canSpeak) throw const BotException('tts_not_configured');
-    final result = await send('ttsVoices');
-    return BotTtsVoices.fromJson(result);
-  }
-
-  Future<BotTtsSpeech> speakPost(String botId, String postId) async {
-    if (!state.canSpeak) throw const BotException('tts_not_configured');
-    final result = await send('speak', id: botId, args: {'postId': postId});
-    return BotTtsSpeech.fromJson(result);
-  }
-
-  Future<BotTtsSpeech> speakPreview(
-    String text, {
-    String? botId,
-    BotTtsConfig? tts,
-  }) async {
-    if (!state.canSpeak) throw const BotException('tts_not_configured');
-    final result = await send(
-      'speak',
-      id: botId,
-      args: {'text': text, if (tts != null) 'tts': tts.toJson()},
-    );
-    return BotTtsSpeech.fromJson(result);
   }
 
   // A closed chat is not refreshed by the normal list + watched loads.
@@ -705,7 +638,6 @@ class BotCubit extends Cubit<BotState> {
       throw const BotException('calls_unavailable');
     }
     if (targets.length > 32) throw const BotException('too_many_targets');
-    unawaited(ttsPlayer.stop());
     final id = botId();
     final audio = _audioFactory(() {
       if (state.activeCall?.id == id) unawaited(hangup(reason: 'call_failed'));
@@ -836,8 +768,6 @@ class BotCubit extends Cubit<BotState> {
       await sub.cancel();
     }
     await hangup();
-    await ttsPlayer.dispose();
-    _autoSpeakChanges.dispose();
     await client.dispose();
     return super.close();
   }

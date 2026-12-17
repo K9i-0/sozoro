@@ -46,16 +46,6 @@ export const workerDefaultsSchema = z.strictObject({
   antigravity: antigravityWorkerSettings.required(),
 });
 export type BotWorkerDefaults = z.infer<typeof workerDefaultsSchema>;
-export const botTtsConfigSchema = z.strictObject({
-  enabled: z.boolean().optional(),
-  voice: z.string().trim().max(120).optional(),
-  model: z.string().trim().max(160).optional(),
-  instructions: z.string().max(1_000).optional(),
-  speed: z.number().min(0.25).max(4.0).optional(),
-  extraParams: z.string().max(2_000).optional(),
-});
-export type BotTtsConfig = z.infer<typeof botTtsConfigSchema>;
-
 const config = z.strictObject({
   name: z.string().trim().min(1).max(60),
   provider,
@@ -71,8 +61,6 @@ const config = z.strictObject({
   // Omitted by older clients -> preserved on update, "" on create. "" clears.
   persona: z.string().max(12_000).optional(),
   memory: z.string().max(24_000).default(""),
-  // Omitted by older clients -> preserved on update.
-  tts: botTtsConfigSchema.optional(),
 });
 
 export const iconInput = z.discriminatedUnion("kind", [
@@ -246,14 +234,6 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("call"), botId, callId: id, ...share, sdp: z.string().min(1).max(96_000) }),
   z.strictObject({ op: z.literal("targets"), botId, callId: id, ...share }),
   z.strictObject({ op: z.literal("hangup"), botId, callId: id }),
-  z.strictObject({ op: z.literal("ttsVoices") }),
-  z.strictObject({
-    op: z.literal("speak"),
-    botId: botId.optional(),
-    postId: id.optional(),
-    text: z.string().trim().min(1).max(300).optional(),
-    tts: botTtsConfigSchema.optional(),
-  }),
 ]);
 
 export type BotCommand = z.infer<typeof commandSchema>;
@@ -343,8 +323,6 @@ export interface BotMessage {
   at: number;
   role: "user" | "assistant" | "reply" | "failure" | "watch" | "voice";
   text: string;
-  /** Optional short spoken summary extracted from <speech>...</speech> for TTS. */
-  speech?: string;
   sources?: BotSource[];
   remembered?: string[];
   speaker?: "user" | "assistant";
