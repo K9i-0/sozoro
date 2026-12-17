@@ -1894,7 +1894,7 @@ it.each(["standalone", "once", "disabled", "no instructions", "failure", "stale"
 
 describe("bot TTS (bot_tts_v1)", () => {
   it("advertises bot_tts_v1 only when TTS is configured with mediaStore, persists bot tts settings with legacy preservation, and serves ttsVoices and speak", async () => {
-    const { bot, command, config, request, server, service } = await fixture();
+    const { bot, command, config, request, run, server, service } = await fixture();
     expect(service.capabilities).not.toContain("bot_tts_v1");
     await expect(request({ op: "ttsVoices" })).rejects.toThrow("tts_not_configured");
 
@@ -1940,14 +1940,16 @@ describe("bot TTS (bot_tts_v1)", () => {
     ).rejects.toThrow("invalid_arguments");
 
     // Stub TTS service on BotService for ttsVoices + speak (post and preview)
+    const spokenInputs: string[] = [];
     const mockTts = new BotTtsService({
-      fetchImpl: (async (url: string | URL | Request) => {
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
         if (String(url).endsWith("/models")) {
           return new Response(
             JSON.stringify({ data: [{ id: "irodori", speech: { task: "synthesis", voices: ["sobaya"] } }] }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         }
+        spokenInputs.push(JSON.parse(String(init?.body)).input);
         return new Response(Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00]), {
           status: 200,
           headers: { "Content-Type": "audio/mpeg" },
@@ -1965,10 +1967,16 @@ describe("bot TTS (bot_tts_v1)", () => {
       reachable: true,
     });
 
+    run.mockResolvedValueOnce(
+      "## 進捗報告\n- テスト全通過\n- マージ可能です\n\n<speech>テスト全部通りましたよ！乾杯！</speech>",
+    );
     await command("chat", { messageId: "u1", text: "進捗どう？" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
+    expect(run.mock.calls.at(-1)?.[0]).toContain("<speech>...</speech>");
     const userMsg = bot.messages.find(m => m.role === "user")!;
     const assistantMsg = bot.messages.find(m => m.role === "assistant")!;
+    expect(assistantMsg.text).toBe("## 進捗報告\n- テスト全通過\n- マージ可能です");
+    expect(assistantMsg.speech).toBe("テスト全部通りましたよ！乾杯！");
 
     // User messages cannot be spoken
     await expect(command("speak", { postId: userMsg.id })).rejects.toThrow("invalid_arguments");
@@ -1980,6 +1988,7 @@ describe("bot TTS (bot_tts_v1)", () => {
       cached: false,
       truncated: false,
     });
+    expect(spokenInputs[0]).toBe("テスト全部通りましたよ！乾杯！");
 
     const preview = await request({ op: "speak", text: "テスト音声です", tts: { voice: "sobaya" } });
     expect(preview).toMatchObject({

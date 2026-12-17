@@ -129,15 +129,13 @@ const botTtsConfig = z.strictObject({
 
 ## Bridge 内部処理（`packages/bridge/src/bots/tts.ts`）
 
-### 1. 読み上げ用テキスト整形（`prepareSpeechText`）
+### 1. ひとことボイス抽出とテキスト整形（`extractSpeechTag` / `prepareExcerptSpeechText`）
 
-Bot の Markdown 応答をそのまま読ませるとコードや URL で長大・不自然になるため、Bridge 側で軽量な機械整形を行う。
+画面で流し読みする前提の長い Markdown 返答を全文読み上げると生成待ちが長くなり聴取負荷も高いため、**表示用 Markdown と音声用の短い口語セリフを分離**する。
 
-1. フェンスドコードブロック（```` ```...``` ````）を除去する。
-2. Markdown リンク `[表示名](URL)` は `表示名` に置換し、裸の `http(s)://...` URL は除去する。
-3. 見出し（`#`）、引用（`>`）、箇条書き記号、太字・斜体・インラインコードの記号（`` ` ``, `*`, `_`）、Markdown テーブル区切り線を取り除く。
-4. 連続する空行・スペースを整理する。
-5. 上限文字数（既定 **1,200 文字**）を超える場合は、直前の句点（`。` / `！` / `？` / `.` / 改行）で安全に切り詰め、`truncated: true` を返す。
+- **TTS 有効 Bot のプロンプト指示**: Bridge に TTS が設定されており、かつ対象 Bot の TTS が有効な場合のみ、返答末尾に `<speech>...</speech>` で 1〜2 文（30〜90 文字程度、Markdown・URL・コード・絵文字なし）の自然な口語セリフを添えるようプロンプトへ指示を追加する。
+- **抽出と非表示化**: Bridge は返答保存時に `<speech>...</speech>` を抽出して `BotMessage.speech` に保存し、表示用 `BotMessage.text` からはタグごと除去する（本文が空になる場合のみ `speech` を本文にも残す）。
+- **過去発言・タグ無し返答のフォールバック**: `message.speech` がない場合は `prepareExcerptSpeechText` で Markdown・コードブロック・URL・絵文字を除去した上で **最大 2 文・120 文字以内**に抜粋し、短時間でテンポよく再生する。
 
 ### 2. 上流 TTS 呼び出しとフォーマット自動調整
 

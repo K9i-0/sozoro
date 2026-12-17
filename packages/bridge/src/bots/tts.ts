@@ -20,7 +20,9 @@ import { BotError, type BotRecord, type BotTtsConfig } from "./protocol.js";
 
 const execFileAsync = promisify(execFile);
 
-const MAX_SPEECH_CHARS = 1_200;
+const MAX_SPEECH_CHARS = 240;
+const MAX_EXCERPT_CHARS = 120;
+const MAX_EXCERPT_SENTENCES = 2;
 const MAX_PREVIEW_CHARS = 300;
 const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -28,6 +30,13 @@ const DISCOVERY_TIMEOUT_MS = 5_000;
 const MAX_CACHE_FILES = 32;
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 const PREVIEW_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Appended to Bot prompts only when TTS is enabled for that bot so the chat
+ * bubble stays rich Markdown while audio reads a short, natural spoken line.
+ */
+export const BOT_SPEECH_PROMPT_INSTRUCTION =
+  "Voice playback is enabled for this bot. Write your main reply as normal Markdown for reading, then append one short spoken line wrapped in <speech>...</speech> at the very end of your final reply (1-2 natural spoken sentences in your persona's voice, ~30-90 Japanese characters or ~15-30 English words; plain conversational text only—no Markdown, no lists, no URLs, no code, no emoji). Only the <speech> line is read aloud and it is hidden from the chat text. Omit <speech> only when your entire reply is NO_REPLY.";
 
 export interface TtsRuntimeConfig {
   baseUrl?: string;
@@ -187,6 +196,8 @@ export function prepareSpeechText(
   text = text.replace(/`([^`]+)`/g, "$1");
   text = text.replace(/(\*\*|__|~~)(.*?)\1/g, "$2");
   text = text.replace(/(\*|_)(.*?)\1/g, "$2");
+  // Drop emojis and variation selectors that TTS models read awkwardly or skip.
+  text = text.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "");
   // Collapse whitespace while keeping sentence breaks
   text = text
     .split("\n")
@@ -216,6 +227,78 @@ export function prepareSpeechText(
   }
   const trimmed = (cut > 0 ? slice.slice(0, cut) : slice).trim();
   return { text: trimmed, truncated: true };
+}
+
+/**
+ * Extract `<speech>...</speech>` from a bot reply, removing the tag block from
+ * the visible Markdown text while keeping the cleaned spoken line separately.
+ */
+export function extractSpeechTag(raw: string): {
+  text: string;
+  speech?: string;
+} {
+  const tagPattern = /<speech>([\s\S]*?)<\/speech>/gi;
+  let lastSpeech: string | undefined;
+  let found = false;
+  const stripped = raw.replace(tagPattern, (_match, inner: string) => {
+    found = true;
+    const cleaned = prepareSpeechText(inner, MAX_SPEECH_CHARS).text;
+    if (cleaned) lastSpeech = cleaned;
+    return "";
+  });
+  if (!found) return { text: raw };
+  const visible = stripped.replace(/\n{3,}/g, "\n\n").trim();
+  if (!visible && lastSpeech) {
+    return { text: lastSpeech, speech: lastSpeech };
+  }
+  return {
+    text: visible,
+    ...(lastSpeech ? { speech: lastSpeech } : {}),
+  };
+}
+
+/**
+ * Fallback for legacy posts or replies without `<speech>`: take a concise
+ * 1-2 sentence excerpt so playback stays fast and conversational.
+ */
+export function prepareExcerptSpeechText(
+  raw: string,
+  maxChars = MAX_EXCERPT_CHARS,
+  maxSentences = MAX_EXCERPT_SENTENCES,
+): SpeechTextResult {
+  const cleaned = prepareSpeechText(raw, Math.max(maxChars * 4, 600));
+  if (!cleaned.text) return { text: "", truncated: false };
+
+  const text = cleaned.text;
+  let sentences = 0;
+  let end = -1;
+  for (let i = 0; i < text.length && i < maxChars; i++) {
+    const ch = text[i];
+    const isSentenceEnd =
+      ch === "。" ||
+      ch === "！" ||
+      ch === "？" ||
+      ch === "!" ||
+      ch === "?" ||
+      ch === "\n" ||
+      (ch === "." && (i === text.length - 1 || /\s/.test(text[i + 1])));
+    if (isSentenceEnd) {
+      sentences++;
+      end = i + 1;
+      if (sentences >= maxSentences) break;
+    }
+  }
+
+  if (end > 0 && sentences >= maxSentences && end < text.length) {
+    return { text: text.slice(0, end).trim(), truncated: true };
+  }
+  if (text.length <= maxChars) {
+    return { text, truncated: cleaned.truncated };
+  }
+  if (end > 0) {
+    return { text: text.slice(0, end).trim(), truncated: true };
+  }
+  return { text: text.slice(0, maxChars).trim(), truncated: true };
 }
 
 function isWavBytes(buf: Buffer): boolean {
@@ -386,6 +469,13 @@ export class BotTtsService {
 
   isEnabled(): boolean {
     return Boolean(this.getConfig().baseUrl);
+  }
+
+  isBotSpeechEnabled(bot: BotRecord): boolean {
+    const config = this.getConfig();
+    if (!config.baseUrl) return false;
+    if (bot.tts?.enabled === false) return false;
+    return Boolean(bot.tts?.voice?.trim() || config.defaultVoice?.trim());
   }
 
   async listVoices(): Promise<TtsVoicesResult> {
@@ -673,8 +763,11 @@ export class BotTtsService {
     bot: BotRecord,
     rawText: string,
     mediaStore: MediaStore,
+    precomputedSpeech?: string,
   ): Promise<TtsSpeakResult> {
-    const prepared = prepareSpeechText(rawText, MAX_SPEECH_CHARS);
+    const prepared = precomputedSpeech?.trim()
+      ? prepareSpeechText(precomputedSpeech, MAX_SPEECH_CHARS)
+      : prepareExcerptSpeechText(rawText, MAX_EXCERPT_CHARS);
     if (!prepared.text) throw new BotError("tts_empty_text");
 
     const config = this.getConfig();

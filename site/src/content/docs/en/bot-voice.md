@@ -15,7 +15,7 @@ Your Bridge calls any **OpenAI-compatible `POST /v1/audio/speech`** server, comp
 2. Set `ttsBaseUrl` (`BRIDGE_TTS_BASE_URL`) in Bridge settings.
 3. Bridge advertises `bot_tts_v1`, revealing the **Voice playback (TTS)** section in Edit bot and playback / auto-read controls in Bot chat.
 
-- **Markdown cleanup**: Bridge strips fenced code blocks, raw URLs, and Markdown formatting before sending text to TTS.
+- **Short spoken summary**: When TTS is enabled for a bot, it keeps the full Markdown reply for reading and appends a concise 1–2 sentence conversational `<speech>` line hidden from the chat bubble so playback stays fast and natural (legacy or untagged replies automatically fall back to a 1–2 sentence excerpt).
 - **Automatic compression & cache**: When an upstream server returns uncompressed WAV (such as `speech.cpp`), Bridge compresses it to AAC (`.m4a`) via `ffmpeg` when available and caches per bot (~50 KB per 10 seconds of speech).
 - **Security boundary**: `ttsBaseUrl` and `ttsApiKey` can only be set on the host machine (via **Bridge on this Mac**, `~/.ccpocket/bridge-config.json`, or environment variables) and are never editable over WebSocket.
 

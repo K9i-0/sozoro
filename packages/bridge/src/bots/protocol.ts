@@ -343,6 +343,8 @@ export interface BotMessage {
   at: number;
   role: "user" | "assistant" | "reply" | "failure" | "watch" | "voice";
   text: string;
+  /** Optional short spoken summary extracted from <speech>...</speech> for TTS. */
+  speech?: string;
   sources?: BotSource[];
   remembered?: string[];
   speaker?: "user" | "assistant";

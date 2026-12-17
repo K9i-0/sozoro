@@ -7,7 +7,9 @@ import type { BotRecord } from "./protocol.js";
 import {
   BotTtsService,
   captureBotTtsConfigFromEnv,
+  extractSpeechTag,
   parseTtsExtraParams,
+  prepareExcerptSpeechText,
   prepareSpeechText,
   readBotTtsRuntimeConfig,
   resetBotTtsRuntimeForTests,
@@ -82,6 +84,26 @@ describe("prepareSpeechText", () => {
     expect(result.truncated).toBe(true);
     expect(result.text.length).toBeLessThanOrEqual(40);
     expect(result.text.endsWith("。")).toBe(true);
+  });
+
+  it("extracts <speech> tags without showing them in visible text and strips emojis", () => {
+    const raw = [
+      "## 修正完了",
+      "- `login.ts` を更新しました",
+      "",
+      "<speech>認証の修正が終わりましたよ！これにて乾杯！🍺</speech>",
+    ].join("\n");
+    const extracted = extractSpeechTag(raw);
+    expect(extracted.text).toBe("## 修正完了\n- `login.ts` を更新しました");
+    expect(extracted.speech).toBe("認証の修正が終わりましたよ！これにて乾杯！");
+  });
+
+  it("falls back to a concise 1-2 sentence excerpt when no <speech> tag exists", () => {
+    const raw =
+      "承知しました！ノート4件を削除しておきました。頭の中もスッキリして快適です！さらに追加で細かい手順や補足事項がここから何行も続きます。確認事項もあります。";
+    const excerpt = prepareExcerptSpeechText(raw, 120, 2);
+    expect(excerpt.truncated).toBe(true);
+    expect(excerpt.text).toBe("承知しました！ノート4件を削除しておきました。");
   });
 });
 
