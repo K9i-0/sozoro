@@ -77,6 +77,7 @@ class MediaKitBotTtsBackend implements BotTtsAudioBackend {
   Player _ensurePlayer() {
     final existing = _player;
     if (existing != null) return existing;
+    MediaKit.ensureInitialized();
     final player = Player();
     _player = player;
     _completedSub = player.stream.completed.listen((done) {

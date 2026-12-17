@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../widgets/frosted_action_button.dart';
 import 'bot_models.dart';
 import 'bot_tts_player.dart';
 import 'bot_ui.dart';
@@ -370,14 +371,20 @@ class BotAutoSpeakButton extends StatelessWidget {
       valueListenable: cubit.autoSpeakChanges,
       builder: (context, _, _) {
         final on = cubit.autoSpeakEnabled(botId);
-        return IconButton(
-          key: const ValueKey('bot_auto_speak_toggle'),
-          tooltip: on ? l.botTtsAutoSpeakOn : l.botTtsAutoSpeakOff,
-          icon: Icon(
-            on ? Icons.volume_up_rounded : Icons.volume_off_outlined,
-            color: on ? colors.primary : null,
+        return Padding(
+          padding: const EdgeInsetsDirectional.only(end: 6),
+          child: Tooltip(
+            message: on ? l.botTtsAutoSpeakOn : l.botTtsAutoSpeakOff,
+            child: FrostedActionButton(
+              key: const ValueKey('bot_auto_speak_toggle'),
+              onPressed: () => cubit.setAutoSpeakEnabled(botId, !on),
+              child: Icon(
+                on ? Icons.volume_up_rounded : Icons.volume_off_outlined,
+                size: 20,
+                color: on ? colors.primary : null,
+              ),
+            ),
           ),
-          onPressed: () => cubit.setAutoSpeakEnabled(botId, !on),
         );
       },
     );
