@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.237.1] - 2026-12-18
+
+### Fixed
+
+- The final reply of a turn no longer shows up twice after the chat catches up on a long session's history.
+
 ## [1.237.0] - 2026-12-16
 
 ### Changed
