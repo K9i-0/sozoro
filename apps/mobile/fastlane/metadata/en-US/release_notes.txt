@@ -1,9 +1,13 @@
-• Bots (new): Ask a bot about a project's progress and have it delegate work to Codex or Antigravity sessions. Each bot has its own persona, memory, model, reasoning level and permissions, and can run recurring or one-shot schedules. Bots appear once you choose Stories or Bottom tabs under Settings › Bot › Bot display (Bridge 1.157.0 or later recommended).
-• Bot chat: Follow delegated work, answer permission requests, send follow-ups to running workers, and preview full replies and files without leaving the chat. You can also attach photos and sketches, let bots close completed worker sessions automatically, and try voice calls with Codex bots (experimental).
-• Session list: Filter Running and history by sessions you started, workers, or a specific bot. Sort recent sessions by newest or pinned first, or show pinned sessions only.
+• Bots (new): Ask a bot about a project's progress and have it delegate work to Codex or Antigravity sessions.
+  - Give each bot its own persona, memory, model, reasoning level and permissions, and set up recurring or one-shot schedules.
+  - Follow delegated work, answer permission requests, send follow-ups to running workers, and preview full replies and files without leaving the bot chat.
+  - Attach photos and sketches, let bots close completed worker sessions automatically, and try voice calls with Codex bots (experimental).
+  - Filter Running and history in the session list by sessions you started, workers, or a specific bot.
+  - Bots appear once you choose Stories or Bottom tabs under Settings › Bot › Bot display (Bridge 1.157.0 or later recommended).
+• Session list: Sort recent sessions by newest or pinned first, or show pinned sessions only.
 • Chat: The header hides while you scroll through history, leaving more room to read. Collapse a pending approval into a small bar, read the conversation, then decide.
 • 360° panorama: In File Peek and the chat image viewer, drag to look around and pinch to change the field of view. Images up to 64 MB now open (Bridge 1.139.0 or later).
 • Codex: Choose extended reasoning levels and Persistent mode on supported models. Network access now starts off for new sessions. Session cards show counts of background subagents and terminals.
 • Claude / Antigravity: Answer optional questions while the agent keeps working. Stop a Claude turn and its background tasks separately (Bridge 1.141.0 or later).
 • Bridge settings: One switch controls viewing and sharing files outside the allowed folders (Bridge 1.150.0 or later).
-• Fixes: Conversations keep their order and messages no longer appear twice after reconnecting or loading history. Queued messages keep their attachments when edited. Also fixes Markdown parsing errors and idle redraws on Android.
+• Fixes: Conversations keep their order and messages no longer appear twice after reconnecting or loading history. Queued messages keep their attachments when edited. Also fixes Markdown parsing errors.
