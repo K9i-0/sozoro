@@ -1,5 +1,5 @@
-• Bots (new): ask about progress, delegate work to Codex / Antigravity. Set persona, memory, model, permissions, schedules per bot; follow workers, answer permissions, send follow-ups, preview files in chat (Settings › Bot; Bridge 1.157.0+ recommended)
-• Sort recent sessions pinned first
+• Bots (new): ask about progress, delegate work to Codex / Antigravity. Set persona, memory, model, permissions, schedules per bot; follow workers, answer permissions, send follow-ups, preview files (Settings › Bot; Bridge 1.157.0+ recommended)
+• Sort sessions pinned first
 • Header hides on scroll; approvals collapse
 • 360° panorama, 64 MB images
 • Codex: extended reasoning, Persistent mode
