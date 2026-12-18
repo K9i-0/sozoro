@@ -1,0 +1,7 @@
+• Bots (new): ask about progress and delegate work to Codex / Antigravity sessions, with per-bot persona, memory, model, permissions and schedules (Settings › Bot; Bridge 1.157.0+ recommended)
+• Follow workers, answer permissions and preview files in bot chat
+• Filter sessions by yours, workers or bot; sort pinned first
+• Header hides on scroll; approvals collapse into a bar
+• 360° panorama, images up to 64 MB
+• Codex: extended reasoning, Persistent mode
+• Fixes for message order and duplicates
