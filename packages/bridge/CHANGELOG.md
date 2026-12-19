@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.160.0] - 2026-12-19
+
+### Added
+
+- Hide projects from the recent-session history. Clients that send `excludeHiddenProjects` (capability `hidden_projects_v1`) get a list without the sessions of projects matching the shared `hidden_projects` paths and patterns (`*`, `**`, `~/`). Projects under the system temp directories are hidden by default, pinned sessions stay visible, and a Project's worktree sessions are hidden with it.
+
 ## [1.159.0] - 2026-12-19
 
 ### Added
