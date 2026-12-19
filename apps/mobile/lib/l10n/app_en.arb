@@ -2557,5 +2557,16 @@
   "botScriptTampered": "Script integrity check failed and execution was blocked. Re-save the schedule.",
   "collapseApproval": "Collapse",
   "expandApproval": "Expand",
-  "fileMentionIndexTruncated": "Showing a partial file index. Open Explore to browse all files."
+  "fileMentionIndexTruncated": "Showing a partial file index. Open Explore to browse all files.",
+  "hideProjectFromHistory": "Hide this project from history",
+  "hiddenProjectAdded": "{name} is hidden from history",
+  "hiddenProjects": "Hidden projects",
+  "hiddenProjectsDescription": "Sessions of these projects are left out of the history on every device connected to this Bridge.",
+  "showHiddenProjects": "Show hidden projects",
+  "showingHiddenProjects": "Showing hidden",
+  "hiddenProjectsTempDirs": "Temporary folders",
+  "hiddenProjectsTempDirsSubtitle": "/tmp and the temp folder of the Bridge machine",
+  "hiddenProjectsPatternHint": "Path or pattern (e.g. ~/Workspace/*-e2e)",
+  "hiddenProjectsPatternHelp": "* matches within a folder name and ** matches everything below. A pattern without / is compared with the folder name only.",
+  "hiddenProjectsEmpty": "No paths or patterns yet"
 }

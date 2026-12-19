@@ -216,6 +216,15 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsRecentSessionFilters =>
       _protocolCapabilities.contains('recent_sessions_filters_v1');
 
+  /// The Bridge leaves out hidden projects on request
+  /// (docs/hidden-projects.md).
+  bool get supportsHiddenProjects =>
+      _protocolCapabilities.contains('hidden_projects_v1');
+
+  /// Whether list requests include the projects hidden on the Bridge.
+  /// Device-local and not persisted: a temporary look at hidden history.
+  bool showHiddenProjects = false;
+
   /// Emits when the Bridge announces `recent_sessions_filters_v1` after a
   /// filtered list request was built without it (reconnects), so the owner
   /// of the filters can request the list again.
@@ -3987,6 +3996,10 @@ class BridgeService implements BridgeServiceBase {
     // Antigravity conversations join the unfiltered listing only when asked
     // for; the Bridge advertises them when the CLI is installed.
     final includeAntigravity = provider == null && supportsAntigravity;
+    final excludeHiddenProjects =
+        supportsHiddenProjects &&
+        !showHiddenProjects &&
+        requestScope != 'project';
     if (requestScope == 'list' && (offset ?? 0) == 0) {
       _antigravityAtLastListRequest = supportsAntigravity;
     }
@@ -4009,6 +4022,7 @@ class BridgeService implements BridgeServiceBase {
       extra.pinnedOnly,
       pinnedProjects,
       extra.searchContent,
+      excludeHiddenProjects,
     ]);
     final existing = _pendingRecentSessionsRequests[scopeKey];
     if (existing?.queryKey == queryKey) return;
@@ -4057,6 +4071,7 @@ class BridgeService implements BridgeServiceBase {
                   RecentProjectFilter.fromKey(key),
               ],
         searchContent: extra.searchContent ? true : null,
+        excludeHiddenProjects: excludeHiddenProjects ? true : null,
       ),
     );
   }

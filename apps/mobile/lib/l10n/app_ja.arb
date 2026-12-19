@@ -2830,5 +2830,23 @@
   "botScriptTampered": "スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。",
   "collapseApproval": "折りたたむ",
   "expandApproval": "開く",
-  "fileMentionIndexTruncated": "ファイル一覧の一部のみ表示しています。すべて確認するにはExploreを開いてください。"
+  "fileMentionIndexTruncated": "ファイル一覧の一部のみ表示しています。すべて確認するにはExploreを開いてください。",
+  "hideProjectFromHistory": "このプロジェクトを履歴で非表示",
+  "hiddenProjectAdded": "{name} を履歴で非表示にしました",
+  "@hiddenProjectAdded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hiddenProjects": "非表示のプロジェクト",
+  "hiddenProjectsDescription": "ここに登録したプロジェクトのセッションは履歴に表示しません。この Bridge につないだすべての端末に適用されます。",
+  "showHiddenProjects": "非表示のプロジェクトも表示",
+  "showingHiddenProjects": "非表示も表示中",
+  "hiddenProjectsTempDirs": "一時フォルダ",
+  "hiddenProjectsTempDirsSubtitle": "/tmp と Bridge のマシンの一時フォルダ",
+  "hiddenProjectsPatternHint": "パスまたはパターン（例: ~/Workspace/*-e2e）",
+  "hiddenProjectsPatternHelp": "* はフォルダ名の一部、** は配下すべてに一致します。/ を含まないパターンはフォルダ名だけと比べます。",
+  "hiddenProjectsEmpty": "登録したパスやパターンはありません"
 }

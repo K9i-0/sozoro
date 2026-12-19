@@ -334,6 +334,29 @@ void main() {
     },
   );
 
+  test('asks the Bridge to leave out hidden projects unless shown', () async {
+    final harness = await _Harness.start(
+      capabilities: const ['hidden_projects_v1'],
+    );
+    addTearDown(harness.close);
+    harness.bridge.switchFilter();
+    final first = await harness.nextRequest();
+    expect(first['excludeHiddenProjects'], true);
+
+    harness.bridge.showHiddenProjects = true;
+    harness.bridge.switchFilter();
+    final shown = await harness.nextRequest();
+    expect(shown.containsKey('excludeHiddenProjects'), false);
+  });
+
+  test('old bridges get no excludeHiddenProjects', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+    harness.bridge.switchFilter();
+    final first = await harness.nextRequest();
+    expect(first.containsKey('excludeHiddenProjects'), false);
+  });
+
   group('recent_sessions_filters_v1', () {
     const extra = RecentSessionsExtraFilters(
       projectKeys: ['/tmp/a', 'project:p1'],

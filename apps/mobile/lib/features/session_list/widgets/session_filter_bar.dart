@@ -36,6 +36,10 @@ class SessionFilterBar extends StatelessWidget {
   /// Shown when any filter is active.
   final VoidCallback? onClearFilters;
 
+  /// Hidden projects are temporarily included; the chip turns that off.
+  final bool showingHiddenProjects;
+  final VoidCallback? onHideHiddenProjects;
+
   const SessionFilterBar({
     super.key,
     required this.filters,
@@ -60,6 +64,8 @@ class SessionFilterBar extends StatelessWidget {
     required this.advancedCount,
     required this.onOpenAdvancedSearch,
     this.onClearFilters,
+    this.showingHiddenProjects = false,
+    this.onHideHiddenProjects,
   });
 
   @override
@@ -121,6 +127,16 @@ class SessionFilterBar extends StatelessWidget {
           onPinModeSelected(value);
         },
       ),
+      // Kept in view so the temporary state is not forgotten.
+      if (showingHiddenProjects && onHideHiddenProjects != null)
+        _ActionChip(
+          key: const ValueKey('showing_hidden_projects_chip'),
+          icon: Icons.visibility_outlined,
+          label: l.showingHiddenProjects,
+          isActive: true,
+          trailingIcon: Icons.close,
+          onTap: onHideHiddenProjects!,
+        ),
       _ActionChip(
         key: const ValueKey('project_filter_chip'),
         icon: Icons.folder_outlined,

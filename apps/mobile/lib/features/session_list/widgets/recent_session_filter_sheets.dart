@@ -336,6 +336,11 @@ Future<void> showRecentDisplaySettings({
   required SessionDisplayMode displayMode,
   required ValueChanged<bool> onGroupedChanged,
   required ValueChanged<SessionDisplayMode> onDisplayModeChanged,
+  bool showHiddenProjects = false,
+
+  /// Set when the Bridge supports hidden projects (docs/hidden-projects.md).
+  ValueChanged<bool>? onShowHiddenProjectsChanged,
+  VoidCallback? onManageHiddenProjects,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -344,6 +349,7 @@ Future<void> showRecentDisplaySettings({
     builder: (context) {
       var currentGrouped = grouped;
       var currentMode = displayMode;
+      var currentShowHidden = showHiddenProjects;
       return StatefulBuilder(
         builder: (context, setState) {
           final l = AppLocalizations.of(context);
@@ -418,6 +424,31 @@ Future<void> showRecentDisplaySettings({
                     },
                   ),
                 ),
+                if (onShowHiddenProjectsChanged != null) ...[
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    key: const ValueKey('recent_show_hidden_projects'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.showHiddenProjects),
+                    value: currentShowHidden,
+                    onChanged: (value) {
+                      setState(() => currentShowHidden = value);
+                      onShowHiddenProjectsChanged(value);
+                    },
+                  ),
+                ],
+                if (onManageHiddenProjects != null)
+                  ListTile(
+                    key: const ValueKey('recent_manage_hidden_projects'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.visibility_off_outlined),
+                    title: Text(l.hiddenProjects),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      onManageHiddenProjects();
+                    },
+                  ),
               ],
             ),
           );

@@ -6828,4 +6828,41 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get fileMentionIndexTruncated =>
       'ファイル一覧の一部のみ表示しています。すべて確認するにはExploreを開いてください。';
+
+  @override
+  String get hideProjectFromHistory => 'このプロジェクトを履歴で非表示';
+
+  @override
+  String hiddenProjectAdded(String name) {
+    return '$name を履歴で非表示にしました';
+  }
+
+  @override
+  String get hiddenProjects => '非表示のプロジェクト';
+
+  @override
+  String get hiddenProjectsDescription =>
+      'ここに登録したプロジェクトのセッションは履歴に表示しません。この Bridge につないだすべての端末に適用されます。';
+
+  @override
+  String get showHiddenProjects => '非表示のプロジェクトも表示';
+
+  @override
+  String get showingHiddenProjects => '非表示も表示中';
+
+  @override
+  String get hiddenProjectsTempDirs => '一時フォルダ';
+
+  @override
+  String get hiddenProjectsTempDirsSubtitle => '/tmp と Bridge のマシンの一時フォルダ';
+
+  @override
+  String get hiddenProjectsPatternHint => 'パスまたはパターン（例: ~/Workspace/*-e2e）';
+
+  @override
+  String get hiddenProjectsPatternHelp =>
+      '* はフォルダ名の一部、** は配下すべてに一致します。/ を含まないパターンはフォルダ名だけと比べます。';
+
+  @override
+  String get hiddenProjectsEmpty => '登録したパスやパターンはありません';
 }

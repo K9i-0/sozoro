@@ -12700,6 +12700,72 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'ファイル一覧の一部のみ表示しています。すべて確認するにはExploreを開いてください。'**
   String get fileMentionIndexTruncated;
+
+  /// No description provided for @hideProjectFromHistory.
+  ///
+  /// In ja, this message translates to:
+  /// **'このプロジェクトを履歴で非表示'**
+  String get hideProjectFromHistory;
+
+  /// No description provided for @hiddenProjectAdded.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} を履歴で非表示にしました'**
+  String hiddenProjectAdded(String name);
+
+  /// No description provided for @hiddenProjects.
+  ///
+  /// In ja, this message translates to:
+  /// **'非表示のプロジェクト'**
+  String get hiddenProjects;
+
+  /// No description provided for @hiddenProjectsDescription.
+  ///
+  /// In ja, this message translates to:
+  /// **'ここに登録したプロジェクトのセッションは履歴に表示しません。この Bridge につないだすべての端末に適用されます。'**
+  String get hiddenProjectsDescription;
+
+  /// No description provided for @showHiddenProjects.
+  ///
+  /// In ja, this message translates to:
+  /// **'非表示のプロジェクトも表示'**
+  String get showHiddenProjects;
+
+  /// No description provided for @showingHiddenProjects.
+  ///
+  /// In ja, this message translates to:
+  /// **'非表示も表示中'**
+  String get showingHiddenProjects;
+
+  /// No description provided for @hiddenProjectsTempDirs.
+  ///
+  /// In ja, this message translates to:
+  /// **'一時フォルダ'**
+  String get hiddenProjectsTempDirs;
+
+  /// No description provided for @hiddenProjectsTempDirsSubtitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'/tmp と Bridge のマシンの一時フォルダ'**
+  String get hiddenProjectsTempDirsSubtitle;
+
+  /// No description provided for @hiddenProjectsPatternHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'パスまたはパターン（例: ~/Workspace/*-e2e）'**
+  String get hiddenProjectsPatternHint;
+
+  /// No description provided for @hiddenProjectsPatternHelp.
+  ///
+  /// In ja, this message translates to:
+  /// **'* はフォルダ名の一部、** は配下すべてに一致します。/ を含まないパターンはフォルダ名だけと比べます。'**
+  String get hiddenProjectsPatternHelp;
+
+  /// No description provided for @hiddenProjectsEmpty.
+  ///
+  /// In ja, this message translates to:
+  /// **'登録したパスやパターンはありません'**
+  String get hiddenProjectsEmpty;
 }
 
 class _AppLocalizationsDelegate

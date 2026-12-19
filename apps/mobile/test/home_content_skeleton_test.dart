@@ -1652,6 +1652,51 @@ void main() {
       );
     });
 
+    testWidgets('the showing-hidden chip sits right after the pin chip', (
+      tester,
+    ) async {
+      var hidden = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: SessionFilterBar(
+              filters: const RecentSessionFilters(),
+              supportsAdvancedFilters: true,
+              providerFilter: ProviderFilter.all,
+              onProviderSelected: (_) {},
+              projects: const [],
+              onOpenProjectPicker: () {},
+              prioritizePinned: true,
+              onPinModeSelected: (_) {},
+              onDateFilterChanged: (_) {},
+              onPickCustomDateRange: () {},
+              advancedCount: 0,
+              onOpenAdvancedSearch: () {},
+              showingHiddenProjects: true,
+              onHideHiddenProjects: () => hidden++,
+            ),
+          ),
+        ),
+      );
+      double x(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dx;
+      expect(
+        x('recent_pinned_only_chip'),
+        lessThan(x('showing_hidden_projects_chip')),
+      );
+      expect(
+        x('showing_hidden_projects_chip'),
+        lessThan(x('project_filter_chip')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('showing_hidden_projects_chip')),
+      );
+      expect(hidden, 1);
+    });
+
     testWidgets('pinned, project, AI tool and period come in that order with '
         'short labels; search and display settings live in the header', (
       tester,

@@ -16,6 +16,7 @@ import '../../../models/usage_summary_items.dart';
 import '../../../services/app_update_service.dart';
 import '../../../services/bridge_service.dart';
 import '../../../services/draft_service.dart';
+import '../../../services/hidden_projects_store.dart';
 import '../../../services/notification_service.dart';
 import '../../../services/revenuecat_service.dart';
 import '../../../services/support_banner_service.dart';
@@ -40,6 +41,7 @@ import '../../settings/state/settings_state.dart';
 import 'running_sessions_header.dart';
 import 'usage_summary.dart';
 import 'section_header.dart';
+import 'hidden_projects_sheet.dart';
 import 'recent_session_filter_sheets.dart';
 import 'session_filter_bar.dart';
 import 'session_list_empty_state.dart';
@@ -377,12 +379,25 @@ class HomeContentState extends State<HomeContent> {
   }
 
   void _openDisplaySettings() {
+    final cubit = _maybeCubit();
+    final hiddenStore = HiddenProjectsStore.instance;
+    final supportsHidden =
+        cubit != null &&
+        hiddenStore != null &&
+        (context.read<BridgeService?>()?.supportsHiddenProjects ?? false);
     showRecentDisplaySettings(
       context: context,
       grouped: _groupRecentSessions,
       displayMode: _displayMode,
       onGroupedChanged: _setRecentGrouping,
       onDisplayModeChanged: _setDisplayMode,
+      showHiddenProjects: cubit?.state.showHiddenProjects ?? false,
+      onShowHiddenProjectsChanged: supportsHidden
+          ? cubit.setShowHiddenProjects
+          : null,
+      onManageHiddenProjects: supportsHidden
+          ? () => showHiddenProjectsSheet(context: context, store: hiddenStore)
+          : null,
     );
   }
 
@@ -1222,6 +1237,9 @@ class HomeContentState extends State<HomeContent> {
                       advancedCount: advancedCount,
                       onOpenAdvancedSearch: () =>
                           _openAdvancedSearch(projectOptions),
+                      showingHiddenProjects: listState.showHiddenProjects,
+                      onHideHiddenProjects: () =>
+                          _maybeCubit()?.setShowHiddenProjects(false),
                       onClearFilters:
                           hasActiveFilter &&
                               (selectedProjectKeys.isNotEmpty ||

@@ -7098,4 +7098,43 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get fileMentionIndexTruncated =>
       'Showing a partial file index. Open Explore to browse all files.';
+
+  @override
+  String get hideProjectFromHistory => 'Hide this project from history';
+
+  @override
+  String hiddenProjectAdded(String name) {
+    return '$name is hidden from history';
+  }
+
+  @override
+  String get hiddenProjects => 'Hidden projects';
+
+  @override
+  String get hiddenProjectsDescription =>
+      'Sessions of these projects are left out of the history on every device connected to this Bridge.';
+
+  @override
+  String get showHiddenProjects => 'Show hidden projects';
+
+  @override
+  String get showingHiddenProjects => 'Showing hidden';
+
+  @override
+  String get hiddenProjectsTempDirs => 'Temporary folders';
+
+  @override
+  String get hiddenProjectsTempDirsSubtitle =>
+      '/tmp and the temp folder of the Bridge machine';
+
+  @override
+  String get hiddenProjectsPatternHint =>
+      'Path or pattern (e.g. ~/Workspace/*-e2e)';
+
+  @override
+  String get hiddenProjectsPatternHelp =>
+      '* matches within a folder name and ** matches everything below. A pattern without / is compared with the folder name only.';
+
+  @override
+  String get hiddenProjectsEmpty => 'No paths or patterns yet';
 }

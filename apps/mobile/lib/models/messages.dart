@@ -7596,6 +7596,7 @@ class ClientMessage {
     bool? pinnedOnly,
     List<RecentProjectFilter>? pinnedProjects,
     bool? searchContent,
+    bool? excludeHiddenProjects,
     bool includeAntigravity = false,
   }) {
     return ClientMessage._(<String, dynamic>{
@@ -7626,6 +7627,8 @@ class ClientMessage {
       if (pinnedProjects != null && pinnedProjects.isNotEmpty)
         'pinnedProjects': [for (final f in pinnedProjects) f.toJson()],
       'searchContent': ?searchContent,
+      // Capability hidden_projects_v1 (docs/hidden-projects.md).
+      'excludeHiddenProjects': ?excludeHiddenProjects,
       // Antigravity rows join the unfiltered listing only on request.
       if (includeAntigravity && provider == null) 'includeAntigravity': true,
     });

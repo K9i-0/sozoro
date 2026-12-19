@@ -6872,4 +6872,41 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get fileMentionIndexTruncated =>
       '파일 목록의 일부만 표시합니다. 모든 파일은 Explore에서 확인하세요.';
+
+  @override
+  String get hideProjectFromHistory => '이 프로젝트를 기록에서 숨기기';
+
+  @override
+  String hiddenProjectAdded(String name) {
+    return '$name을(를) 기록에서 숨겼습니다';
+  }
+
+  @override
+  String get hiddenProjects => '숨긴 프로젝트';
+
+  @override
+  String get hiddenProjectsDescription =>
+      '여기 등록한 프로젝트의 세션은 이 Bridge에 연결된 모든 기기의 기록에서 숨겨집니다.';
+
+  @override
+  String get showHiddenProjects => '숨긴 프로젝트도 표시';
+
+  @override
+  String get showingHiddenProjects => '숨김 항목 표시 중';
+
+  @override
+  String get hiddenProjectsTempDirs => '임시 폴더';
+
+  @override
+  String get hiddenProjectsTempDirsSubtitle => '/tmp 및 Bridge 머신의 임시 폴더';
+
+  @override
+  String get hiddenProjectsPatternHint => '경로 또는 패턴 (예: ~/Workspace/*-e2e)';
+
+  @override
+  String get hiddenProjectsPatternHelp =>
+      '*는 폴더 이름의 일부, **는 하위 전체와 일치합니다. /가 없는 패턴은 폴더 이름만 비교합니다.';
+
+  @override
+  String get hiddenProjectsEmpty => '등록한 경로나 패턴이 없습니다';
 }

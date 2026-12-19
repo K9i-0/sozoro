@@ -32,6 +32,7 @@ import '../../router/app_router.dart';
 import '../../services/app_update_service.dart';
 import '../../services/bridge_endpoint_probe.dart';
 import '../../services/bridge_service.dart';
+import '../../services/hidden_projects_store.dart';
 import '../../services/draft_service.dart';
 import '../../services/connect_deep_link_scope.dart';
 import '../../services/connection_url_parser.dart';
@@ -1842,6 +1843,10 @@ class _SessionListScreenState extends State<SessionListScreen>
     Offset? position,
   ]) async {
     final l = AppLocalizations.of(context);
+    final hiddenProjects = HiddenProjectsStore.instance;
+    final canHideProject =
+        hiddenProjects != null &&
+        context.read<BridgeService>().supportsHiddenProjects;
     final action = await showAdaptiveActionMenu<String>(
       context: context,
       position: position,
@@ -1873,6 +1878,13 @@ class _SessionListScreenState extends State<SessionListScreen>
           icon: Icons.fact_check_outlined,
           label: l.githubIssuesAndPrs,
         ),
+        if (canHideProject)
+          AdaptiveActionMenuItem(
+            key: const ValueKey('recent_session_hide_project_action'),
+            value: 'hide_project',
+            icon: Icons.visibility_off_outlined,
+            label: l.hideProjectFromHistory,
+          ),
         AdaptiveActionMenuItem(
           value: 'archive',
           icon: Icons.archive_outlined,
@@ -1882,6 +1894,13 @@ class _SessionListScreenState extends State<SessionListScreen>
       ],
     );
     if (action == null || !mounted) return;
+
+    if (action == 'hide_project') {
+      // A Project's sessions (worktrees included) hide by its primary root.
+      hiddenProjects?.addPattern(session.workspaceRootPaths.first);
+      AppToast.of(context).show(l.hiddenProjectAdded(session.projectName));
+      return;
+    }
 
     if (action == 'rename') {
       await _renameRecentSession(session);

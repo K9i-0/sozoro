@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../models/messages.dart';
 import '../../../models/new_session_tab.dart';
 import '../../../services/bridge_service.dart';
+import '../../../services/hidden_projects_store.dart';
 import '../services/recent_session_filter_store.dart';
 import 'recent_session_filters.dart';
 import 'session_list_state.dart';
@@ -141,6 +142,7 @@ class SessionListCubit extends Cubit<SessionListState> {
   StreamSubscription<void>? _filtersAvailableSub;
   StreamSubscription<bool>? _antigravitySub;
   StreamSubscription<PinsMessage>? _pinsSub;
+  StreamSubscription<ServerMessage>? _hiddenProjectsSub;
   StreamSubscription<BridgeConnectionState>? _connectionSub;
   Timer? _searchDebounce;
   late final Future<void> _preferencesLoaded;
@@ -232,6 +234,8 @@ class SessionListCubit extends Cubit<SessionListState> {
   }) : _bridge = bridge,
        _filterStore = filterStore,
        super(const SessionListState()) {
+    // The state starts with hidden projects left out; keep requests in step.
+    _bridge.showHiddenProjects = false;
     _recentSub = _bridge.recentSessionsStream.listen(_onSessionsUpdate);
     _projectHistorySub = _bridge.projectHistoryStream.listen(
       _onProjectHistoryUpdate,
@@ -276,6 +280,18 @@ class SessionListCubit extends Cubit<SessionListState> {
     // Pins live on the Bridge and are shared by its clients; the copy in
     // preferences is what this device last saw (docs/pin-sync.md).
     _pinsSub = _bridge.pinsStream.listen(_onBridgePins);
+    // The Bridge applies hidden projects itself, so a change made on any
+    // device needs a fresh listing.
+    _hiddenProjectsSub = _bridge.sharedStateMessages.listen((message) {
+      if (isClosed ||
+          !_hasRequestedList ||
+          message is! SharedStateChangedMessage ||
+          message.key != HiddenProjectsStore.key ||
+          state.showHiddenProjects) {
+        return;
+      }
+      _requestWithCurrentFilters();
+    });
     _connectionSub = _bridge.connectionStatus.listen((status) {
       if (status == BridgeConnectionState.connected) {
         _syncProjectFiltersForCurrentBridge();
@@ -1015,6 +1031,15 @@ class SessionListCubit extends Cubit<SessionListState> {
     await prefs.setStringList(key, sorted);
   }
 
+  /// Temporarily include (or leave out again) the projects hidden on the
+  /// Bridge.
+  void setShowHiddenProjects(bool show) {
+    if (state.showHiddenProjects == show) return;
+    _bridge.showHiddenProjects = show;
+    emit(state.copyWith(showHiddenProjects: show, isInitialLoading: true));
+    _requestWithCurrentFilters();
+  }
+
   /// Request fresh data from the server.
   void refresh() {
     final projectFiltersChanged = _syncProjectFiltersForCurrentBridge();
@@ -1139,6 +1164,7 @@ class SessionListCubit extends Cubit<SessionListState> {
     _filtersAvailableSub?.cancel();
     _antigravitySub?.cancel();
     _pinsSub?.cancel();
+    _hiddenProjectsSub?.cancel();
     _connectionSub?.cancel();
     return super.close();
   }

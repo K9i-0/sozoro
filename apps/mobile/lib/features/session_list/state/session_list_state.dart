@@ -65,5 +65,9 @@ abstract class SessionListState with _$SessionListState {
     /// Projects (multi-select), period, pinned only and content search.
     /// Applied server-side; see docs/recent-sessions-filters.md.
     @Default(RecentSessionFilters()) RecentSessionFilters filters,
+
+    /// Include projects hidden on the Bridge (docs/hidden-projects.md).
+    /// Temporary: not persisted.
+    @Default(false) bool showHiddenProjects,
   }) = _SessionListState;
 }

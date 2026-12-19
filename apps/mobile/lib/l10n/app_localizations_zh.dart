@@ -6741,4 +6741,41 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fileMentionIndexTruncated => '仅显示部分文件列表。请在 Explore 中浏览全部文件。';
+
+  @override
+  String get hideProjectFromHistory => '在历史中隐藏此项目';
+
+  @override
+  String hiddenProjectAdded(String name) {
+    return '已在历史中隐藏 $name';
+  }
+
+  @override
+  String get hiddenProjects => '隐藏的项目';
+
+  @override
+  String get hiddenProjectsDescription =>
+      '这些项目的会话不会显示在历史中，适用于连接到此 Bridge 的所有设备。';
+
+  @override
+  String get showHiddenProjects => '同时显示隐藏的项目';
+
+  @override
+  String get showingHiddenProjects => '正在显示隐藏项';
+
+  @override
+  String get hiddenProjectsTempDirs => '临时文件夹';
+
+  @override
+  String get hiddenProjectsTempDirsSubtitle => '/tmp 和 Bridge 所在机器的临时文件夹';
+
+  @override
+  String get hiddenProjectsPatternHint => '路径或模式（例如 ~/Workspace/*-e2e）';
+
+  @override
+  String get hiddenProjectsPatternHelp =>
+      '* 匹配文件夹名的一部分，** 匹配其下所有内容。不含 / 的模式只与文件夹名比较。';
+
+  @override
+  String get hiddenProjectsEmpty => '尚未添加路径或模式';
 }
