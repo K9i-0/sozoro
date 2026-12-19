@@ -401,14 +401,22 @@ export class BotOperations {
     this.store.operations.push(op);
     delete op.expiresAt;
     this.update(bot, op, "starting");
-    void this.perform(bot, op).catch(error => {
-      if (this.host.enabled(bot) && waitingForReply(op)) {
-        op.error = this.errorCodeFor(action, error);
-        this.update(bot, op, "failure");
-        this.host.report(bot, op);
-      }
-    });
+    void this.perform(bot, op).catch(error => this.fail(bot, op, error));
     return { operation: op, executed: true, reconnected: op.reconnected };
+  }
+
+  private fail(bot: BotRecord, op: BotOperation, error: unknown): void {
+    // The chat shows only the error code. Keep the cause for diagnosis.
+    console.error(
+      `[bot] ${op.action.kind} operation ${op.id} failed` +
+        (op.target?.sessionId ? ` (session ${op.target.sessionId})` : "") + ":",
+      error instanceof Error ? (error.stack ?? error.message) : error,
+    );
+    if (this.host.enabled(bot) && waitingForReply(op)) {
+      op.error = this.errorCodeFor(op.action, error);
+      this.update(bot, op, "failure");
+      this.host.report(bot, op);
+    }
   }
 
   private errorCodeFor(action: BotAction, error: unknown): string {
@@ -468,13 +476,7 @@ export class BotOperations {
     // an await, a dispatch, or any other externally observable action.
     delete op.expiresAt;
     this.update(bot, op, "starting");
-    void this.perform(bot, op).catch(error => {
-      if (this.host.enabled(bot) && waitingForReply(op)) {
-        op.error = this.errorCodeFor(action, error);
-        this.update(bot, op, "failure");
-        this.host.report(bot, op);
-      }
-    });
+    void this.perform(bot, op).catch(error => this.fail(bot, op, error));
     return op;
   }
 
