@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.238.0] - 2026-12-19
+
+### Added
+
+- Full project file mention indexing with SQLite compressed cache, frecency ranking, and revisioned delta sync up to 100,000 files so `@` mentions stay instant offline and no longer drop files on large repositories (requires Bridge 1.158.0).
+- Upgraded `@` file mention matching with IDE-style boundary, camelCase, smart-case, and path-depth scoring, background Isolate search for large repositories, matched-character highlights, truncation notices, and Japanese-friendly `@` triggers.
+- Open safe local file links directly in the default macOS app when connected to a local Bridge, with Settings preference, Option+click and context-menu actions, File Peek header and HTML shortcuts, and file browser/image preview actions (requires Bridge 1.158.0).
+
+### Changed
+
+- The app now recommends Bridge 1.158.0.
+
+### Fixed
+
+- Avoid copying and deeply comparing large file-mention sets on every composer rebuild when referencing files from the browser.
+
 ## [1.237.1] - 2026-12-18
 
 ### Fixed
