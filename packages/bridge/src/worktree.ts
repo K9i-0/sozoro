@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, dirname, basename, relative, resolve, sep } from "node:path";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
-import { fillWorktreeByCloning, git, worktreeCloneEnabled } from "./worktree-clone.js";
+import { closeStdin, fillWorktreeByCloning, git, worktreeCloneEnabled } from "./worktree-clone.js";
 
 const execAsync = promisify(exec);
 
@@ -466,8 +466,7 @@ export async function createWorktree(
   for (const cmd of config.hook.postCreate) {
     try {
       const hook = execAsync(cmd, { cwd: wtPath, encoding: "utf-8" });
-      // Close stdin as execSync did, so a hook that reads it cannot hang.
-      hook.child.stdin?.end();
+      closeStdin(hook.child);
       await hook;
     } catch (err) {
       setupErrors.push(`postCreate hook failed: ${cmd}\n${hookFailureText(err)}`);

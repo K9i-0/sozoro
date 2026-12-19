@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -11,14 +11,23 @@ const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 const CLONE_BATCH_SIZE = 200;
 const CLONE_CONCURRENCY = 8;
 
+/**
+ * Closes a child's stdin, as execSync did, so a hook that reads it cannot
+ * wait forever. A child that already exited makes the write fail with EPIPE;
+ * that is harmless, but unhandled it would crash the Bridge.
+ */
+export function closeStdin(child: ChildProcess, input?: string): void {
+  child.stdin?.on("error", () => {});
+  child.stdin?.end(input);
+}
+
 export function git(args: string[], cwd: string, input?: string) {
   const child = execFileAsync("git", args, {
     cwd,
     encoding: "utf-8",
     maxBuffer: GIT_MAX_BUFFER,
   });
-  // Always close stdin: a hook that reads it would otherwise wait forever.
-  child.child.stdin?.end(input ?? "");
+  closeStdin(child.child, input);
   return child;
 }
 
@@ -90,7 +99,7 @@ async function cloneFiles(topLevel: string, wtPath: string, files: string[]): Pr
           ["-c", "-p", ...list.map((file) => join(topLevel, file)), `${dest}/`],
           { maxBuffer: GIT_MAX_BUFFER },
         );
-        copy.child.stdin?.end();
+        closeStdin(copy.child);
         await copy;
       } catch {
         failed++;
