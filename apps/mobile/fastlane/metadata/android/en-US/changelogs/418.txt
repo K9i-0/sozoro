@@ -1,0 +1,4 @@
+• Hide projects from history: long-press a session. Add paths or * / ** patterns; temp folders are hidden by default. Shared by all devices via the Bridge (Bridge 1.160.0+)
+• Pin filter moved to the left
+• @ file mentions: up to 100,000 files indexed on the device for instant, offline suggestions, with IDE-style fuzzy matching and highlights (Bridge 1.158.0+)
+• Smoother composer when referencing files
