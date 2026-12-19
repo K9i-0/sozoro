@@ -2262,6 +2262,7 @@ function isValidRecentPinnedSessions(value: unknown): boolean {
 const GALLERY_MAX_PROJECT_PATH_LENGTH = 4096;
 const GALLERY_MAX_SESSION_ID_LENGTH = 512;
 const GALLERY_MAX_REQUEST_ID_LENGTH = 128;
+const FILE_INDEX_MAX_REVISION_LENGTH = 128;
 
 export function parseClientMessage(data: string): ClientMessage | null {
   try {
@@ -3011,7 +3012,10 @@ export function parseClientMessage(data: string): ClientMessage | null {
           typeof msg.projectPath !== "string" ||
           msg.projectPath.trim().length === 0 ||
           !isOptionalNonEmptyString(msg.requestId) ||
-          !isOptionalNonEmptyString(msg.knownRevision)
+          (msg.knownRevision !== undefined &&
+            (typeof msg.knownRevision !== "string" ||
+              msg.knownRevision.trim().length === 0 ||
+              msg.knownRevision.length > FILE_INDEX_MAX_REVISION_LENGTH))
         )
           return null;
         break;

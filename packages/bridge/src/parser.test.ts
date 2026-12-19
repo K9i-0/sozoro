@@ -1407,6 +1407,11 @@ describe("parseClientMessage", () => {
       '{"type":"sync_file_index","projectPath":"/p","requestId":"   "}',
       '{"type":"sync_file_index","projectPath":"/p","knownRevision":""}',
       '{"type":"sync_file_index","projectPath":"/p","knownRevision":"   "}',
+      JSON.stringify({
+        type: "sync_file_index",
+        projectPath: "/p",
+        knownRevision: "a".repeat(129),
+      }),
       '{"type":"sync_file_index","projectPath":"/p","extra":true}',
     ];
     for (const raw of invalidMessages) {

@@ -1080,6 +1080,7 @@ describe("listProjectFilesAndDirectories", () => {
 
       expect(result.files).toHaveLength(2);
       expect(result.truncated).toBe(true);
+      expect(result.totalFiles).toBeUndefined();
       expect(result.ignored).toEqual([false, false]);
       const calls = readFileSync(logPath, "utf-8");
       expect(calls).toContain("ls-files");
@@ -1088,6 +1089,23 @@ describe("listProjectFilesAndDirectories", () => {
       process.env.PATH = originalPath;
       rmSync(binDir, { recursive: true, force: true });
     }
+  });
+
+  it("marks truncated when exact maxEntries root-level files skip ignored files", async () => {
+    project = createTempRepo();
+    writeFileSync(join(project, ".gitignore"), "ignored.log\n");
+    writeFileSync(join(project, "ignored.log"), "ignored\n");
+    // Repo now has 2 visible root-level files: .gitignore and initial.txt.
+
+    const result = await listProjectFilesAndDirectoriesForClient(project, {
+      maxEntries: 2,
+      maxBytes: 4096,
+    });
+
+    expect(result.files).toEqual([".gitignore", "initial.txt"]);
+    expect(result.ignored).toEqual([false, false]);
+    expect(result.truncated).toBe(true);
+    expect(result.totalFiles).toBeUndefined();
   });
 });
 

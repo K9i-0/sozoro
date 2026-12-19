@@ -521,13 +521,16 @@ export async function listProjectFilesAndDirectoriesForClient(
         })
       : null;
     ignoredFiles = ignored ? new Set(ignored.files) : new Set<string>();
+    // Skipping the ignored scan leaves ignored entries unknown, so do not
+    // report the listing as complete.
+    const truncated =
+      visible.truncated || !shouldListIgnored || (ignored?.truncated ?? false);
     listed = {
       files: visible.files,
-      truncated: visible.truncated || (ignored?.truncated ?? false),
-      totalFiles:
-        visible.truncated || (ignored?.truncated ?? false)
-          ? undefined
-          : visible.files.length + (ignored?.files.length ?? 0),
+      truncated,
+      totalFiles: truncated
+        ? undefined
+        : visible.files.length + (ignored?.files.length ?? 0),
     };
   } catch (err) {
     if (!isGitFileListingUnavailable(err)) throw err;
