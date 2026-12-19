@@ -8372,6 +8372,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     writeFileSync(resolve(projectPath, "run.command"), "#!/bin/sh\necho hi\n");
     writeFileSync(resolve(projectPath, "script.sh"), "#!/bin/sh\necho hi\n");
     writeFileSync(resolve(projectPath, "binfile"), "binary", { mode: 0o755 });
+    symlinkSync(resolve(projectPath, "script.sh"), resolve(projectPath, "link-to-sh.html"));
     writeFileSync(resolve(outside, "secret.html"), "<h1>secret</h1>");
     symlinkSync(resolve(outside, "secret.html"), resolve(projectPath, "link.html"));
     const bridge = new BridgeWebSocketServer({ server: httpServer, allowedDirs: [projectPath], platform: "darwin" });
@@ -8402,7 +8403,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(await send({ filePath: "link.html" })).toEqual({ type: "open_file_result", requestId: "open-1", errorCode: "path_not_allowed" });
       expect(await send({ filePath: resolve(outside, "secret.html") })).toEqual({ type: "open_file_result", requestId: "open-1", errorCode: "path_not_allowed" });
 
-      for (const unsafe of ["run.command", "script.sh", "binfile"]) {
+      for (const unsafe of ["run.command", "script.sh", "binfile", "link-to-sh.html"]) {
         expect(await send({ filePath: unsafe }), unsafe).toEqual({
           type: "open_file_result",
           requestId: "open-1",
@@ -8420,6 +8421,41 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       bridge.close();
       rmSync(projectPath, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects open_file_local on non-darwin servers even when proof succeeds", async () => {
+    const projectPath = mkdtempSync(resolve(tmpdir(), "ccpocket-bridge-"));
+    writeFileSync(resolve(projectPath, "page.html"), "<h1>ok</h1>");
+    const bridge = new BridgeWebSocketServer({
+      server: httpServer,
+      allowedDirs: [projectPath],
+      platform: "linux",
+    });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    try {
+      verifyFinderSocketProofMock.mockResolvedValue(true);
+      await (bridge as any).handleClientMessage(
+        {
+          type: "open_file_local",
+          projectPath,
+          filePath: "page.html",
+          requestId: "open-linux",
+          proofPort: 54321,
+          proofToken: "a".repeat(64),
+        },
+        ws,
+      );
+      await expect.poll(() => ws.send.mock.calls.length).toBe(1);
+      expect(JSON.parse(ws.send.mock.calls[0][0])).toEqual({
+        type: "open_file_result",
+        requestId: "open-linux",
+        errorCode: "not_local_mac",
+      });
+      expect(openFileExternallyMock).not.toHaveBeenCalled();
+    } finally {
+      bridge.close();
+      rmSync(projectPath, { recursive: true, force: true });
     }
   });
 

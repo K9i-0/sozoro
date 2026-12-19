@@ -112,8 +112,8 @@ validates the canonical path with `isSafeExternalOpenPath`:
    `.framework`.
 3. Extensionless files, dotfiles without a second extension (such as `.env`),
    and names ending in a trailing dot are rejected.
-4. Dangerous executable, script, installer, disk image, shortcut, archive, and
-   certificate extensions are rejected (case-insensitive; see
+4. Dangerous executable, script, installer, disk image, shortcut, macro-enabled
+   Office, and certificate extensions are rejected (case-insensitive; see
    `BLOCKED_EXTERNAL_OPEN_EXTENSIONS` in `packages/bridge/src/finder-reveal.ts`).
 5. Non-regular files (directories, sockets, FIFOs, devices) are rejected.
 6. If any POSIX execute bit (`mode & 0o111`) is set, only allowlisted document,
@@ -127,7 +127,9 @@ extra flags are passed.
 
 > **Note on HTML files:** Opening an `.html` / `.htm` file launches the user's
 > default external browser, which executes embedded JavaScript in that browser
-> context. External opening is therefore opt-in / controllable via app settings.
+> context. External opening is enabled by default for safe external-facing file
+> types on a local macOS Bridge and can be switched to in-app preview or prompt
+> mode in app settings.
 
 This check prevents accidental execution of scripts, installers, and bundles,
 and prevents accidental actions on a remote machine via ordinary port forwarding.

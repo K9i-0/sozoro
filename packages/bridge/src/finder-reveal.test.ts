@@ -138,6 +138,11 @@ describe.skipIf(process.platform === "win32")("External file open guards", () =>
       "/tmp/app.jar",
       "/tmp/lib.dylib",
       "/tmp/cert.p12",
+      "/tmp/update.xip",
+      "/tmp/book.xlsm",
+      "/tmp/Ext.appex/Contents/Resources/index.html",
+      "/tmp/run.jse",
+      "/tmp/addon.node",
     ]) {
       expect(isBlockedExternalOpenFileName(blocked), blocked).toBe(true);
     }
