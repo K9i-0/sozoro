@@ -1680,7 +1680,9 @@ class BridgeService implements BridgeServiceBase {
                 // Global settings state consumes this acknowledgement. Do not
                 // route its token through per-session chat streams.
                 _messageController.add(msg);
-              case FileRevealResultMessage():
+              case FileRevealResultMessage() ||
+                  FileOpenResultMessage() ||
+                  LocalBridgeCheckResultMessage():
                 _messageController.add(msg);
               case GitLogResultMessage() || GitCommitDiffResultMessage():
                 // The history screens correlate these by requestId.
@@ -2609,8 +2611,12 @@ class BridgeService implements BridgeServiceBase {
     // Bot actions expire, carry selected scopes, and are explicitly retried
     // by operation id. Never replay them on a different connection.
     if (message.type == 'bot_request') return;
-    // Finder actions are immediate local UI commands, never replay after reconnect.
-    if (message.type == 'reveal_file' || message.type == 'reveal_file_local') {
+    // Finder and local file actions are immediate local UI commands, never
+    // replay after reconnect.
+    if (message.type == 'reveal_file' ||
+        message.type == 'reveal_file_local' ||
+        message.type == 'open_file_local' ||
+        message.type == 'check_local_bridge') {
       return;
     }
     // The GitHub screen fails its pending request on disconnect and requests

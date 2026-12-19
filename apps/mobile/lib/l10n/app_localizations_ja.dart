@@ -3473,6 +3473,55 @@ class AppLocalizationsJa extends AppLocalizations {
       'この場所はBridgeの許可範囲外です。Bridge設定でファイルの閲覧範囲を確認してください。';
 
   @override
+  String get openInExternalApp => '外部アプリで開く';
+
+  @override
+  String get localFileOpenTitle => 'ローカルファイルの開き方';
+
+  @override
+  String get localFileOpenDescription =>
+      'macOSでローカルBridgeに接続している場合、HTML・PDF・Officeなどの安全なファイルをOSのデフォルトアプリで開きます。Optionキーを押しながらクリックすると逆の動作になります。';
+
+  @override
+  String get localFileOpenModeExternal => '安全なファイルをデフォルトアプリで開く';
+
+  @override
+  String get localFileOpenModePreview => '常にアプリ内プレビューで開く';
+
+  @override
+  String get localFileOpenModeAsk => '毎回確認する';
+
+  @override
+  String get localFileOpenExternalHtmlWarning =>
+      '外部ブラウザでHTMLを開くとJavaScriptが実行されます。';
+
+  @override
+  String get localFileOpenUnsafeFileType => '安全上の理由により、このファイル形式は外部アプリで開けません。';
+
+  @override
+  String get localFileOpenUpdateBridge => '外部アプリで開くにはBridgeを更新してください。';
+
+  @override
+  String get localFileOpenFailed => 'ファイルを開けませんでした。ファイルとBridgeの接続を確認してください。';
+
+  @override
+  String get localFileOpenNotAllowed =>
+      'この場所はBridgeの許可範囲外です。Bridge設定でファイルの閲覧範囲を確認してください。';
+
+  @override
+  String get localFileOpenLocalOnly =>
+      'このMacのBridgeであることを確認できませんでした。接続先を確認して、もう一度お試しください。';
+
+  @override
+  String get localFileOpenAskTitle => 'ファイルの開き方';
+
+  @override
+  String get localFileOpenPreviewInApp => 'アプリ内でプレビュー';
+
+  @override
+  String get htmlPreviewLimitedNotice => 'このプレビューではスクリプトと外部リソースは無効です。';
+
+  @override
   String get performanceModeBridgeUpdate =>
       '通信量を減らすにはBridgeの更新が必要です。現在は画面上の非表示のみ対応しています。';
 
@@ -5208,6 +5257,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get shortcutToggleExplorerPane => 'ファイルエクスプローラーの開閉';
+
+  @override
+  String get shortcutOpenExternalApp => 'ファイルを外部アプリで開く';
+
+  @override
+  String get shortcutRevealInFinder => 'ファイルをFinderで表示';
 
   @override
   String get shortcutToggleGalleryPane => 'ギャラリーペインの開閉';

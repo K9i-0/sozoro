@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart'
@@ -35,6 +37,7 @@ import '../../generated_image_preview/generated_image_preview_item.dart';
 import '../../generated_image_preview/generated_image_response_grouping.dart';
 import '../../generated_image_preview/widgets/generated_image_chat_group.dart';
 import '../../file_peek/file_peek_sheet.dart';
+import '../../file_peek/local_file_actions.dart';
 import '../../message_images/message_images_screen.dart';
 import '../permission_transcript.dart';
 import '../lite_mode_projection.dart';
@@ -1144,6 +1147,22 @@ class _ChatMessageListState extends State<ChatMessageList> {
     );
   }
 
+  void _showFileLinkContextMenu(String filePath, Offset globalPosition) {
+    final projectPath = widget.projectPath;
+    if (projectPath == null || projectPath.isEmpty) return;
+    unawaited(
+      showLocalFileContextMenu(
+        context: context,
+        bridge: context.read<BridgeService>(),
+        projectPath: projectPath,
+        filePath: filePath,
+        projectFiles: context.read<FileListCubit>().state,
+        position: globalPosition,
+        onResolvedFilePath: widget.onFilePeekOpened,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     chatListPerformanceProbe.recordBuild();
@@ -1289,6 +1308,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
                   bottomPad: widget.bottomPadding + obscuredBottom,
                   useHostUnionGate: false,
                 ),
+                onFileLinkContextMenu: widget.projectPath?.isNotEmpty == true
+                    ? _showFileLinkContextMenu
+                    : null,
                 child: ListView.builder(
                   controller: widget.scrollController,
                   reverse: true,

@@ -119,6 +119,7 @@ abstract final class SettingsEntryIds {
   static const bridgeDiagnostics = 'bridge_diagnostics';
   static const connectedBridgeTools = 'connected_bridge_tools';
   static const localUrl = 'local_url';
+  static const localFileOpenMode = 'local_file_open_mode';
   static const bridgeUpdate = 'bridge_update';
   static const promptHistory = 'prompt_history';
   static const theme = 'theme';
@@ -206,6 +207,15 @@ final List<SettingsEntry> settingsEntries = [
     title: (l) => l.localUrlTitle,
     keywords: 'localhost port browser url ポート ブラウザ',
     visibleWhen: (v) => v.hasActiveMachine && v.hasBridgeUrl,
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.localFileOpenMode,
+    category: SettingsCategory.connection,
+    title: (l) => l.localFileOpenTitle,
+    keywords:
+        'local file link open external app chrome browser html pdf office '
+        'finder option click ローカル ファイル リンク 外部 アプリ ブラウザ HTML PDF',
+    visibleWhen: (v) => v.isMacOS,
   ),
   SettingsEntry(
     id: SettingsEntryIds.bridgeDiagnostics,

@@ -12,6 +12,7 @@ import '../media_feedback/widgets/media_feedback_editor.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/bridge_service.dart';
 import '../../utils/platform_helper.dart';
+import '../file_peek/widgets/external_open_button.dart';
 import '../file_peek/widgets/finder_reveal_button.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../../widgets/media_export_actions.dart';
@@ -194,13 +195,22 @@ class _GeneratedImagePreviewScreenState
                     ),
                   ),
                   actions: [
-                    if (isMacOSPlatform && bridge != null && revealPath != null)
+                    if (isMacOSPlatform &&
+                        bridge != null &&
+                        revealPath != null) ...[
+                      ExternalOpenButton(
+                        key: ValueKey('external_open:${currentItem.id}'),
+                        bridge: bridge,
+                        projectPath: revealPath.directory,
+                        filePath: revealPath.fileName,
+                      ),
                       FinderRevealButton(
                         key: ValueKey('finder:${currentItem.id}'),
                         bridge: bridge,
                         projectPath: revealPath.directory,
                         filePath: revealPath.fileName,
                       ),
+                    ],
                     MediaExportActions(
                       url: currentItem.url,
                       bytes: currentItem.bytes,

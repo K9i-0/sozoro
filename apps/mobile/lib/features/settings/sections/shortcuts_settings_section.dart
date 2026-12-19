@@ -183,6 +183,22 @@ abstract final class DesktopShortcutCatalog {
       macKeys: const ['⌘', '0'],
       otherKeys: const ['Ctrl', '0'],
     ),
+    DesktopShortcutItem(
+      id: 'open_external_app',
+      group: DesktopShortcutGroup.viewPanes,
+      label: (l) => l.shortcutOpenExternalApp,
+      macKeys: const ['⌘', 'O'],
+      otherKeys: const ['Ctrl', 'O'],
+      macOnly: true,
+    ),
+    DesktopShortcutItem(
+      id: 'reveal_in_finder',
+      group: DesktopShortcutGroup.viewPanes,
+      label: (l) => l.shortcutRevealInFinder,
+      macKeys: const ['⇧', '⌘', 'R'],
+      otherKeys: const ['Ctrl', 'Shift', 'R'],
+      macOnly: true,
+    ),
 
     // Composer & Editing
     DesktopShortcutItem(

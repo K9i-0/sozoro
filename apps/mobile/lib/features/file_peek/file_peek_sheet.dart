@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../media_feedback/media_feedback_scope.dart';
@@ -12,8 +13,10 @@ import '../file_browser/open_file_browser.dart';
 import '../file_editor/file_editor_screen.dart';
 import '../../services/photo_library_service.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/local_file_open_mode.dart';
 import '../../models/messages.dart';
 import '../../services/bridge_service.dart';
+import '../settings/state/settings_cubit.dart';
 import '../file_transfer/widgets/file_transfer_dialog.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/code_text_style.dart';
@@ -27,6 +30,10 @@ import 'widgets/file_peek_pdf_preview.dart';
 import 'widgets/file_peek_media_preview.dart';
 import 'widgets/file_peek_model_preview.dart';
 import 'glb_preview_data.dart';
+import 'local_file_actions.dart';
+import 'state/local_bridge_locality_cubit.dart';
+import 'state/local_bridge_locality_state.dart';
+import 'widgets/external_open_button.dart';
 import 'widgets/finder_reveal_button.dart';
 import '../../widgets/google_search_text_selection.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
@@ -46,6 +53,8 @@ Future<void> openFilePeek(
   required String filePath,
   required List<String> projectFiles,
   ValueChanged<String>? onResolvedFilePath,
+  bool? alternateModifier,
+  LocalFileOpenAction? forcedAction,
 }) async {
   final resolved = resolveFilePeekPaths(
     filePath,
@@ -53,20 +62,136 @@ Future<void> openFilePeek(
     modifiedAt: bridge.fileModificationTimesForProject(projectPath),
   );
 
+  final String? picked;
   switch (resolved.length) {
     case 1:
       // Single match — open directly.
-      onResolvedFilePath?.call(resolved.first);
-      return showFilePeekSheet(
-        context,
-        bridge: bridge,
-        projectFiles: projectFiles,
-        projectPath: projectPath,
-        filePath: resolved.first,
-      );
+      picked = resolved.first;
     case 0:
       // No match — try the original path as-is (Bridge may still find it).
-      onResolvedFilePath?.call(filePath);
+      picked = filePath;
+    default:
+      // Multiple matches — let the user pick.
+      picked = await _showFilePickerSheet(context, filePath, resolved);
+  }
+  if (picked == null || !context.mounted) return;
+  onResolvedFilePath?.call(picked);
+  return _dispatchResolvedFilePeek(
+    context,
+    bridge: bridge,
+    projectPath: projectPath,
+    filePath: picked,
+    projectFiles: projectFiles,
+    alternateModifier: alternateModifier,
+    forcedAction: forcedAction,
+  );
+}
+
+Future<void> _dispatchResolvedFilePeek(
+  BuildContext context, {
+  required BridgeService bridge,
+  required String projectPath,
+  required String filePath,
+  required List<String> projectFiles,
+  bool? alternateModifier,
+  LocalFileOpenAction? forcedAction,
+}) async {
+  if (forcedAction != null) {
+    return _executeLocalFileAction(
+      context,
+      action: forcedAction,
+      bridge: bridge,
+      projectPath: projectPath,
+      filePath: filePath,
+      projectFiles: projectFiles,
+    );
+  }
+
+  if (isMacOSPlatform) {
+    final localityCubit = context.read<LocalBridgeLocalityCubit?>();
+    if (localityCubit != null) {
+      var locality = localityCubit.state.locality;
+      if (locality == LocalBridgeLocality.checking) {
+        locality = await localityCubit.ensureChecked();
+        if (!context.mounted) return;
+      }
+      if (locality == LocalBridgeLocality.localMac) {
+        final mode =
+            context.read<SettingsCubit?>()?.state.localFileOpenMode ??
+            LocalFileOpenMode.externalApp;
+        final isAlt =
+            alternateModifier ?? HardwareKeyboard.instance.isAltPressed;
+        final defaultExternal = isDefaultExternalOpenPath(filePath);
+        switch (mode) {
+          case LocalFileOpenMode.externalApp:
+            final shouldExternal =
+                (defaultExternal && !isAlt) || (!defaultExternal && isAlt);
+            return _executeLocalFileAction(
+              context,
+              action: shouldExternal
+                  ? LocalFileOpenAction.externalApp
+                  : LocalFileOpenAction.preview,
+              bridge: bridge,
+              projectPath: projectPath,
+              filePath: filePath,
+              projectFiles: projectFiles,
+            );
+          case LocalFileOpenMode.inAppPreview:
+            return _executeLocalFileAction(
+              context,
+              action: isAlt
+                  ? LocalFileOpenAction.externalApp
+                  : LocalFileOpenAction.preview,
+              bridge: bridge,
+              projectPath: projectPath,
+              filePath: filePath,
+              projectFiles: projectFiles,
+            );
+          case LocalFileOpenMode.ask:
+            if (isAlt) {
+              return _executeLocalFileAction(
+                context,
+                action: LocalFileOpenAction.externalApp,
+                bridge: bridge,
+                projectPath: projectPath,
+                filePath: filePath,
+                projectFiles: projectFiles,
+              );
+            }
+            final chosen = await _showLocalFileOpenAskDialog(context, filePath);
+            if (chosen == null || !context.mounted) return;
+            return _executeLocalFileAction(
+              context,
+              action: chosen,
+              bridge: bridge,
+              projectPath: projectPath,
+              filePath: filePath,
+              projectFiles: projectFiles,
+            );
+        }
+      }
+    }
+  }
+
+  return showFilePeekSheet(
+    context,
+    bridge: bridge,
+    projectFiles: projectFiles,
+    projectPath: projectPath,
+    filePath: filePath,
+  );
+}
+
+Future<void> _executeLocalFileAction(
+  BuildContext context, {
+  required LocalFileOpenAction action,
+  required BridgeService bridge,
+  required String projectPath,
+  required String filePath,
+  required List<String> projectFiles,
+}) async {
+  switch (action) {
+    case LocalFileOpenAction.preview:
       return showFilePeekSheet(
         context,
         bridge: bridge,
@@ -74,20 +199,100 @@ Future<void> openFilePeek(
         projectPath: projectPath,
         filePath: filePath,
       );
-    default:
-      // Multiple matches — let the user pick.
-      final picked = await _showFilePickerSheet(context, filePath, resolved);
-      if (picked != null && context.mounted) {
-        onResolvedFilePath?.call(picked);
-        return showFilePeekSheet(
+    case LocalFileOpenAction.externalApp:
+      final targetPath = stripFileLineSuffix(filePath);
+      final errorCode = await openFileLocally(
+        bridge: bridge,
+        projectPath: projectPath,
+        filePath: targetPath,
+      );
+      if (errorCode == null || !context.mounted) return;
+      final l10n = AppLocalizations.of(context);
+      AppToast.of(context).show(localFileOpenErrorMessage(l10n, errorCode));
+      if (errorCode == 'unsafe_file_type' ||
+          errorCode == 'bridge_update_required' ||
+          errorCode == 'not_local_mac') {
+        await showFilePeekSheet(
           context,
           bridge: bridge,
           projectFiles: projectFiles,
           projectPath: projectPath,
-          filePath: picked,
+          filePath: filePath,
         );
       }
+    case LocalFileOpenAction.revealInFinder:
+      final targetPath = stripFileLineSuffix(filePath);
+      final errorCode = await revealFileLocally(
+        bridge: bridge,
+        projectPath: projectPath,
+        filePath: targetPath,
+      );
+      if (errorCode == null || !context.mounted) return;
+      final l10n = AppLocalizations.of(context);
+      AppToast.of(context).show(finderRevealErrorMessage(l10n, errorCode));
   }
+}
+
+Future<LocalFileOpenAction?> _showLocalFileOpenAskDialog(
+  BuildContext context,
+  String filePath,
+) {
+  final l10n = AppLocalizations.of(context);
+  final fileName = filePath.split(RegExp(r'[/\\]')).last;
+  return showDialog<LocalFileOpenAction>(
+    context: context,
+    builder: (dialogContext) => SimpleDialog(
+      title: Text(l10n.localFileOpenAskTitle),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text(
+            fileName,
+            style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+              fontFamily: 'monospace',
+              color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        SimpleDialogOption(
+          key: const ValueKey('local_file_open_ask_external_button'),
+          onPressed: () =>
+              Navigator.pop(dialogContext, LocalFileOpenAction.externalApp),
+          child: Row(
+            children: [
+              const Icon(Icons.open_in_new_rounded, size: 18),
+              const SizedBox(width: 12),
+              Text(l10n.openInExternalApp),
+            ],
+          ),
+        ),
+        SimpleDialogOption(
+          key: const ValueKey('local_file_open_ask_preview_button'),
+          onPressed: () =>
+              Navigator.pop(dialogContext, LocalFileOpenAction.preview),
+          child: Row(
+            children: [
+              const Icon(Icons.visibility_outlined, size: 18),
+              const SizedBox(width: 12),
+              Text(l10n.localFileOpenPreviewInApp),
+            ],
+          ),
+        ),
+        SimpleDialogOption(
+          key: const ValueKey('local_file_open_ask_reveal_button'),
+          onPressed: () =>
+              Navigator.pop(dialogContext, LocalFileOpenAction.revealInFinder),
+          child: Row(
+            children: [
+              const Icon(Icons.folder_open_outlined, size: 18),
+              const SizedBox(width: 12),
+              Text(l10n.finderReveal),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Returns project file paths whose suffix matches [filePath].
@@ -423,6 +628,28 @@ class FilePeekContentState extends State<FilePeekContent> {
     if (saved && mounted) _loadFile();
   }
 
+  Future<void> _openExternal() async {
+    final errorCode = await openFileLocally(
+      bridge: widget.bridge,
+      projectPath: widget.projectPath,
+      filePath: widget.filePath,
+    );
+    if (errorCode == null || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    AppToast.of(context).show(localFileOpenErrorMessage(l10n, errorCode));
+  }
+
+  Future<void> _revealInFinder() async {
+    final errorCode = await revealFileLocally(
+      bridge: widget.bridge,
+      projectPath: widget.projectPath,
+      filePath: widget.filePath,
+    );
+    if (errorCode == null || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    AppToast.of(context).show(finderRevealErrorMessage(l10n, errorCode));
+  }
+
   @override
   Widget build(BuildContext context) {
     final feedback = MediaFeedbackBinding.maybeOf(context);
@@ -447,8 +674,12 @@ class FilePeekContentState extends State<FilePeekContent> {
     final isPdf = widget.filePath.toLowerCase().endsWith('.pdf');
     final isMedia = _result?.kind == 'audio' || _result?.kind == 'video';
     final canPreviewHtml = isHtml && supportsEmbeddedHtmlPreview;
+    final isLocalMac =
+        isMacOSPlatform &&
+        context.watch<LocalBridgeLocalityCubit?>()?.state.locality ==
+            LocalBridgeLocality.localMac;
 
-    return _FilePeekLayout(
+    final layout = _FilePeekLayout(
       feedback: !_loading && _result?.error == null && isImage
           ? feedback
           : null,
@@ -502,12 +733,18 @@ class FilePeekContentState extends State<FilePeekContent> {
                   onPressed: _edit,
                   tooltip: AppLocalizations.of(context).edit,
                 ),
-              if (isMacOSPlatform)
+              if (isMacOSPlatform) ...[
+                ExternalOpenButton(
+                  bridge: widget.bridge,
+                  projectPath: widget.projectPath,
+                  filePath: widget.filePath,
+                ),
                 FinderRevealButton(
                   bridge: widget.bridge,
                   projectPath: widget.projectPath,
                   filePath: widget.filePath,
                 ),
+              ],
               PopupMenuButton<VoidCallback>(
                 key: const ValueKey('file_peek_actions_button'),
                 icon: const Icon(Icons.more_vert, size: 18),
@@ -636,7 +873,15 @@ class FilePeekContentState extends State<FilePeekContent> {
                   ?.toUpperCase(),
             )
           : (canPreviewHtml && !_showRaw)
-          ? HtmlFilePreview(html: _result!.content)
+          ? Column(
+              children: [
+                if (isLocalMac)
+                  HtmlPreviewExternalOpenBanner(
+                    onOpenExternal: () => unawaited(_openExternal()),
+                  ),
+                Expanded(child: HtmlFilePreview(html: _result!.content)),
+              ],
+            )
           : (isMarkdown && !_showRaw)
           ? FilePeekMarkdown(
               content: _result!.content,
@@ -648,6 +893,71 @@ class FilePeekContentState extends State<FilePeekContent> {
               initialLine: widget.initialLine,
               controller: widget.scrollController,
             ),
+    );
+    if (!isLocalMac) return layout;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () =>
+            unawaited(_openExternal()),
+        const SingleActivator(
+          LogicalKeyboardKey.keyR,
+          meta: true,
+          shift: true,
+        ): () =>
+            unawaited(_revealInFinder()),
+      },
+      child: layout,
+    );
+  }
+}
+
+class HtmlPreviewExternalOpenBanner extends StatelessWidget {
+  final VoidCallback onOpenExternal;
+
+  const HtmlPreviewExternalOpenBanner({
+    super.key,
+    required this.onOpenExternal,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('file_peek_html_open_external_bar'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+        border: Border(
+          bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 16, color: cs.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l10n.htmlPreviewLimitedNotice,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            key: const ValueKey('file_peek_html_open_external_button'),
+            onPressed: onOpenExternal,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            ),
+            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+            label: Text(l10n.openInExternalApp),
+          ),
+        ],
+      ),
     );
   }
 }

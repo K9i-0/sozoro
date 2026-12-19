@@ -33,6 +33,7 @@ import 'features/bots/bot_calls.dart';
 import 'features/bots/bot_models.dart';
 import 'features/bots/state/bot_cubit.dart';
 import 'features/file_peek/playback/background_media_handler.dart';
+import 'features/file_peek/state/local_bridge_locality_cubit.dart';
 import 'features/session_list/state/session_list_cubit.dart';
 import 'features/session_list/workspace_shell_screen.dart';
 import 'features/git/state/git_status_cubit.dart';
@@ -355,6 +356,10 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
           ),
           BlocProvider<SettingsCubit>(
             create: (_) => settingsCubit,
+            lazy: false,
+          ),
+          BlocProvider<LocalBridgeLocalityCubit>(
+            create: (_) => LocalBridgeLocalityCubit(bridge),
             lazy: false,
           ),
         ],

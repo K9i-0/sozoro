@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:markdown_kit/markdown_kit.dart';
 import 'package:material_ui/material_ui.dart';
@@ -256,6 +257,7 @@ class CcpocketSelectionScope extends StatefulWidget {
     this.autoscroll = const MarkdownSelectionAutoscrollConfig(),
     this.canStartSelectionAt,
     this.onSelectionChanged,
+    this.onFileLinkContextMenu,
   });
 
   final Widget child;
@@ -269,6 +271,8 @@ class CcpocketSelectionScope extends StatefulWidget {
   final MarkdownSelectionAutoscrollConfig autoscroll;
   final MarkdownCanStartSelectionAt? canStartSelectionAt;
   final ValueChanged<MarkdownSelection?>? onSelectionChanged;
+  final void Function(String filePath, Offset globalPosition)?
+  onFileLinkContextMenu;
 
   @override
   State<CcpocketSelectionScope> createState() => _CcpocketSelectionScopeState();
@@ -276,6 +280,7 @@ class CcpocketSelectionScope extends StatefulWidget {
 
 class _CcpocketSelectionScopeState extends State<CcpocketSelectionScope> {
   MarkdownSelectionController? _ownedController;
+  Offset? _suppressedContextMenuPosition;
 
   MarkdownSelectionController get _effectiveController {
     if (widget.controller != null) return widget.controller!;
@@ -320,10 +325,50 @@ class _CcpocketSelectionScopeState extends State<CcpocketSelectionScope> {
     );
   }
 
+  bool _canStartSelectionAt(Offset global) {
+    final suppressed = _suppressedContextMenuPosition;
+    if (suppressed != null && (suppressed - global).distance <= 4.0) {
+      return false;
+    }
+    return widget.canStartSelectionAt?.call(global) ?? true;
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _suppressedContextMenuPosition = null;
+    if ((event.buttons & kSecondaryMouseButton) == 0) return;
+    if (_effectiveController.hasSelection) return;
+    final filePath = hitTestFilePathAtGlobal(context, event.position);
+    if (filePath == null) return;
+    _suppressedContextMenuPosition = event.position;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onFileLinkContextMenu?.call(filePath, event.position);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _handlePointerUp(PointerUpEvent _) {
+    if (_suppressedContextMenuPosition == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _suppressedContextMenuPosition = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final highlightColor =
         widget.selectionColor ?? ccpocketSelectionHighlightColor(context);
+    final enableFileContextMenu =
+        isMacOSPlatform && widget.onFileLinkContextMenu != null;
+    final child = enableFileContextMenu
+        ? Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _handlePointerDown,
+            onPointerUp: _handlePointerUp,
+            onPointerCancel: (_) => _suppressedContextMenuPosition = null,
+            child: widget.child,
+          )
+        : widget.child;
     return MarkdownSelectionScope(
       controller: _effectiveController,
       focusNode: widget.focusNode,
@@ -332,11 +377,78 @@ class _CcpocketSelectionScopeState extends State<CcpocketSelectionScope> {
       contextMenuBuilder: _buildContextMenu,
       handleBuilder: ccpocketSelectionHandleBuilder,
       autoscroll: widget.autoscroll,
-      canStartSelectionAt: widget.canStartSelectionAt,
+      canStartSelectionAt:
+          enableFileContextMenu || widget.canStartSelectionAt != null
+          ? _canStartSelectionAt
+          : null,
       onSelectionChanged: widget.onSelectionChanged,
-      child: widget.child,
+      child: child,
     );
   }
+}
+
+final Expando<String> _filePathForTappableSpan = Expando<String>('filePath');
+
+/// Hit-tests rendered markdown paragraphs at [globalPosition] and returns the
+/// file path associated with the innermost file-link [TappableTextSpan], if any.
+String? hitTestFilePathAtGlobal(BuildContext context, Offset globalPosition) {
+  final view = View.maybeOf(context);
+  if (view == null) return null;
+  final result = HitTestResult();
+  WidgetsBinding.instance.hitTestInView(result, globalPosition, view.viewId);
+  for (final entry in result.path) {
+    final target = entry.target;
+    if (target is! RenderSelectableParagraph || !target.hasSize) continue;
+    final local = target.globalToLocal(globalPosition);
+    if (!(Offset.zero & target.size).contains(local)) continue;
+    // Walk baseText rather than text because hover styling clones text.
+    final hits = _collectFilePathRanges(target.baseText);
+    for (final range in hits) {
+      final boxes = target.getBoxesForSelection(
+        TextSelection(baseOffset: range.start, extentOffset: range.end),
+      );
+      for (final box in boxes) {
+        if (box.toRect().contains(local)) {
+          return range.filePath;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+List<({int start, int end, String filePath})> _collectFilePathRanges(
+  InlineSpan root,
+) {
+  final ranges = <({int start, int end, String filePath})>[];
+  var cursor = 0;
+
+  void walk(InlineSpan span) {
+    final start = cursor;
+    if (span is TextSpan) {
+      if (span.text != null) {
+        cursor += span.text!.length;
+      }
+      final children = span.children;
+      if (children != null) {
+        for (final child in children) {
+          walk(child);
+        }
+      }
+    } else if (span is PlaceholderSpan) {
+      cursor += 1;
+    }
+    final end = cursor;
+    if (end > start && span is TappableTextSpan) {
+      final filePath = _filePathForTappableSpan[span];
+      if (filePath != null) {
+        ranges.add((start: start, end: end, filePath: filePath));
+      }
+    }
+  }
+
+  walk(root);
+  return ranges;
 }
 
 /// Shared helper constructing a tappable file-path [TappableTextSpan] with
@@ -364,13 +476,15 @@ TappableTextSpan buildCcpocketFilePathSpan({
     decorationColor: cs.primary,
     decorationStyle: TextDecorationStyle.solid,
   );
-  return TappableTextSpan(
+  final span = TappableTextSpan(
     text: displayText,
     style: baseStyle,
     hoverStyle: onTap != null ? hoverStyle : null,
     mouseCursor: onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
     onTap: onTap != null ? () => onTap(path) : null,
   );
+  _filePathForTappableSpan[span] = path;
+  return span;
 }
 
 /// Shared inline-code builder supporting:
@@ -442,21 +556,30 @@ InlineSpan _buildCcpocketInlineLink(
   LinkInline link,
   List<InlineSpan> labelSpans,
   TextStyle style,
-  VoidCallback? onTap,
-) {
+  VoidCallback? onTap, {
+  Set<String> knownPathSuffixes = const {},
+}) {
   final theme = MarkdownTheme.maybeOf(context) ?? buildMarkdownTheme(context);
   final unwrapped = _unwrapNestedTappableSpans(
     labelSpans,
     linkStyle: style,
     codeStyle: theme.inlineCodeStyle,
   );
-  return TappableTextSpan(
+  final span = TappableTextSpan(
     children: unwrapped,
     style: style,
     hoverStyle: theme.linkHoverStyle,
     mouseCursor: onTap != null ? SystemMouseCursors.click : null,
     onTap: onTap,
   );
+  final target = classifyMarkdownLink(
+    link.destination,
+    knownPathSuffixes: knownPathSuffixes,
+  );
+  if (target.kind == MarkdownLinkTargetKind.file) {
+    _filePathForTappableSpan[span] = target.value;
+  }
+  return span;
 }
 
 List<InlineSpan> _unwrapNestedTappableSpans(
@@ -810,7 +933,16 @@ class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
             knownPathSuffixes: suffixes,
             enableColorCodes: enableColorCodes,
           ),
-      inlineLinkBuilder: onFileTap != null ? _buildCcpocketInlineLink : null,
+      inlineLinkBuilder: onFileTap != null
+          ? (ctx, link, labelSpans, style, onTap) => _buildCcpocketInlineLink(
+              ctx,
+              link,
+              labelSpans,
+              style,
+              onTap,
+              knownPathSuffixes: suffixes,
+            )
+          : null,
       customInlineBuilder: onFileTap != null
           ? (ctx, inline, style) {
               if (inline.kind == kFilePathInlineKind) {
@@ -983,7 +1115,16 @@ class _CcpocketSliverMarkdownState extends State<CcpocketSliverMarkdown> {
             knownPathSuffixes: suffixes,
             enableColorCodes: enableColorCodes,
           ),
-      inlineLinkBuilder: onFileTap != null ? _buildCcpocketInlineLink : null,
+      inlineLinkBuilder: onFileTap != null
+          ? (ctx, link, labelSpans, style, onTap) => _buildCcpocketInlineLink(
+              ctx,
+              link,
+              labelSpans,
+              style,
+              onTap,
+              knownPathSuffixes: suffixes,
+            )
+          : null,
       customInlineBuilder: onFileTap != null
           ? (ctx, inline, style) {
               if (inline.kind == kFilePathInlineKind) {

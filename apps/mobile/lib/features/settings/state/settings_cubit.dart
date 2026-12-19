@@ -13,6 +13,7 @@ import '../../../models/local_url_settings.dart';
 import '../../../models/code_font_family.dart';
 import '../../../models/git_diff_interaction_mode.dart';
 import '../../../models/image_paste_shortcut.dart';
+import '../../../models/local_file_open_mode.dart';
 import '../../../models/messages.dart';
 import '../../../models/model_picker_style.dart';
 import '../../../models/new_session_tab.dart';
@@ -59,6 +60,7 @@ class SettingsCubit extends Cubit<SettingsState> {
   static const _keyHideVoiceInput = 'settings_hide_voice_input';
   static const _keyOpenGalleryDirectly = 'settings_open_gallery_directly';
   static const _keyImagePasteShortcut = 'settings_image_paste_shortcut';
+  static const _localFileOpenModeKey = 'local_file_open_mode';
   static const _keyGitDiffInteractionMode =
       'settings_git_diff_interaction_mode';
   static const _keyGitDiffFocusAutoLandscape =
@@ -248,6 +250,9 @@ class SettingsCubit extends Cubit<SettingsState> {
     final imagePasteShortcut = imagePasteShortcutFromRaw(
       prefs.getString(_keyImagePasteShortcut),
     );
+    final localFileOpenMode = localFileOpenModeFromRaw(
+      prefs.getString(_localFileOpenModeKey),
+    );
     final gitDiffInteractionMode = gitDiffInteractionModeFromRaw(
       prefs.getString(_keyGitDiffInteractionMode),
     );
@@ -360,6 +365,7 @@ class SettingsCubit extends Cubit<SettingsState> {
       hideVoiceInput: hideVoiceInput,
       openGalleryDirectly: openGalleryDirectly,
       imagePasteShortcut: imagePasteShortcut,
+      localFileOpenMode: localFileOpenMode,
       gitDiffInteractionMode: gitDiffInteractionMode,
       gitDiffFocusAutoLandscape: gitDiffFocusAutoLandscape,
       showRemoteGitStatusBadge: showRemoteGitStatusBadge,
@@ -603,6 +609,11 @@ class SettingsCubit extends Cubit<SettingsState> {
   void setImagePasteShortcut(ImagePasteShortcut shortcut) {
     _prefs.setString(_keyImagePasteShortcut, shortcut.name);
     emit(state.copyWith(imagePasteShortcut: shortcut));
+  }
+
+  Future<void> setLocalFileOpenMode(LocalFileOpenMode mode) async {
+    await _prefs.setString(_localFileOpenModeKey, mode.name);
+    if (!isClosed) emit(state.copyWith(localFileOpenMode: mode));
   }
 
   void setGitDiffInteractionMode(GitDiffInteractionMode mode) {

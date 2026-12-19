@@ -3501,6 +3501,55 @@ class AppLocalizationsKo extends AppLocalizations {
       '허용된 폴더 밖의 위치입니다. Bridge 설정에서 파일 접근 범위를 확인하세요.';
 
   @override
+  String get openInExternalApp => '외부 앱에서 열기';
+
+  @override
+  String get localFileOpenTitle => '로컬 파일 열기';
+
+  @override
+  String get localFileOpenDescription =>
+      'macOS에서 로컬 Bridge에 연결된 경우 HTML, PDF, Office 등 안전한 문서를 OS 기본 앱으로 엽니다. Option 키를 누른 채 클릭하면 반대로 동작합니다.';
+
+  @override
+  String get localFileOpenModeExternal => '안전한 파일을 기본 앱으로 열기';
+
+  @override
+  String get localFileOpenModePreview => '항상 앱 내에서 미리보기';
+
+  @override
+  String get localFileOpenModeAsk => '매번 묻기';
+
+  @override
+  String get localFileOpenExternalHtmlWarning =>
+      '외부 브라우저에서 HTML을 열면 JavaScript가 실행됩니다.';
+
+  @override
+  String get localFileOpenUnsafeFileType => '보안상 이 파일 형식은 외부 앱으로 열 수 없습니다.';
+
+  @override
+  String get localFileOpenUpdateBridge => '기본 앱으로 파일을 열려면 Bridge를 업데이트하세요.';
+
+  @override
+  String get localFileOpenFailed => '파일을 열지 못했습니다. 파일과 Bridge 연결을 확인하세요.';
+
+  @override
+  String get localFileOpenNotAllowed =>
+      '허용된 폴더 밖의 위치입니다. Bridge 설정에서 파일 접근 범위를 확인하세요.';
+
+  @override
+  String get localFileOpenLocalOnly =>
+      'Bridge가 이 Mac에서 실행 중인지 확인하지 못했습니다. 연결을 확인한 후 다시 시도하세요.';
+
+  @override
+  String get localFileOpenAskTitle => '파일 열기';
+
+  @override
+  String get localFileOpenPreviewInApp => '앱에서 미리보기';
+
+  @override
+  String get htmlPreviewLimitedNotice => '이 미리보기에서는 스크립트와 외부 리소스가 비활성화됩니다.';
+
+  @override
   String get performanceModeBridgeUpdate =>
       '통신량을 줄이려면 Bridge를 업데이트하세요. 현재는 화면에서만 세부 정보를 숨깁니다.';
 
@@ -5247,6 +5296,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get shortcutToggleExplorerPane => '파일 탐색기 패널 열기/닫기';
+
+  @override
+  String get shortcutOpenExternalApp => '외부 앱에서 파일 열기';
+
+  @override
+  String get shortcutRevealInFinder => 'Finder에서 파일 보기';
 
   @override
   String get shortcutToggleGalleryPane => '갤러리 패널 열기/닫기';

@@ -6506,6 +6506,96 @@ abstract class AppLocalizations {
   /// **'この場所はBridgeの許可範囲外です。Bridge設定でファイルの閲覧範囲を確認してください。'**
   String get finderRevealNotAllowed;
 
+  /// No description provided for @openInExternalApp.
+  ///
+  /// In ja, this message translates to:
+  /// **'外部アプリで開く'**
+  String get openInExternalApp;
+
+  /// No description provided for @localFileOpenTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ローカルファイルの開き方'**
+  String get localFileOpenTitle;
+
+  /// No description provided for @localFileOpenDescription.
+  ///
+  /// In ja, this message translates to:
+  /// **'macOSでローカルBridgeに接続している場合、HTML・PDF・Officeなどの安全なファイルをOSのデフォルトアプリで開きます。Optionキーを押しながらクリックすると逆の動作になります。'**
+  String get localFileOpenDescription;
+
+  /// No description provided for @localFileOpenModeExternal.
+  ///
+  /// In ja, this message translates to:
+  /// **'安全なファイルをデフォルトアプリで開く'**
+  String get localFileOpenModeExternal;
+
+  /// No description provided for @localFileOpenModePreview.
+  ///
+  /// In ja, this message translates to:
+  /// **'常にアプリ内プレビューで開く'**
+  String get localFileOpenModePreview;
+
+  /// No description provided for @localFileOpenModeAsk.
+  ///
+  /// In ja, this message translates to:
+  /// **'毎回確認する'**
+  String get localFileOpenModeAsk;
+
+  /// No description provided for @localFileOpenExternalHtmlWarning.
+  ///
+  /// In ja, this message translates to:
+  /// **'外部ブラウザでHTMLを開くとJavaScriptが実行されます。'**
+  String get localFileOpenExternalHtmlWarning;
+
+  /// No description provided for @localFileOpenUnsafeFileType.
+  ///
+  /// In ja, this message translates to:
+  /// **'安全上の理由により、このファイル形式は外部アプリで開けません。'**
+  String get localFileOpenUnsafeFileType;
+
+  /// No description provided for @localFileOpenUpdateBridge.
+  ///
+  /// In ja, this message translates to:
+  /// **'外部アプリで開くにはBridgeを更新してください。'**
+  String get localFileOpenUpdateBridge;
+
+  /// No description provided for @localFileOpenFailed.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを開けませんでした。ファイルとBridgeの接続を確認してください。'**
+  String get localFileOpenFailed;
+
+  /// No description provided for @localFileOpenNotAllowed.
+  ///
+  /// In ja, this message translates to:
+  /// **'この場所はBridgeの許可範囲外です。Bridge設定でファイルの閲覧範囲を確認してください。'**
+  String get localFileOpenNotAllowed;
+
+  /// No description provided for @localFileOpenLocalOnly.
+  ///
+  /// In ja, this message translates to:
+  /// **'このMacのBridgeであることを確認できませんでした。接続先を確認して、もう一度お試しください。'**
+  String get localFileOpenLocalOnly;
+
+  /// No description provided for @localFileOpenAskTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルの開き方'**
+  String get localFileOpenAskTitle;
+
+  /// No description provided for @localFileOpenPreviewInApp.
+  ///
+  /// In ja, this message translates to:
+  /// **'アプリ内でプレビュー'**
+  String get localFileOpenPreviewInApp;
+
+  /// No description provided for @htmlPreviewLimitedNotice.
+  ///
+  /// In ja, this message translates to:
+  /// **'このプレビューではスクリプトと外部リソースは無効です。'**
+  String get htmlPreviewLimitedNotice;
+
   /// No description provided for @performanceModeBridgeUpdate.
   ///
   /// In ja, this message translates to:
@@ -9640,6 +9730,18 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'ファイルエクスプローラーの開閉'**
   String get shortcutToggleExplorerPane;
+
+  /// No description provided for @shortcutOpenExternalApp.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを外部アプリで開く'**
+  String get shortcutOpenExternalApp;
+
+  /// No description provided for @shortcutRevealInFinder.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルをFinderで表示'**
+  String get shortcutRevealInFinder;
 
   /// No description provided for @shortcutToggleGalleryPane.
   ///

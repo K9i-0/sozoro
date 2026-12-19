@@ -18,6 +18,7 @@ import '../models/settings_catalog.dart';
 import '../state/settings_state.dart';
 import '../widgets/bridge_update_status_tile.dart';
 import '../widgets/connected_bridge_tools_card.dart';
+import '../widgets/local_file_open_settings_tile.dart';
 import '../widgets/local_url_settings_tile.dart';
 import '../widgets/prompt_history_section.dart';
 import '../widgets/settings_tiles.dart';
@@ -274,6 +275,11 @@ class ConnectionSettingsSection extends StatelessWidget {
               SettingsItem(
                 id: SettingsEntryIds.localUrl,
                 child: LocalUrlSettingsTile(bridgeUrl: bridge.lastUrl!),
+              ),
+            if (visibility.isMacOS)
+              const SettingsItem(
+                id: SettingsEntryIds.localFileOpenMode,
+                child: LocalFileOpenSettingsTile(),
               ),
             if (visibility.hasActiveMachine)
               SettingsItem(

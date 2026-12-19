@@ -1736,6 +1736,15 @@ sealed class ServerMessage {
         requestId: json['requestId'] as String,
         errorCode: json['errorCode'] as String?,
       ),
+      'local_bridge_check_result' => LocalBridgeCheckResultMessage(
+        requestId: json['requestId'] as String,
+        isLocal: json['isLocal'] as bool,
+        platform: json['platform'] as String?,
+      ),
+      'open_file_result' => FileOpenResultMessage(
+        requestId: json['requestId'] as String,
+        errorCode: json['errorCode'] as String?,
+      ),
       'file_content' => FileContentMessage(
         projectPath: json['projectPath'] as String?,
         requestId: json['requestId'] as String?,
@@ -4259,6 +4268,25 @@ class FileRevealResultMessage implements ServerMessage {
   final String? errorCode;
 
   const FileRevealResultMessage({required this.requestId, this.errorCode});
+}
+
+class LocalBridgeCheckResultMessage implements ServerMessage {
+  final String requestId;
+  final bool isLocal;
+  final String? platform;
+
+  const LocalBridgeCheckResultMessage({
+    required this.requestId,
+    required this.isLocal,
+    this.platform,
+  });
+}
+
+class FileOpenResultMessage implements ServerMessage {
+  final String requestId;
+  final String? errorCode;
+
+  const FileOpenResultMessage({required this.requestId, this.errorCode});
 }
 
 class FileDownloadReadyMessage implements ServerMessage {
@@ -7740,6 +7768,32 @@ class ClientMessage {
     required String proofToken,
   }) => ClientMessage._(<String, dynamic>{
     'type': 'reveal_file_local',
+    'projectPath': projectPath,
+    'filePath': filePath,
+    'requestId': requestId,
+    'proofPort': proofPort,
+    'proofToken': proofToken,
+  });
+
+  factory ClientMessage.checkLocalBridge({
+    required String requestId,
+    required int proofPort,
+    required String proofToken,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'check_local_bridge',
+    'requestId': requestId,
+    'proofPort': proofPort,
+    'proofToken': proofToken,
+  });
+
+  factory ClientMessage.openFileLocal({
+    required String projectPath,
+    required String filePath,
+    required String requestId,
+    required int proofPort,
+    required String proofToken,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'open_file_local',
     'projectPath': projectPath,
     'filePath': filePath,
     'requestId': requestId,

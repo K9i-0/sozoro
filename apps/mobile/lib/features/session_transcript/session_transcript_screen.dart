@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:markdown_kit/markdown_kit.dart';
@@ -21,6 +23,7 @@ import '../chat_session/widgets/chat_message_list.dart'
         successResultFallbackEntryIndices;
 import '../file_peek/file_path_syntax.dart';
 import '../file_peek/file_peek_sheet.dart';
+import '../file_peek/local_file_actions.dart';
 import '../generated_image_preview/generated_image_preview_item.dart';
 import '../generated_image_preview/generated_image_preview_mapper.dart';
 import '../generated_image_preview/generated_image_response_grouping.dart';
@@ -314,6 +317,28 @@ class _TranscriptListState extends State<_TranscriptList> {
     );
   }
 
+  void _showFileLinkContextMenu(String filePath, Offset globalPosition) {
+    final projectPath = widget.projectPath;
+    if (projectPath == null ||
+        projectPath.isEmpty ||
+        widget.onFileTap != null) {
+      return;
+    }
+    final bridge = context.read<BridgeService?>();
+    if (bridge == null) return;
+    unawaited(
+      showLocalFileContextMenu(
+        context: context,
+        bridge: bridge,
+        projectPath: projectPath,
+        filePath: filePath,
+        projectFiles: context.read<FileListCubit?>()?.state ?? const [],
+        position: globalPosition,
+        onResolvedFilePath: widget.onFilePeekOpened,
+      ),
+    );
+  }
+
   void Function(UserChatEntry)? _effectiveImageTap() {
     final claudeSessionId = widget.claudeSessionId;
     final httpBaseUrl = widget.httpBaseUrl;
@@ -374,6 +399,10 @@ class _TranscriptListState extends State<_TranscriptList> {
       autoscroll: const MarkdownSelectionAutoscrollConfig(
         useHostUnionGate: false,
       ),
+      onFileLinkContextMenu:
+          widget.onFileTap == null && (widget.projectPath?.isNotEmpty ?? false)
+          ? _showFileLinkContextMenu
+          : null,
       child: ListView.builder(
         key: const ValueKey('session_transcript_list'),
         reverse: true,

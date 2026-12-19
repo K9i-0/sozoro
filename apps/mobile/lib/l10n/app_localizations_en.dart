@@ -3607,6 +3607,59 @@ class AppLocalizationsEn extends AppLocalizations {
       'This location is outside the allowed folders. Check file access in Bridge settings.';
 
   @override
+  String get openInExternalApp => 'Open in External App';
+
+  @override
+  String get localFileOpenTitle => 'Open Local Files';
+
+  @override
+  String get localFileOpenDescription =>
+      'On macOS with a local Bridge, safe document files such as HTML, PDF, and Office files open in the OS default app. Hold Option while clicking to use the opposite behavior.';
+
+  @override
+  String get localFileOpenModeExternal => 'Default app for safe files';
+
+  @override
+  String get localFileOpenModePreview => 'Always preview in app';
+
+  @override
+  String get localFileOpenModeAsk => 'Ask every time';
+
+  @override
+  String get localFileOpenExternalHtmlWarning =>
+      'HTML opened in an external browser executes JavaScript.';
+
+  @override
+  String get localFileOpenUnsafeFileType =>
+      'This file type cannot be opened externally for safety reasons.';
+
+  @override
+  String get localFileOpenUpdateBridge =>
+      'Update the Bridge to open files in the default app.';
+
+  @override
+  String get localFileOpenFailed =>
+      'Could not open the file. Check the file and Bridge connection.';
+
+  @override
+  String get localFileOpenNotAllowed =>
+      'This location is outside the allowed folders. Check file access in Bridge settings.';
+
+  @override
+  String get localFileOpenLocalOnly =>
+      'Could not verify that the Bridge is on this Mac. Check the connection and try again.';
+
+  @override
+  String get localFileOpenAskTitle => 'Open file';
+
+  @override
+  String get localFileOpenPreviewInApp => 'Preview in App';
+
+  @override
+  String get htmlPreviewLimitedNotice =>
+      'Scripts and external resources are disabled in this preview.';
+
+  @override
   String get performanceModeBridgeUpdate =>
       'Update Bridge to reduce network traffic. This Bridge only supports hiding details on screen.';
 
@@ -5410,6 +5463,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shortcutToggleExplorerPane => 'Toggle File Explorer Pane';
+
+  @override
+  String get shortcutOpenExternalApp => 'Open File in External App';
+
+  @override
+  String get shortcutRevealInFinder => 'Show File in Finder';
 
   @override
   String get shortcutToggleGalleryPane => 'Toggle Gallery Pane';

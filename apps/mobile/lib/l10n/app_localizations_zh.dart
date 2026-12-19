@@ -3432,6 +3432,53 @@ class AppLocalizationsZh extends AppLocalizations {
   String get finderRevealNotAllowed => '此位置超出允许范围。请检查 Bridge 设置中的文件访问权限。';
 
   @override
+  String get openInExternalApp => '在外部应用中打开';
+
+  @override
+  String get localFileOpenTitle => '本地文件打开方式';
+
+  @override
+  String get localFileOpenDescription =>
+      '在 macOS 上连接到本地 Bridge 时，HTML、PDF 和 Office 等安全文件会使用系统默认应用打开。按住 Option 点击可反向操作。';
+
+  @override
+  String get localFileOpenModeExternal => '使用默认应用打开安全文件';
+
+  @override
+  String get localFileOpenModePreview => '始终在应用内预览';
+
+  @override
+  String get localFileOpenModeAsk => '每次询问';
+
+  @override
+  String get localFileOpenExternalHtmlWarning =>
+      '在外部浏览器中打开 HTML 会执行 JavaScript。';
+
+  @override
+  String get localFileOpenUnsafeFileType => '出于安全原因，无法在外部应用中打开此文件类型。';
+
+  @override
+  String get localFileOpenUpdateBridge => '请更新 Bridge，以使用默认应用打开文件。';
+
+  @override
+  String get localFileOpenFailed => '无法打开文件。请检查文件和 Bridge 连接。';
+
+  @override
+  String get localFileOpenNotAllowed => '此位置超出允许范围。请检查 Bridge 设置中的文件访问权限。';
+
+  @override
+  String get localFileOpenLocalOnly => '无法确认 Bridge 是否运行在此 Mac 上。请检查连接后重试。';
+
+  @override
+  String get localFileOpenAskTitle => '打开文件';
+
+  @override
+  String get localFileOpenPreviewInApp => '在应用内预览';
+
+  @override
+  String get htmlPreviewLimitedNotice => '此预览已禁用脚本和外部资源。';
+
+  @override
   String get performanceModeBridgeUpdate => '请更新Bridge以减少网络流量。当前仅在界面上隐藏详情。';
 
   @override
@@ -5149,6 +5196,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shortcutToggleExplorerPane => '切换文件浏览器面板';
+
+  @override
+  String get shortcutOpenExternalApp => '在外部应用中打开文件';
+
+  @override
+  String get shortcutRevealInFinder => '在 Finder 中显示文件';
 
   @override
   String get shortcutToggleGalleryPane => '切换图库面板';

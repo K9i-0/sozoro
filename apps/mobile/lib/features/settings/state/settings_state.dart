@@ -8,6 +8,7 @@ import '../../../models/chat_display_filter.dart';
 import '../../../models/code_font_family.dart';
 import '../../../models/git_diff_interaction_mode.dart';
 import '../../../models/image_paste_shortcut.dart';
+import '../../../models/local_file_open_mode.dart';
 import '../../../models/input_delivery.dart';
 import '../../../models/messages.dart' show Provider;
 import '../../../models/model_picker_style.dart';
@@ -107,6 +108,9 @@ abstract class SettingsState with _$SettingsState {
 
     /// Shortcut used to attach images from the clipboard on macOS.
     @Default(ImagePasteShortcut.ctrlV) ImagePasteShortcut imagePasteShortcut,
+
+    /// How safe local file links open on macOS when connected to a local Bridge.
+    @Default(LocalFileOpenMode.externalApp) LocalFileOpenMode localFileOpenMode,
 
     /// How the Git diff screen maps horizontal gestures to actions.
     @Default(GitDiffInteractionMode.quickActions)

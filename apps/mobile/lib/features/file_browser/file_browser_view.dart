@@ -1,4 +1,11 @@
+import 'dart:async';
+
+import '../../utils/platform_helper.dart';
+import '../../widgets/app_toast.dart';
 import '../../widgets/workspace_pane_chrome.dart';
+import '../file_peek/local_file_actions.dart';
+import '../file_peek/state/local_bridge_locality_cubit.dart';
+import '../file_peek/state/local_bridge_locality_state.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../explore/widgets/explore_entry_tile.dart';
 import '../file_transfer/widgets/file_transfer_dialog.dart';
@@ -638,6 +645,10 @@ class _BrowserScrollableEntriesState extends State<BrowserScrollableEntries> {
   Widget build(BuildContext context) {
     final state = widget.state;
     final cubit = context.read<FileBrowserCubit>();
+    final isLocalMac =
+        isMacOSPlatform &&
+        context.watch<LocalBridgeLocalityCubit?>()?.state.locality ==
+            LocalBridgeLocality.localMac;
     return RefreshIndicator(
       onRefresh: () async => widget.onRetry(),
       child: ListView.builder(
@@ -651,6 +662,12 @@ class _BrowserScrollableEntriesState extends State<BrowserScrollableEntries> {
             showPath: state.location.query.isNotEmpty,
             isHighlighted: state.location.file == entry.relativePath,
             onTap: () => widget.onOpen(entry),
+            onOpenExternal: !entry.isDirectory && isLocalMac
+                ? () => unawaited(_openExternal(cubit, entry.relativePath))
+                : null,
+            onRevealInFinder: !entry.isDirectory && isLocalMac
+                ? () => unawaited(_revealInFinder(cubit, entry.relativePath))
+                : null,
             onShareFile: !entry.isDirectory && supportsProjectFileTransfer
                 ? () => showProjectFileTransferDialog(
                     context,
@@ -663,5 +680,27 @@ class _BrowserScrollableEntriesState extends State<BrowserScrollableEntries> {
         },
       ),
     );
+  }
+
+  Future<void> _openExternal(FileBrowserCubit cubit, String filePath) async {
+    final errorCode = await openFileLocally(
+      bridge: cubit.bridge,
+      projectPath: cubit.projectPath,
+      filePath: filePath,
+    );
+    if (errorCode == null || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    AppToast.of(context).show(localFileOpenErrorMessage(l10n, errorCode));
+  }
+
+  Future<void> _revealInFinder(FileBrowserCubit cubit, String filePath) async {
+    final errorCode = await revealFileLocally(
+      bridge: cubit.bridge,
+      projectPath: cubit.projectPath,
+      filePath: filePath,
+    );
+    if (errorCode == null || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    AppToast.of(context).show(finderRevealErrorMessage(l10n, errorCode));
   }
 }
