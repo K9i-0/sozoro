@@ -2,6 +2,23 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.159.0] - 2026-12-19
+
+### Added
+
+- Copy the gitignored files listed in a project's `.worktreeinclude` into new worktrees, and show worktree setup failures (file copies, `postCreate` hooks, a worktree that could not be created) at the top of the session's chat.
+
+### Changed
+
+- Create worktrees without blocking the Bridge. Creating one in a large repository used to stop every other session, the app connection and bots until it finished (minutes for 12GB of tracked files), and bot workers started in a row could fail.
+- On macOS, fill a new worktree by cloning the unchanged tracked files of the main checkout (APFS clones), so it takes almost no extra disk space. Set `BRIDGE_WORKTREE_CLONE=0` to check every file out instead.
+- Skip ignored directories that no `.worktreeinclude` pattern points into.
+
+### Fixed
+
+- Bot workers started at the same time no longer get the same name while their worktrees are created.
+- Log the underlying error when a bot worker operation fails; the chat still shows only the error code.
+
 ## [1.158.0] - 2026-12-19
 
 ### Added
