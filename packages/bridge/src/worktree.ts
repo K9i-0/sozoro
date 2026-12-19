@@ -214,9 +214,9 @@ export function copyConfiguredFiles(
 /**
  * Files listing gitignored paths to copy into a new worktree, in gitignore
  * syntax. Claude Code and the Codex app read `.worktreeinclude`, so one file
- * serves every provider. Antigravity has no local equivalent (its
- * `.agents/environment.json` is for remote agents only). Add a name here if a
- * tool introduces its own list with the same semantics.
+ * serves every provider. Antigravity documents no local equivalent as of agy
+ * 1.6.1 (its `.agents/environment.json` is for remote agents). Add a name here
+ * if a tool introduces its own list with the same semantics.
  */
 export const WORKTREE_INCLUDE_FILES = [".worktreeinclude"] as const;
 

@@ -2135,6 +2135,30 @@ void main() {
     expect(update.sideEffects, isEmpty);
   });
 
+  test('worktree setup failures in history appear in the chat', () {
+    // The Bridge records these before the first prompt; the chat only sees
+    // them through the history it loads when opened.
+    final update = handler.handle(
+      ServerMessage.fromJson({
+        'type': 'history',
+        'messages': [
+          {
+            'type': 'error',
+            'errorCode': 'worktree_setup_failed',
+            'message': 'postCreate hook failed: npm ci\nnpm ERR! missing',
+          },
+        ],
+      }),
+      isBackground: false,
+    );
+    final entry = update.entriesToAdd.single as ServerChatEntry;
+    expect(entry.message, isA<ErrorMessage>());
+    expect(
+      (entry.message as ErrorMessage).message,
+      contains('postCreate hook failed'),
+    );
+  });
+
   group('Unsupported message handling', () {
     for (final action in ['set_codex_recovery', 'cancel_codex_recovery']) {
       test('$action shows bridge update hint', () {
