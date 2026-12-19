@@ -2076,6 +2076,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         patterns: ["/tmp/a", "/tmp/x/**"],
         tempDirs: false,
       });
+      await sharedStateStore.init();
       const bridge = new BridgeWebSocketServer({
         server: httpServer,
         workspaceStore: workspaceStore as any,

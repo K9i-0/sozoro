@@ -53,7 +53,8 @@ default, so tests do not read the developer's own list.
 The client sends `list_recent_sessions.excludeHiddenProjects: true`. The
 Bridge then:
 
-- looks up the patterns in effect and adds them to the request as
+- looks up the patterns in effect (synchronously, so identical requests still
+  share one listing; until the store has loaded, the default applies) and adds them to the request as
   `hiddenProjectPatterns`. A value a client sends for that field is always
   dropped.
 - leaves out sessions whose `projectPath` matches, or whose workspace

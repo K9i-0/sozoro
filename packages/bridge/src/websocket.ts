@@ -3219,10 +3219,10 @@ export class BridgeWebSocketServer {
     ];
   }
 
-  async listRecentSessionsCoalesced(
+  listRecentSessionsCoalesced(
     requested: Extract<ClientMessage, { type: "list_recent_sessions" }>,
   ): Promise<RecentSessionsListing> {
-    const msg = await this.withHiddenProjectPatterns(requested);
+    const msg = this.withHiddenProjectPatterns(requested);
     const key = recentSessionsCoalescingKey(msg);
     const existing = this.recentSessionsInFlight.get(key);
     if (existing) return existing;
@@ -3240,11 +3240,13 @@ export class BridgeWebSocketServer {
 
   /**
    * Replace any client-sent `hiddenProjectPatterns` with the patterns in
-   * effect when the request asks to exclude hidden projects.
+   * effect when the request asks to exclude hidden projects. Synchronous so
+   * identical requests share one in-flight listing; the store starts loading
+   * in the constructor, and until it has loaded the default applies.
    */
-  private async withHiddenProjectPatterns(
+  private withHiddenProjectPatterns(
     msg: Extract<ClientMessage, { type: "list_recent_sessions" }>,
-  ): Promise<Extract<ClientMessage, { type: "list_recent_sessions" }>> {
+  ): Extract<ClientMessage, { type: "list_recent_sessions" }> {
     const { hiddenProjectPatterns: _ignored, ...rest } = msg;
     if (
       !this.hiddenProjectsEnabled ||
@@ -3254,7 +3256,6 @@ export class BridgeWebSocketServer {
     ) {
       return rest;
     }
-    await this.sharedStateStore.init();
     const patterns = effectiveHiddenProjectPatterns(
       parseHiddenProjects(this.sharedStateStore.get(HIDDEN_PROJECTS_KEY)),
       this.platform,
