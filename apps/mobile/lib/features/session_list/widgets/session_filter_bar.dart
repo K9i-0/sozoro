@@ -8,7 +8,7 @@ import '../state/recent_session_filters.dart';
 import '../state/session_list_state.dart';
 import 'recent_session_filter_sheets.dart';
 
-/// Quick filters for recent sessions, most used first.
+/// Quick filters for recent sessions, most used first (pin mode leftmost).
 ///
 /// Display settings (List / Grouped, card text) live in a separate sheet and
 /// rarely used conditions in the advanced search sheet.
@@ -88,6 +88,39 @@ class SessionFilterBar extends StatelessWidget {
             : bot.value,
     };
     final chips = <Widget>[
+      // Pin mode is the most used filter, so it stays leftmost.
+      _DropdownChip<RecentPinMode>(
+        anchorKey: const ValueKey('recent_pinned_only_chip'),
+        icon: only
+            ? Icons.push_pin
+            : prioritizePinned
+            ? Icons.push_pin_outlined
+            : Icons.schedule,
+        label: mode == RecentPinMode.pinnedFirst
+            ? l.recentFilterPinnedOnly
+            : labels[mode]!,
+        isActive: only,
+        items: [
+          for (final entry in labels.entries)
+            (
+              value: entry.key,
+              label: entry.value,
+              leading: SizedBox(
+                width: 20,
+                child: entry.key == mode
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+              ),
+            ),
+        ],
+        onSelected: (value) {
+          if (value == RecentPinMode.pinnedOnly && !supportsAdvancedFilters) {
+            showRecentBridgeUpdateHint(context);
+            return;
+          }
+          onPinModeSelected(value);
+        },
+      ),
       _ActionChip(
         key: const ValueKey('project_filter_chip'),
         icon: Icons.folder_outlined,
@@ -195,38 +228,6 @@ class SessionFilterBar extends StatelessWidget {
           isDisabled: true,
           onTap: () => showRecentBridgeUpdateHint(context),
         ),
-      _DropdownChip<RecentPinMode>(
-        anchorKey: const ValueKey('recent_pinned_only_chip'),
-        icon: only
-            ? Icons.push_pin
-            : prioritizePinned
-            ? Icons.push_pin_outlined
-            : Icons.schedule,
-        label: mode == RecentPinMode.pinnedFirst
-            ? l.recentFilterPinnedOnly
-            : labels[mode]!,
-        isActive: only,
-        items: [
-          for (final entry in labels.entries)
-            (
-              value: entry.key,
-              label: entry.value,
-              leading: SizedBox(
-                width: 20,
-                child: entry.key == mode
-                    ? const Icon(Icons.check, size: 18)
-                    : null,
-              ),
-            ),
-        ],
-        onSelected: (value) {
-          if (value == RecentPinMode.pinnedOnly && !supportsAdvancedFilters) {
-            showRecentBridgeUpdateHint(context);
-            return;
-          }
-          onPinModeSelected(value);
-        },
-      ),
       // Only shown while the search sheet holds conditions (keyword, …).
       if (advancedCount > 0)
         _ActionChip(
@@ -250,7 +251,8 @@ class SessionFilterBar extends StatelessWidget {
       final index = chips.indexWhere(
         (chip) => chip is _DropdownChip<RecentOrigin>,
       );
-      chips.insert(0, chips.removeAt(index));
+      // Keep an active origin visible, right after the pin chip.
+      chips.insert(1, chips.removeAt(index));
     }
     return SingleChildScrollView(
       key: ValueKey(origin),

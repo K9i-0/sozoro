@@ -1652,7 +1652,7 @@ void main() {
       );
     });
 
-    testWidgets('project, AI tool, period and pinned come in that order with '
+    testWidgets('pinned, project, AI tool and period come in that order with '
         'short labels; search and display settings live in the header', (
       tester,
     ) async {
@@ -1671,9 +1671,9 @@ void main() {
       await tester.pumpAndSettle();
 
       double x(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dx;
+      expect(x('recent_pinned_only_chip'), lessThan(x('project_filter_chip')));
       expect(x('project_filter_chip'), lessThan(x('provider_filter_chip')));
       expect(x('provider_filter_chip'), lessThan(x('period_filter_chip')));
-      expect(x('period_filter_chip'), lessThan(x('recent_pinned_only_chip')));
       expect(find.text('Project'), findsOneWidget);
       expect(find.text('AI tool'), findsOneWidget);
       expect(find.text('Period'), findsOneWidget);
