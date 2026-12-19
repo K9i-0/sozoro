@@ -654,6 +654,12 @@ export type ClientMessage =
   | { type: "cancel_file_upload"; uploadToken: string }
   | { type: "list_files"; projectPath: string; requestId?: string }
   | {
+      type: "sync_file_index";
+      projectPath: string;
+      requestId?: string;
+      knownRevision?: string;
+    }
+  | {
       type: "list_directory";
       path: string;
       requestId?: string;
@@ -1504,6 +1510,19 @@ export type ServerMessage =
       error?: string;
     }
   | {
+      type: "file_index_sync";
+      projectPath?: string;
+      requestId?: string;
+      mode: "full" | "delta" | "unchanged";
+      revision?: string;
+      files?: string[];
+      added?: string[];
+      removed?: string[];
+      totalFiles?: number;
+      truncated?: boolean;
+      error?: string;
+    }
+  | {
       type: "file_download_ready";
       requestId: string;
       filePath: string;
@@ -2272,6 +2291,7 @@ function isValidRecentPinnedSessions(value: unknown): boolean {
 const GALLERY_MAX_PROJECT_PATH_LENGTH = 4096;
 const GALLERY_MAX_SESSION_ID_LENGTH = 512;
 const GALLERY_MAX_REQUEST_ID_LENGTH = 128;
+const FILE_INDEX_MAX_REVISION_LENGTH = 128;
 
 export function parseClientMessage(data: string): ClientMessage | null {
   try {
@@ -3026,6 +3046,19 @@ export function parseClientMessage(data: string): ClientMessage | null {
         break;
       case "list_files":
         if (typeof msg.projectPath !== "string") return null;
+        break;
+      case "sync_file_index":
+        if (
+          !hasOnlyKeys(["type", "projectPath", "requestId", "knownRevision"]) ||
+          typeof msg.projectPath !== "string" ||
+          msg.projectPath.trim().length === 0 ||
+          !isOptionalNonEmptyString(msg.requestId) ||
+          (msg.knownRevision !== undefined &&
+            (typeof msg.knownRevision !== "string" ||
+              msg.knownRevision.trim().length === 0 ||
+              msg.knownRevision.length > FILE_INDEX_MAX_REVISION_LENGTH))
+        )
+          return null;
         break;
       case "list_directory":
         if (msg.includeFiles !== undefined && typeof msg.includeFiles !== "boolean") return null;

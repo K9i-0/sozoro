@@ -166,6 +166,8 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "terminal_v1",
   // `interrupt` accepts `target: "turn" | "background_tasks"`.
   "interrupt_target_v1",
+  // Revisioned, delta-synced full file index (`sync_file_index` / `file_index_sync`).
+  "file_index_sync_v1",
 ];
 /** Advertised only while session messaging is turned on. */
 export const SESSION_MESSAGING_CAPABILITY = "session_messaging_v1";
@@ -683,6 +685,10 @@ export const CONNECT_METADATA_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 export const DEFAULT_FILE_LIST_MAX_ENTRIES = 5000;
 
 export const DEFAULT_FILE_LIST_MAX_BYTES = 512 * 1024;
+
+export const DEFAULT_FILE_INDEX_MAX_ENTRIES = 100_000;
+
+export const DEFAULT_FILE_INDEX_MAX_BYTES = 16 * 1024 * 1024;
 
 export const DEFAULT_FILE_DOWNLOAD_MAX_BYTES = 512 * 1024 * 1024;
 

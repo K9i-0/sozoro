@@ -154,10 +154,13 @@ import {
   buildRecentSessionPredicate,
   mergeRecentSessionPages,
 } from "./websocket/recent-sessions.js";
+import { ProjectFileIndexStore } from "./file-index.js";
 import {
   CONNECT_METADATA_REFRESH_COOLDOWN_MS,
   DEFAULT_FILE_LIST_MAX_ENTRIES,
   DEFAULT_FILE_LIST_MAX_BYTES,
+  DEFAULT_FILE_INDEX_MAX_ENTRIES,
+  DEFAULT_FILE_INDEX_MAX_BYTES,
   DEFAULT_FILE_DOWNLOAD_MAX_BYTES,
   DEFAULT_FILE_UPLOAD_MAX_BYTES,
   DEFAULT_DELTA_BATCH_MS,
@@ -200,6 +203,7 @@ import {
   handleWriteFile,
   handleListAiSettings,
   handleListFiles,
+  handleSyncFileIndex,
 } from "./websocket/handlers/files.js";
 import {
   handleListProjectHistory,
@@ -432,6 +436,8 @@ export interface BridgeServerOptions {
   platform?: NodeJS.Platform;
   fileListMaxEntries?: number;
   fileListMaxBytes?: number;
+  fileIndexMaxEntries?: number;
+  fileIndexMaxBytes?: number;
   fileDownloadMaxBytes?: number;
   fileUploadMaxBytes?: number;
   deltaBatchMs?: number;
@@ -570,6 +576,9 @@ export class BridgeWebSocketServer {
   failSetSandboxMode = envFlagEnabled("BRIDGE_FAIL_SET_SANDBOX_MODE");
   readonly fileListMaxEntries: number;
   readonly fileListMaxBytes: number;
+  readonly fileIndexMaxEntries: number;
+  readonly fileIndexMaxBytes: number;
+  readonly fileIndexStore: ProjectFileIndexStore;
   readonly fileDownloadMaxBytes: number;
   readonly fileUploadMaxBytes: number;
   private readonly deltaBatchMs: number;
@@ -648,6 +657,8 @@ export class BridgeWebSocketServer {
       platform,
       fileListMaxEntries,
       fileListMaxBytes,
+      fileIndexMaxEntries,
+      fileIndexMaxBytes,
       fileDownloadMaxBytes,
       fileUploadMaxBytes,
       deltaBatchMs,
@@ -764,6 +775,24 @@ export class BridgeWebSocketServer {
         DEFAULT_FILE_LIST_MAX_BYTES,
       ),
     );
+    this.fileIndexMaxEntries = normalizePositiveLimit(
+      fileIndexMaxEntries,
+      positiveEnvInt(
+        "BRIDGE_FILE_INDEX_MAX_ENTRIES",
+        DEFAULT_FILE_INDEX_MAX_ENTRIES,
+      ),
+    );
+    this.fileIndexMaxBytes = normalizePositiveLimit(
+      fileIndexMaxBytes,
+      positiveEnvInt(
+        "BRIDGE_FILE_INDEX_MAX_BYTES",
+        DEFAULT_FILE_INDEX_MAX_BYTES,
+      ),
+    );
+    this.fileIndexStore = new ProjectFileIndexStore({
+      maxEntries: this.fileIndexMaxEntries,
+      maxBytes: this.fileIndexMaxBytes,
+    });
     this.fileDownloadMaxBytes = normalizePositiveLimit(
       fileDownloadMaxBytes,
       positiveEnvInt(
@@ -1893,6 +1922,10 @@ export class BridgeWebSocketServer {
 
       case "list_files":
         await handleListFiles(this, msg, ws);
+        break;
+
+      case "sync_file_index":
+        await handleSyncFileIndex(this, msg, ws);
         break;
 
       case "list_recordings":
