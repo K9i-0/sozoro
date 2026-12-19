@@ -1052,6 +1052,43 @@ describe("listProjectFilesAndDirectories", () => {
       modifiedAt: {},
     });
   });
+
+  it("skips ignored file listing when visible files reach maxEntries", async () => {
+    project = createTempRepo();
+    writeFileSync(join(project, ".gitignore"), "ignored/\n");
+    mkdirSync(join(project, "ignored"), { recursive: true });
+    writeFileSync(join(project, "ignored", "skip.txt"), "ignored\n");
+    writeFileSync(join(project, "a.txt"), "a\n");
+    writeFileSync(join(project, "b.txt"), "b\n");
+
+    const binDir = createTempProject();
+    const logPath = join(binDir, "git-calls.log");
+    const realGit = execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
+    const wrapperPath = join(binDir, "git");
+    writeFileSync(
+      wrapperPath,
+      `#!/bin/sh\necho "$*" >> "${logPath}"\nexec "${realGit}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    const originalPath = process.env.PATH ?? "";
+    process.env.PATH = `${binDir}:${originalPath}`;
+    try {
+      const result = await listProjectFilesAndDirectoriesForClient(project, {
+        maxEntries: 2,
+        maxBytes: 4096,
+      });
+
+      expect(result.files).toHaveLength(2);
+      expect(result.truncated).toBe(true);
+      expect(result.ignored).toEqual([false, false]);
+      const calls = readFileSync(logPath, "utf-8");
+      expect(calls).toContain("ls-files");
+      expect(calls).not.toContain("--ignored");
+    } finally {
+      process.env.PATH = originalPath;
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // ---- Phase 3: Branch Operations ----

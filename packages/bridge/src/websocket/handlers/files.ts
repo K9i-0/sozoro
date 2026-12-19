@@ -443,6 +443,56 @@ export async function handleListFiles(
   })();
 }
 
+export async function handleSyncFileIndex(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "sync_file_index" }>,
+  ws: WebSocket,
+): Promise<void> {
+  if (!isPathAllowed(server, msg.projectPath)) {
+    server.send(ws, {
+      type: "file_index_sync",
+      ...projectRequestMetadata(msg),
+      mode: "full",
+      files: [],
+      error: buildPathNotAllowedError(msg.projectPath, msg.requestId).message,
+    });
+    return;
+  }
+  void (async () => {
+    try {
+      const canonicalPath = await realpath(msg.projectPath);
+      if (!(await isCanonicalPathAllowed(server, canonicalPath))) {
+        server.send(ws, {
+          type: "file_index_sync",
+          ...projectRequestMetadata(msg),
+          mode: "full",
+          files: [],
+          error: buildPathNotAllowedError(msg.projectPath, msg.requestId).message,
+        });
+        return;
+      }
+      const result = await server.fileIndexStore.sync(
+        canonicalPath,
+        msg.knownRevision,
+      );
+      server.send(ws, {
+        type: "file_index_sync",
+        ...projectRequestMetadata(msg),
+        ...result,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      server.send(ws, {
+        type: "file_index_sync",
+        ...projectRequestMetadata(msg),
+        mode: "full",
+        files: [],
+        error: `Failed to sync file index: ${message}`,
+      });
+    }
+  })();
+}
+
 // ---- In-app editor (docs/design/file-editor.md) ----
 
 /**

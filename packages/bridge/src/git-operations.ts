@@ -507,22 +507,27 @@ export async function listProjectFilesAndDirectoriesForClient(
   let ignoredFiles = new Set<string>();
 
   try {
-    const [visible, ignored] = await Promise.all([
-      listGitFilesForClient(projectPath, { maxEntries, maxBytes }),
-      listGitIgnoredFilesForClient(projectPath, {
-        ...options,
-        maxEntries,
-        maxBytes,
-      }),
-    ]);
-    ignoredFiles = new Set(ignored.files);
+    const visible = await listGitFilesForClient(projectPath, {
+      maxEntries,
+      maxBytes,
+    });
+    const shouldListIgnored =
+      !visible.truncated && visible.files.length < maxEntries;
+    const ignored = shouldListIgnored
+      ? await listGitIgnoredFilesForClient(projectPath, {
+          ...options,
+          maxEntries,
+          maxBytes,
+        })
+      : null;
+    ignoredFiles = ignored ? new Set(ignored.files) : new Set<string>();
     listed = {
       files: visible.files,
-      truncated: visible.truncated || ignored.truncated,
+      truncated: visible.truncated || (ignored?.truncated ?? false),
       totalFiles:
-        visible.truncated || ignored.truncated
+        visible.truncated || (ignored?.truncated ?? false)
           ? undefined
-          : visible.files.length + ignored.files.length,
+          : visible.files.length + (ignored?.files.length ?? 0),
     };
   } catch (err) {
     if (!isGitFileListingUnavailable(err)) throw err;
@@ -665,11 +670,14 @@ function limitClientFileList(
   };
 }
 
-function serializedFileEntryBytes(file: string, hasPrevious: boolean): number {
+export function serializedFileEntryBytes(
+  file: string,
+  hasPrevious: boolean,
+): number {
   return Buffer.byteLength(JSON.stringify(file), "utf8") + (hasPrevious ? 1 : 0);
 }
 
-function requirePositiveLimit(value: number, name: string): number {
+export function requirePositiveLimit(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw new Error(`${name} must be a positive integer`);
   }
@@ -705,7 +713,7 @@ export async function listFileSystemFiles(
   return (await collectFileSystemFiles(projectPath, options)).files;
 }
 
-async function collectFileSystemFiles(
+export async function collectFileSystemFiles(
   projectPath: string,
   options: FileSystemFileListOptions,
 ): Promise<{ files: string[]; traversalTruncated: boolean }> {
@@ -777,7 +785,7 @@ async function collectFileSystemFiles(
   };
 }
 
-function isGitFileListingUnavailable(err: unknown): boolean {
+export function isGitFileListingUnavailable(err: unknown): boolean {
   const error = err as NodeJS.ErrnoException;
   if (error.code === "ENOENT") return true;
   const message = err instanceof Error ? err.message : String(err);
@@ -790,7 +798,7 @@ function toExcludedDirSet(
   return dirs instanceof Set ? dirs : new Set(dirs);
 }
 
-function toPosixRelativePath(path: string): string {
+export function toPosixRelativePath(path: string): string {
   return sep === "/" ? path : path.split(sep).join("/");
 }
 

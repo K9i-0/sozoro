@@ -1413,6 +1413,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         "recent_sessions_filters_v1",
       );
       expect(catalog.protocolCapabilities).toContain("recent_session_origin_v1");
+      expect(catalog.protocolCapabilities).toContain("file_index_sync_v1");
       bridge.close();
     });
 
@@ -4130,6 +4131,126 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(message.totalFiles).toBeUndefined();
       bridge.close();
     } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("handles sync_file_index full, unchanged, delta, and disallowed paths", async () => {
+    const repo = mkdtempSync(resolve(tmpdir(), "ccpocket-file-index-"));
+    const nowSpy = vi.spyOn(Date, "now");
+    let now = 1_000_000;
+    nowSpy.mockImplementation(() => now);
+    const waitForIndexResponse = async (
+      ws: { send: ReturnType<typeof vi.fn> },
+      requestId: string,
+    ) => {
+      for (let i = 0; i < 100; i++) {
+        const match = ws.send.mock.calls
+          .map((call: unknown[]) => JSON.parse(call[0] as string))
+          .find(
+            (sent: { type: string; requestId?: string }) =>
+              sent.type === "file_index_sync" && sent.requestId === requestId,
+          );
+        if (match) return match;
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 10));
+      }
+      throw new Error(`Timed out waiting for file_index_sync ${requestId}`);
+    };
+    try {
+      execFileSync("git", ["init"], { cwd: repo });
+      writeFileSync(resolve(repo, "a.ts"), "a\n");
+      writeFileSync(resolve(repo, "b.ts"), "b\n");
+      writeFileSync(resolve(repo, "c.ts"), "c\n");
+      writeFileSync(resolve(repo, "d.ts"), "d\n");
+
+      const bridge = new BridgeWebSocketServer({
+        server: httpServer,
+        allowedDirs: [repo],
+        fileIndexMaxEntries: 20,
+        fileIndexMaxBytes: 4096,
+      });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+
+      await (bridge as any).handleClientMessage(
+        { type: "sync_file_index", projectPath: repo, requestId: "sync-1" },
+        ws,
+      );
+      const full = await waitForIndexResponse(ws, "sync-1");
+      expect(full).toMatchObject({
+        type: "file_index_sync",
+        projectPath: repo,
+        requestId: "sync-1",
+        mode: "full",
+        files: ["a.ts", "b.ts", "c.ts", "d.ts"],
+        totalFiles: 4,
+        truncated: false,
+      });
+      expect(full.revision).toMatch(/^[0-9a-f]{24}$/);
+
+      await (bridge as any).handleClientMessage(
+        {
+          type: "sync_file_index",
+          projectPath: repo,
+          requestId: "sync-2",
+          knownRevision: full.revision,
+        },
+        ws,
+      );
+      const unchanged = await waitForIndexResponse(ws, "sync-2");
+      expect(unchanged).toMatchObject({
+        type: "file_index_sync",
+        projectPath: repo,
+        requestId: "sync-2",
+        mode: "unchanged",
+        revision: full.revision,
+        totalFiles: 4,
+        truncated: false,
+      });
+
+      now += 2_000;
+      writeFileSync(resolve(repo, "e.ts"), "e\n");
+      await (bridge as any).handleClientMessage(
+        {
+          type: "sync_file_index",
+          projectPath: repo,
+          requestId: "sync-3",
+          knownRevision: full.revision,
+        },
+        ws,
+      );
+      const delta = await waitForIndexResponse(ws, "sync-3");
+      expect(delta).toMatchObject({
+        type: "file_index_sync",
+        projectPath: repo,
+        requestId: "sync-3",
+        mode: "delta",
+        added: ["e.ts"],
+        removed: [],
+        totalFiles: 5,
+        truncated: false,
+      });
+      expect(delta.revision).not.toBe(full.revision);
+
+      await (bridge as any).handleClientMessage(
+        {
+          type: "sync_file_index",
+          projectPath: "/denied",
+          requestId: "sync-denied",
+        },
+        ws,
+      );
+      const denied = await waitForIndexResponse(ws, "sync-denied");
+      expect(denied).toMatchObject({
+        type: "file_index_sync",
+        projectPath: "/denied",
+        requestId: "sync-denied",
+        mode: "full",
+        files: [],
+        error: expect.stringContaining("Project path not allowed"),
+      });
+      bridge.close();
+    } finally {
+      nowSpy.mockRestore();
       rmSync(repo, { recursive: true, force: true });
     }
   });

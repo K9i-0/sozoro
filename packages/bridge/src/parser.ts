@@ -640,6 +640,12 @@ export type ClientMessage =
   | { type: "cancel_file_upload"; uploadToken: string }
   | { type: "list_files"; projectPath: string; requestId?: string }
   | {
+      type: "sync_file_index";
+      projectPath: string;
+      requestId?: string;
+      knownRevision?: string;
+    }
+  | {
       type: "list_directory";
       path: string;
       requestId?: string;
@@ -1470,6 +1476,19 @@ export type ServerMessage =
       files: string[];
       ignored?: boolean[];
       modifiedAt?: Record<string, number>;
+      totalFiles?: number;
+      truncated?: boolean;
+      error?: string;
+    }
+  | {
+      type: "file_index_sync";
+      projectPath?: string;
+      requestId?: string;
+      mode: "full" | "delta" | "unchanged";
+      revision?: string;
+      files?: string[];
+      added?: string[];
+      removed?: string[];
       totalFiles?: number;
       truncated?: boolean;
       error?: string;
@@ -2985,6 +3004,16 @@ export function parseClientMessage(data: string): ClientMessage | null {
         break;
       case "list_files":
         if (typeof msg.projectPath !== "string") return null;
+        break;
+      case "sync_file_index":
+        if (
+          !hasOnlyKeys(["type", "projectPath", "requestId", "knownRevision"]) ||
+          typeof msg.projectPath !== "string" ||
+          msg.projectPath.trim().length === 0 ||
+          !isOptionalNonEmptyString(msg.requestId) ||
+          !isOptionalNonEmptyString(msg.knownRevision)
+        )
+          return null;
         break;
       case "list_directory":
         if (msg.includeFiles !== undefined && typeof msg.includeFiles !== "boolean") return null;

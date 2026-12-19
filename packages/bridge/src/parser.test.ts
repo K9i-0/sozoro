@@ -1380,6 +1380,40 @@ describe("parseClientMessage", () => {
     expect(parseClientMessage('{"type":"list_files"}')).toBeNull();
   });
 
+  it("parses sync_file_index without optional metadata", () => {
+    expect(
+      parseClientMessage('{"type":"sync_file_index","projectPath":"/p"}'),
+    ).toEqual({ type: "sync_file_index", projectPath: "/p" });
+  });
+
+  it("parses sync_file_index with requestId and knownRevision", () => {
+    expect(
+      parseClientMessage(
+        '{"type":"sync_file_index","projectPath":"/p","requestId":"idx-1","knownRevision":"0123456789abcdef01234567"}',
+      ),
+    ).toEqual({
+      type: "sync_file_index",
+      projectPath: "/p",
+      requestId: "idx-1",
+      knownRevision: "0123456789abcdef01234567",
+    });
+  });
+
+  it("rejects invalid sync_file_index messages", () => {
+    const invalidMessages = [
+      '{"type":"sync_file_index"}',
+      '{"type":"sync_file_index","projectPath":""}',
+      '{"type":"sync_file_index","projectPath":"   "}',
+      '{"type":"sync_file_index","projectPath":"/p","requestId":"   "}',
+      '{"type":"sync_file_index","projectPath":"/p","knownRevision":""}',
+      '{"type":"sync_file_index","projectPath":"/p","knownRevision":"   "}',
+      '{"type":"sync_file_index","projectPath":"/p","extra":true}',
+    ];
+    for (const raw of invalidMessages) {
+      expect(parseClientMessage(raw), raw).toBeNull();
+    }
+  });
+
   it("parses list_directory message", () => {
     const msg = parseClientMessage(
       '{"type":"list_directory","path":"/workspace","requestId":"dir-1","includeHidden":true}',
