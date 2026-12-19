@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { join } from "node:path";
-import { mkdirSync, writeFileSync, rmSync, existsSync, realpathSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, existsSync, realpathSync, readFileSync, symlinkSync, statSync, chmodSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -16,6 +16,8 @@ import {
   worktreeExists,
   copyConfiguredFiles,
   getWorktreeConfig,
+  listWorktreeIncludeFiles,
+  copyWorktreeIncludeFiles,
 } from "./worktree.js";
 
 // ---- parseGtrConfig ----
@@ -575,6 +577,100 @@ describe("createWorktree - edge cases", () => {
       expect(wt.head).toBeTruthy();
       expect(typeof wt.head).toBe("string");
       expect(wt.head).toMatch(/^[0-9a-f]{40}$/);
+    }
+  });
+});
+
+// ---- .worktreeinclude ----
+
+describe(".worktreeinclude", () => {
+  let projectDir: string;
+
+  const write = (rel: string, content = rel) => {
+    mkdirSync(join(projectDir, rel, ".."), { recursive: true });
+    writeFileSync(join(projectDir, rel), content);
+  };
+
+  beforeEach(() => {
+    const rawDir = join(tmpdir(), `wt-include-${randomUUID().slice(0, 8)}`);
+    mkdirSync(rawDir, { recursive: true });
+    projectDir = realpathSync(rawDir);
+    execFileSync("git", ["init"], { cwd: projectDir });
+    execFileSync("git", ["config", "user.email", "test@test.com"], { cwd: projectDir });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: projectDir });
+    write(".gitignore", ".env\nsecret*\nlink.env\nlocal.sh\n");
+    write("tracked.env", "tracked");
+    execFileSync("git", ["add", "."], { cwd: projectDir });
+    execFileSync("git", ["commit", "-m", "initial"], { cwd: projectDir });
+  });
+
+  afterEach(() => {
+    rmSync(projectDir, { recursive: true, force: true });
+    rmSync(worktreesRoot(projectDir), { recursive: true, force: true });
+  });
+
+  it("does nothing without the file", () => {
+    write(".env");
+    expect(listWorktreeIncludeFiles(projectDir)).toEqual([]);
+    const wt = createWorktree(projectDir, "no-include");
+    expect(existsSync(join(wt.worktreePath, ".env"))).toBe(false);
+    expect(wt.setupErrors).toBeUndefined();
+  });
+
+  it("lists only ignored files, with gitignore matching", () => {
+    write(".env");
+    write("packages/app/.env");
+    write("secret.key");
+    write("secret.pub");
+    write("untracked.txt");
+    write(".worktreeinclude", ".env\nsecret*\n!secret.pub\ntracked.env\nuntracked.txt\n");
+    expect(listWorktreeIncludeFiles(projectDir)).toEqual([
+      ".env",
+      "packages/app/.env",
+      "secret.key",
+    ]);
+  });
+
+  it("copies files into a new worktree, keeping modes", () => {
+    write(".env", "KEY=1");
+    write("packages/app/.env", "KEY=2");
+    write("local.sh", "#!/bin/sh");
+    chmodSync(join(projectDir, "local.sh"), 0o755);
+    write(".worktreeinclude", ".env\nlocal.sh\n");
+    const wt = createWorktree(projectDir, "include-copy");
+    expect(readFileSync(join(wt.worktreePath, ".env"), "utf-8")).toBe("KEY=1");
+    expect(readFileSync(join(wt.worktreePath, "packages/app/.env"), "utf-8")).toBe("KEY=2");
+    expect(statSync(join(wt.worktreePath, "local.sh")).mode & 0o777).toBe(0o755);
+    expect(wt.setupErrors).toBeUndefined();
+  });
+
+  it("skips symlinks and keeps existing files", () => {
+    write("real.txt", "real");
+    symlinkSync(join(projectDir, "real.txt"), join(projectDir, "link.env"));
+    write(".env", "from-project");
+    write(".worktreeinclude", ".env\nlink.env\n");
+    const dest = join(projectDir, "..", `wt-include-dest-${randomUUID().slice(0, 8)}`);
+    mkdirSync(dest);
+    writeFileSync(join(dest, ".env"), "already-there");
+    try {
+      expect(copyWorktreeIncludeFiles(projectDir, dest)).toEqual([]);
+      expect(existsSync(join(dest, "link.env"))).toBe(false);
+      expect(readFileSync(join(dest, ".env"), "utf-8")).toBe("already-there");
+    } finally {
+      rmSync(dest, { recursive: true, force: true });
+    }
+  });
+
+  it("reports copy failures without failing the worktree", () => {
+    write(".env");
+    write(".worktreeinclude", ".env\n");
+    chmodSync(join(projectDir, ".env"), 0o000);
+    try {
+      const wt = createWorktree(projectDir, "include-fail");
+      expect(existsSync(join(wt.worktreePath, "tracked.env"))).toBe(true);
+      expect(wt.setupErrors).toEqual([expect.stringContaining("Could not copy .env")]);
+    } finally {
+      chmodSync(join(projectDir, ".env"), 0o644);
     }
   });
 });

@@ -450,10 +450,14 @@ function sessionPeer(session: SessionInfo): SessionPeer {
   };
 }
 
+const WORKTREE_SETUP_FAILED = "worktree_setup_failed";
+
 // Codex warnings use the error envelope for display. They carry no turn
 // outcome. Runtime errors and unclassified errors still block worker success.
+// Worktree setup failures are recorded before the first prompt, not as a turn outcome.
 function isWorkerTurnError(message: Extract<ServerMessage, { type: "error" }>): boolean {
-  return message.errorCode !== "codex_warning";
+  return message.errorCode !== "codex_warning" &&
+    message.errorCode !== WORKTREE_SETUP_FAILED;
 }
 
 /** What the agent said after the prompt recorded at `seq`. */
@@ -751,6 +755,9 @@ export class SessionManager {
     // Handle worktree: reuse existing or create new
     let wtPath: string | undefined;
     let wtBranch: string | undefined;
+    // Shown at the top of the chat: a session that silently lost its
+    // worktree or its copied files is easy to misread as working normally.
+    const worktreeSetupErrors: string[] = [];
     if (worktreeOpts?.existingWorktreePath) {
       // Reuse an existing worktree (resume case)
       wtPath = worktreeOpts.existingWorktreePath;
@@ -762,6 +769,7 @@ export class SessionManager {
         const wt = createWorktree(projectPath, id, worktreeOpts.worktreeBranch);
         wtPath = wt.worktreePath;
         wtBranch = wt.branch;
+        worktreeSetupErrors.push(...(wt.setupErrors ?? []));
         console.log(
           `[session] Created worktree at ${wtPath} (branch: ${wtBranch})`,
         );
@@ -772,6 +780,9 @@ export class SessionManager {
           throw err;
         }
         // Fall through to use original projectPath
+        worktreeSetupErrors.push(
+          `Could not create a worktree, so this session runs in ${projectPath}.\n${(err as Error).message ?? String(err)}`,
+        );
       }
     }
 
@@ -819,6 +830,15 @@ export class SessionManager {
     };
     if (effectiveProvider === "codex") {
       this.seedCodexPastUserTurnUuidMap(session);
+    }
+    // History only: the client has no session id yet and loads the history
+    // when it opens the chat.
+    for (const message of worktreeSetupErrors) {
+      this.appendHistoryToSession(session, {
+        type: "error",
+        errorCode: WORKTREE_SETUP_FAILED,
+        message,
+      } as ServerMessage);
     }
 
     // Cache tool_use id → name for enriching tool_result messages
