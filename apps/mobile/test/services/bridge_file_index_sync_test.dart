@@ -70,11 +70,34 @@ class _EvictingFileIndexCache extends FileIndexCacheService {
   _EvictingFileIndexCache(super.dbService);
 
   bool evicted = false;
+  int saveIndexCalls = 0;
 
   @override
   CachedFileIndex? getCachedIndexSync(String bridgeId, String projectPath) {
     if (evicted) return null;
     return super.getCachedIndexSync(bridgeId, projectPath);
+  }
+
+  @override
+  Future<void> saveIndex({
+    required String bridgeId,
+    required String projectPath,
+    required String revision,
+    required List<String> files,
+    int? totalFiles,
+    bool truncated = false,
+    DateTime? updatedAt,
+  }) {
+    saveIndexCalls++;
+    return super.saveIndex(
+      bridgeId: bridgeId,
+      projectPath: projectPath,
+      revision: revision,
+      files: files,
+      totalFiles: totalFiles,
+      truncated: truncated,
+      updatedAt: updatedAt,
+    );
   }
 }
 
@@ -364,6 +387,112 @@ void main() {
     f.bridge.requestProjectFileList('/repo');
     await f.flush();
 
+    expect(f.sent.last['type'], 'sync_file_index');
+    expect(f.sent.last['knownRevision'], isNull);
+  });
+
+  test('warms cache again after switching bridges clears scope', () async {
+    final dbService = DatabaseService();
+    addTearDown(dbService.close);
+    final cache = FileIndexCacheService(dbService);
+    await cache.saveIndex(
+      bridgeId: 'bridge-b',
+      projectPath: '/repo',
+      revision: 'rev-b1',
+      files: const ['b_cached.dart'],
+      totalFiles: 1,
+    );
+
+    final f = _SyncFixture(cache: cache);
+    addTearDown(f.dispose);
+    f.bridge.connect('ws://127.0.0.1:8766');
+    f.announce(bridgeId: 'bridge-a');
+    await f.flush();
+
+    final req1 = f.bridge.requestProjectFileList('/repo');
+    await f.flush();
+    f.sendJson({
+      'type': 'file_index_sync',
+      'projectPath': '/repo',
+      'requestId': req1,
+      'mode': 'full',
+      'revision': 'rev-a1',
+      'files': ['a_live.dart'],
+      'totalFiles': 1,
+    });
+    await f.flush();
+    expect(f.bridge.currentFileListForProject('/repo'), ['a_live.dart']);
+
+    // Switch to another bridge URL; epoch must reset so warmFileListCache works.
+    f.bridge.connect('ws://127.0.0.1:8767');
+    f.announce(bridgeId: 'bridge-b');
+    await f.flush();
+
+    await f.bridge.warmFileListCache('/repo');
+    await f.flush();
+    expect(f.bridge.fileListForProject('/repo'), ['b_cached.dart']);
+    expect(f.bridge.isFileListUnverifiedCacheForProject('/repo'), isTrue);
+    expect(f.bridge.currentFileListForProject('/repo'), isEmpty);
+  });
+
+  test('skips redundant saveIndex on unchanged and clears stale revision on full without revision', () async {
+    final dbService = DatabaseService();
+    addTearDown(dbService.close);
+    final cache = _EvictingFileIndexCache(dbService);
+    final f = _SyncFixture(cache: cache);
+    addTearDown(f.dispose);
+
+    f.bridge.connect('ws://127.0.0.1:8766');
+    f.announce(bridgeId: 'bridge-a');
+    await f.flush();
+
+    final req1 = f.bridge.requestProjectFileList('/repo');
+    await f.flush();
+    f.sendJson({
+      'type': 'file_index_sync',
+      'projectPath': '/repo',
+      'requestId': req1,
+      'mode': 'full',
+      'revision': 'rev-1',
+      'files': ['one.dart'],
+      'totalFiles': 1,
+      'truncated': false,
+    });
+    await f.flush();
+    expect(cache.saveIndexCalls, 1);
+
+    final req2 = f.bridge.requestProjectFileList('/repo');
+    await f.flush();
+    f.sendJson({
+      'type': 'file_index_sync',
+      'projectPath': '/repo',
+      'requestId': req2,
+      'mode': 'unchanged',
+      'revision': 'rev-1',
+      'totalFiles': 1,
+      'truncated': false,
+    });
+    await f.flush();
+    expect(cache.saveIndexCalls, 1);
+
+    final req3 = f.bridge.requestProjectFileList('/repo');
+    await f.flush();
+    f.sendJson({
+      'type': 'file_index_sync',
+      'projectPath': '/repo',
+      'requestId': req3,
+      'mode': 'full',
+      'files': ['two.dart'],
+      'totalFiles': 1,
+    });
+    await f.flush();
+    expect(f.bridge.currentFileListForProject('/repo'), ['two.dart']);
+    expect(cache.saveIndexCalls, 1);
+
+    // Next request must not reuse rev-1 from in-memory raw index.
+    cache.evicted = true;
+    f.bridge.requestProjectFileList('/repo');
+    await f.flush();
     expect(f.sent.last['type'], 'sync_file_index');
     expect(f.sent.last['knownRevision'], isNull);
   });

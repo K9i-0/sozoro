@@ -307,6 +307,11 @@ class BotComposer extends HookWidget {
             projectFiles.value = message.files;
             fileListTruncated.value = message.truncated;
           });
+      final cache = context.read<FileIndexCacheService?>();
+      final bridgeId = bridge.currentBridgeCacheId;
+      if (cache != null && bridgeId != null) {
+        unawaited(cache.loadFrecency(bridgeId, instructionProjectPath));
+      }
       bridge.requestProjectFileList(instructionProjectPath, liveOnly: true);
       return sub.cancel;
     }, [bridge, bridge?.connectionEpoch, instructionProjectPath]);

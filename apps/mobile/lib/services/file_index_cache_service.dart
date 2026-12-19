@@ -270,6 +270,68 @@ class FileIndexCacheService {
     if (filePath.isEmpty) return;
     final effectiveNow = now ?? _clock();
     final key = (bridgeId, projectPath);
+    final hadLoadedCache = _frecencyCache.containsKey(key);
+    if (hadLoadedCache) {
+      _upsertFrecencyInMemory(key, filePath, effectiveNow);
+    }
+
+    try {
+      final db = await _dbService.database;
+      if (db == null) {
+        if (!hadLoadedCache) {
+          _upsertFrecencyInMemory(key, filePath, effectiveNow);
+        }
+        return;
+      }
+      final nowMs = effectiveNow.millisecondsSinceEpoch;
+      await db.transaction((txn) async {
+        await txn.rawInsert(
+          '''
+          INSERT INTO file_mention_frecency (
+            bridge_id, project_path, file_path, use_count, last_used_at
+          ) VALUES (?, ?, ?, 1, ?)
+          ON CONFLICT(bridge_id, project_path, file_path) DO UPDATE SET
+            use_count = use_count + 1,
+            last_used_at = excluded.last_used_at
+          ''',
+          [bridgeId, projectPath, filePath, nowMs],
+        );
+        await txn.rawDelete(
+          '''
+          DELETE FROM file_mention_frecency
+          WHERE bridge_id = ? AND project_path = ?
+            AND file_path NOT IN (
+              SELECT file_path FROM file_mention_frecency
+              WHERE bridge_id = ? AND project_path = ?
+              ORDER BY last_used_at DESC, use_count DESC, file_path ASC
+              LIMIT ?
+            )
+          ''',
+          [
+            bridgeId,
+            projectPath,
+            bridgeId,
+            projectPath,
+            maxFrecencyRowsPerScope,
+          ],
+        );
+      });
+      if (!hadLoadedCache) {
+        await loadFrecency(bridgeId, projectPath);
+      }
+    } catch (e) {
+      logger.warning('[FileIndexCacheService] recordMention failed', e);
+      if (!hadLoadedCache) {
+        _upsertFrecencyInMemory(key, filePath, effectiveNow);
+      }
+    }
+  }
+
+  void _upsertFrecencyInMemory(
+    (String, String) key,
+    String filePath,
+    DateTime effectiveNow,
+  ) {
     final current = List<FileFrecencyEntry>.of(
       _frecencyCache[key] ?? const <FileFrecencyEntry>[],
     );
@@ -305,45 +367,5 @@ class FileIndexCacheService {
       current.removeRange(maxFrecencyRowsPerScope, current.length);
     }
     _frecencyCache[key] = current;
-
-    try {
-      final db = await _dbService.database;
-      if (db == null) return;
-      final nowMs = effectiveNow.millisecondsSinceEpoch;
-      await db.transaction((txn) async {
-        await txn.rawInsert(
-          '''
-          INSERT INTO file_mention_frecency (
-            bridge_id, project_path, file_path, use_count, last_used_at
-          ) VALUES (?, ?, ?, 1, ?)
-          ON CONFLICT(bridge_id, project_path, file_path) DO UPDATE SET
-            use_count = use_count + 1,
-            last_used_at = excluded.last_used_at
-          ''',
-          [bridgeId, projectPath, filePath, nowMs],
-        );
-        await txn.rawDelete(
-          '''
-          DELETE FROM file_mention_frecency
-          WHERE bridge_id = ? AND project_path = ?
-            AND file_path NOT IN (
-              SELECT file_path FROM file_mention_frecency
-              WHERE bridge_id = ? AND project_path = ?
-              ORDER BY last_used_at DESC, use_count DESC, file_path ASC
-              LIMIT ?
-            )
-          ''',
-          [
-            bridgeId,
-            projectPath,
-            bridgeId,
-            projectPath,
-            maxFrecencyRowsPerScope,
-          ],
-        );
-      });
-    } catch (e) {
-      logger.warning('[FileIndexCacheService] recordMention failed', e);
-    }
   }
 }

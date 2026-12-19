@@ -265,7 +265,8 @@ List<FileMentionMatch> rankFileMentions(
     return _rankEmptyQuery(index, frecencyScores, limit);
   }
 
-  final q = qRaw.toLowerCase();
+  final qLower = qRaw.toLowerCase();
+  final q = qLower.length == qRaw.length ? qLower : _foldSameLength(qRaw);
   final qLen = q.length;
   final hasUpper = qRaw != q;
   final qHasDot = q.contains('.');

@@ -184,6 +184,20 @@ void main() {
       ]);
     });
 
+    test('handles length-expanding Unicode queries like Turkish İ safely', () {
+      final index = FileMentionSearchIndex.fromPaths([
+        'docs/İstanbul.md',
+        'characters/Sobaya.jpg',
+      ]);
+
+      final results = rankFileMentions(index, 'İ');
+      expect(results.map((m) => m.path), contains('docs/İstanbul.md'));
+
+      final multi = rankFileMentions(index, 'İs');
+      expect(multi, isNotEmpty);
+      expect(multi.first.path, 'docs/İstanbul.md');
+    });
+
     test('ranks 36,000 entries well under 50ms', () {
       final paths = List<String>.generate(36000, (i) {
         if (i == 5798) return 'characters/Sobaya.jpg';
@@ -243,6 +257,45 @@ void main() {
       expect(secondResult, isNotNull);
       expect(secondResult!.first.path, 'characters/Sobaya.jpg');
     });
+
+    test(
+      'survives Turkish İ query and drops stale results on shrink',
+      () async {
+        final runner = FileMentionSearchRunner();
+        addTearDown(runner.dispose);
+
+        final largePaths = List<String>.generate(6000, (i) {
+          if (i == 5500) return 'characters/Sobaya.jpg';
+          if (i == 5501) return 'docs/İstanbul.md';
+          return 'assets/dir_${i ~/ 200}/file_$i.png';
+        });
+        runner.updatePaths(largePaths);
+
+        List<FileMentionMatch>? unicodeResult;
+        runner.search(query: 'İs', onResults: (m) => unicodeResult = m);
+        final d1 = DateTime.now().add(const Duration(seconds: 5));
+        while (unicodeResult == null && DateTime.now().isBefore(d1)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(unicodeResult, isNotNull);
+
+        // Worker must remain healthy after the Unicode query.
+        List<FileMentionMatch>? afterResult;
+        runner.search(query: 'sobaya', onResults: (m) => afterResult = m);
+        final d2 = DateTime.now().add(const Duration(seconds: 5));
+        while (afterResult == null && DateTime.now().isBefore(d2)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(afterResult?.first.path, 'characters/Sobaya.jpg');
+
+        // Transitioning from >5000 to <=5000 must drop any in-flight worker reply.
+        List<FileMentionMatch>? staleResult;
+        runner.search(query: 'file_1', onResults: (m) => staleResult = m);
+        runner.updatePaths(const ['small/a.dart']);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(staleResult, isNull);
+      },
+    );
   });
 
   group('extractFileMentionQuery', () {

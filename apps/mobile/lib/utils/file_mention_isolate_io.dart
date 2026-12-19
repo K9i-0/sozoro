@@ -19,6 +19,8 @@ class FileMentionSearchRunner {
 
   Isolate? _isolate;
   ReceivePort? _receivePort;
+  ReceivePort? _errorPort;
+  ReceivePort? _exitPort;
   SendPort? _workerPort;
   bool _spawning = false;
   bool _disposed = false;
@@ -41,9 +43,9 @@ class FileMentionSearchRunner {
           ? FileMentionSearchIndex.empty
           : FileMentionSearchIndex.fromPaths(paths);
       _pendingPaths = null;
-      _pendingSearch = null;
-      // Bump sequence so any in-flight isolate response is ignored.
-      _seq++;
+      cancelPending();
+      // Drop any large cached index retained by an inactive worker isolate.
+      _workerPort?.send((_cmdSetPaths, const <String>[]));
       return;
     }
 
@@ -101,14 +103,47 @@ class FileMentionSearchRunner {
     _pendingSearch = null;
   }
 
+  void _resetWorkerState({required bool notifyPending}) {
+    _spawning = false;
+    _workerPort = null;
+    _isolate = null;
+    _receivePort?.close();
+    _receivePort = null;
+    _errorPort?.close();
+    _errorPort = null;
+    _exitPort?.close();
+    _exitPort = null;
+    if (notifyPending && !_disposed) {
+      final callback = _latestCallback;
+      _latestCallback = null;
+      _pendingSearch = null;
+      callback?.call(const []);
+    }
+  }
+
   void _ensureIsolate() {
     if (_spawning || _workerPort != null || _disposed) return;
     _spawning = true;
     final receivePort = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
     _receivePort = receivePort;
+    _errorPort = errorPort;
+    _exitPort = exitPort;
+
+    errorPort.listen((Object? _) {
+      if (_disposed || !identical(_errorPort, errorPort)) return;
+      _isolate?.kill(priority: Isolate.immediate);
+      _resetWorkerState(notifyPending: true);
+    });
+
+    exitPort.listen((Object? _) {
+      if (_disposed || !identical(_exitPort, exitPort)) return;
+      _resetWorkerState(notifyPending: true);
+    });
 
     receivePort.listen((message) {
-      if (_disposed) return;
+      if (_disposed || !identical(_receivePort, receivePort)) return;
       if (message is SendPort) {
         _workerPort = message;
         final pendingPaths = _pendingPaths;
@@ -149,26 +184,29 @@ class FileMentionSearchRunner {
     });
 
     unawaited(
-      Isolate.spawn(_workerMain, receivePort.sendPort)
+      Isolate.spawn(
+            _workerMain,
+            receivePort.sendPort,
+            onError: errorPort.sendPort,
+            onExit: exitPort.sendPort,
+          )
           .then((isolate) {
-            _spawning = false;
-            if (_disposed) {
+            if (_disposed || !identical(_receivePort, receivePort)) {
               isolate.kill(priority: Isolate.immediate);
               return;
             }
+            _spawning = false;
             _isolate = isolate;
           })
           .catchError((Object _) {
-            _spawning = false;
-            if (_disposed) return;
+            if (_disposed || !identical(_receivePort, receivePort)) return;
+            final pending = _pendingSearch;
+            final callback = _latestCallback;
+            _resetWorkerState(notifyPending: false);
             // Fallback to synchronous search if isolate spawn fails.
             _useIsolate = false;
             _syncIndex = FileMentionSearchIndex.fromPaths(_paths);
-            final pending = _pendingSearch;
-            _pendingSearch = null;
             if (pending != null && pending.seq == _activeSeq) {
-              final callback = _latestCallback;
-              _latestCallback = null;
               callback?.call(
                 rankFileMentions(
                   _syncIndex,
@@ -189,14 +227,12 @@ class FileMentionSearchRunner {
     _pendingPaths = null;
     _pendingSearch = null;
     final port = _workerPort;
-    _workerPort = null;
+    final isolate = _isolate;
+    _resetWorkerState(notifyPending: false);
     if (port != null) {
       port.send((_cmdDispose,));
     }
-    _isolate?.kill(priority: Isolate.immediate);
-    _isolate = null;
-    _receivePort?.close();
-    _receivePort = null;
+    isolate?.kill(priority: Isolate.immediate);
   }
 }
 
@@ -206,27 +242,44 @@ void _workerMain(SendPort mainPort) {
   var index = FileMentionSearchIndex.empty;
 
   workerPort.listen((message) {
-    if (message is (int, List<String>) && message.$1 == _cmdSetPaths) {
-      index = FileMentionSearchIndex.fromPaths(message.$2);
-      return;
-    }
-    if (message is (int, int, String, Map<String, double>, int) &&
-        message.$1 == _cmdSearch) {
-      final (_, seq, query, frecency, limit) = message;
-      final matches = rankFileMentions(
-        index,
-        query,
-        frecencyScores: frecency,
-        limit: limit,
-      );
-      final paths = [for (final m in matches) m.path];
-      final scores = [for (final m in matches) m.rankScore];
-      final indices = [for (final m in matches) m.matchIndices];
-      mainPort.send((seq, paths, scores, indices));
-      return;
-    }
-    if (message is (int,) && message.$1 == _cmdDispose) {
-      workerPort.close();
+    try {
+      if (message is (int, List<String>) && message.$1 == _cmdSetPaths) {
+        index = message.$2.isEmpty
+            ? FileMentionSearchIndex.empty
+            : FileMentionSearchIndex.fromPaths(message.$2);
+        return;
+      }
+      if (message is (int, int, String, Map<String, double>, int) &&
+          message.$1 == _cmdSearch) {
+        final (_, seq, query, frecency, limit) = message;
+        try {
+          final matches = rankFileMentions(
+            index,
+            query,
+            frecencyScores: frecency,
+            limit: limit,
+          );
+          final paths = [for (final m in matches) m.path];
+          final scores = [for (final m in matches) m.rankScore];
+          final indices = [for (final m in matches) m.matchIndices];
+          mainPort.send((seq, paths, scores, indices));
+        } catch (_) {
+          mainPort.send((
+            seq,
+            const <String>[],
+            const <double>[],
+            const <List<int>>[],
+          ));
+        }
+        return;
+      }
+      if (message is (int,) && message.$1 == _cmdDispose) {
+        workerPort.close();
+      }
+    } catch (_) {
+      if (message is (int, List<String>) && message.$1 == _cmdSetPaths) {
+        index = FileMentionSearchIndex.empty;
+      }
     }
   });
 }

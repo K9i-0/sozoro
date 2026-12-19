@@ -222,5 +222,45 @@ void main() {
       expect(reloaded, hasLength(500));
       expect(reloaded.first.filePath, 'file_509.dart');
     });
+
+    test('roundtrips filenames containing newline via NUL delimiter', () async {
+      final dbService = DatabaseService();
+      addTearDown(dbService.close);
+      final cache = FileIndexCacheService(dbService);
+      final files = ['dir/line1\nline2.txt', 'characters/Sobaya.jpg'];
+
+      await cache.saveIndex(
+        bridgeId: 'bridge-a',
+        projectPath: '/repo',
+        revision: 'rev-nl',
+        files: files,
+        totalFiles: files.length,
+      );
+
+      final loaded = await FileIndexCacheService(dbService)
+          .loadIndex('bridge-a', '/repo');
+      expect(loaded?.files, files);
+    });
+
+    test(
+      'recordMention before loadFrecency preserves persisted rows',
+      () async {
+        var clockNow = DateTime.utc(2026, 12, 19);
+        final dbService = DatabaseService();
+        addTearDown(dbService.close);
+        final writer = FileIndexCacheService(dbService, clock: () => clockNow);
+        await writer.recordMention('b1', '/repo', 'first.dart');
+
+        // New cache instance has not called loadFrecency yet.
+        clockNow = clockNow.add(const Duration(minutes: 1));
+        final fresh = FileIndexCacheService(dbService, clock: () => clockNow);
+        await fresh.recordMention('b1', '/repo', 'second.dart');
+
+        final scores = fresh.getFrecencyScoresSync('b1', '/repo');
+        expect(scores.keys, containsAll(['first.dart', 'second.dart']));
+        expect(scores['first.dart'], greaterThan(0));
+        expect(scores['second.dart'], greaterThan(0));
+      },
+    );
   });
 }

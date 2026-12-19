@@ -945,10 +945,9 @@ class BridgeService implements BridgeServiceBase {
     this.galleryRequestTimeout = const Duration(seconds: 10),
     this.legacyWorktreeRemoveRequestTimeout = const Duration(seconds: 10),
     this.staleConnectAttemptAge = const Duration(seconds: 2),
-    FileIndexCacheService? fileIndexCache,
+    this._fileIndexCache,
     WebSocketChannel Function(Uri uri)? channelFactory,
-  }) : _fileIndexCache = fileIndexCache,
-       _channelFactory = channelFactory ?? WebSocketChannel.connect {
+  }) : _channelFactory = channelFactory ?? WebSocketChannel.connect {
     unawaited(_ensureOfflineQueueRestored());
   }
 
@@ -2219,6 +2218,7 @@ class BridgeService implements BridgeServiceBase {
     }
     _worktreeRemoveTimeoutTimers.clear();
     for (final state in _fileListScopeStates.values) {
+      state.epoch = null;
       state.message = const FileListMessage(files: []);
       state.controller.add(state.message);
     }
@@ -5465,15 +5465,36 @@ class BridgeService implements BridgeServiceBase {
         return;
     }
 
-    final revision = response.revision ?? existingRaw?.revision;
+    final cache = _fileIndexCache;
+    final cachedEntry = bridgeId != null && cache != null
+        ? cache.getCachedIndexSync(bridgeId, resolved.projectPath)
+        : null;
+    final String? revision;
+    if (response.mode == 'full') {
+      revision = response.revision;
+      if (revision == null) {
+        _rawFileIndexByProject.remove(resolved.projectPath);
+      }
+    } else {
+      final matchingRawRevision =
+          existingRaw != null && existingRaw.bridgeId == bridgeId
+          ? existingRaw.revision
+          : cachedEntry?.revision;
+      revision = response.revision ?? matchingRawRevision;
+    }
     if (revision != null) {
       _rawFileIndexByProject[resolved.projectPath] = (
         bridgeId: bridgeId,
         revision: revision,
         files: rawFiles,
       );
-      final cache = _fileIndexCache;
-      if (bridgeId != null && cache != null) {
+      final unchangedMatchesCache =
+          response.mode == 'unchanged' &&
+          cachedEntry != null &&
+          cachedEntry.revision == revision &&
+          cachedEntry.truncated == response.truncated &&
+          cachedEntry.totalFiles == response.totalFiles;
+      if (bridgeId != null && cache != null && !unchangedMatchesCache) {
         unawaited(
           cache.saveIndex(
             bridgeId: bridgeId,
