@@ -558,6 +558,20 @@ export type ClientMessage =
       proofToken: string;
     }
   | {
+      type: "check_local_bridge";
+      requestId: string;
+      proofPort: number;
+      proofToken: string;
+    }
+  | {
+      type: "open_file_local";
+      projectPath: string;
+      filePath: string;
+      requestId: string;
+      proofPort: number;
+      proofToken: string;
+    }
+  | {
       type: "reveal_file";
       projectPath: string;
       filePath: string;
@@ -1408,6 +1422,21 @@ export type ServerMessage =
       type: "reveal_file_result";
       requestId: string;
       errorCode?: "not_local_mac" | "path_not_allowed" | "reveal_failed";
+    }
+  | {
+      type: "local_bridge_check_result";
+      requestId: string;
+      isLocal: boolean;
+      platform?: string;
+    }
+  | {
+      type: "open_file_result";
+      requestId: string;
+      errorCode?:
+        | "not_local_mac"
+        | "path_not_allowed"
+        | "unsafe_file_type"
+        | "open_failed";
     }
   | {
       type: "file_content";
@@ -2846,7 +2875,19 @@ export function parseClientMessage(data: string): ClientMessage | null {
         )
           return null;
         break;
+      case "check_local_bridge":
+        if (
+          !hasOnlyKeys(["type", "requestId", "proofPort", "proofToken"]) ||
+          typeof msg.requestId !== "string" ||
+          msg.requestId.trim().length === 0 ||
+          msg.requestId.length > 4096 ||
+          msg.requestId.includes("\0") ||
+          typeof msg.proofPort !== "number" || !Number.isInteger(msg.proofPort) || msg.proofPort < 1024 || msg.proofPort > 65535 ||
+          typeof msg.proofToken !== "string" || !/^[a-f0-9]{64}$/.test(msg.proofToken)
+        ) return null;
+        break;
       case "reveal_file_local":
+      case "open_file_local":
         if (
           !hasOnlyKeys(["type", "projectPath", "filePath", "requestId", "proofPort", "proofToken"]) ||
           ![msg.projectPath, msg.filePath, msg.requestId].every(

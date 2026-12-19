@@ -6,6 +6,8 @@ import { WebSocket } from "ws";
 import { textPreview } from "../../text-preview.js";
 import {
   consumeFinderProof,
+  isSafeExternalOpenPath,
+  openFileExternally,
   verifyFinderSocketProof,
   revealInFinder,
 } from "../../finder-reveal.js";
@@ -110,6 +112,69 @@ export async function handleRevealFileLocal(
       reply();
     } catch {
       reply("reveal_failed");
+    }
+  })();
+}
+
+export async function handleCheckLocalBridge(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "check_local_bridge" }>,
+  ws: WebSocket,
+): Promise<void> {
+  void (async () => {
+    const isLocal = await verifyFinderSocketProof(msg.proofPort, msg.proofToken);
+    server.send(ws, {
+      type: "local_bridge_check_result",
+      requestId: msg.requestId,
+      isLocal,
+      ...(isLocal ? { platform: server.platform } : {}),
+    });
+  })();
+}
+
+export async function handleOpenFileLocal(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "open_file_local" }>,
+  ws: WebSocket,
+): Promise<void> {
+  void (async () => {
+    const reply = (
+      errorCode?:
+        | "not_local_mac"
+        | "path_not_allowed"
+        | "unsafe_file_type"
+        | "open_failed",
+    ) => server.send(ws, {
+      type: "open_file_result",
+      requestId: msg.requestId,
+      ...(errorCode ? { errorCode } : {}),
+    });
+    if (
+      server.platform !== "darwin" ||
+      !(await verifyFinderSocketProof(msg.proofPort, msg.proofToken))
+    ) {
+      reply("not_local_mac");
+      return;
+    }
+    try {
+      const path = resolve(msg.projectPath, msg.filePath);
+      if (!isPathReadable(server, path)) {
+        reply("path_not_allowed");
+        return;
+      }
+      const canonicalPath = await realpath(path);
+      if (!(await isCanonicalPathReadable(server, canonicalPath))) {
+        reply("path_not_allowed");
+        return;
+      }
+      if (!(await isSafeExternalOpenPath(canonicalPath))) {
+        reply("unsafe_file_type");
+        return;
+      }
+      await openFileExternally(canonicalPath);
+      reply();
+    } catch {
+      reply("open_failed");
     }
   })();
 }

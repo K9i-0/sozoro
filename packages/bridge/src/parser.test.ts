@@ -72,6 +72,31 @@ describe("parseClientMessage", () => {
       expect(parseClientMessage(JSON.stringify({ ...request, ...patch }))).toBeNull();
     }
   });
+  it("validates check_local_bridge and open_file_local requests strictly", () => {
+    const checkRequest = { type: "check_local_bridge", requestId: "check-1",
+      proofPort: 54321, proofToken: "a".repeat(64) };
+    expect(parseClientMessage(JSON.stringify(checkRequest))).toEqual(checkRequest);
+    for (const patch of [{ requestId: undefined }, { requestId: "" }, { requestId: " " },
+      { requestId: "r\0x" }, { requestId: "r".repeat(4097) },
+      { proofPort: 1023 }, { proofPort: 65536 }, { proofPort: "54321" }, { proofPort: 54321.5 },
+      { proofToken: undefined }, { proofToken: "a".repeat(63) }, { proofToken: "A".repeat(64) },
+      { projectPath: "/p" }, { extra: true }]) {
+      expect(parseClientMessage(JSON.stringify({ ...checkRequest, ...patch }))).toBeNull();
+    }
+
+    const openRequest = { type: "open_file_local", projectPath: "/p", filePath: "index.html",
+      requestId: "open-1", proofPort: 54321, proofToken: "b".repeat(64) };
+    expect(parseClientMessage(JSON.stringify(openRequest))).toEqual(openRequest);
+    for (const patch of [{ projectPath: undefined }, { projectPath: "   " }, { projectPath: "/p\0" },
+      { projectPath: "p".repeat(4097) }, { filePath: undefined }, { filePath: "" },
+      { filePath: "x\0y" }, { filePath: "f".repeat(4097) }, { requestId: undefined },
+      { requestId: "   " }, { requestId: "r".repeat(4097) }, { requestId: "r\0" },
+      { proofPort: 1023 }, { proofPort: 65536 }, { proofPort: 1234.5 }, { proofPort: "12345" },
+      { proofToken: undefined }, { proofToken: "bad" }, { proofToken: "b".repeat(65) },
+      { proofHost: "127.0.0.1" }, { extra: 1 }]) {
+      expect(parseClientMessage(JSON.stringify({ ...openRequest, ...patch }))).toBeNull();
+    }
+  });
   it("validates Finder reveal requests and their locality proof", () => {
     const request = { type: "reveal_file", projectPath: "/p", filePath: "video.mp4",
       requestId: "reveal-1", proofPath: "/tmp/ccpocket-finder-abc/proof", proofToken: "a".repeat(64) };
@@ -2742,6 +2767,81 @@ describe("parseClientMessage field contracts", () => {
           { sessionId: "   " },
           { sessionId: "s".repeat(513) },
           { limit: 10 },
+        ],
+      },
+    );
+  });
+
+  it("check_local_bridge request, port and token limits", () => {
+    expectContract(
+      {
+        type: "check_local_bridge",
+        requestId: "c1",
+        proofPort: 54321,
+        proofToken: "a".repeat(64),
+      },
+      {
+        accept: [
+          { proofPort: 1024 },
+          { proofPort: 65535 },
+          { requestId: "r".repeat(128) },
+          { proofToken: "0123456789abcdef".repeat(4) },
+        ],
+        reject: [
+          { proofPort: 1023 },
+          { proofPort: 65536 },
+          { proofPort: 1024.5 },
+          { requestId: undefined },
+          { requestId: "   " },
+          { requestId: "r\0" },
+          { requestId: "r".repeat(129) },
+          { requestId: "r".repeat(4097) },
+          { proofToken: undefined },
+          { proofToken: "a".repeat(63) },
+          { proofToken: "a".repeat(65) },
+          { proofToken: "A".repeat(64) },
+          { filePath: "index.html" },
+        ],
+      },
+    );
+  });
+
+  it("open_file_local path, port and token limits", () => {
+    expectContract(
+      {
+        type: "open_file_local",
+        projectPath: "/p",
+        filePath: "index.html",
+        requestId: "o1",
+        proofPort: 54321,
+        proofToken: "a".repeat(64),
+      },
+      {
+        accept: [
+          { proofPort: 1024 },
+          { proofPort: 65535 },
+          { filePath: "f".repeat(4096) },
+          { proofToken: "0123456789abcdef".repeat(4) },
+        ],
+        reject: [
+          { proofPort: 1023 },
+          { proofPort: 65536 },
+          { projectPath: undefined },
+          { projectPath: 5 },
+          { projectPath: "   " },
+          { projectPath: "/p\0" },
+          { projectPath: "p".repeat(4097) },
+          { filePath: undefined },
+          { filePath: "f".repeat(4097) },
+          { requestId: undefined },
+          { requestId: "r\0" },
+          { proofToken: undefined },
+          { proofToken: "a".repeat(63) },
+          { proofToken: "a".repeat(65) },
+          { proofToken: `x${"a".repeat(64)}` },
+          { proofToken: `${"a".repeat(64)}x` },
+          { proofToken: "A".repeat(64) },
+          { command: "open" },
         ],
       },
     );

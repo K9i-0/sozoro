@@ -192,6 +192,8 @@ import {
   handlePrepareFileUpload,
   handleFinalizeFileUpload,
   handleCancelFileUpload,
+  handleCheckLocalBridge,
+  handleOpenFileLocal,
   handleRevealFileLocal,
   handleReadFile,
   handleReadFileForEdit,
@@ -1856,6 +1858,14 @@ export class BridgeWebSocketServer {
 
       case "cancel_file_upload":
         await handleCancelFileUpload(this, msg, ws);
+        break;
+
+      case "check_local_bridge":
+        await handleCheckLocalBridge(this, msg, ws);
+        break;
+
+      case "open_file_local":
+        await handleOpenFileLocal(this, msg, ws);
         break;
 
       case "reveal_file_local":

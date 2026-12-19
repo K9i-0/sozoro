@@ -1,9 +1,16 @@
-import { mkdtemp, writeFile, rm, symlink, utimes } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, writeFile, rm, symlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { consumeFinderProof, verifyFinderSocketProof, revealInFinder } from "./finder-reveal.js";
+import {
+  consumeFinderProof,
+  isBlockedExternalOpenFileName,
+  isSafeExternalOpenPath,
+  openFileExternally,
+  verifyFinderSocketProof,
+  revealInFinder,
+} from "./finder-reveal.js";
 
 const execMock = vi.hoisted(() => vi.fn((_file, _args, _options, callback) => callback(null, "", "")));
 vi.mock("node:child_process", () => ({ execFile: execMock }));
@@ -103,5 +110,109 @@ describe.skipIf(process.platform === "win32")("Finder locality proof", () => {
     await revealInFinder('/tmp/動画 $(touch unwanted).mp4');
     expect(execMock).toHaveBeenCalledWith('/usr/bin/open', ['-R', '/tmp/動画 $(touch unwanted).mp4'],
       { timeout: 5000 }, expect.any(Function));
+  });
+});
+
+describe.skipIf(process.platform === "win32")("External file open guards", () => {
+  async function makeDir(): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), "ccpocket-open-"));
+    directories.push(dir);
+    return dir;
+  }
+
+  it("blocks relative paths, bundles, extensionless names, dotfiles, trailing dots, and dangerous extensions", () => {
+    for (const blocked of [
+      "relative/index.html",
+      "/tmp/MyApp.app",
+      "/tmp/MyApp.APP/Contents/Resources/index.html",
+      "/tmp/Action.workflow/Contents/Info.plist",
+      "/tmp/Installer.pkg",
+      "/tmp/README",
+      "/tmp/.env",
+      "/tmp/index.",
+      "/tmp/run.sh",
+      "/tmp/script.COMMAND",
+      "/tmp/archive.dmg",
+      "/tmp/link.webloc",
+      "/tmp/tool.exe",
+      "/tmp/app.jar",
+      "/tmp/lib.dylib",
+      "/tmp/cert.p12",
+    ]) {
+      expect(isBlockedExternalOpenFileName(blocked), blocked).toBe(true);
+    }
+
+    for (const allowed of [
+      "/tmp/index.html",
+      "/tmp/report.pdf",
+      "/tmp/photo.PNG",
+      "/tmp/script.py",
+      "/tmp/notes.md",
+      "/tmp/.config.html",
+    ]) {
+      expect(isBlockedExternalOpenFileName(allowed), allowed).toBe(false);
+    }
+  });
+
+  it("allows safe regular files and executable allowlisted documents", async () => {
+    const dir = await makeDir();
+    for (const name of ["index.html", "doc.pdf", "image.png", "main.py"]) {
+      const path = join(dir, name);
+      await writeFile(path, "fixture", { mode: 0o644 });
+      expect(await isSafeExternalOpenPath(path), name).toBe(true);
+    }
+
+    const execHtml = join(dir, "exec.html");
+    await writeFile(execHtml, "<h1>ok</h1>", { mode: 0o755 });
+    await chmod(execHtml, 0o755);
+    expect(await isSafeExternalOpenPath(execHtml)).toBe(true);
+  });
+
+  it("rejects dangerous extensions, bundles, directories, extensionless files, dotfiles, and executable code files", async () => {
+    const dir = await makeDir();
+
+    for (const name of ["run.sh", "launch.command", "README", ".env"]) {
+      const path = join(dir, name);
+      await writeFile(path, "fixture", { mode: 0o644 });
+      expect(await isSafeExternalOpenPath(path), name).toBe(false);
+    }
+
+    const execPy = join(dir, "script.py");
+    await writeFile(execPy, "print(1)", { mode: 0o755 });
+    await chmod(execPy, 0o755);
+    expect(await isSafeExternalOpenPath(execPy)).toBe(false);
+
+    const htmlDir = join(dir, "folder.html");
+    await mkdir(htmlDir);
+    expect(await isSafeExternalOpenPath(htmlDir)).toBe(false);
+
+    const appBundle = join(dir, "Fake.app");
+    const appInnerDir = join(appBundle, "Contents", "Resources");
+    await mkdir(appInnerDir, { recursive: true });
+    const appInnerHtml = join(appInnerDir, "index.html");
+    await writeFile(appInnerHtml, "<h1>inside app</h1>");
+    expect(await isSafeExternalOpenPath(appBundle)).toBe(false);
+    expect(await isSafeExternalOpenPath(appInnerHtml)).toBe(false);
+  });
+
+  it("propagates stat errors for missing files", async () => {
+    const dir = await makeDir();
+    await expect(isSafeExternalOpenPath(join(dir, "missing.html"))).rejects.toThrow();
+  });
+
+  it("passes canonical POSIX paths to /usr/bin/open without a shell and rejects non-absolute paths", async () => {
+    await expect(openFileExternally("relative/index.html")).rejects.toThrow(
+      "Expected absolute POSIX path",
+    );
+    expect(execMock).not.toHaveBeenCalled();
+
+    const target = "/tmp/レポート $(touch unwanted).html";
+    await openFileExternally(target);
+    expect(execMock).toHaveBeenCalledWith(
+      "/usr/bin/open",
+      [target],
+      { timeout: 5000 },
+      expect.any(Function),
+    );
   });
 });

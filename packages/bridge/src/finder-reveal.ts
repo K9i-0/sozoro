@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { open, realpath, stat, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createConnection } from "node:net";
-import { basename, dirname, isAbsolute } from "node:path";
+import { basename, dirname, extname, isAbsolute } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -62,7 +62,194 @@ export async function consumeFinderProof(path: string, token: string): Promise<b
   }
 }
 
+const MACOS_BUNDLE_EXTENSIONS = new Set([
+  ".app",
+  ".workflow",
+  ".action",
+  ".pkg",
+  ".mpkg",
+  ".scptd",
+  ".prefpane",
+  ".qlgenerator",
+  ".plugin",
+  ".bundle",
+  ".kext",
+  ".saver",
+  ".framework",
+]);
+
+const BLOCKED_EXTERNAL_OPEN_EXTENSIONS = new Set([
+  ".app",
+  ".command",
+  ".tool",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".csh",
+  ".tcsh",
+  ".ksh",
+  ".fish",
+  ".scpt",
+  ".scptd",
+  ".applescript",
+  ".osascript",
+  ".workflow",
+  ".action",
+  ".terminal",
+  ".term",
+  ".pkg",
+  ".mpkg",
+  ".dmg",
+  ".iso",
+  ".img",
+  ".sparseimage",
+  ".sparsebundle",
+  ".mobileconfig",
+  ".provisionprofile",
+  ".inetloc",
+  ".webloc",
+  ".fileloc",
+  ".url",
+  ".jar",
+  ".jnlp",
+  ".war",
+  ".ear",
+  ".class",
+  ".exe",
+  ".msi",
+  ".msp",
+  ".msu",
+  ".bat",
+  ".cmd",
+  ".com",
+  ".ps1",
+  ".psm1",
+  ".psd1",
+  ".vbs",
+  ".vbe",
+  ".wsf",
+  ".wsh",
+  ".hta",
+  ".scr",
+  ".pif",
+  ".cpl",
+  ".lnk",
+  ".reg",
+  ".inf",
+  ".desktop",
+  ".appimage",
+  ".flatpakref",
+  ".deb",
+  ".rpm",
+  ".bin",
+  ".run",
+  ".out",
+  ".so",
+  ".dylib",
+  ".dll",
+  ".macho",
+  ".o",
+  ".cer",
+  ".crt",
+  ".p12",
+  ".pfx",
+]);
+
+const EXEC_BIT_ALLOWED_EXTENSIONS = new Set([
+  ".html",
+  ".htm",
+  ".pdf",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".avif",
+  ".heic",
+  ".bmp",
+  ".ico",
+  ".tiff",
+  ".tif",
+  ".svg",
+  ".mp4",
+  ".mov",
+  ".m4v",
+  ".webm",
+  ".mkv",
+  ".avi",
+  ".mp3",
+  ".m4a",
+  ".wav",
+  ".aac",
+  ".flac",
+  ".ogg",
+  ".opus",
+  ".csv",
+  ".tsv",
+  ".txt",
+  ".md",
+  ".markdown",
+  ".rtf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".odt",
+  ".ods",
+  ".odp",
+  ".pages",
+  ".numbers",
+  ".key",
+  ".epub",
+  ".psd",
+  ".ai",
+  ".sketch",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".xml",
+  ".toml",
+]);
+
+/** Pure filename/path check blocking bundles, extensionless files, dotfiles, and dangerous extensions. */
+export function isBlockedExternalOpenFileName(filePath: string): boolean {
+  if (!isAbsolute(filePath)) return true;
+  if (
+    filePath.split("/").some((segment) =>
+      MACOS_BUNDLE_EXTENSIONS.has(extname(segment).toLowerCase())
+    )
+  ) {
+    return true;
+  }
+  const base = basename(filePath);
+  const ext = extname(base).toLowerCase();
+  if (ext === "" || ext === ".") return true;
+  return BLOCKED_EXTERNAL_OPEN_EXTENSIONS.has(ext);
+}
+
+/** Check whether a canonical path is a regular, non-executable file safe to pass to `/usr/bin/open`. */
+export async function isSafeExternalOpenPath(canonicalPath: string): Promise<boolean> {
+  if (isBlockedExternalOpenFileName(canonicalPath)) return false;
+  const info = await stat(canonicalPath);
+  if (!info.isFile()) return false;
+  if ((info.mode & 0o111) !== 0) {
+    const ext = extname(basename(canonicalPath)).toLowerCase();
+    return EXEC_BIT_ALLOWED_EXTENSIONS.has(ext);
+  }
+  return true;
+}
+
 /** Reveal only; never execute or open the file with its associated application. */
 export async function revealInFinder(canonicalPath: string): Promise<void> {
   await execFileAsync("/usr/bin/open", ["-R", canonicalPath], { timeout: 5000 });
+}
+
+/** Open a validated local file with its default macOS application without a shell. */
+export async function openFileExternally(canonicalPath: string): Promise<void> {
+  if (!canonicalPath.startsWith("/")) {
+    throw new Error("Expected absolute POSIX path");
+  }
+  await execFileAsync("/usr/bin/open", [canonicalPath], { timeout: 5000 });
 }

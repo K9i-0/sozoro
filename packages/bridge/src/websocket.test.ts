@@ -47,6 +47,7 @@ const {
   consumeFinderProofMock,
   verifyFinderSocketProofMock,
   revealInFinderMock,
+  openFileExternallyMock,
 } = vi.hoisted(() => ({
   getSessionHistoryMock: vi.fn(),
   getCodexSessionHistoryMock: vi.fn(),
@@ -67,13 +68,19 @@ const {
   consumeFinderProofMock: vi.fn(),
   verifyFinderSocketProofMock: vi.fn(),
   revealInFinderMock: vi.fn(),
+  openFileExternallyMock: vi.fn(),
 }));
 
-vi.mock("./finder-reveal.js", () => ({
-  consumeFinderProof: consumeFinderProofMock,
-  verifyFinderSocketProof: verifyFinderSocketProofMock,
-  revealInFinder: revealInFinderMock,
-}));
+vi.mock("./finder-reveal.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./finder-reveal.js")>();
+  return {
+    ...actual,
+    consumeFinderProof: consumeFinderProofMock,
+    verifyFinderSocketProof: verifyFinderSocketProofMock,
+    revealInFinder: revealInFinderMock,
+    openFileExternally: openFileExternallyMock,
+  };
+});
 
 vi.mock("./sessions-index.js", () => ({
   normalizeWorktreePath: (p: string) =>
@@ -642,6 +649,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     consumeFinderProofMock.mockReset().mockResolvedValue(true);
     verifyFinderSocketProofMock.mockReset().mockResolvedValue(true);
     revealInFinderMock.mockReset().mockResolvedValue(undefined);
+    openFileExternallyMock.mockReset().mockResolvedValue(undefined);
     getAllRecentSessionsMock.mockResolvedValue({ sessions: [], hasMore: false });
     listIndexedCodexThreadIdsMock.mockReset().mockResolvedValue(new Set());
     // Never spawn a real Codex app-server for the thread snapshot.
@@ -8313,6 +8321,101 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       consumeFinderProofMock.mockResolvedValue(false);
       expect(await send()).toMatchObject({ errorCode: "not_local_mac" });
       expect(revealInFinderMock).toHaveBeenCalledTimes(2);
+    } finally {
+      bridge.close();
+      rmSync(projectPath, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("checks whether the connected Bridge is local using the loopback proof", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer, platform: "darwin" });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    const request = {
+      type: "check_local_bridge",
+      requestId: "check-1",
+      proofPort: 54321,
+      proofToken: "a".repeat(64),
+    };
+    const send = async () => {
+      ws.send.mockClear();
+      await (bridge as any).handleClientMessage(request, ws);
+      await expect.poll(() => ws.send.mock.calls.length).toBe(1);
+      return JSON.parse(ws.send.mock.calls[0][0]);
+    };
+    try {
+      expect(await send()).toEqual({
+        type: "local_bridge_check_result",
+        requestId: "check-1",
+        isLocal: true,
+        platform: "darwin",
+      });
+      expect(verifyFinderSocketProofMock).toHaveBeenCalledWith(54321, request.proofToken);
+
+      verifyFinderSocketProofMock.mockResolvedValue(false);
+      const remoteReply = await send();
+      expect(remoteReply).toEqual({
+        type: "local_bridge_check_result",
+        requestId: "check-1",
+        isLocal: false,
+      });
+      expect(remoteReply).not.toHaveProperty("platform");
+    } finally {
+      bridge.close();
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("opens safe local files and rejects remote proofs, disallowed paths, unsafe file types, and missing files", async () => {
+    const projectPath = mkdtempSync(resolve(tmpdir(), "ccpocket-bridge-"));
+    const outside = mkdtempSync(resolve(tmpdir(), "ccpocket-outside-"));
+    writeFileSync(resolve(projectPath, "page.html"), "<h1>ok</h1>");
+    writeFileSync(resolve(projectPath, "run.command"), "#!/bin/sh\necho hi\n");
+    writeFileSync(resolve(projectPath, "script.sh"), "#!/bin/sh\necho hi\n");
+    writeFileSync(resolve(projectPath, "binfile"), "binary", { mode: 0o755 });
+    writeFileSync(resolve(outside, "secret.html"), "<h1>secret</h1>");
+    symlinkSync(resolve(outside, "secret.html"), resolve(projectPath, "link.html"));
+    const bridge = new BridgeWebSocketServer({ server: httpServer, allowedDirs: [projectPath], platform: "darwin" });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    const request = {
+      type: "open_file_local",
+      projectPath,
+      filePath: "page.html",
+      requestId: "open-1",
+      proofPort: 54321,
+      proofToken: "a".repeat(64),
+    };
+    const send = async (patch = {}) => {
+      ws.send.mockClear();
+      await (bridge as any).handleClientMessage({ ...request, ...patch }, ws);
+      await expect.poll(() => ws.send.mock.calls.length).toBe(1);
+      return JSON.parse(ws.send.mock.calls[0][0]);
+    };
+    try {
+      expect(await send()).toEqual({ type: "open_file_result", requestId: "open-1" });
+      expect(openFileExternallyMock).toHaveBeenCalledTimes(1);
+      expect(openFileExternallyMock.mock.calls[0][0]).toMatch(/\/page\.html$/);
+
+      verifyFinderSocketProofMock.mockResolvedValue(false);
+      expect(await send()).toEqual({ type: "open_file_result", requestId: "open-1", errorCode: "not_local_mac" });
+
+      verifyFinderSocketProofMock.mockResolvedValue(true);
+      expect(await send({ filePath: "link.html" })).toEqual({ type: "open_file_result", requestId: "open-1", errorCode: "path_not_allowed" });
+      expect(await send({ filePath: resolve(outside, "secret.html") })).toEqual({ type: "open_file_result", requestId: "open-1", errorCode: "path_not_allowed" });
+
+      for (const unsafe of ["run.command", "script.sh", "binfile"]) {
+        expect(await send({ filePath: unsafe }), unsafe).toEqual({
+          type: "open_file_result",
+          requestId: "open-1",
+          errorCode: "unsafe_file_type",
+        });
+      }
+
+      expect(await send({ filePath: "missing.html" })).toEqual({
+        type: "open_file_result",
+        requestId: "open-1",
+        errorCode: "open_failed",
+      });
+      expect(openFileExternallyMock).toHaveBeenCalledTimes(1);
     } finally {
       bridge.close();
       rmSync(projectPath, { recursive: true, force: true });

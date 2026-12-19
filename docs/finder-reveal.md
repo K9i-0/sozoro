@@ -66,6 +66,81 @@ The Bridge retains the legacy `reveal_file` temporary-file handler for old clien
 New clients use the new message type so older Bridges explicitly request an update.
 No protocol version bump is needed for this optional request/response extension.
 
+## Local Bridge detection
+
+Clients can probe whether the connected Bridge runs on the same machine before
+enabling local-only macOS actions (such as external file opening):
+
+```text
+check_local_bridge { requestId, proofPort, proofToken }
+local_bridge_check_result { requestId, isLocal, platform? }
+```
+
+The request uses the same one-use `127.0.0.1` TCP listener and 64-hex-character
+token validation as `reveal_file_local`. Bridge runs `verifyFinderSocketProof` and
+replies with `isLocal`. `platform` (for example `"darwin"`) is included only
+when `isLocal` is `true`.
+
+## Safe external file opening
+
+```text
+open_file_local { projectPath, filePath, requestId, proofPort, proofToken }
+open_file_result { requestId, errorCode? }
+```
+
+`errorCode` is one of:
+
+- `not_local_mac`: Bridge is not running on macOS (`platform !== "darwin"`) or
+  the loopback socket proof failed.
+- `path_not_allowed`: lexical or canonical (`realpath`) path falls outside the
+  Bridge read allowlist (including escaping symlinks).
+- `unsafe_file_type`: rejected by the external-open safety checks below.
+- `open_failed`: target path resolution failed (such as a missing file) or
+  `/usr/bin/open` exited with an error / timed out.
+
+An absent `errorCode` means `/usr/bin/open` accepted the request.
+
+### Executable blocking and security boundaries
+
+After locality verification and lexical + canonical allowlist checks, Bridge
+validates the canonical path with `isSafeExternalOpenPath`:
+
+1. Non-absolute paths are rejected.
+2. Paths with any segment using a macOS bundle extension (case-insensitive) are
+   rejected: `.app`, `.workflow`, `.action`, `.pkg`, `.mpkg`, `.scptd`,
+   `.prefpane`, `.qlgenerator`, `.plugin`, `.bundle`, `.kext`, `.saver`,
+   `.framework`.
+3. Extensionless files, dotfiles without a second extension (such as `.env`),
+   and names ending in a trailing dot are rejected.
+4. Dangerous executable, script, installer, disk image, shortcut, archive, and
+   certificate extensions are rejected (case-insensitive; see
+   `BLOCKED_EXTERNAL_OPEN_EXTENSIONS` in `packages/bridge/src/finder-reveal.ts`).
+5. Non-regular files (directories, sockets, FIFOs, devices) are rejected.
+6. If any POSIX execute bit (`mode & 0o111`) is set, only allowlisted document,
+   media, and structured-data extensions (such as `.html`, `.pdf`, images,
+   audio/video, `.txt`, `.md`, office formats, `.json`, `.yaml`, `.xml`, `.toml`)
+   are allowed; executable source files such as `chmod +x script.py` are rejected.
+
+When validation succeeds, Bridge invokes `/usr/bin/open` with the single
+argument `[canonicalPath]` and a 5-second timeout. No shell is used and no
+extra flags are passed.
+
+> **Note on HTML files:** Opening an `.html` / `.htm` file launches the user's
+> default external browser, which executes embedded JavaScript in that browser
+> context. External opening is therefore opt-in / controllable via app settings.
+
+This check prevents accidental execution of scripts, installers, and bundles,
+and prevents accidental actions on a remote machine via ordinary port forwarding.
+It is not a substitute for Bridge authentication, filesystem permissions, or
+reverse-tunnel threat modeling.
+
+### Protocol compatibility
+
+Both `check_local_bridge` and `open_file_local` are optional request/response
+extensions with no protocol version bump. Older Bridges reject them with
+`unsupported_message`, which the app handles directly inside the local-open /
+preview UI by prompting the user to update Bridge.
+
 ## Validation
 
 - Bridge: socket proof, parser, Finder argument handling, allowlist/symlink
