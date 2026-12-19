@@ -516,10 +516,15 @@ export class BotOperations {
 
   // Reserve in the ledger synchronously before waiting for provider startup.
   // Include stopped and starting workers, which are absent from the live list.
+  /** Names chosen for workers whose session is still being created. */
+  private readonly pendingNames = new Map<BotOperation, string>();
+
   private workerName(bot: BotRecord, requested?: string): string {
     const used = new Set(this.scope.targets(bot).filter(t => t.owned).map(t => t.name));
     for (const op of this.store.operations) {
       if (op.botId === bot.id && op.action.kind === "start" && op.target) used.add(op.target.name);
+      const pending = this.pendingNames.get(op);
+      if (op.botId === bot.id && pending) used.add(pending);
     }
     if (!requested) {
       let n = 1;
@@ -565,7 +570,17 @@ export class BotOperations {
         sameRoots(op.roots, project.roots), "scope_changed");
       const name = this.workerName(bot, action.workerName);
       const settings = workerLaunchSettings(this.server, action.provider, bot.workerSettings, this.store.workerDefaults, catalog);
-      const session = (this.host.createWorker ?? createBotWorker)(this.server, action, project.folderPath, settings);
+      // Creating a worktree takes a while. Hold the name meanwhile, so a
+      // concurrent start does not pick it too.
+      this.pendingNames.set(op, name);
+      let session: SessionInfo;
+      try {
+        // Only microtasks separate the session's creation from the steps
+        // below, so the first-turn guard still holds.
+        session = await (this.host.createWorker ?? createBotWorker)(this.server, action, project.folderPath, settings);
+      } finally {
+        this.pendingNames.delete(op);
+      }
       // Hidden until ready. No client or other session can win the first
       // turn between publication and synchronous delivery below.
       manager.renameSession(session.id, name);

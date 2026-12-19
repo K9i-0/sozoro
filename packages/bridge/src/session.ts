@@ -88,6 +88,11 @@ export interface WorktreeOptions {
   worktreeBranch?: string;
   /** Reuse an existing worktree path (skip creation). */
   existingWorktreePath?: string;
+  /**
+   * Set by `prepareWorktree`: the worktree was created for this session, and
+   * its branch was named after this session id.
+   */
+  prepared?: { sessionId: string; setupErrors: string[] };
 }
 
 export interface SessionInfo {
@@ -707,6 +712,47 @@ export class SessionManager {
     this.idleEvictionTimer.unref?.();
   }
 
+  /**
+   * Creates the worktree requested by [worktreeOpts], without blocking the
+   * Bridge, and returns options for create() that use it. Options without
+   * a new worktree are returned unchanged.
+   *
+   * When creation fails, a bot worker gets the error. Other sessions run in
+   * [projectPath] and show the failure at the top of the chat.
+   */
+  async prepareWorktree(
+    projectPath: string,
+    worktreeOpts: WorktreeOptions | undefined,
+    creationOptions?: { botWorker?: boolean },
+  ): Promise<WorktreeOptions | undefined> {
+    if (!worktreeOpts?.useWorktree || worktreeOpts.existingWorktreePath) {
+      return worktreeOpts;
+    }
+    let sessionId = randomUUID().slice(0, 8);
+    while (this.sessions.has(sessionId)) sessionId = randomUUID().slice(0, 8);
+    try {
+      const wt = await createWorktree(projectPath, sessionId, worktreeOpts.worktreeBranch);
+      console.log(`[session] Created worktree at ${wt.worktreePath} (branch: ${wt.branch})`);
+      return {
+        existingWorktreePath: wt.worktreePath,
+        worktreeBranch: wt.branch,
+        prepared: { sessionId, setupErrors: wt.setupErrors ?? [] },
+      };
+    } catch (err) {
+      console.error(`[session] Failed to create worktree:`, err);
+      if (creationOptions?.botWorker) throw err;
+      // Fall through to use original projectPath
+      return {
+        prepared: {
+          sessionId,
+          setupErrors: [
+            `Could not create a worktree, so this session runs in ${projectPath}.\n${(err as Error).message ?? String(err)}`,
+          ],
+        },
+      };
+    }
+  }
+
   create(
     projectPath: string,
     options?: StartOptions,
@@ -717,7 +763,13 @@ export class SessionManager {
     creationOptions?: { deferProcessMessages?: boolean; botWorker?: boolean },
     antigravityOptions?: AntigravityStartOptions,
   ): string {
-    const id = randomUUID().slice(0, 8);
+    if (worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath) {
+      // Creating a worktree can take minutes. Callers create it with
+      // prepareWorktree() first, so the Bridge keeps running meanwhile.
+      throw new Error("worktree_not_prepared");
+    }
+    const preparedId = worktreeOpts?.prepared?.sessionId;
+    const id = preparedId && !this.sessions.has(preparedId) ? preparedId : randomUUID().slice(0, 8);
     const effectiveProvider = provider ?? "claude";
     const effectiveCodexOptions = codexOptions
       ? {
@@ -758,31 +810,12 @@ export class SessionManager {
     // Shown at the top of the chat: a session that silently lost its
     // worktree or its copied files is easy to misread as working normally.
     const worktreeSetupErrors: string[] = [];
+    worktreeSetupErrors.push(...(worktreeOpts?.prepared?.setupErrors ?? []));
     if (worktreeOpts?.existingWorktreePath) {
-      // Reuse an existing worktree (resume case)
       wtPath = worktreeOpts.existingWorktreePath;
       wtBranch = worktreeOpts.worktreeBranch;
-      console.log(`[session] Reusing existing worktree at ${wtPath}`);
-    } else if (worktreeOpts?.useWorktree) {
-      // Create a new worktree
-      try {
-        const wt = createWorktree(projectPath, id, worktreeOpts.worktreeBranch);
-        wtPath = wt.worktreePath;
-        wtBranch = wt.branch;
-        worktreeSetupErrors.push(...(wt.setupErrors ?? []));
-        console.log(
-          `[session] Created worktree at ${wtPath} (branch: ${wtBranch})`,
-        );
-      } catch (err) {
-        console.error(`[session] Failed to create worktree:`, err);
-        if (creationOptions?.botWorker) {
-          this.processMessageDelivery.delete(id);
-          throw err;
-        }
-        // Fall through to use original projectPath
-        worktreeSetupErrors.push(
-          `Could not create a worktree, so this session runs in ${projectPath}.\n${(err as Error).message ?? String(err)}`,
-        );
+      if (!worktreeOpts.prepared) {
+        console.log(`[session] Reusing existing worktree at ${wtPath}`);
       }
     }
 

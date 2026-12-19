@@ -181,6 +181,10 @@ vi.mock("./session.js", async (importOriginal) => ({
       return false;
     }
 
+    async prepareWorktree(_projectPath: string, worktreeOptions?: unknown) {
+      return worktreeOptions;
+    }
+
     create(
       projectPath: string,
       options?: {

@@ -44,13 +44,16 @@ describe("SessionManager worktree setup errors", () => {
     otherCheckout = undefined;
   });
 
-  it("records a failed postCreate hook in the chat history", () => {
+  it("records a failed postCreate hook in the chat history", async () => {
     writeFileSync(
       join(projectDir, ".gtrconfig"),
       ["[hook]", "postCreate = echo setup broke >&2; exit 3"].join("\n"),
     );
     const manager = new SessionManager(() => {});
-    const id = manager.create(projectDir, undefined, undefined, { useWorktree: true });
+    const id = manager.create(
+      projectDir, undefined, undefined,
+      await manager.prepareWorktree(projectDir, { useWorktree: true }),
+    );
 
     const session = manager.get(id)!;
     expect(session.worktreePath).toBeTruthy();
@@ -61,16 +64,16 @@ describe("SessionManager worktree setup errors", () => {
     expect((errors[0] as { message: string }).message).toContain("setup broke");
   });
 
-  it("records a failed worktree creation and runs in the project", () => {
+  it("records a failed worktree creation and runs in the project", async () => {
     // Git refuses a branch that another worktree already has checked out.
     execFileSync("git", ["branch", "taken"], { cwd: projectDir });
     otherCheckout = join(tmpdir(), `wt-other-${randomUUID().slice(0, 8)}`);
     execFileSync("git", ["worktree", "add", otherCheckout, "taken"], { cwd: projectDir });
     const manager = new SessionManager(() => {});
-    const id = manager.create(projectDir, undefined, undefined, {
-      useWorktree: true,
-      worktreeBranch: "taken",
-    });
+    const id = manager.create(
+      projectDir, undefined, undefined,
+      await manager.prepareWorktree(projectDir, { useWorktree: true, worktreeBranch: "taken" }),
+    );
 
     const session = manager.get(id)!;
     expect(session.worktreePath).toBeUndefined();
@@ -82,11 +85,40 @@ describe("SessionManager worktree setup errors", () => {
     );
   });
 
-  it("adds nothing when the worktree is set up cleanly", () => {
+  it("adds nothing when the worktree is set up cleanly", async () => {
     const manager = new SessionManager(() => {});
-    const id = manager.create(projectDir, undefined, undefined, { useWorktree: true });
+    const id = manager.create(
+      projectDir, undefined, undefined,
+      await manager.prepareWorktree(projectDir, { useWorktree: true }),
+    );
     expect(
       manager.getHistorySince(id, 0)!.entries.map((entry) => entry.message).filter((msg) => msg.type === "error"),
     ).toEqual([]);
+  });
+
+  it("names the prepared worktree's branch after the session", async () => {
+    const manager = new SessionManager(() => {});
+    const id = manager.create(
+      projectDir, undefined, undefined,
+      await manager.prepareWorktree(projectDir, { useWorktree: true }),
+    );
+    expect(manager.get(id)!.worktreeBranch).toBe(`ccpocket/${id}`);
+  });
+
+  it("refuses a new worktree that was not prepared", () => {
+    const manager = new SessionManager(() => {});
+    expect(() => manager.create(projectDir, undefined, undefined, { useWorktree: true }))
+      .toThrow("worktree_not_prepared");
+    expect(manager.list()).toEqual([]);
+  });
+
+  it("throws a failed worktree creation for a bot worker", async () => {
+    execFileSync("git", ["branch", "taken"], { cwd: projectDir });
+    otherCheckout = join(tmpdir(), `wt-other-${randomUUID().slice(0, 8)}`);
+    execFileSync("git", ["worktree", "add", otherCheckout, "taken"], { cwd: projectDir });
+    const manager = new SessionManager(() => {});
+    await expect(manager.prepareWorktree(
+      projectDir, { useWorktree: true, worktreeBranch: "taken" }, { botWorker: true },
+    )).rejects.toThrow();
   });
 });

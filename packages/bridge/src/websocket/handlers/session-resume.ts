@@ -453,11 +453,14 @@ export async function handleResumeSession(
       historyLoaded = true;
       historyMetrics = summarizeResumeHistory(pastMessages);
       const createStartedAt = Date.now();
+      const preparedWorktree = worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath
+        ? await server.sessionManager.prepareWorktree(effectiveProjectPath, worktreeOpts)
+        : worktreeOpts;
       const sessionId = server.sessionManager.create(
         effectiveProjectPath,
         undefined,
         pastMessages,
-        worktreeOpts,
+        preparedWorktree,
         "codex",
         withCodexAutoReviewPolicy(server, {
           threadId: sessionRefId,
@@ -697,11 +700,14 @@ export async function handleResumeSession(
   let historyLoaded = false;
   let sessionCreateMs = 0;
   getSessionHistory(claudeSessionId)
-    .then((pastMessages) => {
+    .then(async (pastMessages) => {
       historyLoadMs = Date.now() - historyStartedAt;
       historyLoaded = true;
       historyMetrics = summarizeResumeHistory(pastMessages);
       const createStartedAt = Date.now();
+      const preparedWorktree = worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath
+        ? await server.sessionManager.prepareWorktree(resumeProjectPath, worktreeOpts)
+        : worktreeOpts;
       const {
         sessionId,
         permissionMode: effectivePermissionMode,
@@ -728,7 +734,7 @@ export async function handleResumeSession(
           additionalDirectories: additionalDirectories.roots,
         },
         pastMessages,
-        worktreeOptions: worktreeOpts,
+        worktreeOptions: preparedWorktree,
       });
       sessionCreateMs = Date.now() - createStartedAt;
       const createdSession = server.sessionManager.get(sessionId);

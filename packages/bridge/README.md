@@ -61,6 +61,7 @@ sozoro-bridge --version
 | `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS` | unset (project roots only) | Set to `1` to allow preview, Markdown images, downloads, sharing and same-Mac Finder reveal outside `BRIDGE_ALLOWED_DIRS`. |
 | `BRIDGE_DISABLE_TERMINAL` | (none) | Set to `1` to turn off the remote terminal (shells opened from the app on this machine). On by default; a terminal starts in any directory inside `BRIDGE_ALLOWED_DIRS` |
 | `BRIDGE_SESSION_SHELL_ENV` | Enabled | Each agent session starts with the environment your login shell (zsh, bash or fish) gives in the project directory, so an upgraded or project-pinned tool is picked up without restarting the Bridge. Bridge settings and agent credentials keep the values the Bridge started with. Set to `0` to give sessions the Bridge's own environment. macOS and Linux only |
+| `BRIDGE_WORKTREE_CLONE` | Enabled on macOS | A new worktree copies the unchanged tracked files from your main checkout as APFS clones, which takes no extra disk space. Set to `0` to check every file out instead |
 | `BRIDGE_TERMINAL_MAX_SESSIONS` | `8` | Maximum number of terminals open at once |
 | `BRIDGE_TERMINAL_IDLE_TTL_MINUTES` | `60` | A terminal no client is attached to is closed after this many minutes |
 | `BRIDGE_PUBLIC_WS_URL` | (none) | Public `ws://` / `wss://` URL used for startup deep link and QR code |

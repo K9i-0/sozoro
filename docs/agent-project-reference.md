@@ -106,6 +106,7 @@ Flutter App ←WebSocket→ websocket.ts ←→ session.ts ─┤
 | `BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS` | 未設定（OFF） | `1` で接続端末から許可フォルダ外のファイルも閲覧・共有可能。Markdown 画像と同一 Mac での Finder 表示も対象。プロジェクトや書き込みの範囲は変わらない |
 | `BRIDGE_DISABLE_TERMINAL` | (なし) | `1` でリモートターミナルを無効化（既定は有効）。詳細は [design/terminal.md](design/terminal.md) |
 | `BRIDGE_SESSION_SHELL_ENV` | (なし) | `0` でセッション開始時のログインシェル環境の取り直しを無効化（既定は有効、macOS / Linux）。詳細は [session-shell-env.md](session-shell-env.md) |
+| `BRIDGE_WORKTREE_CLONE` | (なし) | `0` で新しい worktree をメインのチェックアウトからクローンせず、通常のチェックアウトで作る（既定は macOS でクローン）。詳細は [worktree-creation.md](worktree-creation.md) |
 | `BRIDGE_TERMINAL_MAX_SESSIONS` | `8` | 同時に開けるターミナル数 |
 | `BRIDGE_TERMINAL_IDLE_TTL_MINUTES` | `60` | どのクライアントも接続していないターミナルを終了するまでの分数 |
 | `BRIDGE_RECORDING` | (なし) | セッション録画を有効化 (設定時に有効化) |

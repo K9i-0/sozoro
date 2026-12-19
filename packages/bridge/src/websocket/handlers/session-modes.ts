@@ -323,12 +323,15 @@ export async function handleSetPermissionMode(
     }
 
     getCodexThreadHistory(server, threadId, effectiveProjectPath)
-      .then((pastMessages) => {
+      .then(async (pastMessages) => {
+        const preparedWorktree = worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath
+          ? await server.sessionManager.prepareWorktree(effectiveProjectPath, worktreeOpts)
+          : worktreeOpts;
         const newId = server.sessionManager.create(
           effectiveProjectPath,
           undefined,
           pastMessages,
-          worktreeOpts,
+          preparedWorktree,
           "codex",
           withCodexAutoReviewPolicy(server, {
             threadId,
@@ -729,12 +732,15 @@ export async function handleSetSandboxMode(
   }
 
   getCodexThreadHistory(server, threadId, effectiveProjectPath)
-    .then((pastMessages) => {
+    .then(async (pastMessages) => {
+      const preparedWorktree = worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath
+        ? await server.sessionManager.prepareWorktree(effectiveProjectPath, worktreeOpts)
+        : worktreeOpts;
       const newId = server.sessionManager.create(
         effectiveProjectPath,
         undefined,
         pastMessages,
-        worktreeOpts,
+        preparedWorktree,
         "codex",
         withCodexAutoReviewPolicy(server, {
           threadId,

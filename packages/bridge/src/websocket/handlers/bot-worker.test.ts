@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import type { BridgeWebSocketServer } from "../../websocket.js";
 import { createBotWorker, resumeBotWorker } from "./session-start.js";
 
-function start(provider: "antigravity" | "codex", saved: unknown, codexAutoReviewDisabled = false) {
+async function start(provider: "antigravity" | "codex", saved: unknown, codexAutoReviewDisabled = false) {
   const create = vi.fn((..._args: unknown[]) => "worker");
   const get = vi.fn(() => saved);
   const server = {
@@ -14,29 +14,29 @@ function start(provider: "antigravity" | "codex", saved: unknown, codexAutoRevie
     debugTraceStore: { record: vi.fn() },
     codexAutoReviewDisabled,
     sharedStateStore: { get },
-    sessionManager: { create, get: () => ({ id: "worker" }) },
+    sessionManager: { create, prepareWorktree: async (_path: string, options: unknown) => options, get: () => ({ id: "worker" }) },
   } as unknown as BridgeWebSocketServer;
-  createBotWorker(server, { provider, projectId: "project", useWorktree: false }, process.cwd());
+  await createBotWorker(server, { provider, projectId: "project", useWorktree: false }, process.cwd());
   expect(get).not.toHaveBeenCalled();
   return create.mock.calls[0];
 }
 
-it("starts an Antigravity worker with the user's Auto permission only", () => {
-  const args = start("antigravity", {
+it("starts an Antigravity worker with the user's Auto permission only", async () => {
+  const args = await start("antigravity", {
     provider: "antigravity", permissionMode: "auto", executionMode: "default", model: "ignored",
   });
   expect(args[7]).toMatchObject({ permissionMode: "auto", model: undefined });
 });
 
 it.each([null, { provider: "codex", permissionMode: "bypassPermissions" },
-  { provider: "antigravity", permissionMode: "unknown" }])("uses Auto independently of %j", (saved) => {
-  expect(start("antigravity", saved)[7]).toMatchObject({ permissionMode: "auto" });
+  { provider: "antigravity", permissionMode: "unknown" }])("uses Auto independently of %j", async (saved) => {
+  expect((await start("antigravity", saved))[7]).toMatchObject({ permissionMode: "auto" });
 });
 
-it("respects the Bridge Auto-review policy for saved Codex permissions", () => {
+it("respects the Bridge Auto-review policy for saved Codex permissions", async () => {
   const saved = { provider: "codex", codexPermissionsMode: "fullAccess" };
-  expect(start("codex", saved)[5]).toMatchObject({ codexPermissionsMode: "autoReview" });
-  expect(start("codex", saved, true)[5]).toMatchObject({ codexPermissionsMode: "default" });
+  expect((await start("codex", saved))[5]).toMatchObject({ codexPermissionsMode: "autoReview" });
+  expect((await start("codex", saved, true))[5]).toMatchObject({ codexPermissionsMode: "default" });
 });
 
 it("applies per-provider worker permissions, model and effort on start and resume", async () => {
@@ -48,10 +48,10 @@ it("applies per-provider worker permissions, model and effort on start and resum
     debugTraceStore: { record: vi.fn() },
     codexAutoReviewDisabled: false,
     antigravityStore: { get: () => ({ model: "remembered-agy" }) },
-    sessionManager: { create, get: () => ({ id: "worker" }) },
+    sessionManager: { create, prepareWorktree: async (_path: string, options: unknown) => options, get: () => ({ id: "worker" }) },
   } as unknown as BridgeWebSocketServer;
 
-  createBotWorker(
+  await createBotWorker(
     server,
     { provider: "codex", projectId: "project", useWorktree: false },
     process.cwd(),
@@ -66,7 +66,7 @@ it("applies per-provider worker permissions, model and effort on start and resum
   });
   expect((create.mock.calls[0][5] as Record<string, unknown>).networkAccessEnabled).toBeUndefined();
 
-  createBotWorker(
+  await createBotWorker(
     server,
     { provider: "codex", projectId: "project", useWorktree: false },
     process.cwd(),
@@ -80,7 +80,7 @@ it("applies per-provider worker permissions, model and effort on start and resum
     networkAccessEnabled: false,
   });
 
-  createBotWorker(
+  await createBotWorker(
     server,
     { provider: "antigravity", projectId: "project", useWorktree: false },
     process.cwd(),
@@ -135,15 +135,15 @@ it.each(["codex", "antigravity"] as const)("passes a singleton workspace through
       debugTraceStore: { record: vi.fn() }, pendingSessionWorkspaces: pending,
       workspaceStore: { getProject: () => project, getAssignment: () => pending.get("worker") },
       worktreeStore: { get: () => mapping },
-      sessionManager: { create, get: () => ({ id: "worker" }) },
+      sessionManager: { create, prepareWorktree: async (_path: string, options: unknown) => options, get: () => ({ id: "worker" }) },
     } as unknown as BridgeWebSocketServer;
     const action = { provider, projectId: project.id, useWorktree: true };
     const options = (i: number) => create.mock.calls[i][provider === "codex" ? 5 : 7] as Record<string, unknown>;
     const extra = provider === "codex" ? "additionalWritableRoots" : "additionalDirectories";
-    createBotWorker(server, action);
+    await createBotWorker(server, action);
     expect(create.mock.calls[0][0]).toBe(roots[0]);
     expect(options(0)[extra]).toEqual(roots.slice(1));
-    createBotWorker(server, { ...action, rootPath });
+    await createBotWorker(server, { ...action, rootPath });
     expect(create.mock.calls[1][3]).toMatchObject({ useWorktree: true });
     expect(pending.get("worker")).toEqual({ kind: "project", projectId: project.id, projectName: "Multi", rootPaths: [rootPath] });
     const resume = { provider, projectId: project.id, rootPath, conversationId: "thread" };
@@ -156,7 +156,7 @@ it.each(["codex", "antigravity"] as const)("passes a singleton workspace through
     expect(pending.get("worker").rootPaths).toEqual([rootPath]);
     mapping.projectPath = roots[0];
     await expect(resumeBotWorker(server, resume, undefined, checkout)).rejects.toThrow();
-    expect(() => createBotWorker(server, { ...action, rootPath: base })).toThrow();
+    await expect(createBotWorker(server, { ...action, rootPath: base })).rejects.toThrow();
     expect(create).toHaveBeenCalledTimes(3);
     expect(project.rootPaths).toEqual(roots);
   } finally {

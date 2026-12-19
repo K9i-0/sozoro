@@ -1,4 +1,5 @@
-import { execFileSync, execSync, spawnSync } from "node:child_process";
+import { exec, execFileSync, execSync, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import {
   constants as fsConstants,
   copyFileSync,
@@ -16,6 +17,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, dirname, basename, relative, resolve, sep } from "node:path";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
+import { fillWorktreeByCloning, git, worktreeCloneEnabled } from "./worktree-clone.js";
+
+const execAsync = promisify(exec);
 
 // ---- Types ----
 
@@ -400,11 +404,13 @@ function resolveProject(projectPath: string): string {
 }
 
 /** Create a git worktree for a session. */
-export function createWorktree(
+export async function createWorktree(
   projectPath: string,
   sessionId: string,
   branch?: string,
-): WorktreeInfo {
+): Promise<WorktreeInfo> {
+  // Every git call is asynchronous: checking out a large repository takes
+  // minutes, and the Bridge must keep serving other sessions meanwhile.
   const resolvedProject = resolveProject(projectPath);
   const branchName = branch || defaultBranch(sessionId);
   const wtPath = worktreePath(resolvedProject, branchName);
@@ -416,24 +422,26 @@ export function createWorktree(
   // SHA or remote ref with the same name would be checked out detached.
   let branchExists = false;
   try {
-    execFileSync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${branchName}`], {
-      cwd: resolvedProject,
-      stdio: "ignore",
-    });
+    await git(["show-ref", "--verify", "--quiet", `refs/heads/${branchName}`], resolvedProject);
     branchExists = true;
   } catch { /* branch does not exist */ }
 
   // Create worktree
   if (branchExists) {
-    execFileSync("git", ["worktree", "add", wtPath, branchName], {
-      cwd: resolvedProject,
-      encoding: "utf-8",
-    });
+    await git(["worktree", "add", wtPath, branchName], resolvedProject);
+  } else if (worktreeCloneEnabled()) {
+    // A new branch starts at the main checkout's HEAD, so its unchanged
+    // files can be cloned instead of written again.
+    await git(["worktree", "add", "--no-checkout", "-b", branchName, wtPath], resolvedProject);
+    let filled = false;
+    try {
+      filled = await fillWorktreeByCloning(resolvedProject, wtPath);
+    } catch (err) {
+      console.error(`[worktree] Cloning into ${wtPath} failed, checking out instead: ${errorText(err)}`);
+    }
+    if (!filled) await git(["reset", "--hard", "--quiet", "HEAD"], wtPath);
   } else {
-    execFileSync("git", ["worktree", "add", "-b", branchName, wtPath], {
-      cwd: resolvedProject,
-      encoding: "utf-8",
-    });
+    await git(["worktree", "add", "-b", branchName, wtPath], resolvedProject);
   }
 
   // The worktree exists from here on. Later steps report failures instead of
@@ -457,7 +465,10 @@ export function createWorktree(
   // Run postCreate hooks
   for (const cmd of config.hook.postCreate) {
     try {
-      execSync(cmd, { cwd: wtPath, encoding: "utf-8", stdio: "pipe" });
+      const hook = execAsync(cmd, { cwd: wtPath, encoding: "utf-8" });
+      // Close stdin as execSync did, so a hook that reads it cannot hang.
+      hook.child.stdin?.end();
+      await hook;
     } catch (err) {
       setupErrors.push(`postCreate hook failed: ${cmd}\n${hookFailureText(err)}`);
     }
@@ -469,10 +480,7 @@ export function createWorktree(
   // Get HEAD commit
   let head: string | undefined;
   try {
-    head = execFileSync("git", ["rev-parse", "HEAD"], {
-      cwd: wtPath,
-      encoding: "utf-8",
-    }).trim();
+    head = (await git(["rev-parse", "HEAD"], wtPath)).stdout.trim();
   } catch { /* ignore */ }
 
   return {

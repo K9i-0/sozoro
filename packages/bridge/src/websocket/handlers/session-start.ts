@@ -3,6 +3,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { WebSocket } from "ws";
 import type { AntigravityStartOptions } from "../../antigravity-process.js";
 import type { BotWorkerSettings } from "../../bots/protocol.js";
+import type { WorktreeOptions } from "../../session.js";
 import type { CodexStartOptions } from "../../codex-process.js";
 import type { ClientMessage } from "../../parser.js";
 import type { ResolvedWorkspace } from "../../workspace-store.js";
@@ -101,6 +102,43 @@ function resolveStart(
   return { projectPath, resolvedWorkspace };
 }
 
+/**
+ * Whether a start message asks for a new worktree. A start that
+ * createFromStart() will reject anyway gets none, so it leaves nothing behind.
+ */
+function needsNewWorktree(
+  server: BridgeWebSocketServer,
+  msg: StartMessage,
+  { projectPath, resolvedWorkspace }: NonNullable<ReturnType<typeof resolveStart>>,
+): boolean {
+  if (!msg.useWorktree || msg.existingWorktreePath) return false;
+  // Keep in step with the checks in createFromStart().
+  if ((msg.provider ?? "claude") === "codex" &&
+      codexServiceTierError(server, msg.model, msg.serviceTier)) {
+    return false;
+  }
+  const additionalRoots = resolvedWorkspace?.rootPaths.slice(1) ?? msg.additionalWritableRoots;
+  return !normalizeAdditionalWritableRoots(server, additionalRoots, projectPath).deniedRoot;
+}
+
+/**
+ * Creates the new worktree a start message asks for, without blocking the
+ * Bridge. Call it only when needsNewWorktree(), so an ordinary start does not
+ * wait at all.
+ */
+function prepareStartWorktree(
+  server: BridgeWebSocketServer,
+  msg: StartMessage,
+  projectPath: string,
+  botWorker?: boolean,
+): Promise<WorktreeOptions | undefined> {
+  return server.sessionManager.prepareWorktree(
+    projectPath,
+    { useWorktree: true, worktreeBranch: msg.worktreeBranch },
+    { botWorker },
+  );
+}
+
 function createFromStart(
   server: BridgeWebSocketServer,
   msg: StartMessage,
@@ -115,6 +153,7 @@ function createFromStart(
     >;
   },
   { projectPath, resolvedWorkspace }: NonNullable<ReturnType<typeof resolveStart>>,
+  preparedWorktree?: WorktreeOptions,
 ) {
   try {
     const provider = msg.provider ?? "claude";
@@ -209,6 +248,11 @@ function createFromStart(
     }
     const workerOptions = internal.botWorker
       ? { botWorker: true, deferProcessMessages: true } : undefined;
+    const worktreeOptions: WorktreeOptions = preparedWorktree ?? {
+      useWorktree: msg.useWorktree,
+      worktreeBranch: msg.worktreeBranch,
+      existingWorktreePath: msg.existingWorktreePath,
+    };
     const {
       sessionId,
       permissionMode: effectivePermissionMode,
@@ -238,11 +282,7 @@ function createFromStart(
                 : {}),
               additionalDirectories: additionalWritableRoots.roots,
             },
-            worktreeOptions: {
-              useWorktree: msg.useWorktree,
-              worktreeBranch: msg.worktreeBranch,
-              existingWorktreePath: msg.existingWorktreePath,
-            },
+            worktreeOptions,
           })
         : provider === "antigravity"
           ? {
@@ -250,11 +290,7 @@ function createFromStart(
                 projectPath,
                 {},
                 internal.pastMessages,
-                {
-                  useWorktree: msg.useWorktree,
-                  worktreeBranch: msg.worktreeBranch,
-                  existingWorktreePath: msg.existingWorktreePath,
-                },
+                worktreeOptions,
                 provider,
                 undefined,
                 workerOptions,
@@ -288,11 +324,7 @@ function createFromStart(
               projectPath,
               { autoRename: msg.autoRename },
               internal.pastMessages,
-              {
-                useWorktree: msg.useWorktree,
-                worktreeBranch: msg.worktreeBranch,
-                existingWorktreePath: msg.existingWorktreePath,
-              },
+              worktreeOptions,
               provider,
               withCodexAutoReviewPolicy(server, {
                 profile: msg.profile,
@@ -406,7 +438,7 @@ function resolveWorkerStart(server: BridgeWebSocketServer, msg: StartMessage, ro
 }
 
 /** Only called after reserving an approved operation, with no user-input path. */
-export function createBotWorker(
+export async function createBotWorker(
   server: BridgeWebSocketServer,
   action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; useWorktree: boolean },
   folder?: string,
@@ -428,10 +460,13 @@ export function createBotWorker(
     ...(permissions.codexPermissionsMode === "fullAccess" ? {} : { networkAccessEnabled: false }),
   };
   const resolved = resolveWorkerStart(server, msg, action.rootPath);
+  const worktree = needsNewWorktree(server, msg, resolved)
+    ? await prepareStartWorktree(server, msg, resolved.projectPath, true)
+    : undefined;
   const created = createFromStart(server, msg, () => {}, {
     botWorker: true,
     antigravityThoughtLevel: agySettings?.effort,
-  }, resolved);
+  }, resolved, worktree);
   if (!created?.createdSession) throw new Error("Worker could not start.");
   return created.createdSession;
 }
@@ -520,6 +555,9 @@ export async function resumeBotWorker(
     }
   }
 
+  const worktree = needsNewWorktree(server, msg, resolved)
+    ? await prepareStartWorktree(server, msg, resolved.projectPath, true)
+    : undefined;
   const created = createFromStart(
     server,
     msg,
@@ -538,6 +576,7 @@ export async function resumeBotWorker(
         : undefined,
     },
     resolved,
+    worktree,
   );
   if (!created?.createdSession) throw new Error("Worker could not resume.");
   if (action.provider === "codex" && pastMessages) {
@@ -572,7 +611,10 @@ export async function handleStart(
     });
     return;
   }
-  const result = createFromStart(server, msg, report, internal, resolved);
+  const worktree = needsNewWorktree(server, msg, resolved)
+    ? await prepareStartWorktree(server, msg, resolved.projectPath)
+    : undefined;
+  const result = createFromStart(server, msg, report, internal, resolved, worktree);
   if (!result) return undefined;
   const {
     sessionId, createdSession, projectPath, provider, effectivePermissionMode,
