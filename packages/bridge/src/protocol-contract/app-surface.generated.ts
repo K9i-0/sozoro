@@ -65,6 +65,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "check_local_bridge";
+      from: "ClientMessage.checkLocalBridge";
+      always: "proofPort" | "proofToken" | "requestId" | "type";
+      sometimes: never;
+    }
+  | {
       type: "clear_goal";
       from: "ClientMessage.clearGoal";
       always: "sessionId" | "type";
@@ -429,6 +435,12 @@ export type AppSent =
       from: "ClientMessage.mutatePromptHistory";
       always: "action" | "type";
       sometimes: "id" | "isFavorite" | "projectId" | "projectPath" | "text" | "updatedAt";
+    }
+  | {
+      type: "open_file_local";
+      from: "ClientMessage.openFileLocal";
+      always: "filePath" | "projectPath" | "proofPort" | "proofToken" | "requestId" | "type";
+      sometimes: never;
     }
   | {
       type: "prepare_file_download";
@@ -1034,9 +1046,19 @@ export type AppRead =
       optional: "text";
     }
   | {
+      type: "local_bridge_check_result";
+      required: "isLocal" | "requestId";
+      optional: "platform";
+    }
+  | {
       type: "message_images_result";
       required: never;
       optional: "images" | "messageUuid";
+    }
+  | {
+      type: "open_file_result";
+      required: "requestId";
+      optional: "errorCode";
     }
   | {
       type: "past_history";
