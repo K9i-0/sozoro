@@ -2,6 +2,8 @@ import { execFileSync, execSync, spawnSync } from "node:child_process";
 import {
   constants as fsConstants,
   copyFileSync,
+  mkdtempSync,
+  rmSync,
   existsSync,
   lstatSync,
   readFileSync,
@@ -11,7 +13,8 @@ import {
   statSync,
   realpathSync,
 } from "node:fs";
-import { join, dirname, basename, relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, dirname, basename, relative, resolve, sep } from "node:path";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
 
 // ---- Types ----
@@ -222,37 +225,118 @@ export const WORKTREE_INCLUDE_FILES = [".worktreeinclude"] as const;
 
 const GIT_LIST_MAX_BUFFER = 64 * 1024 * 1024;
 
+/** NUL-separated git output as a list. */
+function gitList(args: string[], cwd: string, input?: string): string[] {
+  const result = spawnSync("git", args, {
+    cwd,
+    input,
+    encoding: "utf-8",
+    maxBuffer: GIT_LIST_MAX_BUFFER,
+  });
+  if (result.error) throw result.error;
+  // check-ignore exits 1 when nothing matched.
+  if (result.status === 1 && args[0] === "check-ignore") return [];
+  if (result.status !== 0) {
+    throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
+  }
+  return result.stdout.split("\0").filter(Boolean);
+}
+
+/**
+ * Which of [paths] the patterns in [includeFile] match, by gitignore rules.
+ * The check runs in an empty repository whose only exclude list is the
+ * include file, so the project's own .gitignore files play no part. A
+ * trailing `/` marks a path as a directory.
+ */
+function matchIncludePatterns(includeFile: string, paths: string[]): Set<string> {
+  if (paths.length === 0) return new Set();
+  const probe = mkdtempSync(join(tmpdir(), "sozoro-worktreeinclude-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: probe, stdio: "ignore" });
+    copyFileSync(includeFile, join(probe, ".git", "info", "exclude"));
+    return new Set(
+      gitList(["check-ignore", "--no-index", "-z", "--stdin"], probe, paths.join("\0") + "\0"),
+    );
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+}
+
+/** Leading literal path of each positive pattern, e.g. `config/` for `/config/*.json`. */
+function patternPrefixes(includeFile: string): string[] {
+  const prefixes: string[] = [];
+  for (const raw of readFileSync(includeFile, "utf-8").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+    const literal = line.replace(/^\//, "").split(/[*?[]/)[0];
+    if (literal.includes("/")) prefixes.push(literal);
+  }
+  return prefixes;
+}
+
+// Pathspecs go on the command line; stay well under the Windows limit.
+const MAX_PRUNE_ARGS_LENGTH = 24_000;
+
 /**
  * Relative paths in [projectPath] that match an include file and are ignored
  * by git. Git does the matching, so negation, anchoring and `**` follow
- * gitignore rules exactly. Tracked and merely untracked files are never
- * listed, matching Claude Code and Codex.
+ * gitignore rules, and tracked or merely untracked files are never listed,
+ * matching Claude Code and Codex.
+ *
+ * Directories git ignores as a whole (node_modules, build output) are not
+ * searched file by file: such a directory is copied when a pattern matches
+ * the directory itself, or searched when a pattern names a path inside it.
+ * An unanchored pattern such as `.env` therefore does not reach
+ * `node_modules/x/.env`. Searching them all took seconds on large projects.
  */
 export function listWorktreeIncludeFiles(projectPath: string): string[] {
   const paths = new Set<string>();
-  for (const name of WORKTREE_INCLUDE_FILES) {
-    const includeFile = join(projectPath, name);
-    if (!existsSync(includeFile)) continue;
-    const matched = execFileSync(
-      "git",
-      ["ls-files", "-z", "--others", "--ignored", `--exclude-from=${includeFile}`],
-      { cwd: projectPath, encoding: "utf-8", maxBuffer: GIT_LIST_MAX_BUFFER },
-    ).split("\0").filter(Boolean);
-    if (matched.length === 0) continue;
-    const ignored = spawnSync("git", ["check-ignore", "-z", "--stdin"], {
-      cwd: projectPath,
-      input: matched.join("\0") + "\0",
-      encoding: "utf-8",
-      maxBuffer: GIT_LIST_MAX_BUFFER,
-    });
-    if (ignored.error) throw ignored.error;
-    // check-ignore exits 1 when none of the paths are ignored.
-    if (ignored.status === 1) continue;
-    if (ignored.status !== 0) {
-      throw new Error(`git check-ignore failed: ${ignored.stderr.trim()}`);
+  const includeFiles = WORKTREE_INCLUDE_FILES
+    .map((name) => join(projectPath, name))
+    .filter((file) => existsSync(file));
+  if (includeFiles.length === 0) return [];
+
+  // `--directory` also folds an untracked folder that merely holds ignored
+  // files; keep only folders an ignore rule matches themselves.
+  const collapsedDirs = gitList(
+    ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+    projectPath,
+  ).filter((entry) => entry.endsWith("/"));
+  const ignoredDirs = collapsedDirs.length === 0 ? [] : gitList(
+    ["check-ignore", "-z", "--stdin"],
+    projectPath,
+    collapsedDirs.join("\0") + "\0",
+  );
+
+  for (const includeFile of includeFiles) {
+    const wholeDirs = matchIncludePatterns(includeFile, ignoredDirs);
+    const prefixes = patternPrefixes(includeFile);
+    const pruned = ignoredDirs.filter(
+      (dir) => !prefixes.some((prefix) => prefix.startsWith(dir)),
+    );
+    const pruneArgs = pruned.map((dir) => `:(exclude,literal)${dir.slice(0, -1)}`);
+    const pruneLength = pruneArgs.reduce((sum, arg) => sum + arg.length + 1, 0);
+
+    const matched = gitList(
+      [
+        "ls-files", "-z", "--others", "--ignored", `--exclude-from=${includeFile}`,
+        ...(pruneLength <= MAX_PRUNE_ARGS_LENGTH ? ["--", ".", ...pruneArgs] : []),
+      ],
+      projectPath,
+    );
+    if (matched.length > 0) {
+      for (const path of gitList(
+        ["check-ignore", "-z", "--stdin"],
+        projectPath,
+        matched.join("\0") + "\0",
+      )) {
+        paths.add(path);
+      }
     }
-    for (const path of ignored.stdout.split("\0")) {
-      if (path) paths.add(path);
+    for (const dir of wholeDirs) {
+      for (const file of walkFiles(join(projectPath, dir))) {
+        paths.add(dir + file.split(sep).join("/"));
+      }
     }
   }
   return [...paths].sort();

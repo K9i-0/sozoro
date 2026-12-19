@@ -598,7 +598,7 @@ describe(".worktreeinclude", () => {
     execFileSync("git", ["init"], { cwd: projectDir });
     execFileSync("git", ["config", "user.email", "test@test.com"], { cwd: projectDir });
     execFileSync("git", ["config", "user.name", "Test"], { cwd: projectDir });
-    write(".gitignore", ".env\nsecret*\nlink.env\nlocal.sh\n");
+    write(".gitignore", ".env\nsecret*\nlink.env\nlocal.sh\nnode_modules/\nbuild/\nprivate/\n");
     write("tracked.env", "tracked");
     execFileSync("git", ["add", "."], { cwd: projectDir });
     execFileSync("git", ["commit", "-m", "initial"], { cwd: projectDir });
@@ -628,6 +628,20 @@ describe(".worktreeinclude", () => {
       ".env",
       "packages/app/.env",
       "secret.key",
+    ]);
+  });
+
+  it("does not search ignored directories unless a pattern points there", () => {
+    write("node_modules/pkg/.env");
+    write("build/out/config.json");
+    write("build/out/other.json");
+    write("private/a.key");
+    write("private/nested/b.key");
+    write(".worktreeinclude", ".env\nbuild/out/config.json\nprivate/\n");
+    expect(listWorktreeIncludeFiles(projectDir)).toEqual([
+      "build/out/config.json",
+      "private/a.key",
+      "private/nested/b.key",
     ]);
   });
 
