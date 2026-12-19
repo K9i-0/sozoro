@@ -56,6 +56,7 @@ import 'services/database_service.dart';
 import 'services/deep_link_dispatcher.dart';
 import 'services/desktop_menu_service.dart';
 import 'services/draft_service.dart';
+import 'services/file_index_cache_service.dart';
 import 'services/floating_keyboard_service.dart';
 import 'services/fcm_service.dart';
 import 'services/in_app_review_service.dart';
@@ -166,7 +167,9 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
     );
   }
 
-  final bridge = BridgeService();
+  final dbService = DatabaseService();
+  final fileIndexCacheService = FileIndexCacheService(dbService);
+  final bridge = BridgeService(fileIndexCache: fileIndexCacheService);
   bridge.onDisconnect = sshBridgeTunnelService?.closeAll;
   final fcmService = FcmService();
   final draftService = DraftService(prefs);
@@ -177,7 +180,6 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
     reviewService: inAppReviewService,
   );
   StoreScreenshotState.draftService = draftService;
-  final dbService = DatabaseService();
   final promptHistoryService = PromptHistoryService(
     dbService,
     sshBridgeTunnelService: sshBridgeTunnelService,
@@ -252,6 +254,9 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
           create: (_) => dbService,
           lazy: false,
           dispose: (service) => unawaited(service.close()),
+        ),
+        RepositoryProvider<FileIndexCacheService>.value(
+          value: fileIndexCacheService,
         ),
         RepositoryProvider<DraftService>.value(value: draftService),
         RepositoryProvider<FloatingKeyboardService>(

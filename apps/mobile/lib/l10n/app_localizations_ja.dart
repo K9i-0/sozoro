@@ -6769,4 +6769,8 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get expandApproval => '開く';
+
+  @override
+  String get fileMentionIndexTruncated =>
+      'ファイル一覧の一部のみ表示しています。すべて確認するにはExploreを開いてください。';
 }

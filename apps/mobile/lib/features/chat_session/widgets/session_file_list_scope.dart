@@ -1,11 +1,36 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../providers/bridge_cubits.dart';
+import '../../../providers/stream_cubit.dart';
 import '../../../services/bridge_service.dart';
 import '../state/chat_session_cubit.dart';
+
+/// Metadata describing whether the active project's file index is truncated.
+@immutable
+class FileListMeta {
+  const FileListMeta({this.truncated = false, this.totalFiles});
+
+  final bool truncated;
+  final int? totalFiles;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FileListMeta &&
+          other.truncated == truncated &&
+          other.totalFiles == totalFiles;
+
+  @override
+  int get hashCode => Object.hash(truncated, totalFiles);
+}
+
+/// Streams [FileListMeta] for the active session's project.
+class FileListMetaCubit extends StreamCubit<FileListMeta> {
+  FileListMetaCubit(super.initial, super.stream);
+}
 
 /// Keeps file completion and peek data scoped to the canonical project for
 /// the active session without rebuilding the session screen when that project
@@ -28,6 +53,7 @@ class SessionFileListScope extends StatefulWidget {
 
 class _SessionFileListScopeState extends State<SessionFileListScope> {
   FileListCubit? _fileListCubit;
+  FileListMetaCubit? _fileListMetaCubit;
   String? _activeProjectPath;
 
   @override
@@ -40,29 +66,59 @@ class _SessionFileListScopeState extends State<SessionFileListScope> {
       widget.fallbackProjectPath,
     );
     if (_fileListCubit == null || projectPath != _activeProjectPath) {
-      _replaceCubit(projectPath);
+      _replaceCubits(projectPath);
     }
 
-    return BlocProvider<FileListCubit>.value(
-      value: _fileListCubit!,
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider<FileListCubit>.value(value: _fileListCubit!),
+        BlocProvider<FileListMetaCubit>.value(value: _fileListMetaCubit!),
+      ],
       child: widget.child,
     );
   }
 
-  void _replaceCubit(String? projectPath) {
-    final previous = _fileListCubit;
+  void _replaceCubits(String? projectPath) {
+    final previousFiles = _fileListCubit;
+    final previousMeta = _fileListMetaCubit;
     _activeProjectPath = projectPath;
-    _fileListCubit = projectPath == null
-        ? FileListCubit(const [], widget.bridge.fileList)
-        : FileListCubit(
-            widget.bridge.fileListForProject(projectPath),
-            widget.bridge
-                .fileListMessagesForProject(projectPath)
-                .map((message) => message.files),
-          );
-    if (previous != null) {
+    if (projectPath == null) {
+      _fileListCubit = FileListCubit(const [], widget.bridge.fileList);
+      _fileListMetaCubit = FileListMetaCubit(
+        const FileListMeta(),
+        const Stream.empty(),
+      );
+    } else {
+      final initialMessage = widget.bridge.fileListMessageForProject(
+        projectPath,
+      );
+      _fileListCubit = FileListCubit(
+        widget.bridge.fileListForProject(projectPath),
+        widget.bridge
+            .fileListMessagesForProject(projectPath)
+            .map((message) => message.files),
+      );
+      _fileListMetaCubit = FileListMetaCubit(
+        FileListMeta(
+          truncated: initialMessage?.truncated ?? false,
+          totalFiles: initialMessage?.totalFiles,
+        ),
+        widget.bridge
+            .fileListMessagesForProject(projectPath)
+            .map(
+              (message) => FileListMeta(
+                truncated: message.truncated,
+                totalFiles: message.totalFiles,
+              ),
+            )
+            .distinct(),
+      );
+      unawaited(widget.bridge.warmFileListCache(projectPath));
+    }
+    if (previousFiles != null || previousMeta != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(previous.close());
+        if (previousFiles != null) unawaited(previousFiles.close());
+        if (previousMeta != null) unawaited(previousMeta.close());
       });
     }
   }
@@ -70,6 +126,7 @@ class _SessionFileListScopeState extends State<SessionFileListScope> {
   @override
   void dispose() {
     unawaited(_fileListCubit?.close());
+    unawaited(_fileListMetaCubit?.close());
     super.dispose();
   }
 }

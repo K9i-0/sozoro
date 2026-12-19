@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/messages.dart';
+import 'file_mention_matcher.dart';
 
 enum ComposerTokenCategory {
   slashCommand,
@@ -68,17 +69,18 @@ class ComposerTokenConfig {
 
   @override
   bool operator ==(Object other) {
-    const equality = SetEquality<String>();
+    bool setEquals(Set<String> a, Set<String> b) =>
+        identical(a, b) || const SetEquality<String>().equals(a, b);
     return identical(this, other) ||
         other is ComposerTokenConfig &&
             other.provider == provider &&
             other.allowsDollarTrigger == allowsDollarTrigger &&
-            equality.equals(other.slashCommands, slashCommands) &&
-            equality.equals(other.skillTokens, skillTokens) &&
-            equality.equals(other.appTokens, appTokens) &&
-            equality.equals(other.pluginTokens, pluginTokens) &&
-            equality.equals(other.fileMentions, fileMentions) &&
-            equality.equals(other.sessionMentions, sessionMentions);
+            setEquals(other.slashCommands, slashCommands) &&
+            setEquals(other.skillTokens, skillTokens) &&
+            setEquals(other.appTokens, appTokens) &&
+            setEquals(other.pluginTokens, pluginTokens) &&
+            setEquals(other.fileMentions, fileMentions) &&
+            setEquals(other.sessionMentions, sessionMentions);
   }
 
   @override
@@ -321,7 +323,9 @@ class ComposerTextEditingController extends TextEditingController {
       skillTokens: config.skillTokens,
       appTokens: config.appTokens,
       pluginTokens: config.pluginTokens,
-      fileMentions: {...config.fileMentions, ..._browserReferences},
+      fileMentions: _browserReferences.isEmpty
+          ? config.fileMentions
+          : {...config.fileMentions, ..._browserReferences},
       sessionMentions: config.sessionMentions,
     );
     _palette = palette;
@@ -583,6 +587,9 @@ int _findTokenEnd(String text, int start) {
 
 bool _isTokenBoundary(String text, int index) {
   if (index == 0) return true;
+  if (text[index] == '@') {
+    return isFileMentionAtBoundary(text, index);
+  }
   final previous = text[index - 1];
   return _isWhitespace(previous) ||
       RegExp(r'[\(\[\{:,;、。（「『【：]').hasMatch(previous);

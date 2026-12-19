@@ -246,5 +246,40 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'highlights Japanese-bounded @ file mentions while rejecting emails',
+      () {
+        final tokens = parseComposerTokens(
+          'この@characters/Sobaya.jpg と 「@README.md 」と user@example.com',
+          const ComposerTokenConfig(
+            provider: Provider.claude,
+            fileMentions: {'characters/Sobaya.jpg', 'README.md', 'example.com'},
+          ),
+        );
+
+        final valid = tokens.where((t) => t.isValid).toList();
+        expect(valid.map((t) => t.rawText).toList(), [
+          '@characters/Sobaya.jpg',
+          '@README.md',
+        ]);
+      },
+    );
+
+    test('ComposerTokenConfig equality short-circuits identical sets', () {
+      final files = Set<String>.from(
+        List.generate(1000, (i) => 'dir/file_$i.dart'),
+      );
+      final a = ComposerTokenConfig(
+        provider: Provider.claude,
+        fileMentions: files,
+      );
+      final b = ComposerTokenConfig(
+        provider: Provider.claude,
+        fileMentions: files,
+      );
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+    });
   });
 }

@@ -2546,5 +2546,6 @@
   "botScheduleLimit": "已达到定时任务数量上限，请先删除不需要的定时任务。",
   "botScriptTampered": "脚本完整性校验失败，已中止执行。请重新保存该定时任务。",
   "collapseApproval": "收起",
-  "expandApproval": "展开"
+  "expandApproval": "展开",
+  "fileMentionIndexTruncated": "仅显示部分文件列表。请在 Explore 中浏览全部文件。"
 }

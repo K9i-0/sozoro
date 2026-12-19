@@ -12592,6 +12592,12 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'開く'**
   String get expandApproval;
+
+  /// No description provided for @fileMentionIndexTruncated.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル一覧の一部のみ表示しています。すべて確認するにはExploreを開いてください。'**
+  String get fileMentionIndexTruncated;
 }
 
 class _AppLocalizationsDelegate

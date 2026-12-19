@@ -18,6 +18,7 @@ import '../../hooks/use_list_auto_complete.dart';
 import '../../hooks/use_voice_input.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/bridge_service.dart';
+import '../../services/file_index_cache_service.dart';
 import '../../services/prompt_history_service.dart';
 import '../../theme/provider_style.dart';
 import '../../utils/composer_tokens.dart';
@@ -279,24 +280,45 @@ class BotComposer extends HookWidget {
 
     // File list for the target worker's project in instruction mode.
     final projectFiles = useState<List<String>>(const []);
+    final fileListTruncated = useState(false);
     useEffect(() {
       if (bridge == null ||
           instructionProjectPath == null ||
           instructionProjectPath.isEmpty) {
         projectFiles.value = const [];
+        fileListTruncated.value = false;
         return null;
       }
-      projectFiles.value = bridge.currentFileListForProject(
+      final liveFiles = bridge.currentFileListForProject(
         instructionProjectPath,
       );
+      projectFiles.value = liveFiles;
+      fileListTruncated.value = liveFiles.isEmpty
+          ? false
+          : bridge.isFileListTruncatedForProject(instructionProjectPath);
       final sub = bridge
           .fileListMessagesForProject(instructionProjectPath)
           .listen((message) {
+            if (bridge.isFileListUnverifiedCacheForProject(
+              instructionProjectPath,
+            )) {
+              return;
+            }
             projectFiles.value = message.files;
+            fileListTruncated.value = message.truncated;
           });
       bridge.requestProjectFileList(instructionProjectPath, liveOnly: true);
       return sub.cancel;
     }, [bridge, bridge?.connectionEpoch, instructionProjectPath]);
+    final fileMentionSet = useMemoized(() => projectFiles.value.toSet(), [
+      projectFiles.value,
+    ]);
+    final fileSearchRunner = useMemoized(FileMentionSearchRunner.new);
+    useEffect(() => fileSearchRunner.dispose, [fileSearchRunner]);
+    useEffect(() {
+      fileSearchRunner.updatePaths(projectFiles.value);
+      return null;
+    }, [fileSearchRunner, projectFiles.value]);
 
     // Session mention candidates in normal chat mode.
     final sessionMentions = useMemoized(
@@ -316,7 +338,7 @@ class BotComposer extends HookWidget {
         ? ComposerTokenConfig(
             provider: providerFromRaw(instruction.provider),
             dollarTrigger: false,
-            fileMentions: projectFiles.value.toSet(),
+            fileMentions: fileMentionSet,
           )
         : ComposerTokenConfig(
             provider: providerFromRaw(bot.provider),
@@ -332,7 +354,7 @@ class BotComposer extends HookWidget {
     final mentionPortalController = useMemoized(OverlayPortalController.new);
     final layerLink = useMemoized(LayerLink.new);
     final filteredSessions = useState<List<SlashCommand>>(const []);
-    final filteredFiles = useState<List<String>>(const []);
+    final filteredFileMatches = useState<List<FileMentionMatch>>(const []);
     final completionVisible = useState(false);
     final selectedCompletionIndex = useState(0);
     final previousTextRef = useRef(controller.text);
@@ -352,6 +374,7 @@ class BotComposer extends HookWidget {
 
     void hideCompletion() {
       allowCompletionRef.value = false;
+      fileSearchRunner.cancelPending();
       _setPortalVisibility(mentionPortalController, visible: false);
       completionVisible.value = false;
       selectedCompletionIndex.value = 0;
@@ -365,101 +388,119 @@ class BotComposer extends HookWidget {
     }, [instruction, validationError]);
 
     // Text & completion listener.
-    useEffect(() {
-      var active = true;
+    useEffect(
+      () {
+        var active = true;
 
-      void onChange() {
-        final text = controller.text;
-        final selection = controller.selection;
-        final textChanged = text != previousTextRef.value;
-        previousTextRef.value = text;
+        void onChange() {
+          final text = controller.text;
+          final selection = controller.selection;
+          final textChanged = text != previousTextRef.value;
+          previousTextRef.value = text;
 
-        if (textChanged) {
-          draft.messageId = null;
-          if (sendError.value != null) sendError.value = null;
-        }
+          if (textChanged) {
+            draft.messageId = null;
+            if (sendError.value != null) sendError.value = null;
+          }
 
-        final trimmed = text.trim().isNotEmpty;
-        if (trimmed != hasInputText.value) hasInputText.value = trimmed;
+          final trimmed = text.trim().isNotEmpty;
+          if (trimmed != hasInputText.value) hasInputText.value = trimmed;
 
-        final dedentable = _currentLineHasLeadingSpaces(controller);
-        if (dedentable != canDedent.value) canDedent.value = dedentable;
+          final dedentable = _currentLineHasLeadingSpaces(controller);
+          if (dedentable != canDedent.value) canDedent.value = dedentable;
 
-        if (!selection.isValid || !selection.isCollapsed) {
-          if (isInMentionContext.value) isInMentionContext.value = false;
-          hideCompletion();
-          return;
-        }
-
-        final cursorPos = selection.baseOffset;
-        final mentionQuery = _extractMentionQuery(text, cursorPos);
-        final inMention = mentionQuery != null;
-        if (inMention != isInMentionContext.value) {
-          isInMentionContext.value = inMention;
-        }
-
-        if (textChanged) {
-          allowCompletionRef.value = mentionQuery != null;
-        } else if (!allowCompletionRef.value && !completionVisible.value) {
-          return;
-        }
-
-        if (mentionQuery == null) {
-          filteredSessions.value = const [];
-          filteredFiles.value = const [];
-          hideCompletion();
-          return;
-        }
-
-        final q = mentionQuery.toLowerCase();
-        if (inInstructionMode) {
-          final files = projectFiles.value;
-          if (files.isEmpty) {
-            filteredSessions.value = const [];
-            filteredFiles.value = const [];
-            _setPortalVisibility(mentionPortalController, visible: false);
-            completionVisible.value = false;
+          if (!selection.isValid || !selection.isCollapsed) {
+            if (isInMentionContext.value) isInMentionContext.value = false;
+            hideCompletion();
             return;
           }
-          final scored =
-              files
-                  .map((f) => (file: f, score: scoreFileMentionPath(f, q)))
-                  .where((e) => e.score >= 0)
-                  .toList()
-                ..sort((a, b) {
-                  final cmp = a.score.compareTo(b.score);
-                  return cmp != 0
-                      ? cmp
-                      : a.file.length.compareTo(b.file.length);
-                });
-          final top = scored.take(15).map((e) => e.file).toList();
-          filteredSessions.value = const [];
-          filteredFiles.value = top;
-          showCompletion(top.length);
-        } else {
-          if (sessionMentions.isEmpty) {
-            filteredSessions.value = const [];
-            filteredFiles.value = const [];
-            _setPortalVisibility(mentionPortalController, visible: false);
-            completionVisible.value = false;
+
+          final cursorPos = selection.baseOffset;
+          final mentionQuery = extractFileMentionQuery(text, cursorPos);
+          final inMention = mentionQuery != null;
+          if (inMention != isInMentionContext.value) {
+            isInMentionContext.value = inMention;
+          }
+
+          if (textChanged) {
+            allowCompletionRef.value = mentionQuery != null;
+          } else if (!allowCompletionRef.value && !completionVisible.value) {
             return;
           }
-          final matched = filterSessionMentions(sessionMentions, q);
-          filteredSessions.value = matched;
-          filteredFiles.value = const [];
-          showCompletion(matched.length);
-        }
-      }
 
-      controller.addListener(onChange);
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (active && context.mounted) onChange();
-      });
-      return () {
-        active = false;
-        controller.removeListener(onChange);
-      };
-    }, [controller, inInstructionMode, sessionMentions, projectFiles.value]);
+          if (mentionQuery == null) {
+            fileSearchRunner.cancelPending();
+            filteredSessions.value = const [];
+            filteredFileMatches.value = const [];
+            hideCompletion();
+            return;
+          }
+
+          final q = mentionQuery.toLowerCase();
+          if (inInstructionMode) {
+            final files = projectFiles.value;
+            if (files.isEmpty) {
+              fileSearchRunner.cancelPending();
+              filteredSessions.value = const [];
+              filteredFileMatches.value = const [];
+              _setPortalVisibility(mentionPortalController, visible: false);
+              completionVisible.value = false;
+              return;
+            }
+            final cache = context.read<FileIndexCacheService?>();
+            final bridgeId = bridge?.currentBridgeCacheId;
+            final frecencyScores =
+                cache != null &&
+                    bridgeId != null &&
+                    instructionProjectPath != null &&
+                    instructionProjectPath.isNotEmpty
+                ? cache.getFrecencyScoresSync(bridgeId, instructionProjectPath)
+                : const <String, double>{};
+            fileSearchRunner.search(
+              query: mentionQuery,
+              frecencyScores: frecencyScores,
+              limit: 15,
+              onResults: (matches) {
+                if (!active || !context.mounted) return;
+                filteredSessions.value = const [];
+                filteredFileMatches.value = matches;
+                showCompletion(matches.length);
+              },
+            );
+          } else {
+            fileSearchRunner.cancelPending();
+            if (sessionMentions.isEmpty) {
+              filteredSessions.value = const [];
+              filteredFileMatches.value = const [];
+              _setPortalVisibility(mentionPortalController, visible: false);
+              completionVisible.value = false;
+              return;
+            }
+            final matched = filterSessionMentions(sessionMentions, q);
+            filteredSessions.value = matched;
+            filteredFileMatches.value = const [];
+            showCompletion(matched.length);
+          }
+        }
+
+        controller.addListener(onChange);
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (active && context.mounted) onChange();
+        });
+        return () {
+          active = false;
+          controller.removeListener(onChange);
+        };
+      },
+      [
+        controller,
+        inInstructionMode,
+        sessionMentions,
+        projectFiles.value,
+        fileSearchRunner,
+        instructionProjectPath,
+      ],
+    );
 
     void onSessionMentionSelected(SlashCommand item) {
       hideCompletion();
@@ -472,6 +513,16 @@ class BotComposer extends HookWidget {
 
     void onFileMentionSelected(String filePath) {
       hideCompletion();
+      final cache = context.read<FileIndexCacheService?>();
+      final bridgeId = bridge?.currentBridgeCacheId;
+      if (cache != null &&
+          bridgeId != null &&
+          instructionProjectPath != null &&
+          instructionProjectPath.isNotEmpty) {
+        unawaited(
+          cache.recordMention(bridgeId, instructionProjectPath, filePath),
+        );
+      }
       _replaceActiveTriggerQuery(
         controller,
         trigger: '@',
@@ -480,7 +531,7 @@ class BotComposer extends HookWidget {
     }
 
     int completionCount() =>
-        filteredSessions.value.length + filteredFiles.value.length;
+        filteredSessions.value.length + filteredFileMatches.value.length;
 
     void moveCompletionSelection(int delta) {
       final count = completionCount();
@@ -501,7 +552,7 @@ class BotComposer extends HookWidget {
         onSessionMentionSelected(filteredSessions.value[index]);
       } else {
         onFileMentionSelected(
-          filteredFiles.value[index - filteredSessions.value.length],
+          filteredFileMatches.value[index - filteredSessions.value.length].path,
         );
       }
       return true;
@@ -926,7 +977,13 @@ class BotComposer extends HookWidget {
                 child: TextFieldTapRegion(
                   child: FileMentionOverlay(
                     filteredPlugins: filteredSessions.value,
-                    filteredFiles: filteredFiles.value,
+                    filteredFiles: [
+                      for (final m in filteredFileMatches.value) m.path,
+                    ],
+                    matchIndices: [
+                      for (final m in filteredFileMatches.value) m.matchIndices,
+                    ],
+                    isTruncated: inInstructionMode && fileListTruncated.value,
                     selectedIndex: selectedCompletionIndex.value,
                     onSelectPlugin: onSessionMentionSelected,
                     onSelect: onFileMentionSelected,
@@ -1762,20 +1819,6 @@ class _BotPromptHistorySheetFrame extends StatelessWidget {
       ),
     );
   }
-}
-
-String? _extractMentionQuery(String text, int cursorPos) {
-  if (cursorPos < 0 || cursorPos > text.length) return null;
-  final beforeCursor = text.substring(0, cursorPos);
-  final triggerIndex = beforeCursor.lastIndexOf('@');
-  if (triggerIndex < 0) return null;
-  if (triggerIndex > 0 &&
-      !RegExp(r'[\s(\[{:,;]').hasMatch(beforeCursor[triggerIndex - 1])) {
-    return null;
-  }
-  final query = beforeCursor.substring(triggerIndex + 1);
-  if (query.contains(RegExp(r'\s'))) return null;
-  return query;
 }
 
 void _insertTrigger(TextEditingController controller, String trigger) {
