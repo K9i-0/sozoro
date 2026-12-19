@@ -475,6 +475,8 @@ class FilePeekContentState extends State<FilePeekContent> {
   late final String _consumerId;
   late String _requestId;
   Timer? _timeout;
+  bool _externalOpenBusy = false;
+  bool _revealBusy = false;
 
   @override
   void initState() {
@@ -628,26 +630,44 @@ class FilePeekContentState extends State<FilePeekContent> {
     if (saved && mounted) _loadFile();
   }
 
+  bool _isEditableTextFocused() {
+    final focusedContext = FocusManager.instance.primaryFocus?.context;
+    return focusedContext?.widget is EditableText ||
+        focusedContext?.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
   Future<void> _openExternal() async {
-    final errorCode = await openFileLocally(
-      bridge: widget.bridge,
-      projectPath: widget.projectPath,
-      filePath: widget.filePath,
-    );
-    if (errorCode == null || !mounted) return;
-    final l10n = AppLocalizations.of(context);
-    AppToast.of(context).show(localFileOpenErrorMessage(l10n, errorCode));
+    if (_externalOpenBusy) return;
+    _externalOpenBusy = true;
+    try {
+      final errorCode = await openFileLocally(
+        bridge: widget.bridge,
+        projectPath: widget.projectPath,
+        filePath: widget.filePath,
+      );
+      if (errorCode == null || !mounted) return;
+      final l10n = AppLocalizations.of(context);
+      AppToast.of(context).show(localFileOpenErrorMessage(l10n, errorCode));
+    } finally {
+      _externalOpenBusy = false;
+    }
   }
 
   Future<void> _revealInFinder() async {
-    final errorCode = await revealFileLocally(
-      bridge: widget.bridge,
-      projectPath: widget.projectPath,
-      filePath: widget.filePath,
-    );
-    if (errorCode == null || !mounted) return;
-    final l10n = AppLocalizations.of(context);
-    AppToast.of(context).show(finderRevealErrorMessage(l10n, errorCode));
+    if (_revealBusy) return;
+    _revealBusy = true;
+    try {
+      final errorCode = await revealFileLocally(
+        bridge: widget.bridge,
+        projectPath: widget.projectPath,
+        filePath: widget.filePath,
+      );
+      if (errorCode == null || !mounted) return;
+      final l10n = AppLocalizations.of(context);
+      AppToast.of(context).show(finderRevealErrorMessage(l10n, errorCode));
+    } finally {
+      _revealBusy = false;
+    }
   }
 
   @override
@@ -897,14 +917,16 @@ class FilePeekContentState extends State<FilePeekContent> {
     if (!isLocalMac) return layout;
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () =>
-            unawaited(_openExternal()),
+        const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () {
+          if (!_isEditableTextFocused()) unawaited(_openExternal());
+        },
         const SingleActivator(
           LogicalKeyboardKey.keyR,
           meta: true,
           shift: true,
-        ): () =>
-            unawaited(_revealInFinder()),
+        ): () {
+          if (!_isEditableTextFocused()) unawaited(_revealInFinder());
+        },
       },
       child: layout,
     );

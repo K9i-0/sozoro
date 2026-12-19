@@ -50,7 +50,7 @@ class LocalBridgeLocalityCubit extends Cubit<LocalBridgeLocalityState> {
       return state.locality;
     }
     _maybeCheck();
-    if (_operation != null) {
+    if (_checkingEpoch == epoch && _operation != null) {
       await _operation;
     }
     return state.locality;
@@ -118,7 +118,7 @@ class LocalBridgeLocalityCubit extends Cubit<LocalBridgeLocalityState> {
 
     FinderLocalProof? proof;
     StreamSubscription<ServerMessage>? messageSub;
-    LocalBridgeLocality result = LocalBridgeLocality.remote;
+    LocalBridgeLocality result = LocalBridgeLocality.unknown;
     try {
       proof = await FinderLocalProof.create();
       if (isClosed || generation != _probeGeneration) return;
@@ -128,9 +128,7 @@ class LocalBridgeLocalityCubit extends Cubit<LocalBridgeLocalityState> {
         if (response.isCompleted) return;
         if (message is LocalBridgeCheckResultMessage &&
             message.requestId == requestId) {
-          final isLocalMac =
-              message.isLocal &&
-              (message.platform == null || message.platform == 'darwin');
+          final isLocalMac = message.isLocal && message.platform == 'darwin';
           response.complete(
             isLocalMac
                 ? LocalBridgeLocality.localMac
@@ -151,7 +149,9 @@ class LocalBridgeLocalityCubit extends Cubit<LocalBridgeLocalityState> {
       );
       result = await response.future.timeout(timeout);
     } catch (_) {
-      result = LocalBridgeLocality.remote;
+      // Transient failures (timeout, proof socket error, send error) stay
+      // retryable instead of latching `remote` for the whole connection epoch.
+      result = LocalBridgeLocality.unknown;
     } finally {
       await messageSub?.cancel();
       if (identical(_messageSub, messageSub)) _messageSub = null;
@@ -170,7 +170,12 @@ class LocalBridgeLocalityCubit extends Cubit<LocalBridgeLocalityState> {
         generation == _probeGeneration &&
         bridge.isConnected &&
         bridge.connectionEpoch == epoch) {
-      emit(LocalBridgeLocalityState(locality: result, checkedEpoch: epoch));
+      emit(
+        LocalBridgeLocalityState(
+          locality: result,
+          checkedEpoch: result == LocalBridgeLocality.unknown ? null : epoch,
+        ),
+      );
     }
   }
 

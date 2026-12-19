@@ -301,12 +301,49 @@ void main() {
           timeout: const Duration(milliseconds: 25),
         );
         final timedOut = await cubitTimeout.ensureChecked();
-        expect(timedOut, LocalBridgeLocality.remote);
+        expect(timedOut, LocalBridgeLocality.unknown);
+        expect(cubitTimeout.state.checkedEpoch, isNull);
         await _expectClosed(
           bridgeTimeout.sentMessages.single['proofPort'] as int,
         );
+        // Transient timeout stays retryable on the same epoch.
+        bridgeTimeout.onSend = (req) {
+          bridgeTimeout.responses.add(
+            LocalBridgeCheckResultMessage(
+              requestId: req['requestId'] as String,
+              isLocal: true,
+              platform: 'darwin',
+            ),
+          );
+        };
+        expect(
+          await cubitTimeout.ensureChecked(),
+          LocalBridgeLocality.localMac,
+        );
+        expect(bridgeTimeout.sentMessages.length, 2);
         await cubitTimeout.close();
         bridgeTimeout.dispose();
+
+        // Fail closed when isLocal is true but platform is omitted.
+        final bridgeNoPlatform = _FakeBridge();
+        bridgeNoPlatform.onSend = (req) {
+          bridgeNoPlatform.responses.add(
+            LocalBridgeCheckResultMessage(
+              requestId: req['requestId'] as String,
+              isLocal: true,
+            ),
+          );
+        };
+        final cubitNoPlatform = LocalBridgeLocalityCubit(
+          bridgeNoPlatform,
+          isMacOS: () => true,
+        );
+        expect(
+          await cubitNoPlatform.ensureChecked(),
+          LocalBridgeLocality.remote,
+        );
+        await cubitNoPlatform.close();
+        bridgeNoPlatform.dispose();
       },
     );
   });
@@ -1011,6 +1048,31 @@ void main() {
           await tester.pumpAndSettle();
           expect(menuFilePath, 'docs/index.html');
           expect(controller.hasSelection, isFalse);
+
+          // Secondary click with 10px drift (within kTouchSlop) still opens
+          // file link context menu without triggering word selection.
+          menuFilePath = null;
+          final driftGesture = await tester.startGesture(
+            fileCenter,
+            kind: PointerDeviceKind.mouse,
+            buttons: kSecondaryMouseButton,
+          );
+          await driftGesture.moveBy(const Offset(10, 0));
+          await driftGesture.up();
+          await tester.pumpAndSettle();
+          expect(menuFilePath, 'docs/index.html');
+          expect(controller.hasSelection, isFalse);
+
+          // Cancelled secondary pointer does not call onFileLinkContextMenu.
+          menuFilePath = null;
+          final cancelGesture = await tester.startGesture(
+            fileCenter,
+            kind: PointerDeviceKind.mouse,
+            buttons: kSecondaryMouseButton,
+          );
+          await cancelGesture.cancel();
+          await tester.pumpAndSettle();
+          expect(menuFilePath, isNull);
 
           // Secondary click on plain text does not call onFileLinkContextMenu.
           menuFilePath = null;

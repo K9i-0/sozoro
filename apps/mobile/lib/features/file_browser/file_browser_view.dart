@@ -54,12 +54,54 @@ class _FileBrowserViewState extends State<FileBrowserView> {
   final _focus = FocusNode();
   final _browserFocus = FocusNode();
   bool _showList = true;
+  bool _externalOpenBusy = false;
+  bool _revealBusy = false;
   @override
   void dispose() {
     _search.dispose();
     _focus.dispose();
     _browserFocus.dispose();
     super.dispose();
+  }
+
+  bool _isEditableTextFocused() {
+    final focusedContext = FocusManager.instance.primaryFocus?.context;
+    return focusedContext?.widget is EditableText ||
+        focusedContext?.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  Future<void> _openExternal(FileBrowserCubit cubit, String filePath) async {
+    if (_externalOpenBusy) return;
+    _externalOpenBusy = true;
+    try {
+      final errorCode = await openFileLocally(
+        bridge: cubit.bridge,
+        projectPath: cubit.projectPath,
+        filePath: filePath,
+      );
+      if (errorCode == null || !mounted) return;
+      final l10n = AppLocalizations.of(context);
+      AppToast.of(context).show(localFileOpenErrorMessage(l10n, errorCode));
+    } finally {
+      _externalOpenBusy = false;
+    }
+  }
+
+  Future<void> _revealInFinder(FileBrowserCubit cubit, String filePath) async {
+    if (_revealBusy) return;
+    _revealBusy = true;
+    try {
+      final errorCode = await revealFileLocally(
+        bridge: cubit.bridge,
+        projectPath: cubit.projectPath,
+        filePath: filePath,
+      );
+      if (errorCode == null || !mounted) return;
+      final l10n = AppLocalizations.of(context);
+      AppToast.of(context).show(finderRevealErrorMessage(l10n, errorCode));
+    } finally {
+      _revealBusy = false;
+    }
   }
 
   void _back() {
@@ -120,6 +162,10 @@ class _FileBrowserViewState extends State<FileBrowserView> {
           );
         }
         final file = widget.embedded ? null : location.file;
+        final isLocalMac =
+            isMacOSPlatform &&
+            context.watch<LocalBridgeLocalityCubit?>()?.state.locality ==
+                LocalBridgeLocality.localMac;
         return PopScope(
           canPop: !widget.handlesSystemBack,
           onPopInvokedWithResult: (didPop, _) {
@@ -132,6 +178,22 @@ class _FileBrowserViewState extends State<FileBrowserView> {
                   _focus.requestFocus,
               const SingleActivator(LogicalKeyboardKey.keyF, control: true):
                   _focus.requestFocus,
+              if (file != null && isLocalMac)
+                const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () {
+                  if (!_isEditableTextFocused()) {
+                    unawaited(_openExternal(cubit, file));
+                  }
+                },
+              if (file != null && isLocalMac)
+                const SingleActivator(
+                  LogicalKeyboardKey.keyR,
+                  meta: true,
+                  shift: true,
+                ): () {
+                  if (!_isEditableTextFocused()) {
+                    unawaited(_revealInFinder(cubit, file));
+                  }
+                },
             },
             child: Focus(
               focusNode: _browserFocus,

@@ -2546,6 +2546,7 @@ void main() {
         'local_bridge',
         'local_bridge_manage',
         'local_url',
+        'local_file_open_mode',
         'bridge_diagnostics',
         'connected_bridge_tools',
         'bridge_update',

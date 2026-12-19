@@ -281,6 +281,8 @@ class CcpocketSelectionScope extends StatefulWidget {
 class _CcpocketSelectionScopeState extends State<CcpocketSelectionScope> {
   MarkdownSelectionController? _ownedController;
   Offset? _suppressedContextMenuPosition;
+  int? _pendingContextMenuPointer;
+  String? _pendingContextMenuFilePath;
 
   MarkdownSelectionController get _effectiveController {
     if (widget.controller != null) return widget.controller!;
@@ -327,31 +329,51 @@ class _CcpocketSelectionScopeState extends State<CcpocketSelectionScope> {
 
   bool _canStartSelectionAt(Offset global) {
     final suppressed = _suppressedContextMenuPosition;
-    if (suppressed != null && (suppressed - global).distance <= 4.0) {
+    if (suppressed != null && (suppressed - global).distance <= kTouchSlop) {
       return false;
     }
     return widget.canStartSelectionAt?.call(global) ?? true;
   }
 
-  void _handlePointerDown(PointerDownEvent event) {
+  void _clearPendingContextMenu() {
     _suppressedContextMenuPosition = null;
+    _pendingContextMenuPointer = null;
+    _pendingContextMenuFilePath = null;
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _clearPendingContextMenu();
     if ((event.buttons & kSecondaryMouseButton) == 0) return;
     if (_effectiveController.hasSelection) return;
     final filePath = hitTestFilePathAtGlobal(context, event.position);
     if (filePath == null) return;
     _suppressedContextMenuPosition = event.position;
+    _pendingContextMenuPointer = event.pointer;
+    _pendingContextMenuFilePath = filePath;
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    final startPosition = _suppressedContextMenuPosition;
+    final filePath = _pendingContextMenuFilePath;
+    if (_pendingContextMenuPointer != event.pointer ||
+        startPosition == null ||
+        filePath == null) {
+      return;
+    }
+    final isTap = (event.position - startPosition).distance <= kTouchSlop;
+    final upPosition = event.position;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      widget.onFileLinkContextMenu?.call(filePath, event.position);
+      _clearPendingContextMenu();
+      if (!mounted || !isTap || _effectiveController.hasSelection) return;
+      widget.onFileLinkContextMenu?.call(filePath, upPosition);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _handlePointerUp(PointerUpEvent _) {
-    if (_suppressedContextMenuPosition == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _suppressedContextMenuPosition = null;
-    });
+  void _handlePointerCancel(PointerCancelEvent event) {
+    if (_pendingContextMenuPointer == event.pointer) {
+      _clearPendingContextMenu();
+    }
   }
 
   @override
@@ -365,7 +387,7 @@ class _CcpocketSelectionScopeState extends State<CcpocketSelectionScope> {
             behavior: HitTestBehavior.translucent,
             onPointerDown: _handlePointerDown,
             onPointerUp: _handlePointerUp,
-            onPointerCancel: (_) => _suppressedContextMenuPosition = null,
+            onPointerCancel: _handlePointerCancel,
             child: widget.child,
           )
         : widget.child;
