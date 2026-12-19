@@ -683,6 +683,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "sync_file_index";
+      from: "ClientMessage.syncFileIndex";
+      always: "projectPath" | "type";
+      sometimes: "knownRevision" | "requestId";
+    }
+  | {
       type: "sync_prompt_history";
       from: "ClientMessage.syncPromptHistory";
       always: "clientId" | "includeDeleted" | "type";
@@ -879,6 +885,11 @@ export type AppRead =
       type: "file_edit_content";
       required: never;
       optional: "content" | "error" | "errorCode" | "filePath" | "projectPath" | "requestId" | "sha256" | "sizeBytes";
+    }
+  | {
+      type: "file_index_sync";
+      required: "mode";
+      optional: "added" | "error" | "files" | "projectPath" | "removed" | "requestId" | "revision" | "totalFiles" | "truncated";
     }
   | {
       type: "file_list";
