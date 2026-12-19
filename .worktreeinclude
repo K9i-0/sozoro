@@ -1,8 +1,12 @@
-# Gitignored files copied into every worktree Claude Code creates
-# (`--worktree`, subagent `isolation: worktree`). Keep this to small files;
-# large caches are cloned by scripts/worktree-bootstrap.sh instead.
+# Gitignored files copied into every new worktree, both those Claude Code
+# creates (`--worktree`, subagent `isolation: worktree`) and those the Bridge
+# creates for Sozoro sessions. Keep this to small files; large caches are
+# cloned by scripts/worktree-bootstrap.sh, and .gtrconfig copies node_modules
+# for Bridge worktrees.
 
-# Local environment
+# Local environment and editor settings
+.claude/settings.local.json
+.vscode/settings.json
 .env
 .env.local
 packages/bridge/.env

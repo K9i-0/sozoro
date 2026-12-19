@@ -1,15 +1,8 @@
-# .gtrconfig - git-worktree-runner / Bridge Server worktree configuration
+# .gtrconfig - Bridge Server worktree configuration (git-worktree-runner format)
+# Small gitignored files (.env, local settings, Firebase config) are listed in
+# .worktreeinclude, which the Bridge and Claude Code both read.
 
 [copy]
-# Claude Code settings (MCP servers, permissions, additional directories)
-include = .claude/settings.local.json
-
-# Android SDK / Flutter SDK paths
-include = apps/mobile/android/local.properties
-
-# VS Code settings (launch.json, settings.json)
-includeDirs = .vscode
-
 # Speed up worktree setup by copying node_modules
 includeDirs = node_modules
 
