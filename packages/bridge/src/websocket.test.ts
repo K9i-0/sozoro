@@ -2066,6 +2066,72 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       bridge.close();
     });
 
+    it("leaves out hidden projects only when asked and enabled", async () => {
+      mockIndexedListing();
+      const dir = mkdtempSync(resolve(tmpdir(), "ccpocket-hidden-projects-"));
+      const sharedStateStore = new SharedStateStore(
+        resolve(dir, "shared-state.json"),
+      );
+      await sharedStateStore.set("hidden_projects", {
+        patterns: ["/tmp/a", "/tmp/x/**"],
+        tempDirs: false,
+      });
+      const bridge = new BridgeWebSocketServer({
+        server: httpServer,
+        workspaceStore: workspaceStore as any,
+        sharedStateStore,
+        hiddenProjects: true,
+      });
+      const disabled = new BridgeWebSocketServer({
+        server: httpServer,
+        workspaceStore: workspaceStore as any,
+        sharedStateStore,
+      });
+      const coalesced = (target: any, msg: Record<string, unknown>) =>
+        target.listRecentSessionsCoalesced({
+          type: "list_recent_sessions",
+          provider: "claude",
+          limit: 20,
+          offset: 0,
+          ...msg,
+        });
+      try {
+        // "proj" belongs to project-x, whose primary root is hidden.
+        expect(ids(await coalesced(bridge, { excludeHiddenProjects: true }))).toEqual([
+          "b-mid",
+          "c-old",
+        ]);
+        // Without the flag, for project scope, or on a Bridge without the
+        // feature, nothing is hidden; a client cannot send patterns itself.
+        expect(ids(await coalesced(bridge, {}))).toHaveLength(4);
+        expect(
+          ids(
+            await coalesced(bridge, {
+              excludeHiddenProjects: true,
+              requestScope: "project",
+              projectPath: "/tmp/a",
+            }),
+          ),
+        ).toEqual(["a-new"]);
+        expect(
+          ids(await coalesced(disabled, { excludeHiddenProjects: true })),
+        ).toHaveLength(4);
+        expect(
+          ids(await coalesced(disabled, { hiddenProjectPatterns: ["/tmp/**"] })),
+        ).toHaveLength(4);
+        // Pinned sessions stay visible.
+        const pinned = await coalesced(bridge, {
+          excludeHiddenProjects: true,
+          pinnedSessions: [{ provider: "claude", sessionId: "a-new" }],
+        });
+        expect(ids(pinned)).toEqual(["a-new", "b-mid", "c-old"]);
+      } finally {
+        bridge.close();
+        disabled.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it("keeps the fast path for plain listings until the snapshot is ready", async () => {
       mockIndexedListing();
       const bridge = new BridgeWebSocketServer({ server: httpServer });

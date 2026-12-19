@@ -1,4 +1,9 @@
 import { envFlagDefaultOn } from "./bridge-config.js";
+import {
+  HIDDEN_PROJECTS_KEY,
+  effectiveHiddenProjectPatterns,
+  parseHiddenProjects,
+} from "./hidden-projects.js";
 import { BotService } from "./bots/service.js";
 import { BotError } from "./bots/protocol.js";
 import { hasGitHead } from "./git-project-state.js";
@@ -130,6 +135,7 @@ import {
   fallbackCodexServiceTiers,
   CODEX_RECENT_THREAD_SOURCE_KINDS,
   BRIDGE_PROTOCOL_CAPABILITIES,
+  HIDDEN_PROJECTS_CAPABILITY,
   SESSION_MESSAGING_ANY_PROJECT_CAPABILITY,
   SESSION_MESSAGING_CAPABILITY,
   ANTIGRAVITY_PROTOCOL_CAPABILITIES,
@@ -417,6 +423,12 @@ export interface BridgeServerOptions {
   pinStore?: PinStore;
   /** Shared settings. Tests replace it to avoid `~/.ccpocket`. */
   sharedStateStore?: SharedStateStore;
+  /**
+   * Honor `excludeHiddenProjects` with the shared `hidden_projects` value
+   * (docs/hidden-projects.md). Off unless set, so tests do not read the
+   * developer's own list.
+   */
+  hiddenProjects?: boolean;
   server: HttpServer;
   apiKey?: string;
   allowedDirs?: string[];
@@ -514,6 +526,7 @@ export class BridgeWebSocketServer {
   archiveStore: ArchiveStore;
   readonly pinStore: PinStore;
   readonly sharedStateStore: SharedStateStore;
+  private readonly hiddenProjectsEnabled: boolean;
   readonly antigravityStore: AntigravityStore;
   readonly antigravityPermissionsStore: AntigravityConfigPermissionsStore;
   readonly antigravityApprovalHistoryStore: AntigravityApprovalHistoryStore;
@@ -827,6 +840,7 @@ export class BridgeWebSocketServer {
     void this.pinStore.init();
     this.sharedStateStore = options.sharedStateStore ?? new SharedStateStore();
     void this.sharedStateStore.init();
+    this.hiddenProjectsEnabled = options.hiddenProjects === true;
     this.antigravityStore = options.antigravityStore ?? new AntigravityStore();
     void this.antigravityStore.init().catch((err) => {
       console.error("[ws] Failed to initialize Antigravity store:", err);
@@ -3197,6 +3211,7 @@ export class BridgeWebSocketServer {
     return [
       ...BRIDGE_PROTOCOL_CAPABILITIES,
       ...this.bots.capabilities,
+      ...(this.hiddenProjectsEnabled ? [HIDDEN_PROJECTS_CAPABILITY] : []),
       ...(this.antigravityAvailable ? ANTIGRAVITY_PROTOCOL_CAPABILITIES : []),
       ...(this.sessionManager.sessionMessenger
         ? [SESSION_MESSAGING_CAPABILITY, SESSION_MESSAGING_ANY_PROJECT_CAPABILITY]
@@ -3204,9 +3219,10 @@ export class BridgeWebSocketServer {
     ];
   }
 
-  listRecentSessionsCoalesced(
-    msg: Extract<ClientMessage, { type: "list_recent_sessions" }>,
+  async listRecentSessionsCoalesced(
+    requested: Extract<ClientMessage, { type: "list_recent_sessions" }>,
   ): Promise<RecentSessionsListing> {
+    const msg = await this.withHiddenProjectPatterns(requested);
     const key = recentSessionsCoalescingKey(msg);
     const existing = this.recentSessionsInFlight.get(key);
     if (existing) return existing;
@@ -3220,6 +3236,32 @@ export class BridgeWebSocketServer {
     };
     void request.then(clear, clear);
     return request;
+  }
+
+  /**
+   * Replace any client-sent `hiddenProjectPatterns` with the patterns in
+   * effect when the request asks to exclude hidden projects.
+   */
+  private async withHiddenProjectPatterns(
+    msg: Extract<ClientMessage, { type: "list_recent_sessions" }>,
+  ): Promise<Extract<ClientMessage, { type: "list_recent_sessions" }>> {
+    const { hiddenProjectPatterns: _ignored, ...rest } = msg;
+    if (
+      !this.hiddenProjectsEnabled ||
+      msg.excludeHiddenProjects !== true ||
+      msg.requestScope === "project" ||
+      msg.pinnedOnly === true
+    ) {
+      return rest;
+    }
+    await this.sharedStateStore.init();
+    const patterns = effectiveHiddenProjectPatterns(
+      parseHiddenProjects(this.sharedStateStore.get(HIDDEN_PROJECTS_KEY)),
+      this.platform,
+    );
+    return patterns.length > 0
+      ? { ...rest, hiddenProjectPatterns: patterns }
+      : rest;
   }
 
   async listRecentCodexSessions(

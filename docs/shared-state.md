@@ -18,6 +18,7 @@ they are sets changed one member at a time.
 | `session_start_defaults.<provider>` | object | `session_start_defaults_<provider>_v1` |
 | `session_start_defaults.last_provider` | provider | `session_start_defaults_last_provider_v1` |
 | `auto_rename.codex` | bool | `autoRenameCodexSessions` |
+| `hidden_projects` | `{ patterns, tempDirs }` | none (not seeded; [hidden-projects.md](hidden-projects.md)) |
 
 `auto_rename.claude` was shared until the Claude switch was removed
 ([session-titles.md](session-titles.md)). Older apps still write it; nothing
@@ -39,8 +40,10 @@ Bridge answers and what it uses with a Bridge that has no shared state.
 { "version": 1, "storeId": "<uuid>", "entries": { "<key>": { "value": …, "updatedAt": 0 } } }
 ```
 
-- The Bridge does not interpret values. A key is at most 512 characters, a
-  value at most 32 KB of JSON and never `null`.
+- The Bridge does not interpret values, except `hidden_projects`, which it
+  applies to recent-session listings ([hidden-projects.md](hidden-projects.md)).
+  A key is at most 512 characters, a value at most 32 KB of JSON and never
+  `null`.
 - `name/id` keys are per session or project: at most 500 per `name`, and the
   least recently written one is evicted for a new one. Keys without `/` are
   never evicted; beyond 200 of them a new key is refused.

@@ -39,6 +39,7 @@ dateField?: "modified" | "created"; // field compared by the range, default "mod
 pinnedOnly?: boolean;     // only pinnedSessions + sessions of pinnedProjects
 pinnedProjects?: RecentProjectFilter[]; // max 100, used by pinnedOnly
 searchContent?: boolean;  // also search transcript text (slow path)
+excludeHiddenProjects?: boolean;  // hidden_projects_v1, see hidden-projects.md
 ```
 
 - `projectFilters` is used when two or more projects are selected. A single

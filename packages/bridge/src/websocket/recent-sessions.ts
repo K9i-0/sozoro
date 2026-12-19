@@ -14,6 +14,7 @@ import { threadTimestampToIso } from "./shared.js";
 import type { AntigravityRecentSession } from "../antigravity-sessions.js";
 import { recentSessionMetadataSearchField } from "../recent-session-search.js";
 import { resolvePlatformPath } from "../path-utils.js";
+import { compileHiddenProjectMatcher } from "../hidden-projects.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 
 export function codexThreadToRecentSession(
@@ -148,6 +149,7 @@ export function recentSessionsCoalescingKey(
     pinnedOnly: msg.pinnedOnly ?? null,
     pinnedOnlySessions: pinnedOnlyKeys ? [...pinnedOnlyKeys].sort() : null,
     pinnedProjects: msg.pinnedOnly ? sortedFilters(msg.pinnedProjects) : null,
+    hiddenProjectPatterns: msg.hiddenProjectPatterns ?? null,
   });
 }
 
@@ -178,6 +180,7 @@ export function recentSessionsFiltersRequested(
     msg.modifiedAfter !== undefined ||
     msg.modifiedBefore !== undefined ||
     msg.pinnedOnly === true ||
+    (msg.hiddenProjectPatterns?.length ?? 0) > 0 ||
     // Keyword searches, single projects and named only too: app-server
     // `thread/list` paging / searchTerm took seconds, while the index plus the
     // Codex thread snapshot answers in tens of milliseconds.
@@ -199,7 +202,9 @@ export function recentDateBound(value: string | undefined): number | undefined {
 /**
  * Predicate over (workspace-enriched) recent sessions combining, with AND:
  * the single project fields, `projectFilters` (OR), the date range and
- * `pinnedOnly` (pinned session keys OR any `pinnedProjects` entry).
+ * `pinnedOnly` (pinned session keys OR any `pinnedProjects` entry). Sessions
+ * of hidden projects (`hiddenProjectPatterns`, matched on the session path and
+ * on its workspace project's primary root) are left out unless pinned.
  */
 export function buildRecentSessionPredicate(
   msg: ListRecentSessionsMessage,
@@ -253,6 +258,41 @@ export function buildRecentSessionPredicate(
     msg.pinnedOnly === true
       ? (msg.pinnedProjects ?? []).map(projectMatcher)
       : undefined;
+  const hiddenPatterns = msg.hiddenProjectPatterns ?? [];
+  const isHiddenPath =
+    hiddenPatterns.length > 0
+      ? compileHiddenProjectMatcher(hiddenPatterns)
+      : undefined;
+  let primaryRoots: Map<string, string> | undefined;
+  const primaryRootOf = (projectId: string): string | undefined => {
+    primaryRoots ??= new Map(
+      listProjects().flatMap((project) =>
+        project.rootPaths[0] ? [[project.id, project.rootPaths[0]]] : [],
+      ),
+    );
+    return primaryRoots.get(projectId);
+  };
+  const pinnedExempt = new Set(
+    (msg.pinnedSessions ?? []).map((pin) =>
+      recentSessionIdentityKey(pin.provider, pin.sessionId),
+    ),
+  );
+  const isHidden = (value: Probe): boolean => {
+    if (!isHiddenPath) return false;
+    const projectId = value.workspace?.projectId;
+    const root =
+      typeof projectId === "string" ? primaryRootOf(projectId) : undefined;
+    const hidden =
+      (typeof value.projectPath === "string" &&
+        isHiddenPath(value.projectPath)) ||
+      (root !== undefined && isHiddenPath(root));
+    if (!hidden) return false;
+    return !(
+      typeof value.provider === "string" &&
+      typeof value.sessionId === "string" &&
+      pinnedExempt.has(recentSessionIdentityKey(value.provider, value.sessionId))
+    );
+  };
   const after = recentDateBound(msg.modifiedAfter);
   const before = recentDateBound(msg.modifiedBefore);
   const dateField = msg.dateField === "created" ? "created" : "modified";
@@ -265,6 +305,7 @@ export function buildRecentSessionPredicate(
     if (msg.sessionOrigin === "worker" && !value.botOrigin) return false;
     if (msg.originBotId !== undefined && value.botOrigin?.botId !== msg.originBotId) return false;
     if (!matchesScope(value)) return false;
+    if (isHidden(value)) return false;
     if (
       projectFilterMatchers &&
       !projectFilterMatchers.some((matches) => matches(value))

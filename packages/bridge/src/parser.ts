@@ -504,6 +504,17 @@ export type ClientMessage =
       pinnedOnly?: boolean;
       pinnedProjects?: RecentProjectFilter[];
       searchContent?: boolean;
+      /**
+       * Leave out sessions of hidden projects (capability
+       * `hidden_projects_v1`, docs/hidden-projects.md). Ignored for project
+       * scope and `pinnedOnly`.
+       */
+      excludeHiddenProjects?: boolean;
+      /**
+       * Set by the Bridge from the shared `hidden_projects` value when
+       * `excludeHiddenProjects` applies; a value sent by a client is dropped.
+       */
+      hiddenProjectPatterns?: string[];
     }
   | {
       type: "resume_session";
@@ -2833,6 +2844,11 @@ export function parseClientMessage(data: string): ClientMessage | null {
         if (
           msg.searchContent !== undefined &&
           typeof msg.searchContent !== "boolean"
+        )
+          return null;
+        if (
+          msg.excludeHiddenProjects !== undefined &&
+          typeof msg.excludeHiddenProjects !== "boolean"
         )
           return null;
         break;

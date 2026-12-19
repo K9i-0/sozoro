@@ -431,6 +431,7 @@ export async function startServer() {
   getAntigravityConfig();
   wsServer = new BridgeWebSocketServer({
     detectAntigravity: () => isAntigravityCliAvailable(),
+    hiddenProjects: true,
     server: httpServer,
     apiKey: API_KEY,
     allowedDirs: ALLOWED_DIRS,

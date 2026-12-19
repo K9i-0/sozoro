@@ -169,6 +169,11 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   // Revisioned, delta-synced full file index (`sync_file_index` / `file_index_sync`).
   "file_index_sync_v1",
 ];
+/**
+ * `list_recent_sessions.excludeHiddenProjects` leaves out the projects in the
+ * shared `hidden_projects` value (docs/hidden-projects.md).
+ */
+export const HIDDEN_PROJECTS_CAPABILITY = "hidden_projects_v1";
 /** Advertised only while session messaging is turned on. */
 export const SESSION_MESSAGING_CAPABILITY = "session_messaging_v1";
 /**
