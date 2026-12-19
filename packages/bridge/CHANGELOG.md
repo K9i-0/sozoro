@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.158.0] - 2026-12-19
+
+### Added
+
+- Add `sync_file_index` / `file_index_sync` (`file_index_sync_v1`) with revisioned delta sync and up to 100,000 visible project paths so large repositories no longer drop files past the 5,000-entry `file_list` cap.
+- Add `check_local_bridge` and `open_file_local` for local macOS Bridges to open project files in the default macOS app, with safety guards blocking executables, scripts, and app bundles.
+
+### Fixed
+
+- Skip the ignored-file scan in `list_files` once visible entries reach `maxEntries`, avoiding wasted traversal on large repositories while keeping truncation reporting accurate.
+
 ## [1.157.0] - 2026-12-15
 
 ### Added
