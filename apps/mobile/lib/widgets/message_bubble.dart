@@ -417,6 +417,7 @@ class ServerMessageWidget extends StatelessWidget {
       GalleryListMessage() => const SizedBox.shrink(),
       GalleryNewImageMessage() => const SizedBox.shrink(),
       FileListMessage() => const SizedBox.shrink(),
+      FileIndexSyncMessage() => const SizedBox.shrink(),
       FileContentMessage() => const SizedBox.shrink(),
       FileRevealResultMessage() ||
       LocalBridgeCheckResultMessage() ||

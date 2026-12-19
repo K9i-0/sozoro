@@ -1,7 +1,40 @@
+import 'dart:collection';
+
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/utils/composer_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _CountingSet<T> extends SetBase<T> {
+  _CountingSet(this._inner);
+
+  final Set<T> _inner;
+  int iteratorCalls = 0;
+
+  @override
+  bool add(T value) => _inner.add(value);
+
+  @override
+  bool contains(Object? element) => _inner.contains(element);
+
+  @override
+  Iterator<T> get iterator {
+    iteratorCalls++;
+    return _inner.iterator;
+  }
+
+  @override
+  int get length => _inner.length;
+
+  @override
+  T? lookup(Object? element) => _inner.lookup(element);
+
+  @override
+  bool remove(Object? value) => _inner.remove(value);
+
+  @override
+  Set<T> toSet() => _inner.toSet();
+}
 
 void main() {
   group('composer tokens', () {
@@ -246,5 +279,95 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'highlights Japanese-bounded @ file mentions while rejecting emails',
+      () {
+        final tokens = parseComposerTokens(
+          'この@characters/Sobaya.jpg と 「@README.md 」と user@example.com',
+          const ComposerTokenConfig(
+            provider: Provider.claude,
+            fileMentions: {'characters/Sobaya.jpg', 'README.md', 'example.com'},
+          ),
+        );
+
+        final valid = tokens.where((t) => t.isValid).toList();
+        expect(valid.map((t) => t.rawText).toList(), [
+          '@characters/Sobaya.jpg',
+          '@README.md',
+        ]);
+      },
+    );
+
+    test('ComposerTokenConfig equality short-circuits identical sets', () {
+      final files = Set<String>.from(
+        List.generate(1000, (i) => 'dir/file_$i.dart'),
+      );
+      final a = ComposerTokenConfig(
+        provider: Provider.claude,
+        fileMentions: files,
+      );
+      final b = ComposerTokenConfig(
+        provider: Provider.claude,
+        fileMentions: files,
+      );
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+    });
+
+    testWidgets(
+      'updateTokenState avoids iterating fileMentions after insertFileReference',
+      (tester) async {
+        final counting = _CountingSet<String>({'existing.dart'});
+        final controller = ComposerTextEditingController();
+        addTearDown(controller.dispose);
+        final config = ComposerTokenConfig(
+          provider: Provider.claude,
+          fileMentions: counting,
+        );
+
+        TextSpan? span;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) {
+                final palette = ComposerTokenPalette.fromTheme(
+                  Theme.of(context),
+                );
+                controller.updateTokenState(config: config, palette: palette);
+                controller.insertFileReference('browser.dart');
+                controller.text = '@existing.dart @browser.dart';
+                counting.iteratorCalls = 0;
+                controller.updateTokenState(config: config, palette: palette);
+                controller.updateTokenState(config: config, palette: palette);
+                span = controller.buildTextSpan(
+                  context: context,
+                  style: const TextStyle(fontSize: 14),
+                  withComposing: false,
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+
+        expect(counting.iteratorCalls, 0);
+        final spans = span!.children!.whereType<TextSpan>().toList();
+        expect(
+          spans.any(
+            (s) =>
+                s.text == '@existing.dart' && s.style?.backgroundColor != null,
+          ),
+          isTrue,
+        );
+        expect(
+          spans.any(
+            (s) =>
+                s.text == '@browser.dart' && s.style?.backgroundColor != null,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

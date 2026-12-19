@@ -2556,5 +2556,6 @@
   "botScheduleLimit": "Schedule limit reached. Delete an unused schedule first.",
   "botScriptTampered": "Script integrity check failed and execution was blocked. Re-save the schedule.",
   "collapseApproval": "Collapse",
-  "expandApproval": "Expand"
+  "expandApproval": "Expand",
+  "fileMentionIndexTruncated": "Showing a partial file index. Open Explore to browse all files."
 }

@@ -1793,6 +1793,18 @@ sealed class ServerMessage {
         truncated: json['truncated'] as bool? ?? false,
         error: json['error'] as String?,
       ),
+      'file_index_sync' => FileIndexSyncMessage(
+        projectPath: json['projectPath'] as String?,
+        requestId: json['requestId'] as String?,
+        mode: json['mode'] as String,
+        revision: json['revision'] as String?,
+        files: (json['files'] as List?)?.cast<String>(),
+        added: (json['added'] as List?)?.cast<String>(),
+        removed: (json['removed'] as List?)?.cast<String>(),
+        totalFiles: json['totalFiles'] as int?,
+        truncated: json['truncated'] as bool? ?? false,
+        error: json['error'] as String?,
+      ),
       'project_history' => ProjectHistoryMessage(
         projects: (json['projects'] as List).cast<String>(),
       ),
@@ -4187,6 +4199,34 @@ class FileListMessage implements ServerMessage, ProjectCorrelatedMessage {
     required this.files,
     this.ignoredFiles = const {},
     this.modifiedAt = const {},
+    this.totalFiles,
+    this.truncated = false,
+    this.error,
+  });
+}
+
+class FileIndexSyncMessage implements ServerMessage, ProjectCorrelatedMessage {
+  @override
+  final String? projectPath;
+  @override
+  final String? requestId;
+  final String mode;
+  final String? revision;
+  final List<String>? files;
+  final List<String>? added;
+  final List<String>? removed;
+  final int? totalFiles;
+  final bool truncated;
+  final String? error;
+
+  const FileIndexSyncMessage({
+    this.projectPath,
+    this.requestId,
+    required this.mode,
+    this.revision,
+    this.files,
+    this.added,
+    this.removed,
     this.totalFiles,
     this.truncated = false,
     this.error,
@@ -7887,6 +7927,17 @@ class ClientMessage {
         'projectPath': projectPath,
         'requestId': ?requestId,
       });
+
+  factory ClientMessage.syncFileIndex(
+    String projectPath, {
+    String? requestId,
+    String? knownRevision,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'sync_file_index',
+    'projectPath': projectPath,
+    'requestId': ?requestId,
+    'knownRevision': ?knownRevision,
+  });
 
   factory ClientMessage.listDirectory(
     String path, {

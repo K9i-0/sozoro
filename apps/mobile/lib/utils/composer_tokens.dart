@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/messages.dart';
+import 'file_mention_matcher.dart';
 
 enum ComposerTokenCategory {
   slashCommand,
@@ -68,17 +69,18 @@ class ComposerTokenConfig {
 
   @override
   bool operator ==(Object other) {
-    const equality = SetEquality<String>();
+    bool setEquals(Set<String> a, Set<String> b) =>
+        identical(a, b) || const SetEquality<String>().equals(a, b);
     return identical(this, other) ||
         other is ComposerTokenConfig &&
             other.provider == provider &&
             other.allowsDollarTrigger == allowsDollarTrigger &&
-            equality.equals(other.slashCommands, slashCommands) &&
-            equality.equals(other.skillTokens, skillTokens) &&
-            equality.equals(other.appTokens, appTokens) &&
-            equality.equals(other.pluginTokens, pluginTokens) &&
-            equality.equals(other.fileMentions, fileMentions) &&
-            equality.equals(other.sessionMentions, sessionMentions);
+            setEquals(other.slashCommands, slashCommands) &&
+            setEquals(other.skillTokens, skillTokens) &&
+            setEquals(other.appTokens, appTokens) &&
+            setEquals(other.pluginTokens, pluginTokens) &&
+            setEquals(other.fileMentions, fileMentions) &&
+            setEquals(other.sessionMentions, sessionMentions);
   }
 
   @override
@@ -213,8 +215,9 @@ class ComposerTokenPalette {
 
 List<ComposerToken> parseComposerTokens(
   String text,
-  ComposerTokenConfig config,
-) {
+  ComposerTokenConfig config, {
+  Set<String> extraFileMentions = const {},
+}) {
   if (text.isEmpty) return const [];
 
   final sortedSessionMentions = _sortedSessionMentions(config.sessionMentions);
@@ -237,7 +240,11 @@ List<ComposerToken> parseComposerTokens(
         final wordEnd = _findTokenEnd(text, index);
         final preferWordToken =
             wordEnd > sessionEnd &&
-            _isValidWordAtToken(text.substring(index, wordEnd), config);
+            _isValidWordAtToken(
+              text.substring(index, wordEnd),
+              config,
+              extraFileMentions: extraFileMentions,
+            );
         if (!preferWordToken) {
           tokens.add(
             ComposerToken(
@@ -273,7 +280,12 @@ List<ComposerToken> parseComposerTokens(
         end: end,
         rawText: rawText,
         category: category,
-        isValid: _isTokenValid(rawText, category, config),
+        isValid: _isTokenValid(
+          rawText,
+          category,
+          config,
+          extraFileMentions: extraFileMentions,
+        ),
       ),
     );
     index = end;
@@ -285,6 +297,8 @@ class ComposerTextEditingController extends TextEditingController {
   ComposerTokenConfig _config = const ComposerTokenConfig(
     provider: Provider.claude,
   );
+  ComposerTokenConfig? _lastSourceConfig;
+  int _lastBrowserRefCount = 0;
   ComposerTokenPalette? _palette;
   final Set<String> _browserReferences = {};
 
@@ -309,21 +323,14 @@ class ComposerTextEditingController extends TextEditingController {
     required ComposerTokenConfig config,
     required ComposerTokenPalette palette,
   }) {
-    if (_config == config &&
+    if (_lastSourceConfig == config &&
         _palette == palette &&
-        _config.fileMentions.containsAll(_browserReferences)) {
+        _lastBrowserRefCount == _browserReferences.length) {
       return;
     }
-    _config = ComposerTokenConfig(
-      provider: config.provider,
-      dollarTrigger: config.allowsDollarTrigger,
-      slashCommands: config.slashCommands,
-      skillTokens: config.skillTokens,
-      appTokens: config.appTokens,
-      pluginTokens: config.pluginTokens,
-      fileMentions: {...config.fileMentions, ..._browserReferences},
-      sessionMentions: config.sessionMentions,
-    );
+    _lastSourceConfig = config;
+    _lastBrowserRefCount = _browserReferences.length;
+    _config = config;
     _palette = palette;
   }
 
@@ -345,6 +352,7 @@ class ComposerTextEditingController extends TextEditingController {
     final tokens = parseComposerTokens(
       text,
       _config,
+      extraFileMentions: _browserReferences,
     ).where((token) => token.isValid).toList();
     if (tokens.isEmpty) {
       return super.buildTextSpan(
@@ -502,15 +510,16 @@ ComposerTokenCategory? _resolveCategory(
 bool _isTokenValid(
   String rawText,
   ComposerTokenCategory category,
-  ComposerTokenConfig config,
-) {
+  ComposerTokenConfig config, {
+  Set<String> extraFileMentions = const {},
+}) {
   return switch (category) {
     ComposerTokenCategory.slashCommand => config.slashCommands.contains(
       rawText,
     ),
-    ComposerTokenCategory.fileMention => config.fileMentions.contains(
-      rawText.substring(1),
-    ),
+    ComposerTokenCategory.fileMention =>
+      config.fileMentions.contains(rawText.substring(1)) ||
+          extraFileMentions.contains(rawText.substring(1)),
     ComposerTokenCategory.sessionMention => config.sessionMentions.any(
       (mention) => mention.toLowerCase() == rawText.toLowerCase(),
     ),
@@ -556,9 +565,19 @@ bool _isSessionTokenEndBoundary(String text, int end) {
   return RegExp(r'[\)\]\}:;,!?、。」』）】]').hasMatch(next);
 }
 
-bool _isValidWordAtToken(String rawText, ComposerTokenConfig config) {
+bool _isValidWordAtToken(
+  String rawText,
+  ComposerTokenConfig config, {
+  Set<String> extraFileMentions = const {},
+}) {
   final category = _resolveCategory(rawText, config);
-  return category != null && _isTokenValid(rawText, category, config);
+  return category != null &&
+      _isTokenValid(
+        rawText,
+        category,
+        config,
+        extraFileMentions: extraFileMentions,
+      );
 }
 
 int _findTokenEnd(String text, int start) {
@@ -583,6 +602,9 @@ int _findTokenEnd(String text, int start) {
 
 bool _isTokenBoundary(String text, int index) {
   if (index == 0) return true;
+  if (text[index] == '@') {
+    return isFileMentionAtBoundary(text, index);
+  }
   final previous = text[index - 1];
   return _isWhitespace(previous) ||
       RegExp(r'[\(\[\{:,;、。（「『【：]').hasMatch(previous);

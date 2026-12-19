@@ -14,6 +14,7 @@ import '../models/offline_pending_action.dart';
 import '../models/protocol_version.dart';
 import '../utils/network_endpoint.dart';
 import 'bridge_service_base.dart';
+import 'file_index_cache_service.dart';
 import 'session_pending_input_state.dart';
 import 'session_runtime_store.dart';
 import 'bridge_service_helpers.dart';
@@ -66,6 +67,11 @@ class BridgeService implements BridgeServiceBase {
   final Map<String, String> _pendingFileListProjectsByRequestId = {};
   final Map<String, String> _latestFileListRequestIdsByProject = {};
   final Map<String, _FileListRequest> _queuedLegacyFileListProjects = {};
+  final Map<String, ({String? bridgeId, String revision, List<String> files})>
+  _rawFileIndexByProject = {};
+  final Map<String, ({String? knownRevision, bool liveOnly})>
+  _sentFileIndexRequests = {};
+  final FileIndexCacheService? _fileIndexCache;
   final _projectHistoryController = StreamController<List<String>>.broadcast();
   final _projectsController = StreamController<ProjectsMessage>.broadcast();
   final _codexAutoReviewPolicyController = StreamController<bool>.broadcast();
@@ -677,6 +683,17 @@ class BridgeService implements BridgeServiceBase {
   Stream<ProjectsMessage> get projectsStream => _projectsController.stream;
   Stream<bool> get codexAutoReviewPolicyStream =>
       _codexAutoReviewPolicyController.stream;
+  bool get supportsFileIndexSync =>
+      _protocolCapabilities.contains('file_index_sync_v1');
+  String? get currentBridgeCacheId =>
+      _promptHistoryBridgeId ?? _inputBridgeIdentity;
+  bool isFileListTruncatedForProject(String projectPath) =>
+      _fileListScopeStates[projectPath]?.message.truncated ?? false;
+  bool isFileListUnverifiedCacheForProject(String projectPath) =>
+      _fileListScopeStates[projectPath]?.epoch == -1;
+  FileListMessage? fileListMessageForProject(String projectPath) =>
+      _fileListScopeStates[projectPath]?.message;
+
   @override
   Stream<List<String>> get fileList => _fileListController.stream;
   Stream<FileListMessage> get fileListMessages =>
@@ -928,6 +945,7 @@ class BridgeService implements BridgeServiceBase {
     this.galleryRequestTimeout = const Duration(seconds: 10),
     this.legacyWorktreeRemoveRequestTimeout = const Duration(seconds: 10),
     this.staleConnectAttemptAge = const Duration(seconds: 2),
+    this._fileIndexCache,
     WebSocketChannel Function(Uri uri)? channelFactory,
   }) : _channelFactory = channelFactory ?? WebSocketChannel.connect {
     unawaited(_ensureOfflineQueueRestored());
@@ -1430,6 +1448,8 @@ class BridgeService implements BridgeServiceBase {
                   state.message = accepted;
                   state.controller.add(accepted);
                 }
+              case FileIndexSyncMessage():
+                _handleFileIndexSyncMessage(msg, epoch);
               case ProjectHistoryMessage(:final projects):
                 _projectHistory = projects;
                 _projectHistoryController.add(projects);
@@ -2187,6 +2207,8 @@ class BridgeService implements BridgeServiceBase {
     _pendingFileListProjectsByRequestId.clear();
     _latestFileListRequestIdsByProject.clear();
     _queuedLegacyFileListProjects.clear();
+    _rawFileIndexByProject.clear();
+    _sentFileIndexRequests.clear();
     _pendingWorktreeListProjectsByRequestId.clear();
     _latestWorktreeListRequestIdsByProject.clear();
     _queuedLegacyWorktreeListProjects.clear();
@@ -2198,6 +2220,7 @@ class BridgeService implements BridgeServiceBase {
     }
     _worktreeRemoveTimeoutTimers.clear();
     for (final state in _fileListScopeStates.values) {
+      state.epoch = null;
       state.message = const FileListMessage(files: []);
       state.controller.add(state.message);
     }
@@ -4179,14 +4202,21 @@ class BridgeService implements BridgeServiceBase {
       }
     }
 
-    final queuedFileListRequestIds = _queuedRequestIds('list_files');
-    final queuedFileListProjectPaths = _queuedProjectPaths('list_files');
+    final queuedFileListRequestIds = {
+      ..._queuedRequestIds('list_files'),
+      ..._queuedRequestIds('sync_file_index'),
+    };
+    final queuedFileListProjectPaths = {
+      ..._queuedProjectPaths('list_files'),
+      ..._queuedProjectPaths('sync_file_index'),
+    };
     for (final entry in _pendingFileListProjectsByRequestId.entries.toList()) {
       if (queuedFileListRequestIds.contains(entry.key) ||
           queuedFileListProjectPaths.contains(entry.value)) {
         continue;
       }
       _pendingFileListProjectsByRequestId.remove(entry.key);
+      _sentFileIndexRequests.remove(entry.key);
       if (_latestFileListRequestIdsByProject[entry.value] == entry.key) {
         _latestFileListRequestIdsByProject.remove(entry.value);
       }
@@ -5266,30 +5296,241 @@ class BridgeService implements BridgeServiceBase {
       _channel != null &&
       _protocolCompatibility?.isCompatible == true;
 
+  /// Pre-warms cached file index and frecency entries for [projectPath].
+  ///
+  /// Cached file lists are emitted with `epoch = -1` so callers that require a
+  /// live connection-verified index (such as Bots via
+  /// [currentFileListForProject]) will not treat unverified cache as live.
+  Future<void> warmFileListCache(String projectPath) async {
+    final cache = _fileIndexCache;
+    if (cache == null) return;
+    final bridgeId = currentBridgeCacheId;
+    if (bridgeId == null) return;
+    unawaited(cache.loadFrecency(bridgeId, projectPath));
+    final existing = _fileListScopeStates[projectPath];
+    if (existing != null &&
+        existing.epoch != null &&
+        existing.epoch! >= 0 &&
+        existing.message.files.isNotEmpty) {
+      return;
+    }
+    final cached = await cache.loadIndex(bridgeId, projectPath);
+    if (cached == null || _disposed || currentBridgeCacheId != bridgeId) {
+      return;
+    }
+    final state = _fileListScopeState(projectPath);
+    if ((state.epoch != null && state.epoch! >= 0) ||
+        state.message.files.isNotEmpty) {
+      return;
+    }
+    final warmed = FileListMessage(
+      projectPath: projectPath,
+      files: cached.expandedFiles,
+      totalFiles: cached.totalFiles,
+      truncated: cached.truncated,
+    );
+    state.epoch = -1;
+    state.message = warmed;
+    _fileListController.add(warmed.files);
+    _fileListMessageController.add(warmed);
+    state.controller.add(warmed);
+  }
+
   void _sendProjectFileListRequest(
     String projectPath,
-    _FileListRequest request,
-  ) {
+    _FileListRequest request, {
+    bool forceFull = false,
+  }) {
     if (request.liveOnly && !_canRequestLiveFiles) return;
     final requestId = request.id;
     _pendingFileListProjectsByRequestId[requestId] = projectPath;
     final previous = _latestFileListRequestIdsByProject[projectPath];
     if (previous != null) {
       _pendingFileListProjectsByRequestId.remove(previous);
+      _sentFileIndexRequests.remove(previous);
     }
     _latestFileListRequestIdsByProject[projectPath] = requestId;
-    final message = ClientMessage.listFiles(
-      projectPath,
-      requestId: projectRequestIdForWire(requestId),
-    );
+    final ClientMessage message;
+    if (supportsFileIndexSync) {
+      String? knownRevision;
+      if (!forceFull && _promptHistoryBridgeId != null) {
+        final verifiedBridgeId = _promptHistoryBridgeId!;
+        final raw = _rawFileIndexByProject[projectPath];
+        if (raw != null && raw.bridgeId == verifiedBridgeId) {
+          knownRevision = raw.revision;
+        } else {
+          knownRevision = _fileIndexCache
+              ?.getCachedIndexSync(verifiedBridgeId, projectPath)
+              ?.revision;
+        }
+      }
+      _sentFileIndexRequests[requestId] = (
+        knownRevision: knownRevision,
+        liveOnly: request.liveOnly,
+      );
+      message = ClientMessage.syncFileIndex(
+        projectPath,
+        requestId: projectRequestIdForWire(requestId),
+        knownRevision: knownRevision,
+      );
+    } else {
+      message = ClientMessage.listFiles(
+        projectPath,
+        requestId: projectRequestIdForWire(requestId),
+      );
+    }
     if (!request.liveOnly) {
       send(message);
     } else if (_writeConnected(message, allowQueue: false)) {
       onOutgoingMessage?.call(message);
     } else {
       _pendingFileListProjectsByRequestId.remove(requestId);
+      _sentFileIndexRequests.remove(requestId);
       _latestFileListRequestIdsByProject.remove(projectPath);
     }
+  }
+
+  void _handleFileIndexSyncMessage(FileIndexSyncMessage response, int epoch) {
+    final resolved = resolvePendingProjectResponse(
+      responseProjectPath: response.projectPath,
+      responseRequestId: response.requestId,
+      pendingProjectsByRequestId: _pendingFileListProjectsByRequestId,
+      latestRequestIdsByProject: _latestFileListRequestIdsByProject,
+    );
+    if (resolved == null) return;
+    final sentMeta = _sentFileIndexRequests.remove(resolved.requestId);
+    final replacement = _queuedLegacyFileListProjects.remove(
+      resolved.projectPath,
+    );
+    if (replacement != null) {
+      _sendProjectFileListRequest(resolved.projectPath, replacement);
+      return;
+    }
+
+    if (response.error != null) {
+      final errorMessage = FileListMessage(
+        projectPath: resolved.projectPath,
+        requestId: resolved.requestId,
+        files: const [],
+        error: response.error,
+      );
+      _fileListMessageController.add(errorMessage);
+      final state = _fileListScopeState(resolved.projectPath);
+      state.message = errorMessage;
+      state.controller.add(errorMessage);
+      _dispatchNextLegacyFileListRequest();
+      return;
+    }
+
+    final bridgeId = _promptHistoryBridgeId;
+    final existingRaw = _rawFileIndexByProject[resolved.projectPath];
+    List<String>? baseRawFiles;
+    if (bridgeId != null) {
+      if (existingRaw != null && existingRaw.bridgeId == bridgeId) {
+        baseRawFiles = existingRaw.files;
+      } else {
+        baseRawFiles = _fileIndexCache
+            ?.getCachedIndexSync(bridgeId, resolved.projectPath)
+            ?.files;
+      }
+    } else if (existingRaw != null && existingRaw.bridgeId == null) {
+      baseRawFiles = existingRaw.files;
+    }
+
+    void retryFullIfSentKnownRevision() {
+      if (sentMeta?.knownRevision == null) return;
+      final retry = (
+        id: createProjectRequestId('file-list'),
+        liveOnly: sentMeta!.liveOnly,
+      );
+      _sendProjectFileListRequest(resolved.projectPath, retry, forceFull: true);
+    }
+
+    final List<String> rawFiles;
+    switch (response.mode) {
+      case 'unchanged':
+        if (baseRawFiles == null) {
+          retryFullIfSentKnownRevision();
+          return;
+        }
+        rawFiles = baseRawFiles;
+      case 'delta':
+        if (baseRawFiles == null) {
+          retryFullIfSentKnownRevision();
+          return;
+        }
+        rawFiles = applyFileIndexDelta(
+          baseRawFiles,
+          added: response.added ?? const [],
+          removed: response.removed ?? const [],
+        );
+      case 'full':
+        rawFiles = response.files ?? const [];
+      default:
+        retryFullIfSentKnownRevision();
+        return;
+    }
+
+    final cache = _fileIndexCache;
+    final cachedEntry = bridgeId != null && cache != null
+        ? cache.getCachedIndexSync(bridgeId, resolved.projectPath)
+        : null;
+    final String? revision;
+    if (response.mode == 'full') {
+      revision = response.revision;
+      if (revision == null) {
+        _rawFileIndexByProject.remove(resolved.projectPath);
+      }
+    } else {
+      final matchingRawRevision =
+          existingRaw != null && existingRaw.bridgeId == bridgeId
+          ? existingRaw.revision
+          : cachedEntry?.revision;
+      revision = response.revision ?? matchingRawRevision;
+    }
+    if (revision != null) {
+      _rawFileIndexByProject[resolved.projectPath] = (
+        bridgeId: bridgeId,
+        revision: revision,
+        files: rawFiles,
+      );
+      final unchangedMatchesCache =
+          response.mode == 'unchanged' &&
+          cachedEntry != null &&
+          cachedEntry.revision == revision &&
+          cachedEntry.truncated == response.truncated &&
+          cachedEntry.totalFiles == response.totalFiles;
+      if (bridgeId != null && cache != null && !unchangedMatchesCache) {
+        unawaited(
+          cache.saveIndex(
+            bridgeId: bridgeId,
+            projectPath: resolved.projectPath,
+            revision: revision,
+            files: rawFiles,
+            totalFiles: response.totalFiles,
+            truncated: response.truncated,
+          ),
+        );
+      }
+    }
+
+    final state = _fileListScopeState(resolved.projectPath);
+    final existingMsg = state.message;
+    final accepted = FileListMessage(
+      projectPath: resolved.projectPath,
+      requestId: resolved.requestId,
+      files: expandDirectoryCandidates(rawFiles),
+      ignoredFiles: existingMsg.ignoredFiles,
+      modifiedAt: existingMsg.modifiedAt,
+      totalFiles: response.totalFiles,
+      truncated: response.truncated,
+    );
+    state.epoch = epoch;
+    state.message = accepted;
+    _fileListController.add(accepted.files);
+    _fileListMessageController.add(accepted);
+    state.controller.add(accepted);
+    _dispatchNextLegacyFileListRequest();
   }
 
   void _dispatchNextLegacyFileListRequest() {
@@ -5316,6 +5557,7 @@ class BridgeService implements BridgeServiceBase {
       latestRequestIdsByProject: _latestFileListRequestIdsByProject,
     );
     if (resolved == null) return null;
+    _sentFileIndexRequests.remove(resolved.requestId);
     final replacement = _queuedLegacyFileListProjects.remove(
       resolved.projectPath,
     );
@@ -6064,6 +6306,8 @@ class BridgeService implements BridgeServiceBase {
       state.controller.close();
     }
     _fileListScopeStates.clear();
+    _rawFileIndexByProject.clear();
+    _sentFileIndexRequests.clear();
     _projectHistoryController.close();
     _projectsController.close();
     _codexAutoReviewPolicyController.close();

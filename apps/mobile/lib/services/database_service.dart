@@ -13,7 +13,7 @@ class DatabaseService {
   bool _initialized = false;
 
   static const _dbName = 'ccpocket.db';
-  static const _dbVersion = 3;
+  static const _dbVersion = 4;
 
   /// Get the database instance, initializing it if needed.
   ///
@@ -56,6 +56,7 @@ class DatabaseService {
   Future<void> _onCreate(Database db, int version) async {
     await _createPromptHistoryV1(db);
     await _createPromptHistoryV2(db);
+    await _createFileIndexCacheV4(db);
   }
 
   Future<void> _createPromptHistoryV1(Database db) async {
@@ -142,6 +143,38 @@ class DatabaseService {
     ''');
   }
 
+  Future<void> _createFileIndexCacheV4(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS file_index_cache (
+        bridge_id TEXT NOT NULL,
+        project_path TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        files_gzip BLOB NOT NULL,
+        file_count INTEGER NOT NULL,
+        total_files INTEGER,
+        truncated INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (bridge_id, project_path)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS file_mention_frecency (
+        bridge_id TEXT NOT NULL,
+        project_path TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        use_count INTEGER NOT NULL,
+        last_used_at INTEGER NOT NULL,
+        PRIMARY KEY (bridge_id, project_path, file_path)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_file_mention_frecency_scope
+      ON file_mention_frecency (bridge_id, project_path, last_used_at DESC)
+    ''');
+  }
+
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createPromptHistoryV2(db);
@@ -152,6 +185,9 @@ class DatabaseService {
       await db.execute(
         'ALTER TABLE prompt_history_cache ADD COLUMN project_name TEXT',
       );
+    }
+    if (oldVersion < 4) {
+      await _createFileIndexCacheV4(db);
     }
   }
 

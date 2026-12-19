@@ -7094,4 +7094,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get expandApproval => 'Expand';
+
+  @override
+  String get fileMentionIndexTruncated =>
+      'Showing a partial file index. Open Explore to browse all files.';
 }

@@ -6738,4 +6738,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get expandApproval => '展开';
+
+  @override
+  String get fileMentionIndexTruncated => '仅显示部分文件列表。请在 Explore 中浏览全部文件。';
 }

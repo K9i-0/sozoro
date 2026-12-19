@@ -34,6 +34,7 @@ import '../../../widgets/slash_command_overlay.dart';
 import '../../settings/state/settings_cubit.dart';
 import '../../../services/desktop_image_drop_service.dart';
 import '../../../services/draft_service.dart';
+import '../../../services/file_index_cache_service.dart';
 import '../../../widgets/desktop_palette.dart';
 import '../../prompt_history/prompt_history_recall.dart';
 import '../../../utils/keyboard_shortcut_matchers.dart';
@@ -48,6 +49,7 @@ import '../state/chat_session_cubit.dart';
 import 'composer_attachments.dart';
 import 'queued_input_panel.dart';
 import 'floating_composer_layout.dart';
+import 'session_file_list_scope.dart';
 import '../../../widgets/app_toast.dart';
 
 enum _CompletionOverlay { slash, dollar, file }
@@ -139,7 +141,7 @@ class ChatInputWithOverlays extends HookWidget {
     final filteredSlash = useState<List<SlashCommand>>(const []);
     final filteredDollar = useState<List<SlashCommand>>(const []);
     final filteredPlugins = useState<List<SlashCommand>>(const []);
-    final filteredFiles = useState<List<String>>(const []);
+    final filteredFileMatches = useState<List<FileMentionMatch>>(const []);
     final activeCompletion = useState<_CompletionOverlay?>(null);
     final selectedCompletionIndex = useState(0);
     // Track text edits vs pure cursor/selection movement so clicking or
@@ -248,6 +250,17 @@ class ChatInputWithOverlays extends HookWidget {
 
     // Project files for @-mention
     final projectFiles = context.watch<FileListCubit>().state;
+    final fileListTruncated =
+        context.watch<FileListMetaCubit?>()?.state.truncated ?? false;
+    final fileMentionSet = useMemoized(() => projectFiles.toSet(), [
+      projectFiles,
+    ]);
+    final fileSearchRunner = useMemoized(FileMentionSearchRunner.new);
+    useEffect(() => fileSearchRunner.dispose, [fileSearchRunner]);
+    useEffect(() {
+      fileSearchRunner.updatePaths(projectFiles);
+      return null;
+    }, [fileSearchRunner, projectFiles]);
 
     // Slash commands from cubit
     final chatCubit = context.read<ChatSessionCubit>();
@@ -342,7 +355,7 @@ class ChatInputWithOverlays extends HookWidget {
       skillTokens: skillTokens,
       appTokens: appTokens,
       pluginTokens: pluginTokens,
-      fileMentions: projectFiles.toSet(),
+      fileMentions: fileMentionSet,
       sessionMentions: sessionMentions.map((c) => c.command).toSet(),
     );
     final composerTokenPalette = ComposerTokenPalette.fromTheme(
@@ -387,6 +400,7 @@ class ChatInputWithOverlays extends HookWidget {
 
     void hideAllCompletions() {
       allowCompletionRef.value = false;
+      fileSearchRunner.cancelPending();
       _setPortalVisibility(slashPortalController, visible: false);
       _setPortalVisibility(dollarPortalController, visible: false);
       _setPortalVisibility(filePortalController, visible: false);
@@ -439,7 +453,7 @@ class ChatInputWithOverlays extends HookWidget {
               ? _extractTriggerQuery(text, cursorPos, trigger: r'$')
               : null;
           final mentionQuery = slashQuery == null && dollarQuery == null
-              ? _extractMentionQuery(text, cursorPos)
+              ? extractFileMentionQuery(text, cursorPos)
               : null;
 
           // Keep @-mention button state accurate even during cursor movement.
@@ -459,6 +473,7 @@ class ChatInputWithOverlays extends HookWidget {
           }
 
           if (slashQuery != null) {
+            fileSearchRunner.cancelPending();
             final query = '/${slashQuery.toLowerCase()}';
             // Before the session reports its skills, keep the full list so
             // the button still opens something.
@@ -483,6 +498,7 @@ class ChatInputWithOverlays extends HookWidget {
             hideCompletion(_CompletionOverlay.dollar, dollarPortalController);
             hideCompletion(_CompletionOverlay.file, filePortalController);
           } else if (dollarQuery != null) {
+            fileSearchRunner.cancelPending();
             hideCompletion(_CompletionOverlay.slash, slashPortalController);
             final q = '${r'$'}${dollarQuery.toLowerCase()}';
             final filtered = rankCommandCompletions(
@@ -510,8 +526,9 @@ class ChatInputWithOverlays extends HookWidget {
               // Keep allowCompletionRef armed while waiting for async
               // projectFiles / sessionMentions so the overlay opens as soon as
               // candidates arrive.
+              fileSearchRunner.cancelPending();
               filteredPlugins.value = const [];
-              filteredFiles.value = const [];
+              filteredFileMatches.value = const [];
               hideCompletion(_CompletionOverlay.file, filePortalController);
             } else {
               final q = mentionQuery.toLowerCase();
@@ -523,33 +540,61 @@ class ChatInputWithOverlays extends HookWidget {
                   (command) => command.command,
                 ),
               ];
-              final scored =
-                  projectFiles
-                      .map((f) => (file: f, score: scoreFileMentionPath(f, q)))
-                      .where((e) => e.score >= 0)
-                      .toList()
-                    ..sort((a, b) {
-                      final cmp = a.score.compareTo(b.score);
-                      return cmp != 0
-                          ? cmp
-                          : a.file.length.compareTo(b.file.length);
-                    });
-              final filtered = scored.take(15).map((e) => e.file).toList();
-              if (filteredPluginItems.isNotEmpty || filtered.isNotEmpty) {
-                filteredPlugins.value = filteredPluginItems;
-                filteredFiles.value = filtered;
-                showCompletion(
-                  _CompletionOverlay.file,
-                  filteredPluginItems.length + filtered.length,
-                  filePortalController,
-                );
+              if (projectFiles.isEmpty) {
+                fileSearchRunner.cancelPending();
+                filteredFileMatches.value = const [];
+                if (filteredPluginItems.isNotEmpty) {
+                  filteredPlugins.value = filteredPluginItems;
+                  showCompletion(
+                    _CompletionOverlay.file,
+                    filteredPluginItems.length,
+                    filePortalController,
+                  );
+                } else {
+                  filteredPlugins.value = const [];
+                  hideCompletion(_CompletionOverlay.file, filePortalController);
+                }
               } else {
-                filteredPlugins.value = const [];
-                hideCompletion(_CompletionOverlay.file, filePortalController);
+                final cache = context.read<FileIndexCacheService?>();
+                final bridge = context.read<BridgeService?>();
+                final bridgeId = bridge?.currentBridgeCacheId;
+                final frecencyScores =
+                    cache != null &&
+                        bridgeId != null &&
+                        historyProjectPath != null &&
+                        historyProjectPath.isNotEmpty
+                    ? cache.getFrecencyScoresSync(bridgeId, historyProjectPath)
+                    : const <String, double>{};
+                fileSearchRunner.search(
+                  query: mentionQuery,
+                  frecencyScores: frecencyScores,
+                  limit: 15,
+                  onResults: (matches) {
+                    if (!effectActive || !context.mounted) return;
+                    if (filteredPluginItems.isNotEmpty || matches.isNotEmpty) {
+                      filteredPlugins.value = filteredPluginItems;
+                      filteredFileMatches.value = matches;
+                      showCompletion(
+                        _CompletionOverlay.file,
+                        filteredPluginItems.length + matches.length,
+                        filePortalController,
+                      );
+                    } else {
+                      filteredPlugins.value = const [];
+                      filteredFileMatches.value = const [];
+                      hideCompletion(
+                        _CompletionOverlay.file,
+                        filePortalController,
+                      );
+                    }
+                  },
+                );
               }
             }
           } else {
+            fileSearchRunner.cancelPending();
             filteredPlugins.value = const [];
+            filteredFileMatches.value = const [];
             hideAllCompletions();
           }
         }
@@ -570,6 +615,8 @@ class ChatInputWithOverlays extends HookWidget {
         projectFiles,
         inputController,
         sessionMentionsKey,
+        fileSearchRunner,
+        historyProjectPath,
       ],
     );
 
@@ -674,6 +721,16 @@ class ChatInputWithOverlays extends HookWidget {
 
     void onFileMentionSelected(String filePath) {
       hideCompletion(_CompletionOverlay.file, filePortalController);
+      fileSearchRunner.cancelPending();
+      final cache = context.read<FileIndexCacheService?>();
+      final bridge = context.read<BridgeService?>();
+      final bridgeId = bridge?.currentBridgeCacheId;
+      if (cache != null &&
+          bridgeId != null &&
+          historyProjectPath != null &&
+          historyProjectPath.isNotEmpty) {
+        unawaited(cache.recordMention(bridgeId, historyProjectPath, filePath));
+      }
       final text = inputController.text;
       final cursorPos = inputController.selection.baseOffset;
       final beforeCursor = text.substring(0, cursorPos);
@@ -693,7 +750,7 @@ class ChatInputWithOverlays extends HookWidget {
         _CompletionOverlay.slash => filteredSlash.value.length,
         _CompletionOverlay.dollar => filteredDollar.value.length,
         _CompletionOverlay.file =>
-          filteredPlugins.value.length + filteredFiles.value.length,
+          filteredPlugins.value.length + filteredFileMatches.value.length,
         null => 0,
       };
     }
@@ -740,7 +797,9 @@ class ChatInputWithOverlays extends HookWidget {
           if (index < pluginCount) {
             onPluginMentionSelected(filteredPlugins.value[index]);
           } else {
-            onFileMentionSelected(filteredFiles.value[index - pluginCount]);
+            onFileMentionSelected(
+              filteredFileMatches.value[index - pluginCount].path,
+            );
           }
       }
       return true;
@@ -1144,7 +1203,13 @@ class ChatInputWithOverlays extends HookWidget {
                 child: buildFollowerOverlay(
                   child: FileMentionOverlay(
                     filteredPlugins: filteredPlugins.value,
-                    filteredFiles: filteredFiles.value,
+                    filteredFiles: [
+                      for (final m in filteredFileMatches.value) m.path,
+                    ],
+                    matchIndices: [
+                      for (final m in filteredFileMatches.value) m.matchIndices,
+                    ],
+                    isTruncated: fileListTruncated,
                     selectedIndex: selectedCompletionIndex.value,
                     onSelectPlugin: onPluginMentionSelected,
                     onSelect: onFileMentionSelected,
@@ -1334,12 +1399,6 @@ bool _isControlStyleTextShortcut(
   if (character == null) return true;
   final runes = character.runes.toList(growable: false);
   return runes.length == 1 && runes.single == controlCharacter;
-}
-
-/// Extract the file query after the last '@' before cursor position.
-/// Returns null if no active @-mention is being typed.
-String? _extractMentionQuery(String text, int cursorPos) {
-  return _extractTriggerQuery(text, cursorPos, trigger: '@');
 }
 
 /// `$name` alias of a Claude skill so it can be completed with `$`.

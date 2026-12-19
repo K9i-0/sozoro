@@ -6868,4 +6868,8 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get expandApproval => '펼치기';
+
+  @override
+  String get fileMentionIndexTruncated =>
+      '파일 목록의 일부만 표시합니다. 모든 파일은 Explore에서 확인하세요.';
 }
