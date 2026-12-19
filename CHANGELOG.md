@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.239.0] - 2026-12-19
+
+### Added
+
+- Hide projects from the recent-session history: long-press a session and choose "Hide this project from history", or manage paths and patterns (`*`, `**`, `~/`) under Display settings > Hidden projects. Projects in temporary folders are hidden by default, the list is shared by every device connected to the Bridge, and "Show hidden projects" brings them back temporarily (requires Bridge 1.160.0).
+
+### Changed
+
+- The pin filter is now the leftmost filter chip in the history.
+
 ## [1.238.0] - 2026-12-19
 
 ### Added
