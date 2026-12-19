@@ -6,6 +6,7 @@ import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/services/database_service.dart';
 import 'package:ccpocket/services/file_index_cache_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:web_socket/testing.dart';
 import 'package:web_socket/web_socket.dart';
@@ -126,7 +127,9 @@ void main() {
   });
 
   test('performs full, unchanged, and delta sync with dir expansion', () async {
-    final dbService = DatabaseService();
+    final dbService = DatabaseService(
+      databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+    );
     addTearDown(dbService.close);
     final cache = FileIndexCacheService(dbService);
     final f = _SyncFixture(cache: cache);
@@ -218,7 +221,9 @@ void main() {
   });
 
   test('retries full sync once if unchanged arrives without base', () async {
-    final dbService = DatabaseService();
+    final dbService = DatabaseService(
+      databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+    );
     addTearDown(dbService.close);
     final cache = _EvictingFileIndexCache(dbService);
     await cache.saveIndex(
@@ -299,7 +304,9 @@ void main() {
   });
 
   test('warms offline cache at epoch -1 without leaking to live API', () async {
-    final dbService = DatabaseService();
+    final dbService = DatabaseService(
+      databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+    );
     addTearDown(dbService.close);
     final cache = FileIndexCacheService(dbService);
     await cache.saveIndex(
@@ -356,7 +363,9 @@ void main() {
   });
 
   test('isolates revisions across different bridges on same URL', () async {
-    final dbService = DatabaseService();
+    final dbService = DatabaseService(
+      databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+    );
     addTearDown(dbService.close);
     final cache = FileIndexCacheService(dbService);
     final f = _SyncFixture(cache: cache);
@@ -392,7 +401,9 @@ void main() {
   });
 
   test('warms cache again after switching bridges clears scope', () async {
-    final dbService = DatabaseService();
+    final dbService = DatabaseService(
+      databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+    );
     addTearDown(dbService.close);
     final cache = FileIndexCacheService(dbService);
     await cache.saveIndex(
@@ -436,7 +447,9 @@ void main() {
   });
 
   test('skips redundant saveIndex on unchanged and clears stale revision on full without revision', () async {
-    final dbService = DatabaseService();
+    final dbService = DatabaseService(
+      databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+    );
     addTearDown(dbService.close);
     final cache = _EvictingFileIndexCache(dbService);
     final f = _SyncFixture(cache: cache);

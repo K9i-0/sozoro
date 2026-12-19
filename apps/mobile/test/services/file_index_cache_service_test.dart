@@ -61,7 +61,9 @@ void main() {
       );
       await v3.close();
 
-      final service = DatabaseService();
+      final service = DatabaseService(
+        databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+      );
       addTearDown(service.close);
       final db = (await service.database)!;
 
@@ -95,7 +97,9 @@ void main() {
       );
       await v1.close();
 
-      final service = DatabaseService();
+      final service = DatabaseService(
+        databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+      );
       addTearDown(service.close);
       final db = (await service.database)!;
 
@@ -159,7 +163,9 @@ void main() {
 
   group('FileIndexCacheService', () {
     test('roundtrips 10,000+ paths via gzip BLOB', () async {
-      final dbService = DatabaseService();
+      final dbService = DatabaseService(
+        databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+      );
       addTearDown(dbService.close);
       final cache = FileIndexCacheService(dbService);
       final files = List<String>.generate(
@@ -195,7 +201,9 @@ void main() {
 
     test('records frecency, increments counts, and prunes over 500', () async {
       var clockNow = DateTime.utc(2026, 12, 19);
-      final dbService = DatabaseService();
+      final dbService = DatabaseService(
+        databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+      );
       addTearDown(dbService.close);
       final cache = FileIndexCacheService(dbService, clock: () => clockNow);
 
@@ -224,7 +232,9 @@ void main() {
     });
 
     test('roundtrips filenames containing newline via NUL delimiter', () async {
-      final dbService = DatabaseService();
+      final dbService = DatabaseService(
+        databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+      );
       addTearDown(dbService.close);
       final cache = FileIndexCacheService(dbService);
       final files = ['dir/line1\nline2.txt', 'characters/Sobaya.jpg'];
@@ -246,7 +256,9 @@ void main() {
       'recordMention before loadFrecency preserves persisted rows',
       () async {
         var clockNow = DateTime.utc(2026, 12, 19);
-        final dbService = DatabaseService();
+        final dbService = DatabaseService(
+          databasePathOverride: p.join(tempDir.path, 'ccpocket.db'),
+        );
         addTearDown(dbService.close);
         final writer = FileIndexCacheService(dbService, clock: () => clockNow);
         await writer.recordMention('b1', '/repo', 'first.dart');

@@ -9,6 +9,10 @@ import 'database_platform.dart';
 /// Handles database creation and schema migrations.
 /// Returns `null` when the current platform has no available database backend.
 class DatabaseService {
+  DatabaseService({@visibleForTesting String? databasePathOverride})
+    : _databasePathOverride = databasePathOverride;
+
+  final String? _databasePathOverride;
   Database? _database;
   bool _initialized = false;
 
@@ -34,6 +38,16 @@ class DatabaseService {
   }
 
   Future<Database> _initDatabase() async {
+    final overridePath = _databasePathOverride;
+    if (overridePath != null) {
+      return openDatabase(
+        overridePath,
+        version: _dbVersion,
+        onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
+      );
+    }
+
     final platformConfig = await getPlatformDatabaseOpenConfig(_dbName);
     if (platformConfig != null) {
       return platformConfig.open(
@@ -193,6 +207,9 @@ class DatabaseService {
 
   /// Get the absolute path to the database file.
   Future<String> getDbPath() async {
+    final overridePath = _databasePathOverride;
+    if (overridePath != null) return overridePath;
+
     final platformConfig = await getPlatformDatabaseOpenConfig(_dbName);
     if (platformConfig != null) return platformConfig.path;
 
