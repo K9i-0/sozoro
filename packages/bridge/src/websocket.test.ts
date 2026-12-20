@@ -6814,7 +6814,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
-  it("reads the full output of a Codex transcript page and rejects a shifted thread", async () => {
+  it("reads the full output of a Codex transcript page and rejects shifted rows", async () => {
     codexThreadToSessionHistoryMock.mockImplementation((thread: any) => thread.rows);
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
@@ -6830,7 +6830,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const session = (bridge as any).sessionManager.get(created.sessionId);
     session.claudeSessionId = "thr_transcript";
     session.codexInitialHistoryPending = false;
-    const rows = (output: string, extra = false) => [
+    const rows = (output: string, change?: "append" | "shift") => [
+      ...(change === "shift" ? [{ role: "assistant", uuid: "x", content: [] }] : []),
       { role: "user", uuid: "codex:user-turn:1", content: [{ type: "text", text: "run" }] },
       {
         role: "assistant",
@@ -6839,13 +6840,13 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       },
       { role: "tool_result", toolUseId: "cmd1", toolName: "Bash", content: output },
       { role: "compaction", content: [], compaction: {} },
-      ...(extra ? [{ role: "assistant", content: [{ type: "text", text: "new" }] }] : []),
+      ...(change === "append" ? [{ role: "assistant", content: [{ type: "text", text: "new" }] }] : []),
     ];
-    let shifted = false;
+    let change: "append" | "shift" | undefined;
     session.process.readThread.mockImplementation(
       async (_id: string, _turns: boolean, options?: { fullItemIds?: Set<string> }) => ({
         rows: options?.fullItemIds?.has("cmd1")
-          ? rows("full output", shifted)
+          ? rows("full output", change)
           : rows("short"),
       }),
     );
@@ -6872,11 +6873,16 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       { fullItemIds: new Set(["cmd1"]) },
     );
 
-    shifted = true;
-    expect(await read("t2")).toContainEqual(expect.objectContaining({
+    change = "append";
+    const appended = (await read("t2")).find((m: any) => m.type === "session_transcript");
+    expect(appended).toMatchObject({ startIndex: 0, endIndex: 4, total: 4 });
+    expect(appended.messages[2]).toMatchObject({ content: "full output" });
+
+    change = "shift";
+    expect(await read("t3")).toContainEqual(expect.objectContaining({
       type: "error",
       errorCode: "session_transcript_failed",
-      requestId: "t2",
+      requestId: "t3",
     }));
     bridge.close();
   });

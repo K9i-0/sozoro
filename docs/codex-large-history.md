@@ -107,9 +107,13 @@ No user message followed that compaction.
   shorten does the 64 Mi error remain.
 - `get_session_transcript` reads the stubbed thread to compute the page range,
   then reads it again with `fullItemIds` set to the page's stubbed tool ids.
-  The second read must have the same row count; otherwise the request fails
-  with `session_transcript_failed` ("history changed while reading; retry").
+  The page's rows (role, uuid, tool id) must match in both reads; rows a
+  running turn appends meanwhile are ignored. A mismatch fails with
+  `session_transcript_failed` ("history changed while reading; retry").
   The protocol is unchanged and the app needs no update.
+- Known limit: stubs created only to fit the budget (no compaction) appear in
+  the chat itself, and no `olderHistoryAvailable` is sent for them, so the
+  full output is reachable only if the app offers the transcript entry.
 
 `deferOutput` on `thread/items/list` (app-server 0.177.3) did not change the
 returned output and is not used. Item anchors (`turnId` + `{type: "item"}`)
@@ -119,7 +123,10 @@ Result on the affected session: the read took 2.8 s and retained 29.0 M code
 units (5,466 stubs) in 19,927 rows with all 60 user turns. Reading a page in full
 took a further 2.5 s. Through a test Bridge on 8766, `resume_session` and `get_history`
 (19,931 messages, 27 MB) succeeded, and 20 transcript pages of up to 1,000
-rows reached the first user input. No prompt was sent, and 8765 was untouched.
+rows reached the first user input with no stub note left. On the iOS
+simulator (installed app, same test Bridge) the session opened, and the
+transcript loaded older pages from the compaction card. Each 1,000-row page takes
+about 5 s because the thread is read twice. No prompt was sent, and 8765 was untouched.
 
 ## Verification (2026-09-28)
 

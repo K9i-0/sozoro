@@ -79,8 +79,8 @@ export async function sessionTranscriptMessages(
 /**
  * Read one transcript page. Codex history keeps only a prefix of tool output
  * before the latest compaction, so the page's tool items are read again in
- * full. Row indexes do not depend on output length, so the full read must
- * produce the same row count; otherwise the thread changed in between.
+ * full. Row indexes do not depend on output length, so the page's rows must
+ * match in both reads; otherwise the thread changed in between.
  */
 export async function sessionTranscriptPage(
   server: BridgeWebSocketServer,
@@ -121,10 +121,18 @@ export async function sessionTranscriptPage(
       session.process instanceof CodexProcess ? session.process : undefined,
       fullItemIds,
     );
-    if (full.messages.length !== transcript.length) {
+    // A running turn may append rows between the reads; only the page itself
+    // has to line up.
+    const fullPage = full.messages.slice(start, end);
+    const key = (message: SessionHistoryMessage) =>
+      `${message.role}\u0000${message.uuid ?? ""}\u0000${message.toolUseId ?? ""}`;
+    if (
+      fullPage.length !== messages.length ||
+      fullPage.some((message, index) => key(message) !== key(messages[index]))
+    ) {
       throw new Error("Codex history changed while reading; retry");
     }
-    messages = full.messages.slice(start, end);
+    messages = fullPage;
   }
   return { messages, start, end, total: transcript.length };
 }
