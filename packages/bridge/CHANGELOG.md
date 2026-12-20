@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.160.1] - 2026-12-20
+
+### Fixed
+
+- Reopen very long Codex sessions that failed with "Codex display history exceeds the Bridge 64 Mi-character limit". Tool output before the latest context compaction (folded out of the chat) is kept as a short prefix, and the earlier-messages transcript reads the full output of the page being viewed. If a session still exceeds the budget, the oldest tool output is shortened first.
+
 ## [1.160.0] - 2026-12-19
 
 ### Added
