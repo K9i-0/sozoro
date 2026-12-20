@@ -45,6 +45,7 @@ import {
   codexErrorMessage,
   CodexProcess,
   CodexRpcError,
+  codexStubbedItemIds,
   normalizeCodexReasoningEffortForModel,
   parseCodexGoal,
 } from "./codex-process.js";
@@ -2651,6 +2652,34 @@ describe("CodexProcess (app-server)", () => {
     expect(item.command).toBe("echo");
     expect(item.aggregatedOutput).toContain("Truncated in Bridge history");
     expect(item.aggregatedOutput.length).toBeLessThan(17_000);
+  });
+
+  it("shortens tool output before the latest compaction unless requested in full", async () => {
+    const output = "x".repeat(5_000);
+    const pages = () => [
+      { thread: { id: "thr" } },
+      { data: [{ id: "t", items: [] }], nextCursor: null },
+      { data: [
+        { turnId: "t", item: { type: "commandExecution", id: "old", command: "ls", aggregatedOutput: output } },
+        { turnId: "t", item: { type: "contextCompaction", id: "c1" } },
+      ], nextCursor: "p2" },
+      { data: [
+        { turnId: "t", item: { type: "commandExecution", id: "new", command: "ls", aggregatedOutput: output } },
+      ], nextCursor: null },
+    ];
+    const proc = new CodexProcess("linux");
+    const request = vi.spyOn(proc as any, "request");
+    for (const page of pages()) request.mockResolvedValueOnce(page);
+    const thread = await proc.readThread("thr");
+    const items = (thread.turns as any[])[0].items;
+    expect(items[0].aggregatedOutput).toContain("open earlier messages");
+    expect(items[2].aggregatedOutput).toBe(output);
+    expect([...(codexStubbedItemIds(thread) ?? [])]).toEqual(["old"]);
+
+    for (const page of pages()) request.mockResolvedValueOnce(page);
+    const full = await proc.readThread("thr", true, { fullItemIds: new Set(["old"]) });
+    expect((full.turns as any[])[0].items[0].aggregatedOutput).toBe(output);
+    expect(codexStubbedItemIds(full)?.size).toBe(0);
   });
 
   it("returns empty history for a new unmaterialized thread", async () => {

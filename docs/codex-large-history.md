@@ -24,12 +24,13 @@ rewrite Codex rollouts, alter model context, or change the mobile protocol.
   placeholders rather than invalid truncated base64. Nested tool details deeper
   than 20 levels are replaced with a visible omission note. Typed array structure
   is preserved. Normal-size tool items and user/assistant messages are unchanged.
-- Bound retained history to 64 Mi UTF-16 code units. This is a display-data budget,
+- Shorten tool items before the latest context compaction to a stub
+  (see "Earlier output on demand" below), then bound retained history to 64 Mi UTF-16 code units. This is a display-data budget,
   not a byte or process-RSS guarantee; parsed objects, images, and transient copies
   also consume memory. Excessive history returns an explicit error.
 
 Large tool outputs, arguments, diffs, and images may therefore be abbreviated in
-the reopened history. The original full data remains in Codex. This policy does
+the reopened history; earlier tool output is restored for the transcript page being read. The original full data remains in Codex. This policy does
 not summarize or remove whole conversation turns. A concurrent new turn not
 present in the metadata snapshot causes a retryable error instead of silent loss.
 
@@ -82,6 +83,43 @@ the existing mobile protocol treats the response as complete and has no older-pa
 cursor. Tail parsing also restarts ordinal user-message IDs, making rollback and
 history merging unsafe. Full canonical history and the paginated RPC retrieval
 above remain intact; the 100-entry in-memory window is only for live delta sync.
+
+## Earlier output on demand (2026-12-20)
+
+A 1.6 GB rollout (46 turns, 15,002 items, 35 compactions) failed to reopen with
+the 64 Mi error. 8,170 Bash items averaged about 14 KB, each below the 256 Ki
+per-item threshold, so nothing was shortened. Together they came to 137 Mi after compaction.
+131.8 Mi of that preceded the latest compaction, which the chat folds away.
+No user message followed that compaction.
+
+`CodexHistoryRetainer` (`codex-history.ts`) now retains items for every
+`readThread` path:
+
+- When a `contextCompaction` item arrives, earlier tool items become stubs:
+  every string outside identity/display fields (`command`, `cwd`, `status`,
+  `exitCode`, ids, timestamps, …) is cut to 1,024 code units with a visible
+  note, and images above that size become text placeholders. Items are never
+  removed, so history rows, `codex:user-turn:N` ordinals, rewind, fork and
+  edit targets are unchanged. Tests check that stubbed and full items convert
+  to the same rows.
+- If the budget is still exceeded (for example, no compaction), the oldest
+  remaining tool items are stubbed one by one. Only when nothing is left to
+  shorten does the 64 Mi error remain.
+- `get_session_transcript` reads the stubbed thread to compute the page range,
+  then reads it again with `fullItemIds` set to the page's stubbed tool ids.
+  The second read must have the same row count; otherwise the request fails
+  with `session_transcript_failed` ("history changed while reading; retry").
+  The protocol is unchanged and the app needs no update.
+
+`deferOutput` on `thread/items/list` (app-server 0.177.3) did not change the
+returned output and is not used. Item anchors (`turnId` + `{type: "item"}`)
+work but a full second pass was simpler and keeps all paths identical.
+
+Result on the affected session: the read took 2.8 s and retained 29.0 M code
+units (5,466 stubs) in 19,927 rows with all 60 user turns. Reading a page in full
+took a further 2.5 s. Through a test Bridge on 8766, `resume_session` and `get_history`
+(19,931 messages, 27 MB) succeeded, and 20 transcript pages of up to 1,000
+rows reached the first user input. No prompt was sent, and 8765 was untouched.
 
 ## Verification (2026-09-28)
 

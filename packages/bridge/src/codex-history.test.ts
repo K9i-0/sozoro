@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { compactCodexHistoryItem } from "./codex-history.js";
+import {
+  CodexHistoryRetainer,
+  compactCodexHistoryItem,
+  stubCodexHistoryItem,
+} from "./codex-history.js";
 import { codexThreadToSessionHistory } from "./sessions-index.js";
 
 describe("compactCodexHistoryItem", () => {
@@ -224,5 +228,76 @@ describe("compactCodexHistoryItem", () => {
     expect(compacted.keptList).toEqual(nestArrays(18, [1]));
     expect(compacted.omittedList).toEqual(nestArrays(19, OMITTED));
     expect(compacted.deepString).toEqual(nestObjects(19, "text"));
+  });
+});
+
+describe("CodexHistoryRetainer", () => {
+  const long = "o".repeat(5_000);
+  const tools = () => [
+    { type: "commandExecution", id: "cmd", command: "ls " + "a".repeat(2_000), cwd: "/repo",
+      status: "completed", exitCode: 0, aggregatedOutput: long },
+    { type: "mcpToolCall", id: "mcp", server: "s", tool: "shot", status: "completed",
+      arguments: { q: long },
+      result: { content: [{ type: "text", text: long }, { type: "image", mimeType: "image/png", data: "A".repeat(5_000) }] } },
+    { type: "fileChange", id: "fc", status: "completed",
+      changes: [{ path: "a.txt", kind: { type: "update" }, diff: long }] },
+    { type: "dynamicToolCall", id: "dyn", tool: "shot", arguments: {},
+      contentItems: [{ type: "inputText", text: long }, { type: "inputImage", imageUrl: "data:image/png;base64," + "A".repeat(5_000) }] },
+    { type: "imageGeneration", id: "gen", status: "completed", revisedPrompt: "cat", result: "A".repeat(5_000) },
+  ];
+  const read = (items: Record<string, unknown>[], limit = 1 << 30, full?: Set<string>) => {
+    const retainer = new CodexHistoryRetainer(limit, full);
+    const retained: unknown[] = [];
+    for (const item of items) retainer.push(retained, item);
+    return { retained: retained as Record<string, any>[], retainer };
+  };
+  const shape = (items: unknown[]) =>
+    codexThreadToSessionHistory({ turns: [{ id: "t", items }] }).map((m) => [
+      m.role, m.uuid, m.toolUseId,
+      Array.isArray(m.content) ? m.content.map((c: any) => c.type + ":" + (c.id ?? "")) : "text",
+    ]);
+
+  it("keeps the same history rows for stubbed and full tool items", () => {
+    const full = [{ type: "userMessage", content: [{ type: "text", text: "go" }] }, ...tools()];
+    const stubbed = full.map((item) => stubCodexHistoryItem(item)?.item ?? item);
+    expect(shape(stubbed)).toEqual(shape(full));
+    const json = JSON.stringify(stubbed);
+    expect(json).toContain("open earlier messages for the full output");
+    expect(json).not.toContain("o".repeat(1_025));
+    expect(stubbed[1].command).toBe(full[1].command);
+  });
+
+  it("stubs tool output before the latest compaction only", () => {
+    const [cmd] = tools();
+    const after = { ...cmd, id: "after" };
+    const { retained, retainer } = read([
+      cmd,
+      { type: "contextCompaction", id: "c1" },
+      after,
+    ]);
+    expect(retained[0].aggregatedOutput.length).toBeLessThan(1_200);
+    expect(retained[2].aggregatedOutput).toBe(long);
+    expect([...retainer.stubbedItemIds]).toEqual(["cmd"]);
+    expect(cmd.aggregatedOutput).toBe(long);
+  });
+
+  it("keeps requested items in full across a compaction", () => {
+    const [cmd] = tools();
+    const { retained, retainer } = read(
+      [cmd, { type: "contextCompaction", id: "c1" }],
+      1 << 30,
+      new Set(["cmd"]),
+    );
+    expect(retained[0].aggregatedOutput).toBe(long);
+    expect(retainer.stubbedItemIds.size).toBe(0);
+  });
+
+  it("stubs the oldest tools before giving up on the budget", () => {
+    const items = [1, 2, 3].map((n) => ({ ...tools()[0], id: `cmd${n}` }));
+    const size = JSON.stringify(items[0]).length;
+    const { retained, retainer } = read(items, size * 2);
+    expect([...retainer.stubbedItemIds]).toEqual(["cmd1", "cmd2"]);
+    expect(retained[2].aggregatedOutput).toBe(long);
+    expect(() => read([{ type: "agentMessage", text: long }], 100)).toThrow("64 Mi-character limit");
   });
 });

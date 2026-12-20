@@ -6814,6 +6814,73 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it("reads the full output of a Codex transcript page and rejects a shifted thread", async () => {
+    codexThreadToSessionHistoryMock.mockImplementation((thread: any) => thread.rows);
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    await (bridge as any).handleClientMessage(
+      { type: "start", projectPath: "/tmp/project-codex", provider: "codex" },
+      ws,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    const created = ws.send.mock.calls
+      .map((c: unknown[]) => JSON.parse(c[0] as string))
+      .find((m: any) => m.type === "system" && m.subtype === "session_created");
+    const session = (bridge as any).sessionManager.get(created.sessionId);
+    session.claudeSessionId = "thr_transcript";
+    session.codexInitialHistoryPending = false;
+    const rows = (output: string, extra = false) => [
+      { role: "user", uuid: "codex:user-turn:1", content: [{ type: "text", text: "run" }] },
+      {
+        role: "assistant",
+        uuid: "cmd1",
+        content: [{ type: "tool_use", id: "cmd1", name: "Bash", input: { command: "ls" } }],
+      },
+      { role: "tool_result", toolUseId: "cmd1", toolName: "Bash", content: output },
+      { role: "compaction", content: [], compaction: {} },
+      ...(extra ? [{ role: "assistant", content: [{ type: "text", text: "new" }] }] : []),
+    ];
+    let shifted = false;
+    session.process.readThread.mockImplementation(
+      async (_id: string, _turns: boolean, options?: { fullItemIds?: Set<string> }) => ({
+        rows: options?.fullItemIds?.has("cmd1")
+          ? rows("full output", shifted)
+          : rows("short"),
+      }),
+    );
+    const read = async (requestId: string) => {
+      ws.send.mockClear();
+      await (bridge as any).handleClientMessage(
+        {
+          type: "get_session_transcript",
+          sessionId: created.sessionId,
+          requestId,
+          untilLatestCompaction: true,
+        },
+        ws,
+      );
+      return ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string));
+    };
+
+    const page = (await read("t1")).find((m: any) => m.type === "session_transcript");
+    expect(page).toMatchObject({ startIndex: 0, endIndex: 4, total: 4 });
+    expect(page.messages[2]).toMatchObject({ toolUseId: "cmd1", content: "full output" });
+    expect(session.process.readThread).toHaveBeenLastCalledWith(
+      "thr_transcript",
+      true,
+      { fullItemIds: new Set(["cmd1"]) },
+    );
+
+    shifted = true;
+    expect(await read("t2")).toContainEqual(expect.objectContaining({
+      type: "error",
+      errorCode: "session_transcript_failed",
+      requestId: "t2",
+    }));
+    bridge.close();
+  });
+
   it("serves empty codex history for unmaterialized threads", async () => {
     codexThreadToSessionHistoryMock.mockReturnValue([]);
 

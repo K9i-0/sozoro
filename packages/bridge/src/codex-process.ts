@@ -20,7 +20,7 @@ import {
   type CodexTransport,
 } from "./codex-transport.js";
 import type { SessionEnvResolver } from "./session-shell-env.js";
-import { codexActivity, codexAgentContent, compactCodexHistoryItem } from "./codex-history.js";
+import { codexActivity, codexAgentContent, CodexHistoryRetainer } from "./codex-history.js";
 import { codexThreadToSessionHistory } from "./sessions-index.js";
 import { codexCliJoinTarget } from "./codex-app-server-config.js";
 import {
@@ -46,6 +46,22 @@ const COMPLETION_FETCH_COOLDOWN_MS = 1000;
 const ARCHIVE_RPC_TIMEOUT_MS = 15_000;
 const MAX_STDOUT_LINE_CHARS = 64 * 1024 * 1024;
 const MAX_RETAINED_HISTORY_CHARS = 64 * 1024 * 1024;
+const stubbedItemIdsByThread = new WeakMap<object, ReadonlySet<string>>();
+
+function withStubbedItemIds(
+  thread: Record<string, unknown>,
+  retainer: CodexHistoryRetainer,
+): Record<string, unknown> {
+  stubbedItemIdsByThread.set(thread, retainer.stubbedItemIds);
+  return thread;
+}
+
+/** Item ids whose tool output `readThread` shortened, if known. */
+export function codexStubbedItemIds(
+  thread: object,
+): ReadonlySet<string> | undefined {
+  return stubbedItemIdsByThread.get(thread);
+}
 const UNKNOWN_AGENT_ITEM_ID = "__unknown_agent_message__";
 const CODEX_CLI_NOT_FOUND_MESSAGE =
   "Codex CLI is not installed or not available on PATH on the Bridge machine. Install it with `curl -fsSL https://chatgpt.com/codex/install.sh | sh`, then restart Bridge.";
@@ -757,9 +773,15 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     await this.request("thread/archive", { threadId }, ARCHIVE_RPC_TIMEOUT_MS);
   }
 
+  /**
+   * Read a thread with its items. Tool output before the latest context
+   * compaction is shortened (see `CodexHistoryRetainer`); pass the item ids
+   * of a transcript page in [options.fullItemIds] to keep them in full.
+   */
   async readThread(
     threadId: string,
     includeTurns = true,
+    options: { fullItemIds?: ReadonlySet<string> } = {},
   ): Promise<Record<string, unknown>> {
     const response = (await this.request("thread/read", {
       threadId,
@@ -781,7 +803,11 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         turn.items = [];
         byId.set(turn.id, turn);
       }
-      let retainedChars = JSON.stringify(turns).length;
+      const retainer = new CodexHistoryRetainer(
+        MAX_RETAINED_HISTORY_CHARS,
+        options.fullItemIds,
+        JSON.stringify(turns).length,
+      );
       await this.readHistoryPages("thread/items/list", {
         threadId, limit: 10, sortDirection: "asc",
       }, (entries) => {
@@ -796,14 +822,11 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
           for (const key of ["startedAtMs", "completedAtMs"]) {
             if (typeof entry?.[key] === "number") item[key] = entry[key];
           }
-          const compacted = compactCodexHistoryItem(item);
-          retainedChars += compacted.chars;
-          this.checkHistorySize(retainedChars);
-          (turn.items as unknown[]).push(compacted.item);
+          retainer.push(turn.items as unknown[], item);
         }
       });
       for (const turn of turns) turn.itemsView = "full";
-      return { ...thread, turns };
+      return withStubbedItemIds({ ...thread, turns }, retainer);
     } catch (err) {
       if (
         err instanceof CodexRpcError && err.code === -32600 &&
@@ -820,7 +843,12 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     }
 
     try {
-      return { ...thread, turns: await this.readTurnPages(threadId, "full") };
+      const retainer = new CodexHistoryRetainer(
+        MAX_RETAINED_HISTORY_CHARS,
+        options.fullItemIds,
+      );
+      const turns = await this.readTurnPages(threadId, "full", retainer);
+      return withStubbedItemIds({ ...thread, turns }, retainer);
     } catch (err) {
       if (!(err instanceof CodexRpcError) || err.code !== -32601) throw err;
     }
@@ -829,36 +857,33 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     })) as Record<string, unknown>;
     const legacyThread = asRecord(legacy.thread);
     if (!legacyThread) throw new Error("thread/read returned no thread");
+    const retainer = new CodexHistoryRetainer(
+      MAX_RETAINED_HISTORY_CHARS,
+      options.fullItemIds,
+    );
     if (Array.isArray(legacyThread.turns)) {
-      let chars = 0;
       for (const rawTurn of legacyThread.turns) {
         const turn = asRecord(rawTurn);
         if (!turn || !Array.isArray(turn.items)) continue;
-        turn.items = turn.items.map((rawItem) => {
+        const source = turn.items;
+        const items: unknown[] = [];
+        turn.items = items;
+        for (const rawItem of source) {
           const item = asRecord(rawItem);
-          if (!item) return rawItem;
-          const compacted = compactCodexHistoryItem(item);
-          chars += compacted.chars;
-          this.checkHistorySize(chars);
-          return compacted.item;
-        });
+          if (item) retainer.push(items, item);
+          else items.push(rawItem);
+        }
       }
     }
-    return legacyThread;
-  }
-
-  private checkHistorySize(chars: number): void {
-    if (chars > MAX_RETAINED_HISTORY_CHARS) {
-      throw new Error("Codex display history exceeds the Bridge 64 Mi-character limit");
-    }
+    return withStubbedItemIds(legacyThread, retainer);
   }
 
   private async readTurnPages(
     threadId: string,
     itemsView: "notLoaded" | "full",
+    retainer = new CodexHistoryRetainer(MAX_RETAINED_HISTORY_CHARS),
   ): Promise<Record<string, unknown>[]> {
     const turns: Record<string, unknown>[] = [];
-    let retainedChars = 0;
     await this.readHistoryPages("thread/turns/list", {
       threadId, limit: itemsView === "full" ? 1 : 50,
       sortDirection: "asc", itemsView,
@@ -866,14 +891,19 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       for (const rawTurn of data) {
         const turn = asRecord(rawTurn);
         if (!turn) throw new Error("thread/turns/list returned an invalid turn");
-        if (itemsView === "full" && Array.isArray(turn.items)) {
-          turn.items = turn.items.map((rawItem) => {
+        const source = itemsView === "full" && Array.isArray(turn.items)
+          ? turn.items
+          : undefined;
+        if (source) turn.items = [];
+        retainer.addChars(JSON.stringify(turn).length);
+        if (source) {
+          const items = turn.items as unknown[];
+          for (const rawItem of source) {
             const item = asRecord(rawItem);
-            return item ? compactCodexHistoryItem(item).item : rawItem;
-          });
+            if (item) retainer.push(items, item);
+            else items.push(rawItem);
+          }
         }
-        retainedChars += JSON.stringify(turn).length;
-        this.checkHistorySize(retainedChars);
         turns.push(turn);
       }
     });

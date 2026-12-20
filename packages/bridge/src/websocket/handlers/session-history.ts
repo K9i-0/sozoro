@@ -7,7 +7,7 @@ import type { BridgeWebSocketServer } from "../../websocket.js";
 import {
   sendCodexCanonicalLegacyHistory,
   splitPastHistoryMessages,
-  sessionTranscriptMessages,
+  sessionTranscriptPage,
   shouldResetCodexHistoryDelta,
   sendCodexCanonicalHistorySnapshot,
 } from "../session-history.js";
@@ -105,16 +105,17 @@ export async function handleGetSessionTranscript(
     return;
   }
   try {
-    const transcript = await sessionTranscriptMessages(server, session);
-    const { start, end } = transcriptPageRange(
-      transcript.map((message) => message.role),
-      msg,
-      TRANSCRIPT_PAGE_DEFAULT,
-      TRANSCRIPT_PAGE_MAX,
-    );
+    const page = await sessionTranscriptPage(server, session, (roles) =>
+      transcriptPageRange(
+        roles,
+        msg,
+        TRANSCRIPT_PAGE_DEFAULT,
+        TRANSCRIPT_PAGE_MAX,
+      ));
+    const { start, end } = page;
     const { pastMessages } = await server.preparePastHistoryMessages(
       session,
-      transcript.slice(start, end),
+      page.messages,
       start,
     );
     server.send(ws, {
@@ -124,7 +125,7 @@ export async function handleGetSessionTranscript(
       provider: session.provider,
       startIndex: start,
       endIndex: end,
-      total: transcript.length,
+      total: page.total,
       messages: pastMessages,
     });
   } catch (err) {

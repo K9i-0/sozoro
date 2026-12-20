@@ -4,7 +4,7 @@ import {
   type HistoryEntry,
   type SessionInfo,
 } from "../session.js";
-import { CodexProcess } from "../codex-process.js";
+import { CodexProcess, codexStubbedItemIds } from "../codex-process.js";
 import { AntigravityProcess } from "../antigravity-process.js";
 import { generatedImageResultPaths } from "../antigravity-images.js";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
@@ -74,6 +74,78 @@ export async function sessionTranscriptMessages(
   }
   if (!session.claudeSessionId) return [];
   return getSessionHistory(session.claudeSessionId);
+}
+
+/**
+ * Read one transcript page. Codex history keeps only a prefix of tool output
+ * before the latest compaction, so the page's tool items are read again in
+ * full. Row indexes do not depend on output length, so the full read must
+ * produce the same row count; otherwise the thread changed in between.
+ */
+export async function sessionTranscriptPage(
+  server: BridgeWebSocketServer,
+  session: SessionInfo,
+  range: (roles: SessionHistoryMessage["role"][]) => { start: number; end: number },
+): Promise<{
+  messages: SessionHistoryMessage[];
+  start: number;
+  end: number;
+  total: number;
+}> {
+  const threadId = session.provider === "codex"
+    ? codexThreadIdForSession(session)
+    : undefined;
+  let transcript: SessionHistoryMessage[];
+  let stubbed: ReadonlySet<string> | undefined;
+  if (threadId && !session.codexInitialHistoryPending) {
+    ({ messages: transcript, stubbedItemIds: stubbed } =
+      await readCodexThreadHistoryFromRpc(
+        server,
+        threadId,
+        session.projectPath,
+        session.process instanceof CodexProcess ? session.process : undefined,
+      ));
+  } else {
+    transcript = await sessionTranscriptMessages(server, session);
+  }
+  const { start, end } = range(transcript.map((message) => message.role));
+  let messages = transcript.slice(start, end);
+  const fullItemIds = threadId
+    ? codexToolItemIds(messages, stubbed)
+    : new Set<string>();
+  if (threadId && fullItemIds.size > 0) {
+    const full = await readCodexThreadHistoryFromRpc(
+      server,
+      threadId,
+      session.projectPath,
+      session.process instanceof CodexProcess ? session.process : undefined,
+      fullItemIds,
+    );
+    if (full.messages.length !== transcript.length) {
+      throw new Error("Codex history changed while reading; retry");
+    }
+    messages = full.messages.slice(start, end);
+  }
+  return { messages, start, end, total: transcript.length };
+}
+
+function codexToolItemIds(
+  messages: SessionHistoryMessage[],
+  stubbed: ReadonlySet<string> | undefined,
+): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: unknown) => {
+    if (typeof id === "string" && (!stubbed || stubbed.has(id))) ids.add(id);
+  };
+  for (const message of messages) {
+    add(message.toolUseId);
+    if (Array.isArray(message.content)) {
+      for (const item of message.content) {
+        if (item.type === "tool_use") add(item.id);
+      }
+    }
+  }
+  return ids;
 }
 
 export function codexThreadIdForSession(session: SessionInfo): string | undefined {
@@ -694,15 +766,38 @@ export async function getCodexThreadHistoryFromRpc(
   projectPath?: string,
   preferredProcess?: CodexProcess,
 ): Promise<SessionHistoryMessage[]> {
+  return (await readCodexThreadHistoryFromRpc(
+    server,
+    threadId,
+    projectPath,
+    preferredProcess,
+  )).messages;
+}
+
+async function readCodexThreadHistoryFromRpc(
+  server: BridgeWebSocketServer,
+  threadId: string,
+  projectPath?: string,
+  preferredProcess?: CodexProcess,
+  fullItemIds?: ReadonlySet<string>,
+): Promise<{
+  messages: SessionHistoryMessage[];
+  stubbedItemIds?: ReadonlySet<string>;
+}> {
   const activeProcess = preferredProcess ?? server.getActiveCodexProcess();
   const process =
     activeProcess ?? (await server.createStandaloneCodexProcess(projectPath));
   const isStandalone = process !== activeProcess;
   try {
-    const thread = await process.readThread(threadId, true);
-    return codexThreadToSessionHistory(thread);
+    const thread = fullItemIds
+      ? await process.readThread(threadId, true, { fullItemIds })
+      : await process.readThread(threadId, true);
+    return {
+      messages: codexThreadToSessionHistory(thread),
+      stubbedItemIds: codexStubbedItemIds(thread),
+    };
   } catch (err) {
-    if (isCodexThreadNotMaterializedError(err)) return [];
+    if (isCodexThreadNotMaterializedError(err)) return { messages: [] };
     throw err;
   } finally {
     if (isStandalone) {
