@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.239.1] - 2026-12-20
+
+### Fixed
+
+- The new session sheet now remembers Persistent as the last Codex Effort, instead of falling back to the model default the next time.
+
 ## [1.239.0] - 2026-12-19
 
 ### Added
