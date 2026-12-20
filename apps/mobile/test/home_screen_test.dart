@@ -420,16 +420,18 @@ void main() {
       expect(claudeJson['autoRename'], isFalse);
     });
 
-    test('does not reuse Persistent for unrelated new sessions', () {
+    test('remembers Persistent as the last Codex effort', () {
       final params = NewSessionParams(
         projectPath: '/tmp/project',
         provider: Provider.codex,
         model: 'gpt-6.3-astra',
         modelReasoningEffort: ReasoningEffort.persistent,
       );
+      final json = sessionStartDefaultsToJson(params);
+      expect(json['modelReasoningEffort'], 'persistent');
       expect(
-        sessionStartDefaultsToJson(params),
-        isNot(contains('modelReasoningEffort')),
+        sessionStartDefaultsFromJson(json)!.modelReasoningEffort,
+        ReasoningEffort.persistent,
       );
     });
 

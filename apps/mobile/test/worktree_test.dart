@@ -1452,6 +1452,55 @@ void main() {
       );
     });
 
+    testWidgets('restores a saved Persistent effort when enabled', (
+      tester,
+    ) async {
+      _enlargeViewport(tester);
+      final bridge = _BridgeWithCodexModels();
+      addTearDown(bridge.dispose);
+      final saved = sessionStartDefaultsFromJson(
+        sessionStartDefaultsToJson(
+          NewSessionParams(
+            projectPath: '/test/proj',
+            provider: Provider.codex,
+            model: 'gpt-5.6-sol',
+            modelReasoningEffort: ReasoningEffort.persistent,
+          ),
+        ),
+      );
+      NewSessionParams? result;
+
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async {
+                result = await showNewSessionSheet(
+                  context: context,
+                  bridge: bridge,
+                  recentProjects: [(path: '/test/proj', name: 'proj')],
+                  showExtendedCodexEfforts: true,
+                  showCodexPersistent: true,
+                  initialParams: saved,
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Persistent'), findsOneWidget);
+
+      final start = find.byKey(const ValueKey('dialog_start_button'));
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(result?.modelReasoningEffort, ReasoningEffort.persistent);
+    });
+
     testWidgets('Codex quick slider includes Ultra when enabled in settings', (
       tester,
     ) async {
