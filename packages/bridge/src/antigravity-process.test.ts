@@ -956,7 +956,10 @@ async function startSession(
   });
   const created = createProcess(transport, LOGIN, isImageFile, appDataDir);
   created.proc.start("/workspace", options);
-  await until(() => created.proc.status === "idle", "session ready");
+  // Resuming a session can read history before the first ACP event.
+  // A fixed number of event-loop ticks can finish before that I/O does.
+  await created.proc.waitUntilReady();
+  expect(created.proc.status).toBe("idle");
   const update = (body: Json) =>
     transport.emit("message", {
       jsonrpc: "2.0",
