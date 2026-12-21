@@ -798,6 +798,7 @@ export class BotOperations {
           schedule.consecutiveFailures = 0;
           delete schedule.failureNotified;
           delete schedule.error;
+          delete schedule.pauseDetail;
           const now = Date.now();
           if (schedule.nextAt <= now) {
             schedule.nextAt = computeNextAt(schedule.spec.timing, schedule.spec.timeZone, now);

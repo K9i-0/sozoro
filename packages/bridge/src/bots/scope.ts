@@ -1,12 +1,15 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
-import { isPathWithinAllowedDirectory } from "../path-utils.js";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { isPathWithinAllowedDirectory, resolvePlatformPath } from "../path-utils.js";
 import type { SessionInfo } from "../session.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
+import { isPathAllowed } from "../websocket/file-access.js";
 import { normalizeWorkspaceRoots, workspaceForRuntimeSession } from "../websocket/workspaces.js";
 import { worktreesRoot } from "../worktree.js";
-import { type BotOperation, type BotRecord, type BotTarget, requireBot } from "./protocol.js";
+import {
+  type BotOperation, type BotRecord, type BotSchedule, type BotTarget, type SchedulePauseDetail, requireBot,
+} from "./protocol.js";
 import type { BotStore } from "./store.js";
 
 export interface BotProject { id: string; name: string; roots: string[]; folderPath?: string }
@@ -198,6 +201,101 @@ export class BotScope {
         (this.allowed(dir) === dir && statSync(dir).isDirectory())), "worktree_denied");
     }
     return project;
+  }
+
+  private classifySchedulePath(
+    rawPath: string,
+    checkLexical: boolean,
+  ): "ok" | "missing" | "disallowed" {
+    const resolved = resolvePlatformPath(rawPath, this.server.platform);
+    const parentReal = canonical(dirname(resolved));
+    const resolvedCanonical = parentReal
+      ? join(parentReal, basename(resolved))
+      : resolved;
+    const storeReal = canonical(this.store.root);
+    const inStore = (candidate: string) =>
+      isPathWithinAllowedDirectory(candidate, this.store.root, this.server.platform) ||
+      (storeReal !== undefined &&
+        isPathWithinAllowedDirectory(candidate, storeReal, this.server.platform));
+    if (inStore(resolved) || inStore(resolvedCanonical)) {
+      return "disallowed";
+    }
+    const real = canonical(resolved);
+    if (real) {
+      if (
+        !this.allowedReal(real) ||
+        (checkLexical && !isPathAllowed(this.server, resolved))
+      ) {
+        return "disallowed";
+      }
+      let isDir = false;
+      try {
+        isDir = statSync(real).isDirectory();
+      } catch {
+        isDir = false;
+      }
+      return isDir ? "ok" : "missing";
+    }
+    const allowed =
+      !this.server.allowedDirs.length ||
+      this.server.allowedDirs.some((dir) => {
+        const dirReal = canonical(dir);
+        return (
+          isPathWithinAllowedDirectory(resolved, dir, this.server.platform) ||
+          isPathWithinAllowedDirectory(resolvedCanonical, dir, this.server.platform) ||
+          (dirReal !== undefined &&
+            (isPathWithinAllowedDirectory(resolved, dirReal, this.server.platform) ||
+              isPathWithinAllowedDirectory(
+                resolvedCanonical,
+                dirReal,
+                this.server.platform,
+              )))
+        );
+      });
+    return allowed ? "missing" : "disallowed";
+  }
+
+  diagnoseScheduleScope(bot: BotRecord, schedule: BotSchedule): SchedulePauseDetail {
+    const projectId = schedule.spec.projectId;
+    if (!projectId) return { reason: "scope_changed" };
+    const wsProject = this.server.workspaceStore?.listProjects().find(p => p.id === projectId);
+    if (!bot.projectIds.includes(projectId)) {
+      const projectName = projectId.startsWith("folder-")
+        ? (schedule.roots?.[0] ? basename(schedule.roots[0]) || undefined : undefined)
+        : wsProject?.name;
+      return { reason: "project_unassigned", ...(projectName ? { projectName } : {}) };
+    }
+    if (projectId.startsWith("folder-")) {
+      const targetPath = schedule.roots?.[0];
+      const projectName = targetPath ? basename(targetPath) || undefined : undefined;
+      if (targetPath) {
+        const status = this.classifySchedulePath(targetPath, false);
+        if (status === "missing") {
+          return { reason: "path_missing", ...(projectName ? { projectName } : {}), paths: [targetPath] };
+        }
+        if (status === "disallowed") {
+          return { reason: "path_not_allowed", ...(projectName ? { projectName } : {}), paths: [targetPath] };
+        }
+      }
+      return { reason: "scope_changed", ...(projectName ? { projectName } : {}) };
+    }
+    if (!wsProject) return { reason: "project_removed" };
+    const missingPaths: string[] = [];
+    const disallowedPaths: string[] = [];
+    for (const rawPath of wsProject.rootPaths) {
+      const status = this.classifySchedulePath(rawPath, true);
+      if (status === "missing") missingPaths.push(rawPath);
+      else if (status === "disallowed") disallowedPaths.push(rawPath);
+    }
+    const uniqueMissing = [...new Set(missingPaths)];
+    const uniqueDisallowed = [...new Set(disallowedPaths)];
+    if (uniqueMissing.length > 0) {
+      return { reason: "path_missing", projectName: wsProject.name, paths: uniqueMissing };
+    }
+    if (uniqueDisallowed.length > 0) {
+      return { reason: "path_not_allowed", projectName: wsProject.name, paths: uniqueDisallowed };
+    }
+    return { reason: "roots_changed", projectName: wsProject.name };
   }
 
   remember(session: SessionInfo, operation: BotOperation) {

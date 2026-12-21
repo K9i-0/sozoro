@@ -315,6 +315,24 @@ export interface BotPastSession {
   unrecoverableReason?: string;
 }
 
+export type SchedulePauseReason =
+  | "path_missing"
+  | "path_not_allowed"
+  | "project_removed"
+  | "project_unassigned"
+  | "roots_changed"
+  | "scope_changed";
+
+export interface SchedulePauseDetail {
+  reason: SchedulePauseReason;
+  projectName?: string;
+  paths?: string[];
+}
+
+export interface BotMessageSchedulePause extends SchedulePauseDetail {
+  schedules: Array<{ id: string; name: string }>;
+}
+
 export interface BotMessage {
   imageCount?: number;
   fileNames?: string[];
@@ -330,6 +348,7 @@ export interface BotMessage {
   operationId?: string;
   watchId?: string;
   scheduleId?: string;
+  schedulePause?: BotMessageSchedulePause;
 }
 
 export interface BotOperation {
@@ -394,6 +413,7 @@ export interface BotSchedule {
   pending?: string;
   latest?: string;
   error?: string;
+  pauseDetail?: SchedulePauseDetail;
 }
 
 export interface BotScheduleView {
@@ -408,6 +428,7 @@ export interface BotScheduleView {
   consecutiveFailures?: number;
   pending: boolean;
   error?: string;
+  pauseDetail?: SchedulePauseDetail;
   lastOutputPreview?: string;
 }
 

@@ -634,6 +634,9 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
                                   onInstruct: _instructWorker,
                                   onScheduleApproved: _handleScheduleApproved,
                                   onSendScheduleError: _handleSendScheduleError,
+                                  onManageSchedules: state.canManageSchedules
+                                      ? () => _menu('watch')
+                                      : null,
                                 ),
                               ),
                             ),
@@ -935,6 +938,7 @@ class _Timeline extends StatelessWidget {
     required this.onInstruct,
     this.onScheduleApproved,
     this.onSendScheduleError,
+    this.onManageSchedules,
   });
   final ScrollController scroll;
   final ChatChromeVisibilityController chromeVisibility;
@@ -945,6 +949,7 @@ class _Timeline extends StatelessWidget {
   final ValueChanged<BotOperation>? onScheduleApproved;
   final void Function(String errorPrompt, BotScheduleTarget target)?
   onSendScheduleError;
+  final VoidCallback? onManageSchedules;
 
   @override
   Widget build(BuildContext context) {
@@ -990,6 +995,7 @@ class _Timeline extends StatelessWidget {
                 post: item.value as BotPost,
                 jump: jump,
                 onInstruct: onInstruct,
+                onManageSchedules: onManageSchedules,
                 images: draft.sentImages[item.id] ?? const [],
               ),
       );
@@ -1199,11 +1205,13 @@ class _Post extends StatelessWidget {
     required this.post,
     required this.jump,
     required this.onInstruct,
+    this.onManageSchedules,
   });
   final BotThread thread;
   final BotPost post;
   final ValueChanged<String> jump;
   final ValueChanged<BotSource> onInstruct;
+  final VoidCallback? onManageSchedules;
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -1221,13 +1229,21 @@ class _Post extends StatelessWidget {
       icon: Icons.link,
       label: '${source.uniqueLabel} · ${botTime(source.checkedAt)}',
     );
+    final pauseNotice = post.schedulePause;
     final schedule = thread.schedule(post.scheduleId);
     final watch = thread.watches.where((w) => w.id == post.watchId).firstOrNull;
-    final scheduleName = schedule?.spec.name ?? watch?.spec['name'] as String?;
+    final scheduleName =
+        schedule?.spec.name ??
+        watch?.spec['name'] as String? ??
+        (pauseNotice != null && pauseNotice.schedules.length == 1
+            ? pauseNotice.schedules.first.name
+            : null);
     final isSchedulePost =
         post.role == 'watch' ||
+        pauseNotice != null ||
         (post.role == 'failure' &&
             (post.scheduleId != null || post.watchId != null));
+    final showSchedulesLink = pauseNotice != null && onManageSchedules != null;
     if (post.role == 'voice') {
       return ExpansionTile(
         dense: true,
@@ -1258,7 +1274,10 @@ class _Post extends StatelessWidget {
             AppSpacing.bubblePaddingH,
             AppSpacing.bubblePaddingV,
             AppSpacing.bubblePaddingH,
-            op != null || post.remembered.isNotEmpty || post.sources.isNotEmpty
+            op != null ||
+                    post.remembered.isNotEmpty ||
+                    post.sources.isNotEmpty ||
+                    showSchedulesLink
                 ? 2
                 : AppSpacing.bubblePaddingV,
           ),
@@ -1338,7 +1357,9 @@ class _Post extends StatelessWidget {
                     ),
                     Flexible(
                       child: SelectableText(
-                        post.text == 'interrupted'
+                        pauseNotice != null
+                            ? botSchedulePauseMessage(l, pauseNotice)
+                            : post.text == 'interrupted'
                             ? botInterruption(l, post.interruptedReason)
                             : botError(l, post.text),
                         style: theme.textTheme.bodyMedium,
@@ -1358,6 +1379,14 @@ class _Post extends StatelessWidget {
                   botId: thread.bot.id,
                   text: post.text,
                   operation: op,
+                ),
+              if (showSchedulesLink)
+                BotLink(
+                  key: ValueKey('bot_schedule_pause_link_${post.id}'),
+                  onPressed: onManageSchedules!,
+                  icon: Icons.event_repeat_rounded,
+                  label: l.botViewSchedules,
+                  emphasized: true,
                 ),
               if (post.rememberedPersona || post.rememberedMemory)
                 Wrap(

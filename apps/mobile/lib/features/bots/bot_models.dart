@@ -277,6 +277,9 @@ class BotPost {
       operationId = json['operationId'] as String?,
       watchId = json['watchId'] as String?,
       scheduleId = json['scheduleId'] as String? ?? json['watchId'] as String?,
+      schedulePause = json['schedulePause'] is BotJson
+          ? BotSchedulePauseNotice(json['schedulePause'] as BotJson)
+          : null,
       speaker = json['speaker'] as String?,
       imageCount = json['imageCount'] as int? ?? 0,
       fileNames = botIds(json['fileNames']),
@@ -284,6 +287,7 @@ class BotPost {
       sources = botRows(json['sources']).map(BotSource.new).toList();
   final String id, text, role;
   final String? interruptedReason, operationId, watchId, scheduleId, speaker;
+  final BotSchedulePauseNotice? schedulePause;
   final int imageCount;
   final List<String> fileNames;
   final List<String> remembered;
@@ -580,6 +584,35 @@ class ScheduleSpec {
   };
 }
 
+class BotSchedulePauseDetail {
+  BotSchedulePauseDetail(BotJson json)
+    : reason = json['reason'] as String? ?? 'scope_changed',
+      projectName = json['projectName'] as String?,
+      paths = botIds(json['paths']);
+
+  final String reason;
+  final String? projectName;
+  final List<String> paths;
+}
+
+class BotPausedScheduleRef {
+  BotPausedScheduleRef(BotJson json)
+    : id = json['id'] as String? ?? '',
+      name = json['name'] as String? ?? '';
+
+  final String id;
+  final String name;
+}
+
+class BotSchedulePauseNotice extends BotSchedulePauseDetail {
+  BotSchedulePauseNotice(super.json)
+    : schedules = botRows(json['schedules'])
+          .map(BotPausedScheduleRef.new)
+          .toList();
+
+  final List<BotPausedScheduleRef> schedules;
+}
+
 class BotSchedule {
   BotSchedule(BotJson json)
     : id = json['id'] as String,
@@ -597,12 +630,16 @@ class BotSchedule {
           json['pending'] == true ||
           (json['pending'] != null && json['pending'] != false),
       error = json['error'] as String?,
+      pauseDetail = json['pauseDetail'] is BotJson
+          ? BotSchedulePauseDetail(json['pauseDetail'] as BotJson)
+          : null,
       lastOutputPreview = json['lastOutputPreview'] as String?;
 
   final String id, state;
   final int version, consecutiveFailures;
   final int? nextAt, lastRun, lastSuccess;
   final String? error, lastOutputPreview;
+  final BotSchedulePauseDetail? pauseDetail;
   final bool pending;
   final ScheduleSpec spec;
   final List<String> roots;

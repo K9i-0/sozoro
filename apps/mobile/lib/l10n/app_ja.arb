@@ -2828,6 +2828,80 @@
   "botScheduleHideScript": "スクリプトを隠す",
   "botScheduleLimit": "登録できるスケジュールの上限に達しました。不要なスケジュールを削除してください。",
   "botScriptTampered": "スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。",
+  "botSchedulePausedReasonPathMissing": "フォルダが見つからないため停止しました: {paths}",
+  "@botSchedulePausedReasonPathMissing": {
+    "placeholders": {
+      "paths": {
+        "type": "String"
+      }
+    }
+  },
+  "botSchedulePausedReasonPathMissingProject": "プロジェクト「{project}」のフォルダが見つからないため停止しました: {paths}",
+  "@botSchedulePausedReasonPathMissingProject": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      },
+      "paths": {
+        "type": "String"
+      }
+    }
+  },
+  "botSchedulePausedReasonPathNotAllowed": "許可されたフォルダ外になったため停止しました: {paths}",
+  "@botSchedulePausedReasonPathNotAllowed": {
+    "placeholders": {
+      "paths": {
+        "type": "String"
+      }
+    }
+  },
+  "botSchedulePausedReasonPathNotAllowedProject": "プロジェクト「{project}」のフォルダが許可範囲外になったため停止しました: {paths}",
+  "@botSchedulePausedReasonPathNotAllowedProject": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      },
+      "paths": {
+        "type": "String"
+      }
+    }
+  },
+  "botSchedulePausedReasonProjectRemoved": "対象のプロジェクトが削除されたため停止しました。",
+  "botSchedulePausedReasonProjectUnassigned": "対象が担当から外れたため停止しました。",
+  "botSchedulePausedReasonProjectUnassignedNamed": "プロジェクト「{project}」が担当から外れたため停止しました。",
+  "@botSchedulePausedReasonProjectUnassignedNamed": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "botSchedulePausedReasonRootsChanged": "対象プロジェクトのフォルダ構成が変更されたため停止しました。",
+  "botSchedulePausedReasonRootsChangedNamed": "プロジェクト「{project}」のフォルダ構成が変更されたため停止しました。",
+  "@botSchedulePausedReasonRootsChangedNamed": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "botScheduleAutoPausedSingle": "スケジュール「{name}」を自動一時停止しました。",
+  "@botScheduleAutoPausedSingle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "botScheduleAutoPausedMany": "{count}件のスケジュールを自動一時停止しました。",
+  "@botScheduleAutoPausedMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "botViewSchedules": "スケジュールを確認",
   "collapseApproval": "折りたたむ",
   "expandApproval": "開く",
   "fileMentionIndexTruncated": "ファイル一覧の一部のみ表示しています。すべて確認するにはExploreを開いてください。",
