@@ -879,5 +879,126 @@ void main() {
         });
       },
     );
+
+    testWidgets(
+      'BotChat renders grouped schedule auto-pause notice with missing path and opens schedules screen from link',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 880));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final pausedJson = _sampleScheduleJson(
+          state: 'paused',
+          error: 'scope_changed',
+        );
+        pausedJson['pauseDetail'] = {
+          'reason': 'path_missing',
+          'projectName': 'メンテナンス',
+          'paths': ['/Users/me/Workspace/k9i.app'],
+        };
+
+        cubit.show(
+          BotThread({
+            'bot': _bot,
+            'schedules': [pausedJson],
+            'messages': [
+              {
+                'id': 'pause-group',
+                'at': 300,
+                'role': 'failure',
+                'text': 'scope_changed',
+                'schedulePause': {
+                  'reason': 'path_missing',
+                  'projectName': 'メンテナンス',
+                  'paths': ['/Users/me/Workspace/k9i.app'],
+                  'schedules': [
+                    {'id': 'sched-1', 'name': '週次 PR 確認'},
+                    {'id': 'sched-2', 'name': '週次 Issue 確認'},
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        await tester.pumpWidget(
+          _wrapApp(cubit, bridge, BotChatScreen(id: 'bot', onBack: () {})),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('2件のスケジュールを自動一時停止しました。'), findsOneWidget);
+        expect(find.textContaining('• 週次 PR 確認'), findsOneWidget);
+        expect(find.textContaining('• 週次 Issue 確認'), findsOneWidget);
+        expect(
+          find.textContaining('プロジェクト「メンテナンス」のフォルダが見つからないため停止しました'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('/Users/me/Workspace/k9i.app'),
+          findsOneWidget,
+        );
+
+        await tester.tap(_key('bot_schedule_pause_link_pause-group'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Morning PR check'), findsOneWidget);
+        expect(
+          find.textContaining('プロジェクト「メンテナンス」のフォルダが見つからないため停止しました'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'BotChat renders single-schedule auto-pause notice and falls back gracefully without schedulePause',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 880));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        cubit.show(
+          BotThread({
+            'bot': _bot,
+            'schedules': [],
+            'messages': [
+              {
+                'id': 'pause-single',
+                'at': 100,
+                'role': 'failure',
+                'scheduleId': 'sched-9',
+                'text': 'scope_changed',
+                'schedulePause': {
+                  'reason': 'project_unassigned',
+                  'projectName': 'App',
+                  'schedules': [
+                    {'id': 'sched-9', 'name': 'Daily check'},
+                  ],
+                },
+              },
+              {
+                'id': 'pause-legacy',
+                'at': 200,
+                'role': 'failure',
+                'scheduleId': 'sched-8',
+                'text': 'scope_changed',
+              },
+            ],
+          }),
+        );
+        await tester.pumpWidget(
+          _wrapApp(cubit, bridge, BotChatScreen(id: 'bot', onBack: () {})),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('スケジュール「Daily check」を自動一時停止しました。'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('プロジェクト「App」が担当から外れたため停止しました。'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('担当または対象が変わりました。'), findsOneWidget);
+        expect(_key('bot_schedule_pause_link_pause-single'), findsOneWidget);
+        expect(_key('bot_schedule_pause_link_pause-legacy'), findsNothing);
+      },
+    );
   });
 }

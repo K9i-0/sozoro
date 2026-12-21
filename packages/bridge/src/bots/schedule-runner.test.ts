@@ -337,4 +337,40 @@ describe("schedule triggers, deferral, and failure notifications", () => {
       }
     }
   });
+
+  it("invokes notifyPaused when host.current returns undefined during tick", async () => {
+    const dir = tempFolder();
+    const notifyPaused = vi.fn();
+    const changed = vi.fn();
+    const schedule: BotSchedule = {
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      version: 1,
+      state: "active",
+      nextAt: start,
+      roots: [dir],
+      spec: {
+        name: "Scoped job",
+        projectId: "proj",
+        timeZone: "UTC",
+        timing: { kind: "interval", everyMinutes: 5, startAt: start },
+        run: { kind: "prompt", prompt: "check" },
+      },
+    };
+    const bot = { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", schedules: [schedule], watches: [] } as unknown as BotRecord;
+    const runner = new ScheduleRunner({
+      current: () => undefined,
+      botFolder: () => dir,
+      changed,
+      report: () => true,
+      notifyFailure: vi.fn(),
+      notifyPaused,
+    });
+    await runner.tick(bot, schedule, start);
+    expect(schedule.state).toBe("paused");
+    expect(schedule.version).toBe(2);
+    expect(schedule.error).toBe("scope_changed");
+    expect(notifyPaused).toHaveBeenCalledOnce();
+    expect(notifyPaused).toHaveBeenCalledWith(bot, schedule);
+    expect(changed).not.toHaveBeenCalled();
+  });
 });

@@ -6820,6 +6820,66 @@ class AppLocalizationsJa extends AppLocalizations {
       'スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。';
 
   @override
+  String botSchedulePausedReasonPathMissing(String paths) {
+    return 'フォルダが見つからないため停止しました: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathMissingProject(
+    String project,
+    String paths,
+  ) {
+    return 'プロジェクト「$project」のフォルダが見つからないため停止しました: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowed(String paths) {
+    return '許可されたフォルダ外になったため停止しました: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowedProject(
+    String project,
+    String paths,
+  ) {
+    return 'プロジェクト「$project」のフォルダが許可範囲外になったため停止しました: $paths';
+  }
+
+  @override
+  String get botSchedulePausedReasonProjectRemoved =>
+      '対象のプロジェクトが削除されたため停止しました。';
+
+  @override
+  String get botSchedulePausedReasonProjectUnassigned => '対象が担当から外れたため停止しました。';
+
+  @override
+  String botSchedulePausedReasonProjectUnassignedNamed(String project) {
+    return 'プロジェクト「$project」が担当から外れたため停止しました。';
+  }
+
+  @override
+  String get botSchedulePausedReasonRootsChanged =>
+      '対象プロジェクトのフォルダ構成が変更されたため停止しました。';
+
+  @override
+  String botSchedulePausedReasonRootsChangedNamed(String project) {
+    return 'プロジェクト「$project」のフォルダ構成が変更されたため停止しました。';
+  }
+
+  @override
+  String botScheduleAutoPausedSingle(String name) {
+    return 'スケジュール「$name」を自動一時停止しました。';
+  }
+
+  @override
+  String botScheduleAutoPausedMany(int count) {
+    return '$count件のスケジュールを自動一時停止しました。';
+  }
+
+  @override
+  String get botViewSchedules => 'スケジュールを確認';
+
+  @override
   String get collapseApproval => '折りたたむ';
 
   @override

@@ -7090,6 +7090,67 @@ class AppLocalizationsEn extends AppLocalizations {
       'Script integrity check failed and execution was blocked. Re-save the schedule.';
 
   @override
+  String botSchedulePausedReasonPathMissing(String paths) {
+    return 'Paused because folder was not found: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathMissingProject(
+    String project,
+    String paths,
+  ) {
+    return 'Paused because folder in project \"$project\" was not found: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowed(String paths) {
+    return 'Paused because folder is no longer allowed: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowedProject(
+    String project,
+    String paths,
+  ) {
+    return 'Paused because folder in project \"$project\" is no longer allowed: $paths';
+  }
+
+  @override
+  String get botSchedulePausedReasonProjectRemoved =>
+      'Paused because the target project was removed.';
+
+  @override
+  String get botSchedulePausedReasonProjectUnassigned =>
+      'Paused because the target was unassigned from this Bot.';
+
+  @override
+  String botSchedulePausedReasonProjectUnassignedNamed(String project) {
+    return 'Paused because project \"$project\" was unassigned from this Bot.';
+  }
+
+  @override
+  String get botSchedulePausedReasonRootsChanged =>
+      'Paused because the target project\'s folders changed.';
+
+  @override
+  String botSchedulePausedReasonRootsChangedNamed(String project) {
+    return 'Paused because project \"$project\" folders changed.';
+  }
+
+  @override
+  String botScheduleAutoPausedSingle(String name) {
+    return 'Schedule \"$name\" was paused automatically.';
+  }
+
+  @override
+  String botScheduleAutoPausedMany(int count) {
+    return '$count schedules were paused automatically.';
+  }
+
+  @override
+  String get botViewSchedules => 'Review schedules';
+
+  @override
   String get collapseApproval => 'Collapse';
 
   @override

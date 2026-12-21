@@ -8,7 +8,7 @@ export interface LiveSettingsServer {
   allowedDirs: string[];
   fileDownloadAllowAllPaths: boolean;
   broadcastSessionList(): void;
-  bots?: { setEnabled(enabled: boolean): void; reconcileScope?(): void };
+  bots?: { setEnabled(enabled: boolean): void; reconcileScope?(options?: { notifyPush?: boolean }): void };
   applySessionMessaging(desired: {
     enabled: boolean;
     antigravity: boolean;
@@ -33,7 +33,7 @@ export function applyLiveSetting(
       server.allowedDirs = parseAllowedDirectories(change.envValue, platform, [
         home,
       ]);
-      server.bots?.reconcileScope?.();
+      server.bots?.reconcileScope?.({ notifyPush: false });
       // Clients show the list and offer folders from it.
       server.broadcastSessionList();
       return true;

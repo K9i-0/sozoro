@@ -12683,6 +12683,84 @@ abstract class AppLocalizations {
   /// **'スクリプトの整合性を確認できなかったため実行を中止しました。スケジュールを再保存してください。'**
   String get botScriptTampered;
 
+  /// No description provided for @botSchedulePausedReasonPathMissing.
+  ///
+  /// In ja, this message translates to:
+  /// **'フォルダが見つからないため停止しました: {paths}'**
+  String botSchedulePausedReasonPathMissing(String paths);
+
+  /// No description provided for @botSchedulePausedReasonPathMissingProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクト「{project}」のフォルダが見つからないため停止しました: {paths}'**
+  String botSchedulePausedReasonPathMissingProject(
+    String project,
+    String paths,
+  );
+
+  /// No description provided for @botSchedulePausedReasonPathNotAllowed.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可されたフォルダ外になったため停止しました: {paths}'**
+  String botSchedulePausedReasonPathNotAllowed(String paths);
+
+  /// No description provided for @botSchedulePausedReasonPathNotAllowedProject.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクト「{project}」のフォルダが許可範囲外になったため停止しました: {paths}'**
+  String botSchedulePausedReasonPathNotAllowedProject(
+    String project,
+    String paths,
+  );
+
+  /// No description provided for @botSchedulePausedReasonProjectRemoved.
+  ///
+  /// In ja, this message translates to:
+  /// **'対象のプロジェクトが削除されたため停止しました。'**
+  String get botSchedulePausedReasonProjectRemoved;
+
+  /// No description provided for @botSchedulePausedReasonProjectUnassigned.
+  ///
+  /// In ja, this message translates to:
+  /// **'対象が担当から外れたため停止しました。'**
+  String get botSchedulePausedReasonProjectUnassigned;
+
+  /// No description provided for @botSchedulePausedReasonProjectUnassignedNamed.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクト「{project}」が担当から外れたため停止しました。'**
+  String botSchedulePausedReasonProjectUnassignedNamed(String project);
+
+  /// No description provided for @botSchedulePausedReasonRootsChanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'対象プロジェクトのフォルダ構成が変更されたため停止しました。'**
+  String get botSchedulePausedReasonRootsChanged;
+
+  /// No description provided for @botSchedulePausedReasonRootsChangedNamed.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクト「{project}」のフォルダ構成が変更されたため停止しました。'**
+  String botSchedulePausedReasonRootsChangedNamed(String project);
+
+  /// No description provided for @botScheduleAutoPausedSingle.
+  ///
+  /// In ja, this message translates to:
+  /// **'スケジュール「{name}」を自動一時停止しました。'**
+  String botScheduleAutoPausedSingle(String name);
+
+  /// No description provided for @botScheduleAutoPausedMany.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count}件のスケジュールを自動一時停止しました。'**
+  String botScheduleAutoPausedMany(int count);
+
+  /// No description provided for @botViewSchedules.
+  ///
+  /// In ja, this message translates to:
+  /// **'スケジュールを確認'**
+  String get botViewSchedules;
+
   /// No description provided for @collapseApproval.
   ///
   /// In ja, this message translates to:
