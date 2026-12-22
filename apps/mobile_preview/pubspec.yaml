@@ -11,9 +11,9 @@ dependencies:
     path: ../mobile
   flutter:
     sdk: flutter
-  marionette_flutter: ^0.7.0
+  marionette_flutter: ^1.0.0
   multi_device_preview: ^1.3.1
-  multi_device_preview_marionette: ^1.1.0
+  multi_device_preview_marionette: ^1.1.2
 
 # device_preview 3.0.0 does not compile on Flutter 3.50
 # (PlatformDispatcher.resetInternalState). Drop this override and
@@ -28,9 +28,6 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
-  config:
-    # Same as apps/mobile: speech_to_text needs CocoaPods on macOS.
-    enable-swift-package-manager: false
   assets:
     - assets/icon.png
     - assets/icon_light_theme.png
