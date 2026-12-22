@@ -1,8 +1,8 @@
 # Project-local MCP config. Execpolicy lives in .codex/rules/default.rules.
 
 [mcp_servers.marionette]
-command = "marionette_mcp"
-args = []
+command = "dart"
+args = ["run", "marionette_mcp@1.0.0"]
 enabled_tools = [
   "connect",
   "disconnect",
