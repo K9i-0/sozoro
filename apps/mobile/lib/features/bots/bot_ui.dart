@@ -209,6 +209,51 @@ void botFeedback(BuildContext context, Object error) {
       ?.showSnackBar(SnackBar(content: Text(message)));
 }
 
+String botSchedulePauseReason(
+  AppLocalizations l,
+  BotSchedulePauseDetail detail,
+) {
+  final project = detail.projectName?.trim();
+  final hasProject = project != null && project.isNotEmpty;
+  final paths = detail.paths.join(', ');
+  return switch (detail.reason) {
+    'path_missing' =>
+      hasProject
+          ? l.botSchedulePausedReasonPathMissingProject(project, paths)
+          : l.botSchedulePausedReasonPathMissing(paths),
+    'path_not_allowed' =>
+      hasProject
+          ? l.botSchedulePausedReasonPathNotAllowedProject(project, paths)
+          : l.botSchedulePausedReasonPathNotAllowed(paths),
+    'project_removed' => l.botSchedulePausedReasonProjectRemoved,
+    'project_unassigned' =>
+      hasProject
+          ? l.botSchedulePausedReasonProjectUnassignedNamed(project)
+          : l.botSchedulePausedReasonProjectUnassigned,
+    'roots_changed' =>
+      hasProject
+          ? l.botSchedulePausedReasonRootsChangedNamed(project)
+          : l.botSchedulePausedReasonRootsChanged,
+    _ => l.botNotAllowed,
+  };
+}
+
+String botSchedulePauseMessage(
+  AppLocalizations l,
+  BotSchedulePauseNotice notice,
+) {
+  final reason = botSchedulePauseReason(l, notice);
+  final schedules = notice.schedules;
+  if (schedules.length == 1) {
+    return '${l.botScheduleAutoPausedSingle(schedules.first.name)}\n$reason';
+  }
+  if (schedules.length > 1) {
+    final names = schedules.map((s) => '• ${s.name}').join('\n');
+    return '${l.botScheduleAutoPausedMany(schedules.length)}\n$names\n$reason';
+  }
+  return reason;
+}
+
 Future<void> botAction(
   BuildContext context,
   Future<void> Function() action,

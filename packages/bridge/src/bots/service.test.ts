@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import type { WebSocket } from "ws";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import type { SessionMessengerHost, SessionToolHost } from "../session-messaging.js";
 import { isPathAllowed, prepareFileDownload } from "../websocket/file-access.js";
+import { applyLiveSetting } from "../live-settings.js";
 import { enrichRecentSessionWorkspace } from "../websocket/recent-sessions.js";
 import { WorkspaceStore } from "../workspace-store.js";
 import { worktreePath } from "../worktree.js";
@@ -1507,12 +1508,26 @@ describe("bot schedules (bot_schedules_v1)", () => {
     expect(standalone.state).toBe("active");
     expect(projSched.state).toBe("paused");
     expect(projSched.error).toBe("scope_changed");
+    expect(projSched.pauseDetail).toEqual({ reason: "project_unassigned", projectName: "Project" });
+    expect(bot.messages).toHaveLength(1);
+    expect(bot.messages[0]).toMatchObject({
+      role: "failure",
+      text: "scope_changed",
+      scheduleId: projSched.id,
+      watchId: projSched.id,
+      schedulePause: {
+        reason: "project_unassigned",
+        projectName: "Project",
+        schedules: [{ id: projSched.id, name: "Repo check" }],
+      },
+    });
+    expect(bot.unread).toBe(bot.messages[0].id);
 
     // Recurring prompt schedule honors NO_REPLY suppression and records lastSuccess
     run.mockResolvedValueOnce("NO_REPLY");
     await vi.advanceTimersByTimeAsync(15_000);
     expect(run).toHaveBeenCalledOnce();
-    expect(bot.messages).toHaveLength(0);
+    expect(bot.messages).toHaveLength(1);
     expect(standalone.lastSuccess).toBeDefined();
     expect(standalone.consecutiveFailures).toBe(0);
 
@@ -1526,6 +1541,197 @@ describe("bot schedules (bot_schedules_v1)", () => {
     const specDry = await command("dryRunSchedule", { spec: projectAction.schedule });
     expect(specDry).toMatchObject({ ok: true, exitCode: 0, stdout: "ok\n" });
     expect(execSchedule).not.toHaveBeenCalled();
+  });
+
+  it("groups external missing-folder auto-pauses into one chat notice with push and clears pauseDetail on resume or re-save", async () => {
+    const f = await fixture();
+    const notify = vi.fn(async (_data: unknown) => {});
+    Object.assign(f.server, {
+      pushRelay: { isConfigured: true, notify },
+      tokenLocales: new Map([["tok", "ja"]]),
+      tokenPrivacyMode: new Map(),
+      botPushTokens: new Set(["tok"]),
+      applySessionMessaging: () => true,
+    });
+    const extraRoot = join(f.root, "extra-root");
+    mkdirSync(extraRoot);
+    f.projects[0].rootPaths = [f.home, extraRoot];
+    f.service.reconcileScope({ notifyPush: false });
+    const baseTime = Date.now() + 60_000;
+    for (const [opId, name] of [["s1", "Weekly A"], ["s2", "Weekly B"]] as const) {
+      await f.command("execute", {
+        operationId: opId,
+        action: {
+          kind: "schedule",
+          schedule: {
+            name,
+            projectId: "project",
+            timeZone: "UTC",
+            timing: { kind: "interval", everyMinutes: 10, startAt: baseTime },
+            run: { kind: "prompt", prompt: "check" },
+          },
+        },
+      });
+    }
+    const [schedA, schedB] = f.bot.schedules;
+    rmSync(extraRoot, { recursive: true, force: true });
+    f.service.reconcileScope();
+
+    expect(schedA.state).toBe("paused");
+    expect(schedB.state).toBe("paused");
+    expect(schedA.pauseDetail).toEqual({
+      reason: "path_missing",
+      projectName: "Project",
+      paths: [extraRoot],
+    });
+    expect(schedB.pauseDetail).toEqual(schedA.pauseDetail);
+    expect(f.bot.messages).toHaveLength(1);
+    expect(f.bot.messages[0]).toMatchObject({
+      role: "failure",
+      text: "scope_changed",
+      schedulePause: {
+        reason: "path_missing",
+        projectName: "Project",
+        paths: [extraRoot],
+        schedules: [
+          { id: schedA.id, name: "Weekly A" },
+          { id: schedB.id, name: "Weekly B" },
+        ],
+      },
+    });
+    expect(f.bot.messages[0].scheduleId).toBeUndefined();
+    expect(f.bot.unread).toBe(f.bot.messages[0].id);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toMatchObject({
+      eventType: "session_failed",
+      body: "2件のスケジュールが自動一時停止しました",
+    });
+    const detail = await f.command("get");
+    expect((detail.schedules as Array<{ pauseDetail?: unknown }>)[0].pauseDetail).toEqual(schedA.pauseDetail);
+
+    // Subsequent reconcile is idempotent (no duplicate notice or push).
+    f.service.reconcileScope();
+    expect(f.bot.messages).toHaveLength(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    // Restore folder -> resume clears pauseDetail on schedA, re-save clears pauseDetail on schedB.
+    mkdirSync(extraRoot);
+    await f.command("execute", {
+      operationId: "resume-a",
+      action: { kind: "resumeSchedule", scheduleId: schedA.id, version: schedA.version },
+    });
+    expect(schedA.state).toBe("active");
+    expect(schedA.pauseDetail).toBeUndefined();
+    await f.command("execute", {
+      operationId: "resave-b",
+      action: { kind: "schedule", scheduleId: schedB.id, version: schedB.version, schedule: schedB.spec },
+    });
+    expect(f.bot.schedules[1].state).toBe("active");
+    expect(f.bot.schedules[1].pauseDetail).toBeUndefined();
+  });
+
+  it("diagnoses project_removed, folder path_missing, and suppresses push on allowedDirs live setting edit", async () => {
+    const f = await fixture();
+    const notify = vi.fn(async (_data: unknown) => {});
+    Object.assign(f.server, {
+      pushRelay: { isConfigured: true, notify },
+      tokenLocales: new Map([["tok", "en"]]),
+      tokenPrivacyMode: new Map(),
+      botPushTokens: new Set(["tok"]),
+      applySessionMessaging: () => true,
+    });
+    const standaloneFolder = join(f.root, "single-folder");
+    mkdirSync(standaloneFolder);
+    const canonicalStandaloneFolder = realpathSync.native(standaloneFolder);
+    const listed = (await f.request({ op: "list" })) as { projects: Array<{ id: string; folderPath?: string }> };
+    // Register folder via session history path by adding a session pointing at standaloneFolder
+    f.sessions.push({
+      id: "folder-sess",
+      projectPath: standaloneFolder,
+      provider: "codex",
+      claudeSessionId: "folder-thread",
+      name: "Folder",
+      process: { isRunning: true },
+      status: "idle",
+      lastMessage: "",
+      additionalRoots: [],
+    });
+    const afterList = (await f.request({ op: "list" })) as { projects: Array<{ id: string; folderPath?: string }> };
+    expect(listed.projects.length).toBeGreaterThan(0);
+    const folderProject = afterList.projects.find(p => p.folderPath === standaloneFolder)!;
+    await f.command("update", {
+      version: f.bot.version,
+      config: { ...f.config, projectIds: ["project", folderProject.id] },
+    });
+    const startAt = Date.now() + 60_000;
+    await f.command("execute", {
+      operationId: "folder-sched",
+      action: {
+        kind: "schedule",
+        schedule: {
+          name: "Folder job",
+          projectId: folderProject.id,
+          timeZone: "UTC",
+          timing: { kind: "interval", everyMinutes: 10, startAt },
+          run: { kind: "prompt", prompt: "ok" },
+        },
+      },
+    });
+    await f.command("execute", {
+      operationId: "proj-sched",
+      action: {
+        kind: "schedule",
+        schedule: {
+          name: "Proj job",
+          projectId: "project",
+          timeZone: "UTC",
+          timing: { kind: "interval", everyMinutes: 10, startAt },
+          run: { kind: "prompt", prompt: "ok" },
+        },
+      },
+    });
+
+    // Narrow allowedDirs via live setting: pauses both with path_not_allowed, NO push.
+    applyLiveSetting(f.server as never, {
+      key: "allowedDirs",
+      value: f.other,
+      envValue: f.other,
+      effective: () => f.other,
+    });
+    expect(notify).not.toHaveBeenCalled();
+    expect(f.bot.schedules[0].pauseDetail).toMatchObject({ reason: "path_not_allowed", paths: [canonicalStandaloneFolder] });
+    expect(f.bot.schedules[1].pauseDetail).toMatchObject({ reason: "path_not_allowed", projectName: "Project", paths: [f.home] });
+    expect(f.bot.messages).toHaveLength(2);
+
+    // Restore allowedDirs, delete folder -> path_missing with push.
+    applyLiveSetting(f.server as never, {
+      key: "allowedDirs",
+      value: f.root,
+      envValue: f.root,
+      effective: () => f.root,
+    });
+    await f.command("execute", {
+      operationId: "resume-folder",
+      action: { kind: "resumeSchedule", scheduleId: f.bot.schedules[0].id, version: f.bot.schedules[0].version },
+    });
+    rmSync(standaloneFolder, { recursive: true, force: true });
+    f.service.reconcileScope();
+    expect(f.bot.schedules[0].pauseDetail).toEqual({
+      reason: "path_missing",
+      projectName: "single-folder",
+      paths: [canonicalStandaloneFolder],
+    });
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    // Remove multi-project from workspaceStore -> project_removed.
+    await f.command("execute", {
+      operationId: "resume-proj",
+      action: { kind: "resumeSchedule", scheduleId: f.bot.schedules[1].id, version: f.bot.schedules[1].version },
+    });
+    f.projects.splice(0, 1);
+    f.service.reconcileScope({ notifyPush: false });
+    expect(f.bot.schedules[1].pauseDetail).toEqual({ reason: "project_removed" });
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 
   it("migrates legacy bot.watches into bot.schedules on BotStore load and recovers missed/recurring schedules across restart", async () => {
@@ -1822,6 +2028,18 @@ describe("Sozoro assistant and multi-project actions", () => {
     await command("execute", { operationId: op.id, action: op.action });
     expect(workspace.getProject("project")?.rootPaths).toEqual([join(store.root, "..", "other"), join(store.root, "..", "project")]);
     expect(peer.schedules[0].state).toBe("paused");
+    expect(peer.schedules[0].pauseDetail).toEqual({ reason: "roots_changed", projectName: "Project" });
+    expect(peer.messages).toHaveLength(1);
+    expect(peer.messages[0]).toMatchObject({
+      role: "failure",
+      text: "scope_changed",
+      scheduleId: peer.schedules[0].id,
+      schedulePause: {
+        reason: "roots_changed",
+        projectName: "Project",
+        schedules: [{ id: peer.schedules[0].id, name: "Digest" }],
+      },
+    });
     expect(op.status).toBe("done");
   });
 });

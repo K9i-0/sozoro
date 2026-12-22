@@ -6734,6 +6734,64 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botScriptTampered => '脚本完整性校验失败，已中止执行。请重新保存该定时任务。';
 
   @override
+  String botSchedulePausedReasonPathMissing(String paths) {
+    return '因找不到文件夹而暂停：$paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathMissingProject(
+    String project,
+    String paths,
+  ) {
+    return '因找不到项目「$project」的文件夹而暂停：$paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowed(String paths) {
+    return '因文件夹超出允许范围而暂停：$paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowedProject(
+    String project,
+    String paths,
+  ) {
+    return '因项目「$project」的文件夹超出允许范围而暂停：$paths';
+  }
+
+  @override
+  String get botSchedulePausedReasonProjectRemoved => '因目标项目已删除而暂停。';
+
+  @override
+  String get botSchedulePausedReasonProjectUnassigned => '因目标已取消分配而暂停。';
+
+  @override
+  String botSchedulePausedReasonProjectUnassignedNamed(String project) {
+    return '因项目「$project」已取消分配而暂停。';
+  }
+
+  @override
+  String get botSchedulePausedReasonRootsChanged => '因目标项目的文件夹配置已变更而暂停。';
+
+  @override
+  String botSchedulePausedReasonRootsChangedNamed(String project) {
+    return '因项目「$project」的文件夹配置已变更而暂停。';
+  }
+
+  @override
+  String botScheduleAutoPausedSingle(String name) {
+    return '已自动暂停定时任务「$name」。';
+  }
+
+  @override
+  String botScheduleAutoPausedMany(int count) {
+    return '已自动暂停 $count 个定时任务。';
+  }
+
+  @override
+  String get botViewSchedules => '查看定时任务';
+
+  @override
   String get collapseApproval => '收起';
 
   @override

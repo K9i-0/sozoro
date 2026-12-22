@@ -41,8 +41,9 @@ describe("push i18n", () => {
     "goal_usage_limited", "approval_title", "ask_title", "plan_ready_title",
     "approval_body", "plan_ready_body", "ask_default_body", "task_completed",
     "error_occurred", "session_completed", "session_failed",
+    "schedule_paused_body", "schedule_paused_many_body",
     "approval_body_private", "ask_body_private", "result_success_body_private",
-    "result_error_body_private",
+    "result_error_body_private", "schedule_paused_body_private",
   ];
 
   it.each(KEYS)("has an English string for %s", (key) => {
@@ -67,6 +68,17 @@ describe("push i18n", () => {
       expect(t(locale, "approval_body")).toContain("{toolName}");
       expect(t(locale, "approval_body", { toolName: "Bash" })).toContain("Bash");
       expect(t(locale, "approval_body", { toolName: "Bash" })).not.toContain("{");
+    }
+  });
+
+  it("keeps schedule pause placeholders in every locale", () => {
+    for (const locale of ["en", "ja", "zh", "ko"] as const) {
+      expect(t(locale, "schedule_paused_body")).toContain("{name}");
+      expect(t(locale, "schedule_paused_body", { name: "Weekly" })).toContain("Weekly");
+      expect(t(locale, "schedule_paused_body", { name: "Weekly" })).not.toContain("{");
+      expect(t(locale, "schedule_paused_many_body")).toContain("{count}");
+      expect(t(locale, "schedule_paused_many_body", { count: "2" })).toContain("2");
+      expect(t(locale, "schedule_paused_many_body", { count: "2" })).not.toContain("{");
     }
   });
 
