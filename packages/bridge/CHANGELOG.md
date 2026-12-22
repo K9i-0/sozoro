@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.161.0] - 2026-12-22
+
+### Added
+
+- Notify bot chats and send push notifications when recurring schedules auto-pause due to project scope changes or missing folders, recording the specific pause reason (`pauseDetail`) and grouping notices without waking the LLM. Explicit in-app edits suppress push notifications.
+
+### Changed
+
+- Lift the `@anthropic-ai/claude-agent-sdk` hold and update to `0.3.354` (Claude Code 2.1.354), enabling Claude Opus 5.6 and Sonnet 5.6.
+- Updated dependencies: `ws` 8.23.4, `@lydell/node-pty` 1.2.0-beta.19, `tsx` 4.23.16, and `typescript` 7.1.2.
+
 ## [1.160.1] - 2026-12-20
 
 ### Fixed
