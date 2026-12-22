@@ -45,15 +45,6 @@ updates:
       - dependency-name: "@types/node"
         update-types:
           - "version-update:semver-major"
-      # 0.3.347 sends read-only Bash commands that contain `$`, brackets or
-      # non-ASCII text (Japanese file names, for example) to the approval
-      # prompt every time, with no "always allow" on offer. Held at 0.3.346,
-      # pinned exactly in packages/bridge/package.json because a caret range
-      # lets a fresh install pick up 0.3.347. To lift the hold, remove this
-      # entry and restore the caret range.
-      - dependency-name: "@anthropic-ai/claude-agent-sdk"
-        versions:
-          - ">=0.3.347"
     open-pull-requests-limit: 5
 
   - package-ecosystem: "npm"
