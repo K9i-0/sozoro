@@ -1,4 +1,4 @@
 [tools]
 node = "22"
-flutter = "3.50.3"
+flutter = "3.50.4"
 "npm:agent-device" = "0.21.35"
