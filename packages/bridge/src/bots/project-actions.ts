@@ -122,7 +122,7 @@ export class ProjectActions {
     } else {
       await workspace.createProject(name, action.storedPaths, validate);
     }
-    this.server.bots.reconcileScope();
+    this.server.bots.reconcileScope({ notifyPush: false });
     this.server.broadcast(projectsMessage(this.server));
   }
 }

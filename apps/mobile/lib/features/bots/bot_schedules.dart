@@ -1197,7 +1197,12 @@ class _ScheduleCard extends StatelessWidget {
                 ),
               if (schedule.error != null && schedule.error!.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                BotErrorBanner(schedule.error!),
+                BotErrorBanner(
+                  schedule.error!,
+                  description: schedule.pauseDetail != null
+                      ? botSchedulePauseReason(l, schedule.pauseDetail!)
+                      : null,
+                ),
               ],
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,

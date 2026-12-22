@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { AntigravityProcess } from "../antigravity-process.js";
+import type { BotMessageSchedulePause } from "../bots/protocol.js";
 import { isAgentBackgroundTask, type ServerMessage } from "../parser.js";
 import { type PushLocale, t } from "../push-i18n.js";
 import type { ResultServerMessage } from "./shared.js";
@@ -361,7 +362,12 @@ export function sendCompletionPush(
 export function sendBotPush(
   server: BridgeWebSocketServer,
   bot: { id: string; name: string; provider: string },
-  message: { id: string; role: string; text: string },
+  message: {
+    id: string;
+    role: string;
+    text: string;
+    schedulePause?: BotMessageSchedulePause;
+  },
 ): void {
   if (!server.pushRelay.isConfigured || !server.botPushTokens.size) return;
   const privateMode = isPrivacyMode(server);
@@ -371,12 +377,27 @@ export function sendBotPush(
       .filter(token => server.tokenLocales.get(token) === locale)
       .map(token => createHash("sha256").update(token).digest("hex"));
     if (!tokenHashes.length) continue;
+    const pause = message.schedulePause;
+    const body = pause
+      ? privateMode
+        ? t(locale, "schedule_paused_body_private")
+        : pause.schedules.length === 1
+          ? t(locale, "schedule_paused_body", {
+              name: pause.schedules[0].name.slice(0, 80),
+            })
+          : t(locale, "schedule_paused_many_body", {
+              count: String(pause.schedules.length),
+            })
+      : failed
+        ? t(locale, "session_failed")
+        : privateMode
+          ? t(locale, "result_success_body_private")
+          : message.text.slice(0, 120);
     void server.pushRelay.notify({
       eventType: failed ? "session_failed" : "session_completed",
       locale, tokenHashes,
       title: privateMode ? t(locale, failed ? "error_occurred" : "task_completed") : bot.name,
-      body: failed ? t(locale, "session_failed")
-        : privateMode ? t(locale, "result_success_body_private") : message.text.slice(0, 120),
+      body,
       data: { sessionId: "bot-" + bot.id, botId: bot.id, botMessageId: message.id, provider: bot.provider },
     }).catch(() => console.warn("[bot] Could not deliver report notification."));
   }

@@ -326,7 +326,7 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 | `on_output` | 出力あり | 正規化後の標準出力が空でないとき |
 | `on_alert` | アラート（回復まで1回） | 正規化後の標準出力が空でない初回のみ報告し、空出力の成功で回復（`ok`）するまで再通知を抑止する |
 
-- **実行場所（`projectId`・任意）**。担当プロジェクトを指定すると、その先頭ルート（`project.roots[0]`）で実行する。担当解除やルート変更時は `scope_changed` で自動一時停止する。指定しない（スタンドアロン）場合は、スケジュール自身のフォルダ `~/.ccpocket/bots/<botId>/schedules/<id>/` で実行する。
+- **実行場所（`projectId`・任意）**。担当プロジェクトを指定すると、その先頭ルート（`project.roots[0]`）で実行する。担当解除やルート変更・フォルダ消失時は `scope_changed` で自動一時停止し、具体的な理由（`pauseDetail`: `path_missing` / `path_not_allowed` / `project_removed` / `project_unassigned` / `roots_changed` / `scope_changed` と対象プロジェクト名・パス）を記録する。同時に LLM を起こさずチャットへ自動一時停止通知（同理由は1件に集約）を投稿して未読（`unread`）を付け、アプリ内からの明示的な編集（Bot 設定・プロジェクト編集・`allowedDirs` 変更）では Push 通知を抑止し、定期チェック等の外部・バックグラウンド検知時は Push 通知（プライバシーモード対応）も送る。指定しない（スタンドアロン）場合は、スケジュール自身のフォルダ `~/.ccpocket/bots/<botId>/schedules/<id>/` で実行する。
 
 ### 実行タイミング（IANA タイムゾーン）
 

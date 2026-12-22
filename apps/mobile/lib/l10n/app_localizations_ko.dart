@@ -6864,6 +6864,66 @@ class AppLocalizationsKo extends AppLocalizations {
       '스크립트 무결성을 확인할 수 없어 실행이 중단되었습니다. 스케줄을 다시 저장하세요.';
 
   @override
+  String botSchedulePausedReasonPathMissing(String paths) {
+    return '폴더를 찾을 수 없어 중지되었습니다: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathMissingProject(
+    String project,
+    String paths,
+  ) {
+    return '프로젝트 \"$project\"의 폴더를 찾을 수 없어 중지되었습니다: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowed(String paths) {
+    return '허용된 폴더 범위를 벗어나 중지되었습니다: $paths';
+  }
+
+  @override
+  String botSchedulePausedReasonPathNotAllowedProject(
+    String project,
+    String paths,
+  ) {
+    return '프로젝트 \"$project\"의 폴더가 허용 범위를 벗어나 중지되었습니다: $paths';
+  }
+
+  @override
+  String get botSchedulePausedReasonProjectRemoved => '대상 프로젝트가 삭제되어 중지되었습니다.';
+
+  @override
+  String get botSchedulePausedReasonProjectUnassigned =>
+      '대상이 담당에서 해제되어 중지되었습니다.';
+
+  @override
+  String botSchedulePausedReasonProjectUnassignedNamed(String project) {
+    return '프로젝트 \"$project\"이(가) 담당에서 해제되어 중지되었습니다.';
+  }
+
+  @override
+  String get botSchedulePausedReasonRootsChanged =>
+      '대상 프로젝트의 폴더 구성이 변경되어 중지되었습니다.';
+
+  @override
+  String botSchedulePausedReasonRootsChangedNamed(String project) {
+    return '프로젝트 \"$project\"의 폴더 구성이 변경되어 중지되었습니다.';
+  }
+
+  @override
+  String botScheduleAutoPausedSingle(String name) {
+    return '일정 \"$name\"을(를) 자동 일시 중지했습니다.';
+  }
+
+  @override
+  String botScheduleAutoPausedMany(int count) {
+    return '$count개의 일정을 자동 일시 중지했습니다.';
+  }
+
+  @override
+  String get botViewSchedules => '일정 확인';
+
+  @override
   String get collapseApproval => '접기';
 
   @override

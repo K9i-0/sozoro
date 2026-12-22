@@ -325,6 +325,7 @@ export function scheduleView(schedule: BotSchedule): BotScheduleView {
     ...(schedule.consecutiveFailures !== undefined ? { consecutiveFailures: schedule.consecutiveFailures } : {}),
     pending: schedule.pending !== undefined,
     ...(schedule.error !== undefined ? { error: schedule.error } : {}),
+    ...(schedule.pauseDetail !== undefined ? { pauseDetail: schedule.pauseDetail } : {}),
     ...(schedule.lastOutputPreview !== undefined ? { lastOutputPreview: schedule.lastOutputPreview } : {}),
   };
 }
@@ -437,6 +438,8 @@ export interface ScheduleHost {
   report(bot: BotRecord, schedule: BotSchedule, text: string): boolean;
   /** Emits an immediate chat failure alert (once failures or 3x consecutive recurring failures). */
   notifyFailure(bot: BotRecord, schedule: BotSchedule, error: string): void;
+  /** Emits a pause notice when an active schedule loses scope during a runner tick. */
+  notifyPaused?(bot: BotRecord, schedule: BotSchedule): void;
 }
 
 export class ScheduleRunner {
@@ -462,7 +465,11 @@ export class ScheduleRunner {
       schedule.error = "scope_changed";
       delete schedule.pending;
       delete schedule.latest;
-      this.host.changed(bot);
+      if (this.host.notifyPaused) {
+        this.host.notifyPaused(bot, schedule);
+      } else {
+        this.host.changed(bot);
+      }
       return;
     }
 

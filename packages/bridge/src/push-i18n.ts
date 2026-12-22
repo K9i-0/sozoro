@@ -17,11 +17,14 @@ const translations: Record<PushLocale, Record<string, string>> = {
     error_occurred: "Error occurred",
     session_completed: "Session completed",
     session_failed: "Session failed",
+    schedule_paused_body: "Schedule paused: {name}",
+    schedule_paused_many_body: "{count} schedules were paused automatically",
     // Privacy mode: generic bodies without tool names, question text, or result details
     approval_body_private: "Approve tool execution",
     ask_body_private: "Please respond to a question",
     result_success_body_private: "Session completed",
     result_error_body_private: "Session failed",
+    schedule_paused_body_private: "A schedule was paused automatically",
   },
   ja: {
     goal_progress: "中間応答・ゴール進行中",
@@ -39,11 +42,14 @@ const translations: Record<PushLocale, Record<string, string>> = {
     error_occurred: "エラー発生",
     session_completed: "セッション完了",
     session_failed: "セッションが失敗しました",
+    schedule_paused_body: "スケジュール「{name}」が自動一時停止しました",
+    schedule_paused_many_body: "{count}件のスケジュールが自動一時停止しました",
     // Privacy mode
     approval_body_private: "ツールの実行を承認してください",
     ask_body_private: "質問に回答してください",
     result_success_body_private: "セッション完了",
     result_error_body_private: "セッションが失敗しました",
+    schedule_paused_body_private: "スケジュールが自動一時停止しました",
   },
   zh: {
     goal_progress: "中间回复 · 目标进行中",
@@ -61,11 +67,14 @@ const translations: Record<PushLocale, Record<string, string>> = {
     error_occurred: "发生错误",
     session_completed: "会话已完成",
     session_failed: "会话失败",
+    schedule_paused_body: "定时任务「{name}」已自动暂停",
+    schedule_paused_many_body: "{count} 个定时任务已自动暂停",
     // Privacy mode
     approval_body_private: "请批准工具执行",
     ask_body_private: "请回答一个问题",
     result_success_body_private: "会话已完成",
     result_error_body_private: "会话失败",
+    schedule_paused_body_private: "定时任务已自动暂停",
   },
   ko: {
     goal_progress: "중간 응답 · 목표 진행 중",
@@ -83,11 +92,14 @@ const translations: Record<PushLocale, Record<string, string>> = {
     error_occurred: "오류 발생",
     session_completed: "세션 완료",
     session_failed: "세션 실패",
+    schedule_paused_body: "일정 '{name}'이(가) 자동 일시 중지되었습니다",
+    schedule_paused_many_body: "{count}개의 일정이 자동 일시 중지되었습니다",
     // Privacy mode
     approval_body_private: "도구 실행을 승인하세요",
     ask_body_private: "질문에 응답해 주세요",
     result_success_body_private: "세션 완료",
     result_error_body_private: "세션 실패",
+    schedule_paused_body_private: "일정이 자동 일시 중지되었습니다",
   },
 };
 
