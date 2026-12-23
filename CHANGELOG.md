@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.240.1] - 2026-12-23
+
+### Changed
+
+- Image previews now always open in the standard flat view instead of switching to 360° panorama mode automatically for 2:1 images; tap the 360° button to enter panorama mode.
+
 ## [1.240.0] - 2026-12-23
 
 ### Added
