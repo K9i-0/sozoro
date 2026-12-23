@@ -69,7 +69,11 @@ class MockBridgeService extends BridgeService {
   ];
 
   bool _hasMore = false;
+  bool keptPages = false;
   String? _projectFilter;
+
+  @override
+  bool get lastRecentSessionsKeptPages => keptPages;
   RecentSessionsMessage? _lastRecentSessionsMessage;
 
   @override
@@ -1037,6 +1041,33 @@ void main() {
         expect(json, contains('"requestScope":"project"'));
       },
     );
+
+    test('an in-place refresh keeps the revealed project sessions', () async {
+      final sessions = [
+        for (var i = 0; i < 7; i++) _session(id: 's$i', projectPath: '/a/p'),
+      ];
+      mockBridge.emitSessions(sessions);
+      await Future.microtask(() {});
+      cubit.loadMoreProject('/a/p');
+      expect(cubit.state.projectSessionDisplayLimits['/a/p'], 25);
+
+      mockBridge.keptPages = true;
+      mockBridge.emitSessions([
+        _session(id: 'new', projectPath: '/a/p'),
+        ...sessions,
+      ], hasMore: true);
+      await Future.microtask(() {});
+      expect(cubit.state.sessions.first.sessionId, 'new');
+      expect(cubit.state.projectSessionDisplayLimits['/a/p'], 25);
+      expect(cubit.state.exhaustedProjectPaths, contains('/a/p'));
+
+      // An ordinary first page starts over.
+      mockBridge.keptPages = false;
+      mockBridge.emitSessions(sessions, hasMore: true);
+      await Future.microtask(() {});
+      expect(cubit.state.projectSessionDisplayLimits, isEmpty);
+      expect(cubit.state.exhaustedProjectPaths, isEmpty);
+    });
 
     test(
       'loadMoreProject reveals already loaded hidden sessions without fetch',

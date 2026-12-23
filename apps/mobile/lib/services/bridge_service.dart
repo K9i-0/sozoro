@@ -234,6 +234,7 @@ class BridgeService implements BridgeServiceBase {
   bool _recentFiltersPendingCapabilities = false;
   bool _originPendingCapabilities = false;
   int _originListOffset = 0;
+  bool _lastRecentSessionsKeptPages = false;
 
   /// The Antigravity CLI is installed on the Bridge machine. Without it no
   /// Antigravity UI is offered.
@@ -906,6 +907,10 @@ class BridgeService implements BridgeServiceBase {
   bool get recentSessionsHasMore => _recentSessionsHasMore;
   RecentSessionsMessage? get lastRecentSessionsMessage =>
       _lastRecentSessionsMessage;
+
+  /// Whether the last recent-sessions response refreshed the first page in
+  /// place, so the pages loaded after it are still shown.
+  bool get lastRecentSessionsKeptPages => _lastRecentSessionsKeptPages;
   String? get currentProjectFilter => _currentProjectFilter;
   List<GalleryImage> get galleryImages => _galleryImages;
   List<GalleryImage> galleryImagesFor({
@@ -1402,8 +1407,10 @@ class BridgeService implements BridgeServiceBase {
                 _taggedMessageController.add((effectiveMessage, sessionId));
                 _messageController.add(effectiveMessage);
               case RecentSessionsMessage(:final sessions, :final hasMore):
+                final keepsLoadedPages = _keepsLoadedRecentPages(msg);
                 if (!_acceptRecentSessionsResponse(msg)) return;
                 _lastRecentSessionsMessage = msg;
+                _lastRecentSessionsKeptPages = keepsLoadedPages;
                 final isProjectMerge =
                     msg.requestScope == 'project' &&
                     recentSessionsFilterKey(
@@ -1417,6 +1424,23 @@ class BridgeService implements BridgeServiceBase {
                     _recentSessions,
                     sessions,
                   );
+                } else if (keepsLoadedPages &&
+                    hasMore &&
+                    _recentSessions.isNotEmpty) {
+                  // The refreshed first page goes on top of the loaded rows;
+                  // whether more can be loaded is still up to the last page.
+                  final loaded = _recentSessions.map(recentSessionRefOf);
+                  _originListOffset += sessions
+                      .map(recentSessionRefOf)
+                      .toSet()
+                      .difference(loaded.toSet())
+                      .length;
+                  _recentSessions = mergeRecentSessions(
+                    sessions,
+                    _recentSessions,
+                  );
+                  _pinnedRecentExtras = msg.pinnedSessions ?? const [];
+                  _appendMode = false;
                 } else {
                   _recentSessionsHasMore = hasMore;
                   // Project pages and pinned extras never advance the global cursor.
@@ -1658,6 +1682,7 @@ class BridgeService implements BridgeServiceBase {
                   _publishSessionList();
                   _sessionStoppedController.add(sessionId);
                   clearDiffImageCache();
+                  _refreshRecentSessionsAfterStop();
                 }
                 _taggedMessageController.add((msg, sessionId));
                 _messageController.add(msg);
@@ -3900,6 +3925,21 @@ class BridgeService implements BridgeServiceBase {
     );
   }
 
+  bool _keepsLoadedRecentPages(RecentSessionsMessage message) {
+    final pending =
+        _pendingRecentSessionsRequests[recentSessionsScopeKey(
+          requestScope: message.requestScope ?? 'list',
+          projectPath: recentSessionsFilterKey(
+            projectPath: message.projectPath,
+            projectId: message.projectId,
+            workspaceKind: message.workspaceKind,
+          ),
+        )];
+    return pending != null &&
+        pending.keepLoadedPages &&
+        (message.requestId == null || message.requestId == pending.requestId);
+  }
+
   bool _acceptRecentSessionsFailure(ErrorMessage message) {
     return _acceptRecentSessionsResult(
       requestScope: message.requestScope ?? 'list',
@@ -3954,6 +3994,8 @@ class BridgeService implements BridgeServiceBase {
     required bool? namedOnly,
     required String? searchQuery,
     RecentSessionsExtraFilters? extraFilters,
+    bool keepLoadedPages = false,
+    bool force = false,
   }) {
     // Old Bridges ignore unknown fields and would return unfiltered results,
     // so the extra filters are only sent when the capability is advertised.
@@ -4025,7 +4067,11 @@ class BridgeService implements BridgeServiceBase {
       excludeHiddenProjects,
     ]);
     final existing = _pendingRecentSessionsRequests[scopeKey];
-    if (existing?.queryKey == queryKey) return;
+    if (existing != null && existing.queryKey == queryKey && !force) {
+      // An explicit reload shares the request but replaces the list.
+      if (!keepLoadedPages) existing.keepLoadedPages = false;
+      return;
+    }
     existing?.timeoutTimer?.cancel();
 
     final requestId = 'recent-${++_nextRecentSessionsRequestId}';
@@ -4035,6 +4081,7 @@ class BridgeService implements BridgeServiceBase {
       projectPath: projectPath,
       offset: offset,
       requestScope: requestScope,
+      keepLoadedPages: keepLoadedPages,
     );
     _pendingRecentSessionsRequests[scopeKey] = pending;
     _latestRecentSessionsRequestIds[scopeKey] = requestId;
@@ -4279,6 +4326,34 @@ class BridgeService implements BridgeServiceBase {
       provider: _currentProvider,
       namedOnly: _currentNamedOnly,
       searchQuery: _currentSearchQuery,
+    );
+  }
+
+  /// Fetch the first page again once a session has stopped: it leaves the
+  /// running list and must show up in the history. Pages and filters stay.
+  void _refreshRecentSessionsAfterStop() {
+    final pending =
+        _pendingRecentSessionsRequests[recentSessionsScopeKey(
+          requestScope: 'list',
+          projectPath: _currentProjectFilter,
+        )];
+    if (_lastRecentSessionsMessage == null && pending == null) return;
+    // A first page already on its way may predate the stop. Ask again, and
+    // let the new answer replace the list if that one was going to.
+    final replacesList =
+        pending != null &&
+        (pending.offset ?? 0) == 0 &&
+        !pending.keepLoadedPages;
+    _sendRecentSessionsRequest(
+      limit: 20,
+      offset: 0,
+      projectPath: _currentProjectFilter,
+      requestScope: 'list',
+      provider: _currentProvider,
+      namedOnly: _currentNamedOnly,
+      searchQuery: _currentSearchQuery,
+      keepLoadedPages: !replacesList,
+      force: true,
     );
   }
 
@@ -6430,6 +6505,7 @@ class _PendingRecentSessionsRequest {
     required this.projectPath,
     required this.offset,
     required this.requestScope,
+    required this.keepLoadedPages,
   });
 
   final String requestId;
@@ -6437,6 +6513,9 @@ class _PendingRecentSessionsRequest {
   final String? projectPath;
   final int? offset;
   final String requestScope;
+
+  /// Refresh the first page without dropping the pages loaded after it.
+  bool keepLoadedPages;
   Timer? timeoutTimer;
 }
 

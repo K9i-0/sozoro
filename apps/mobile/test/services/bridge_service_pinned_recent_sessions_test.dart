@@ -81,6 +81,16 @@ class _Harness {
     return update.timeout(const Duration(seconds: 1));
   }
 
+  Future<void> stopped(String sessionId) async {
+    (await _socket.future).add(
+      jsonEncode({
+        'type': 'result',
+        'subtype': 'stopped',
+        'sessionId': sessionId,
+      }),
+    );
+  }
+
   Future<void> announce(List<String> capabilities) async {
     (await _socket.future).add(
       jsonEncode({
@@ -108,6 +118,96 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  group('after a session stops', () {
+    test('refreshes the first page and keeps the loaded pages', () async {
+      final harness = await _Harness.start();
+      final bridge = harness.bridge;
+      bridge.switchFilter(provider: 'claude', searchQuery: 'q');
+      await harness.respond(
+        await harness.nextRequest(),
+        sessions: [_session('a'), _session('b')],
+      );
+      bridge.loadMoreRecentSessions();
+      await harness.respond(
+        await harness.nextRequest(),
+        sessions: [_session('c')],
+        hasMore: false,
+      );
+
+      await harness.stopped('s1');
+      final refresh = await harness.nextRequest();
+      expect(refresh['offset'], 0);
+      expect(refresh['provider'], 'claude');
+      expect(refresh['searchQuery'], 'q');
+      final visible = await harness.respond(
+        refresh,
+        sessions: [_session('new'), _session('a')],
+      );
+      expect(_ids(visible), ['claude:new', 'claude:a', 'claude:b', 'claude:c']);
+      expect(bridge.recentSessionsHasMore, isFalse);
+      expect(bridge.lastRecentSessionsKeptPages, isTrue);
+      expect(bridge.recentSessionsPagingOffset, 4);
+
+      await harness.close();
+    });
+
+    test('asks again when a first page is already on its way', () async {
+      final harness = await _Harness.start();
+      final bridge = harness.bridge;
+      bridge.switchFilter(provider: 'claude');
+      await harness.respond(
+        await harness.nextRequest(),
+        sessions: [_session('claude-row')],
+      );
+      bridge.switchFilter(provider: 'codex');
+      final beforeStop = await harness.nextRequest();
+
+      await harness.stopped('s1');
+      final refresh = await harness.nextRequest();
+      expect(refresh['provider'], 'codex');
+      expect(refresh['requestId'], isNot(beforeStop['requestId']));
+      // It takes the place of the filter switch, so old rows must go.
+      final visible = await harness.respond(
+        refresh,
+        sessions: [_session('x', provider: 'codex')],
+      );
+      expect(_ids(visible), ['codex:x']);
+
+      await harness.close();
+    });
+
+    test('an explicit reload sharing the request replaces the list', () async {
+      final harness = await _Harness.start();
+      final bridge = harness.bridge;
+      bridge.switchFilter();
+      await harness.respond(
+        await harness.nextRequest(),
+        sessions: [_session('gone')],
+      );
+      await harness.stopped('s1');
+      final refresh = await harness.nextRequest();
+      bridge.switchFilter();
+      final visible = await harness.respond(
+        refresh,
+        sessions: [_session('new')],
+      );
+      expect(_ids(visible), ['claude:new']);
+
+      await harness.close();
+    });
+
+    test('requests nothing before the list was ever requested', () async {
+      final harness = await _Harness.start();
+      final stopped = harness.bridge.stoppedSessions.first;
+      await harness.stopped('s1');
+      await stopped;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(harness.requests, isEmpty);
+
+      await harness.close();
+    });
   });
 
   test('sends pinned sessions with first list pages only', () async {

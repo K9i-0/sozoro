@@ -621,7 +621,8 @@ class SessionListCubit extends Cubit<SessionListState> {
     }
 
     final hasMore = _bridge.recentSessionsHasMore;
-    final isFirstPage = (response?.offset ?? 0) == 0;
+    final keptPages = _bridge.lastRecentSessionsKeptPages;
+    final isFirstPage = (response?.offset ?? 0) == 0 && !keptPages;
     emit(
       state.copyWith(
         sessions: sessions,
@@ -629,8 +630,12 @@ class SessionListCubit extends Cubit<SessionListState> {
         isLoadingMore: false,
         isInitialLoading: false,
         accumulatedProjectPaths: merged,
-        loadingProjectPaths: const {},
-        exhaustedProjectPaths: hasMore ? const {} : merged,
+        loadingProjectPaths: keptPages ? state.loadingProjectPaths : const {},
+        exhaustedProjectPaths: !hasMore
+            ? merged
+            : keptPages
+            ? state.exhaustedProjectPaths
+            : const {},
         projectSessionDisplayLimits: isFirstPage
             ? const {}
             : state.projectSessionDisplayLimits,
