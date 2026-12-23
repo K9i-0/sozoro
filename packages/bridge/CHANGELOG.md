@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.161.1] - 2026-12-23
+
+### Fixed
+
+- List a stopped session in the history right away. Antigravity sessions could stay missing for up to 15 seconds, even after a manual refresh, because the conversation list read before the stop was reused.
+
 ## [1.161.0] - 2026-12-22
 
 ### Added
