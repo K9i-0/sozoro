@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.240.0] - 2026-12-23
+
+### Added
+
+- Bot chats now show when a recurring schedule was paused automatically because its project left the bot's scope or its folder is missing, along with the reason (requires Bridge 1.161.0).
+
+### Changed
+
+- Updated Flutter to 3.50.4 and refreshed app dependencies.
+
+### Fixed
+
+- A session now appears in the history as soon as it is stopped, without a manual refresh. Loaded pages and expanded projects stay as they were (Antigravity sessions also need Bridge 1.161.1).
+
 ## [1.239.1] - 2026-12-20
 
 ### Fixed
