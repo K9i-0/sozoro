@@ -63,6 +63,7 @@ import 'services/floating_keyboard_service.dart';
 import 'services/fcm_service.dart';
 import 'services/in_app_review_service.dart';
 import 'services/machine_manager_service.dart';
+import 'services/marionette_configuration.dart';
 import 'services/mock_preview_extension.dart';
 import 'services/notification_service.dart';
 import 'services/performance_probe_extension.dart';
@@ -93,7 +94,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 void main() async {
   if (!kReleaseMode && !kIsWeb) {
-    MarionetteBinding.ensureInitialized();
+    MarionetteBinding.ensureInitialized(ccpocketMarionetteConfiguration());
     registerCcpocketDebugExtensions();
   } else {
     WidgetsFlutterBinding.ensureInitialized();

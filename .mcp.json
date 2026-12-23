@@ -3,7 +3,7 @@
     "marionette": {
       "type": "stdio",
       "command": "dart",
-      "args": ["run", "marionette_mcp@1.0.0"]
+      "args": ["run", "marionette_mcp@1.1.0", "--no-native"]
     },
     "dart-mcp": {
       "type": "stdio",

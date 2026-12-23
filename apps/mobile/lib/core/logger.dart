@@ -142,6 +142,9 @@ class AppLogger {
   /// Chronological snapshot of retained log entries (oldest first).
   List<AppLogEntry> get entries => List<AppLogEntry>.unmodifiable(_buffer);
 
+  /// Most recent entry, or null when the buffer is empty.
+  AppLogEntry? get latest => _buffer.isEmpty ? null : _buffer.last;
+
   /// Alias for [entries] retained for API compatibility.
   List<AppLogEntry> get history => entries;
 

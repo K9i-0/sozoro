@@ -11,7 +11,7 @@ dependencies:
     path: ../mobile
   flutter:
     sdk: flutter
-  marionette_flutter: ^1.0.0
+  marionette_flutter: ^1.1.0
   multi_device_preview: ^1.3.1
   multi_device_preview_marionette: ^1.1.2
 

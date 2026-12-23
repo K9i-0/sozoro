@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:ccpocket/main.dart';
+import 'package:ccpocket/services/marionette_configuration.dart';
 import 'package:flutter/widgets.dart' show Orientation;
 import 'package:flutter/services.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
@@ -30,7 +31,9 @@ void main() {
       // devices argument when a controller is given.
       final controller = MultiDevicePreviewController(devices: storeDevices);
       MarionetteBinding.ensureInitialized(
-        multiDevicePreviewMarionetteConfiguration,
+        ccpocketMarionetteConfiguration(
+          compaction: multiDevicePreviewMarionetteConfiguration.compaction,
+        ),
       );
       registerMultiDevicePreviewMarionetteExtensions(controller);
       registerCcpocketDebugExtensions();
