@@ -216,12 +216,12 @@ launchctl unload ~/Library/LaunchAgents/com.ccpocket.bridge.plist
 
 | 操作 | 推奨 | ツール |
 |------|------|--------|
-| アプリ起動 | **MCP** | dart-mcp `launch_app` |
-| アプリ停止 | **MCP** | dart-mcp `stop_app` |
-| ホットリロード | **MCP** | dart-mcp `hot_reload` |
+| アプリ起動・停止 | CLI | `flutter run` |
+| ホットリロード | **MCP** | marionette `hot_reload` / `hot_restart` |
 | ランタイムエラー | **MCP** | dart-mcp `get_runtime_errors` |
-| ウィジェットツリー | **MCP** | dart-mcp `get_widget_tree` |
+| ウィジェットツリー | **MCP** | dart-mcp `widget_inspector` |
 | UI要素一覧 | **MCP** | marionette `get_interactive_elements` |
+| アプリのログ | **MCP** | marionette `get_logs` |
 | UI操作 | **MCP** | marionette `tap` / `enter_text` / `scroll_to` / `double_tap` / `long_press` / `swipe` / `pinch_zoom` / `press_back_button` |
 | ネイティブダイアログ・回転 | CLI | `mise exec -- agent-device alert accept` / `orientation landscape-left` |
 | デバイス一覧 | CLI | `flutter devices` |

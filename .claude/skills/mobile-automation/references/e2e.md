@@ -38,7 +38,7 @@ bash scripts/e2e-env.sh connect <UDID> <Step 1のポート>
 #   承認バーが表示されたら approve/reject の動作を検証
 
 # Step 7: クリーンアップ
-#   mcp__dart-mcp__stop_app (pid指定)
+#   Marionette を disconnect し、自分が起動した flutter run だけを停止する
 #   保存した実行セッションを停止し、そのBridgeと子プロセスの終了を確認する
 #   worktree を片付けるときは bash scripts/e2e-env.sh sim-delete でシミュレーターも削除する
 ```

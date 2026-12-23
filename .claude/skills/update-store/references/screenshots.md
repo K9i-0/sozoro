@@ -124,7 +124,7 @@ flutter run -d $ID --debug --pid-file /tmp/ss-run.pid > /tmp/ss-run.log 2>&1 &
 grep "Dart VM Service" /tmp/ss-run.log   # 起動完了まで待つ
 ```
 
-出力の `http://127.0.0.1:<port>/<token>=/` を `ws://127.0.0.1:<port>/<token>=/ws` にして Marionette `connect` に渡す。dart-mcp `launch_app` が使える環境ならそれでもよい。
+出力の `http://127.0.0.1:<port>/<token>=/` をそのまま Marionette `connect` に渡す。
 
 公式サイト用の Video / Audio を撮る場合だけ、メディアを用意する（ストア用の6枚には不要）。サーバーは撮影が終わるまで動かしておく。
 

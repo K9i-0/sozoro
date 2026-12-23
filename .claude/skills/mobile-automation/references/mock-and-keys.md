@@ -6,8 +6,6 @@
 - `session_list` — セッション一覧ListView
 - `search_field` — セッション検索入力
 - `search_button` — 検索トグルボタン
-- `mock_preview_button` — モックシナリオギャラリーを開く (AppBar)
-- `gallery_button` — ギャラリー画面へ遷移
 - `refresh_button` — セッション一覧リフレッシュ
 - `disconnect_button` — サーバー切断
 - `new_session_fab` — 新規セッション作成FAB
@@ -42,7 +40,6 @@
 - `approve_always_button` — Always承認モード
 - `view_plan_header_button` — プランヘッダー表示
 - `plan_feedback_input` — プランフィードバック入力
-- `clear_context_chip` — コンテキストクリアチップ
 
 ### Message Action Bar
 - `copy_button` — メッセージコピー
@@ -50,12 +47,7 @@
 - `share_button` — メッセージ共有
 
 ### Plan Card & Detail Sheet
-- `plan_edited_badge` — プラン編集済みバッジ
 - `view_full_plan_button` — プラン詳細シート表示
-- `plan_edit_toggle` — プラン編集モード切替
-- `plan_edit_field` — プラン編集テキスト入力
-- `plan_edit_cancel` — プラン編集キャンセル
-- `plan_edit_apply` — プラン編集適用
 
 ### New Session Sheet
 - `dialog_project_path` — プロジェクトパス選択
@@ -64,38 +56,18 @@
 - `dialog_worktree_branch` — Worktreeブランチ入力
 - `dialog_start_button` — セッション開始ボタン
 
-### Chat Screen
-- `status_indicator` — ステータスインジケーター
-- `session_switcher` — セッション切替
-
 ## Mock UI テスト (Bridge不要)
 
-Bridge Server なしでUIの見た目と挙動を確認できる。AppBarの「Mock Preview」ボタンから10種のモックシナリオにアクセスできる。
-
-### ワークフロー
+Bridge なしで、チャットや承認などの見た目と挙動を確認できる。Marionette のカスタム拡張でシナリオを直接開く。
 
 ```
-1. アプリ起動（[startup.md](startup.md)）
-2. get_interactive_elements → ホーム画面の要素確認
-3. tap key: "mock_preview_button" → モックギャラリーを開く
-4. tap text: "<シナリオ名>" → 目的のシナリオを選択
-5. get_interactive_elements → チャットUIの要素確認
-6. get_logs → エラーがないか確認
+1. アプリ起動・接続（startup.md）
+2. call_custom_extension  ccpocket.mock.openScenario  scenario: "Approval Flow"
+3. get_interactive_elements → 操作 → get_logs でエラーを確認
+4. call_custom_extension  ccpocket.popToRoot
 ```
 
-### モックシナリオ一覧
-
-| # | 名前 | 検証ポイント |
-|---|------|-------------|
-| 1 | Approval Flow | approve/reject/always_approve ボタン表示 |
-| 2 | AskUserQuestion | 質問テキスト + 選択肢オプション表示 |
-| 3 | Multi-Question | 複数質問の同時表示 + multiSelect |
-| 4 | Image Result | 画像参照のツール結果表示 |
-| 5 | Streaming | 文字単位のストリーミング表示 |
-| 6 | Thinking Block | 折りたたみ可能な思考コンテンツ |
-| 7 | Plan Mode | EnterPlanMode → ExitPlanMode フロー |
-| 8 | Subagent Summary | Taskツール + 圧縮結果表示 |
-| 9 | Error | エラーメッセージ表示 |
-| 10 | Full Conversation | System → Assistant → Tool → Result 全体 |
-
-**クイックテスト推奨:** Approval Flow, Streaming, Plan Mode（主要UIパターンをカバー）
+- シナリオ名は `apps/mobile/lib/mock/mock_scenarios.dart` の `name` と完全一致。同名が複数ある場合は先にあるもの（チャット側）が開く。
+- よく使うもの: `Approval Flow`、`AskUserQuestion`、`Multi-Question`、`Streaming`、`Plan Mode`、`Error`、`Full Conversation`、`All Approval UIs`、`Session List (All Providers)`。
+- 表示の切り替え: `ccpocket.setTheme`、`ccpocket.setLocale`（`locale`: `en` / `ja` など。空文字で端末の設定に戻す）。
+- 使える拡張と引数は `list_custom_extensions` で確認する。

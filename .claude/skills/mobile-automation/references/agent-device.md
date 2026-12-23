@@ -2,6 +2,8 @@
 
 Flutter画面の操作は Marionette を使う。agent-device は Flutter の外側にあるネイティブUIだけに使う。
 
+Marionette にもネイティブ操作（`native_*`）があるが、Sozoro では使わず、MCP サーバーを `--no-native` で起動している。iOS は WebDriverAgent の事前ビルドが必要で、同時に扱えるシミュレーターも1台に限られ、並列E2Eと合わないため（2026-12-23、marionette_mcp 1.1.0 で確認）。
+
 - 権限ダイアログ（通知・マイク・音声認識・カメラ・写真）、システムアラート、OSの共有シート・ファイルピッカー
 - シミュレーター／エミュレーターの回転（`orientation`）、ホーム・戻るなどのハードウェア操作
 - Marionette が接続できないrelease相当ビルドの外観確認
