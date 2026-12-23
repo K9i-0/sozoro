@@ -12,10 +12,9 @@ import 'panorama_camera.dart';
 /// Image preview that can switch between the regular zoomable view and a
 /// 360° look-around view of an equirectangular panorama.
 ///
-/// 2:1 images open in panorama mode automatically; any other ratio (e.g. the
-/// 16:9 panoramas some image models produce) can be switched on with the 360°
-/// button. [flatChild] is the regular image widget, shown in flat mode and
-/// while the image is still loading.
+/// Every image opens in the regular flat view; tap the 360° button to switch
+/// to panorama mode manually. [flatChild] is the regular image widget, shown
+/// in flat mode and while the image is still loading.
 class PanoramaImageView extends StatefulWidget {
   const PanoramaImageView({
     super.key,
@@ -46,15 +45,8 @@ class _PanoramaImageViewState extends State<PanoramaImageView> {
   ImageStream? _stream;
   ImageStreamListener? _listener;
   ImageInfo? _info;
-  bool? _override;
+  bool _panorama = false;
   PanoramaCamera _camera = const PanoramaCamera();
-
-  bool get _autoPanorama {
-    final image = _info?.image;
-    return image != null && looksLikeEquirectangular(image.width, image.height);
-  }
-
-  bool get _panorama => _override ?? _autoPanorama;
 
   @override
   void didChangeDependencies() {
@@ -66,7 +58,7 @@ class _PanoramaImageViewState extends State<PanoramaImageView> {
   void didUpdateWidget(PanoramaImageView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.image != widget.image) {
-      _override = null;
+      _panorama = false;
       _camera = const PanoramaCamera();
       _resolve(widget.image);
     }
@@ -125,7 +117,7 @@ class _PanoramaImageViewState extends State<PanoramaImageView> {
   }
 
   void _toggle() {
-    setState(() => _override = !_panorama);
+    setState(() => _panorama = !_panorama);
   }
 
   @override

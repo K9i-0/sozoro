@@ -34,11 +34,4 @@ void main() {
       expect(camera.hFovFor(16 / 9), greaterThan(90));
     });
   });
-
-  test('only 2:1 images are detected as equirectangular', () {
-    expect(looksLikeEquirectangular(4096, 2048), isTrue);
-    expect(looksLikeEquirectangular(4000, 1990), isTrue);
-    expect(looksLikeEquirectangular(5440, 3060), isFalse);
-    expect(looksLikeEquirectangular(0, 0), isFalse);
-  });
 }

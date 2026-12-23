@@ -69,10 +69,3 @@ class PanoramaCamera {
   @override
   int get hashCode => Object.hash(yaw, pitch, vFov);
 }
-
-/// Whether an image of this size looks like a standard 2:1 equirectangular
-/// panorama. Other ratios (e.g. 16:9 panoramas) are switched on manually.
-bool looksLikeEquirectangular(int width, int height) {
-  if (width <= 0 || height <= 0) return false;
-  return (width / height - 2).abs() <= 0.02;
-}
