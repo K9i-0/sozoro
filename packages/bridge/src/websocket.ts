@@ -2793,7 +2793,12 @@ export class BridgeWebSocketServer {
     this.flushSessionDeltaBatches(sessionId);
     this.completionGate.discard(sessionId);
     this.pendingSessionWorkspaces.delete(sessionId);
+    const provider = this.sessionManager.get(sessionId)?.provider;
     this.sessionManager.destroy(sessionId);
+    // The session moves to the recent list, so the next listing must not
+    // reuse one read (or still being read) before it stopped.
+    this.recentSessionsInFlight.clear();
+    if (provider === "antigravity") this.antigravitySessionsCache = undefined;
   }
 
   private trackSessionMessage(sessionId: string, msg: ServerMessage): void {

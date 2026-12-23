@@ -11619,6 +11619,38 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it.each(["claude", "antigravity"])(
+    "lists recent sessions afresh after a %s session is stopped",
+    async (provider) => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const internal = bridge as any;
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const cache = { at: Date.now(), entries: Promise.resolve([]) };
+      internal.antigravitySessionsCache = cache;
+      const staleListing = new Promise(() => {});
+      internal.recentSessionsInFlight.set("key", staleListing);
+      vi.spyOn(internal.sessionManager, "get").mockReturnValue({
+        id: "s1",
+        provider,
+      });
+      const destroy = vi
+        .spyOn(internal.sessionManager, "destroy")
+        .mockReturnValue(true);
+
+      await internal.handleClientMessage(
+        { type: "stop_session", sessionId: "s1" },
+        ws,
+      );
+
+      expect(destroy).toHaveBeenCalledWith("s1");
+      expect(internal.recentSessionsInFlight.size).toBe(0);
+      expect(internal.antigravitySessionsCache).toBe(
+        provider === "antigravity" ? undefined : cache,
+      );
+      bridge.close();
+    },
+  );
+
   it("clearContext approve recreates session immediately with plan input", async () => {
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     const ws = {
