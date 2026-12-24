@@ -25,6 +25,10 @@ Bot 専属だったワーカーセッションを通常セッションからも�
 6. **UX 改善: ワーカー通知の抑制と、メンションのプロバイダー色ハイライト。**
    - ワーカーからの通知（リモート Push・フォアグラウンド FCM・ローカル通知）を端末の設定からオフ（`すべて` / `要対応のみ` / `オフ`）にできるようにする。
    - チャット入力欄および補完候補でセッションを `@名前` メンションした際のハイライト色を、固定の緑色から対象セッションのプロバイダー色（Claude = Ember、Codex = Emerald、Antigravity = Blue）に変更する。
+7. **実行中一覧のワーカー表示: 統一コンテナ枠 ＋ ピルサマリーバー（要対応のみ自動露出）。**
+   - 実行中（Running）一覧ではワーカーをフラットに並べず、起動元（親セッションカード、または Bot 簡易ヘッダー枠）のコンテナ枠内に束ねる。
+   - デフォルトは 1 行のピルサマリーバーに折りたたみ、承認・質問待ちやエラーなどの要対応ワーカーだけ枠内に自動露出する。タップで全ワーカーをフルカード展開する。
+   - 履歴（Recent）一覧は従来どおりフラット表示 ＋ 起動元バッジ ＋ 起動元フィルタを維持する。
 
 ---
 
@@ -209,20 +213,50 @@ export type WorkerOrigin =
 
 ## 6. アプリ UI とプロトコル互換性
 
-### 6.1 アプリ側のワーカー表示・設定導線
+### 6.1 実行中（Running）一覧の親子グループ折りたたみ UI
+
+ワーカーが増えた際の一覧性と、セッション起動ワーカー・Bot 起動ワーカーの視覚的な統一感を両立するため、実行中一覧（[home_content.dart](../../apps/mobile/lib/features/session_list/widgets/home_content.dart)）では起動元単位のコンテナ枠で束ねる。
+
+```text
+┌─ 親セッションカード（または Bot 簡易ヘッダー枠） ──────────────┐
+│ ● 認証リファクタリング統括                                 [■] │
+│   3つのワーカーに並列で調査とテスト修正を依頼しました。        │
+│   [sozoro (Claude)]  Opus 4.7 · High                           │
+├────────────────────────────────────────────────────────────────┤
+│ ⚭ 3 ワーカー  (● APIテスト) (● UI検証) (● 型調査)           ▸ │ ← 折りたたみ時（1行ピルバー）
+├────────────────────────────────────────────────────────────────┤
+│ │ ┌─ 要対応ワーカー（承認待ち等があるときのみ自動露出） ─────┐ │
+│ │ │ ● マイグレーション検証  [Bash: npm run migrate] [拒否][承認] │
+│ │ └──────────────────────────────────────────────────────────┘ │
+└────────────────────────────────────────────────────────────────┘
+```
+
+- **起動元ごとのヘッダー表現（共通コンテナ枠）**:
+  - **稼働中の親セッションがある場合**: 通常の [RunningSessionCard](../../apps/mobile/lib/widgets/session_card.dart) をコンテナ上部にそのまま配置する。
+  - **Bot 起動ワーカーの場合**: コンテナ上部に **Bot 簡易ヘッダー**（Bot アバター、Bot 名、`Bot` バッジ、Bot 本人の状態、右端に「チャット ›」リンク）を配置し、同じ Bot が起動した実行中ワーカーを 1 つの枠に束ねる。端末で Bot を非表示にしている場合は「チャット ›」リンクのみ隠す。
+  - **親セッションが先に終了した場合 / 削除済み Bot の場合**: Bot 簡易ヘッダーと同じレイアウトで「`<親セッション名>（終了）`」（タップで親セッションの履歴をプレビュー／再開）または「`<Bot名>（削除済み）`」の簡易ヘッダー枠として束ねる。
+- **デフォルト（折りたたみ時）と展開時の操作**:
+  - **折りたたみ時（既定）**: ヘッダー直下に 1 行の**ピルサマリーバー**（ワーカーアイコン、件数、各ワーカーの「状態ドット ＋ プロバイダー色アイコン ＋ 短縮名」のミニピル、右端シェブロン `▸`）を表示する。
+    - ミニピルをタップすると、展開せずにそのワーカーのチャット画面を直接開く（ピルが多い場合は横スクロール）。
+    - バーの余白またはシェブロン（`▸`）をタップすると展開状態に切り替わる。
+  - **展開時**: シェブロンが `▾` になり、コンテナ下部に左ツリーガイド線付きで全ワーカーのフル `RunningSessionCard`（最新発言・モデル設定・worktree・停止ボタン付き）を縦に並べる。展開状態はグループキー（`bot:<botId>` または `session:<provider>:<conversationId ?? sessionId>`）ごとに保持する。
+  - **要対応ワーカーの自動露出**: 折りたたみ状態でも、`pendingPermission != null`（承認・質問・プラン確認待ち）または `workerOrigin.issue != null`（未確認の失敗・中断）のワーカーがある場合は、該当ワーカーのフルカードだけを枠内に自動露出させ、一覧から 1 タップで承認・拒否・回答できるようにする。
+
+### 6.2 フィルタ・履歴（Recent）・チャット内カード・共通設定導線
 
 - **ワーカー判定の統一**:
   - `SessionInfo` / `RecentSession` に `workerOrigin` を追加し、`isWorker` ゲッター（`workerOrigin != null || botOrigin != null`）で統一判定する。
-  - 「設定 → エージェント → 実行中のワーカーを隠す」および履歴の「起動元（すべて / 手動 / ワーカー）」フィルタは、Bot 起動・セッション起動の両ワーカーを対象にする。
-- **起動元バッジ**:
-  - `workerOrigin.kind == "bot"`（または `botOrigin`）: 従来どおり Bot アイコンを表示し、タップで元の依頼カードを開く。
-  - `workerOrigin.kind == "session"`: 親セッションのプロバイダーアイコン付きバッジを表示し、タップで親セッション（稼働中ならライブ画面、停止済みなら履歴）を開く。Bot 非表示設定の端末でもセッション起動ワーカーのバッジは表示する。
+- **「実行中のワーカーを隠す」設定との連携**:
+  - Running 一覧は上記の親子グループ折りたたみを標準とする。「設定 → エージェント → 実行中のワーカーを隠す」がオンのときは、ピルサマリーバーおよび Bot／終了済み親のグループ枠を隠し、要対応ワーカーを含むグループだけを露出させる。
+- **履歴（Recent Sessions）一覧と起動元バッジ**:
+  - 履歴一覧は時系列・プロジェクト別グルーピングが軸のため、親子ネストは行わず**従来どおりのフラット表示 ＋ 起動元バッジ ＋「起動元（すべて / 手動 / ワーカー）」フィルタ**を維持する。
+  - 履歴カード（および単体表示時のカード）の起動元バッジは、`workerOrigin.kind == "bot"` なら従来の Bot アイコン（タップで元の依頼カードへ）、`workerOrigin.kind == "session"` なら親セッションのプロバイダーアイコン付きバッジ（タップで親セッションのライブ画面または履歴へ）を表示する。
 - **チャット内のツールカード**:
   - [session_tool_card.dart](../../apps/mobile/lib/widgets/bubbles/session_tool_card.dart) と Lite モード分類（`performance-mode.ts` / `lite_mode_projection.dart`）に `mcp__sozoro__start_worker`、`mcp__sozoro__stop_worker`、`mcp__sozoro__mark_worker_complete` を追加する。`start_worker` カードからは起動したワーカーをタップで直接開けるようにする。
 - **ワーカーの共通設定画面**:
   - 「ワーカーの共通設定」に **Claude**（モデル・エフォート・権限モード）と「完了したワーカーを自動で閉じる」を追加し、Bot を使っていないユーザーも辿れるよう「設定 → エージェント」からも同じ画面を開けるようにする（「設定 → Bot」側の導線も維持）。
 
-### 6.2 後方互換性
+### 6.3 後方互換性
 
 - 新ケーパビリティ:
   - `worker_sessions_v2`: セッションからのワーカー起動、`workerOrigin`、`workerDefaults.claude` / `autoCloseWorkers`、`push_register.workerNotifications` に対応したことを示す。
@@ -250,6 +284,6 @@ export type WorkerOrigin =
 3. **Bot での Claude ワーカー解禁・不可視制約の撤廃**
    - 変更: `bots/protocol.ts`、`scope.ts`、`tools.ts`、`operations.ts`、`past-sessions.ts`、`calls.ts`、`worker-settings.ts`、`service.ts`、アプリ側 Bot 設定・`shareClaude` UI 整理
    - 検証: `packages/bridge/src/bots/*.test.ts`、Flutter テスト（`apps/mobile/test/bots/`）、プロトコル契約チェック（`dart run tool/protocol_surface.dart`）
-4. **UX 改善（ワーカー通知設定・プロバイダー色メンションハイライト・UI カード）**
-   - 変更: `push-notifications.ts`、`handlers/push.ts`、`notification_settings_section.dart`、`main.dart`、`session_screen_shared.dart`、`composer_tokens.dart`、`session_mentions.dart`、`file_mention_overlay.dart`、`bot_composer.dart`、`session_tool_card.dart`
-   - 検証: Bridge `push-notifications` テスト、`composer_tokens_test.dart` / Widget テスト、`dart analyze apps/mobile`、`dart format --output=none --set-exit-if-changed apps/mobile`、実機またはシミュレーターでのメンション色・ワーカー起動 UI 確認
+4. **UX 改善（親子グループ折りたたみ UI・ワーカー通知設定・プロバイダー色メンション・UI カード）**
+   - 変更: `home_content.dart` / ワーカーグループ枠ウィジェット、`session_card.dart`、`push-notifications.ts`、`handlers/push.ts`、`notification_settings_section.dart`、`main.dart`、`session_screen_shared.dart`、`composer_tokens.dart`、`session_mentions.dart`、`file_mention_overlay.dart`、`bot_composer.dart`、`session_tool_card.dart`
+   - 検証: Bridge `push-notifications` テスト、`composer_tokens_test.dart` / 親子グループ折りたたみ・要対応自動露出の Widget テスト、`dart analyze apps/mobile`、`dart format --output=none --set-exit-if-changed apps/mobile`、実機またはシミュレーターでのグループ展開・メンション色・ワーカー起動 UI 確認
