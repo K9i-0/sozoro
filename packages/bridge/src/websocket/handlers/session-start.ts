@@ -3,9 +3,9 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { WebSocket } from "ws";
 import type { AntigravityStartOptions } from "../../antigravity-process.js";
 import type { BotWorkerSettings } from "../../bots/protocol.js";
-import type { WorktreeOptions } from "../../session.js";
+import type { SessionInfo, WorktreeOptions } from "../../session.js";
 import type { CodexStartOptions } from "../../codex-process.js";
-import type { ClientMessage } from "../../parser.js";
+import type { ClientMessage, Provider } from "../../parser.js";
 import type { ResolvedWorkspace } from "../../workspace-store.js";
 import { resolvePlatformPath } from "../../path-utils.js";
 import { worktreeExists } from "../../worktree.js";
@@ -145,6 +145,7 @@ function createFromStart(
   report: (error: Record<string, unknown>) => void,
   internal: InternalStartOptions & {
     botWorker?: boolean;
+    sessionWorker?: boolean;
     pastMessages?: unknown[];
     antigravityThoughtLevel?: string;
     antigravityResume?: Pick<
@@ -247,7 +248,10 @@ function createFromStart(
       return undefined;
     }
     const workerOptions = internal.botWorker
-      ? { botWorker: true, deferProcessMessages: true } : undefined;
+      ? { botWorker: true, deferProcessMessages: true }
+      : internal.sessionWorker
+        ? { sessionWorker: true, deferProcessMessages: true }
+        : undefined;
     const worktreeOptions: WorktreeOptions = preparedWorktree ?? {
       useWorktree: msg.useWorktree,
       worktreeBranch: msg.worktreeBranch,
@@ -265,6 +269,11 @@ function createFromStart(
             projectPath,
             options: {
               sessionId: msg.sessionId,
+              // Known from the start, so the worker is on record before
+              // its first prompt.
+              ...(workerOptions && !msg.sessionId
+                ? { newSessionId: randomUUID() }
+                : {}),
               continueMode: msg.continue,
               permissionMode: claudePermissionMode,
               model: msg.model,
@@ -283,6 +292,12 @@ function createFromStart(
               additionalDirectories: additionalWritableRoots.roots,
             },
             worktreeOptions,
+            ...(workerOptions
+              ? {
+                  creationOptions: workerOptions,
+                  fallbackMode: "acceptEdits" as const,
+                }
+              : {}),
           })
         : provider === "antigravity"
           ? {
@@ -401,7 +416,7 @@ function createFromStart(
       executionMode, planMode,
     };
   } catch (error) {
-    if (internal.botWorker) throw error;
+    if (internal.botWorker || internal.sessionWorker) throw error;
     console.error("[ws] Failed to start session:", error);
     report({
       type: "error", requestId: msg.requestId, path: msg.projectPath,
@@ -468,6 +483,72 @@ export async function createBotWorker(
     antigravityThoughtLevel: agySettings?.effort,
   }, resolved, worktree);
   if (!created?.createdSession) throw new Error("Worker could not start.");
+  return created.createdSession;
+}
+
+/** Where and how a session starts a worker; everything is resolved. */
+export interface SessionWorkerLaunch {
+  provider: Provider;
+  projectPath: string;
+  /** Saved with the conversation when the worker belongs to a project. */
+  workspace?: ResolvedWorkspace;
+  additionalRoots?: string[];
+  /** The parent's worktree, to work in the same files. */
+  existingWorktree?: { path: string; branch?: string };
+  useWorktree: boolean;
+  worktreeBranch?: string;
+  model?: string;
+  effort?: string;
+  permissionMode: string;
+}
+
+/**
+ * Start a worker for a session. Like a bot's worker it has a policy of its
+ * own: nothing of the parent's permissions comes here. The session stays
+ * hidden until its first message is delivered. Throws instead of running in
+ * the project itself when the worktree cannot be created.
+ */
+export async function createSessionWorker(
+  server: BridgeWebSocketServer,
+  launch: SessionWorkerLaunch,
+): Promise<SessionInfo> {
+  const { provider, model, effort, permissionMode } = launch;
+  const msg = {
+    type: "start",
+    projectPath: launch.projectPath,
+    provider,
+    ...(model ? { model } : {}),
+    ...(provider === "codex"
+      ? {
+          codexPermissionsMode: permissionMode,
+          ...(effort ? { modelReasoningEffort: effort } : {}),
+          ...(permissionMode === "fullAccess" ? {} : { networkAccessEnabled: false }),
+        }
+      : { permissionMode, ...(effort ? { effort } : {}) }),
+    ...(launch.workspace || !launch.additionalRoots?.length
+      ? {}
+      : { additionalWritableRoots: launch.additionalRoots }),
+    useWorktree: launch.useWorktree,
+    ...(launch.worktreeBranch ? { worktreeBranch: launch.worktreeBranch } : {}),
+    ...(launch.existingWorktree
+      ? {
+          existingWorktreePath: launch.existingWorktree.path,
+          worktreeBranch: launch.existingWorktree.branch,
+        }
+      : {}),
+  } as StartMessage;
+  const resolved = {
+    projectPath: launch.projectPath,
+    resolvedWorkspace: launch.workspace,
+  };
+  let problem = "The worker could not start.";
+  const worktree = needsNewWorktree(server, msg, resolved)
+    ? await prepareStartWorktree(server, msg, launch.projectPath, true)
+    : undefined;
+  const created = createFromStart(server, msg, (error) => {
+    if (typeof error.message === "string") problem = error.message;
+  }, { sessionWorker: true }, resolved, worktree);
+  if (!created?.createdSession) throw new Error(problem);
   return created.createdSession;
 }
 

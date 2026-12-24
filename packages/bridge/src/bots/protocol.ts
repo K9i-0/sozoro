@@ -34,6 +34,12 @@ const antigravityWorkerSettings = z.strictObject({
   effort: z.string().trim().max(64).optional(),
   permissionMode: antigravityWorkerPermissionMode.optional(),
 });
+const claudeWorkerPermissionMode = z.enum(["", "default", "acceptEdits", "auto", "bypassPermissions"]);
+const claudeWorkerSettings = z.strictObject({
+  model: z.string().trim().max(160).optional(),
+  effort: z.string().trim().max(64).optional(),
+  permissionMode: claudeWorkerPermissionMode.optional(),
+});
 const workerSettings = z.strictObject({
   codex: codexWorkerSettings.optional(),
   antigravity: antigravityWorkerSettings.optional(),
@@ -46,6 +52,17 @@ export const workerDefaultsSchema = z.strictObject({
   antigravity: antigravityWorkerSettings.required(),
 });
 export type BotWorkerDefaults = z.infer<typeof workerDefaultsSchema>;
+/** What bots and sessions share, saved in `workers.json`. */
+export const sharedWorkerDefaultsSchema = workerDefaultsSchema.extend({
+  claude: claudeWorkerSettings.required(),
+  autoCloseWorkers: z.boolean(),
+});
+export type SharedWorkerDefaults = z.infer<typeof sharedWorkerDefaultsSchema>;
+/** Apps from before Claude workers leave the newer fields out. */
+export const workerDefaultsInputSchema = sharedWorkerDefaultsSchema.partial({
+  claude: true, autoCloseWorkers: true,
+});
+export type WorkerDefaultsInput = z.infer<typeof workerDefaultsInputSchema>;
 const config = z.strictObject({
   name: z.string().trim().min(1).max(60),
   provider,
@@ -189,7 +206,8 @@ const selected = z.array(id).max(32);
 const share = { targets: selected, shareClaude: selected.default([]) };
 export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list") }),
-  z.strictObject({ op: z.literal("setWorkerDefaults"), workerDefaults: workerDefaultsSchema,
+  z.strictObject({ op: z.literal("workerDefaults") }),
+  z.strictObject({ op: z.literal("setWorkerDefaults"), workerDefaults: workerDefaultsInputSchema,
     confirmFullAccess: z.literal(true).optional() }),
   z.strictObject({ op: z.literal("notifications"), enabled: z.boolean() }),
   z.strictObject({ op: z.literal("pets"), thumbnail: z.strictObject({ petId: id, scope: z.string().length(64) }).optional() }),

@@ -99,6 +99,8 @@ import {
 import { ArchiveStore } from "./archive-store.js";
 import { PinStore } from "./pin-store.js";
 import { SharedStateStore } from "./shared-state-store.js";
+import { SessionWorkers } from "./workers/session-workers.js";
+import { WorkerStore } from "./workers/worker-store.js";
 import { WorktreeStore } from "./worktree-store.js";
 import { DebugTraceStore } from "./debug-trace-store.js";
 import { RecordingStore } from "./recording-store.js";
@@ -634,6 +636,8 @@ export class BridgeWebSocketServer {
   }
 
   readonly bots: BotService;
+  readonly workerStore = new WorkerStore();
+  readonly sessionWorkers: SessionWorkers;
   readonly botPushTokens = new Set<string>();
   readonly botTokensByClient = new WeakMap<WebSocket, string>();
   clientSupportedServerMessages = new WeakMap<WebSocket, Set<string>>();
@@ -908,11 +912,19 @@ export class BridgeWebSocketServer {
       this.worktreeStore,
       (sessionId) => {
         void persistPendingSessionWorkspace(this, sessionId);
+        this.sessionWorkers.sessionUpdated(this.sessionManager.get(sessionId));
         this.broadcastSessionList();
       },
     );
     this.sessionManager.setAssistantImageResolver(this.assistantImageResolver);
     this.bots = new BotService(this);
+    if (this.bots.store.available) this.workerStore.adoptBotDefaults(this.bots.store);
+    this.sessionWorkers = new SessionWorkers(this, this.workerStore);
+    this.sessionManager.setKnownWorkers(
+      (provider, conversationId) =>
+        this.workerStore.worker(provider, conversationId) !== undefined ||
+        this.bots.store.worker(provider, conversationId) !== undefined,
+    );
     this.archiveStore.privateThreads = this.bots.store.privateThreads;
     this.archiveStore.privacyUnknown = this.bots.store.privacyUnknown;
     this.bots.setEnabled(envFlagDefaultOn(process.env.BRIDGE_BOTS));
@@ -2545,6 +2557,7 @@ export class BridgeWebSocketServer {
     const wasOn = this.sessionManager.sessionMessenger !== null;
     this.sessionManager.enableSessionMessaging(options);
     if (wasOn) return;
+    this.sessionManager.sessionMessenger?.setWorkerHost(this.sessionWorkers);
     this.sessionManager.setSessionProjectRoots(
       (session) => workspaceForRuntimeSession(this, session)?.rootPaths ?? [],
     );

@@ -98,22 +98,106 @@ export const SESSION_TOOL_DEFINITIONS: readonly SessionToolDefinition[] = [
 ];
 
 /**
+ * Added for a session that is not a worker itself, after the four above
+ * (docs/session-messaging.md). Frozen in the same way.
+ */
+export const WORKER_CONTROL_TOOL_DEFINITIONS: readonly SessionToolDefinition[] = [
+  {
+    name: "start_worker",
+    description:
+      "Start a new worker session under Sozoro and give it a task as its first message. Returns its id, name and working directory at once, without waiting for the work. Its final message arrives here later as a reply. Use it for independent work, in this or another project, that should run alongside yours.",
+    params: {
+      provider: {
+        type: "string",
+        description: 'The agent to run: "claude", "codex" or "antigravity".',
+        required: true,
+      },
+      prompt: {
+        type: "string",
+        description:
+          "The task. The worker has not seen this conversation, so include the context it needs.",
+        required: true,
+      },
+      project: {
+        type: "string",
+        description:
+          "Where to work: a project id or name from list_sessions, or the absolute path of a directory. Defaults to the project of this session.",
+      },
+      use_worktree: {
+        type: "boolean",
+        description:
+          "Set to true to work in a new git worktree, so that its edits stay apart from yours. Defaults to false.",
+      },
+      worktree_branch: {
+        type: "string",
+        description:
+          "Branch for the new worktree. Only with use_worktree. A name is made up when omitted.",
+      },
+      model: {
+        type: "string",
+        description: "Model of the worker. Omit it to use the user's default.",
+      },
+      effort: {
+        type: "string",
+        description:
+          "Reasoning effort of the worker. Omit it to use the user's default.",
+      },
+      name: {
+        type: "string",
+        description:
+          "Name shown for the worker, 1 to 80 characters. One is made up when omitted.",
+      },
+    },
+  },
+  {
+    name: "stop_worker",
+    description:
+      "Stop a worker session that this session started with start_worker. Its conversation stays in the history.",
+    params: {
+      session: {
+        type: "string",
+        description: "Id or name of the worker.",
+        required: true,
+      },
+    },
+  },
+];
+
+/** Given to workers, whether a bot or a session started them. */
+export const MARK_WORKER_COMPLETE_DEFINITION: SessionToolDefinition = {
+  name: "mark_worker_complete",
+  description:
+    "Mark the current assignment fully complete before your final answer. This can close the worker after one minute. Never use during a discussion or while waiting for input or replies.",
+  params: {
+    operationId: {
+      type: "string",
+      required: true,
+      description: "Current bot-operation or worker-assignment id.",
+    },
+  },
+};
+
+const ALL_SESSION_TOOL_NAMES: readonly string[] = [
+  ...SESSION_TOOL_DEFINITIONS,
+  ...WORKER_CONTROL_TOOL_DEFINITIONS,
+  MARK_WORKER_COMPLETE_DEFINITION,
+].map((definition) => definition.name);
+
+/**
  * The name a session tool call is shown under, the same for every agent:
  * `mcp__sozoro__<tool>`, which is what Claude calls it. Clients show these
  * calls as their own cards and count them as agent conversation, like
  * subagent calls. Undefined for other tools.
  */
 export function sessionToolDisplayName(tool: string): string | undefined {
-  return SESSION_TOOL_DEFINITIONS.some((definition) => definition.name === tool)
+  return ALL_SESSION_TOOL_NAMES.includes(tool)
     ? `mcp__${SESSION_TOOL_SERVER_NAME}__${tool}`
     : undefined;
 }
 
 const SESSION_TOOL_DISPLAY_NAMES: ReadonlySet<string> = new Set(
   SESSION_TOOL_SERVER_NAMES.flatMap((server) =>
-    SESSION_TOOL_DEFINITIONS.map(
-      (definition) => `mcp__${server}__${definition.name}`,
-    ),
+    ALL_SESSION_TOOL_NAMES.map((name) => `mcp__${server}__${name}`),
   ),
 );
 
@@ -190,7 +274,12 @@ export function formatSessionMessage(
   kind: SessionMessageKind,
   from: SessionPeer,
   body: string,
-  options?: { steered?: boolean; botOperationId?: string; allowCompletion?: boolean },
+  options?: {
+    steered?: boolean;
+    botOperationId?: string;
+    workerAssignmentId?: string;
+    allowCompletion?: boolean;
+  },
 ): string {
   // A quoted block must not read as one of its own: the app splits on these.
   const trimmed = body.trim().replace(/^\[(sozoro|ccpocket)/gm, "[ $1");
@@ -205,12 +294,13 @@ export function formatSessionMessage(
       : FOOTERS[kind];
   // An optional navigation hint in the existing footer survives provider
   // history reloads. It cannot change the sender, routing or reply rules.
-  const operation = options?.botOperationId;
+  const marker = options?.botOperationId ? "bot-operation" : "worker-assignment";
+  const operation = options?.botOperationId ?? options?.workerAssignmentId;
   const completion = options?.allowCompletion
-    ? " If available, call mark_worker_complete with this bot-operation id immediately before your final report only when the whole assignment is complete. Never mark ongoing consultation, questions, pending replies, blocked or unfinished work complete."
+    ? ` If available, call mark_worker_complete with this ${marker} id immediately before your final report only when the whole assignment is complete. Never mark ongoing consultation, questions, pending replies, blocked or unfinished work complete.`
     : "";
   const note = operation && /^[A-Za-z0-9_-]{1,128}$/.test(operation)
-    ? `${footer.slice(0, -1)}${completion} bot-operation=${operation}]` : footer;
+    ? `${footer.slice(0, -1)}${completion} ${marker}=${operation}]` : footer;
   return `${header}\n${text}\n${note}`;
 }
 
@@ -304,8 +394,32 @@ export interface SessionMessengerHost {
   recent(sessionId: string, limit: number): SessionTranscriptEntry[];
 }
 
+/** The Bridge side of the worker tools (docs/session-messaging.md). */
+export interface SessionWorkerHost {
+  /** Also true for a worker that was stopped and resumed from the history. */
+  isWorker(sessionId: string): boolean;
+  start(
+    sessionId: string,
+    args: Record<string, unknown>,
+  ): Promise<SessionToolResult>;
+  stop(sessionId: string, target: string): SessionToolResult;
+  /** Whether `sessionId` started the running worker `workerId`. */
+  owns(sessionId: string, workerId: string): boolean;
+  /** Whether finished workers are closed. */
+  readonly closesCompleted: boolean;
+  /**
+   * The worker answered the assignment in the turn whose prompt has the
+   * history sequence `seq`, after it marked the assignment complete.
+   */
+  completed(workerId: string, seq: number, assignmentId: string): void;
+  /** The projects a worker can be started in, as text for the agent. */
+  projects(): string | undefined;
+}
+
 interface Envelope {
   id: string;
+  /** Set on a message with which a session gives its own worker a task. */
+  assignmentId?: string;
   kind: SessionMessageKind;
   from: SessionPeer;
   body: string;
@@ -326,7 +440,13 @@ interface OwedReply {
 interface Mailbox {
   inbox: Envelope[];
   /** The message whose reply the running turn owes. */
-  active?: { envelope: Envelope; deliveredSeq: number; interrupted?: boolean };
+  active?: {
+    envelope: Envelope;
+    deliveredSeq: number;
+    interrupted?: boolean;
+    /** The worker called `mark_worker_complete` for this assignment. */
+    completed?: boolean;
+  };
   /**
    * Messages whose reply may come from a later `send_message` (explicitly
    * postponed with `reply_later`, or steered into a running turn).
@@ -382,12 +502,100 @@ export class SessionMessenger {
     this.onInboxChanged = options.onInboxChanged;
   }
 
-  /** The tools bound to one session, for its provider process. */
-  toolsFor(sessionId: string): SessionToolHost {
+  private workerHost?: SessionWorkerHost;
+
+  /** Without a host no session gets the worker tools. */
+  setWorkerHost(host: SessionWorkerHost): void {
+    this.workerHost = host;
+  }
+
+  /**
+   * The tools bound to one session, for its provider process. `replyOnly`
+   * leaves out what reaches other sessions, for a worker whose agent does not
+   * take part in session messaging otherwise.
+   */
+  toolsFor(
+    sessionId: string,
+    options: { worker?: boolean; replyOnly?: boolean } = {},
+  ): SessionToolHost {
+    const base = options.replyOnly
+      ? SESSION_TOOL_DEFINITIONS.filter(
+          ({ name }) => name === "send_message" || name === "reply_later",
+        )
+      : SESSION_TOOL_DEFINITIONS;
+    const definitions = !this.workerHost
+      ? base
+      : options.worker
+        ? [...base, MARK_WORKER_COMPLETE_DEFINITION]
+        : [...base, ...WORKER_CONTROL_TOOL_DEFINITIONS];
     return {
-      definitions: SESSION_TOOL_DEFINITIONS,
-      call: async (name, args) => this.callTool(sessionId, name, args),
+      definitions,
+      call: async (name, args) => {
+        if (name === "start_worker" && this.workerHost) {
+          return this.host.get(sessionId)
+            ? this.workerRefusal(sessionId) ??
+                this.workerHost.start(sessionId, args)
+            : notRunning();
+        }
+        return this.callTool(sessionId, name, args);
+      },
     };
+  }
+
+  /**
+   * Checked for every call: an agent can keep tools from an earlier
+   * definition list, so leaving them out of the list is not enough.
+   */
+  private workerRefusal(sessionId: string): SessionToolResult | undefined {
+    return this.workerHost?.isWorker(sessionId)
+      ? { text: "Workers cannot start nested workers.", isError: true }
+      : undefined;
+  }
+
+  private markComplete(sessionId: string, id: unknown): SessionToolResult {
+    const active = this.mailboxes.get(sessionId)?.active;
+    if (
+      !active?.envelope.assignmentId ||
+      active.envelope.assignmentId !== id ||
+      active.interrupted
+    ) {
+      return {
+        text: "No eligible assignment. Leave the session open.",
+        isError: true,
+      };
+    }
+    active.completed = true;
+    return { text: "Marked complete. Send your final answer now." };
+  }
+
+  /**
+   * The first message of a worker, from the session that started it. The
+   * worker was reserved until now, so it starts the turn right here or the
+   * start has failed: nothing stays in the inbox. Sessions without a common
+   * project can address each other from now on, as if the user had named one.
+   */
+  startAssignment(
+    fromId: string,
+    workerId: string,
+    body: string,
+    assignmentId: string,
+  ): boolean {
+    const from = this.host.get(fromId);
+    const worker = this.host.get(workerId);
+    if (!from || !worker || !this.host.canDeliver(workerId)) return false;
+    const box = this.mailbox(workerId);
+    if (box.active || box.inbox.length > 0) return false;
+    const envelope = {
+      ...this.envelope("message", peerOf(from), body),
+      assignmentId,
+    };
+    box.inbox.push(envelope);
+    if (!this.deliverBatchAsNewTurn(workerId, box, [envelope], true)) {
+      box.inbox = box.inbox.filter((item) => item !== envelope);
+      return false;
+    }
+    if (!sharesProject(from, worker)) this.link(fromId, workerId);
+    return true;
   }
 
   callTool(
@@ -405,6 +613,19 @@ export class SessionMessenger {
       );
     }
     if (name === "reply_later") return this.replyLater(sessionId);
+    if (name === "mark_worker_complete" && this.workerHost) {
+      return this.markComplete(sessionId, args.operationId);
+    }
+    if (name === "stop_worker" && this.workerHost) {
+      if (!this.host.get(sessionId)) return notRunning();
+      return (
+        this.workerRefusal(sessionId) ??
+        this.workerHost.stop(
+          sessionId,
+          typeof args.session === "string" ? args.session : "",
+        )
+      );
+    }
     if (name === "read_session") {
       return this.readSession(
         sessionId,
@@ -485,9 +706,13 @@ export class SessionMessenger {
     if (!this.host.get(sessionId)) return notRunning();
     const self = this.host.get(sessionId);
     const peers = sameProjectFirst(self, this.visiblePeers(sessionId));
+    const projects = this.workerHost?.isWorker(sessionId)
+      ? undefined
+      : this.workerHost?.projects();
+    const suffix = projects ? `\n\n${projects}` : "";
     if (peers.length === 0) {
       return {
-        text: `No other agent session is running in this project. ${OTHER_PROJECTS_HINT}`,
+        text: `No other agent session is running in this project. ${OTHER_PROJECTS_HINT}${suffix}`,
       };
     }
     const lines = peers.map((peer) => {
@@ -513,7 +738,7 @@ export class SessionMessenger {
       }${last ? `\n  last: ${last}` : ""}`;
     });
     return {
-      text: `${peers.length} other session(s):\n${lines.join("\n")}\n\nSend with send_message, using the id or the name as "to". ${OTHER_PROJECTS_HINT}`,
+      text: `${peers.length} other session(s):\n${lines.join("\n")}\n\nSend with send_message, using the id or the name as "to". ${OTHER_PROJECTS_HINT}${suffix}`,
     };
   }
 
@@ -562,6 +787,9 @@ export class SessionMessenger {
       }
       const as = postponed ? " as the reply you postponed" : "";
       const envelope = this.envelope(kind, peerOf(from), body);
+      if (kind === "message" && this.workerHost?.owns(fromId, target.sessionId)) {
+        envelope.assignmentId = randomUUID();
+      }
       box.inbox.push(envelope);
       const delivery = this.tryDeliver(target.sessionId);
       if (delivery === "none") {
@@ -608,14 +836,18 @@ export class SessionMessenger {
       box.active = undefined;
       const self = this.host.get(sessionId);
       if (self) {
-        this.returnOutcome(
-          peerOf(self),
-          active.envelope,
-          // Not every agent reports an interrupted turn as such.
-          active.interrupted
-            ? { kind: "interrupted" }
-            : this.host.replySince(sessionId, active.deliveredSeq),
-        );
+        // Not every agent reports an interrupted turn as such.
+        const outcome: SessionReplyOutcome = active.interrupted
+          ? { kind: "interrupted" }
+          : this.host.replySince(sessionId, active.deliveredSeq);
+        this.returnOutcome(peerOf(self), active.envelope, outcome);
+        if (active.completed && outcome.kind === "text") {
+          this.workerHost?.completed(
+            sessionId,
+            active.deliveredSeq,
+            active.envelope.assignmentId!,
+          );
+        }
       }
     }
     this.tryDeliver(sessionId);
@@ -928,7 +1160,16 @@ export class SessionMessenger {
       batch = selected.slice(0, count);
     }
     const text = batch
-      .map((item) => formatSessionMessage(item.kind, item.from, item.body))
+      .map((item) =>
+        formatSessionMessage(item.kind, item.from, item.body, {
+          ...(item.assignmentId
+            ? {
+                workerAssignmentId: item.assignmentId,
+                allowCompletion: this.workerHost?.closesCompleted === true,
+              }
+            : {}),
+        }),
+      )
       .join("\n\n");
     const seq = this.host.deliver(sessionId, text);
     if (seq === undefined) return false;

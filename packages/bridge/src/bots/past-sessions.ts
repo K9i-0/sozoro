@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
+import type { Provider } from "../parser.js";
 import type { SessionTranscriptEntry } from "../session-messaging.js";
 import {
   getAllRecentSessions,
   getCodexSessionHistory,
+  getSessionHistory,
   type SessionHistoryMessage,
 } from "../sessions-index.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
@@ -96,17 +98,20 @@ function historyToTranscript(messages: SessionHistoryMessage[], limit: number): 
 
 /** Require a saved prompt and answer for this turn, even on resumed threads. */
 export async function hasSavedWorkerTurn(
-  server: BridgeWebSocketServer, provider: "codex" | "antigravity", conversationId: string, cwd: string, operationId: string,
+  server: BridgeWebSocketServer, provider: Provider, conversationId: string, cwd: string, marker: string,
 ): Promise<boolean> {
   if (!existsSync(cwd)) return false;
   const history = provider === "codex"
     ? await getCodexThreadHistory(server, conversationId, cwd)
-    : await readAntigravityTranscriptFile(conversationId, { cwd });
+    : provider === "claude"
+      ? await getSessionHistory(conversationId)
+      : await readAntigravityTranscriptFile(conversationId, { cwd });
   let answered = false;
   for (let i = history.length - 1; i >= 0; i--) {
     const msg = history[i];
+    if (msg.isMeta) continue;
     if (msg.role === "assistant" && historyMessageText(msg)) answered = true;
-    if (msg.role === "user") return answered && historyMessageText(msg).includes(" bot-operation=" + operationId + "]");
+    if (msg.role === "user") return answered && historyMessageText(msg).includes(` ${marker}]`);
   }
   return false;
 }

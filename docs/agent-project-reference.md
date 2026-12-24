@@ -109,6 +109,8 @@ Flutter App ←WebSocket→ websocket.ts ←→ session.ts ─┤
 | `BRIDGE_WORKTREE_CLONE` | (なし) | `0` で新しい worktree をメインのチェックアウトからクローンせず、通常のチェックアウトで作る（既定は macOS でクローン）。詳細は [worktree-creation.md](worktree-creation.md) |
 | `BRIDGE_TERMINAL_MAX_SESSIONS` | `8` | 同時に開けるターミナル数 |
 | `BRIDGE_TERMINAL_IDLE_TTL_MINUTES` | `60` | どのクライアントも接続していないターミナルを終了するまでの分数 |
+| `BRIDGE_MAX_WORKERS` | `20` | 同時に稼働できるワーカー数（Bot とセッションが起動したものの合計）。詳細は [session-messaging.md](session-messaging.md) |
+| `SOZORO_WORKERS_FILE` | `~/.ccpocket/workers.json` | ワーカーの台帳と共通設定の保存先。未設定で `SOZORO_BOTS_DIR` があれば、その中の `workers.json` |
 | `BRIDGE_RECORDING` | (なし) | セッション録画を有効化 (設定時に有効化) |
 | `DIFF_IMAGE_AUTO_DISPLAY_KB` | `1024` (1MB) | Diff画像の自動表示閾値 (KB単位) |
 | `DIFF_IMAGE_MAX_SIZE_MB` | `5` (5MB) | Diff画像の最大サイズ (MB単位、超過はテキストのみ) |

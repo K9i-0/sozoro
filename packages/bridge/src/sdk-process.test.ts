@@ -3973,3 +3973,106 @@ describe("SdkProcess.modeBeforePlan", () => {
     expect(proc.modeBeforePlan).toBe("acceptEdits");
   });
 });
+
+describe("SdkProcess.waitUntilReady", () => {
+  const NEW_ID = "7f8fd3a1-6a5b-4c0e-9d2f-1234567890ab";
+
+  /** Pulls the prompt once `pull` is called and then stays open. */
+  function openQuery(extra: Record<string, unknown> = {}) {
+    let pull!: () => void;
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    mockSdkQuery.mockImplementationOnce(({ prompt }) => {
+      const pulled = new Promise<void>((resolve) => {
+        pull = () => {
+          void prompt[Symbol.asyncIterator]().next();
+          resolve();
+        };
+      });
+      return {
+        async *[Symbol.asyncIterator]() {
+          await pulled;
+          await ended;
+        },
+        close: () => end(),
+        supportedCommands: vi.fn().mockResolvedValue([]),
+        initializationResult: vi.fn().mockResolvedValue({ account: { apiKeySource: "ANTHROPIC_API_KEY" } }),
+        ...extra,
+      };
+    });
+    return { pull: () => pull(), end: () => end() };
+  }
+
+  beforeEach(() => {
+    mockSdkQuery.mockReset();
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("resolves when the SDK waits for the first prompt, without the init timeout", async () => {
+    const query = openQuery();
+    const proc = new SdkProcess();
+    proc.start(process.cwd(), { newSessionId: NEW_ID });
+    expect(mockSdkQuery.mock.calls[0][0].options).toMatchObject({ sessionId: NEW_ID, resume: undefined });
+    let ready = false;
+    const waiting = proc.waitUntilReady().then(() => { ready = true; });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(ready).toBe(false);
+    expect(proc.status).toBe("starting");
+    query.pull();
+    await waiting;
+    expect(proc.status).toBe("idle");
+    await proc.waitUntilReady();
+    proc.stop();
+    await expect(proc.waitUntilReady()).rejects.toThrow();
+  });
+
+  it("does not choose the id of a conversation that is resumed", () => {
+    openQuery();
+    openQuery();
+    for (const options of [{ sessionId: "old" }, { continueMode: true }]) {
+      const proc = new SdkProcess();
+      proc.start(process.cwd(), { ...options, newSessionId: NEW_ID });
+      expect(mockSdkQuery.mock.lastCall![0].options.sessionId).toBeUndefined();
+      proc.stop();
+    }
+  });
+
+  it("rejects when the session is stopped, ends or cannot start", async () => {
+    openQuery();
+    const stopped = new SdkProcess();
+    stopped.start(process.cwd(), {});
+    const waiting = stopped.waitUntilReady();
+    stopped.stop();
+    await expect(waiting).rejects.toThrow("stopped before it was ready");
+
+    const query = openQuery();
+    const ended = new SdkProcess();
+    ended.start(process.cwd(), {});
+    const other = ended.waitUntilReady();
+    const settled = expect(other).rejects.toThrow("stopped before it was ready");
+    query.end();
+    mockSdkQuery.mock.calls[1][0].prompt.return?.();
+    ended.stop();
+    await settled;
+
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "");
+    vi.stubEnv("BRIDGE_ALLOW_CLAUDE_OAUTH", "");
+    vi.stubEnv("CLAUDE_CODE_USE_BEDROCK", "");
+    vi.stubEnv("CLAUDE_CODE_USE_VERTEX", "");
+    const denied = new SdkProcess();
+    denied.start(process.cwd(), {});
+    await expect(denied.waitUntilReady()).rejects.toThrow();
+  });
+
+  it("returns the permission mode Claude Code settled on", async () => {
+    const setPermissionMode = vi.fn(async (mode: string) => ({ mode: mode === "auto" ? "default" : mode }));
+    openQuery({ setPermissionMode });
+    const proc = new SdkProcess();
+    proc.start(process.cwd(), { permissionMode: "auto" });
+    expect(await proc.setPermissionMode("auto")).toBe("default");
+    expect(await proc.setPermissionMode("acceptEdits")).toBe("acceptEdits");
+    proc.stop();
+  });
+});

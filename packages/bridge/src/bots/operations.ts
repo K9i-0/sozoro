@@ -15,18 +15,15 @@ import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
 import { BotScope, sameRoots, workerProjectName } from "./scope.js";
 import { type BotStore, waitingForReply } from "./store.js";
 import type { ImageSelection } from "./worker-images.js";
-import { workerLaunchSettings } from "./worker-settings.js";
+import { verifyLaunchedWorker, workerLaunchSettings } from "./worker-settings.js";
+import { maxWorkers } from "../workers/limits.js";
 import { validateWatch } from "./watches.js";
 
 const PROPOSAL_LIFETIME = 15 * 60_000;
 const START_DEDUPE_WINDOW_MS = 60_000;
 const SEND_DEDUPE_WINDOW_MS = 15_000;
-const AUTO_STARTS_PER_HOUR = 12;
-export const WORKERS_PER_BOT = 3;
-export const WORKERS_PER_BRIDGE = 8;
 
-// ACP may silently keep the previous model or level on startup. Check the
-// launch snapshot before releasing the first turn, as well as the live policy.
+// Check the launch snapshot before releasing the first turn, as well as the live policy.
 function verifyWorkerSettings(session: SessionInfo, bot: BotRecord, store: BotStore, settings?: BotWorkerSettings) {
   const provider = session.provider;
   requireBot(provider === "codex" || provider === "antigravity", "worker_failed");
@@ -35,29 +32,7 @@ function verifyWorkerSettings(session: SessionInfo, bot: BotRecord, store: BotSt
   // The owner may revoke a permission while the process is starting.
   const liveMode = bot.workerSettings?.[provider]?.permissionMode || store.workerDefaults[provider].permissionMode || fallback;
   requireBot(liveMode === expectedMode, "scope_changed");
-  const proc = session.process;
-  if (provider === "codex") {
-    if (expectedMode !== "fullAccess") {
-      // A resumed thread may retain a previous reviewer. The managed policy
-      // can further restrict Auto-review to manual approval.
-      requireBot("approvalsReviewer" in proc &&
-        (proc.approvalPolicy === "on-request" || proc.approvalPolicy === "untrusted") &&
-        (proc.approvalsReviewer === "user" ||
-          (expectedMode === "autoReview" && proc.codexPermissionsMode !== "default" &&
-            proc.approvalsReviewer === "auto_review")), "worker_failed");
-    }
-    return;
-  }
-  requireBot(
-    "waitUntilReady" in proc && "permissionMode" in proc && proc.permissionMode === expectedMode,
-    expectedMode === "auto" ? "auto_unavailable" : "worker_failed",
-  );
-  const requested = settings?.antigravity;
-  if (requested?.model) {
-    const actual = proc.settings;
-    requireBot(actual.model === requested.model || actual.baseModel === requested.model, "unsupported_model");
-    if (requested.effort) requireBot(actual.thoughtLevel === requested.effort, "unsupported_effort");
-  }
+  verifyLaunchedWorker(session, expectedMode, settings?.[provider]);
 }
 
 function normalizePromptText(text?: string): string {
@@ -271,16 +246,6 @@ export class BotOperations {
     }
   }
 
-  private checkAutoStartRateLimit(bot: BotRecord, now: number): void {
-    const recentAutoStarts = this.store.operations.filter(
-      op => op.botId === bot.id &&
-        op.executionMode === "auto" &&
-        (op.action.kind === "start" || (op.action.kind === "resume" && !op.reconnected)) &&
-        op.createdAt > now - 3_600_000,
-    ).length;
-    requireBot(recentAutoStarts < AUTO_STARTS_PER_HOUR, "auto_start_rate_limit");
-  }
-
   private duplicate(operation: BotOperation, reconnected = false): AutoExecuteResult {
     // An image proposal must stay visible as awaiting approval on a tool retry.
     return {
@@ -333,8 +298,7 @@ export class BotOperations {
         );
         requireBot(!busy, "workspace_busy");
       }
-      this.checkAutoStartRateLimit(bot, now);
-      this.checkLimits(bot, 1);
+      this.checkLimits(1);
     } else if (action.kind === "resume") {
       const inflight = this.store.operations.find(
         op => op.botId === bot.id &&
@@ -378,8 +342,7 @@ export class BotOperations {
           if (duplicate) return this.duplicate(duplicate, true);
         }
       } else {
-        this.checkAutoStartRateLimit(bot, now);
-        this.checkLimits(bot, 1);
+        this.checkLimits(1);
       }
     } else if (action.kind === "send") {
       const normalized = normalizePromptText(action.prompt);
@@ -492,26 +455,31 @@ export class BotOperations {
     }
   }
 
-  private checkLimits(bot: BotRecord, extra = 0): void {
-    const owned = new Set<string>();
+  /** Runtime ids of the bot workers that are busy, plus the operations that
+   * have yet to get one. */
+  activeWorkerIds(): Set<string> {
     const active = new Set<string>();
     for (const session of this.server.sessionManager.list()) {
       const info = this.server.sessionManager.get(session.id);
-      const owner = info && this.scope.origin(info);
-      if (!owner || (session.status === "idle" && !session.backgroundTaskCount)) continue;
-      active.add(owner.id);
-      if (owner.botId === bot.id) owned.add(owner.id);
+      if (!info || !this.scope.origin(info) ||
+        (session.status === "idle" && !session.backgroundTaskCount)) continue;
+      active.add(session.id);
     }
     // Includes this operation, all reservations without a runtime id and
     // workers which postponed a reply while idle.
     for (const op of this.store.operations) {
       const spawnsWorker = op.action.kind === "start" || (op.action.kind === "resume" && !op.reconnected);
       if (!spawnsWorker || !waitingForReply(op)) continue;
-      active.add(op.id);
-      if (op.botId === bot.id) owned.add(op.id);
+      active.add(op.action.kind === "start" || op.target?.sessionId !== op.target?.conversationId
+        ? op.target?.sessionId ?? op.id : op.id);
     }
-    requireBot(owned.size + extra <= WORKERS_PER_BOT, "bot_worker_limit");
-    requireBot(active.size + extra <= WORKERS_PER_BRIDGE, "bridge_worker_limit");
+    return active;
+  }
+
+  private checkLimits(extra = 0): void {
+    const active = this.activeWorkerIds();
+    for (const id of this.server.sessionWorkers?.activeWorkerIds() ?? []) active.add(id);
+    requireBot(active.size + extra <= maxWorkers(), "bridge_worker_limit");
   }
 
   // Reserve in the ledger synchronously before waiting for provider startup.
@@ -562,7 +530,7 @@ export class BotOperations {
     requireBot(action.kind !== "project");
     const manager = this.server.sessionManager;
     if (action.kind === "start") {
-      this.checkLimits(bot);
+      this.checkLimits();
       const preparation = this.prepareWorker(bot, action.provider);
       const catalog = preparation && await preparation;
       const project = this.scope.project(bot, action.projectId, action.useWorktree, action.rootPath);
@@ -655,7 +623,7 @@ export class BotOperations {
         throw new BotError(resolvedPast.unrecoverableReason);
       }
 
-      this.checkLimits(bot);
+      this.checkLimits();
       const preparation = this.prepareWorker(bot, action.provider);
       const catalog = preparation && await preparation;
       const project = this.scope.project(bot, action.projectId, false);
@@ -816,16 +784,21 @@ export class BotOperations {
     this.pendingClosures.delete(bot);
   }
 
+  /** The setting of the bot, or else the one all workers share. */
+  private closesWorkers(bot: BotRecord): boolean {
+    return bot.autoCloseWorkers ?? this.server.workerStore?.defaults.autoCloseWorkers ?? true;
+  }
+
   private completionHandler(bot: BotRecord, op: BotOperation, current: () => BotTarget | undefined) {
     const { sessionId: id, provider, conversationId, projectId } = op.target!;
-    if (bot.autoCloseWorkers === false || op.callId || !conversationId || provider === "claude") return;
+    if (!this.closesWorkers(bot) || op.callId || !conversationId || provider === "claude") return;
     const manager = this.server.sessionManager;
     // Cancel on settings edits, reset or shutdown. Automatic memory updates also
     // increment bot.version and must not invalidate an otherwise valid completion.
     const timers = this.pendingClosures.get(bot) ?? new Set<NodeJS.Timeout>();
     this.pendingClosures.set(bot, timers);
     const eligible = (seq: number) => this.pendingClosures.get(bot) === timers &&
-      bot.autoCloseWorkers !== false && op.status === "reply" && current()?.owned &&
+      this.closesWorkers(bot) && op.status === "reply" && current()?.owned &&
       !this.host.inWorkerCall(id) && this.store.latestForConversation(bot.id, provider, conversationId) === op &&
       !this.store.operations.some(other => other.target?.sessionId === id &&
         (other.status === "proposed" || waitingForReply(other))) &&
@@ -838,7 +811,7 @@ export class BotOperations {
       // The history is read by conversation id. A removed checkout must not keep the worker open.
       const cwd = (session.worktreePath && existsSync(session.worktreePath) ? session.worktreePath : undefined) ??
         root ?? session.projectPath;
-      if (await hasSavedWorkerTurn(this.server, provider, conversationId, cwd, op.id) &&
+      if (await hasSavedWorkerTurn(this.server, provider, conversationId, cwd, "bot-operation=" + op.id) &&
         manager.get(id) === session && eligible(seq)) stopSessionAndNotify(this.server, id);
     };
     return (seq: number) => {

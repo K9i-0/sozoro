@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -166,6 +167,11 @@ vi.mock("./session.js", async (importOriginal) => ({
     private sessions = new Map<string, any>();
     private seq = 0;
     private onMessage: (sessionId: string, msg: any) => void;
+
+    setKnownWorkers(): void {}
+    isWorker(): boolean {
+      return false;
+    }
 
     constructor(onMessage?: (sessionId: string, msg: any) => void) {
       this.onMessage = onMessage ?? (() => {});
@@ -736,12 +742,16 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         version: 0, codex: { model: bridge.codexModels[0], effort: "", permissionMode: "default" },
         antigravity: { model: "", effort: "", permissionMode: "acceptEdits" },
       };
+      // What this older app does not send keeps its value.
+      const sharedDefaults = {
+        ...workerDefaults, claude: { model: "", effort: "", permissionMode: "" }, autoCloseWorkers: true,
+      };
       app.send({ type: "bot_request", requestId: "defaults", command: { op: "setWorkerDefaults", workerDefaults } });
       await vi.waitFor(() => expect(peer.messages).toContainEqual({
         type: "bot_update", botId: "", reason: "worker_defaults",
       }));
       expect(app.messages.find(m => m.requestId === "defaults")?.result.workerDefaults)
-        .toEqual({ ...workerDefaults, version: 1 });
+        .toEqual({ ...sharedDefaults, version: 1 });
       expect(legacy.messages.some(m => m.type.startsWith("bot_"))).toBe(false);
       app.send({ type: "bot_request", requestId: "move", command: { op: "reorder", botId, beforeId: null } });
       await vi.waitFor(() => expect(peer.messages).toContainEqual({ type: "bot_update", botId }));
@@ -749,7 +759,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       await vi.waitFor(() => expect(peer.messages.find(m => m.requestId === "after")?.result.bots)
         .toMatchObject([{ id: secondId }, { id: botId }]));
       expect(peer.messages.find(m => m.requestId === "after").result.workerDefaults)
-        .toEqual({ ...workerDefaults, version: 1 });
+        .toEqual({ ...sharedDefaults, version: 1 });
       app.send({ type: "bot_request", requestId: "invalid", command: { op: "chat", botId, text: "" } });
       await vi.waitFor(() => expect(app.messages).toContainEqual({
         type: "bot_response", requestId: "invalid", botId, error: "invalid_arguments",
@@ -760,6 +770,18 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       await vi.waitFor(() => expect(app.messages).toContainEqual({
         type: "bot_response", requestId: "off", botId, error: "disabled",
       }));
+      // The workers of sessions use these settings without any bot.
+      const claude = { model: "", effort: "", permissionMode: "bypassPermissions" };
+      const change = { op: "setWorkerDefaults", workerDefaults: { ...workerDefaults, version: 1, claude, autoCloseWorkers: false } };
+      app.send({ type: "bot_request", requestId: "unconfirmed", command: change });
+      app.send({ type: "bot_request", requestId: "confirmed", command: { ...change, confirmFullAccess: true } });
+      await vi.waitFor(() => expect(app.messages.some(m => m.requestId === "confirmed")).toBe(true));
+      app.send({ type: "bot_request", requestId: "read", command: { op: "workerDefaults" } });
+      await vi.waitFor(() => expect(app.messages.find(m => m.requestId === "read")?.result.workerDefaults)
+        .toEqual({ ...workerDefaults, version: 2, claude, autoCloseWorkers: false }));
+      expect(app.messages.find(m => m.requestId === "unconfirmed").error).toBe("invalid_arguments");
+      expect(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).workerDefaults)
+        .toEqual({ ...workerDefaults, version: 2 });
     } finally {
       for (const socket of sockets) socket.terminate();
       for (const socket of (bridge as any).wss.clients) socket.terminate();

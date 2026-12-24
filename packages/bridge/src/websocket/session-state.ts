@@ -1,5 +1,9 @@
 import { WebSocket } from "ws";
-import type { SessionInfo, WorktreeOptions } from "../session.js";
+import type {
+  SessionCreationOptions,
+  SessionInfo,
+  WorktreeOptions,
+} from "../session.js";
 import { SdkProcess, type StartOptions } from "../sdk-process.js";
 import { CodexProcess } from "../codex-process.js";
 import { AntigravityProcess } from "../antigravity-process.js";
@@ -130,6 +134,9 @@ export function createClaudeSessionWithFallback(
     options?: StartOptions & { permissionMode?: ClaudePermissionMode };
     pastMessages?: unknown[];
     worktreeOptions?: WorktreeOptions;
+    creationOptions?: SessionCreationOptions;
+    /** The mode used where Auto mode is unavailable. */
+    fallbackMode?: "default" | "acceptEdits";
   },
 ): {
   sessionId: string;
@@ -145,6 +152,9 @@ export function createClaudeSessionWithFallback(
       params.options,
       params.pastMessages,
       params.worktreeOptions,
+      "claude",
+      undefined,
+      params.creationOptions,
     );
     return {
       sessionId,
@@ -163,20 +173,24 @@ export function createClaudeSessionWithFallback(
     ) {
       throw err;
     }
+    const fallbackMode = params.fallbackMode ?? "default";
     const fallbackOptions = {
       ...params.options,
-      permissionMode: "default" as const,
+      permissionMode: fallbackMode,
     };
     const sessionId = server.sessionManager.create(
       params.projectPath,
       fallbackOptions,
       params.pastMessages,
       params.worktreeOptions,
+      "claude",
+      undefined,
+      params.creationOptions,
     );
     return {
       sessionId,
-      permissionMode: "default",
-      executionMode: "default",
+      permissionMode: fallbackMode,
+      executionMode: fallbackMode,
       planMode: false,
       usedFallback: true,
     };

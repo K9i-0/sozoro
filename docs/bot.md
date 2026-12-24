@@ -97,6 +97,7 @@ Bot 編集画面の「完了したワーカーセッションを積極的に閉�
 - **継承**　個別の選択画面で「共通」を選ぶと、その項目だけ個別指定を解除する。「共通」の横に適用する値を表示する。共通設定でも「既定」を選ぶと、新規のモデル・推論強度はプロバイダーに任せ、再開時は従来の復元処理に従う。権限の既定は Codex が Auto-review、Antigravity が Auto。Codex の管理ポリシーで Auto-review が無効なら Default permissions を使う。
 - **モデルと推論強度**　共通モデルに対して推論強度だけを個別指定できる。別のモデルの推論強度を引き継ぐときや、個別の推論強度だけを共通モデルで使うときは、そのモデルが対応を明示した値だけを使う。対応を確認できない場合は次の候補へ進み、既存の個別値は保存したまま画面で案内する。Codex の補完した候補を検証には使わない。組で保存した値はカタログの一時的な欠落だけでは破棄しない。
 - **権限**　共通設定を新たに Full access または Bypass All にする場合、対象プロバイダーと影響を示して保存前に確認する。既存の明示的な個別権限は変えない。旧 Bridge が未指定と同じ形で保存した Auto-review / Auto は過去の選択を区別できない。共通設定に従わせたくない場合は、詳細設定で Auto-review / Auto を明示的に選び直せる。
+- **セッションが起動するワーカー**　[`start_worker`](session-messaging.md#ワーカーの起動start_worker--stop_worker) で起動したワーカーも共通設定に従う。Bridge は Claude の設定と自動終了（`autoCloseWorkers`）も共通設定として保存する。アプリの設定画面は未対応。自動終了は Bot の個別設定、共通設定、オンの順に決める。
 - **起動時の確認**　初回入力を渡す前に権限を再確認し、起動待ちに権限が変更された場合は処理を止める。Codex で手動承認指定に対し自動承認が返った場合や、Antigravity で権限・指定モデル・指定した思考レベルが反映されなかった場合も、入力を送らない。
 
 ### Bot の状態と確認事項
@@ -219,7 +220,7 @@ Bridge が実行中のセッションから呼び出し元を特定する。表�
 Bridge はユーザー入力、音声、他セッションからの連絡、スケジュールを区別する。履歴上の `user_input` 表示やモデルの自己申告で起点を決めない。
 
 - **Bot の操作は即時実行する。** 担当範囲の worker 起動、未連携を含む送信・再開、明示的な割り込み、自分の worker の停止、プロジェクト操作、スケジュール操作は Sozoro 独自の承認を挟まない。音声から利用できる操作も同じ。対象が曖昧なら実行前に会話で尋ねる。既存の管理者設定 `BRIDGE_BOT_AUTO_EXECUTE=0` は互換性のため維持し、Bridge 管理操作を提案に戻し、定期実行の自己修正と worker 起動を無効にする。通常チャットのプロバイダーツールには適用しない。
-- **重複・暴走防止と実行回数の保証。** 同一プロンプトの短時間重複（起動60秒・送信15秒）、同一プロジェクトでの非 worktree 同時起動競合（`workspace_busy`）、1ターン上限（起動3件・送信4件）、1時間あたり自律起動上限（12件/Bot）、同時 worker 上限（Bot 3件・Bridge 8件）を Bridge 側で強制する。提案には Bridge が事前に ID を付け、全端末で共有する（有効期限15分、確認待ち32件まで）。
+- **重複・暴走防止と実行回数の保証。** 同一プロンプトの短時間重複（起動60秒・送信15秒）、同一プロジェクトでの非 worktree 同時起動競合（`workspace_busy`）、同時 worker 上限（Bridge 全体で20件、セッションが起動したものを含む）を Bridge 側で強制する。1ターン・1時間あたりと Bot ごとの上限は 2026-12-24 に撤廃した。提案には Bridge が事前に ID を付け、全端末で共有する（有効期限15分、確認待ち32件まで）。
 - **スケジュール・返事・進捗更新・過去履歴だけでは起動・送信・再開・停止できない。** ユーザーのターンに途中で届いた場合も権限は増えない。履歴や worker の出力を新規指示扱いしない。
 
 ### bot に渡すツール
@@ -275,7 +276,7 @@ Codex の `guardianWarning` にはリスクの専用フィールドがないた�
 
 ### 上限と失敗時の扱い
 
-- 1回の実行操作で1件を起動する。起動中の予約、実行中、承認待ち、返事の保留などを含め、同時に bot ごと3件、Bridge 全体8件まで。上限に達すると失敗理由を表示し、空きができても自動では再試行しない。
+- 1回の実行操作で1件を起動する。起動中の予約、実行中、承認待ち、返事の保留などを含め、セッションが起動したワーカーと合わせて Bridge 全体で同時に20件まで（`BRIDGE_MAX_WORKERS` で変更可）。Bot ごとの上限は無い。上限に達すると失敗理由を表示し、空きができても自動では再試行しない。
 - 通常の[セッション間メッセージ](session-messaging.md)には、自動ターンと割り込み送信の回数の上限は無い。bot の依頼に対する返事は依頼ごとに1回、スケジュールは登録ごとの実行タイミングと報告条件で制限する。
 - 起動失敗が確定したら予約を解放する。Bridge が途中で落ちて成否が分からない場合は「要確認」にし、保存済みの worker があればそこへ案内する。再送による再起動はしない。停止しても worktree の片付けはユーザーに残す。
 
@@ -415,8 +416,8 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 - `bot_persona_v1` があるときだけ編集画面に「人格」欄を表示し、作成・更新の `config.persona` を送る（空文字でクリア）。旧アプリから省略された場合は更新時に既存の `persona` を維持し、作成時は空文字とする。
 - `bot_order_v1` の `reorder` は `botId` を `beforeId` の直前に移す。`beforeId: null` なら末尾。Bridge が受け付けた順に現在の配列に適用し、対象や移動先が削除済みなら拒否する。一覧全体を送らないので、他端末での追加や無関係な並べ替えは失われない。既存の登録ファイル内の配列順をそのまま永続化し、追加は末尾、削除は該当要素だけを取り除く。プロフィールの版や更新時刻は変えず、保存後の `bot_update` で各端末に再取得を促す。
 - `bot_permissions_v1` があるときだけ編集画面に「詳細設定」を表示し、`config.permissionMode`（Bot 本人：Codex は `autoReview` / `fullAccess`、Antigravity は `auto` / `bypassPermissions`）と `config.workerSettings`（プロバイダーごとの `model` / `effort` / `permissionMode`：Codex は `default` / `autoReview` / `fullAccess`、Antigravity は `default` / `acceptEdits` / `auto` / `bypassPermissions`）を送る。Bot 本人の権限は既定値と空文字を従来どおり既定に正規化する。ワーカーは空文字で継承に戻し、明示された Auto-review / Auto も個別指定として保存する。旧アプリから省略された場合は更新時に既存設定を維持する。Codex Bot の権限を変更したときは次回から新しいスレッドで開始し（履歴・記憶・人格は維持）、進行中のターンは中断しない。権限・ワーカー設定の変更はアプリの設定・編集画面から受け付け、Bot 本人のツールには公開しない。
-- `bot_worker_defaults_v1` は既存の `bot_request` を使う。[Bridge の保存先](../packages/bridge/src/bots/store.ts)は `~/.ccpocket/bots/state.json`（`SOZORO_BOTS_DIR` で変更可）の `workerDefaults`。レジストリの版は1のままで、旧データの未設定時は両プロバイダーとも空文字、共通設定の版は0として読む。Bot のプロフィールやその版に共通値を複製しない。
-  - `list` は `workerDefaults` を返す。更新には `op: "setWorkerDefaults"` と `workerDefaults` を送り、読み込み時の `version` と `codex` / `antigravity` の `model`・`effort`・`permissionMode` をすべて含める。全権限への変更には確認済みの `confirmFullAccess: true` も必要。別プロバイダーの権限、未対応モデル・推論強度、欠けた項目を拒否する。保存に成功したら版を1増やした内容を返し、`bot_update`（`botId: ""`、`reason: "worker_defaults"`）で全端末に一覧の再取得を促す。
+- `bot_worker_defaults_v1` は既存の `bot_request` を使う。[Bridge の保存先](../packages/bridge/src/workers/worker-store.ts)は `~/.ccpocket/workers.json`（`SOZORO_WORKERS_FILE` で変更可。`SOZORO_BOTS_DIR` を指定した場合はその中）。旧 Bridge 用に、Codex と Antigravity の値は `~/.ccpocket/bots/state.json` の `workerDefaults` にも写す。起動時に版が新しい方を採るので、旧 Bridge で保存した値も引き継ぐ。レジストリの版は1のままで、旧データの未設定時は両プロバイダーとも空文字、共通設定の版は0として読む。Bot のプロフィールやその版に共通値を複製しない。
+  - `list` は `workerDefaults` を返す。更新には `op: "setWorkerDefaults"` と `workerDefaults` を送り、読み込み時の `version` と `codex` / `antigravity` の `model`・`effort`・`permissionMode` をすべて含める。`claude` と `autoCloseWorkers` は省略でき、省略すると保存済みの値を保つ。`op: "workerDefaults"` は共通設定だけを返す。この2つの操作は Bot 機能がオフでも使える。全権限への変更には確認済みの `confirmFullAccess: true` も必要。別プロバイダーの権限、未対応モデル・推論強度、欠けた項目を拒否する。保存に成功したら版を1増やした内容を返し、`bot_update`（`botId: ""`、`reason: "worker_defaults"`）で全端末に一覧の再取得を促す。
   - `create` / `update` も編集開始時の `workerDefaultsVersion` を送る。共通設定を編集中にほかの端末で更新されたら、どちらの画面でも `version_conflict` として保存を止める。共通設定に未対応の旧 Bridge には追加の項目・操作を送らず更新を案内する。旧アプリが版を送らない場合、Full access・Bypass All・Accept Edits を意図せず継承する新規作成と個別権限の解除を拒否する。
 - `bot_schedules_v1` と `bot_watches_v1` の共存：
   - 新 Bridge は両方のケーパビリティを広告し、起動時に旧 `state.json` の `watches` を `schedules` へ自動移行する。旧クライアント互換のため `summary.watchCount`（`schedules.length + watches.length`）と旧コマンド（`watch` / `pauseWatch` / `resumeWatch` / `removeWatch`）を引き続き受け付け、新クライアント向けに `scheduleCount` と `schedules`・`dryRunSchedule`・`chat.scheduleContext` を提供する。

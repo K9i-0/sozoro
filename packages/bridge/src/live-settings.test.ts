@@ -120,9 +120,10 @@ describe("applyLiveSetting", () => {
 
 describe("BridgeWebSocketServer.applySessionMessaging", () => {
   function server(state: { on: boolean; relay: boolean }) {
+    const setWorkerHost = vi.fn();
     const manager = {
       get sessionMessenger() {
-        return state.on ? {} : null;
+        return state.on ? { setWorkerHost } : null;
       },
       get relaysSessionToolsToAntigravity() {
         return state.relay;
@@ -139,12 +140,12 @@ describe("BridgeWebSocketServer.applySessionMessaging", () => {
       applySessionMessaging: BridgeWebSocketServer["applySessionMessaging"];
     };
     self.sessionManager = manager;
-    return { self, manager };
+    return { self, manager, setWorkerHost };
   }
 
   it("turns messaging on, and adds Antigravity later", () => {
     const state = { on: false, relay: false };
-    const { self, manager } = server(state);
+    const { self, manager, setWorkerHost } = server(state);
     expect(self.applySessionMessaging({ enabled: false, antigravity: true })).toBe(true);
     expect(manager.enableSessionMessaging).not.toHaveBeenCalled();
 
@@ -155,6 +156,7 @@ describe("BridgeWebSocketServer.applySessionMessaging", () => {
     expect(self.applySessionMessaging({ enabled: true, antigravity: true })).toBe(true);
     expect(state.relay).toBe(true);
     // Wired once, when messaging first came on.
+    expect(setWorkerHost).toHaveBeenCalledTimes(1);
     expect(manager.setSessionProjectRoots).toHaveBeenCalledTimes(1);
   });
 

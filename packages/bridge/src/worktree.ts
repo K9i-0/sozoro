@@ -403,6 +403,27 @@ function resolveProject(projectPath: string): string {
   return realpathSync(resolve(projectPath));
 }
 
+/**
+ * The main checkout when `path` is the top of a linked worktree, or undefined.
+ * A worktree created from there would otherwise nest beside the linked one.
+ */
+export async function mainCheckoutOf(path: string): Promise<string | undefined> {
+  const resolved = resolveProject(path);
+  let lines: string[];
+  try {
+    const { stdout } = await git(
+      ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
+      resolved,
+    );
+    lines = stdout.trim().split("\n");
+  } catch {
+    return undefined;
+  }
+  const [top, gitDir, commonDir] = lines;
+  if (!commonDir || gitDir === commonDir || basename(commonDir) !== ".git") return undefined;
+  return realpathSync(top) === resolved ? dirname(commonDir) : undefined;
+}
+
 /** Create a git worktree for a session. */
 export async function createWorktree(
   projectPath: string,

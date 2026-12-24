@@ -3,6 +3,8 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { WebSocket } from "ws";
+import type { Provider } from "../parser.js";
+import { botWorkerDefaults } from "../workers/worker-store.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { summarizeMediaAttachments } from "../media-attachments.js";
 import { sendBotPush } from "../websocket/push-notifications.js";
@@ -17,7 +19,7 @@ import { ProjectActions } from "./project-actions.js";
 import { ledgerPastSessions, listBotPastSessions, needsInterruptionReview, readBotPastSession } from "./past-sessions.js";
 import {
   type BotFiles, type BotCommand, type BotConfig, type BotMessage, type BotOperation, type BotPermissionMode,
-  type BotRecord, type BotSchedule, type BotWatch, type BotWorkerDefaults, type BotWorkerSettings,
+  type BotRecord, type BotSchedule, type BotWatch, type BotWorkerSettings, type WorkerDefaultsInput,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext, type SchedulePauseDetail,
 } from "./protocol.js";
 import { type BotAgent, INSTRUCTIONS, ProviderAgent, TOOL_VERSION } from "./provider.js";
@@ -52,9 +54,6 @@ function digestFiles(files: BotFiles) {
   }
   return hash.digest("hex");
 }
-
-const MAX_AUTO_STARTS_PER_TURN = 3;
-const MAX_AUTO_SENDS_PER_TURN = 4;
 
 // Unlike the legacy summary token this identifies one historical worker result,
 // independent of read receipts, the current top alert and coordinator errors.
@@ -183,7 +182,7 @@ export class BotService {
     this.projects = new ProjectActions(server, store, this.scope);
     this.operations = new BotOperations(server, store, this.scope, {
       enabled: bot => this.current(bot),
-      inWorkerCall: id => [...this.calls.values()].some(call => call.includes(id)),
+      inWorkerCall: id => this.inCall(id),
       changed: bot => this.changed(bot),
       report: (bot, op) => this.report(bot, op),
       inCall: (bot, id, target) => {
@@ -224,6 +223,11 @@ export class BotService {
   }
 
   get enabled() { return this.active; }
+
+  /** Whether a voice call includes the session. */
+  inCall(sessionId: string): boolean {
+    return [...this.calls.values()].some(call => call.includes(sessionId));
+  }
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
   get capabilities(): string[] {
     return this.active ? [
@@ -489,7 +493,7 @@ export class BotService {
       id: bot.id, version: bot.version, name: bot.name, provider: bot.provider, model: bot.model, effort: bot.effort,
       permissionMode: bot.permissionMode ?? "",
       workerSettings: serializeWorkerSettings(bot.workerSettings),
-      autoCloseWorkers: bot.autoCloseWorkers ?? true,
+      autoCloseWorkers: bot.autoCloseWorkers ?? this.workerDefaults.autoCloseWorkers ?? true,
       sozoroAssistant: !!bot.sozoroAssistant,
       persona: bot.persona ?? "",
       icon: bot.icon, projectIds: bot.projectIds, updatedAt: bot.updatedAt,
@@ -555,7 +559,7 @@ export class BotService {
   }
 
   private async validateModel(
-    provider: BotConfig["provider"],
+    provider: Provider,
     selection: { model?: string; effort?: string } | undefined,
     previous: { model?: string; effort?: string } | undefined,
     scope: "bot" | "worker" | "defaults",
@@ -571,27 +575,51 @@ export class BotService {
     requireBot(effectiveModel, "unsupported_effort");
     const catalog = provider === "antigravity"
       ? await this.server.antigravityCatalog().catch(() => undefined) : undefined;
+    if (provider === "claude" && !this.server.claudeModels.includes(effectiveModel)) {
+      await this.server.refreshClaudeModels();
+    }
     const levels = botModelEfforts(this.server, provider, effectiveModel, catalog);
     if (effort) requireBot(levels?.includes(effort), "unsupported_effort");
     else requireBot(levels, "unsupported_model");
   }
 
-  private async setWorkerDefaults(next: BotWorkerDefaults, confirmFullAccess?: boolean) {
-    const previous = this.store.workerDefaults;
+  /** Shared with the workers of sessions, so they work without bots too. */
+  private get workerDefaults(): WorkerDefaultsInput {
+    return this.server.workerStore?.defaults ?? this.store.workerDefaults;
+  }
+
+  private async setWorkerDefaults(next: WorkerDefaultsInput, confirmFullAccess?: boolean) {
+    const shared = this.server.workerStore;
+    const previous = this.workerDefaults;
     requireBot(previous.version === next.version, "version_conflict");
     if ((next.codex.permissionMode === "fullAccess" && previous.codex.permissionMode !== "fullAccess") ||
-        (next.antigravity.permissionMode === "bypassPermissions" && previous.antigravity.permissionMode !== "bypassPermissions")) {
+        (next.antigravity.permissionMode === "bypassPermissions" && previous.antigravity.permissionMode !== "bypassPermissions") ||
+        (next.claude?.permissionMode === "bypassPermissions" && previous.claude?.permissionMode !== "bypassPermissions")) {
       requireBot(confirmFullAccess, "invalid_arguments");
     }
-    for (const provider of ["codex", "antigravity"] as const) {
-      await this.validateModel(provider, next[provider], previous[provider], "defaults");
+    for (const provider of ["claude", "codex", "antigravity"] as const) {
+      if (next[provider]) await this.validateModel(provider, next[provider], previous[provider], "defaults");
     }
-    requireBot(this.active, "disabled");
+    requireBot(this.active || shared, "disabled");
     // Commit against the original version after any asynchronous catalog read.
-    this.store.saveWorkerDefaults(next);
+    if (shared) {
+      shared.saveDefaults(next);
+      // The copy an older Bridge would read. The file saved above decides.
+      this.store.workerDefaults = botWorkerDefaults(shared.defaults);
+      if (this.store.available) {
+        try {
+          this.store.save();
+        } catch (error) {
+          console.error("[bots] Could not copy the worker defaults to the bot registry:", error);
+        }
+      }
+    } else {
+      const { version, codex, antigravity } = next;
+      this.store.saveWorkerDefaults({ version, codex, antigravity });
+    }
     // A list-wide invalidation also works before the very first bot exists.
     this.server.broadcast({ type: "bot_update", botId: "", reason: "worker_defaults" });
-    return { workerDefaults: this.store.workerDefaults };
+    return { workerDefaults: this.workerDefaults };
   }
 
   private async edit(cmd: Extract<BotCommand, { op: "create" | "update" }>) {
@@ -703,16 +731,22 @@ export class BotService {
   }
 
   async handle(cmd: BotCommand, ws: WebSocket): Promise<Record<string, unknown>> {
+    if (cmd.op === "workerDefaults") {
+      requireBot(this.active || this.server.workerStore, "disabled");
+      return { workerDefaults: this.workerDefaults };
+    }
+    if (cmd.op === "setWorkerDefaults") {
+      requireBot(this.active || this.server.workerStore, "disabled");
+      return this.setWorkerDefaults(cmd.workerDefaults, cmd.confirmFullAccess);
+    }
     requireBot(this.active, "disabled");
     this.reconcileScope();
     switch (cmd.op) {
       case "list":
         return {
           firstBot: !this.store.hasCreatedBot, bots: this.store.bots.map(bot => this.summary(bot)),
-          projects: this.scope.projects(), workerDefaults: this.store.workerDefaults,
+          projects: this.scope.projects(), workerDefaults: this.workerDefaults,
         };
-      case "setWorkerDefaults":
-        return this.setWorkerDefaults(cmd.workerDefaults, cmd.confirmFullAccess);
       case "notifications": {
         const token = this.server.botTokensByClient.get(ws);
         if (cmd.enabled) this.subscriptions.add(ws);
@@ -1050,8 +1084,6 @@ export class BotService {
           (turn.via === "reply" && turn.operation.callId) ? undefined :
         new TurnMemory(bot, this.scope.projects(bot), turn.via === "user" ? turn.text : undefined,
           sources, turn.via === "reply" ? turn.operation.target?.projectId : undefined);
-      let autoStartsInTurn = 0;
-      let autoSendsInTurn = 0;
       let projectRequested = false;
       const turnImages = turn.via === "user" && turn.files?.images ? new TurnImages(turn.files.images) : undefined;
       const repair = turn.via === "schedule" && turn.schedule.spec.timing.kind !== "once" && turn.schedule.error !== "script_tampered" &&
@@ -1128,20 +1160,7 @@ export class BotService {
             requireBot(!revised && workerProject && action.kind === "start" &&
               action.projectId === workerProject && isBotAutoExecuteEnabled(), "reports_are_read_only");
           }
-          const spawns = action.kind === "start" || action.kind === "resume";
-          const sends = action.kind === "send" || (action.kind === "resume" && !!action.prompt);
-          if (spawns && autoStartsInTurn >= MAX_AUTO_STARTS_PER_TURN) {
-            throw new BotError("auto_start_turn_limit");
-          }
-          if (sends && autoSendsInTurn >= MAX_AUTO_SENDS_PER_TURN) {
-            throw new BotError("auto_send_turn_limit");
-          }
-          const result = this.operations.executeAuto(bot, action, options);
-          if (result.executed && !result.duplicate) {
-            if (spawns && !result.reconnected) autoStartsInTurn++;
-            if (sends) autoSendsInTurn++;
-          }
-          return result;
+          return this.operations.executeAuto(bot, action, options);
         } : undefined,
         schedules: () => (repair ? [repair.schedule] : bot.schedules).map(scheduleView),
       });

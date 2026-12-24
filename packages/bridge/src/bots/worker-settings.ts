@@ -1,9 +1,10 @@
 import type { AntigravityCatalog } from "../antigravity-process.js";
 import { normalizeCodexReasoningEffortForModel } from "../codex-process.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
-import type { BotConfig, BotWorkerDefaults, BotWorkerSettings } from "./protocol.js";
-
-type Provider = BotConfig["provider"];
+import type { Provider } from "../parser.js";
+import { SdkProcess } from "../sdk-process.js";
+import type { SessionInfo } from "../session.js";
+import { type BotConfig, type BotWorkerDefaults, type BotWorkerSettings, requireBot } from "./protocol.js";
 
 /** Missing models and known models without advertised levels are distinct.
  * Never validate a bot against the synthetic levels used for manual sessions. */
@@ -13,6 +14,9 @@ export function botModelEfforts(
   model: string,
   catalog?: AntigravityCatalog,
 ): string[] | undefined {
+  if (provider === "claude") {
+    return server.claudeModels.includes(model) ? server.claudeModelEfforts[model] ?? [] : undefined;
+  }
   if (provider === "codex") {
     if (!server.codexModels.includes(model)) return;
     if (server.codexFallbackEffortModels.includes(model)) return [];
@@ -32,7 +36,7 @@ export function botModelEfforts(
  * Never copy defaults (or a fallback effort) into the bot's profile. */
 export function workerLaunchSettings(
   server: BridgeWebSocketServer,
-  provider: Provider,
+  provider: BotConfig["provider"],
   overrides: BotWorkerSettings | undefined,
   defaults: BotWorkerDefaults,
   catalog?: AntigravityCatalog,
@@ -52,4 +56,41 @@ export function workerLaunchSettings(
       ...(permissionMode && { permissionMode }),
     },
   };
+}
+
+/** ACP may silently keep the previous model or level on startup, and a policy
+ * may restrict a permission. Check before the first turn. */
+export function verifyLaunchedWorker(
+  session: SessionInfo,
+  expectedMode: string,
+  requested?: { model?: string; effort?: string },
+): void {
+  const proc = session.process;
+  if (session.provider === "claude") {
+    // Auto falls back where the account or the model has no Auto mode.
+    requireBot("permissionMode" in proc && (proc.permissionMode === expectedMode ||
+      (expectedMode === "auto" && proc.permissionMode === "acceptEdits")), "worker_failed");
+    return;
+  }
+  if (session.provider === "codex") {
+    if (expectedMode !== "fullAccess") {
+      // A resumed thread may retain a previous reviewer. The managed policy
+      // can further restrict Auto-review to manual approval.
+      requireBot("approvalsReviewer" in proc &&
+        (proc.approvalPolicy === "on-request" || proc.approvalPolicy === "untrusted") &&
+        (proc.approvalsReviewer === "user" ||
+          (expectedMode === "autoReview" && proc.codexPermissionsMode !== "default" &&
+            proc.approvalsReviewer === "auto_review")), "worker_failed");
+    }
+    return;
+  }
+  requireBot(
+    "waitUntilReady" in proc && "permissionMode" in proc && !(proc instanceof SdkProcess) && proc.permissionMode === expectedMode,
+    expectedMode === "auto" ? "auto_unavailable" : "worker_failed",
+  );
+  if (requested?.model) {
+    const actual = proc.settings;
+    requireBot(actual.model === requested.model || actual.baseModel === requested.model, "unsupported_model");
+    if (requested.effort) requireBot(actual.thoughtLevel === requested.effort, "unsupported_effort");
+  }
 }

@@ -493,7 +493,8 @@ export function isClaudeAutoModeUnavailableError(err: unknown): boolean {
     message.includes("disabled") ||
     message.includes("requires") ||
     message.includes("only available") ||
-    message.includes("not enabled")
+    message.includes("not enabled") ||
+    message.includes("turned off")
   );
 }
 

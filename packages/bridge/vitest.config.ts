@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -9,7 +11,13 @@ export default defineConfig({
     // Reading the session environment starts the developer's login shell; the
     // suites run on the test process environment instead.
     // Only bot tests with an isolated store should resume scheduled checks.
-    env: { BRIDGE_BOTS: "0", BRIDGE_SESSION_MESSAGING: "0", BRIDGE_SESSION_SHELL_ENV: "0" },
+    // The bot and worker registries never come from the developer's Bridge.
+    env: {
+      BRIDGE_BOTS: "0",
+      BRIDGE_SESSION_MESSAGING: "0",
+      BRIDGE_SESSION_SHELL_ENV: "0",
+      SOZORO_BOTS_DIR: join(tmpdir(), `sozoro-vitest-bots-${process.pid}`),
+    },
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

@@ -77,6 +77,7 @@ import { SessionToolRelay } from "./session-tool-relay.js";
 import type { WorkerImages } from "./bots/worker-images.js";
 import { WorkerMailbox, type WorkerHost } from "./bots/worker-mailbox.js";
 import { resolveSessionEnv } from "./session-shell-env.js";
+import type { WorkerOrigin } from "./workers/worker-origin.js";
 import type { WorktreeStore } from "./worktree-store.js";
 import {
   buildAutoRenameTranscript,
@@ -95,8 +96,21 @@ export interface WorktreeOptions {
   prepared?: { sessionId: string; setupErrors: string[] };
 }
 
+export interface SessionCreationOptions {
+  /** Keep the session hidden until `releaseDeferredProcessMessages`. */
+  deferProcessMessages?: boolean;
+  /** Started or resumed by a bot as its worker. */
+  botWorker?: boolean;
+  /** Started by another session with `start_worker`. */
+  sessionWorker?: boolean;
+  /** Goes on with a worker's conversation under a new id. */
+  continuesWorker?: boolean;
+}
+
 export interface SessionInfo {
   id: string;
+  /** Started by a bot or another session. A worker cannot start workers. */
+  isWorker?: boolean;
   /** All provider roots, including ad-hoc roots outside a saved project. */
   additionalRoots?: string[];
   process: SdkProcess | CodexProcess | AntigravityProcess;
@@ -241,6 +255,8 @@ export function providerLabel(provider: Provider): string {
 export interface SessionSummary {
   id: string;
   botOrigin?: { botId: string; operationId: string; name?: string; deleted: boolean; issue?: "failure" | "unknown" };
+  /** Who started this worker: a bot (the same as `botOrigin`) or a session. */
+  workerOrigin?: WorkerOrigin;
   provider: Provider;
   projectPath: string;
   claudeSessionId?: string;
@@ -617,6 +633,9 @@ export class SessionManager {
     null;
   private sessionDeliveryBlocked: ((sessionId: string) => boolean) | null =
     null;
+  private isKnownWorker:
+    | ((provider: Provider, conversationId: string) => boolean)
+    | null = null;
 
   /** Cache completion entities per provider and effective cwd. */
   private commandCache = new Map<
@@ -760,7 +779,7 @@ export class SessionManager {
     worktreeOpts?: WorktreeOptions,
     provider?: Provider,
     codexOptions?: CodexStartOptions,
-    creationOptions?: { deferProcessMessages?: boolean; botWorker?: boolean },
+    creationOptions?: SessionCreationOptions,
     antigravityOptions?: AntigravityStartOptions,
   ): string {
     if (worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath) {
@@ -859,8 +878,21 @@ export class SessionManager {
           ? antigravityOptions?.sessionId
           : options?.forkSession
             ? undefined
-            : options?.sessionId,
+            : (options?.sessionId ??
+              (options?.continueMode ? undefined : options?.newSessionId)),
     };
+    const launchedWorker =
+      creationOptions?.botWorker === true ||
+      creationOptions?.sessionWorker === true;
+    const resumedId =
+      effectiveProvider === "codex"
+        ? effectiveCodexOptions?.threadId
+        : session.claudeSessionId;
+    session.isWorker =
+      launchedWorker ||
+      creationOptions?.continuesWorker === true ||
+      (resumedId !== undefined &&
+        this.isKnownWorker?.(effectiveProvider, resumedId) === true);
     if (effectiveProvider === "codex") {
       this.seedCodexPastUserTurnUuidMap(session);
     }
@@ -1520,8 +1552,15 @@ export class SessionManager {
     }
 
     try {
-      const normal = effectiveProvider === "antigravity" && !this.sessionToolRelay
-        ? undefined : this.messenger?.toolsFor(id);
+      // A session's worker always gets the tools to answer with, also where
+      // Antigravity is left out of session messaging.
+      const excluded = effectiveProvider === "antigravity" && !this.sessionToolRelay;
+      const normal = excluded && !creationOptions?.sessionWorker
+        ? undefined
+        : this.messenger?.toolsFor(id, {
+            worker: session.isWorker,
+            replyOnly: excluded,
+          });
       const sessionTools = (creationOptions?.botWorker || (normal && effectiveProvider !== "claude"))
         ? this.workers.tools(id, normal, creationOptions?.botWorker)
         : normal;
@@ -1533,12 +1572,12 @@ export class SessionManager {
             : effectiveCodexOptions,
         );
       } else if (proc instanceof AntigravityProcess) {
-        const relay = creationOptions?.botWorker && !this.sessionToolRelay?.isReady
+        const relay = launchedWorker && !this.sessionToolRelay?.isReady
           ? this.workerRelay : this.sessionToolRelay;
         const relayed = sessionTools
-          ? relay?.register(creationOptions?.botWorker ? sessionTools : withAsyncQuestion(sessionTools))
+          ? relay?.register(launchedWorker ? sessionTools : withAsyncQuestion(sessionTools))
           : undefined;
-        if (creationOptions?.botWorker && !relayed) throw new Error("Worker relay is unavailable.");
+        if (launchedWorker && !relayed) throw new Error("Worker relay is unavailable.");
         if (relayed) this.sessionToolTokens.set(id, relayed.token);
         else if (sessionTools && this.sessionToolRelay) {
           console.warn(
@@ -1554,7 +1593,7 @@ export class SessionManager {
       } else {
         proc.start(
           effectiveCwd,
-          { ...options, sessionTools: creationOptions?.botWorker ? sessionTools : withAsyncQuestion(sessionTools) },
+          { ...options, sessionTools: launchedWorker ? sessionTools : withAsyncQuestion(sessionTools) },
         );
       }
     } catch (error) {
@@ -1706,6 +1745,26 @@ export class SessionManager {
     resolver: ((session: SessionInfo) => string[]) | null,
   ): void {
     this.sessionProjectRoots = resolver;
+  }
+
+  /**
+   * Conversations that were started as workers. A worker stays one when it is
+   * stopped and resumed from the history.
+   */
+  setKnownWorkers(
+    known: ((provider: Provider, conversationId: string) => boolean) | null,
+  ): void {
+    this.isKnownWorker = known;
+  }
+
+  isWorker(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+    return (
+      session.isWorker === true ||
+      (session.claudeSessionId !== undefined &&
+        this.isKnownWorker?.(session.provider, session.claudeSessionId) === true)
+    );
   }
 
   /** Sessions that must not get a message right now (for example a handoff). */
@@ -2030,7 +2089,7 @@ export class SessionManager {
         if (!session.process.isTurnActive) {
           return { ok: false, error: "Session is not running a turn." };
         }
-        session.process.steerInput(text);
+        session.process.steerInput(text, images);
       } else if (session.process instanceof AntigravityProcess) {
         if (
           !session.process.isRunning ||
@@ -2063,6 +2122,7 @@ export class SessionManager {
 
   private acceptsWorkerImages(session: SessionInfo): boolean {
     return session.process instanceof CodexProcess ||
+      session.process instanceof SdkProcess ||
       (session.process instanceof AntigravityProcess && session.process.supportsImages);
   }
 
@@ -2090,6 +2150,8 @@ export class SessionManager {
       if (images) {
         if (!session.process.sendInput(text, images)) return;
       } else session.process.sendInput(text);
+    } else if (images) {
+      session.process.dispatchInputWithImages(text, images);
     } else {
       session.process.dispatchInput(text);
     }

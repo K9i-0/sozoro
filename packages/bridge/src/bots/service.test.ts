@@ -488,7 +488,8 @@ describe("shared worker defaults", () => {
     for (const permissionMode of ["auto", "bypassPermissions", "acceptEdits"]) {
       expect(() => save({ ...defaults, codex: { ...defaults.codex, permissionMode } })).toThrow();
     }
-    expect(() => save({ ...defaults, claude: empty })).toThrow();
+    expect(() => save({ ...defaults, claude: { ...empty, permissionMode: "autoReview" } })).toThrow();
+    expect(() => save({ ...defaults, claude: { model: "opus" } })).toThrow();
     await expect(save({ ...defaults, codex: { ...empty, model: "flash" } })).rejects.toThrow("unsupported_model");
     await expect(save({ ...defaults, antigravity: { ...empty, model: "gpt-a" } })).rejects.toThrow("unsupported_model");
     await expect(save({ ...defaults, antigravity: { ...empty, effort: "low" } })).rejects.toThrow("unsupported_effort");
@@ -1028,19 +1029,29 @@ describe("bot coordination", () => {
   });
 
   it("accounts for reservations when limiting concurrent workers", async () => {
-    const { command, bot, store } = await fixture();
+    const { command, bot, store, server } = await fixture();
     const start = { kind: "start", provider: "codex", projectId: "project", prompt: "Work", useWorktree: false } as const;
-    for (const global of [false, true]) {
+    const run = async (reserved: number, sessionWorkers = 0) => {
       store.operations.length = 0;
-      for (let i = 0; i < (global ? 8 : 3); i++) store.operations.push({
-        id: randomUUID(), action: start, status: "starting", botId: global ? randomUUID() : bot.id,
+      for (let i = 0; i < reserved; i++) store.operations.push({
+        id: randomUUID(), action: start, status: "starting", botId: i % 2 ? randomUUID() : bot.id,
         createdAt: 0, updatedAt: 0,
       });
+      server.sessionWorkers = {
+        activeWorkerIds: () => new Set(Array.from({ length: sessionWorkers }, (_, i) => "session-worker-" + i)),
+      };
       await command("execute", { operationId: randomUUID(), action: start });
-      expect(store.operations.at(-1)).toMatchObject({
-        status: "failure", error: global ? "bridge_worker_limit" : "bot_worker_limit",
-      });
-    }
+      return store.operations.at(-1)?.error;
+    };
+    // One limit for the whole Bridge, none per bot.
+    expect(await run(19)).toBeUndefined();
+    expect(await run(20)).toBe("bridge_worker_limit");
+    // The workers of sessions count too.
+    expect(await run(10, 9)).toBeUndefined();
+    expect(await run(10, 10)).toBe("bridge_worker_limit");
+    vi.stubEnv("BRIDGE_MAX_WORKERS", "2");
+    expect(await run(2)).toBe("bridge_worker_limit");
+    expect(await run(1)).toBeUndefined();
   });
 
   it("cancels stale content, prevents double starts, and leaves uncertain operations reviewable across restart", async () => {

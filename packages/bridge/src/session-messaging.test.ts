@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SESSION_MESSAGE_HEADER,
   READ_SESSION_ENTRY_MAX_LENGTH,
@@ -15,6 +15,7 @@ import {
   type SessionRef,
   type SessionReplyOutcome,
   type SessionTranscriptEntry,
+  type SessionWorkerHost,
 } from "./session-messaging.js";
 
 interface FakeSession extends SessionRef {
@@ -1083,5 +1084,118 @@ describe("SessionMessenger", () => {
     expect(b.delivered[0]).toContain("goes back to it as the reply");
     expect(messenger.callTool("a", "nope", {}).isError).toBe(true);
     expect(messenger.callTool("gone", "list_sessions", {}).isError).toBe(true);
+  });
+});
+
+describe("workers of a session", () => {
+  function workerSetup(closesCompleted = true) {
+    const env = setup();
+    const parent = env.add("parent", { free: false, status: "running", steerable: true });
+    const worker = env.add("worker", { provider: "codex", projectRoots: ["/other"] });
+    const host = {
+      isWorker: (id: string) => id === "worker",
+      owns: (id: string, workerId: string) => id === "parent" && workerId === "worker",
+      closesCompleted,
+      start: vi.fn(async () => ({ text: "started" })),
+      stop: vi.fn(() => ({ text: "stopped" })),
+      completed: vi.fn(),
+      projects: () => "Projects: x",
+    } satisfies SessionWorkerHost;
+    env.messenger.setWorkerHost(host);
+    return { ...env, parent, worker, host };
+  }
+  const names = (tools: { definitions: readonly { name: string }[] }) =>
+    tools.definitions.map(({ name }) => name);
+  const base = SESSION_TOOL_DEFINITIONS.map(({ name }) => name);
+
+  it("gives the control tools to ordinary sessions and the completion tool to workers", () => {
+    const { messenger } = workerSetup();
+    expect(names(messenger.toolsFor("parent"))).toEqual([...base, "start_worker", "stop_worker"]);
+    expect(names(messenger.toolsFor("worker", { worker: true }))).toEqual([...base, "mark_worker_complete"]);
+    expect(names(messenger.toolsFor("worker", { worker: true, replyOnly: true }))).toEqual([
+      "send_message", "reply_later", "mark_worker_complete",
+    ]);
+    // Without a host nothing changes.
+    expect(names(setup().messenger.toolsFor("a"))).toEqual(base);
+    for (const name of ["start_worker", "stop_worker", "mark_worker_complete"]) {
+      expect(isSessionToolDisplayName(`mcp__sozoro__${name}`)).toBe(true);
+    }
+  });
+
+  it("refuses nested workers when the tool is called anyway", async () => {
+    const { messenger, host } = workerSetup();
+    const refused = { text: "Workers cannot start nested workers.", isError: true };
+    // As a Codex thread with the tools of an ordinary session would do.
+    const tools = messenger.toolsFor("worker");
+    expect(await tools.call("start_worker", {})).toEqual(refused);
+    expect(await tools.call("stop_worker", { session: "x" })).toEqual(refused);
+    expect(host.start).not.toHaveBeenCalled();
+    expect(host.stop).not.toHaveBeenCalled();
+    expect(await messenger.toolsFor("parent").call("start_worker", { a: 1 })).toEqual({ text: "started" });
+    expect(host.start).toHaveBeenCalledWith("parent", { a: 1 });
+  });
+
+  it("lists the projects for the sessions that can start workers", () => {
+    const { messenger } = workerSetup();
+    expect(messenger.listSessions("parent").text).toContain("Projects: x");
+    expect(messenger.listSessions("worker").text).not.toContain("Projects: x");
+  });
+
+  it("delivers the first task, links the projects and returns the answer", () => {
+    const { messenger, worker, parent, finishTurn, host } = workerSetup();
+    // Before: the sessions cannot address each other.
+    expect(messenger.send("parent", "worker", "hi", true).isError).toBe(true);
+    expect(messenger.startAssignment("parent", "worker", "Do it", "id-1")).toBe(true);
+    expect(worker.delivered[0]).toMatch(/^\[sozoro message from "parent" /);
+    expect(worker.delivered[0]).toMatch(/mark_worker_complete with this worker-assignment id .* worker-assignment=id-1\]$/);
+    finishTurn("worker");
+    expect(parent.steered[0]).toContain("answer from worker");
+    // It was never marked complete.
+    expect(host.completed).not.toHaveBeenCalled();
+    expect(messenger.send("parent", "worker", "more", true).isError).toBeUndefined();
+    expect(worker.delivered[1]).toMatch(/worker-assignment=[0-9a-f-]{36}\]$/);
+  });
+
+  it("fails the first task instead of leaving it in the inbox", () => {
+    const { messenger, worker } = workerSetup();
+    worker.free = false;
+    expect(messenger.startAssignment("parent", "worker", "Do it", "id-1")).toBe(false);
+    expect(messenger.inbox("worker")).toEqual([]);
+    expect(messenger.send("parent", "worker", "hi", true).isError).toBe(true);
+  });
+
+  it("reports a completed assignment only after its regular answer", () => {
+    const { messenger, worker, finishTurn, host } = workerSetup();
+    const mark = (operationId: string) =>
+      messenger.callTool("worker", "mark_worker_complete", { operationId });
+    expect(mark("id-1").isError).toBe(true);
+    messenger.startAssignment("parent", "worker", "Do it", "id-1");
+    expect(mark("other").isError).toBe(true);
+    expect(mark("id-1").isError).toBeUndefined();
+    finishTurn("worker");
+    expect(host.completed).toHaveBeenCalledExactlyOnceWith("worker", 1, "id-1");
+
+    // An interrupted, a failed and a postponed turn leave it open.
+    const next = () => {
+      messenger.send("parent", "worker", "more", true);
+      return worker.delivered.at(-1)!.match(/worker-assignment=([^\]]+)\]$/)![1];
+    };
+    mark(next());
+    messenger.onInterrupted("worker");
+    finishTurn("worker");
+    mark(next());
+    worker.reply = { kind: "error" };
+    finishTurn("worker");
+    mark(next());
+    messenger.replyLater("worker");
+    finishTurn("worker");
+    expect(host.completed).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask for the completion mark when workers stay open", () => {
+    const { messenger, worker } = workerSetup(false);
+    messenger.startAssignment("parent", "worker", "Do it", "id-1");
+    expect(worker.delivered[0]).not.toContain("mark_worker_complete");
+    expect(worker.delivered[0]).toMatch(/ worker-assignment=id-1\]$/);
   });
 });

@@ -1,5 +1,5 @@
 import {
-  formatSessionMessage, SESSION_TOOL_DEFINITIONS, sessionMessageName,
+  formatSessionMessage, MARK_WORKER_COMPLETE_DEFINITION, SESSION_TOOL_DEFINITIONS, sessionMessageName,
   type SessionMessengerHost, type SessionPeer, type SessionToolHost,
   type SessionReplyOutcome,
 } from "../session-messaging.js";
@@ -213,14 +213,13 @@ export class WorkerMailbox {
     const base = normal?.definitions ?? SESSION_TOOL_DEFINITIONS.filter(d =>
       d.name === "reply_later" || d.name === "send_message");
     return {
-      definitions: botWorker ? [...base, {
-        name: "mark_worker_complete",
-        description: "Mark the current bot assignment fully complete before your final answer. This can close the worker after one minute. Never use during a discussion or while waiting for input or replies.",
-        params: { operationId: { type: "string", required: true, description: "Current bot-operation id." } },
-      }] : base,
+      definitions: botWorker
+        ? [...base.filter(d => d.name !== MARK_WORKER_COMPLETE_DEFINITION.name), MARK_WORKER_COMPLETE_DEFINITION]
+        : base,
       call: async (name, args) => {
         const active = this.active.get(id);
-        if (botWorker && name === "mark_worker_complete") {
+        // A bot's worker can also hold an assignment of a session, or none.
+        if (botWorker && name === "mark_worker_complete" && (active || !normal)) {
           if (!active?.completed || active.operationId !== args.operationId ||
             active.interrupted || active.later || !active.allowed()) {
             return { text: "No eligible assignment. Leave the session open.", isError: true };

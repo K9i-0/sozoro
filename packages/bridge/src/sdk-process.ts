@@ -374,7 +374,13 @@ export function resolvePermissionMode(
 export type StartLimits = Pick<StartOptions, "fallbackModel" | "maxTurns" | "maxBudgetUsd">;
 
 export interface StartOptions {
+  /** The conversation to resume. */
   sessionId?: string;
+  /**
+   * UUID for a new conversation, chosen by the Bridge so that the id is known
+   * before the first prompt. Ignored when resuming or continuing one.
+   */
+  newSessionId?: string;
   continueMode?: boolean;
   permissionMode?: PermissionMode;
   model?: string;
@@ -434,7 +440,7 @@ export function buildSessionToolServer(host: SessionToolHost): {
         };
       },
       {
-        // Two small tools: keep them visible instead of behind tool search.
+        // A few small tools: keep them visible instead of behind tool search.
         alwaysLoad: true,
         ...(definition.readOnly
           ? { annotations: { readOnlyHint: true } }
@@ -1164,6 +1170,10 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   // User message channel
   private userMessageResolve: ((msg: SDKUserMsg) => void) | null = null;
   private stopped = false;
+  private readonly readyWaiters = new Set<{
+    resolve: () => void;
+    reject: (error: Error) => void;
+  }>();
 
   private pendingInputQueue: Array<{ text: string; images?: Array<{ base64: string; mimeType: string }> }> = [];
   /** Mid-turn messages waiting for the SDK to pull the next prompt. */
@@ -1299,6 +1309,38 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     return this.queryInstance !== null;
   }
 
+  /**
+   * Resolves once the session takes its first prompt: the SDK waits for input
+   * and the auth source is classified. Claude Code reports `system/init` only
+   * after a prompt, so there is no event to wait for instead. Rejects when the
+   * session cannot start or stops first.
+   */
+  async waitUntilReady(): Promise<void> {
+    if (!canStartClaudeSdk()) throw new Error(CLAUDE_OAUTH_OPT_IN_MESSAGE);
+    if (!this.queryInstance) throw new Error("Claude session is not running");
+    const query = this.queryInstance;
+    if (!this.userMessageResolve) {
+      await new Promise<void>((resolve, reject) => {
+        this.readyWaiters.add({ resolve, reject });
+      });
+    }
+    await this.authResolution;
+    if (this.stopped || this.queryInstance !== query) {
+      throw new Error("Claude session stopped before it was ready");
+    }
+    // The same step as the init timeout, without its delay.
+    if (this._status === "starting") this.setStatus("idle");
+  }
+
+  private settleReadyWaiters(error?: Error): void {
+    const waiters = [...this.readyWaiters];
+    this.readyWaiters.clear();
+    for (const { resolve, reject } of waiters) {
+      if (error) reject(error);
+      else resolve();
+    }
+  }
+
   start(projectPath: string, options?: StartOptions): void {
     if (this.queryInstance) {
       this.stop();
@@ -1408,6 +1450,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
           ? { additionalDirectories: options.additionalDirectories }
           : {}),
         resume: options?.sessionId,
+        ...(options?.newSessionId && !options.sessionId && !options.continueMode
+          ? { sessionId: options.newSessionId }
+          : {}),
         // With both flags the CLI ignores resume and loads the newest
         // conversation in the directory, which can be another session.
         continue: options?.sessionId ? undefined : options?.continueMode,
@@ -1813,15 +1858,19 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   /**
    * Update permission mode for the current session.
    * Idle changes are retained and applied when the next query starts.
+   * Returns the mode Claude Code says is in effect, when it names one.
    */
-  async setPermissionMode(mode: PermissionMode): Promise<void> {
+  async setPermissionMode(mode: PermissionMode): Promise<PermissionMode | undefined> {
     const generation = this.permissionModeGeneration;
+    let effective: PermissionMode | undefined;
     const update = this.permissionModeUpdates.then(async () => {
       if (generation !== this.permissionModeGeneration) return;
 
       const queryInstance = this.queryInstance;
       if (queryInstance) {
-        await queryInstance.setPermissionMode(mode);
+        effective = (await queryInstance.setPermissionMode(mode))?.mode as
+          | PermissionMode
+          | undefined;
         if (
           generation !== this.permissionModeGeneration ||
           queryInstance !== this.queryInstance
@@ -1838,7 +1887,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
       });
     });
     this.permissionModeUpdates = update.catch(() => {});
-    return update;
+    await update;
+    return effective;
   }
 
   /**
@@ -2029,6 +2079,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
       }
       const msg = await new Promise<SDKUserMsg>((resolve) => {
         this.userMessageResolve = resolve;
+        this.settleReadyWaiters();
       });
       if (this.stopped) break;
       yield msg;
@@ -3044,6 +3095,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
 
   /** Emit session_end at most once per session lifecycle. */
   private emitSessionEnd(): void {
+    this.settleReadyWaiters(
+      new Error("Claude session stopped before it was ready"),
+    );
     if (this.sessionEndEmitted) return;
     this.sessionEndEmitted = true;
     this.emit("session_end");

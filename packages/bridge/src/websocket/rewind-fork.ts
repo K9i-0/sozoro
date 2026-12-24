@@ -293,6 +293,7 @@ export async function rewindCodexConversation(
   }
 
   const projectPath = session.projectPath;
+  const continuesWorker = server.sessionManager.isWorker?.(sessionId) === true;
   const codexSettings = session.codexSettings;
   const workspace = workspaceForRuntimeSession(server, session);
   const worktreeOpts: WorktreeOptions | undefined = session.worktreePath
@@ -346,9 +347,11 @@ export async function rewindCodexConversation(
       ...(codexSettings ?? {}),
       threadId: forked?.threadId,
     } as CodexStartOptions),
+    ...(continuesWorker ? [{ continuesWorker }] : []),
   );
   attachWorkspaceToRuntimeSession(server, newSessionId, workspace);
   const newSession = server.sessionManager.get(newSessionId);
+  if (newSession) server.sessionWorkers?.continueAs(threadId, newSession);
 
   onRewound?.();
   server.send(ws, {

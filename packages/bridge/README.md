@@ -54,6 +54,7 @@ sozoro-bridge --version
 | `BRIDGE_NOTIFY_GOAL_TURN_COMPLETED` | `false` | Set exactly to `true` to notify intermediate Codex turns while a Goal is active. Goal completion, blockers, limits, approvals and errors remain enabled. Read at session creation; restart Bridge to apply to all sessions. |
 | `BRIDGE_SESSION_MESSAGING` | Enabled | Lets the agent sessions of one project message each other, and a session of another project once you mention it with `@name` (`list_sessions` / `send_message` / `read_session` / `reply_later` tools), so one session can start a turn in another without the user. Set to `0` to turn it off. Read at startup; applies to sessions started afterwards. Was off by default before this became the default |
 | `BRIDGE_SESSION_MESSAGING_EXCLUDE_ANTIGRAVITY` | Disabled | Set to `1` to keep Antigravity sessions from getting the session messaging tools |
+| `BRIDGE_MAX_WORKERS` | `20` | Maximum number of worker sessions busy at once, counting those started by bots and by other sessions |
 | `BRIDGE_HOST` | `0.0.0.0` | Bind address |
 | `BRIDGE_API_KEY` | (generated) | API key clients must present. Without it, a key is generated once and stored in `~/.ccpocket/bridge-api-key` (mode `0600`) |
 | `BRIDGE_INSECURE_NO_AUTH` | (none) | Set to `1` (or pass `--insecure-no-auth`) to disable API key authentication. Not recommended |
