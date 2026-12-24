@@ -2576,6 +2576,7 @@ void main() {
         'new_session_tabs',
         'enabled_models',
         'model_picker_style',
+        'agent_worker_defaults',
         'ai_settings_files',
         'antigravity_permissions',
         'auto_rename_codex',
@@ -2628,6 +2629,10 @@ void main() {
       expect(ids('ボット'), contains('bot_display'));
       expect(ids('bot 推論'), ['bot_worker_defaults']);
       expect(ids('bot 権限'), ['bot_worker_defaults']);
+      expect(ids('worker defaults'), [
+        'agent_worker_defaults',
+        'bot_worker_defaults',
+      ]);
       expect(ids('bot order'), ['bot_reorder']);
       expect(settingsEntryById('bot_display')?.category, SettingsCategory.bot);
       expect(ids('git landscape'), ['git_diff_auto_landscape']);

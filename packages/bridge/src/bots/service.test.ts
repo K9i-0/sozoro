@@ -18,6 +18,12 @@ import { BotStore } from "./store.js";
 import { WorkerMailbox } from "./worker-mailbox.js";
 import { type BotConfig, type BotTarget, commandSchema } from "./protocol.js";
 
+// Never read the conversations of the person who runs the tests.
+vi.mock("../sessions-index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions-index.js")>()),
+  getAllRecentSessions: vi.fn(async () => ({ sessions: [], hasMore: false })),
+}));
+
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const f of cleanup.splice(0)) f();
@@ -798,7 +804,7 @@ describe("bot coordination", () => {
     expect(readFileSync(join(store.root, bot.id, "MEMORY.md"), "utf8")).toContain("日報");
   });
 
-  it("does not store failed answers, one-turn shares or worker instructions as preferences", async () => {
+  it("does not store failed answers or worker instructions as preferences", async () => {
     const { command, bot, run, workers, message, config } = await fixture();
     await command("update", { version: bot.version, config: { ...config, projectIds: ["project", "other"] } });
     run.mockImplementationOnce(async (_, tools) => {
@@ -808,14 +814,6 @@ describe("bot coordination", () => {
     await command("chat", { text: "concise", messageId: "first" });
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(bot.notes).toBeUndefined();
-    run.mockImplementationOnce(async (_, tools) => {
-      expect((await tools.call("forget", { ids: "a" })).text).toContain("reports_are_read_only");
-      expect((await tools.call("remember", { kind: "role", text: "shared" })).isError).toBe(true);
-      return "ok";
-    });
-    await command("chat", { text: "shared", messageId: "next", shareClaude: ["claude"] });
-    await vi.waitFor(() => expect(bot.busy).toBe(false));
-    expect(bot.messages.at(-1)?.text).toBe("ok");
     run.mockImplementationOnce(async (_, tools) => {
       expect((await tools.call("forget", { ids: "a" })).text).toContain("reports_are_read_only");
       expect((await tools.call("remember", { kind: "role", text: "result" })).isError).toBe(true);
@@ -839,9 +837,9 @@ describe("bot coordination", () => {
     const folders = service.scope.projects().filter(p => p.folderPath);
     expect(folders.map(p => p.folderPath)).toEqual([home, other, recent]);
     await command("update", { version: bot.version, config: { ...config, projectIds: [folders[0].id, folders[2].id] } });
-    expect(service.scope.targets(bot).map(t => t.sessionId)).toEqual(["worker"]);
+    expect(service.scope.targets(bot).map(t => t.sessionId)).toEqual(["worker", "claude"]);
     server.pendingSessionWorkspaces.set(worker.id, { kind: "project", projectId: "project", rootPaths: [home, other] });
-    expect(service.scope.targets(bot)).toEqual([]);
+    expect(service.scope.targets(bot).map(t => t.sessionId)).toEqual(["claude"]);
     expect(service.scope.projects(bot).map(p => p.folderPath)).toEqual([home, recent]);
     rmSync(recent, { recursive: true });
     symlinkSync(other, recent);
@@ -875,16 +873,15 @@ describe("bot coordination", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("scopes live targets by all roots and allows Claude only by explicit id for Codex", async () => {
+  it("scopes live targets by all roots, Claude sessions included, for bots of both providers", async () => {
     const { bot, service, command, server, config, root, store } = await fixture();
     const targets = service.scope.targets(bot);
-    expect(targets.map(t => t.sessionId)).toEqual(["worker"]);
+    expect(targets.map(t => t.sessionId)).toEqual(["worker", "claude"]);
+    expect(targets[1]).toMatchObject({ provider: "claude", canSend: true, owned: false, lastMessage: "private-claude" });
     const detail = await command("get");
-    expect((detail.targets as BotTarget[]).find(t => t.provider === "claude")?.lastMessage).toBeUndefined();
+    expect((detail.targets as BotTarget[]).map(t => t.sessionId)).toEqual(["worker", "claude"]);
     expect(JSON.stringify(detail)).not.toContain("private-other");
-    expect(service.scope.targets(bot, new Set(["claude"]))[1]).toMatchObject({ provider: "claude", canSend: false });
-    expect(service.scope.targets({ ...bot, provider: "antigravity" }, new Set(["claude"]))).toEqual(targets.map(t =>
-      expect.objectContaining({ sessionId: t.sessionId })));
+    expect(service.scope.targets({ ...bot, provider: "antigravity" }).map(t => t.sessionId)).toEqual(["worker", "claude"]);
     expect(isPathAllowed(server, store.folder(bot.id))).toBe(false);
     symlinkSync(store.folder(bot.id), join(root, "link"), "junction");
     expect(isPathAllowed(server, join(root, "link"))).toBe(false);
@@ -1023,7 +1020,7 @@ describe("bot coordination", () => {
       await command("chat", { messageId: "query-" + detail, text: "Status?" });
       await vi.waitFor(() => expect(bot.busy).toBe(false));
       const sources = bot.messages.at(-1)?.sources;
-      expect(sources?.map(source => source.sessionId)).toEqual(detail ? ["second"] : ["worker", "second"]);
+      expect(sources?.map(source => source.sessionId)).toEqual(detail ? ["second"] : ["worker", "claude", "second"]);
       expect(JSON.stringify(sources)).not.toContain("private-");
     }
   });
@@ -1245,7 +1242,10 @@ describe("bot coordination", () => {
     const start = { kind: "start", prompt: "hello", projectId: "project", useWorktree: false };
     const validate = (action: unknown) => commandSchema.safeParse({ op: "propose", botId: randomUUID(), action }).success;
     expect(validate(start)).toBe(false);
-    expect(validate({ ...start, provider: "claude" })).toBe(false);
+    expect(validate({ ...start, provider: "claude" })).toBe(true);
+    expect(validate({ ...start, provider: "gemini" })).toBe(false);
+    // A bot itself does not run on Claude.
+    expect(commandSchema.safeParse({ op: "create", config: { name: "A", provider: "claude", projectIds: [] } }).success).toBe(false);
     expect(validate({ ...start, provider: "codex", prompt: "x".repeat(12001) })).toBe(false);
     expect(validate({ kind: "watch", watch: { command: "sh" } })).toBe(false);
   });
@@ -1257,6 +1257,7 @@ describe("bot persona (bot_persona_v1)", () => {
     expect(service.capabilities).toEqual([
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
       "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1", "bot_worker_defaults_v1",
+      "bot_claude_workers_v1",
     ]);
     expect(await request({ op: "list" })).toMatchObject({ bots: [{ persona: "" }] });
     expect(readFileSync(join(store.folder(bot.id), "SOUL.md"), "utf8")).toBe("");
@@ -1323,9 +1324,10 @@ describe("bot persona (bot_persona_v1)", () => {
     await vi.waitFor(() => expect(bot.busy).toBe(false));
     expect(bot.persona).toBe("敬語で簡潔に");
 
-    // Shared Claude turn cannot remember persona
+    // An older app may still share a Claude session. It is an ordinary turn.
     run.mockImplementationOnce(async (_prompt, tools) => {
-      expect((await tools.call("remember", { kind: "persona", text: "shared" })).isError).toBe(true);
+      const { sessions } = JSON.parse((await tools.call("list_sessions", {})).text);
+      expect(sessions.map((s: BotTarget) => s.sessionId)).toContain("claude");
       return "ok";
     });
     await command("chat", { messageId: "u3", text: "shared", shareClaude: ["claude"] });

@@ -6,7 +6,7 @@ import '../../bots/bot_list.dart';
 import '../../bots/bot_models.dart';
 import '../../bots/bot_settings_tile.dart';
 import '../../bots/bot_ui.dart';
-import '../../bots/bot_worker_defaults_editor.dart';
+import '../../bots/bot_worker_defaults_tile.dart';
 import '../../bots/state/bot_cubit.dart';
 import '../models/settings_catalog.dart';
 import '../widgets/settings_tiles.dart';
@@ -48,7 +48,6 @@ class _SharedBotSettings extends StatelessWidget {
     final cubit = context.watch<BotCubit?>();
     final state = cubit?.state;
     final id = cubit?.bridgeId;
-    final defaults = state?.workerDefaults;
     final disabled =
         state != null && !state.checkingSupport && !state.supported;
     final String? notice;
@@ -89,21 +88,8 @@ class _SharedBotSettings extends StatelessWidget {
         ),
         SettingsItem(
           id: SettingsEntryIds.botWorkerDefaults,
-          child: SettingsNavTile(
-            key: const ValueKey('bot_worker_defaults'),
-            icon: Icons.tune_rounded,
-            title: Text(l.botWorkerDefaults),
-            subtitle: notice != null
-                ? null
-                : defaults == null
-                ? l.botUpdate
-                : l.botWorkerDefaultsSummary,
-            onTap: notice == null && id != null && defaults != null
-                ? () => showBotEditor<void>(
-                    context,
-                    BotWorkerDefaultsEditor(bridgeId: id, initial: defaults),
-                  )
-                : null,
+          child: const BotWorkerDefaultsTile(
+            tileKey: ValueKey('bot_worker_defaults'),
           ),
         ),
         if (disabled && onOpenLocalBridge != null)

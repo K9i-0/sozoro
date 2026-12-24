@@ -4,7 +4,14 @@ import type { BridgeWebSocketServer } from "../websocket.js";
 import type { Provider } from "../parser.js";
 import { SdkProcess } from "../sdk-process.js";
 import type { SessionInfo } from "../session.js";
-import { type BotConfig, type BotWorkerDefaults, type BotWorkerSettings, requireBot } from "./protocol.js";
+import { isClaudeAutoModeUnavailableError } from "../websocket/shared.js";
+import { type BotWorkerSettings, requireBot, type WorkerDefaultsInput } from "./protocol.js";
+
+/** The model an effort belongs to when none is chosen. Only Claude has a
+ * model that stands for its own default. */
+export function modelForEffort(provider: Provider, model: string | undefined): string | undefined {
+  return model || (provider === "claude" ? "default" : undefined);
+}
 
 /** Missing models and known models without advertised levels are distinct.
  * Never validate a bot against the synthetic levels used for manual sessions. */
@@ -36,19 +43,21 @@ export function botModelEfforts(
  * Never copy defaults (or a fallback effort) into the bot's profile. */
 export function workerLaunchSettings(
   server: BridgeWebSocketServer,
-  provider: BotConfig["provider"],
+  provider: Provider,
   overrides: BotWorkerSettings | undefined,
-  defaults: BotWorkerDefaults,
+  defaults: WorkerDefaultsInput,
   catalog?: AntigravityCatalog,
 ): BotWorkerSettings | undefined {
   const own = overrides?.[provider];
   const shared = defaults[provider];
-  const model = own?.model || shared.model;
-  const supports = (effort: string) => model && botModelEfforts(server, provider, model, catalog)?.includes(effort);
+  const model = own?.model || shared?.model;
+  const effortModel = modelForEffort(provider, model);
+  const supports = (effort: string) => effortModel &&
+    botModelEfforts(server, provider, effortModel, catalog)?.includes(effort);
   const effort = own?.effort && (own.model || supports(own.effort)) ? own.effort
-    : shared.effort && (shared.model === model || supports(shared.effort)) ? shared.effort : undefined;
-  const permissionMode = own?.permissionMode || shared.permissionMode;
-  if (!model && !permissionMode) return;
+    : shared?.effort && (shared.model === model || supports(shared.effort)) ? shared.effort : undefined;
+  const permissionMode = own?.permissionMode || shared?.permissionMode;
+  if (!model && !effort && !permissionMode) return;
   return {
     [provider]: {
       ...(model && { model }),
@@ -93,4 +102,19 @@ export function verifyLaunchedWorker(
     requireBot(actual.model === requested.model || actual.baseModel === requested.model, "unsupported_model");
     if (requested.effort) requireBot(actual.thoughtLevel === requested.effort, "unsupported_effort");
   }
+}
+
+/**
+ * Claude Code starts in another mode by itself where Auto mode is not
+ * available, and says so only when the mode is set again. A worker then
+ * accepts edits and asks for the rest.
+ */
+export async function settleClaudeAutoMode(process: SdkProcess): Promise<void> {
+  try {
+    const effective = await process.setPermissionMode("auto");
+    if (effective === undefined || effective === "auto") return;
+  } catch (error) {
+    if (!isClaudeAutoModeUnavailableError(error)) throw error;
+  }
+  await process.setPermissionMode("acceptEdits");
 }

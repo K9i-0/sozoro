@@ -123,6 +123,7 @@ class BotAdvancedSettings extends StatelessWidget {
     this.workerDefaults,
     this.savedWorkerSettings,
     required this.canSetEffort,
+    this.canUseClaude = false,
     required this.enabled,
     required this.onBotPermissionChanged,
     required this.onWorkerSettingsChanged,
@@ -134,6 +135,7 @@ class BotAdvancedSettings extends StatelessWidget {
   final BotWorkerSettings? workerDefaults;
   final BotWorkerSettings? savedWorkerSettings;
   final bool canSetEffort;
+  final bool canUseClaude;
   final bool enabled;
   final ValueChanged<String> onBotPermissionChanged;
   final ValueChanged<BotWorkerSettings> onWorkerSettingsChanged;
@@ -154,29 +156,27 @@ class BotAdvancedSettings extends StatelessWidget {
       botProvider,
       effectiveBotPerm,
     );
-    final codexWorkerPerm = normalizeWorkerPermissionForDisplay(
-      Provider.codex,
-      workerSettings.codex.permissionMode,
-      inherited: workerDefaults?.codex.permissionMode ?? '',
-      codexAutoReviewDisabled: codexAutoReviewDisabled,
-    );
-    final agyWorkerPerm = normalizeWorkerPermissionForDisplay(
-      Provider.antigravity,
-      workerSettings.antigravity.permissionMode,
-      inherited: workerDefaults?.antigravity.permissionMode ?? '',
-    );
+    final workers = [
+      for (final provider in BotWorkerSettings.providers(claude: canUseClaude))
+        (
+          provider,
+          workerSettings[provider],
+          normalizeWorkerPermissionForDisplay(
+            provider,
+            workerSettings[provider].permissionMode,
+            inherited: workerDefaults?[provider].permissionMode ?? '',
+            codexAutoReviewDisabled: codexAutoReviewDisabled,
+          ),
+        ),
+    ];
     final hasAnyFullAccess =
         botFullAccess ||
-        codexWorkerPerm == CodexPermissionsMode.fullAccess.value ||
-        agyWorkerPerm == PermissionMode.bypassPermissions.value;
+        workers.any((w) => isBotFullAccessPermission(w.$1, w.$3));
 
     final summaryParts = <String>[
       if (botFullAccess)
         'Bot · ${_permissionLabel(botProvider, effectiveBotPerm)}',
-      for (final (provider, settings, permission) in [
-        (Provider.codex, workerSettings.codex, codexWorkerPerm),
-        (Provider.antigravity, workerSettings.antigravity, agyWorkerPerm),
-      ])
+      for (final (provider, settings, permission) in workers)
         if (isBotFullAccessPermission(provider, permission) ||
             !settings.isDefault)
           '${provider.label} · ${_workerSummary(l, provider, settings, permission)}',
@@ -234,32 +234,22 @@ class BotAdvancedSettings extends StatelessWidget {
                   : '${l.botWorkerSettingsHint}\n${l.botWorkerInheritHint}',
             ),
             const SizedBox(height: 10),
-            BotWorkerProviderSection(
-              provider: Provider.codex,
-              keyPrefix: 'bot_worker_codex',
-              settings: workerSettings.codex,
-              inherited: workerDefaults?.codex,
-              savedEffort: savedWorkerSettings?.codex.effort,
-              canSetEffort: canSetEffort,
-              codexAutoReviewDisabled: codexAutoReviewDisabled,
-              enabled: enabled,
-              onChanged: (next) =>
-                  onWorkerSettingsChanged(workerSettings.copyWith(codex: next)),
-            ),
-            const SizedBox(height: 14),
-            BotWorkerProviderSection(
-              provider: Provider.antigravity,
-              keyPrefix: 'bot_worker_antigravity',
-              settings: workerSettings.antigravity,
-              inherited: workerDefaults?.antigravity,
-              savedEffort: savedWorkerSettings?.antigravity.effort,
-              canSetEffort: canSetEffort,
-              codexAutoReviewDisabled: codexAutoReviewDisabled,
-              enabled: enabled,
-              onChanged: (next) => onWorkerSettingsChanged(
-                workerSettings.copyWith(antigravity: next),
+            for (final (index, (provider, settings, _)) in workers.indexed) ...[
+              if (index > 0) const SizedBox(height: 14),
+              BotWorkerProviderSection(
+                provider: provider,
+                keyPrefix: 'bot_worker_${provider.value}',
+                settings: settings,
+                inherited: workerDefaults?[provider],
+                savedEffort: savedWorkerSettings?[provider].effort,
+                canSetEffort: canSetEffort,
+                codexAutoReviewDisabled: codexAutoReviewDisabled,
+                enabled: enabled,
+                onChanged: (next) => onWorkerSettingsChanged(
+                  workerSettings.replace(provider, next),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

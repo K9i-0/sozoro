@@ -13,6 +13,12 @@ import { BotStore } from "./store.js";
 import { WorkerMailbox } from "./worker-mailbox.js";
 import { type BotConfig, type BotOperation, type BotWorkerSettings, commandSchema } from "./protocol.js";
 
+// Never read the conversations of the person who runs the tests.
+vi.mock("../sessions-index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions-index.js")>()),
+  getAllRecentSessions: vi.fn(async () => ({ sessions: [], hasMore: false })),
+}));
+
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
@@ -1019,7 +1025,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
     expect(reconnOp.target!.sessionId).toBe("new-live-runtime-id");
   });
 
-  it("lists multiple interrupted candidates with progress, reports unrecoverable reasons and handoff context on resume failure, and denies out-of-scope/private/Claude past sessions", async () => {
+  it("lists multiple interrupted candidates with progress, reports unrecoverable reasons and handoff context on resume failure, and denies out-of-scope/private past sessions", async () => {
     const env = await createEnv({
       codexHistory: [
         { provider: "codex", sessionId: "out-of-scope-codex", projectPath: "", name: "Secret work", modified: new Date().toISOString() },
@@ -1098,7 +1104,7 @@ describe("Bridge restart recovery & past session resume (bot_resume_v1)", () => 
 
       const deniedClaude = await tools.call("read_past_session", { provider: "claude", conversationId: "claude-1" });
       expect(deniedClaude.isError).toBe(true);
-      expect(deniedClaude.text).toBe("invalid_arguments");
+      expect(deniedClaude.text).toBe("scope_changed");
 
       const deniedResume = await tools.call("resume_session", {
         projectId: "other", provider: "codex", conversationId: "out-of-scope-codex", prompt: "Sneak",

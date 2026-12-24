@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../../models/messages.dart' show Provider;
+
 typedef BotJson = Map<String, dynamic>;
 
 enum BotDisplay { hidden, stories, tabs }
@@ -88,7 +90,13 @@ class BotWorkerProviderSettings {
 
 /// A snapshot belongs to one Bridge. Its revision is independent of the
 /// versions of individual bots.
-typedef BotWorkerDefaults = ({int version, BotWorkerSettings settings});
+///
+/// [autoCloseWorkers] is null on a Bridge that does not share it.
+typedef BotWorkerDefaults = ({
+  int version,
+  BotWorkerSettings settings,
+  bool? autoCloseWorkers,
+});
 
 BotWorkerDefaults? botWorkerDefaults(Object? value) {
   if (value is! BotJson || value['version'] is! int) return null;
@@ -104,6 +112,7 @@ BotWorkerDefaults? botWorkerDefaults(Object? value) {
   return (
     version: value['version'] as int,
     settings: BotWorkerSettings.fromJson(value),
+    autoCloseWorkers: value['autoCloseWorkers'] as bool?,
   );
 }
 
@@ -111,6 +120,7 @@ class BotWorkerSettings {
   const BotWorkerSettings({
     this.codex = BotWorkerProviderSettings.empty,
     this.antigravity = BotWorkerProviderSettings.empty,
+    this.claude = BotWorkerProviderSettings.empty,
   });
 
   factory BotWorkerSettings.fromJson(Object? value) {
@@ -118,6 +128,7 @@ class BotWorkerSettings {
     return BotWorkerSettings(
       codex: BotWorkerProviderSettings.fromJson(value['codex']),
       antigravity: BotWorkerProviderSettings.fromJson(value['antigravity']),
+      claude: BotWorkerProviderSettings.fromJson(value['claude']),
     );
   }
 
@@ -125,33 +136,56 @@ class BotWorkerSettings {
 
   final BotWorkerProviderSettings codex;
   final BotWorkerProviderSettings antigravity;
+  final BotWorkerProviderSettings claude;
 
-  bool get isDefault => codex.isDefault && antigravity.isDefault;
+  /// The agents a worker can run on, in the order the settings show them.
+  static List<Provider> providers({required bool claude}) => [
+    Provider.codex,
+    Provider.antigravity,
+    if (claude) Provider.claude,
+  ];
 
-  BotWorkerSettings copyWith({
-    BotWorkerProviderSettings? codex,
-    BotWorkerProviderSettings? antigravity,
-  }) => BotWorkerSettings(
-    codex: codex ?? this.codex,
-    antigravity: antigravity ?? this.antigravity,
+  bool get isDefault =>
+      codex.isDefault && antigravity.isDefault && claude.isDefault;
+
+  BotWorkerProviderSettings operator [](Provider provider) =>
+      switch (provider) {
+        Provider.codex => codex,
+        Provider.antigravity => antigravity,
+        Provider.claude => claude,
+      };
+
+  BotWorkerSettings replace(
+    Provider provider,
+    BotWorkerProviderSettings value,
+  ) => BotWorkerSettings(
+    codex: provider == Provider.codex ? value : codex,
+    antigravity: provider == Provider.antigravity ? value : antigravity,
+    claude: provider == Provider.claude ? value : claude,
   );
 
-  BotJson toJson() => {
+  /// An older Bridge rejects a request that contains [claude].
+  BotJson toJson({bool claude = false}) => {
     'codex': codex.toJson(),
     'antigravity': antigravity.toJson(),
+    if (claude) 'claude': this.claude.toJson(),
   };
 
-  BotJson toDefaultsJson(int version) => {'version': version, ...toJson()};
+  BotJson toDefaultsJson(int version, {bool claude = false}) => {
+    'version': version,
+    ...toJson(claude: claude),
+  };
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BotWorkerSettings &&
           other.codex == codex &&
-          other.antigravity == antigravity;
+          other.antigravity == antigravity &&
+          other.claude == claude;
 
   @override
-  int get hashCode => Object.hash(codex, antigravity);
+  int get hashCode => Object.hash(codex, antigravity, claude);
 }
 
 class BotProfile {
@@ -261,7 +295,6 @@ class BotSource {
   final String? projectId, conversationId, status, lastMessage;
   final int checkedAt;
   final bool owned, canSend;
-  bool get isClaude => provider == 'claude';
   String get label => '$project · $name';
   String get uniqueLabel =>
       name == id || name.endsWith('-$id') ? label : '$label · $id';

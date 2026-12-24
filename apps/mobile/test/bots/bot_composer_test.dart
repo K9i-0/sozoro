@@ -116,6 +116,7 @@ class _TestBotCubit extends BotCubit {
     BotThread thread, {
     List<BotProject>? projects,
     bool canSchedule = false,
+    bool claudeWorkers = false,
   }) {
     emit(
       state.copyWith(
@@ -127,6 +128,7 @@ class _TestBotCubit extends BotCubit {
         bots: [thread.bot],
         threads: {thread.bot.id: thread},
         canSchedule: canSchedule,
+        canUseClaudeWorkers: claudeWorkers,
         projects:
             projects ??
             [
@@ -1189,52 +1191,37 @@ void main() {
       },
     );
 
-    testWidgets(
-      'Claude sharing is hidden and suppressed while in instruction mode',
-      (tester) async {
-        cubit.show(
-          _buildThread(
-            targets: [
-              _worker,
-              {
-                'sessionId': 'claude1',
-                'name': 'Research',
-                'checkedAt': 2,
-                'provider': 'claude',
-                'projectId': 'project',
-                'projectName': 'App',
-                'owned': false,
-                'canSend': false,
-              },
-            ],
-          ),
-        );
+    for (final claude in [true, false]) {
+      testWidgets('offers Claude workers on a Bridge with them: $claude', (
+        tester,
+      ) async {
+        cubit.show(_buildThread(), claudeWorkers: claude);
         await tester.pumpWidget(_wrapApp(cubit, bridge));
         await tester.pumpAndSettle();
-
-        // Normal chat: share Claude button exists and works.
-        expect(_key('bot_share_claude'), findsOneWidget);
-        await tester.tap(_key('bot_share_claude'));
+        await tester.tap(_key('bot_delegate'));
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Claude · App'));
+        expect(
+          _key('bot_provider_claude'),
+          claude ? findsOneWidget : findsNothing,
+        );
+        if (!claude) return;
+        await tester.tap(_key('bot_provider_claude'));
         await tester.pumpAndSettle();
-        await tester.tap(_key('bot_confirm'));
+        await tester.tap(_key('bot_execute'));
         await tester.pumpAndSettle();
-        expect(find.byType(InputChip), findsOneWidget);
-
-        // Entering instruction mode hides button and clears shared chip.
-        await tester.tap(_key('bot_instruct_op1'));
+        await tester.enterText(_key('bot_chat_input'), 'Fix login bug');
+        await tester.pump();
+        await tester.tap(_key('bot_send'));
         await tester.pumpAndSettle();
-        expect(_key('bot_share_claude'), findsNothing);
-        expect(find.byType(InputChip), findsNothing);
-
-        // Clearing instruction mode brings button back without stale chip.
-        await tester.tap(_key('bot_instruction_clear'));
-        await tester.pumpAndSettle();
-        expect(_key('bot_share_claude'), findsOneWidget);
-        expect(find.byType(InputChip), findsNothing);
-      },
-    );
+        expect(cubit.commands.single['action'], {
+          'kind': 'start',
+          'projectId': 'project',
+          'provider': 'claude',
+          'useWorktree': false,
+          'prompt': 'Fix login bug',
+        });
+      });
+    }
 
     testWidgets(
       'removed project invalidates active start-worker instruction and disables send',

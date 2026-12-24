@@ -38,6 +38,7 @@ import {
 } from "../workspaces.js";
 import { codexServiceTierError, withCodexAutoReviewPolicy } from "../models.js";
 import { getCodexThreadHistory } from "../session-history.js";
+import { getSessionHistory } from "../../sessions-index.js";
 
 /** Options of a start the Bridge issues itself; clients cannot send them. */
 export interface InternalStartOptions {
@@ -291,6 +292,7 @@ function createFromStart(
                 : {}),
               additionalDirectories: additionalWritableRoots.roots,
             },
+            pastMessages: internal.pastMessages,
             worktreeOptions,
             ...(workerOptions
               ? {
@@ -428,13 +430,21 @@ function createFromStart(
 
 // Bot workers have their own policy. Never inherit a manual session's Full Access.
 function workerPermissions(
-  provider: "codex" | "antigravity",
+  provider: Provider,
   workerSettings?: BotWorkerSettings,
 ): Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
   if (provider === "codex") {
     return { codexPermissionsMode: workerSettings?.codex?.permissionMode || "autoReview" };
   }
-  return { permissionMode: workerSettings?.antigravity?.permissionMode || "auto" };
+  return { permissionMode: workerSettings?.[provider]?.permissionMode || "auto" };
+}
+
+function claudeWorkerModel(provider: Provider, workerSettings?: BotWorkerSettings): Pick<StartMessage, "model" | "effort"> {
+  const settings = provider === "claude" ? workerSettings?.claude : undefined;
+  return {
+    ...(settings?.model ? { model: settings.model } : {}),
+    ...(settings?.effort ? { effort: settings.effort as StartMessage["effort"] } : {}),
+  };
 }
 
 /** Keep the project identity for history, but persist only the root used by
@@ -455,11 +465,11 @@ function resolveWorkerStart(server: BridgeWebSocketServer, msg: StartMessage, ro
 /** Only called after reserving an approved operation, with no user-input path. */
 export async function createBotWorker(
   server: BridgeWebSocketServer,
-  action: { provider: "codex" | "antigravity"; projectId: string; rootPath?: string; useWorktree: boolean },
+  action: { provider: Provider; projectId: string; rootPath?: string; useWorktree: boolean },
   folder?: string,
   workerSettings?: BotWorkerSettings,
 ) {
-  if (!action.projectId || !["codex", "antigravity"].includes(action.provider)) {
+  if (!action.projectId || !["claude", "codex", "antigravity"].includes(action.provider)) {
     throw new Error("Missing worker project or provider.");
   }
   const permissions = workerPermissions(action.provider, workerSettings);
@@ -471,6 +481,7 @@ export async function createBotWorker(
     ...(codexSettings?.model ? { model: codexSettings.model } : {}),
     ...(codexSettings?.effort ? { modelReasoningEffort: codexSettings.effort } : {}),
     ...(agySettings?.model ? { model: agySettings.model } : {}),
+    ...claudeWorkerModel(action.provider, workerSettings),
     useWorktree: action.useWorktree,
     ...(permissions.codexPermissionsMode === "fullAccess" ? {} : { networkAccessEnabled: false }),
   };
@@ -552,11 +563,11 @@ export async function createSessionWorker(
   return created.createdSession;
 }
 
-/** Resume a stopped Codex or Antigravity conversation as a bot worker. */
+/** Resume a stopped conversation as a bot worker. */
 export async function resumeBotWorker(
   server: BridgeWebSocketServer,
   action: {
-    provider: "codex" | "antigravity";
+    provider: Provider;
     projectId: string;
     conversationId: string;
     rootPath?: string;
@@ -565,7 +576,7 @@ export async function resumeBotWorker(
   savedWorktreePath?: string,
   workerSettings?: BotWorkerSettings,
 ) {
-  if (!action.projectId || !action.conversationId || !["codex", "antigravity"].includes(action.provider)) {
+  if (!action.projectId || !action.conversationId || !["claude", "codex", "antigravity"].includes(action.provider)) {
     throw new Error("Missing worker project, provider, or conversationId.");
   }
   const wtMapping = server.worktreeStore?.get?.(action.conversationId);
@@ -586,7 +597,7 @@ export async function resumeBotWorker(
     worktreeBranch = wtMapping.worktreeBranch;
   } else if (savedWorktreePath && worktreeExists(savedWorktreePath) && isPathAllowed(server, savedWorktreePath)) {
     existingWorktreePath = savedWorktreePath;
-  } else if (wtMapping?.worktreeBranch && action.provider === "codex") {
+  } else if (wtMapping?.worktreeBranch && action.provider !== "antigravity") {
     useWorktree = true;
     worktreeBranch = wtMapping.worktreeBranch;
   }
@@ -612,6 +623,7 @@ export async function resumeBotWorker(
           ...permissions,
           ...(codexSettings?.model ? { model: codexSettings.model } : {}),
           ...(codexSettings?.effort ? { modelReasoningEffort: codexSettings.effort } : {}),
+          ...claudeWorkerModel(action.provider, workerSettings),
         }),
     ...(existingWorktreePath ? { existingWorktreePath } : {}),
     ...(worktreeBranch ? { worktreeBranch } : {}),
@@ -634,6 +646,8 @@ export async function resumeBotWorker(
     } catch {
       // Best-effort preload; thread/resume still restores the conversation.
     }
+  } else if (action.provider === "claude") {
+    pastMessages = await getSessionHistory(action.conversationId);
   }
 
   const worktree = needsNewWorktree(server, msg, resolved)
@@ -663,10 +677,10 @@ export async function resumeBotWorker(
   if (action.provider === "codex" && pastMessages) {
     created.createdSession.codexInitialHistoryPending = true;
   }
-  if (action.provider === "codex") {
+  if (action.provider !== "antigravity") {
     await loadAndSetSessionName(
       created.createdSession,
-      "codex",
+      action.provider,
       resolved.projectPath,
       action.conversationId,
     ).catch(() => {});

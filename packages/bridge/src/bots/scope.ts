@@ -2,6 +2,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isPathWithinAllowedDirectory, resolvePlatformPath } from "../path-utils.js";
+import type { Provider } from "../parser.js";
 import type { SessionInfo } from "../session.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import { isPathAllowed } from "../websocket/file-access.js";
@@ -86,7 +87,7 @@ export class BotScope {
     return project;
   }
 
-  previouslyAuthorized(bot: BotRecord, provider: "antigravity" | "codex", conversationId: string, projectId: string): boolean {
+  previouslyAuthorized(bot: BotRecord, provider: Provider, conversationId: string, projectId: string): boolean {
     const project = this.projects(bot).find(p => p.id === projectId);
     if (!project) return false;
     for (let i = this.store.operations.length - 1; i >= 0; i--) {
@@ -173,7 +174,7 @@ export class BotScope {
 
   /** A provider history row may survive a missing start operation. Do not
    * expand an existing one-root assignment to a multi-root project. */
-  resumeRoot(provider: "codex" | "antigravity", conversationId: string, project: BotProject) {
+  resumeRoot(provider: Provider, conversationId: string, project: BotProject) {
     const owner = this.store.worker(provider, conversationId);
     const selected = owner?.action.kind === "start" ? owner.action.rootPath : undefined;
     const saved = this.server.workspaceStore?.getAssignment(provider, conversationId);
@@ -316,7 +317,7 @@ export class BotScope {
     return { botId: origin.botId, operationId: origin.id, name: owner?.name, deleted: !owner };
   }
 
-  targets(bot: BotRecord, claude: ReadonlySet<string> = new Set(), catalog = false): BotTarget[] {
+  targets(bot: BotRecord): BotTarget[] {
     const projects = this.projects(bot);
     const roots = new Set(projects.flatMap(project => project.roots));
     if (!roots.size) return [];
@@ -325,8 +326,6 @@ export class BotScope {
     for (const summary of manager.list()) {
       const session = manager.get(summary.id);
       if (!session || !session.process.isRunning || session.status === "starting") continue;
-      if (session.provider === "claude" &&
-          (bot.provider !== "codex" || (!catalog && !claude.has(session.id)))) continue;
       if (session.claudeSessionId && this.store.privateThreads.has(session.claudeSessionId)) continue;
       const assignment = workspaceForRuntimeSession(this.server, session);
       const primary = this.allowed(session.projectPath);
@@ -347,15 +346,14 @@ export class BotScope {
           (primary !== extra[0] || extra.some(path => path !== primary))) continue;
       const owned = origin?.botId === bot.id;
       const previouslyAuthorized = owned || (!!session.claudeSessionId &&
-        (session.provider === "codex" || session.provider === "antigravity") &&
         this.previouslyAuthorized(bot, session.provider, session.claudeSessionId, project.id));
-      const canSend = session.provider !== "claude" && (owned || (!!manager.sessionMessenger &&
-        (session.provider !== "antigravity" || manager.relaysSessionToolsToAntigravity)));
+      const canSend = owned || (!!manager.sessionMessenger &&
+        (session.provider !== "antigravity" || manager.relaysSessionToolsToAntigravity));
       targets.push({
         sessionId: session.id, provider: session.provider, conversationId: session.claudeSessionId,
         projectId: project.id, projectName: workerProjectName(project.name, selected), name: session.name?.trim() || session.provider + "-" + session.id,
         status: session.status, checkedAt: Date.now(), owned, canSend, previouslyAuthorized,
-        ...(!catalog || session.provider !== "claude" ? { lastMessage: summary.lastMessage?.slice(0, 800) } : {}),
+        lastMessage: summary.lastMessage?.slice(0, 800),
       });
     }
     return targets;

@@ -6,11 +6,11 @@ import { type BotCommand, type BotOperation, type BotRecord, type BotTarget, Bot
 import { startBotCodex } from "./provider.js";
 
 type Start = Extract<BotCommand, { op: "call" }>;
-type Selection = Pick<Start, "targets" | "shareClaude">;
+type Selection = Pick<Start, "targets">;
 
 interface CallHost {
   folder(id: string): string;
-  targets(bot: BotRecord, claude: Set<string>): BotTarget[];
+  targets(bot: BotRecord): BotTarget[];
   read(id: string): SessionTranscriptEntry[];
   tools(bot: BotRecord, call: BotCall): SessionToolHost;
   transcript(bot: BotRecord, text: string, speaker: "user" | "assistant"): void;
@@ -50,7 +50,6 @@ export function callContext(bot: BotRecord, targets: BotTarget[], read?: CallHos
  */
 export class BotCall {
   private selected = new Map<string, string | undefined>();
-  private shared = new Set<string>();
   private removed = new Set<string>();
   private seen = new Map<string, string>();
   private spoken = new Set<string>();
@@ -79,14 +78,13 @@ export class BotCall {
 
   targets(): BotTarget[] {
     if (this.ended) return [];
-    return this.host.targets(this.bot, this.shared).filter(t =>
+    return this.host.targets(this.bot).filter(t =>
       this.selected.has(t.sessionId) && this.selected.get(t.sessionId) === t.conversationId);
   }
 
   private select(selection: Selection, all = false) {
-    const shared = new Set(selection.shareClaude.filter(id => selection.targets.includes(id)));
-    const available = this.host.targets(this.bot, shared);
-    const targets = all ? available.filter(t => t.provider !== "claude")
+    const available = this.host.targets(this.bot);
+    const targets = all ? available
       : selection.targets.map(id => available.find(t => t.sessionId === id));
     requireBot(targets.every((t): t is BotTarget => !!t) &&
       new Set(targets.map(t => t.sessionId)).size === targets.length);
@@ -95,7 +93,6 @@ export class BotCall {
     for (const id of this.selected.keys()) if (!next.has(id)) this.removed.add(id);
     for (const id of next.keys()) this.removed.delete(id);
     this.selected = next;
-    this.shared = shared;
   }
 
   async connect(): Promise<Record<string, unknown>> {
@@ -186,7 +183,7 @@ export class BotCall {
     if (!id || op.callId !== this.generation || op.muted || this.spoken.has(op.id) || this.removed.has(id)) return;
     this.spoken.add(op.id);
     void this.append(() => {
-      if (op.muted || this.removed.has(id) || !this.host.targets(this.bot, new Set()).some(t =>
+      if (op.muted || this.removed.has(id) || !this.host.targets(this.bot).some(t =>
         t.sessionId === id && t.conversationId === op.target?.conversationId)) return;
       return this.process.realtime("appendSpeech", { text: text.slice(0, 1000) });
     });

@@ -3,7 +3,12 @@ import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { hasSavedWorkerTurn } from "../bots/past-sessions.js";
 import { BotError } from "../bots/protocol.js";
-import { botModelEfforts, verifyLaunchedWorker } from "../bots/worker-settings.js";
+import {
+  botModelEfforts,
+  modelForEffort,
+  settleClaudeAutoMode,
+  verifyLaunchedWorker,
+} from "../bots/worker-settings.js";
 import type { Provider } from "../parser.js";
 import { resolvePlatformPath } from "../path-utils.js";
 import { canStartClaudeSdk, SdkProcess } from "../sdk-process.js";
@@ -22,7 +27,7 @@ import {
   createSessionWorker,
   type SessionWorkerLaunch,
 } from "../websocket/handlers/session-start.js";
-import { errorMessageOf, isClaudeAutoModeUnavailableError } from "../websocket/shared.js";
+import { errorMessageOf } from "../websocket/shared.js";
 import { normalizeWorkspaceRoots, workspaceForRuntimeSession } from "../websocket/workspaces.js";
 import { mainCheckoutOf, worktreesRoot } from "../worktree.js";
 import { maxWorkers } from "./limits.js";
@@ -361,12 +366,11 @@ export class SessionWorkers implements SessionWorkerHost {
     if (!requestedModel && !requestedEffort) {
       return {
         ...(model ? { model } : {}),
-        ...(model && defaults.effort ? { effort: defaults.effort } : {}),
+        ...(modelForEffort(provider, model) && defaults.effort ? { effort: defaults.effort } : {}),
         permissionMode,
       };
     }
-    // "default" is a model of its own only for Claude.
-    const listed = model ?? (provider === "claude" ? "default" : undefined);
+    const listed = modelForEffort(provider, model);
     check(
       listed,
       'Give the "model" too: whether the effort works depends on it, and the user has set no default model.',
@@ -637,21 +641,6 @@ export class SessionWorkers implements SessionWorkerHost {
     // Anything unexpected leaves the session open.
     setTimeout(() => void close().catch(() => {}), AUTO_CLOSE_DELAY_MS).unref();
   }
-}
-
-/**
- * Claude Code starts in another mode by itself where Auto mode is not
- * available, and says so only when the mode is set again. A worker then
- * accepts edits and asks for the rest.
- */
-async function settleClaudeAutoMode(process: SdkProcess): Promise<void> {
-  try {
-    const effective = await process.setPermissionMode("auto");
-    if (effective === undefined || effective === "auto") return;
-  } catch (error) {
-    if (!isClaudeAutoModeUnavailableError(error)) throw error;
-  }
-  await process.setPermissionMode("acceptEdits");
 }
 
 function isConversation(

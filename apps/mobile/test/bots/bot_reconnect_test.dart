@@ -51,6 +51,7 @@ class _Fixture {
     String id = 'home',
     bool supportsBots = true,
     bool correlation = false,
+    bool claudeWorkers = false,
   }) {
     peer.sendText(
       jsonEncode({
@@ -60,6 +61,8 @@ class _Fixture {
           if (supportsBots) 'bots_v1',
           if (supportsBots && id == 'home') 'bot_order_v1',
           if (supportsBots && id == 'home') 'bot_worker_defaults_v1',
+          if (claudeWorkers && !supportsBots) 'bot_worker_defaults_v1',
+          if (claudeWorkers) 'bot_claude_workers_v1',
           if (correlation) 'project_request_correlation_v1',
         ],
         'sessions': [],
@@ -213,6 +216,67 @@ void main() {
     },
   );
 
+  for (final supportsBots in [false, true]) {
+    testWidgets(
+      'edits the shared worker settings while bots are ${supportsBots ? 'hidden' : 'off'}',
+      (tester) async {
+        final f = _Fixture();
+        await f.mount(tester, settings: true);
+        f.cubit.setDisplay(BotDisplay.hidden);
+        await tester.pump();
+        f.announce(supportsBots: supportsBots, claudeWorkers: true);
+        await tester.pumpAndSettle();
+        final tile = find.byKey(const ValueKey('bot_worker_defaults'));
+        await tester.tap(tile);
+        await tester.pump();
+        final shared = {
+          ...BotWorkerSettings.empty.toDefaultsJson(3, claude: true),
+          'autoCloseWorkers': true,
+        };
+        f.reply('workerDefaults', {'workerDefaults': shared});
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('bot_defaults_auto_close')));
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey('bot_worker_defaults_save')),
+        );
+        await tester.pump();
+        final sent = f.requests['setWorkerDefaults']!['command'];
+        expect(sent['workerDefaults'], {...shared, 'autoCloseWorkers': false});
+        f.reply('setWorkerDefaults', {
+          'workerDefaults': {
+            ...shared,
+            'version': 4,
+            'autoCloseWorkers': false,
+          },
+        });
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('bot_worker_defaults_save')),
+          findsNothing,
+        );
+        expect(f.cubit.state.workerDefaults?.version, 4);
+        expect(f.requests.containsKey('list'), isFalse);
+
+        // Another device saves. The next edit starts from its version.
+        f.peer.sendText(
+          jsonEncode({
+            'type': 'bot_update',
+            'botId': '',
+            'reason': 'worker_defaults',
+          }),
+        );
+        await tester.pump();
+        await tester.pump();
+        f.reply('workerDefaults', {
+          'workerDefaults': {...shared, 'version': 5},
+        });
+        await tester.pumpAndSettle();
+        expect(f.cubit.state.workerDefaults?.version, 5);
+      },
+    );
+  }
+
   testWidgets(
     'settings tracks shared changes, opens the same order editor and drops unsupported defaults on reconnect',
     (tester) async {
@@ -249,7 +313,11 @@ void main() {
       };
       f.reply('list', response);
       await tester.pumpAndSettle();
-      expect(f.cubit.state.workerDefaults, (version: 1, settings: shared));
+      expect(f.cubit.state.workerDefaults, (
+        version: 1,
+        settings: shared,
+        autoCloseWorkers: null,
+      ));
       await expectLater(
         f.cubit.saveWorkerDefaults(original, 0, shared),
         throwsA(

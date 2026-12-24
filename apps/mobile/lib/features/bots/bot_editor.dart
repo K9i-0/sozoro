@@ -112,18 +112,17 @@ class _BotEditorState extends State<BotEditor> {
   late final String? _bridgeId;
   late final int? _workerDefaultsVersion;
   late bool _autoCloseWorkers;
+  late final bool _initialAutoCloseWorkers;
   late bool _assistant;
   bool _saving = false;
   @override
   void initState() {
     super.initState();
     _bridgeId = context.read<BotCubit>().bridgeId;
-    _workerDefaultsVersion = context
-        .read<BotCubit>()
-        .state
-        .workerDefaults
-        ?.version;
-    _autoCloseWorkers = widget.bot?.autoCloseWorkers ?? true;
+    final defaults = context.read<BotCubit>().state.workerDefaults;
+    _workerDefaultsVersion = defaults?.version;
+    _autoCloseWorkers = _initialAutoCloseWorkers =
+        widget.bot?.autoCloseWorkers ?? defaults?.autoCloseWorkers ?? true;
     _assistant =
         widget.bot?.sozoroAssistant ?? context.read<BotCubit>().firstBot;
     if (widget.showPersona || widget.initialProjects != null) {
@@ -225,14 +224,18 @@ class _BotEditorState extends State<BotEditor> {
             if (cubit.state.canSetEffort) 'effort': _effort,
             if (cubit.state.canConfigurePermissions) ...{
               'permissionMode': _permissionMode,
-              'workerSettings': _workerSettings.toJson(),
+              'workerSettings': _workerSettings.toJson(
+                claude: cubit.state.canUseClaudeWorkers,
+              ),
             },
             if (cubit.state.canSetPersona) 'persona': _persona.text.trim(),
             'role': _forget.contains('role') ? '' : bot?.role ?? '',
             'memory': _forget.contains('memory') ? '' : bot?.memory ?? '',
             'provider': _provider,
             'projectIds': projects,
-            if (cubit.state.canAutoCloseWorkers)
+            // Left out, the bot keeps following the shared setting.
+            if (cubit.state.canAutoCloseWorkers &&
+                _autoCloseWorkers != _initialAutoCloseWorkers)
               'autoCloseWorkers': _autoCloseWorkers,
             'sozoroAssistant': _assistant,
           },
@@ -606,6 +609,7 @@ class _BotEditorState extends State<BotEditor> {
                             workerDefaults: state.workerDefaults?.settings,
                             savedWorkerSettings: bot?.workerSettings,
                             canSetEffort: state.canSetEffort,
+                            canUseClaude: state.canUseClaudeWorkers,
                             enabled: enabled,
                             onBotPermissionChanged: (mode) => setState(() {
                               _permissionMode = mode;

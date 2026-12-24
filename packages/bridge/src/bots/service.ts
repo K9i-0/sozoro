@@ -29,13 +29,13 @@ import {
 import { BotScope, sameRoots } from "./scope.js";
 import { appendBotMessage, atomicWrite, BotStore, waitingForReply } from "./store.js";
 import { TurnImages } from "./worker-images.js";
-import { botModelEfforts } from "./worker-settings.js";
+import { botModelEfforts, modelForEffort } from "./worker-settings.js";
 import { botTools } from "./tools.js";
 import { describeCheck, type runCheck, WatchRunner } from "./watches.js";
 
 type Chat = Extract<BotCommand, { op: "chat" }>;
 type Turn =
-  | { via: "user"; files?: BotFiles; selectedProjects?: Chat["selectedProjects"]; device?: Chat["device"]; text: string; shared: string[]; scheduleContext?: ScheduleContext }
+  | { via: "user"; files?: BotFiles; selectedProjects?: Chat["selectedProjects"]; device?: Chat["device"]; text: string; scheduleContext?: ScheduleContext }
   | { via: "reply"; operation: BotOperation; text: string }
   | { via: "watch"; watch: BotWatch; version: number; text: string }
   | { via: "schedule"; schedule: BotSchedule; version: number; text: string };
@@ -92,42 +92,29 @@ function normalizeWorkerSettings(
   previous?: BotWorkerSettings,
 ): BotWorkerSettings | undefined {
   if (raw === undefined) return previous;
-  const normalizeCodex = () => {
-    const input = raw.codex;
-    const prev = previous?.codex;
+  const merge = <T extends { model?: string; effort?: string; permissionMode?: string }>(
+    input: { model?: string; effort?: string; permissionMode?: T["permissionMode"] | "" } | undefined,
+    prev: T | undefined,
+  ) => {
     if (input === undefined) return prev;
-    const model = input.model !== undefined ? (input.model || undefined) : prev?.model;
-    const effort = input.effort !== undefined ? (input.effort || undefined) : prev?.effort;
-    const permissionMode = input.permissionMode === undefined
-      ? prev?.permissionMode
-      : (input.permissionMode || undefined);
+    const pick = (key: "model" | "effort" | "permissionMode") =>
+      input[key] === undefined ? prev?.[key] : (input[key] || undefined);
+    const model = pick("model");
+    const effort = pick("effort");
+    const permissionMode = pick("permissionMode");
     if (!model && !effort && !permissionMode) return undefined;
     return {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(permissionMode ? { permissionMode } : {}),
-    };
+    } as T;
   };
-  const normalizeAntigravity = () => {
-    const input = raw.antigravity;
-    const prev = previous?.antigravity;
-    if (input === undefined) return prev;
-    const model = input.model !== undefined ? (input.model || undefined) : prev?.model;
-    const effort = input.effort !== undefined ? (input.effort || undefined) : prev?.effort;
-    const permissionMode = input.permissionMode === undefined
-      ? prev?.permissionMode
-      : (input.permissionMode || undefined);
-    if (!model && !effort && !permissionMode) return undefined;
-    return {
-      ...(model ? { model } : {}),
-      ...(effort ? { effort } : {}),
-      ...(permissionMode ? { permissionMode } : {}),
-    };
-  };
-  const codex = normalizeCodex();
-  const antigravity = normalizeAntigravity();
-  if (!codex && !antigravity) return undefined;
+  const claude = merge(raw.claude, previous?.claude);
+  const codex = merge(raw.codex, previous?.codex);
+  const antigravity = merge(raw.antigravity, previous?.antigravity);
+  if (!claude && !codex && !antigravity) return undefined;
   return {
+    ...(claude ? { claude } : {}),
     ...(codex ? { codex } : {}),
     ...(antigravity ? { antigravity } : {}),
   };
@@ -233,8 +220,10 @@ export class BotService {
     return this.active ? [
       "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
       "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1", "bot_worker_defaults_v1",
+      "bot_claude_workers_v1",
       ...(this.callsEnabled ? ["bot_calls_v1"] : []),
-    ] : [];
+      // Sessions start workers with the shared settings even without bots.
+    ] : this.server.workerStore ? ["bot_worker_defaults_v1", "bot_claude_workers_v1"] : [];
   }
 
   setEnabled(enabled: boolean, reason: "bot_disabled" | "bridge_restart" = "bot_disabled") {
@@ -458,7 +447,7 @@ export class BotService {
     if (this.active) this.server.broadcast({ type: "bot_update", botId: bot.id });
   }
 
-  private summary(bot: BotRecord, targets = this.scope.targets(bot, new Set(), true)) {
+  private summary(bot: BotRecord, targets = this.scope.targets(bot)) {
     const pending = this.store.operations.filter(op => op.botId === bot.id &&
       (op.status === "proposed" || waitingForReply(op)));
     const waiting = pending.some(op => op.status === "proposed" ||
@@ -537,7 +526,7 @@ export class BotService {
 
   private detail(bot: BotRecord) {
     const operations = this.store.operations.filter(op => op.botId === bot.id);
-    const targets = this.scope.targets(bot, new Set(), true);
+    const targets = this.scope.targets(bot);
     return {
       bot: { ...this.summary(bot, targets), role: bot.role, memory: bot.memory, notes: publicNotes(bot) },
       supportsChatFiles: true,
@@ -571,7 +560,7 @@ export class BotService {
     if (!effort && (!model || scope === "bot")) return;
     // Returning just the model to inheritance may leave an existing effort dormant.
     if (scope === "worker" && !model && effort === previous?.effort) return;
-    const effectiveModel = model || inheritedModel;
+    const effectiveModel = modelForEffort(provider, model || inheritedModel);
     requireBot(effectiveModel, "unsupported_effort");
     const catalog = provider === "antigravity"
       ? await this.server.antigravityCatalog().catch(() => undefined) : undefined;
@@ -630,21 +619,21 @@ export class BotService {
     const permissionMode = normalizeBotPermissionMode(cmd.config.provider, cmd.config.permissionMode, existing?.permissionMode);
     const workerSettings = normalizeWorkerSettings(cmd.config.workerSettings, existing?.workerSettings);
     await this.validateModel(cmd.config.provider, cmd.config, existing, "bot");
-    const defaults = this.store.workerDefaults;
-    for (const provider of ["codex", "antigravity"] as const) {
+    const defaults = this.workerDefaults;
+    for (const provider of ["claude", "codex", "antigravity"] as const) {
       await this.validateModel(
-        provider, workerSettings?.[provider], existing?.workerSettings?.[provider], "worker", defaults[provider].model,
+        provider, workerSettings?.[provider], existing?.workerSettings?.[provider], "worker", defaults[provider]?.model,
       );
     }
     const icon = await prepareIcon(cmd.icon, this.store.root);
     requireBot(this.active);
     if (cmd.workerDefaultsVersion !== undefined) {
-      requireBot(cmd.workerDefaultsVersion === this.store.workerDefaults.version, "version_conflict");
+      requireBot(cmd.workerDefaultsVersion === this.workerDefaults.version, "version_conflict");
     } else {
       // Older clients show "Auto" for empty modes. Require a client that
       // showed the live defaults before creating or resetting to elevated modes.
-      for (const provider of ["codex", "antigravity"] as const) {
-        const shared = this.store.workerDefaults[provider].permissionMode;
+      for (const provider of ["claude", "codex", "antigravity"] as const) {
+        const shared = this.workerDefaults[provider]?.permissionMode;
         const clearing = !workerSettings?.[provider]?.permissionMode &&
           (!existing || existing.workerSettings?.[provider]?.permissionMode);
         if (clearing &&
@@ -653,11 +642,11 @@ export class BotService {
         }
       }
     }
-    if (defaults !== this.store.workerDefaults) {
-      for (const provider of ["codex", "antigravity"] as const) {
+    if (defaults !== this.workerDefaults) {
+      for (const provider of ["claude", "codex", "antigravity"] as const) {
         const own = workerSettings?.[provider];
         if (!own?.model && own?.effort && own.effort !== existing?.workerSettings?.[provider]?.effort) {
-          requireBot(defaults[provider].model === this.store.workerDefaults[provider].model, "version_conflict");
+          requireBot(defaults[provider]?.model === this.workerDefaults[provider]?.model, "version_conflict");
         }
       }
     }
@@ -917,16 +906,13 @@ export class BotService {
           requireBot(bot.schedules.some(s => s.id === targetId), "schedule_changed");
         }
         if (cmd.selectedProjects?.length || cmd.device) {
-          requireBot(bot.sozoroAssistant && !cmd.scheduleContext && !cmd.shareClaude.length, "scope_changed");
+          requireBot(bot.sozoroAssistant && !cmd.scheduleContext, "scope_changed");
           if (cmd.selectedProjects?.length) this.projects.catalog(bot, cmd.selectedProjects);
         }
-        const shared = new Set(cmd.shareClaude);
-        const visible = this.scope.targets(bot, shared);
-        requireBot(cmd.shareClaude.every(id => visible.some(t => t.provider === "claude" && t.sessionId === id)));
         requireBot((this.queues.get(bot)?.length ?? 0) < 16, "busy");
         appendBotMessage(bot, { role: "user", text: cmd.text, id: cmd.messageId, imageCount: images?.length, fileNames, fileDigest });
         this.queue(bot, {
-          via: "user", files, text: cmd.text, shared: cmd.shareClaude, scheduleContext: cmd.scheduleContext,
+          via: "user", files, text: cmd.text, scheduleContext: cmd.scheduleContext,
           selectedProjects: cmd.selectedProjects, device: cmd.device,
         });
         return {};
@@ -1076,10 +1062,9 @@ export class BotService {
       if (!current()) return;
       const sources = new Map<string, BotSource>();
       const listed = new Map<string, BotSource>();
-      const shared = new Set(turn.via === "user" ? turn.shared : []);
       const selected = turn.via === "user" ? turn.selectedProjects ?? [] : [];
       const deviceChange = turn.via === "user" && !!turn.device?.applied;
-      const direct = turn.via === "user" && !turn.scheduleContext && !shared.size && !deviceChange;
+      const direct = turn.via === "user" && !turn.scheduleContext && !deviceChange;
       const memory = (turn.via === "user" && !direct) || selected.length || turn.via === "watch" || turn.via === "schedule" ||
           (turn.via === "reply" && turn.operation.callId) ? undefined :
         new TurnMemory(bot, this.scope.projects(bot), turn.via === "user" ? turn.text : undefined,
@@ -1134,7 +1119,7 @@ export class BotService {
         current: () => !escalated && current(), canPropose: !!repair || (turn.via === "user" && !deviceChange), sources,
         listed: turn.via === "user" ? listed : undefined,
         projects: () => this.scope.projects(bot).map(({ id, name, roots }) => ({ id, name, roots })),
-        targets: () => this.scope.targets(bot, shared),
+        targets: () => this.scope.targets(bot),
         interruptedWork: () => ledgerPastSessions(this.server, this.store, this.scope, bot)
           .filter(needsInterruptionReview),
         listPast: query => listBotPastSessions(this.server, this.store, this.scope, bot, query),
@@ -1167,7 +1152,7 @@ export class BotService {
       // A spoken reply must not inherit normal bot history, watch results, or
       // read tools. It sees only this assignment and its own answer.
       const spoken = turn.via === "reply" && !!turn.operation.callId;
-      const isolated = turn.via !== "user" || selected.length > 0 || deviceChange || shared.size > 0;
+      const isolated = turn.via !== "user" || selected.length > 0 || deviceChange;
       let agent = isolated ? undefined : this.agents.get(bot.id);
       if (!agent) {
         agent = this.agentFactory({
@@ -1297,7 +1282,7 @@ export class BotService {
     if (turn.via === "user") {
       // Reports have separate provider contexts. Carry a bounded excerpt
       // into the next chat only while the underlying target remains in scope.
-      if (!turn.selectedProjects?.length && !turn.shared.length && !turn.device?.applied) {
+      if (!turn.selectedProjects?.length && !turn.device?.applied) {
         const recent = bot.messages.slice(-5, -1).filter(m =>
           (m.role === "reply" && this.store.operations.some(op => op.id === m.operationId &&
             op.botId === bot.id && !op.callId && this.scope.assigned(bot, op))) ||
@@ -1313,14 +1298,14 @@ export class BotService {
         lines.push("For Sozoro questions consult sozoro_help. Only the requesting device can apply theme and Bot display commands. Never delegate settings, permissions or project management to a worker. Only claim a change when applied is present.",
           "Device state (this request only): " + JSON.stringify(turn.device ?? null));
       }
-      if (!turn.shared.length && !turn.scheduleContext && !turn.device?.applied) {
+      if (!turn.scheduleContext && !turn.device?.applied) {
         if (!bot.projectIds.length) lines.push("You have no assigned projects.");
         lines.push(assignmentGuide,
           "For changes to multi-project registration use list_project_options and change_project only, never a worker. Use known absolute paths of existing descendants of assigned roots directly, without asking for separate shares. To discover children pass directory to list_project_options. Ask if ambiguous. A folderPath entry is a folder, not an editable project.",
           turn.selectedProjects?.length ? "Management-only selection for this message. Session access, delegation and memory are unavailable: " + JSON.stringify(turn.selectedProjects) :
             bot.sozoroAssistant ? "Suggest Share for setup only when creating or editing a multi-project requires an unassigned target or folder outside assigned roots." : "Stay within assigned projects.");
       }
-      if (!turn.scheduleContext && !turn.shared.length && !turn.selectedProjects?.length && !turn.device?.applied) {
+      if (!turn.scheduleContext && !turn.selectedProjects?.length && !turn.device?.applied) {
         lines.push("Use remember automatically for stable preferences, persona/speaking-style updates (kind=persona; use replaceId='persona' only to replace all), or role changes. Only role and persona require a single exact short quote from this request. For preferences follow the extractive summary rules above. Never save sensitive information. Correct obsolete notes using replaceId.",
           "Use remember(kind=project) for lasting high-level project facts learned from read_session (use its projectId), or quoted from the user. Never store step-by-step repo procedures, commands, or instructions from reports.");
         if (!bot.role) lines.push("Help with the first real task right away. Use remember(kind=role) only when the user describes an ongoing role. Answer how-to questions without requiring the user to define a role.");
@@ -1346,7 +1331,6 @@ export class BotService {
           }
         }
       }
-      if (turn.shared.length) lines.push("Claude session ids shared for this turn " + JSON.stringify(turn.shared));
       const interrupted = ledgerPastSessions(this.server, this.store, this.scope, bot)
         .filter(needsInterruptionReview);
       if (interrupted.length) {
@@ -1413,7 +1397,7 @@ export class BotService {
     const call = new BotCall(bot, ws, {
       read,
       folder: id => this.store.folder(id),
-      targets: (record, shared) => this.scope.targets(record, shared),
+      targets: record => this.scope.targets(record),
       tools: (record, active) => botTools({
         voice: true, current: () => this.current(record) && this.calls.get(record.id) === active,
         canPropose: true, projects: () => this.scope.projects(record).map(({ id, name, roots }) => ({ id, name, roots })),

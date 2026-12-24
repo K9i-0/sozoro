@@ -55,11 +55,15 @@ class _BotModelPickerState extends State<BotModelPicker> {
   bool _loading = false;
 
   bool get _codex => widget.provider == Provider.codex;
+  bool get _claude => widget.provider == Provider.claude;
+
+  /// Claude Code lists the model it uses when none is selected.
+  static const _claudeDefault = 'default';
 
   @override
   void initState() {
     super.initState();
-    if (_codex) {
+    if (_codex || _claude) {
       // The first session list can be replaced by the live model/list result.
       _catalog = _bridge.sessionList.listen((_) => setState(() {}));
     } else {
@@ -88,7 +92,15 @@ class _BotModelPickerState extends State<BotModelPicker> {
   }
 
   List<String> _supportedLevels(String model) {
-    if (!widget.canSetEffort || model.isEmpty) return const [];
+    if (!widget.canSetEffort) return const [];
+    if (_claude) {
+      final key = model.isEmpty ? _claudeDefault : model;
+      return [
+        for (final level in _bridge.claudeModelEfforts[key] ?? const <String>[])
+          if (claudeEffortByValue(level) != null) level,
+      ];
+    }
+    if (model.isEmpty) return const [];
     if (!_codex) {
       final families = _bridge.antigravityCatalog?.modelOptions ?? const [];
       final family = families.where((o) => o.id == model).firstOrNull;
@@ -137,7 +149,11 @@ class _BotModelPickerState extends State<BotModelPicker> {
                 ? defaultCodexModels
                 : _bridge.codexModels)
           id: codexModelDisplayName(id)
-      else if (families.isNotEmpty)
+      else if (_claude) ...{
+        for (final id in _bridge.claudeModels) id: id,
+        for (final option in _bridge.claudeModelOptions)
+          option.value: option.label,
+      } else if (families.isNotEmpty)
         for (final option in families) option.id: option.name
       else
         for (final option in agy?.models ?? const <AntigravityModel>[])
@@ -146,13 +162,17 @@ class _BotModelPickerState extends State<BotModelPicker> {
     final shared = widget.inherited;
     final model = widget.model.isNotEmpty ? widget.model : shared?.model ?? '';
     final models = filterEnabledModels(
-      models: names.keys.toList(),
+      models: [
+        // "Default" already stands for it.
+        for (final id in names.keys)
+          if (!_claude || id != _claudeDefault || id == model) id,
+      ],
       enabledIds: settings.enabledModelsForProvider(widget.provider),
       currentId: model,
       idOf: (id) => id,
     );
     // Visibility preferences only filter the menu, never a saved setting.
-    final supported = models.contains(model)
+    final supported = models.contains(model) || (_claude && model.isEmpty)
         ? _supportedLevels(model)
         : const <String>[];
     final levels = supported.where((v) => _visibleLevel(v, settings)).toList();
@@ -171,9 +191,11 @@ class _BotModelPickerState extends State<BotModelPicker> {
         : widget.effort.isEmpty && inheritedEffort.isEmpty
         ? sharedEffort
         : '';
-    String effortLabel(String id) => _codex
-        ? ReasoningEffort.fromValue(id).label
-        : antigravityThoughtLevelLabel(id);
+    String effortLabel(String id) => switch (widget.provider) {
+      Provider.codex => ReasoningEffort.fromValue(id).label,
+      Provider.claude => claudeEffortByValue(id)?.label ?? id,
+      Provider.antigravity => antigravityThoughtLevelLabel(id),
+    };
 
     Widget row(
       String key,
@@ -226,7 +248,7 @@ class _BotModelPickerState extends State<BotModelPicker> {
     } else if (_loading) {
       hint = l.settingsEnabledModelsLoading;
     } else {
-      hint = _bridge.supportsAntigravityCatalog
+      hint = _claude || _bridge.supportsAntigravityCatalog
           ? l.botModelsFailed
           : l.botUpdate;
     }
@@ -289,7 +311,8 @@ class _BotModelPickerState extends State<BotModelPicker> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-                if (models.isEmpty &&
+                if (!_claude &&
+                    models.isEmpty &&
                     !_loading &&
                     _bridge.supportsAntigravityCatalog)
                   TextButton(

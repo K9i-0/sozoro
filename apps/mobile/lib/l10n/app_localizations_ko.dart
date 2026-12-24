@@ -5969,7 +5969,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get botWorkerDefaultsHint =>
-      '모든 Bot이 새로 시작하거나 재개하는 워커에 적용됩니다. Bot별로 지정한 항목이 우선합니다. 실행 중인 워커에는 영향을 주지 않습니다.';
+      'Bot이나 세션이 워커를 시작할 때와 Bot이 워커를 재개할 때 적용됩니다. Bot별로 지정한 항목이 우선합니다. 실행 중인 워커에는 영향을 주지 않습니다.';
+
+  @override
+  String get botWorkerDefaultsAutoCloseHint =>
+      '워커가 완료를 보고하고 1분 후에 재개할 수 있는 세션을 닫습니다. Bot별 설정이 우선합니다. 상담 중이거나 답변을 기다리는 세션은 유지합니다.';
 
   @override
   String get botWorkerInheritHint =>
@@ -5989,7 +5993,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get botWorkerFullAccessConfirm =>
-      '이 프로바이더의 권한을 따로 지정하지 않은 모든 Bot에 적용됩니다. 새로 시작하거나 재개하는 워커는 확인 없이 명령을 실행하고 파일을 편집할 수 있습니다.';
+      '세션이 시작하는 워커와 이 프로바이더의 권한을 따로 지정하지 않은 모든 Bot에 적용됩니다. 새로 시작하거나 재개하는 워커는 확인 없이 명령을 실행하고 파일을 편집할 수 있습니다.';
 
   @override
   String botWorkerInherited(String value) {
@@ -6402,15 +6406,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botNoTargets => '요청할 수 있는 세션이 없습니다.';
 
   @override
-  String get botClaudeShare => '이번 턴에 Claude 대화 공유';
-
-  @override
-  String get botClaudeHint => '선택한 Claude 대화를 다음 Codex Bot에 공유합니다.';
-
-  @override
-  String get botShare => '공유';
-
-  @override
   String get botCall => '통화';
 
   @override
@@ -6604,6 +6599,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get botAutoUnavailable => 'Auto를 사용할 수 없습니다. 제공업체 계정과 권한 설정을 확인하세요.';
+
+  @override
+  String get botClaudeUnavailable =>
+      '이 Bridge에서 Claude를 실행할 수 없습니다. Bridge의 Claude 설정과 인증을 확인하세요.';
 
   @override
   String get botProviderReviewRequired => '제공업체에서 수동 검토를 요청하여 작업을 실행하지 않았습니다.';

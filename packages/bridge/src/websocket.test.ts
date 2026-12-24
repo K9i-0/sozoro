@@ -687,7 +687,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     vi.stubEnv("BRIDGE_BOTS", value);
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     try {
-      expect(bridge.bots.capabilities).toEqual([]);
+      expect(bridge.bots.capabilities).toEqual(["bot_worker_defaults_v1", "bot_claude_workers_v1"]);
     } finally {
       bridge.close();
       rmSync(dir, { force: true, recursive: true });
@@ -729,6 +729,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(bridge.bots.capabilities).toEqual([
         "bots_v1", "bot_watches_v1", "bot_effort_v1", "bot_auto_close_workers_v1", "bot_persona_v1", "bot_schedules_v1",
         "bot_auto_delegate_v1", "bot_resume_v1", "bot_permissions_v1", "bot_order_v1", "bot_worker_defaults_v1",
+        "bot_claude_workers_v1",
       ]);
       app.send({ type: "bot_request", requestId: "second",
         command: { ...command, config: { ...command.config, name: "Second" } } });
@@ -765,7 +766,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         type: "bot_response", requestId: "invalid", botId, error: "invalid_arguments",
       }));
       bridge.bots.setEnabled(false);
-      expect(bridge.bots.capabilities).toEqual([]);
+      expect(bridge.bots.capabilities).toEqual(["bot_worker_defaults_v1", "bot_claude_workers_v1"]);
       app.send({ type: "bot_request", requestId: "off", command: { op: "get", botId } });
       await vi.waitFor(() => expect(app.messages).toContainEqual({
         type: "bot_response", requestId: "off", botId, error: "disabled",

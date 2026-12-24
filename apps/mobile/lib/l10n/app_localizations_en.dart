@@ -6163,7 +6163,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botWorkerDefaultsHint =>
-      'These settings apply when any bot starts or resumes a worker. Each bot can override individual settings. Running workers are unaffected.';
+      'These settings apply when a bot or a session starts a worker, or a bot resumes one. Each bot can override individual settings. Running workers are unaffected.';
+
+  @override
+  String get botWorkerDefaultsAutoCloseHint =>
+      'One minute after a worker marks its task complete, close its session if it can be resumed. A bot’s own setting takes priority. Keep ongoing discussions and sessions awaiting replies open.';
 
   @override
   String get botWorkerInheritHint =>
@@ -6183,7 +6187,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botWorkerFullAccessConfirm =>
-      'This affects all bots without a permission override for this provider. New and resumed workers can run commands and edit files without asking for confirmation.';
+      'This affects workers started by sessions and by all bots without a permission override for this provider. New and resumed workers can run commands and edit files without asking for confirmation.';
 
   @override
   String botWorkerInherited(String value) {
@@ -6611,16 +6615,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botNoTargets => 'No sessions available for requests.';
 
   @override
-  String get botClaudeShare => 'Share a Claude chat for this turn';
-
-  @override
-  String get botClaudeHint =>
-      'Share the selected Claude conversations with this Codex bot.';
-
-  @override
-  String get botShare => 'Share';
-
-  @override
   String get botCall => 'Call';
 
   @override
@@ -6826,6 +6820,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get botAutoUnavailable =>
       'Auto is unavailable. Check your provider account and permissions.';
+
+  @override
+  String get botClaudeUnavailable =>
+      'Claude can’t run on this Bridge. Check its Claude setup and authentication.';
 
   @override
   String get botProviderReviewRequired =>

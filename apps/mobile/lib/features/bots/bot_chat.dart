@@ -169,7 +169,6 @@ class _BotChatScreenState extends State<_BotChat> with WidgetsBindingObserver {
       _draft.instruction = target;
       if (target != null) {
         _draft.schedule = null;
-        _draft.shared = null;
         _draft.messageId = null;
       }
     });

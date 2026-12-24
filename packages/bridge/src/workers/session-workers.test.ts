@@ -83,7 +83,7 @@ function newBridge(allowedDirs = [root]): Server {
   const created = new BridgeWebSocketServer({
     server: createServer(),
     allowedDirs,
-    workspaceStore: new WorkspaceStore(join(root, "workspaces.json")),
+    workspaceStore: new WorkspaceStore({ filePath: join(root, "workspaces.json") }),
   });
   created.claudeModels = ["default", "opus", "haiku"];
   created.claudeModelEfforts = { default: ["high"], opus: ["low", "high"], haiku: [] };

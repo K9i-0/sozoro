@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../models/messages.dart' show Provider;
 import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import '../../services/bridge_service.dart';
@@ -157,6 +156,7 @@ String botError(AppLocalizations l, String code) => switch (code) {
   'disconnected' => l.botDisconnected,
   'invalid_icon' => l.botInvalidIcon,
   'auto_unavailable' => l.botAutoUnavailable,
+  'claude_unavailable' => l.botClaudeUnavailable,
   'provider_review_required' => l.botProviderReviewRequired,
   'agent_failed' || 'empty_reply' => l.botModelError,
   'interrupted' => l.botInterrupted,
@@ -523,16 +523,20 @@ class BotProviderSelector extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    this.claude = false,
   });
 
   final String value;
   final ValueChanged<String> onChanged;
 
+  /// A worker can run on Claude, but a bot itself cannot.
+  final bool claude;
+
   @override
   Widget build(BuildContext context) => ProviderSelector(
     keyPrefix: 'bot_provider',
     allowStacking: true,
-    options: const [Provider.codex, Provider.antigravity],
+    options: BotWorkerSettings.providers(claude: claude),
     selected: providerFromRaw(value),
     onChanged: (provider) {
       if (provider.value != value) onChanged(provider.value);

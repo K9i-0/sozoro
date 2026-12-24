@@ -5,7 +5,7 @@ import type { CodexProcess } from "../codex-process.js";
 import { BotCall, callContext } from "./calls.js";
 import type { BotOperation, BotRecord, BotTarget } from "./protocol.js";
 
-async function fixture() {
+async function fixture(selected = ["one"]) {
   const targets = ["one", "two", "three"].map((id): BotTarget => ({
     sessionId: id, name: "Same name", projectId: "p", projectName: "P",
     conversationId: id + "-permanent", status: "running", lastMessage: "private-" + id,
@@ -20,12 +20,12 @@ async function fixture() {
   });
   const host = {
     folder: () => "/project",
-    targets: (_bot: BotRecord, shared: Set<string>) => targets.filter(t => t.provider !== "claude" || shared.has(t.sessionId)),
+    targets: () => targets,
     read: vi.fn(() => []), tools: () => ({ definitions: [], call: vi.fn() }),
     transcript: vi.fn(), revoked: vi.fn(), closed: vi.fn(),
   };
   const call = new BotCall(bot, {} as WebSocket, host, {
-    op: "call", botId: "assistant", callId: "reused", targets: ["one"], shareClaude: [], sdp: "offer",
+    op: "call", botId: "assistant", callId: "reused", targets: selected, sdp: "offer",
   }, process as unknown as CodexProcess);
   const result = await call.connect();
   const report = { id: "operation", callId: call.generation, target: targets[0] } as BotOperation;
@@ -33,7 +33,7 @@ async function fixture() {
 }
 
 describe("voice isolation", () => {
-  it("starts a dedicated thread, limits context to selected targets and requires explicit Claude sharing", async () => {
+  it("starts a dedicated thread, limits context to selected targets and takes Claude sessions like any other", async () => {
     const { call, process, result, host } = await fixture();
     expect(result.targets).toEqual(["one"]);
     expect(process.start).toHaveBeenCalledWith("/project", expect.objectContaining({
@@ -41,14 +41,19 @@ describe("voice isolation", () => {
     }));
     expect(host.read).toHaveBeenCalledExactlyOnceWith("one");
     expect(JSON.stringify(process.realtime.mock.calls)).not.toContain("private-two");
-    await expect(call.update({ targets: ["three"], shareClaude: [] })).rejects.toThrow();
-    await call.update({ targets: ["three", "one"], shareClaude: ["three"] });
+    await expect(call.update({ targets: ["unknown"] })).rejects.toThrow();
+    await call.update({ targets: ["three", "one"] });
     expect(call.ids).toEqual(["three", "one"]);
-    await call.update({ targets: [], shareClaude: [] });
+    await call.update({ targets: [] });
     expect(call.targets()).toHaveLength(0);
     call.close();
     process.emit("realtime", "thread/realtime/transcript/done", { role: "user", text: "late" });
     expect(host.transcript).not.toHaveBeenCalled();
+  });
+
+  it("includes the Claude sessions of the bot when nothing is selected", async () => {
+    const { result } = await fixture([]);
+    expect(result.targets).toEqual(["one", "two", "three"]);
   });
 
   it("can never deliver prior call events even if a client reuses its id, or speak the same result twice", async () => {
@@ -70,7 +75,7 @@ describe("voice isolation", () => {
     await vi.waitFor(() => expect(process.realtime).toHaveBeenCalledWith("appendText", expect.anything()));
     expect(process.realtime.mock.calls.at(-1)?.[1].text).not.toContain("private-one");
     call.report(report, "dropped");
-    await call.update({ targets: ["two"], shareClaude: [] });
+    await call.update({ targets: ["two"] });
     expect(call.includes("one")).toBe(false);
     expect(process.realtime.mock.calls.some(([method]) => method === "appendSpeech")).toBe(false);
     targets[1].conversationId = "a-fork";

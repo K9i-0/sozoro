@@ -1760,39 +1760,6 @@ void main() {
     expect(_key('bot_chat_menu'), findsOneWidget);
   });
 
-  testWidgets('Claude sharing needs confirmation and lasts one message', (
-    tester,
-  ) async {
-    cubit.show(
-      BotThread({
-        'bot': _bot,
-        'targets': [
-          {..._worker, 'provider': 'claude', 'owned': false, 'canSend': false},
-        ],
-      }),
-    );
-    await tester.pumpWidget(_chat(cubit));
-    await tester.tap(_key('bot_share_claude'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Claude · App'));
-    await tester.pumpAndSettle();
-    expect(cubit.commands, isEmpty);
-    await tester.tap(_key('bot_confirm'));
-    await tester.pumpAndSettle();
-    for (final text in ['with context', 'without context']) {
-      await tester.enterText(_key('bot_chat_input'), text);
-      await tester.pump();
-      await tester.tap(_key('bot_send'));
-      await tester.pumpAndSettle();
-    }
-    expect(cubit.commands.map((m) => m['text']), [
-      'with context',
-      'without context',
-    ]);
-    expect(cubit.commands.first['shareClaude'], ['worker']);
-    expect(cubit.commands.last, isNot(contains('shareClaude')));
-  });
-
   testWidgets('resolves only the displayed worker from the alert or card', (
     tester,
   ) async {
@@ -2354,7 +2321,7 @@ void main() {
   test(
     'stopping a call before microphone access resolves discards the late offer',
     () async {
-      final pending = cubit.call('bot', ['worker'], []);
+      final pending = cubit.call('bot', ['worker']);
       expect(cubit.state.activeCall?.connected, isFalse);
       await cubit.hangup();
       audio.pending.complete('late offer');
@@ -2367,7 +2334,7 @@ void main() {
   );
 
   test('permission failure releases the audio session and keeps text chat available', () async {
-    final pending = cubit.call('bot', [], []);
+    final pending = cubit.call('bot', []);
     audio.pending.completeError(const BotException('microphone'));
     await pending;
     expect(audio.closes, 1);

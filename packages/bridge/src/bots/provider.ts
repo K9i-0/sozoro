@@ -12,7 +12,7 @@ import { BotError, type BotFiles, type BotRecord, requireBot } from "./protocol.
 import type { BotToolHost } from "./tools.js";
 import { atomicWrite } from "./store.js";
 
-export const TOOL_VERSION = 14;
+export const TOOL_VERSION = 15;
 export const INSTRUCTIONS = [
   "You are a Sozoro coordinator. Answer in the user's language. Use Sozoro tools for session, project and schedule management.",
   "Handle initial research, image generation and scripts directly with available skills and provider tools. Keep raw output in files and return concise findings and artifact paths. Delegate lengthy investigations, implementation and verification to workers. Never edit Bridge state or schedule files directly. Respect provider denials.",

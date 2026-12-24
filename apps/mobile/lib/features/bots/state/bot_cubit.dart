@@ -90,6 +90,11 @@ class BotCubit extends Cubit<BotState> {
       bridge.messages.listen((message) {
         if (message is BotUpdateMessage) {
           _invalidateClosedThread(message.botId);
+          if (message.reason == 'worker_defaults' &&
+              !state.canRefresh &&
+              state.workerDefaults != null) {
+            _fetchWorkerDefaults().ignore();
+          }
           if (message.callId != null &&
               message.callId == state.activeCall?.id &&
               message.botId == state.activeCall?.botId) {
@@ -182,6 +187,7 @@ class BotCubit extends Cubit<BotState> {
         canAutoDelegate: keepSupport && state.canAutoDelegate,
         canResume: keepSupport && state.canResume,
         canConfigurePermissions: keepSupport && state.canConfigurePermissions,
+        canUseClaudeWorkers: keepSupport && state.canUseClaudeWorkers,
       ),
     );
   }
@@ -197,6 +203,11 @@ class BotCubit extends Cubit<BotState> {
       if (state.supported || state.checkingSupport) {
         _reset(checkingSupport: false);
       }
+      emit(
+        state.copyWith(
+          canUseClaudeWorkers: flags.contains('bot_claude_workers_v1'),
+        ),
+      );
       return;
     }
     final enable = !state.supported;
@@ -216,6 +227,7 @@ class BotCubit extends Cubit<BotState> {
         canAutoDelegate: flags.contains('bot_auto_delegate_v1'),
         canResume: flags.contains('bot_resume_v1'),
         canConfigurePermissions: flags.contains('bot_permissions_v1'),
+        canUseClaudeWorkers: flags.contains('bot_claude_workers_v1'),
         workerDefaults: flags.contains('bot_worker_defaults_v1')
             ? state.workerDefaults
             : null,
@@ -335,13 +347,31 @@ class BotCubit extends Cubit<BotState> {
   bool get canReorder =>
       state.ready && capabilities()?.contains('bot_order_v1') == true;
 
+  /// The shared worker settings, also when bots are off or hidden here.
+  Future<BotWorkerDefaults> loadWorkerDefaults() async {
+    final current = state.workerDefaults;
+    if (state.ready && state.loaded && current != null) return current;
+    if (!state.canEditWorkerDefaults) throw const BotException('unsupported');
+    return _fetchWorkerDefaults();
+  }
+
+  Future<BotWorkerDefaults> _fetchWorkerDefaults() async {
+    final result = await _request({'op': 'workerDefaults'});
+    final defaults = botWorkerDefaults(result['workerDefaults']);
+    if (defaults == null) throw const BotException('unsupported');
+    emit(state.copyWith(workerDefaults: defaults));
+    return defaults;
+  }
+
   Future<void> saveWorkerDefaults(
     String id,
     int version,
     BotWorkerSettings settings, {
+    bool? autoCloseWorkers,
     bool confirmFullAccess = false,
   }) async {
-    if (!state.ready || !state.loaded || bridgeId != id) {
+    final listed = state.ready && state.loaded;
+    if (!listed && !state.canEditWorkerDefaults || bridgeId != id) {
       throw const BotException('disconnected');
     }
     if (state.workerDefaults == null ||
@@ -352,13 +382,17 @@ class BotCubit extends Cubit<BotState> {
       throw const BotException('version_conflict');
     }
     try {
-      final result = await send(
-        'setWorkerDefaults',
-        args: {
-          'workerDefaults': settings.toDefaultsJson(version),
-          if (confirmFullAccess) 'confirmFullAccess': true,
+      final claude = state.canUseClaudeWorkers;
+      final args = <String, dynamic>{
+        'workerDefaults': {
+          ...settings.toDefaultsJson(version, claude: claude),
+          if (claude) 'autoCloseWorkers': ?autoCloseWorkers,
         },
-      );
+        if (confirmFullAccess) 'confirmFullAccess': true,
+      };
+      final result = listed
+          ? await send('setWorkerDefaults', args: args)
+          : await _request({'op': 'setWorkerDefaults', ...args});
       final saved = botWorkerDefaults(result['workerDefaults']);
       if (saved == null) throw const BotException('unsupported');
       final current = state.workerDefaults;
@@ -517,12 +551,18 @@ class BotCubit extends Cubit<BotState> {
   Future<BotJson> send(String op, {String? id, BotJson args = const {}}) async {
     if (state.restoring) throw const BotException('disconnected');
     if (!state.visible) throw const BotException('disabled');
+    final result = await _request({'op': op, 'botId': ?id, ...args});
+    if (op != 'pets' && op != 'preview' && op != 'dryRunSchedule') _schedule();
+    return result;
+  }
+
+  /// An answer from before a reconnect must not be used.
+  Future<BotJson> _request(BotJson command) async {
     final generation = _generation;
-    final result = await client.request({'op': op, 'botId': ?id, ...args});
+    final result = await client.request(command);
     if (generation != _generation || isClosed) {
       throw const BotException('disconnected');
     }
-    if (op != 'pets' && op != 'preview' && op != 'dryRunSchedule') _schedule();
     return result;
   }
 
@@ -629,11 +669,7 @@ class BotCubit extends Cubit<BotState> {
     );
   }
 
-  Future<void> call(
-    String bot,
-    List<String> targets,
-    List<String> shared,
-  ) async {
+  Future<void> call(String bot, List<String> targets) async {
     if (state.activeCall != null || !state.ready || !state.canCall) {
       throw const BotException('calls_unavailable');
     }
@@ -659,7 +695,6 @@ class BotCubit extends Cubit<BotState> {
         'callId': id,
         'sdp': sdp,
         'targets': targets,
-        'shareClaude': shared,
       });
       if (state.activeCall?.id != id) return;
       if (result['callId'] != id) throw const BotException('call_failed');
@@ -680,7 +715,7 @@ class BotCubit extends Cubit<BotState> {
     }
   }
 
-  Future<void> setTargets(List<String> targets, List<String> shared) async {
+  Future<void> setTargets(List<String> targets) async {
     final call = state.activeCall;
     if (call == null || !call.connected || call.changing) return;
     if (targets.length > 32) throw const BotException('too_many_targets');
@@ -691,7 +726,6 @@ class BotCubit extends Cubit<BotState> {
         'botId': call.botId,
         'callId': call.id,
         'targets': targets,
-        'shareClaude': shared,
       });
       if (state.activeCall?.id != call.id) return;
       if (result['callId'] != call.id) throw const BotException('call_failed');

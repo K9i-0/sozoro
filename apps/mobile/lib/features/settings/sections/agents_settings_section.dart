@@ -10,6 +10,7 @@ import '../../../models/new_session_tab.dart';
 import '../../../services/bridge_service.dart';
 import '../../ai_settings/ai_settings_files_screen.dart';
 import '../../antigravity_permissions/antigravity_permissions_screen.dart';
+import '../../bots/bot_worker_defaults_tile.dart';
 import '../../session_list/state/session_list_cubit.dart';
 import '../models/settings_catalog.dart';
 import '../state/settings_cubit.dart';
@@ -147,6 +148,12 @@ class AgentsSettingsSection extends StatelessWidget {
                   onSelectionChanged: (selection) =>
                       cubit.setModelPickerStyle(selection.first),
                 ),
+              ),
+            ),
+            const SettingsItem(
+              id: SettingsEntryIds.agentWorkerDefaults,
+              child: BotWorkerDefaultsTile(
+                tileKey: ValueKey('agent_worker_defaults'),
               ),
             ),
             SettingsItem(

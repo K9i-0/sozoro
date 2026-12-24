@@ -25,6 +25,14 @@ class SessionCallButton extends StatelessWidget {
         state.activeCall != null) {
       return const SizedBox.shrink();
     }
+    final session = context
+        .read<BridgeService?>()
+        ?.sessions
+        .where((s) => s.id == sessionId)
+        .firstOrNull;
+    if (session != null && !_canDiscuss(state, session)) {
+      return const SizedBox.shrink();
+    }
     return IconButton(
       key: const ValueKey('session_call_bot'),
       padding: EdgeInsets.zero,
@@ -46,7 +54,7 @@ class BotCallButton extends StatelessWidget {
     if (!cubit.state.ready || cubit.state.activeCall != null || bot.calling) {
       return null;
     }
-    return () => botAction(context, () => cubit.call(bot.id, [], []));
+    return () => botAction(context, () => cubit.call(bot.id, []));
   }
 
   @override
@@ -135,35 +143,13 @@ Future<void> _chooseBot(BuildContext context, List<String> selected) async {
           ),
         );
   if (bot == null || !context.mounted) return;
-  final shared = await _confirmSharing(context, bot, selected);
-  if (shared == null || !context.mounted) return;
-  await botAction(context, () => cubit.call(bot.id, selected, shared));
+  await botAction(context, () => cubit.call(bot.id, selected));
 }
 
-Future<List<String>?> _confirmSharing(
-  BuildContext context,
-  BotProfile bot,
-  List<String> ids,
-) async {
-  final sessions = context.read<BridgeService>().sessions;
-  final claude = sessions
-      .where((s) => ids.contains(s.id) && providerFromSession(s) == 'claude')
-      .toList();
-  if (claude.isEmpty) return [];
-  final l = AppLocalizations.of(context);
-  final ok = await confirmBot(
-    context,
-    title: l.botClaudeShare,
-    body: [
-      l.botClaudeHint,
-      bot.name,
-      '',
-      for (final session in claude) '${_sessionTitle(session)} · ${session.id}',
-    ].join('\n'),
-    action: l.botShare,
-  );
-  return ok ? claude.map((s) => s.id).toList() : null;
-}
+/// An older Bridge needs a confirmation, no longer in this app, before a call
+/// may include a Claude session.
+bool _canDiscuss(BotState state, SessionInfo session) =>
+    state.canUseClaudeWorkers || providerFromSession(session) != 'claude';
 
 String providerFromSession(SessionInfo session) => session.provider ?? 'claude';
 String _sessionTitle(SessionInfo session) => [
@@ -194,6 +180,7 @@ Future<List<String>?> _select(BuildContext context, {BotCallState? call}) {
       .where(
         (s) =>
             (bot == null || bot.sessionIds.contains(s.id)) &&
+            _canDiscuss(state, s) &&
             s.status != 'stopped',
       )
       .toList();
@@ -273,20 +260,15 @@ Future<List<String>?> _select(BuildContext context, {BotCallState? call}) {
 
 Future<void> _editSelection(BuildContext context, BotCallState call) async {
   final cubit = context.read<BotCubit>();
-  final bot = cubit.state.bot(call.botId);
-  if (bot == null || !call.connected || call.changing) return;
+  if (cubit.state.bot(call.botId) == null || !call.connected || call.changing)
+    return;
   final targets = await _select(context, call: call);
   if (!context.mounted ||
       targets == null ||
       cubit.state.activeCall?.id != call.id) {
     return;
   }
-  final shared = await _confirmSharing(context, bot, targets);
-  if (shared != null &&
-      context.mounted &&
-      cubit.state.activeCall?.id == call.id) {
-    await botAction(context, () => cubit.setTargets(targets, shared));
-  }
+  await botAction(context, () => cubit.setTargets(targets));
 }
 
 /// Mounted above the router so a call can continue when the user opens a

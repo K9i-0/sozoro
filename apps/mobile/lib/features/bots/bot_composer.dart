@@ -109,7 +109,6 @@ class BotChatDraft {
   }
 
   String? messageId;
-  String? shared;
   BotInstructionTarget? instruction;
   BotScheduleTarget? schedule;
   final instructionIds = <String, String>{};
@@ -242,10 +241,7 @@ class BotComposer extends HookWidget {
     final selection = draft.projects;
     useValueListenable(selection);
     final assistantChat =
-        bot.sozoroAssistant &&
-        !inInstructionMode &&
-        !inScheduleMode &&
-        draft.shared == null;
+        bot.sozoroAssistant && !inInstructionMode && !inScheduleMode;
     useEffect(() {
       if (assistantChat || selection.value.isEmpty) return null;
       // The welcome message also listens to this draft. Do not invalidate
@@ -259,16 +255,7 @@ class BotComposer extends HookWidget {
       return () => active = false;
     }, [bot.id, assistantChat, cubit.bridgeId]);
     final sendError = useState<String?>(null);
-    final sharedId = useState<String?>(inInstructionMode ? null : draft.shared);
-
-    // Keep sharedId synced when switching modes or re-mounting with a draft.
     useEffect(() {
-      if (inInstructionMode) {
-        draft.shared = null;
-        if (sharedId.value != null) sharedId.value = null;
-      } else if (sharedId.value != draft.shared) {
-        sharedId.value = draft.shared;
-      }
       sendError.value = null;
       return null;
     }, [instruction, schedule]);
@@ -722,23 +709,6 @@ class BotComposer extends HookWidget {
       draft.requestFocus();
     }
 
-    Future<void> shareClaude(String id) async {
-      if (!context.mounted || inInstructionMode) return;
-      final source = thread.target(id);
-      if (source == null || !source.isClaude) return;
-      final ok = await confirmBot(
-        context,
-        title: l.botClaudeShare,
-        body: '${l.botClaudeHint}\n${bot.name}\n\n${source.uniqueLabel}',
-        action: l.botShare,
-      );
-      if (context.mounted && ok) {
-        draft.shared = id;
-        draft.messageId = null;
-        sharedId.value = id;
-      }
-    }
-
     final images = useValueListenable(draft.images);
     final media = useValueListenable(draft.media);
     final sketches = useValueListenable(draft.sketches);
@@ -816,9 +786,7 @@ class BotComposer extends HookWidget {
             if (context.mounted) onClearTarget();
           }
           draft.messageId = null;
-          draft.shared = null;
           draft.instructionIds.clear();
-          if (context.mounted) sharedId.value = null;
           if (promptHistory != null && cubit.bridgeId == bridgeIdentity) {
             unawaited(
               promptHistory.recordPrompt(
@@ -839,11 +807,6 @@ class BotComposer extends HookWidget {
       }
 
       // Normal Bot chat message.
-      final shared = draft.shared;
-      if (shared != null && thread.target(shared)?.isClaude != true) {
-        sendError.value = 'scope_changed';
-        return;
-      }
       final id = draft.messageId ??= botId();
       sending.value = true;
       sendError.value = null;
@@ -899,7 +862,6 @@ class BotComposer extends HookWidget {
                 for (final p in selected)
                   {'id': p.id, 'name': p.name, 'roots': p.roots},
               ],
-            if (shared != null) 'shareClaude': [shared],
             if (schedule != null)
               'scheduleContext': schedule.toScheduleContext(),
           },
@@ -919,8 +881,6 @@ class BotComposer extends HookWidget {
         if (context.mounted) hideCompletion();
         if (controller.text == submittedText) controller.clear();
         draft.messageId = null;
-        draft.shared = null;
-        if (context.mounted) sharedId.value = null;
         if (promptHistory != null &&
             content.isNotEmpty &&
             cubit.bridgeId == bridgeIdentity) {
@@ -948,9 +908,6 @@ class BotComposer extends HookWidget {
         !sending.value &&
         !draftEmpty &&
         (!inInstructionMode || validationError == null);
-    final claudeSources = inInstructionMode
-        ? const <BotSource>[]
-        : thread.targets.where((t) => t.isClaude).toList();
     final showVoice =
         !(settings?.hideVoiceInput ?? false) &&
         voice.isAvailable &&
@@ -1054,27 +1011,8 @@ class BotComposer extends HookWidget {
                             },
                           ),
                         ),
-                      if (!inInstructionMode && sharedId.value != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: InputChip(
-                              label: Text(
-                                '${thread.target(sharedId.value!)?.uniqueLabel ?? sharedId.value} → Codex · ${bot.name}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onDeleted: () {
-                                draft.shared = null;
-                                draft.messageId = null;
-                                sharedId.value = null;
-                              },
-                            ),
-                          ),
-                        ),
                       if (bridge != null &&
                           chatMode &&
-                          sharedId.value == null &&
                           (assistantChat || assigned.isEmpty))
                         _BotProjectActions(
                           bot: bot,
@@ -1171,7 +1109,6 @@ class BotComposer extends HookWidget {
                             showHistory: promptHistory != null,
                             showVoice: showVoice,
                             isRecording: voice.isRecording,
-                            claudeSources: claudeSources,
                             onTrigger: (trigger) {
                               _insertTrigger(controller, trigger);
                               draft.requestFocus();
@@ -1180,7 +1117,6 @@ class BotComposer extends HookWidget {
                             onIndent: indent,
                             onMention: insertMention,
                             onShowPromptHistory: showPromptHistory,
-                            onShareClaude: shareClaude,
                             onToggleVoice: voice.toggle,
                             onSend: send,
                             onInterrupt: !botState.ready
@@ -1618,12 +1554,10 @@ class _BotComposerToolbar extends StatelessWidget {
     required this.showHistory,
     required this.showVoice,
     required this.isRecording,
-    required this.claudeSources,
     required this.onDedent,
     required this.onIndent,
     required this.onMention,
     required this.onShowPromptHistory,
-    required this.onShareClaude,
     required this.onToggleVoice,
     required this.onSend,
     required this.onInterrupt,
@@ -1640,12 +1574,10 @@ class _BotComposerToolbar extends StatelessWidget {
   final bool showHistory;
   final bool showVoice;
   final bool isRecording;
-  final List<BotSource> claudeSources;
   final VoidCallback onDedent;
   final VoidCallback onIndent;
   final VoidCallback onMention;
   final VoidCallback onShowPromptHistory;
-  final ValueChanged<String> onShareClaude;
   final VoidCallback onToggleVoice;
   final VoidCallback onSend;
   final VoidCallback? onInterrupt;
@@ -1716,15 +1648,6 @@ class _BotComposerToolbar extends StatelessWidget {
                     onTap: onShowPromptHistory,
                   ),
                 ],
-                if (!inInstructionMode &&
-                    bot.isCodex &&
-                    claudeSources.isNotEmpty) ...[
-                  const SizedBox(width: 2),
-                  _BotShareClaudeMenu(
-                    sources: claudeSources,
-                    onSelect: onShareClaude,
-                  ),
-                ],
               ],
             ),
           ),
@@ -1757,47 +1680,6 @@ class _BotComposerToolbar extends StatelessWidget {
             onSend: onSend,
           ),
       ],
-    );
-  }
-}
-
-class _BotShareClaudeMenu extends StatelessWidget {
-  const _BotShareClaudeMenu({required this.sources, required this.onSelect});
-
-  final List<BotSource> sources;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return MenuAnchor(
-      consumeOutsideTap: true,
-      menuChildren: [
-        for (final source in sources)
-          MenuItemButton(
-            onPressed: () => onSelect(source.id),
-            child: Text('Claude · ${source.uniqueLabel}'),
-          ),
-      ],
-      builder: (context, controller, _) => PopScope(
-        canPop: !controller.isOpen,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && controller.isOpen) controller.close();
-        },
-        child: IconButton(
-          key: const ValueKey('bot_share_claude'),
-          tooltip: l.botClaudeShare,
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-          padding: EdgeInsets.zero,
-          icon: Semantics(
-            expanded: controller.isOpen,
-            child: const Icon(Icons.link, size: 18),
-          ),
-          onPressed: () =>
-              controller.isOpen ? controller.close() : controller.open(),
-        ),
-      ),
     );
   }
 }

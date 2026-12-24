@@ -3,7 +3,10 @@ import type { Provider } from "../parser.js";
 
 const id = z.string().min(1).max(128);
 const botId = z.uuid();
+/** What a bot itself runs on. */
 const provider = z.enum(["antigravity", "codex"]);
+/** What a bot can start, resume and message. */
+const workerProvider = z.enum(["antigravity", "codex", "claude"]);
 const maxFileBytes = 20 * 1024 * 1024;
 const encodedFile = z.string().min(4).max(Math.ceil(maxFileBytes / 3) * 4).refine(value =>
   value.length % 4 === 0 && !/[^A-Za-z0-9+/]/.test(value.replace(/={1,2}$/, "")) &&
@@ -41,6 +44,7 @@ const claudeWorkerSettings = z.strictObject({
   permissionMode: claudeWorkerPermissionMode.optional(),
 });
 const workerSettings = z.strictObject({
+  claude: claudeWorkerSettings.optional(),
   codex: codexWorkerSettings.optional(),
   antigravity: antigravityWorkerSettings.optional(),
 });
@@ -173,13 +177,13 @@ export type ProjectAction = z.infer<typeof projectAction>;
 export const actionSpec = z.discriminatedUnion("kind", [
   projectAction,
   z.strictObject({
-    kind: z.literal("start"), projectId: id, provider, prompt,
+    kind: z.literal("start"), projectId: id, provider: workerProvider, prompt,
     useWorktree: z.boolean(),
     rootPath: z.string().min(1).max(4096).optional(),
     workerName: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u).optional(),
   }),
   z.strictObject({
-    kind: z.literal("resume"), projectId: id, provider, conversationId: id,
+    kind: z.literal("resume"), projectId: id, provider: workerProvider, conversationId: id,
     prompt: prompt.optional(), sourceOperationId: id.optional(),
   }),
   z.strictObject({ kind: z.enum(["send", "supplement"]), targetId: id, prompt }),
@@ -203,7 +207,9 @@ export const actionSpec = z.discriminatedUnion("kind", [
 ]);
 
 const selected = z.array(id).max(32);
-const share = { targets: selected, shareClaude: selected.default([]) };
+// `shareClaude` comes from apps that had to share Claude sessions one by one.
+// Bots see those of their projects now, so it is accepted and ignored.
+const share = { targets: selected, shareClaude: selected.optional() };
 export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("list") }),
   z.strictObject({ op: z.literal("workerDefaults") }),
@@ -226,7 +232,7 @@ export const commandSchema = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("chat"), botId, text: prompt, messageId: id,
     images: images.optional(), attachments: attachments.optional(),
-    shareClaude: selected.default([]),
+    shareClaude: selected.optional(),
     selectedProjects: z.array(projectSelection).max(32).optional(),
     device: z.strictObject({
       theme: z.enum(["light", "dark", "system"]),
@@ -245,7 +251,7 @@ export const commandSchema = z.discriminatedUnion("op", [
     expected: z.strictObject({
       imageCount: z.number().int().min(1).max(5).optional(),
       roots: z.array(z.string().max(4096)).max(128).optional(),
-      provider: provider.optional(), projectId: id.optional(), conversationId: id.optional(),
+      provider: workerProvider.optional(), projectId: id.optional(), conversationId: id.optional(),
     }).optional(),
   }),
   z.strictObject({ op: z.literal("cancel"), botId, operationId: id }),
@@ -259,7 +265,13 @@ export type BotConfig = z.infer<typeof config>;
 export type BotPermissionMode = "autoReview" | "fullAccess" | "auto" | "bypassPermissions";
 export type CodexWorkerPermissionMode = "default" | "autoReview" | "fullAccess";
 export type AntigravityWorkerPermissionMode = "default" | "acceptEdits" | "auto" | "bypassPermissions";
+export type ClaudeWorkerPermissionMode = "default" | "acceptEdits" | "auto" | "bypassPermissions";
 export interface BotWorkerSettings {
+  claude?: {
+    model?: string;
+    effort?: string;
+    permissionMode?: ClaudeWorkerPermissionMode;
+  };
   codex?: {
     model?: string;
     effort?: string;
@@ -310,7 +322,7 @@ export interface BotTarget extends BotSource {
 }
 
 export interface BotPastSession {
-  provider: "antigravity" | "codex";
+  provider: Provider;
   conversationId?: string;
   projectId: string;
   projectName: string;

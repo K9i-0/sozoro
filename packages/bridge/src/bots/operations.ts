@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { isCodexThreadWriterConflict } from "../codex-process.js";
+import type { Provider } from "../parser.js";
+import { canStartClaudeSdk, SdkProcess } from "../sdk-process.js";
 import type { SessionInfo } from "../session.js";
 import type { SessionReplyOutcome } from "../session-messaging.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
@@ -9,13 +11,13 @@ import { stopSessionAndNotify } from "../websocket/handlers/session-catalog.js";
 import { persistSessionName } from "../websocket/handlers/session-handoff.js";
 import { createBotWorker, resumeBotWorker } from "../websocket/handlers/session-start.js";
 import { hasSavedWorkerTurn, resolveBotPastSession } from "./past-sessions.js";
-import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, type BotWorkerSettings, BotError, requireBot, sourceOf } from "./protocol.js";
+import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, type BotWorkerSettings, BotError, requireBot, sourceOf, type WorkerDefaultsInput } from "./protocol.js";
 import { removeScheduleFiles, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
 import { BotScope, sameRoots, workerProjectName } from "./scope.js";
 import { type BotStore, waitingForReply } from "./store.js";
 import type { ImageSelection } from "./worker-images.js";
-import { verifyLaunchedWorker, workerLaunchSettings } from "./worker-settings.js";
+import { settleClaudeAutoMode, verifyLaunchedWorker, workerLaunchSettings } from "./worker-settings.js";
 import { maxWorkers } from "../workers/limits.js";
 import { validateWatch } from "./watches.js";
 
@@ -24,13 +26,12 @@ const START_DEDUPE_WINDOW_MS = 60_000;
 const SEND_DEDUPE_WINDOW_MS = 15_000;
 
 // Check the launch snapshot before releasing the first turn, as well as the live policy.
-function verifyWorkerSettings(session: SessionInfo, bot: BotRecord, store: BotStore, settings?: BotWorkerSettings) {
+function verifyWorkerSettings(session: SessionInfo, bot: BotRecord, defaults: WorkerDefaultsInput, settings?: BotWorkerSettings) {
   const provider = session.provider;
-  requireBot(provider === "codex" || provider === "antigravity", "worker_failed");
   const fallback = provider === "codex" ? "autoReview" : "auto";
   const expectedMode = settings?.[provider]?.permissionMode || fallback;
   // The owner may revoke a permission while the process is starting.
-  const liveMode = bot.workerSettings?.[provider]?.permissionMode || store.workerDefaults[provider].permissionMode || fallback;
+  const liveMode = bot.workerSettings?.[provider]?.permissionMode || defaults[provider]?.permissionMode || fallback;
   requireBot(liveMode === expectedMode, "scope_changed");
   verifyLaunchedWorker(session, expectedMode, settings?.[provider]);
 }
@@ -70,6 +71,11 @@ export class BotOperations {
     private scope: BotScope,
     private host: OperationsHost,
   ) {}
+
+  /** Shared with the workers of sessions. */
+  private get workerDefaults(): WorkerDefaultsInput {
+    return this.server.workerStore?.defaults ?? this.store.workerDefaults;
+  }
 
   // Keep the bytes out of the durable ledger and out of action/execute JSON.
   private readonly selections = new Map<BotOperation, ImageSelection>();
@@ -507,21 +513,32 @@ export class BotOperations {
     }
   }
 
-  private prepareWorker(bot: BotRecord, provider: BotRecord["provider"]) {
+  private prepareWorker(bot: BotRecord, provider: Provider) {
+    if (provider === "claude") requireBot(canStartClaudeSdk(), "claude_unavailable");
     // Keep ordinary Codex launches synchronous. A background launch with
     // mixed settings can precede the first client's asynchronous model/list.
     const own = bot.workerSettings?.[provider];
-    const shared = this.store.workerDefaults[provider];
-    const mixed = (!own?.model && own?.effort && shared.model) ||
-      (own?.model && !own.effort && shared.effort && own.model !== shared.model);
+    const shared = this.workerDefaults[provider];
+    const mixed = (!own?.model && own?.effort && shared?.model) ||
+      (own?.model && !own.effort && shared?.effort && own.model !== shared.model);
     if (provider === "antigravity") {
       return Promise.resolve(this.server.sessionManager.prepareWorkerRelay?.()).then(() =>
         mixed ? this.server.antigravityCatalog().catch(() => undefined) : undefined,
       );
     }
-    const model = own?.model || shared.model;
+    const model = own?.model || shared?.model || "";
+    if (provider === "claude") {
+      return mixed && !this.server.claudeModels.includes(model) ? this.server.refreshClaudeModels().then(() => undefined) : undefined;
+    }
     if (mixed && (!this.server.codexModels.includes(model) || this.server.codexFallbackEffortModels.includes(model))) {
       return this.server.refreshCodexMetadata().then(() => undefined);
+    }
+  }
+
+  private async workerReady(session: SessionInfo, settings?: BotWorkerSettings): Promise<void> {
+    await session.process.waitUntilReady();
+    if (session.process instanceof SdkProcess && (settings?.claude?.permissionMode || "auto") === "auto") {
+      await settleClaudeAutoMode(session.process);
     }
   }
 
@@ -537,7 +554,7 @@ export class BotOperations {
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
         sameRoots(op.roots, project.roots), "scope_changed");
       const name = this.workerName(bot, action.workerName);
-      const settings = workerLaunchSettings(this.server, action.provider, bot.workerSettings, this.store.workerDefaults, catalog);
+      const settings = workerLaunchSettings(this.server, action.provider, bot.workerSettings, this.workerDefaults, catalog);
       // Creating a worktree takes a while. Hold the name meanwhile, so a
       // concurrent start does not pick it too.
       this.pendingNames.set(op, name);
@@ -561,7 +578,7 @@ export class BotOperations {
       this.store.save();
       try {
         requireBot("waitUntilReady" in session.process, "worker_failed");
-        await session.process.waitUntilReady();
+        await this.workerReady(session, settings);
         op.target.conversationId = session.claudeSessionId ?? session.process.sessionId ?? undefined;
         op.target.checkedAt = Date.now();
         this.store.save();
@@ -572,7 +589,7 @@ export class BotOperations {
           session.claudeSessionId === op.target.conversationId, "worker_failed");
         requireBot(this.host.enabled(bot) && op.status === "starting" &&
           sameRoots(op.roots, this.scope.project(bot, action.projectId).roots), "scope_changed");
-        verifyWorkerSettings(session, bot, this.store, settings);
+        verifyWorkerSettings(session, bot, this.workerDefaults, settings);
         manager.releaseDeferredProcessMessages?.(session.id);
         this.enqueue(bot, op, action.prompt);
         void persistSessionName(this.server, session.id, name);
@@ -636,7 +653,7 @@ export class BotOperations {
       if (rootPath !== undefined && worktreePath) {
         requireBot(this.scope.isAllowedWorktree(rootPath, worktreePath), "scope_changed");
       }
-      const settings = workerLaunchSettings(this.server, action.provider, bot.workerSettings, this.store.workerDefaults, catalog);
+      const settings = workerLaunchSettings(this.server, action.provider, bot.workerSettings, this.workerDefaults, catalog);
       const session = await (this.host.resumeWorker ?? resumeBotWorker)(
         this.server,
         rootPath === undefined ? action : { ...action, rootPath },
@@ -665,7 +682,7 @@ export class BotOperations {
       this.store.save();
       try {
         requireBot("waitUntilReady" in session.process, "resume_unavailable");
-        await session.process.waitUntilReady();
+        await this.workerReady(session, settings);
         const liveConversationId = session.claudeSessionId ?? session.process.sessionId ?? undefined;
         op.target.conversationId = liveConversationId ?? action.conversationId;
         op.target.name = session.name?.trim() || op.target.name;
@@ -683,7 +700,7 @@ export class BotOperations {
           sameRoots(op.roots, this.scope.project(bot, action.projectId).roots),
           "scope_changed",
         );
-        verifyWorkerSettings(session, bot, this.store, settings);
+        verifyWorkerSettings(session, bot, this.workerDefaults, settings);
         manager.releaseDeferredProcessMessages?.(session.id);
         this.server.broadcastSessionList();
         if (action.prompt) {
@@ -791,7 +808,7 @@ export class BotOperations {
 
   private completionHandler(bot: BotRecord, op: BotOperation, current: () => BotTarget | undefined) {
     const { sessionId: id, provider, conversationId, projectId } = op.target!;
-    if (!this.closesWorkers(bot) || op.callId || !conversationId || provider === "claude") return;
+    if (!this.closesWorkers(bot) || op.callId || !conversationId) return;
     const manager = this.server.sessionManager;
     // Cancel on settings edits, reset or shutdown. Automatic memory updates also
     // increment bot.version and must not invalidate an otherwise valid completion.

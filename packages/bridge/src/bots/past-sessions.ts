@@ -23,7 +23,7 @@ import { type BotStore, waitingForReply } from "./store.js";
 
 export interface PastSessionQuery {
   projectId?: string;
-  provider?: "codex" | "antigravity";
+  provider?: Provider;
   query?: string;
   incompleteOnly?: boolean;
   limit?: number;
@@ -37,7 +37,7 @@ export interface PastSessionReadResult {
   handoffContext: {
     projectId: string;
     projectName: string;
-    provider: "codex" | "antigravity";
+    provider: Provider;
     conversationId?: string;
     worktreePath?: string;
     originalPrompt?: string;
@@ -48,7 +48,7 @@ export interface PastSessionReadResult {
 }
 
 interface ProviderHistoryRow {
-  provider: "codex" | "antigravity";
+  provider: Provider;
   conversationId: string;
   projectPath: string;
   worktreePath?: string;
@@ -85,7 +85,7 @@ function historyMessageText(msg: SessionHistoryMessage): string {
 function historyToTranscript(messages: SessionHistoryMessage[], limit: number): SessionTranscriptEntry[] {
   const entries: SessionTranscriptEntry[] = [];
   for (const msg of messages) {
-    if (msg.role !== "user" && msg.role !== "assistant") continue;
+    if ((msg.role !== "user" && msg.role !== "assistant") || msg.isMeta) continue;
     const text = historyMessageText(msg);
     if (!text) continue;
     entries.push({
@@ -133,9 +133,9 @@ function checkRestorable(
   return { restorable: true };
 }
 
-function operationProvider(op: BotOperation): "codex" | "antigravity" | undefined {
+function operationProvider(op: BotOperation): Provider | undefined {
   const provider = op.target?.provider ?? (op.action.kind === "start" || op.action.kind === "resume" ? op.action.provider : undefined);
-  return provider === "codex" || provider === "antigravity" ? provider : undefined;
+  return provider;
 }
 
 function operationProjectId(op: BotOperation): string | undefined {
@@ -155,7 +155,7 @@ function operationPrompt(op: BotOperation): string | undefined {
 
 function findLiveSession(
   server: BridgeWebSocketServer,
-  provider: "codex" | "antigravity",
+  provider: Provider,
   conversationId?: string,
 ): { id: string; status: string; name?: string; lastMessage?: string; worktreePath?: string } | undefined {
   if (!conversationId) return undefined;
@@ -190,7 +190,7 @@ export function ledgerPastSessions(
   if (!projects.length) return [];
   const projectsById = new Map(projects.map(p => [p.id, p]));
   const grouped = new Map<string, {
-    provider: "codex" | "antigravity";
+    provider: Provider;
     conversationId?: string;
     project: BotProject;
     ops: BotOperation[];
@@ -270,13 +270,13 @@ export function ledgerPastSessions(
 
 async function fetchProviderHistory(
   server: BridgeWebSocketServer,
-  providerFilter?: "codex" | "antigravity",
+  providerFilter?: Provider,
 ): Promise<ProviderHistoryRow[]> {
   const archivedSessionIds = server.archiveStore?.archivedIds?.() ?? new Set<string>();
   const rows: ProviderHistoryRow[] = [];
 
   const loadCodex = async () => {
-    if (providerFilter === "antigravity") return;
+    if (providerFilter && providerFilter !== "codex") return;
     try {
       const listing = typeof server.listRecentCodexSessions === "function"
         ? await server.listRecentCodexSessions({
@@ -316,8 +316,36 @@ async function fetchProviderHistory(
     }
   };
 
+  const loadClaude = async () => {
+    if (providerFilter && providerFilter !== "claude") return;
+    try {
+      const listing = await getAllRecentSessions({
+        provider: "claude",
+        limit: 60,
+        offset: 0,
+        archivedSessionIds,
+      });
+      for (const item of listing.sessions) {
+        if (item.provider !== "claude" || item.isSidechain || archivedSessionIds.has(item.sessionId)) continue;
+        rows.push({
+          provider: "claude",
+          conversationId: item.sessionId,
+          projectPath: item.projectPath,
+          worktreePath: item.resumeCwd && item.resumeCwd !== item.projectPath ? item.resumeCwd : undefined,
+          name: item.name,
+          summary: item.summary,
+          firstPrompt: item.firstPrompt,
+          lastPrompt: item.lastPrompt,
+          updatedAt: parseTimestamp(item.modified ?? item.created),
+        });
+      }
+    } catch {
+      // Best-effort; ledger entries remain available.
+    }
+  };
+
   const loadAntigravity = async () => {
-    if (providerFilter === "codex") return;
+    if (providerFilter && providerFilter !== "antigravity") return;
     if (typeof server.listRecentAntigravitySessions !== "function") return;
     try {
       const entries = await server.listRecentAntigravitySessions({
@@ -348,7 +376,7 @@ async function fetchProviderHistory(
     }
   };
 
-  await Promise.all([loadCodex(), loadAntigravity()]);
+  await Promise.all([loadClaude(), loadCodex(), loadAntigravity()]);
   return rows;
 }
 
@@ -478,7 +506,7 @@ export async function resolveBotPastSession(
   store: BotStore,
   scope: BotScope,
   bot: BotRecord,
-  provider: "codex" | "antigravity",
+  provider: Provider,
   conversationId: string,
   projectId?: string,
 ): Promise<BotPastSession | undefined> {
@@ -521,7 +549,7 @@ export async function readBotPastSession(
   store: BotStore,
   scope: BotScope,
   bot: BotRecord,
-  provider: "codex" | "antigravity",
+  provider: Provider,
   conversationId: string,
   limit = 12,
 ): Promise<PastSessionReadResult> {
@@ -550,6 +578,8 @@ export async function readBotPastSession(
         raw = typeof server.getActiveCodexProcess === "function"
           ? await getCodexThreadHistory(server, conversationId, cwd)
           : await getCodexSessionHistory(conversationId);
+      } else if (provider === "claude") {
+        raw = await getSessionHistory(conversationId);
       } else {
         raw = await readAntigravityTranscriptFile(conversationId, {
           cwd: session.worktreePath ?? cwd,

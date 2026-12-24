@@ -27,6 +27,7 @@ class BotWorkerDefaultsEditor extends StatefulWidget {
 
 class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
   late BotWorkerSettings _draft = widget.initial.settings;
+  late bool? _autoClose = widget.initial.autoCloseWorkers;
   bool _saving = false;
   String? _error;
 
@@ -35,12 +36,13 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
     final cubit = context.read<BotCubit>();
     final initial = widget.initial.settings;
     final elevated = [
-      for (final (provider, before, after) in [
-        (Provider.codex, initial.codex, _draft.codex),
-        (Provider.antigravity, initial.antigravity, _draft.antigravity),
-      ])
-        if (before.permissionMode != after.permissionMode &&
-            isBotFullAccessPermission(provider, after.permissionMode))
+      for (final provider in BotWorkerSettings.providers(claude: true))
+        if (initial[provider].permissionMode !=
+                _draft[provider].permissionMode &&
+            isBotFullAccessPermission(
+              provider,
+              _draft[provider].permissionMode,
+            ))
           provider.label,
     ];
     if (elevated.isNotEmpty) {
@@ -79,6 +81,7 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
         widget.bridgeId,
         widget.initial.version,
         _draft,
+        autoCloseWorkers: _autoClose,
         confirmFullAccess: elevated.isNotEmpty,
       );
       if (mounted) Navigator.pop(context);
@@ -93,9 +96,7 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
 
   void _change(Provider provider, BotWorkerProviderSettings selection) {
     setState(() {
-      _draft = provider == Provider.codex
-          ? _draft.copyWith(codex: selection)
-          : _draft.copyWith(antigravity: selection);
+      _draft = _draft.replace(provider, selection);
       _error = null;
     });
   }
@@ -107,7 +108,9 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
     final state = cubit.state;
     final live = state.workerDefaults;
     final String? blocked;
-    if (!state.ready || !state.loaded || widget.bridgeId != cubit.bridgeId) {
+    final listed = state.ready && state.loaded;
+    if (widget.bridgeId != cubit.bridgeId ||
+        !listed && (!state.canEditWorkerDefaults || live == null)) {
       blocked = 'disconnected';
     } else if (live == null) {
       blocked = 'unsupported';
@@ -127,7 +130,10 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
         actions: [
           TextButton(
             key: const ValueKey('bot_worker_defaults_save'),
-            onPressed: enabled && _draft != widget.initial.settings
+            onPressed:
+                enabled &&
+                    (_draft != widget.initial.settings ||
+                        _autoClose != widget.initial.autoCloseWorkers)
                 ? _save
                 : null,
             child: _saving
@@ -152,17 +158,32 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
                 ),
               ),
             Text(l.botWorkerDefaultsHint),
-            for (final (provider, selection) in [
-              (Provider.codex, _draft.codex),
-              (Provider.antigravity, _draft.antigravity),
-            ]) ...[
+            if (_autoClose case final autoClose?) ...[
+              const SizedBox(height: 8),
+              SwitchListTile.adaptive(
+                key: const ValueKey('bot_defaults_auto_close'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.botAutoCloseWorkers),
+                subtitle: Text(l.botWorkerDefaultsAutoCloseHint),
+                value: autoClose,
+                onChanged: enabled
+                    ? (value) => setState(() {
+                        _autoClose = value;
+                        _error = null;
+                      })
+                    : null,
+              ),
+            ],
+            for (final provider in BotWorkerSettings.providers(
+              claude: state.canUseClaudeWorkers,
+            )) ...[
               const SizedBox(height: 20),
               BotWorkerProviderSection(
                 key: ValueKey(provider),
                 keyPrefix: 'bot_defaults_${provider.value}',
                 provider: provider,
-                settings: selection,
-                canSetEffort: state.canSetEffort,
+                settings: _draft[provider],
+                canSetEffort: state.canSetEffort || state.canUseClaudeWorkers,
                 editingDefaults: true,
                 enabled: enabled,
                 codexAutoReviewDisabled: disabledAutoReview,

@@ -111,6 +111,8 @@ export interface SessionInfo {
   id: string;
   /** Started by a bot or another session. A worker cannot start workers. */
   isWorker?: boolean;
+  /** Who launched this process as a worker. */
+  launchedBy?: "bot" | "session";
   /** All provider roots, including ad-hoc roots outside a saved project. */
   additionalRoots?: string[];
   process: SdkProcess | CodexProcess | AntigravityProcess;
@@ -893,6 +895,7 @@ export class SessionManager {
       creationOptions?.continuesWorker === true ||
       (resumedId !== undefined &&
         this.isKnownWorker?.(effectiveProvider, resumedId) === true);
+    if (launchedWorker) session.launchedBy = creationOptions?.botWorker ? "bot" : "session";
     if (effectiveProvider === "codex") {
       this.seedCodexPastUserTurnUuidMap(session);
     }
@@ -1561,7 +1564,8 @@ export class SessionManager {
             worker: session.isWorker,
             replyOnly: excluded,
           });
-      const sessionTools = (creationOptions?.botWorker || (normal && effectiveProvider !== "claude"))
+      // Bots can write to every session, which then has to answer them.
+      const sessionTools = creationOptions?.botWorker || normal
         ? this.workers.tools(id, normal, creationOptions?.botWorker)
         : normal;
       if (proc instanceof CodexProcess) {
@@ -3460,7 +3464,13 @@ export class SessionManager {
   private claudeCarriedOptions(session: SessionInfo): StartOptions {
     const sdkProcess = session.process as SdkProcess;
     const { model, effort, fastMode, ultracode } = sdkProcess.settings;
-    const sessionTools = withAsyncQuestion(this.messenger?.toolsFor(session.id));
+    const normal = this.messenger?.toolsFor(session.id, { worker: session.isWorker });
+    const byBot = session.launchedBy === "bot";
+    const composed = byBot || normal
+      ? this.workers.tools(session.id, normal, byBot)
+      : undefined;
+    // The same tools the process was launched with.
+    const sessionTools = session.launchedBy ? composed : withAsyncQuestion(composed);
     return {
       sessionTools,
       ...sdkProcess.startLimits,

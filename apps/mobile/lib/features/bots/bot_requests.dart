@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/messages.dart' show Provider;
 import '../../services/bridge_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
@@ -529,6 +530,9 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
               BotSection(l.botProvider),
               BotProviderSelector(
                 value: _provider,
+                claude:
+                    state.canUseClaudeWorkers ||
+                    _provider == Provider.claude.value,
                 onChanged: (value) => setState(() => _provider = value),
               ),
               SwitchListTile.adaptive(
@@ -1133,7 +1137,9 @@ class BotRequestCard extends StatelessWidget {
         !op.live &&
         resumeConvId != null &&
         resumeProjectId != null &&
-        (resumeProvider == 'codex' || resumeProvider == 'antigravity') &&
+        (resumeProvider == 'codex' ||
+            resumeProvider == 'antigravity' ||
+            (resumeProvider == 'claude' && state.canUseClaudeWorkers)) &&
         state.assigned(thread.bot).any((p) => p.id == resumeProjectId);
     final id = thread.bot.id;
     final watch = thread.watches.where((w) => w.id == a['watchId']).firstOrNull;

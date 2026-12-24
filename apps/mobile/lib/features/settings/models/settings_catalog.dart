@@ -143,6 +143,7 @@ abstract final class SettingsEntryIds {
   static const enabledModels = 'enabled_models';
   static const modelPickerStyle = 'model_picker_style';
   static const aiSettingsFiles = 'ai_settings_files';
+  static const agentWorkerDefaults = 'agent_worker_defaults';
   static const antigravityPermissions = 'antigravity_permissions';
   static const autoRenameCodex = 'auto_rename_codex';
   static const codexPersistent = 'codex_persistent';
@@ -432,6 +433,12 @@ final List<SettingsEntry> settingsEntries = [
     keywords: 'model picker menu sheet popup モデル メニュー シート ポップアップ',
   ),
   SettingsEntry(
+    id: SettingsEntryIds.agentWorkerDefaults,
+    category: SettingsCategory.agents,
+    title: (l) => l.botWorkerDefaults,
+    keywords: 'worker defaults session start model effort permissions claude codex antigravity auto close ワーカー 共通 既定 モデル 推論 強度 権限 自動終了',
+  ),
+  SettingsEntry(
     id: SettingsEntryIds.aiSettingsFiles,
     category: SettingsCategory.agents,
     title: (l) => l.aiSettingsFilesTitle,
@@ -513,7 +520,7 @@ final List<SettingsEntry> settingsEntries = [
     id: SettingsEntryIds.botWorkerDefaults,
     category: SettingsCategory.bot,
     title: (l) => l.botWorkerDefaults,
-    keywords: 'bots worker defaults model effort reasoning permissions codex antigravity ボット ワーカー 共通 既定 モデル 推論 強度 エフォート 権限 パーミッション',
+    keywords: 'bots worker defaults model effort reasoning permissions codex antigravity claude ボット ワーカー 共通 既定 モデル 推論 強度 エフォート 権限 パーミッション',
   ),
 
   // ── Git ──

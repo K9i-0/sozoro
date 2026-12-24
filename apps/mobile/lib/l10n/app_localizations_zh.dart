@@ -5858,7 +5858,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get botWorkerDefaultsHint =>
-      '这些设置适用于所有 Bot 新建或恢复的工作会话。各 Bot 的单独设置优先，正在运行的会话不受影响。';
+      'Bot 或会话启动工作会话时，以及 Bot 恢复工作会话时使用这些设置。各 Bot 的单独设置优先，正在运行的会话不受影响。';
+
+  @override
+  String get botWorkerDefaultsAutoCloseHint =>
+      '工作会话报告完成 1 分钟后会自动关闭，仅限可恢复的会话。各 Bot 的单独设置优先。正在讨论或等待回复的会话会保留。';
 
   @override
   String get botWorkerInheritHint => '选择“共享”后将使用“设置 → Bot”中的值。未设置的项目沿用原有默认值。';
@@ -5877,7 +5881,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get botWorkerFullAccessConfirm =>
-      '此更改会影响所有未单独设置此提供方权限的 Bot。新建或恢复的工作会话无需确认即可执行命令和编辑文件。';
+      '此更改会影响由会话启动的工作会话，以及所有未单独设置此提供方权限的 Bot。新建或恢复的工作会话无需确认即可执行命令和编辑文件。';
 
   @override
   String botWorkerInherited(String value) {
@@ -6277,15 +6281,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botNoTargets => '没有可请求的会话。';
 
   @override
-  String get botClaudeShare => '本轮共享 Claude 对话';
-
-  @override
-  String get botClaudeHint => '与下列 Codex Bot 共享选中的 Claude 对话。';
-
-  @override
-  String get botShare => '共享';
-
-  @override
   String get botCall => '通话';
 
   @override
@@ -6479,6 +6474,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get botAutoUnavailable => '无法使用 Auto。请检查提供商账号和权限设置。';
+
+  @override
+  String get botClaudeUnavailable =>
+      '此 Bridge 无法运行 Claude。请检查 Bridge 上的 Claude 设置和认证。';
 
   @override
   String get botProviderReviewRequired => '提供商要求手动审核，因此未执行此操作。';

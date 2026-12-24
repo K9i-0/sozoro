@@ -32,6 +32,23 @@ class _TestBridge extends BridgeService {
   };
 
   @override
+  List<String> get claudeModels => ['default', 'opus', 'haiku'];
+
+  @override
+  List<ClaudeModelOption> get claudeModelOptions => const [
+    ClaudeModelOption(value: 'default', displayName: 'Default (recommended)'),
+    ClaudeModelOption(value: 'opus', displayName: 'Opus'),
+    ClaudeModelOption(value: 'haiku', displayName: 'Haiku'),
+  ];
+
+  @override
+  Map<String, List<String>> get claudeModelEfforts => {
+    'default': ['low', 'xhigh'],
+    'opus': ['low', 'max'],
+    'haiku': [],
+  };
+
+  @override
   Stream<List<SessionInfo>> get sessionList => _lists.stream;
 
   @override
@@ -84,6 +101,8 @@ class _TestCubit extends BotCubit {
     bool canSetEffort = true,
     BotWorkerSettings? defaults,
     int version = 1,
+    bool claude = false,
+    bool? autoClose,
   }) {
     emit(
       state.copyWith(
@@ -91,9 +110,15 @@ class _TestCubit extends BotCubit {
         supported: true,
         canSetEffort: canSetEffort,
         canConfigurePermissions: canConfigurePermissions,
+        canUseClaudeWorkers: claude,
+        canAutoCloseWorkers: claude,
         workerDefaults: defaults == null
             ? null
-            : (version: version, settings: defaults),
+            : (
+                version: version,
+                settings: defaults,
+                autoCloseWorkers: autoClose,
+              ),
         display: BotDisplay.stories,
         bots: [bot],
         projects: [
@@ -281,7 +306,11 @@ void main() {
         'op': 'setWorkerDefaults',
         'workerDefaults': defaults.toDefaultsJson(1),
       });
-      expect(cubit.state.workerDefaults, (version: 2, settings: defaults));
+      expect(cubit.state.workerDefaults, (
+        version: 2,
+        settings: defaults,
+        autoCloseWorkers: null,
+      ));
       expect(cubit.state.bots.single.workerSettings.isDefault, isTrue);
     },
   );
@@ -439,8 +468,9 @@ void main() {
       );
       cubit.seed(
         bot: bot,
-        defaults: defaults.copyWith(
-          codex: const BotWorkerProviderSettings(
+        defaults: defaults.replace(
+          Provider.codex,
+          const BotWorkerProviderSettings(
             model: 'gpt-b',
             effort: 'medium',
             permissionMode: 'fullAccess',
@@ -505,6 +535,118 @@ void main() {
       expect(cubit.commands, isEmpty);
     },
   );
+
+  testWidgets('shares Claude settings and the automatic closing of workers', (
+    tester,
+  ) async {
+    cubit.seed(
+      bot: sampleBot(),
+      defaults: BotWorkerSettings.empty,
+      claude: true,
+      autoClose: true,
+    );
+    await tester.pumpWidget(
+      wrap(
+        const Scaffold(
+          body: SingleChildScrollView(child: BotSettingsSection()),
+        ),
+      ),
+    );
+    await tester.tap(_key('bot_worker_defaults'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_defaults_auto_close'));
+    await tester.pumpAndSettle();
+    // The level belongs to the model Claude uses by default.
+    await _select(tester, 'bot_defaults_claude_effort', 'xhigh_option');
+    await _scrollAndTap(tester, 'bot_defaults_claude_model');
+    expect(_key('bot_defaults_claude_model_default_option'), findsOneWidget);
+    expect(find.text('Haiku'), findsOneWidget);
+    expect(find.text('Default'), findsNothing);
+    await tester.tap(_key('bot_defaults_claude_model_opus_option'));
+    await tester.pumpAndSettle();
+    await _select(tester, 'bot_defaults_claude_effort', 'max_option');
+    await _select(
+      tester,
+      'bot_defaults_claude_permission',
+      'bypassPermissions',
+    );
+    await tester.tap(_key('bot_worker_defaults_save'));
+    await tester.pumpAndSettle();
+    expect(cubit.commands, isEmpty);
+    expect(find.textContaining('Claude\n\n'), findsOneWidget);
+    await tester.tap(_key('bot_defaults_confirm_full_access'));
+    await tester.pumpAndSettle();
+    const empty = {'model': '', 'effort': '', 'permissionMode': ''};
+    expect(cubit.commands.single, {
+      'op': 'setWorkerDefaults',
+      'confirmFullAccess': true,
+      'workerDefaults': {
+        'version': 1,
+        'codex': empty,
+        'antigravity': empty,
+        'claude': {
+          'model': 'opus',
+          'effort': 'max',
+          'permissionMode': 'bypassPermissions',
+        },
+        'autoCloseWorkers': false,
+      },
+    });
+    expect(cubit.state.workerDefaults?.autoCloseWorkers, isFalse);
+  });
+
+  testWidgets('a bot overrides Claude and follows the shared closing', (
+    tester,
+  ) async {
+    final bot = sampleBot();
+    cubit.seed(
+      bot: bot,
+      defaults: const BotWorkerSettings(
+        claude: BotWorkerProviderSettings(permissionMode: 'acceptEdits'),
+      ),
+      claude: true,
+      autoClose: false,
+    );
+    await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    await _select(tester, 'bot_worker_claude_model', 'haiku_option');
+    expect(find.text('共通 · Accept Edits'), findsOneWidget);
+    await tester.tap(_key('bot_save'));
+    await tester.pumpAndSettle();
+    final config = cubit.commands.single['config'] as BotJson;
+    expect(config['workerSettings']['claude'], {
+      'model': 'haiku',
+      'effort': '',
+      'permissionMode': '',
+    });
+    expect(config, isNot(contains('autoCloseWorkers')));
+  });
+
+  testWidgets('a new bot shows the shared closing of workers', (tester) async {
+    cubit.seed(
+      bot: sampleBot(),
+      defaults: BotWorkerSettings.empty,
+      claude: true,
+      autoClose: false,
+    );
+    await tester.pumpWidget(wrap(const BotEditor()));
+    final close = _key('bot_auto_close_workers');
+    await tester.scrollUntilVisible(
+      close,
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<SwitchListTile>(close).value, isFalse);
+  });
+
+  testWidgets('an older Bridge shows no Claude settings', (tester) async {
+    final bot = sampleBot();
+    cubit.seed(bot: bot, defaults: defaults);
+    await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    expect(_key('bot_worker_antigravity_permission'), findsOneWidget);
+    expect(_key('bot_worker_claude_permission'), findsNothing);
+  });
 
   testWidgets('remote defaults changes disable the stale shared draft', (
     tester,

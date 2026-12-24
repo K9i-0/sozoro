@@ -10970,8 +10970,14 @@ abstract class AppLocalizations {
   /// No description provided for @botWorkerDefaultsHint.
   ///
   /// In ja, this message translates to:
-  /// **'すべての Bot で、ワーカーの起動・再開時に使います。Bot ごとに指定した項目が優先されます。実行中のワーカーには影響しません。'**
+  /// **'Bot やセッションがワーカーを起動するとき、Bot がワーカーを再開するときに使います。Bot ごとに指定した項目が優先されます。実行中のワーカーには影響しません。'**
   String get botWorkerDefaultsHint;
+
+  /// No description provided for @botWorkerDefaultsAutoCloseHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーが完了を報告した1分後に、再開できるセッションを閉じます。Bot ごとの設定が優先されます。相談中や返信待ちのセッションは残します。'**
+  String get botWorkerDefaultsAutoCloseHint;
 
   /// No description provided for @botWorkerInheritHint.
   ///
@@ -11006,7 +11012,7 @@ abstract class AppLocalizations {
   /// No description provided for @botWorkerFullAccessConfirm.
   ///
   /// In ja, this message translates to:
-  /// **'このプロバイダーの権限を個別に指定していないすべての Bot が対象です。新しく起動・再開するワーカーは、確認なしでコマンドの実行やファイルの編集ができます。'**
+  /// **'セッションが起動するワーカーと、このプロバイダーの権限を個別に指定していないすべての Bot が対象です。新しく起動・再開するワーカーは、確認なしでコマンドの実行やファイルの編集ができます。'**
   String get botWorkerFullAccessConfirm;
 
   /// No description provided for @botWorkerInherited.
@@ -11789,24 +11795,6 @@ abstract class AppLocalizations {
   /// **'依頼できるセッションがありません。'**
   String get botNoTargets;
 
-  /// No description provided for @botClaudeShare.
-  ///
-  /// In ja, this message translates to:
-  /// **'このターンで Claude の会話を共有'**
-  String get botClaudeShare;
-
-  /// No description provided for @botClaudeHint.
-  ///
-  /// In ja, this message translates to:
-  /// **'選択した Claude の会話を次の Codex Bot に共有します。'**
-  String get botClaudeHint;
-
-  /// No description provided for @botShare.
-  ///
-  /// In ja, this message translates to:
-  /// **'共有する'**
-  String get botShare;
-
   /// No description provided for @botCall.
   ///
   /// In ja, this message translates to:
@@ -12196,6 +12184,12 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'プロバイダーで Auto を利用できません。アカウントと権限設定を確認してください。'**
   String get botAutoUnavailable;
+
+  /// No description provided for @botClaudeUnavailable.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Bridge では Claude を起動できません。Bridge 側の Claude の設定と認証を確認してください。'**
+  String get botClaudeUnavailable;
 
   /// No description provided for @botProviderReviewRequired.
   ///

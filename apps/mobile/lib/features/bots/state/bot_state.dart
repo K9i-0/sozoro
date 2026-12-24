@@ -27,6 +27,10 @@ abstract class BotState with _$BotState {
     @Default(false) bool canAutoDelegate,
     @Default(false) bool canResume,
     @Default(false) bool canConfigurePermissions,
+
+    /// The Bridge runs Claude workers. It also offers the shared worker
+    /// settings while its bots are off or hidden on this device.
+    @Default(false) bool canUseClaudeWorkers,
     BotWorkerDefaults? workerDefaults,
     @Default(false) bool loaded,
     @Default(<BotProfile>[]) List<BotProfile> bots,
@@ -40,6 +44,9 @@ abstract class BotState with _$BotState {
   bool get canRefresh => supported && display != BotDisplay.hidden;
   bool get visible => canRefresh || restoring;
   bool get ready => canRefresh && !restoring;
+  bool get canEditWorkerDefaults =>
+      !restoring &&
+      (canUseClaudeWorkers || (ready && loaded && workerDefaults != null));
   bool get canManageSchedules => canSchedule || canWatch;
   // The first list after a reconnect or a display change is a snapshot.
   // Only newly arrived reports are eligible for local notifications.
