@@ -71,9 +71,14 @@ List<SlashCommand> sessionMentionCandidates({
             peer.lastMessage.trim().replaceAll('\n', ' '),
         ].join(' · '),
         icon: Icons.forum_outlined,
+        sessionProvider: providerFromRaw(peer.provider),
       ),
   ];
 }
+
+/// The candidates as [ComposerTokenConfig.sessionMentions].
+Map<String, Provider?> sessionMentionProviders(List<SlashCommand> candidates) =>
+    {for (final c in candidates) c.command: c.sessionProvider};
 
 /// Name a session is addressed by. The Bridge uses the same fallback for
 /// sessions without a name.

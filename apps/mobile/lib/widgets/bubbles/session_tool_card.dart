@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/bots/state/bot_cubit.dart';
+import '../../features/chat_session/state/chat_session_cubit.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
@@ -15,12 +16,20 @@ import 'bot_sender_names.dart';
 
 /// A call of a session messaging tool: the message this agent sent to
 /// another session, or a note that it looked at the other sessions, read
-/// one of them, or postponed a reply.
+/// one of them, postponed a reply, or started or stopped a worker.
 class SessionToolCard extends StatefulWidget {
   final String name;
   final Map<String, dynamic> input;
 
-  const SessionToolCard({super.key, required this.name, required this.input});
+  /// Finds the result of the call, which names the worker it started.
+  final String? toolUseId;
+
+  const SessionToolCard({
+    super.key,
+    required this.name,
+    required this.input,
+    this.toolUseId,
+  });
 
   @override
   State<SessionToolCard> createState() => _SessionToolCardState();
@@ -51,12 +60,83 @@ class _SessionToolCardState extends State<SessionToolCard> {
     return byName.length == 1 ? byName.single : null;
   }
 
+  /// Open the worker this `start_worker` call started. The result has its id;
+  /// a filtered chat does not get the result, so the name has to do there.
+  void _openWorker(BuildContext context) {
+    final entries =
+        context.read<ChatSessionCubit?>()?.state.entries ?? const <ChatEntry>[];
+    String? id;
+    for (final entry in entries.reversed) {
+      if (entry
+          case ServerChatEntry(
+            message: ToolResultMessage(:final toolUseId, :final content),
+          )
+          when toolUseId == widget.toolUseId) {
+        id = RegExp(r'^Started the worker ".*" \(id ([A-Za-z0-9-]+);')
+            .firstMatch(content.trimLeft())
+            ?.group(1);
+        break;
+      }
+    }
+    final name = widget.input['name']?.toString() ?? '';
+    final session = _recipient(context, id ?? name);
+    openRunningSession(
+      context,
+      sessionId: session?.id ?? id ?? '',
+      provider: providerFromRaw(
+        session?.provider ?? widget.input['provider']?.toString(),
+      ).value,
+      goneMessage: AppLocalizations.of(context).sessionWorkerGone,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final appColors = theme.extension<AppColors>()!;
 
+    if (isSessionWorkerCompleteToolName(widget.name)) {
+      return _SessionToolLine(
+        key: const ValueKey('session_worker_complete_tool'),
+        icon: Icons.task_alt,
+        text: l.sessionWorkerComplete,
+      );
+    }
+    if (isSessionStopWorkerToolName(widget.name)) {
+      final target = widget.input['session']?.toString() ?? '';
+      final session = _recipient(context, target);
+      return _SessionToolLine(
+        key: const ValueKey('session_stop_worker_tool'),
+        icon: Icons.stop_circle_outlined,
+        text: l.sessionStoppedWorker(
+          session == null
+              ? target.trim().replaceFirst(RegExp(r'^@'), '')
+              : sessionMentionLabel(session),
+        ),
+      );
+    }
+    if (isSessionStartWorkerToolName(widget.name)) {
+      final name = widget.input['name']?.toString().trim() ?? '';
+      final provider = Provider.fromValue(
+        widget.input['provider']?.toString().trim().toLowerCase(),
+      );
+      final accent = provider == null
+          ? theme.colorScheme.primary
+          : providerStyleFor(context, provider).foreground;
+      return _messageCard(
+        key: const ValueKey('session_start_worker_tool'),
+        headerKey: const ValueKey('session_start_worker_open'),
+        accent: accent,
+        icon: provider == null
+            ? Icon(Icons.lan_outlined, size: 14, color: accent)
+            : ProviderIcon(provider, size: 14, color: accent),
+        title: name.isEmpty
+            ? l.sessionStartedWorkerUnnamed
+            : l.sessionStartedWorker(name),
+        message: widget.input['prompt']?.toString() ?? '',
+        onTap: () => _openWorker(context),
+      );
+    }
     if (isSessionListToolName(widget.name)) {
       return _SessionToolLine(
         key: const ValueKey('session_list_tool'),
@@ -113,12 +193,43 @@ class _SessionToolCardState extends State<SessionToolCard> {
             context,
             providerFromRaw(recipient.provider),
           ).foreground;
+    return _messageCard(
+      key: const ValueKey('session_send_tool'),
+      headerKey: const ValueKey('session_send_recipient'),
+      accent: accent,
+      icon: Icon(Icons.send_outlined, size: 14, color: accent),
+      title: l.sessionSendTo(name),
+      note: widget.input['expect_reply'] == false ? l.sessionSendNoReply : null,
+      message: message,
+      onTap: recipient == null
+          ? null
+          : () => openRunningSession(
+              context,
+              sessionId: recipient.id,
+              provider: providerFromRaw(recipient.provider).value,
+            ),
+    );
+  }
+
+  /// Text this agent gave another session, below a line saying which one.
+  Widget _messageCard({
+    required Key key,
+    required Key headerKey,
+    required Color accent,
+    required Widget icon,
+    required String title,
+    String? note,
+    required String message,
+    required VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    final appColors = theme.extension<AppColors>()!;
     final long =
         '\n'.allMatches(message).length >= _collapsedLines ||
         message.length > 400;
 
     return Container(
-      key: const ValueKey('session_send_tool'),
+      key: key,
       margin: const EdgeInsets.symmetric(
         vertical: 4,
         horizontal: AppSpacing.bubbleMarginH,
@@ -132,22 +243,16 @@ class _SessionToolCardState extends State<SessionToolCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            key: const ValueKey('session_send_recipient'),
-            onTap: recipient == null
-                ? null
-                : () => openRunningSession(
-                    context,
-                    sessionId: recipient.id,
-                    provider: providerFromRaw(recipient.provider).value,
-                  ),
+            key: headerKey,
+            onTap: onTap,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.send_outlined, size: 14, color: accent),
+                icon,
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    l.sessionSendTo(name),
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelMedium?.copyWith(
@@ -156,16 +261,16 @@ class _SessionToolCardState extends State<SessionToolCard> {
                     ),
                   ),
                 ),
-                if (widget.input['expect_reply'] == false) ...[
+                if (note != null) ...[
                   const SizedBox(width: 8),
                   Text(
-                    l.sessionSendNoReply,
+                    note,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: appColors.subtleText,
                     ),
                   ),
                 ],
-                if (recipient != null)
+                if (onTap != null)
                   Icon(Icons.chevron_right, size: 16, color: accent),
               ],
             ),

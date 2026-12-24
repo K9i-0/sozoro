@@ -2534,6 +2534,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Hide project names and content from notifications';
 
   @override
+  String get workerNotifications => 'Worker notifications';
+
+  @override
+  String get workerNotificationsSubtitle =>
+      'Which notifications this device gets about workers that bots or sessions started. \"Needs you\" covers approvals, questions, failures and stopped goals.';
+
+  @override
+  String get workerNotificationsAttention => 'Needs you';
+
+  @override
+  String get workerNotificationsOff => 'Off';
+
+  @override
   String get updateNotificationLanguage => 'Update notification language';
 
   @override
@@ -2690,6 +2703,42 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get showBridgeNameInSessionListSubtitle =>
       'Show the name of the connected Mac or PC in the session list header.';
+
+  @override
+  String workerGroupCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count workers',
+      one: '1 worker',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get workerGroupExpand => 'Show worker cards';
+
+  @override
+  String get workerGroupCollapse => 'Hide worker cards';
+
+  @override
+  String workerParentEnded(String name) {
+    return '$name (ended)';
+  }
+
+  @override
+  String workerParentDeleted(String name) {
+    return '$name (deleted)';
+  }
+
+  @override
+  String get workerOpenBotChat => 'Chat';
+
+  @override
+  String get workerOpenParent => 'Open the session that started it';
+
+  @override
+  String get workerParentUnnamed => 'Unnamed session';
 
   @override
   String get hideRunningWorkers => 'Hide workers in Running';
@@ -4507,6 +4556,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionReplyPostponed => 'Postponed the reply';
+
+  @override
+  String sessionStartedWorker(String name) {
+    return 'Started $name';
+  }
+
+  @override
+  String get sessionStartedWorkerUnnamed => 'Started a worker';
+
+  @override
+  String sessionStoppedWorker(String name) {
+    return 'Stopped $name';
+  }
+
+  @override
+  String get sessionWorkerGone => 'This worker is not running';
+
+  @override
+  String get sessionWorkerComplete => 'Marked the assignment complete';
 
   @override
   String sessionReadChecked(String name) {

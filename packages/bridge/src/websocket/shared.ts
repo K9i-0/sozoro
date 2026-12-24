@@ -168,6 +168,10 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "interrupt_target_v1",
   // Revisioned, delta-synced full file index (`sync_file_index` / `file_index_sync`).
   "file_index_sync_v1",
+  // Sessions can start workers (while session messaging is on), sessions carry
+  // `workerOrigin`, bot settings hold `workerDefaults.claude` and
+  // `autoCloseWorkers`, and `push_register` takes `workerNotifications`.
+  "worker_sessions_v2",
 ];
 /**
  * `list_recent_sessions.excludeHiddenProjects` leaves out the projects in the

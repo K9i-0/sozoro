@@ -51,6 +51,8 @@ class FakeBridgeService extends BridgeService {
     _messageController.add(message);
   }
 
+  final workerNotificationCalls = <WorkerNotifications?>[];
+
   @override
   void registerPushToken({
     required String token,
@@ -58,7 +60,9 @@ class FakeBridgeService extends BridgeService {
     required String requestId,
     String? locale,
     bool? privacyMode,
+    WorkerNotifications? workerNotifications,
   }) {
+    workerNotificationCalls.add(workerNotifications);
     registerCalls.add((
       token: token,
       platform: platform,
@@ -713,6 +717,47 @@ void main() {
       expect(cubit.state.fcmEnabled, isFalse);
 
       await cubit.close();
+      await fcm.disposeFake();
+      bridge.dispose();
+    });
+
+    test('worker notifications are kept and sent to the Bridge', () async {
+      SharedPreferences.setMockInitialValues({
+        'settings_fcm_machines': '["m1"]',
+        'machines_v2': '[{"id":"m1","host":"10.0.0.1","port":8765}]',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final manager = await _createMachineManager(prefs);
+      await manager.init();
+      final bridge = FakeBridgeService();
+      final fcm = FakeFcmService(available: true, token: 'token-1');
+      SettingsCubit create() => SettingsCubit(
+        prefs,
+        bridgeService: bridge,
+        machineManager: manager,
+        fcmService: fcm,
+      );
+      final cubit = create();
+      await _flushAsync();
+      bridge.emitConnection(
+        BridgeConnectionState.connected,
+        url: 'ws://10.0.0.1:8765',
+      );
+      await _flushAsync();
+      expect(bridge.workerNotificationCalls, [WorkerNotifications.all]);
+
+      await cubit.setWorkerNotifications(WorkerNotifications.attention);
+      await _flushAsync();
+      expect(
+        bridge.workerNotificationCalls.last,
+        WorkerNotifications.attention,
+      );
+      await cubit.close();
+
+      final restored = create();
+      await _flushAsync();
+      expect(restored.state.workerNotifications, WorkerNotifications.attention);
+      await restored.close();
       await fcm.disposeFake();
       bridge.dispose();
     });

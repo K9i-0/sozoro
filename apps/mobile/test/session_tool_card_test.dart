@@ -8,6 +8,7 @@ import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/theme/provider_style.dart';
 import 'package:ccpocket/utils/session_tools.dart';
 import 'package:ccpocket/widgets/bubbles/assistant_bubble.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -233,6 +234,68 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  testWidgets('shows worker tools with the task and the agent', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        const Column(
+          children: [
+            ToolUseTile(
+              name: sessionStartWorkerToolName,
+              input: {
+                'provider': 'antigravity',
+                'name': 'API tests',
+                'prompt': 'Fix the tests',
+              },
+            ),
+            ToolUseTile(
+              name: sessionStartWorkerToolName,
+              input: {'provider': 'codex', 'prompt': 'Look around'},
+            ),
+            ToolUseTile(
+              name: sessionStopWorkerToolName,
+              input: {'session': 'w1'},
+            ),
+            ToolUseTile(name: sessionWorkerCompleteToolName, input: {}),
+          ],
+        ),
+        sessions: [_session('w1', name: 'API tests')],
+      ),
+    );
+    final started = tester.widget<Text>(find.text('Started API tests'));
+    expect(started.style?.color, antigravityAccentDark);
+    expect(find.text('Fix the tests'), findsOneWidget);
+    expect(find.text('Started a worker'), findsOneWidget);
+    expect(find.text('Stopped API tests'), findsOneWidget);
+    expect(find.text('Marked the assignment complete'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
+    // An unnamed worker that no result names cannot be found any more.
+    await tester.tap(find.text('Started a worker'));
+    await tester.pump();
+    expect(find.text('This worker is not running'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+
+    for (final (tool, done, refused) in const [
+      (
+        sessionStartWorkerToolName,
+        'Started the worker "API tests" (id w1; codex). It is working …',
+        'No worker was started. The limit is reached.',
+      ),
+      (
+        sessionStopWorkerToolName,
+        'Stopped the worker "API tests" (id w1). …',
+        '"x" is no running worker that this session started.',
+      ),
+      (
+        sessionWorkerCompleteToolName,
+        'Marked complete. Send your final answer now.',
+        'No eligible assignment. Leave the session open.',
+      ),
+    ]) {
+      expect(isRoutineSessionToolResult(tool, done), isTrue);
+      expect(isRoutineSessionToolResult(tool, refused), isFalse);
+    }
   });
 
   test('hides only the results that repeat the card', () {

@@ -998,6 +998,10 @@
   "fcmDisabledPending": "再接続後に通知解除します",
   "pushPrivacyMode": "プライバシーモード",
   "pushPrivacyModeSubtitle": "通知にプロジェクト名や内容を含めない",
+  "workerNotifications": "ワーカーの通知",
+  "workerNotificationsSubtitle": "Bot やセッションが起動したワーカーについて、この端末で受け取る通知を選びます。「要対応のみ」は、承認・質問・失敗・ゴールの停止を通知します。",
+  "workerNotificationsAttention": "要対応のみ",
+  "workerNotificationsOff": "オフ",
   "updateNotificationLanguage": "通知言語を更新",
   "notificationLanguageUpdated": "通知言語を更新しました",
 
@@ -1069,6 +1073,35 @@
   "bridgeStatusReconnecting": "再接続中…",
   "showBridgeNameInSessionList": "接続先の名前を表示",
   "showBridgeNameInSessionListSubtitle": "接続中の Mac / PC の名前をセッション一覧のヘッダーに表示します。",
+  "workerGroupCount": "{count}件のワーカー",
+  "@workerGroupCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "workerGroupExpand": "ワーカーのカードを表示",
+  "workerGroupCollapse": "ワーカーのカードを折りたたむ",
+  "workerParentEnded": "{name}（終了）",
+  "@workerParentEnded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "workerParentDeleted": "{name}（削除済み）",
+  "@workerParentDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "workerOpenBotChat": "チャット",
+  "workerOpenParent": "起動元のセッションを開く",
+  "workerParentUnnamed": "名前のないセッション",
   "hideRunningWorkers": "実行中のワーカーを隠す",
   "hideRunningWorkersSubtitle": "この接続先で手動起動したセッションと、要対応のワーカーを表示します。",
   "noManualRunning": "手動で起動したセッションはありません",
@@ -1911,6 +1944,25 @@
   "sessionSendNoReply": "返信不要",
   "sessionListChecked": "他のセッションを確認",
   "sessionReplyPostponed": "返信を保留",
+  "sessionStartedWorker": "{name}を起動",
+  "@sessionStartedWorker": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionStartedWorkerUnnamed": "ワーカーを起動",
+  "sessionStoppedWorker": "{name}を停止",
+  "@sessionStoppedWorker": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionWorkerGone": "このワーカーは実行中ではありません",
+  "sessionWorkerComplete": "依頼の完了を報告",
   "sessionReadChecked": "{name}の発言を確認",
   "@sessionReadChecked": {
     "placeholders": {

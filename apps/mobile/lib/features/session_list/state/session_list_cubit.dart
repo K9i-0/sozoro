@@ -167,6 +167,12 @@ class SessionListCubit extends Cubit<SessionListState> {
       _originByBridge[key] ??
       RecentOrigin.restore(_prefs.getString('recent_origin_v1.$key'));
 
+  void toggleWorkerGroup(String key) {
+    final expanded = {...state.expandedWorkerGroups};
+    if (!expanded.remove(key)) expanded.add(key);
+    emit(state.copyWith(expandedWorkerGroups: expanded));
+  }
+
   bool get canSetRunningManualOnly => _currentBridgeKey != null;
 
   void setRunningManualOnly(bool value) {

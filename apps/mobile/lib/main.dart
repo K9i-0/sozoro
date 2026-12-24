@@ -642,6 +642,21 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
       return;
     }
 
+    // The Bridge already leaves these out for a registration it has; this
+    // covers older Bridges and a change it has not acknowledged yet.
+    final isWorker =
+        data['isWorker'] == 'true' ||
+        context.read<BridgeService>().sessions.any(
+          (session) => session.id == sessionId && session.isWorker,
+        );
+    if (isWorker &&
+        !context.read<SettingsCubit>().state.workerNotifications.allows(
+          data['eventType']?.toString() ??
+              (data['subtype'] == 'success' ? 'session_completed' : null),
+        )) {
+      return;
+    }
+
     final notification = message.notification;
     final title = notification?.title ?? data['title']?.toString() ?? 'Sozoro';
     final body =

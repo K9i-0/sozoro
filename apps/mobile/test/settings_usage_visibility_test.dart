@@ -2552,6 +2552,7 @@ void main() {
         'bridge_update',
         'prompt_history',
         'push_notifications',
+        'worker_notifications',
         'push_privacy',
         'notification_language',
         'usage',

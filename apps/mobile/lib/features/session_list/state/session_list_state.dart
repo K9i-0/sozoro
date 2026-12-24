@@ -60,6 +60,9 @@ abstract class SessionListState with _$SessionListState {
     @Default(false) bool namedOnly,
 
     @Default(false) bool runningManualOnly,
+
+    /// Worker groups in Running that show every card, by group key.
+    @Default({}) Set<String> expandedWorkerGroups,
     @Default(RecentOrigin.all) RecentOrigin recentOrigin,
 
     /// Projects (multi-select), period, pinned only and content search.

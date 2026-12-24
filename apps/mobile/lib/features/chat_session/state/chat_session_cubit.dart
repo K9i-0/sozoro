@@ -1437,7 +1437,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     Set<ChatSideEffect> effects,
     ServerMessage msg,
   ) {
-    if (!effects.contains(ChatSideEffect.notifySessionComplete)) return effects;
+    if (!effects.contains(ChatSideEffect.notifySessionComplete) &&
+        !effects.contains(ChatSideEffect.notifySessionFailed)) {
+      return effects;
+    }
     if (isCodex || msg is! ResultMessage || msg.subtype != 'success') {
       _completionGate.discard();
       return effects;

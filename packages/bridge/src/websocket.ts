@@ -582,6 +582,8 @@ export class BridgeWebSocketServer {
   /** FCM token → push notification locale */
   tokenLocales = new Map<string, PushLocale>();
   tokenPrivacyMode = new Map<string, boolean>();
+  /** Only tokens that asked for fewer worker pushes than all of them. */
+  tokenWorkerNotifications = new Map<string, "attention" | "off">();
   pushTokenGeneration = new Map<string, number>();
   pushTokenOperations = new Map<string, Promise<void>>();
   nextPushTokenGeneration = 0;

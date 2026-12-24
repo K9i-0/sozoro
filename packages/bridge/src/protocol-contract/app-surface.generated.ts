@@ -458,7 +458,7 @@ export type AppSent =
       type: "push_register";
       from: "ClientMessage.pushRegister";
       always: "platform" | "requestId" | "token" | "type";
-      sometimes: "locale" | "privacyMode";
+      sometimes: "locale" | "privacyMode" | "workerNotifications";
     }
   | {
       type: "push_unregister";

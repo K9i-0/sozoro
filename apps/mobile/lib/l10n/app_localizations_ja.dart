@@ -2441,6 +2441,19 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pushPrivacyModeSubtitle => '通知にプロジェクト名や内容を含めない';
 
   @override
+  String get workerNotifications => 'ワーカーの通知';
+
+  @override
+  String get workerNotificationsSubtitle =>
+      'Bot やセッションが起動したワーカーについて、この端末で受け取る通知を選びます。「要対応のみ」は、承認・質問・失敗・ゴールの停止を通知します。';
+
+  @override
+  String get workerNotificationsAttention => '要対応のみ';
+
+  @override
+  String get workerNotificationsOff => 'オフ';
+
+  @override
   String get updateNotificationLanguage => '通知言語を更新';
 
   @override
@@ -2595,6 +2608,36 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get showBridgeNameInSessionListSubtitle =>
       '接続中の Mac / PC の名前をセッション一覧のヘッダーに表示します。';
+
+  @override
+  String workerGroupCount(int count) {
+    return '$count件のワーカー';
+  }
+
+  @override
+  String get workerGroupExpand => 'ワーカーのカードを表示';
+
+  @override
+  String get workerGroupCollapse => 'ワーカーのカードを折りたたむ';
+
+  @override
+  String workerParentEnded(String name) {
+    return '$name（終了）';
+  }
+
+  @override
+  String workerParentDeleted(String name) {
+    return '$name（削除済み）';
+  }
+
+  @override
+  String get workerOpenBotChat => 'チャット';
+
+  @override
+  String get workerOpenParent => '起動元のセッションを開く';
+
+  @override
+  String get workerParentUnnamed => '名前のないセッション';
 
   @override
   String get hideRunningWorkers => '実行中のワーカーを隠す';
@@ -4346,6 +4389,25 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sessionReplyPostponed => '返信を保留';
+
+  @override
+  String sessionStartedWorker(String name) {
+    return '$nameを起動';
+  }
+
+  @override
+  String get sessionStartedWorkerUnnamed => 'ワーカーを起動';
+
+  @override
+  String sessionStoppedWorker(String name) {
+    return '$nameを停止';
+  }
+
+  @override
+  String get sessionWorkerGone => 'このワーカーは実行中ではありません';
+
+  @override
+  String get sessionWorkerComplete => '依頼の完了を報告';
 
   @override
   String sessionReadChecked(String name) {

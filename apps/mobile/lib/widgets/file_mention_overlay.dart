@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
+import '../theme/provider_style.dart';
 import 'slash_command_sheet.dart';
 
 class FileMentionOverlay extends StatefulWidget {
@@ -148,6 +149,11 @@ class _FileMentionOverlayState extends State<FileMentionOverlay> {
                   if (index < pluginCount) {
                     final plugin = widget.filteredPlugins[index];
                     final isSelected = index == widget.selectedIndex;
+                    // A session looks the same before and after it is picked.
+                    final provider = plugin.sessionProvider;
+                    final color = provider == null
+                        ? cs.primary
+                        : providerStyleFor(context, provider).foreground;
                     return InkWell(
                       key: ValueKey('plugin_completion_item_$index'),
                       borderRadius: BorderRadius.circular(8),
@@ -169,11 +175,10 @@ class _FileMentionOverlayState extends State<FileMentionOverlay> {
                         padding: const EdgeInsets.fromLTRB(9, 6, 12, 6),
                         child: Row(
                           children: [
-                            Icon(
-                              plugin.icon,
-                              size: 16,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
+                            if (provider == null)
+                              Icon(plugin.icon, size: 16, color: color)
+                            else
+                              ProviderIcon(provider, size: 16, color: color),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Column(
@@ -184,7 +189,7 @@ class _FileMentionOverlayState extends State<FileMentionOverlay> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
-                                      color: cs.primary,
+                                      color: color,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),

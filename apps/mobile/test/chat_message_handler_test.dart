@@ -653,6 +653,18 @@ void main() {
         contains(ChatSideEffect.notifySessionComplete),
       );
     });
+
+    test('error in background is told apart from a completion', () {
+      final update = handler.handle(
+        const ResultMessage(subtype: 'error', error: 'x'),
+        isBackground: true,
+      );
+      expect(update.sideEffects, contains(ChatSideEffect.notifySessionFailed));
+      expect(
+        update.sideEffects,
+        isNot(contains(ChatSideEffect.notifySessionComplete)),
+      );
+    });
   });
 
   group('History handling — pending state restoration', () {

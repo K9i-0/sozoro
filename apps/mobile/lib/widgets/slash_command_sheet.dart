@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../models/messages.dart'
-    show CodexAppMetadata, CodexPluginMetadata, CodexSkillMetadata;
+    show CodexAppMetadata, CodexPluginMetadata, CodexSkillMetadata, Provider;
 import '../theme/app_theme.dart';
 
 // ---- Model ----
@@ -21,6 +21,10 @@ class SlashCommand {
   final CodexAppInfo? appInfo;
   final CodexPluginInfo? pluginInfo;
 
+  /// Agent of the session a `@` mention names (null for everything else).
+  /// The mention is drawn in its color.
+  final Provider? sessionProvider;
+
   const SlashCommand({
     required this.command,
     String? insertText,
@@ -30,6 +34,7 @@ class SlashCommand {
     this.skillInfo,
     this.appInfo,
     this.pluginInfo,
+    this.sessionProvider,
   }) : insertText = insertText ?? '$command ';
 }
 

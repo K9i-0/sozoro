@@ -544,7 +544,11 @@ class _ToolUseTileState extends State<ToolUseTile> {
       );
     }
     if (isSessionToolName(widget.name)) {
-      return SessionToolCard(name: widget.name, input: widget.input);
+      return SessionToolCard(
+        name: widget.name,
+        input: widget.input,
+        toolUseId: widget.toolUseId,
+      );
     }
 
     if (_expansion == ToolUseExpansion.collapsed) {

@@ -2,7 +2,7 @@
 
 Bot 専属だったワーカーセッションを通常セッションからも起動できるように広げ、Claude をワーカーおよび Bot の連携対象として全面解禁する。あわせてセッション間メッセージの回数制限撤廃、ワーカー通知のオフ設定、セッション `@` メンションのプロバイダー色ハイライトを行う。
 
-状態: 設計（2026-12-24、所有者合意済み）。7節の第1〜第3段階は実装済み、第4段階は未実装。実装時に [bot.md](../bot.md) と [session-messaging.md](../session-messaging.md) の該当節を更新する。
+状態: 実装済み（2026-12-24、所有者合意済みの設計を7節の全4段階で実装）。現在の仕様は [bot.md](../bot.md) と [session-messaging.md](../session-messaging.md) を参照する。
 
 ## 決定事項（2026-12-24）
 
@@ -204,9 +204,9 @@ export type WorkerOrigin =
 
 - **トークン解決へのプロバイダー情報の付与**:
   - `SlashCommand` に任意の `final Provider? sessionProvider;` を追加し、`sessionMentionCandidates`（通常チャット）と `botTargetMentionCandidates`（Bot チャット）で対象セッションの `Provider` を設定する。
-  - `ComposerTokenConfig` に `final Map<String, Provider> sessionMentionProviders;`（小文字化した `@ラベル` → `Provider`）を持たせ、`parseComposerTokens` が生成する `ComposerToken` に `sessionProvider` を記録する。
+  - `ComposerTokenConfig` の `sessionMentions` を `Map<String, Provider?>`（`@ラベル` → `Provider`、不明なら null）にし、`parseComposerTokens` が生成する `ComposerToken` に `sessionProvider` を記録する。
 - **プロバイダー色での描画（[provider_style.dart](../../apps/mobile/lib/theme/provider_style.dart) と統一）**:
-  - `ComposerTokenPalette` が `Provider` ごとの文字色・背景色（`providerStyleFor(context, provider)` と同じライト／ダーク別のコントラスト調整済みトークン：Claude = Ember オレンジ、Codex = Emerald グリーン、Antigravity = Blue）を保持し、`ComposerTextEditingController.buildTextSpan` でメンション対象のプロバイダー色を適用する（プロバイダー不明時のフォールバックのみニュートラル／プライマリ色とする）。
+  - `ComposerTokenPalette` が `Provider` ごとの文字色・背景色（`providerStyleFor(context, provider)` と同じライト／ダーク別のコントラスト調整済みトークン：Claude = Ember オレンジ、Codex = Emerald グリーン、Antigravity = Blue）を保持し、`ComposerTextEditingController.buildTextSpan` でメンション対象のプロバイダー色を適用する（プロバイダー不明時だけニュートラル色とする）。
   - `@` 入力中の補完ポップアップ（[file_mention_overlay.dart](../../apps/mobile/lib/widgets/file_mention_overlay.dart) および `bot_composer.dart` の候補リスト）でも、`sessionProvider != null` の候補は汎用アイコン＋固定色の代わりに `ProviderIcon(provider)` とそのプロバイダー色で表示し、選ぶ前から選んだ後まで色を一致させる。
 
 ---

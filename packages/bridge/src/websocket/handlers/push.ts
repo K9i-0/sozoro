@@ -58,6 +58,13 @@ export async function handlePushRegister(
       // on the WebSocket, keeping the app on local fallback until then.
       server.tokenLocales.set(msg.token, locale);
       server.tokenPrivacyMode.set(msg.token, privacyMode);
+      // An unknown value from a newer app keeps every notification.
+      if (
+        msg.workerNotifications === "attention" ||
+        msg.workerNotifications === "off"
+      ) {
+        server.tokenWorkerNotifications.set(msg.token, msg.workerNotifications);
+      }
       server.bots.registerToken(ws, msg.token);
     })
     .catch((err) => {

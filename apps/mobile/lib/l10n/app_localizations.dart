@@ -4592,6 +4592,30 @@ abstract class AppLocalizations {
   /// **'通知にプロジェクト名や内容を含めない'**
   String get pushPrivacyModeSubtitle;
 
+  /// No description provided for @workerNotifications.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーの通知'**
+  String get workerNotifications;
+
+  /// No description provided for @workerNotificationsSubtitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bot やセッションが起動したワーカーについて、この端末で受け取る通知を選びます。「要対応のみ」は、承認・質問・失敗・ゴールの停止を通知します。'**
+  String get workerNotificationsSubtitle;
+
+  /// No description provided for @workerNotificationsAttention.
+  ///
+  /// In ja, this message translates to:
+  /// **'要対応のみ'**
+  String get workerNotificationsAttention;
+
+  /// No description provided for @workerNotificationsOff.
+  ///
+  /// In ja, this message translates to:
+  /// **'オフ'**
+  String get workerNotificationsOff;
+
   /// No description provided for @updateNotificationLanguage.
   ///
   /// In ja, this message translates to:
@@ -4879,6 +4903,54 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'接続中の Mac / PC の名前をセッション一覧のヘッダーに表示します。'**
   String get showBridgeNameInSessionListSubtitle;
+
+  /// No description provided for @workerGroupCount.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count}件のワーカー'**
+  String workerGroupCount(int count);
+
+  /// No description provided for @workerGroupExpand.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーのカードを表示'**
+  String get workerGroupExpand;
+
+  /// No description provided for @workerGroupCollapse.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーのカードを折りたたむ'**
+  String get workerGroupCollapse;
+
+  /// No description provided for @workerParentEnded.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name}（終了）'**
+  String workerParentEnded(String name);
+
+  /// No description provided for @workerParentDeleted.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name}（削除済み）'**
+  String workerParentDeleted(String name);
+
+  /// No description provided for @workerOpenBotChat.
+  ///
+  /// In ja, this message translates to:
+  /// **'チャット'**
+  String get workerOpenBotChat;
+
+  /// No description provided for @workerOpenParent.
+  ///
+  /// In ja, this message translates to:
+  /// **'起動元のセッションを開く'**
+  String get workerOpenParent;
+
+  /// No description provided for @workerParentUnnamed.
+  ///
+  /// In ja, this message translates to:
+  /// **'名前のないセッション'**
+  String get workerParentUnnamed;
 
   /// No description provided for @hideRunningWorkers.
   ///
@@ -8077,6 +8149,36 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'返信を保留'**
   String get sessionReplyPostponed;
+
+  /// No description provided for @sessionStartedWorker.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name}を起動'**
+  String sessionStartedWorker(String name);
+
+  /// No description provided for @sessionStartedWorkerUnnamed.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーを起動'**
+  String get sessionStartedWorkerUnnamed;
+
+  /// No description provided for @sessionStoppedWorker.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name}を停止'**
+  String sessionStoppedWorker(String name);
+
+  /// No description provided for @sessionWorkerGone.
+  ///
+  /// In ja, this message translates to:
+  /// **'このワーカーは実行中ではありません'**
+  String get sessionWorkerGone;
+
+  /// No description provided for @sessionWorkerComplete.
+  ///
+  /// In ja, this message translates to:
+  /// **'依頼の完了を報告'**
+  String get sessionWorkerComplete;
 
   /// No description provided for @sessionReadChecked.
   ///

@@ -146,6 +146,7 @@ Widget _buildHomeContent({
   ValueChanged<String?>? onSelectProject,
   ValueChanged<String>? onLoadMoreProject,
   void Function(String, String, {bool clearContext})? onApprove,
+  ValueChanged<String>? onTapRunning,
   required SessionListCubit cubit,
   required DraftService draftService,
   required RevenueCatService revenueCatService,
@@ -199,7 +200,7 @@ Widget _buildHomeContent({
               sandboxMode,
               approvalPolicy,
               approvalsReviewer,
-            }) {},
+            }) => onTapRunning?.call(id),
             onApprovePermission: onApprove,
             onStopSession: (_) {},
             onResumeSession: (_) {},
@@ -367,12 +368,25 @@ void main() {
       );
       await tester.pump();
       Finder key(String id) => find.byKey(ValueKey(id));
+      // Collapsed: a pill for each worker, cards for those that need the user.
+      expect(key('worker_group_bot:bot'), findsOneWidget);
+      expect(key('worker_pill_hidden'), findsOneWidget);
+      expect(key('running_session_hidden'), findsNothing);
+      expect(key('running_session_review'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: key('worker_group_toggle_bot:bot'),
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+      );
+      await tester.pump();
       expect(key('running_session_hidden'), findsOneWidget);
       expect(key('running_origin_filter'), findsNothing);
       expect(key('running_workers_toggle'), findsNothing);
       cubit.setRunningManualOnly(true);
       await tester.pumpAndSettle();
       expect(key('running_session_hidden'), findsNothing);
+      expect(key('worker_pill_review'), findsNothing);
       expect(find.text('test prompt for thread-hidden'), findsNothing);
       expect(find.text('test prompt for older'), findsOneWidget);
       for (final id in ['review', 'interrupted', 'failed', 'manual']) {
@@ -386,6 +400,97 @@ void main() {
       expect(key('running_session_hidden'), findsOneWidget);
     },
   );
+
+  testWidgets('keeps the workers of a session below its card', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(500, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    SessionInfo worker(String id, String parent, {bool live = false}) =>
+        SessionInfo.fromJson({
+          'id': id,
+          'provider': 'antigravity',
+          'name': 'Name $id',
+          'claudeSessionId': 'thread-$id',
+          'projectPath': '/tmp/test',
+          'status': 'running',
+          'workerOrigin': {
+            'kind': 'session',
+            'provider': 'claude',
+            'conversationId': parent,
+            'name': 'Parent $parent',
+            if (live) 'sessionId': 'live',
+          },
+        });
+    final opened = <String>[];
+    Future<void> show(List<SessionInfo> sessions) async {
+      await tester.pumpWidget(
+        _buildHomeContent(
+          cubit: cubit,
+          draftService: draftService,
+          revenueCatService: revenueCatService,
+          supportBannerService: supportBannerService,
+          sessions: sessions,
+          onTapRunning: opened.add,
+        ),
+      );
+      await tester.pump();
+    }
+
+    Finder key(String id) => find.byKey(ValueKey(id));
+    final parent = _runningSession(id: 'live', claudeSessionId: 'p1');
+    await show([
+      worker('w1', 'p1', live: true),
+      _runningSession(id: 'manual'),
+      parent,
+      worker('w2', 'p1', live: true),
+      worker('w3', 'p2'),
+    ]);
+    final group = key('worker_group_session:claude:p1');
+    for (final id in [
+      'running_session_live',
+      'worker_pill_w1',
+      'worker_pill_w2',
+    ]) {
+      expect(find.descendant(of: group, matching: key(id)), findsOneWidget);
+    }
+    expect(find.text('2 workers'), findsOneWidget);
+    // The parent has ended: a header stands in for its card.
+    expect(find.text('Parent p2'), findsOneWidget);
+    expect(find.text(' (ended)'), findsOneWidget);
+    expect(find.text('1 worker'), findsOneWidget);
+    // The group stays where the parent was.
+    expect(
+      tester.getTopLeft(key('running_session_manual')).dy,
+      lessThan(tester.getTopLeft(group).dy),
+    );
+
+    // A pill opens its worker and leaves the group collapsed.
+    await tester.tap(key('worker_pill_w1'));
+    await tester.pump();
+    expect(opened, ['w1']);
+    expect(key('running_session_w1'), findsNothing);
+
+    // The empty part of the bar and the chevron expand it.
+    await tester.tap(
+      find.descendant(of: group, matching: find.byIcon(Icons.chevron_right)),
+    );
+    await tester.pump();
+    expect(key('running_session_w1'), findsOneWidget);
+    expect(key('running_session_w2'), findsOneWidget);
+    expect(key('running_session_w3'), findsNothing);
+
+    // It stays expanded when the parent ends.
+    await show([worker('w1', 'p1')]);
+    expect(find.text('Parent p1'), findsOneWidget);
+    expect(find.text(' (ended)'), findsOneWidget);
+    expect(key('running_session_w1'), findsOneWidget);
+
+    cubit.setRunningManualOnly(true);
+    await tester.pump();
+    await show([parent, worker('w1', 'p1', live: true), worker('w3', 'p2')]);
+    expect(key('running_session_live'), findsOneWidget);
+    expect(find.textContaining('(ended)'), findsNothing);
+    expect(find.textContaining('worker'), findsNothing);
+  });
 
   group('HomeContent skeleton', () {
     testWidgets('lists a workspace Project with no loaded recent session', (

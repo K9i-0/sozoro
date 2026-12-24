@@ -10,7 +10,7 @@ import '../../../models/git_diff_interaction_mode.dart';
 import '../../../models/image_paste_shortcut.dart';
 import '../../../models/local_file_open_mode.dart';
 import '../../../models/input_delivery.dart';
-import '../../../models/messages.dart' show Provider;
+import '../../../models/messages.dart' show Provider, WorkerNotifications;
 import '../../../models/model_picker_style.dart';
 import '../../../models/new_session_tab.dart';
 import '../../../models/skill_trigger_style.dart';
@@ -72,6 +72,9 @@ abstract class SettingsState with _$SettingsState {
 
     /// Set of Machine IDs that have privacy mode enabled for push notifications.
     @Default({}) Set<String> fcmPrivacyMachines,
+
+    /// What this device wants to hear about worker sessions, on any machine.
+    @Default(WorkerNotifications.all) WorkerNotifications workerNotifications,
 
     /// Currently connected Machine ID (null when disconnected).
     String? activeMachineId,

@@ -1091,6 +1091,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         requestId: "request-2",
         locale: "ja",
         privacyMode: true,
+        workerNotifications: "attention",
       },
       ws,
     );
@@ -1109,6 +1110,22 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     });
     expect((bridge as any).tokenLocales.get("token-1")).toBe("ja");
     expect((bridge as any).tokenPrivacyMode.get("token-1")).toBe(true);
+    expect((bridge as any).tokenWorkerNotifications.get("token-1")).toBe("attention");
+
+    // A value this Bridge does not know keeps every notification.
+    await (bridge as any).handleClientMessage(
+      {
+        type: "push_register",
+        token: "token-1",
+        platform: "ios",
+        requestId: "request-3",
+        workerNotifications: "someday",
+      },
+      ws,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((bridge as any).tokenLocales.has("token-1")).toBe(true);
+    expect((bridge as any).tokenWorkerNotifications.has("token-1")).toBe(false);
   });
 
   it("does not revive a token when an older registration finishes after unregister", async () => {
@@ -1449,6 +1466,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       );
       expect(catalog.protocolCapabilities).toContain("recent_session_origin_v1");
       expect(catalog.protocolCapabilities).toContain("file_index_sync_v1");
+      expect(catalog.protocolCapabilities).toContain("worker_sessions_v2");
       bridge.close();
     });
 

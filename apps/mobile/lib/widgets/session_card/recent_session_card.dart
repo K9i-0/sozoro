@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/bots/bot_list.dart';
+import '../../features/session_list/widgets/worker_group.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../theme/app_theme.dart';
@@ -205,7 +206,10 @@ class RecentSessionCard extends StatelessWidget {
                         child: Row(
                           children: [
                             if (session.botOrigin case final origin?)
-                              BotOriginBadge(origin: origin),
+                              BotOriginBadge(origin: origin)
+                            else if (session.workerOrigin case final origin?
+                                when origin.bot == null)
+                              SessionOriginBadge(origin: origin),
                             if (!hideProjectBadge) ...[
                               Flexible(
                                 child: ConstrainedBox(
@@ -359,9 +363,7 @@ class RecentSessionCard extends StatelessWidget {
   ) {
     String normalize(String? text) {
       if (text == null || text.isEmpty) return '';
-      final messages = session.botOrigin == null
-          ? null
-          : SessionMessage.parseAll(text);
+      final messages = !session.isWorker ? null : SessionMessage.parseAll(text);
       final body = messages?.map((m) => m.body).join(' ') ?? text;
       return formatCommandText(body).replaceAll(RegExp(r'\s+'), ' ').trim();
     }

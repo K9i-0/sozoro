@@ -55,6 +55,7 @@ class SettingsCubit extends Cubit<SettingsState> {
   static const _keyAppLocale = 'settings_app_locale';
   static const _keySpeechLocale = 'settings_speech_locale';
   static const _keyFcmMachines = 'settings_fcm_machines';
+  static const _keyWorkerNotifications = 'settings_worker_notifications';
   static const _keyFcmPrivacyMachines = 'settings_fcm_privacy_machines';
 
   static const _keyHideVoiceInput = 'settings_hide_voice_input';
@@ -357,6 +358,9 @@ class SettingsCubit extends Cubit<SettingsState> {
       speechLocaleId: speechLocale ?? '',
       fcmEnabledMachines: fcmMachines,
       fcmPrivacyMachines: fcmPrivacyMachines,
+      workerNotifications: WorkerNotifications.parse(
+        prefs.getString(_keyWorkerNotifications),
+      ),
       indentSize: indentSize.clamp(1, 4),
       textScale: textScale.clamp(minTextScale, maxTextScale),
       multiPaneBreakpoint: multiPaneBreakpoint,
@@ -915,6 +919,15 @@ class SettingsCubit extends Cubit<SettingsState> {
     }
   }
 
+  Future<void> setWorkerNotifications(WorkerNotifications value) async {
+    if (value == state.workerNotifications) return;
+    emit(state.copyWith(workerNotifications: value));
+    await _prefs.setString(_keyWorkerNotifications, value.name);
+    // Pushes in the background are filtered on the Bridge. The last choice
+    // wins when several are made in a row.
+    if (state.fcmEnabled) await _syncPushRegistration();
+  }
+
   /// Resolve the push notification locale from app settings or system locale.
   /// Returns a BCP-47 language subtag (e.g. "en", "ja", "zh", "ko").
   String _resolvePushLocale() {
@@ -978,6 +991,7 @@ class SettingsCubit extends Cubit<SettingsState> {
       requestId: requestId,
       locale: _resolvePushLocale(),
       privacyMode: state.fcmPrivacy ? true : null,
+      workerNotifications: state.workerNotifications,
     );
   }
 

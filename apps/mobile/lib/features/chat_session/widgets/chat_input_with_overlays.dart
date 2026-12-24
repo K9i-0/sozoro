@@ -325,16 +325,18 @@ class ChatInputWithOverlays extends HookWidget {
     // Shown above plugins and files after `@`.
     // Always subscribe to ActiveSessionsCubit so reconnecting / receiving the
     // first `session_list` with `session_messaging_v1` immediately updates
-    // candidates, while still rebuilding only when the set of names changes.
+    // candidates, while still rebuilding only when a name or its agent changes.
     final sessionMentionsKey = context.select<ActiveSessionsCubit?, String>(
       (cubit) => chatCubit.supportsSessionMessaging
           ? sessionMentionCandidates(
-              sessions: cubit?.state ?? const <SessionInfo>[],
-              currentSessionId: sessionId,
-              currentProjectPath: historyProjectPath,
-              currentWorkspace: workspace,
-              anyProject: chatCubit.supportsSessionMessagingAnyProject,
-            ).map((c) => c.command).join('\u0001')
+                  sessions: cubit?.state ?? const <SessionInfo>[],
+                  currentSessionId: sessionId,
+                  currentProjectPath: historyProjectPath,
+                  currentWorkspace: workspace,
+                  anyProject: chatCubit.supportsSessionMessagingAnyProject,
+                )
+                .map((c) => '${c.command}\u0002${c.sessionProvider?.value}')
+                .join('\u0001')
           : '',
     );
     final sessionMentions = sessionMentionsKey.isEmpty
@@ -356,7 +358,7 @@ class ChatInputWithOverlays extends HookWidget {
       appTokens: appTokens,
       pluginTokens: pluginTokens,
       fileMentions: fileMentionSet,
-      sessionMentions: sessionMentions.map((c) => c.command).toSet(),
+      sessionMentions: sessionMentionProviders(sessionMentions),
     );
     final composerTokenPalette = ComposerTokenPalette.fromTheme(
       Theme.of(context),

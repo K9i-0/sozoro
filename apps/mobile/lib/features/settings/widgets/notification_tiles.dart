@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../models/messages.dart' show WorkerNotifications;
 import '../state/settings_state.dart';
 import 'settings_tiles.dart';
 
@@ -48,6 +49,41 @@ class PushNotificationTile extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const SettingsLeadingIcon(Icons.notifications_active_rounded),
+    );
+  }
+}
+
+class WorkerNotificationsTile extends StatelessWidget {
+  final WorkerNotifications value;
+  final ValueChanged<WorkerNotifications> onChanged;
+
+  const WorkerNotificationsTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return SettingsControlTile(
+      icon: Icons.groups_rounded,
+      title: l.workerNotifications,
+      description: l.workerNotificationsSubtitle,
+      control: SegmentedButton<WorkerNotifications>(
+        key: const ValueKey('worker_notifications_selector'),
+        showSelectedIcon: false,
+        segments: [
+          for (final (value, label) in [
+            (WorkerNotifications.all, l.all),
+            (WorkerNotifications.attention, l.workerNotificationsAttention),
+            (WorkerNotifications.off, l.workerNotificationsOff),
+          ])
+            ButtonSegment(value: value, label: Text(label)),
+        ],
+        selected: {value},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
     );
   }
 }

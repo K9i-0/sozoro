@@ -206,8 +206,10 @@ void main() {
         children.any(
           (child) =>
               child.text == '@App Release Process' &&
-              child.style?.backgroundColor == palette.sessionBackground &&
-              child.style?.color == palette.sessionForeground,
+              child.style?.backgroundColor ==
+                  palette.sessions[Provider.codex]!.background &&
+              child.style?.color ==
+                  palette.sessions[Provider.codex]!.foreground,
         ),
         isTrue,
       );

@@ -1263,22 +1263,20 @@ class _SessionListScreenState extends State<SessionListScreen>
   }) {
     if (index < 0) return;
     final pinnedIdentities = pinIdentitiesOf(slState.pinnedSessionKeys);
-    bool isRunningPinned(SessionInfo session) {
-      final identity = runningSessionPinIdentity(session);
-      return identity != null && pinnedIdentities.contains(identity);
-    }
-
     // Must match the running sessions order HomeContent shows.
-    final visible = visibleRunningSessions(sessions, slState);
-    final orderedRunning =
-        context.read<SettingsCubit>().state.prioritizePinnedRunningSessions
-        ? prioritizePinned(
-            visible,
-            isPinned: isRunningPinned,
-            isProjectPinned: (session) =>
-                slState.pinnedProjectPaths.contains(session.workspaceGroupKey),
-          )
-        : visible;
+    final orderedRunning = [
+      for (final group in runningGroups(
+        sessions,
+        hideWorkers: slState.runningManualOnly,
+        prioritizePins: context
+            .read<SettingsCubit>()
+            .state
+            .prioritizePinnedRunningSessions,
+        pinnedSessionKeys: slState.pinnedSessionKeys,
+        pinnedProjectPaths: slState.pinnedProjectPaths,
+      ))
+        ...group.members,
+    ];
     if (index < orderedRunning.length) {
       final session = orderedRunning[index];
       _navigateToChat(

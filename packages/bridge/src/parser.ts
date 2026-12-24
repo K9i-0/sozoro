@@ -346,6 +346,8 @@ export type ClientMessage =
       requestId?: string;
       locale?: string;
       privacyMode?: boolean;
+      /** Which pushes about worker sessions this device wants. Default: all. */
+      workerNotifications?: WorkerNotifications;
     }
   | { type: "push_unregister"; token: string }
   | {
@@ -2149,6 +2151,9 @@ function isOptionalNonEmptyString(value: unknown): boolean {
     (typeof value === "string" && value.trim().length > 0)
   );
 }
+
+/** `attention` drops completions and progress; `off` drops everything. */
+export type WorkerNotifications = "all" | "attention" | "off";
 
 function isEnum(value: unknown, allowed: readonly string[]): boolean {
   return typeof value === "string" && allowed.includes(value);

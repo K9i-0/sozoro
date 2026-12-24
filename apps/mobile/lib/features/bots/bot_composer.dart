@@ -173,6 +173,7 @@ List<SlashCommand> botTargetMentionCandidates(
           ?statusLabel(target.status),
         ].join(' · '),
         icon: Icons.forum_outlined,
+        sessionProvider: providerFromRaw(target.provider),
       ),
   ];
 }
@@ -335,7 +336,7 @@ class BotComposer extends HookWidget {
         : ComposerTokenConfig(
             provider: providerFromRaw(bot.provider),
             dollarTrigger: false,
-            sessionMentions: sessionMentions.map((c) => c.command).toSet(),
+            sessionMentions: sessionMentionProviders(sessionMentions),
           );
     controller.updateTokenState(
       config: tokenConfig,

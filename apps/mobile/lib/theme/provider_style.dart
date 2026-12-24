@@ -40,8 +40,11 @@ class ProviderStyle {
   });
 }
 
-ProviderStyle providerStyleFor(BuildContext context, Provider provider) {
-  final colorScheme = Theme.of(context).colorScheme;
+ProviderStyle providerStyleFor(BuildContext context, Provider provider) =>
+    providerStyleOf(Theme.of(context).colorScheme, provider);
+
+/// [providerStyleFor] for code that has a theme but no context.
+ProviderStyle providerStyleOf(ColorScheme colorScheme, Provider provider) {
   final isDark = colorScheme.brightness == Brightness.dark;
   final accent = switch (provider) {
     Provider.claude => isDark ? colorScheme.primary : claudeAccentLight,

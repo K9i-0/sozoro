@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../constants/app_constants.dart';
 import '../../bots/bot_list.dart';
 import '../../bots/state/bot_cubit.dart';
+import 'worker_group.dart';
 import 'worker_visibility.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
@@ -648,7 +649,15 @@ class HomeContentState extends State<HomeContent> {
     final supportsOrigin =
         context.read<BridgeService?>()?.supportsRecentSessionOrigin ?? false;
     final origin = supportsOrigin ? listState.recentOrigin : RecentOrigin.all;
-    final running = visibleRunningSessions(widget.sessions, listState);
+    final hideWorkers = listState.runningManualOnly;
+    final groups = runningGroups(
+      widget.sessions,
+      hideWorkers: hideWorkers,
+      prioritizePins: widget.prioritizePinnedRunningSessions,
+      pinnedSessionKeys: widget.pinnedSessionKeys,
+      pinnedProjectPaths: widget.pinnedProjectPaths,
+    );
+    final running = groups.expand((group) => group.members).toList();
     final hasPendingActions = widget.offlinePendingActions.isNotEmpty;
     final hasRunningSessions = widget.sessions.isNotEmpty || hasPendingActions;
     final hasRecentSessions = widget.recentSessions.isNotEmpty;
@@ -875,14 +884,6 @@ class HomeContentState extends State<HomeContent> {
                   keepEmptyGroups.contains(group.groupKey),
             )
             .toList();
-    final runningSessions = widget.prioritizePinnedRunningSessions
-        ? prioritizePinned(
-            running,
-            isPinned: isRunningPinned,
-            isProjectPinned: (session) =>
-                widget.pinnedProjectPaths.contains(session.workspaceGroupKey),
-          )
-        : running;
     final projectOptions = prioritizePinned(
       projectFilterNames.entries,
       isPinned: (entry) => widget.pinnedProjectPaths.contains(entry.key),
@@ -1013,7 +1014,89 @@ class HomeContentState extends State<HomeContent> {
     final pendingActionCount = hasRunningSessions
         ? widget.offlinePendingActions.length
         : 0;
-    final runningCount = hasRunningSessions ? runningSessions.length : 0;
+    final runningCount = hasRunningSessions ? groups.length : 0;
+
+    void openRunning(SessionInfo session) => widget.onTapRunning(
+      session.id,
+      projectPath: session.projectPath,
+      workspace: session.workspace,
+      gitBranch: session.worktreePath != null
+          ? session.worktreeBranch
+          : session.gitBranch,
+      worktreePath: session.worktreePath,
+      provider: session.provider,
+      permissionMode: session.permissionMode,
+      sandboxMode: session.codexSandboxMode,
+      approvalPolicy: session.codexApprovalPolicy,
+      approvalsReviewer: session.codexApprovalsReviewer,
+    );
+
+    Widget runningCard(SessionInfo session) {
+      return Slidable(
+        key: ValueKey('running_session_${session.id}'),
+        endActionPane: ActionPane(
+          motion: const BehindMotion(),
+          extentRatio: 0.18,
+          children: [
+            CustomSlidableAction(
+              key: ValueKey('running_session_swipe_stop_${session.id}'),
+              onPressed: (_) =>
+                  (widget.onStopSessionImmediately ?? widget.onStopSession)(
+                    session.id,
+                  ),
+              backgroundColor: Colors.transparent,
+              padding: EdgeInsets.zero,
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.error,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.stop_circle_outlined,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+            ),
+          ],
+        ),
+        child: RunningSessionCard(
+          session: session,
+          projectNameOverride: currentProjectNames[session.workspaceGroupKey],
+          isPinned: isRunningPinned(session),
+          onTogglePinned:
+              runningSessionPinKey(session) == null ||
+                  widget.onToggleRunningSessionPinned == null
+              ? null
+              : () => widget.onToggleRunningSessionPinned!(session),
+          onRename: widget.onRenameRunningSession == null
+              ? null
+              : () => widget.onRenameRunningSession!(session),
+          isUnseen: widget.unseenSessionIds.contains(session.id),
+          isSelected:
+              selectedSessionId == session.id &&
+              selectedSessionProvider == session.provider,
+          onLongPress: () => widget.onLongPressRunningSession(session, null),
+          onShowActions: (position) =>
+              widget.onLongPressRunningSession(session, position),
+          onStop: showInlineStopButton
+              ? () => widget.onStopSession(session.id)
+              : null,
+          onTap: () => openRunning(session),
+          onApprove: (toolUseId, {bool clearContext = false}) => widget
+              .onApprovePermission
+              ?.call(session.id, toolUseId, clearContext: clearContext),
+          onApproveAlways: (toolUseId) =>
+              widget.onApproveAlways?.call(session.id, toolUseId),
+          onReject: (toolUseId, {String? message}) => widget.onRejectPermission
+              ?.call(session.id, toolUseId, message: message),
+          onAnswer: (toolUseId, result) =>
+              widget.onAnswerQuestion?.call(session.id, toolUseId, result),
+        ),
+      );
+    }
 
     return CustomScrollView(
       key: const ValueKey('session_list'),
@@ -1057,91 +1140,22 @@ class HomeContentState extends State<HomeContent> {
                               ),
                       );
                     }
-                    final session = runningSessions[index - pendingActionCount];
-                    return Slidable(
-                      key: ValueKey('running_session_${session.id}'),
-                      endActionPane: ActionPane(
-                        motion: const BehindMotion(),
-                        extentRatio: 0.18,
-                        children: [
-                          CustomSlidableAction(
-                            key: ValueKey(
-                              'running_session_swipe_stop_${session.id}',
-                            ),
-                            onPressed: (_) =>
-                                (widget.onStopSessionImmediately ??
-                                widget.onStopSession)(session.id),
-                            backgroundColor: Colors.transparent,
-                            padding: EdgeInsets.zero,
-                            child: Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.error,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.stop_circle_outlined,
-                                color: Colors.white,
-                                size: 22,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      child: RunningSessionCard(
-                        session: session,
-                        projectNameOverride:
-                            currentProjectNames[session.workspaceGroupKey],
-                        isPinned: isRunningPinned(session),
-                        onTogglePinned:
-                            runningSessionPinKey(session) == null ||
-                                widget.onToggleRunningSessionPinned == null
-                            ? null
-                            : () =>
-                                  widget.onToggleRunningSessionPinned!(session),
-                        onRename: widget.onRenameRunningSession == null
-                            ? null
-                            : () => widget.onRenameRunningSession!(session),
-                        isUnseen: widget.unseenSessionIds.contains(session.id),
-                        isSelected:
-                            selectedSessionId == session.id &&
-                            selectedSessionProvider == session.provider,
-                        onLongPress: () =>
-                            widget.onLongPressRunningSession(session, null),
-                        onShowActions: (position) =>
-                            widget.onLongPressRunningSession(session, position),
-                        onStop: showInlineStopButton
-                            ? () => widget.onStopSession(session.id)
-                            : null,
-                        onTap: () => widget.onTapRunning(
-                          session.id,
-                          projectPath: session.projectPath,
-                          workspace: session.workspace,
-                          gitBranch: session.worktreePath != null
-                              ? session.worktreeBranch
-                              : session.gitBranch,
-                          worktreePath: session.worktreePath,
-                          provider: session.provider,
-                          permissionMode: session.permissionMode,
-                          sandboxMode: session.codexSandboxMode,
-                          approvalPolicy: session.codexApprovalPolicy,
-                          approvalsReviewer: session.codexApprovalsReviewer,
-                        ),
-                        onApprove: (toolUseId, {bool clearContext = false}) =>
-                            widget.onApprovePermission?.call(
-                              session.id,
-                              toolUseId,
-                              clearContext: clearContext,
-                            ),
-                        onApproveAlways: (toolUseId) =>
-                            widget.onApproveAlways?.call(session.id, toolUseId),
-                        onReject: (toolUseId, {String? message}) => widget
-                            .onRejectPermission
-                            ?.call(session.id, toolUseId, message: message),
-                        onAnswer: (toolUseId, result) => widget.onAnswerQuestion
-                            ?.call(session.id, toolUseId, result),
-                      ),
+                    final group = groups[index - pendingActionCount];
+                    if (group.workers.isEmpty) {
+                      return runningCard(group.parent!);
+                    }
+                    return WorkerGroupCard(
+                      key: ValueKey('worker_group_${group.key}'),
+                      group: group,
+                      expanded:
+                          !hideWorkers &&
+                          listState.expandedWorkerGroups.contains(group.key),
+                      showSummary: !hideWorkers,
+                      unseenSessionIds: widget.unseenSessionIds,
+                      selectedSessionId: selectedSessionId,
+                      onToggle: () => cubit?.toggleWorkerGroup(group.key),
+                      onOpenWorker: openRunning,
+                      cardBuilder: runningCard,
                     );
                   },
                 ),

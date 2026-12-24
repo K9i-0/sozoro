@@ -21,6 +21,7 @@ import '../../utils/platform_helper.dart';
 import '../../utils/terminal_launcher.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../settings/state/settings_cubit.dart';
+import '../settings/state/settings_state.dart';
 import '../../widgets/rename_session_dialog.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import 'state/chat_session_state.dart';
@@ -190,6 +191,15 @@ void openSessionGalleryScreen(
   context.router.push(GalleryRoute(sessionId: sessionId));
 }
 
+/// The limit this device puts on notifications about [sessionId].
+WorkerNotifications notificationLimitFor(
+  BridgeService bridge,
+  SettingsState settings,
+  String sessionId,
+) => bridge.sessions.any((s) => s.id == sessionId && s.isWorker)
+    ? settings.workerNotifications
+    : WorkerNotifications.all;
+
 void executeSessionSideEffects(
   Set<ChatSideEffect> effects, {
   required String sessionId,
@@ -203,11 +213,14 @@ void executeSessionSideEffects(
   required ValueNotifier<int> collapseToolResults,
   required TextEditingController planFeedbackController,
   required bool Function() isReadingHistory,
+  WorkerNotifications notificationLimit = WorkerNotifications.all,
 }) {
-  final useLocalNotification = shouldUseLocalNotificationFallback(
+  final fallback = shouldUseLocalNotificationFallback(
     isBackground: isBackground,
     remoteNotificationsReady: remoteNotificationsReady,
   );
+  bool notifies(String eventType) =>
+      fallback && notificationLimit.allows(eventType);
   for (final effect in effects) {
     switch (effect) {
       case ChatSideEffect.heavyHaptic:
@@ -223,7 +236,7 @@ void executeSessionSideEffects(
       case ChatSideEffect.clearPlanFeedback:
         planFeedbackController.clear();
       case ChatSideEffect.notifyApprovalRequired:
-        if (useLocalNotification) {
+        if (notifies('approval_required')) {
           final permission = notificationPermissionFor(approval);
           if (permission != null) {
             NotificationService.instance.showApprovalNotification(
@@ -235,7 +248,7 @@ void executeSessionSideEffects(
           }
         }
       case ChatSideEffect.notifyAskQuestion:
-        if (useLocalNotification) {
+        if (notifies('ask_user_question')) {
           final permission = notificationPermissionFor(approval);
           if (permission != null) {
             NotificationService.instance.showApprovalNotification(
@@ -251,7 +264,12 @@ void executeSessionSideEffects(
       case ChatSideEffect.notifyGoalBlocked:
       case ChatSideEffect.notifyGoalBudgetLimited:
       case ChatSideEffect.notifyGoalUsageLimited:
-        if (useLocalNotification) {
+        final eventType = switch (effect) {
+          ChatSideEffect.notifyGoalProgress => 'goal_progress',
+          ChatSideEffect.notifyGoalComplete => 'goal_complete',
+          _ => 'goal_blocked',
+        };
+        if (notifies(eventType)) {
           final title = switch (effect) {
             ChatSideEffect.notifyGoalProgress => l.notifyGoalProgress,
             ChatSideEffect.notifyGoalComplete => l.notifyGoalComplete,
@@ -268,7 +286,12 @@ void executeSessionSideEffects(
           );
         }
       case ChatSideEffect.notifySessionComplete:
-        if (useLocalNotification) {
+      case ChatSideEffect.notifySessionFailed:
+        if (notifies(
+          effect == ChatSideEffect.notifySessionFailed
+              ? 'session_failed'
+              : 'session_completed',
+        )) {
           NotificationService.instance.showSessionCompleteNotification(
             body: completionNotificationBody,
             id: 3,

@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:ccpocket/models/messages.dart';
+import 'package:ccpocket/theme/provider_style.dart';
 import 'package:ccpocket/utils/composer_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,10 +82,10 @@ void main() {
         const ComposerTokenConfig(
           provider: Provider.claude,
           sessionMentions: {
-            '@App',
-            '@App Release Process',
-            '@Worker (aa11)',
-            '@Render',
+            '@App': Provider.claude,
+            '@App Release Process': Provider.codex,
+            '@Worker (aa11)': Provider.antigravity,
+            '@Render': null,
           },
         ),
       );
@@ -93,6 +94,11 @@ void main() {
       expect(tokens[0].rawText, '@App Release Process');
       expect(tokens[0].category, ComposerTokenCategory.sessionMention);
       expect(tokens[0].isValid, isTrue);
+      expect(tokens.map((token) => token.sessionProvider), [
+        Provider.codex,
+        Provider.antigravity,
+        null,
+      ]);
       expect(tokens[1].rawText, '@Worker (aa11)');
       expect(tokens[1].category, ComposerTokenCategory.sessionMention);
       expect(tokens[1].isValid, isTrue);
@@ -109,7 +115,7 @@ void main() {
           const ComposerTokenConfig(
             provider: Provider.claude,
             fileMentions: {'App.md', 'App/main.dart'},
-            sessionMentions: {'@App'},
+            sessionMentions: {'@App': Provider.codex},
           ),
         );
 
@@ -142,7 +148,9 @@ void main() {
                 config: const ComposerTokenConfig(
                   provider: Provider.claude,
                   fileMentions: {'README.md'},
-                  sessionMentions: {'@App Release Process'},
+                  sessionMentions: {
+                    '@App Release Process': Provider.antigravity,
+                  },
                 ),
                 palette: palette!,
               );
@@ -164,8 +172,13 @@ void main() {
       final fileSpan = children.singleWhere(
         (child) => child.text == '@README.md',
       );
-      expect(sessionSpan.style?.backgroundColor, palette!.sessionBackground);
-      expect(sessionSpan.style?.color, palette!.sessionForeground);
+      // The color of the mentioned session, not of this chat's agent.
+      final style = providerStyleOf(
+        ThemeData().colorScheme,
+        Provider.antigravity,
+      );
+      expect(sessionSpan.style?.backgroundColor, style.background);
+      expect(sessionSpan.style?.color, style.foreground);
       expect(fileSpan.style?.backgroundColor, palette!.fileBackground);
       expect(
         sessionSpan.style?.backgroundColor,

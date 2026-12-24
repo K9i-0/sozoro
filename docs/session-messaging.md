@@ -141,7 +141,9 @@ agy は MCP サーバーを子プロセスとして起動することしかで�
 - **自動クローズ**: `mark_worker_complete` を呼んだターンが正常に終わると、1分後に閉じる。その時点で、新しいターン・承認待ち・未完了のやり取り・バックグラウンドタスク・通話があるか、最後のターンを履歴で確認できなければ、開いたままにして再確認しない。共通設定の `autoCloseWorkers`（既定はオン）で切れる。
 - **上限**: 稼働中のワーカーは Bot 起動分と合わせて Bridge 全体で 20 件まで（`BRIDGE_MAX_WORKERS`）。待機中でやり取りの残っていないものは数えない。
 - **台帳**: 親子関係と共通設定を `~/.ccpocket/workers.json` に保存する。ファイルが読めないときは、空として扱わずワーカーの起動を断る。
-- **一覧**: 実行中と履歴のセッションに `workerOrigin`（`kind: "session"`、親のプロバイダー・会話 ID・名前）を付ける。アプリの表示は未対応。
+- **一覧**: 実行中と履歴のセッションに `workerOrigin`（`kind: "session"`、親のプロバイダー・会話 ID・名前）を付ける。`worker_sessions_v2` を通知する。
+- **アプリの実行中一覧**: ワーカーは起動元ごとに1つの枠へ束ね、普段は状態・AI ツール・名前のピルだけを1行で並べる。ピルでそのワーカーを開き、余白か `›` で全カードを展開する。承認・質問待ちや失敗のワーカーは、折りたたみ中もカードを出す。親が終わると「名前（終了）」の見出しになり、押すと履歴から再開する。並びと番号ショートカットは [worker_visibility.dart](../apps/mobile/lib/features/session_list/widgets/worker_visibility.dart) の `runningGroups` で決める。履歴は束ねず、起動元の AI ツールのバッジを付ける。
+- **通知**: 端末ごとに「設定 → 通知 → ワーカーの通知」で、すべて・要対応のみ・オフを選ぶ。Bot 起動のワーカーにも効く。`push_register.workerNotifications`（`all`・`attention`・`off`、省略時は `all`）で Bridge に渡し、対象のトークンを Push の宛先から外す。アプリが前面のときの通知とローカル通知は、アプリが同じ規則で止める。「要対応のみ」では `session_completed`・`goal_complete`・`goal_progress` を送らない。ワーカーの Push の `data` には `isWorker: "true"` が付く。
 - **引き継ぎとフォーク**: できたセッションは通常のセッションになる。Codex の巻き戻しでは、スレッドが変わってもワーカーのまま。
 - 以前に作った Codex のスレッドは、これらのツールを持たない。`BRIDGE_SESSION_MESSAGING_EXCLUDE_ANTIGRAVITY=1` のとき、agy のセッションからは起動できない。agy のワーカーは起動でき、返信用のツールだけを持つ。
 

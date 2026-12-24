@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/messages.dart';
+import '../theme/provider_style.dart';
 import 'file_mention_matcher.dart';
 
 enum ComposerTokenCategory {
@@ -23,12 +24,16 @@ class ComposerToken {
   final ComposerTokenCategory category;
   final bool isValid;
 
+  /// Agent of the mentioned session, when known.
+  final Provider? sessionProvider;
+
   const ComposerToken({
     required this.start,
     required this.end,
     required this.rawText,
     required this.category,
     required this.isValid,
+    this.sessionProvider,
   });
 }
 
@@ -40,7 +45,10 @@ class ComposerTokenConfig {
   final Set<String> appTokens;
   final Set<String> pluginTokens;
   final Set<String> fileMentions;
-  final Set<String> sessionMentions;
+
+  /// `@name` of every session that can be mentioned, with its agent (null
+  /// when unknown).
+  final Map<String, Provider?> sessionMentions;
 
   /// Whether `$` tokens are recognized. Defaults to Codex only; Claude enables
   /// it when the user lets skills be typed as `$name`.
@@ -80,7 +88,11 @@ class ComposerTokenConfig {
             setEquals(other.appTokens, appTokens) &&
             setEquals(other.pluginTokens, pluginTokens) &&
             setEquals(other.fileMentions, fileMentions) &&
-            setEquals(other.sessionMentions, sessionMentions);
+            (identical(other.sessionMentions, sessionMentions) ||
+                const MapEquality<String, Provider?>().equals(
+                  other.sessionMentions,
+                  sessionMentions,
+                ));
   }
 
   @override
@@ -94,7 +106,7 @@ class ComposerTokenConfig {
       equality.hash(appTokens),
       equality.hash(pluginTokens),
       equality.hash(fileMentions),
-      equality.hash(sessionMentions),
+      const MapEquality<String, Provider?>().hash(sessionMentions),
     );
   }
 }
@@ -105,8 +117,10 @@ class ComposerTokenPalette {
   final Color slashBackground;
   final Color fileForeground;
   final Color fileBackground;
-  final Color sessionForeground;
-  final Color sessionBackground;
+
+  /// Session mentions, in the color of the session's agent. The null entry is
+  /// for a session whose agent is unknown.
+  final Map<Provider?, ({Color foreground, Color background})> sessions;
   final Color skillForeground;
   final Color skillBackground;
   final Color appForeground;
@@ -117,8 +131,7 @@ class ComposerTokenPalette {
     required this.slashBackground,
     required this.fileForeground,
     required this.fileBackground,
-    required this.sessionForeground,
-    required this.sessionBackground,
+    required this.sessions,
     required this.skillForeground,
     required this.skillBackground,
     required this.appForeground,
@@ -128,7 +141,6 @@ class ComposerTokenPalette {
   factory ComposerTokenPalette.fromTheme(ThemeData theme) {
     final cs = theme.colorScheme;
     const fileTint = Color(0xFF4C9BFF);
-    const sessionTint = Color(0xFF2DD4BF);
     const purpleTint = Color(0xFFA06BFF);
     return ComposerTokenPalette(
       slashForeground: Color.alphaBlend(
@@ -141,11 +153,17 @@ class ComposerTokenPalette {
         cs.onSurfaceVariant,
       ),
       fileBackground: fileTint.withValues(alpha: 0.14),
-      sessionForeground: Color.alphaBlend(
-        sessionTint.withValues(alpha: 0.42),
-        cs.onSurfaceVariant,
-      ),
-      sessionBackground: sessionTint.withValues(alpha: 0.14),
+      sessions: {
+        null: (
+          foreground: cs.onSurfaceVariant,
+          background: cs.onSurfaceVariant.withValues(alpha: 0.14),
+        ),
+        for (final provider in Provider.values)
+          provider: (
+            foreground: providerStyleOf(cs, provider).foreground,
+            background: providerStyleOf(cs, provider).background,
+          ),
+      },
       skillForeground: Color.alphaBlend(
         purpleTint.withValues(alpha: 0.42),
         cs.onSurfaceVariant,
@@ -162,14 +180,16 @@ class ComposerTokenPalette {
   TextStyle styleFor(
     TextStyle baseStyle,
     ComposerTokenCategory category, {
+    Provider? sessionProvider,
     bool includeBackground = true,
   }) {
+    final session = sessions[sessionProvider] ?? sessions[null]!;
     final (foreground, background) = switch (category) {
       ComposerTokenCategory.slashCommand => (slashForeground, slashBackground),
       ComposerTokenCategory.fileMention => (fileForeground, fileBackground),
       ComposerTokenCategory.sessionMention => (
-        sessionForeground,
-        sessionBackground,
+        session.foreground,
+        session.background,
       ),
       ComposerTokenCategory.skill => (skillForeground, skillBackground),
       ComposerTokenCategory.app => (appForeground, appBackground),
@@ -190,8 +210,10 @@ class ComposerTokenPalette {
             other.slashBackground == slashBackground &&
             other.fileForeground == fileForeground &&
             other.fileBackground == fileBackground &&
-            other.sessionForeground == sessionForeground &&
-            other.sessionBackground == sessionBackground &&
+            const MapEquality<Object?, Object?>().equals(
+              other.sessions,
+              sessions,
+            ) &&
             other.skillForeground == skillForeground &&
             other.skillBackground == skillBackground &&
             other.appForeground == appForeground &&
@@ -204,8 +226,7 @@ class ComposerTokenPalette {
     slashBackground,
     fileForeground,
     fileBackground,
-    sessionForeground,
-    sessionBackground,
+    const MapEquality<Object?, Object?>().hash(sessions),
     skillForeground,
     skillBackground,
     appForeground,
@@ -220,7 +241,9 @@ List<ComposerToken> parseComposerTokens(
 }) {
   if (text.isEmpty) return const [];
 
-  final sortedSessionMentions = _sortedSessionMentions(config.sessionMentions);
+  final sortedSessionMentions = _sortedSessionMentions(
+    config.sessionMentions.keys,
+  );
   final tokens = <ComposerToken>[];
   var index = 0;
   while (index < text.length) {
@@ -231,12 +254,9 @@ List<ComposerToken> parseComposerTokens(
     }
 
     if (char == '@' && sortedSessionMentions.isNotEmpty) {
-      final sessionEnd = _matchSessionMentionEnd(
-        text,
-        index,
-        sortedSessionMentions,
-      );
-      if (sessionEnd != null) {
+      final session = _matchSessionMention(text, index, sortedSessionMentions);
+      if (session != null) {
+        final sessionEnd = session.end;
         final wordEnd = _findTokenEnd(text, index);
         final preferWordToken =
             wordEnd > sessionEnd &&
@@ -253,6 +273,7 @@ List<ComposerToken> parseComposerTokens(
               rawText: text.substring(index, sessionEnd),
               category: ComposerTokenCategory.sessionMention,
               isValid: true,
+              sessionProvider: config.sessionMentions[session.mention],
             ),
           );
           index = sessionEnd;
@@ -397,10 +418,15 @@ class ComposerTextEditingController extends TextEditingController {
           text: text,
           start: token.start,
           end: token.end,
-          style: _palette!.styleFor(baseStyle, token.category),
+          style: _palette!.styleFor(
+            baseStyle,
+            token.category,
+            sessionProvider: token.sessionProvider,
+          ),
           selectedStyle: _palette!.styleFor(
             baseStyle,
             token.category,
+            sessionProvider: token.sessionProvider,
             includeBackground: false,
           ),
           composingRange: composingRange,
@@ -520,7 +546,7 @@ bool _isTokenValid(
     ComposerTokenCategory.fileMention =>
       config.fileMentions.contains(rawText.substring(1)) ||
           extraFileMentions.contains(rawText.substring(1)),
-    ComposerTokenCategory.sessionMention => config.sessionMentions.any(
+    ComposerTokenCategory.sessionMention => config.sessionMentions.keys.any(
       (mention) => mention.toLowerCase() == rawText.toLowerCase(),
     ),
     ComposerTokenCategory.skill => config.skillTokens.contains(rawText),
@@ -529,7 +555,7 @@ bool _isTokenValid(
   };
 }
 
-List<String> _sortedSessionMentions(Set<String> mentions) {
+List<String> _sortedSessionMentions(Iterable<String> mentions) {
   if (mentions.isEmpty) return const [];
   return [
     for (final mention in mentions)
@@ -537,7 +563,7 @@ List<String> _sortedSessionMentions(Set<String> mentions) {
   ]..sort((a, b) => b.length.compareTo(a.length));
 }
 
-int? _matchSessionMentionEnd(
+({String mention, int end})? _matchSessionMention(
   String text,
   int start,
   List<String> sortedCandidates,
@@ -550,7 +576,7 @@ int? _matchSessionMentionEnd(
       continue;
     }
     if (!_isSessionTokenEndBoundary(text, end)) continue;
-    return end;
+    return (mention: candidate, end: end);
   }
   return null;
 }

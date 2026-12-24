@@ -29,6 +29,14 @@ class NotificationSettingsSection extends StatelessWidget {
           id: SettingsEntryIds.pushNotifications,
           child: PushNotificationTile(state: state, onChanged: cubit.toggleFcm),
         ),
+        // Local notifications follow it too, so it does not need push.
+        SettingsItem(
+          id: SettingsEntryIds.workerNotifications,
+          child: WorkerNotificationsTile(
+            value: state.workerNotifications,
+            onChanged: cubit.setWorkerNotifications,
+          ),
+        ),
         if (visibility.fcmEnabled) ...[
           SettingsItem(
             id: SettingsEntryIds.pushPrivacy,

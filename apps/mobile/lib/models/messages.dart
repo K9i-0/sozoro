@@ -6319,6 +6319,9 @@ class RecentSessionSearchMatch {
 class RecentSession {
   final String sessionId;
   final BotOrigin? botOrigin;
+
+  /// Who started this worker, on Bridges with `worker_sessions_v2`.
+  final WorkerOrigin? workerOrigin;
   final String? provider;
   final String? rawPermissionMode;
 
@@ -6357,6 +6360,7 @@ class RecentSession {
   const RecentSession({
     required this.sessionId,
     this.botOrigin,
+    this.workerOrigin,
     this.provider,
     this.rawPermissionMode,
     this.name,
@@ -6462,8 +6466,11 @@ class RecentSession {
       },
       searchMatch: RecentSessionSearchMatch.tryParse(json['searchMatch']),
       botOrigin: BotOrigin.tryParse(json['botOrigin']),
+      workerOrigin: WorkerOrigin.tryParse(json['workerOrigin']),
     );
   }
+
+  bool get isWorker => workerOrigin != null || botOrigin != null;
 
   /// Extract project name from path (last segment)
   String get projectName {
@@ -6497,6 +6504,7 @@ class RecentSession {
       rawPermissionMode: rawPermissionMode,
       name: clearName ? null : (name ?? this.name),
       botOrigin: botOrigin,
+      workerOrigin: workerOrigin,
       agentNickname: agentNickname,
       agentRole: agentRole,
       summary: summary,
@@ -6533,6 +6541,7 @@ class RecentSession {
     return RecentSession(
       sessionId: sessionId,
       botOrigin: botOrigin,
+      workerOrigin: workerOrigin,
       provider: provider,
       rawPermissionMode: rawPermissionMode,
       name: name,
@@ -6654,9 +6663,86 @@ class BotOrigin {
   );
 }
 
+/// Who started a worker session: a bot or another session.
+class WorkerOrigin {
+  const WorkerOrigin.bot(BotOrigin this.bot)
+    : parentSessionId = null,
+      parentProvider = null,
+      parentConversationId = null,
+      parentName = null;
+
+  const WorkerOrigin.session({
+    required Provider provider,
+    this.parentSessionId,
+    this.parentConversationId,
+    this.parentName,
+  }) : bot = null,
+       parentProvider = provider;
+
+  final BotOrigin? bot;
+
+  /// Agent of the session that started this worker; null for a bot.
+  final Provider? parentProvider;
+
+  /// Bridge id of that session, only while it runs.
+  final String? parentSessionId;
+
+  /// Its id in the history, once the agent has one.
+  final String? parentConversationId;
+  final String? parentName;
+
+  /// Null for an unknown kind, so a newer Bridge cannot break the list.
+  static WorkerOrigin? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final json = Map<String, dynamic>.from(value);
+    switch (json['kind']) {
+      case 'bot' when json['botId'] is String && json['operationId'] is String:
+        return WorkerOrigin.bot(BotOrigin.fromJson(json));
+      case 'session':
+        final provider = Provider.fromValue(json['provider'] as String?);
+        if (provider == null) return null;
+        return WorkerOrigin.session(
+          provider: provider,
+          parentSessionId: json['sessionId'] as String?,
+          parentConversationId: json['conversationId'] as String?,
+          parentName: json['name'] as String?,
+        );
+      default:
+        return null;
+    }
+  }
+}
+
+/// How much a device wants to hear about worker sessions.
+enum WorkerNotifications {
+  all,
+
+  /// Only what needs the user: approvals, questions, failures.
+  attention,
+  off;
+
+  static WorkerNotifications parse(String? value) =>
+      values.asNameMap()[value] ?? all;
+
+  /// Whether a worker's [eventType] is wanted. The Bridge applies the same
+  /// rule to remote pushes.
+  bool allows(String? eventType) => switch (this) {
+    all => true,
+    attention => !const {
+      'session_completed',
+      'goal_complete',
+      'goal_progress',
+    }.contains(eventType),
+    off => false,
+  };
+}
+
 class SessionInfo {
   final String id;
   final BotOrigin? botOrigin;
+
+  /// Who started this worker, on Bridges with `worker_sessions_v2`.
+  final WorkerOrigin? workerOrigin;
   final String? provider;
   final String projectPath;
   final String? claudeSessionId;
@@ -6761,8 +6847,11 @@ class SessionInfo {
     this.backgroundAgentCount = 0,
     this.terminalCount = 0,
     this.botOrigin,
+    this.workerOrigin,
     this.workspace,
   });
+
+  bool get isWorker => workerOrigin != null || botOrigin != null;
 
   String get projectName => workspace?.projectName ?? pathBasename(projectPath);
 
@@ -6878,6 +6967,7 @@ class SessionInfo {
       backgroundAgentCount: backgroundAgentCount ?? this.backgroundAgentCount,
       terminalCount: terminalCount ?? this.terminalCount,
       botOrigin: botOrigin,
+      workerOrigin: workerOrigin,
       workspace: workspace,
     );
   }
@@ -6959,6 +7049,7 @@ class SessionInfo {
       backgroundAgentCount: json['backgroundAgentCount'] as int? ?? 0,
       terminalCount: json['terminalCount'] as int? ?? 0,
       botOrigin: BotOrigin.tryParse(json['botOrigin']),
+      workerOrigin: WorkerOrigin.tryParse(json['workerOrigin']),
       workspace: switch (json['workspace']) {
         final Map workspace => SessionWorkspaceInfo.fromJson(
           Map<String, dynamic>.from(workspace),
@@ -7312,6 +7403,7 @@ class ClientMessage {
     required String requestId,
     String? locale,
     bool? privacyMode,
+    WorkerNotifications? workerNotifications,
   }) => ClientMessage._(<String, dynamic>{
     'type': 'push_register',
     'token': token,
@@ -7319,6 +7411,7 @@ class ClientMessage {
     'requestId': requestId,
     'locale': ?locale,
     'privacyMode': ?privacyMode,
+    'workerNotifications': ?workerNotifications?.name,
   });
 
   factory ClientMessage.pushUnregister(String token) => ClientMessage._(

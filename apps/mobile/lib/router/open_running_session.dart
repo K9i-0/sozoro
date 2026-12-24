@@ -15,11 +15,13 @@ void openRunningSession(
   BuildContext context, {
   required String sessionId,
   required String provider,
+  String? goneMessage,
 }) {
   final sessions = context.read<ActiveSessionsCubit?>()?.state ?? const [];
   if (!sessions.any((session) => session.id == sessionId)) {
-    AppToast.of(context)
-        .show(AppLocalizations.of(context).sessionMessageSenderGone);
+    AppToast.of(context).show(
+      goneMessage ?? AppLocalizations.of(context).sessionMessageSenderGone,
+    );
     return;
   }
   final router = AutoRouter.of(context).root;

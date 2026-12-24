@@ -23,6 +23,7 @@ enum ChatSideEffect {
   notifyApprovalRequired,
   notifyAskQuestion,
   notifySessionComplete,
+  notifySessionFailed,
   notifyGoalProgress,
   notifyGoalComplete,
   notifyGoalBlocked,
@@ -1042,7 +1043,11 @@ class ChatMessageHandler {
     if (isBackground && !isStopped) {
       final notification = msg is ResultMessage ? msg.notification : null;
       if (notification == null) {
-        effects.add(ChatSideEffect.notifySessionComplete);
+        effects.add(
+          subtype == 'error'
+              ? ChatSideEffect.notifySessionFailed
+              : ChatSideEffect.notifySessionComplete,
+        );
       } else {
         final effect = goalNotificationEffect(notification);
         if (effect != null) effects.add(effect);

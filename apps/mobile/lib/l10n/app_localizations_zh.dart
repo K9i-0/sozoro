@@ -2413,6 +2413,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pushPrivacyModeSubtitle => '在通知中隐藏项目名称和内容';
 
   @override
+  String get workerNotifications => '工作会话通知';
+
+  @override
+  String get workerNotificationsSubtitle =>
+      '选择此设备接收哪些由 Bot 或会话启动的工作会话通知。“仅需处理”包括批准、提问、失败和目标停止。';
+
+  @override
+  String get workerNotificationsAttention => '仅需处理';
+
+  @override
+  String get workerNotificationsOff => '关闭';
+
+  @override
   String get updateNotificationLanguage => '更新通知语言';
 
   @override
@@ -2564,6 +2577,36 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get showBridgeNameInSessionListSubtitle =>
       '在会话列表顶部显示当前连接的 Mac 或 PC 的名称。';
+
+  @override
+  String workerGroupCount(int count) {
+    return '$count 个工作会话';
+  }
+
+  @override
+  String get workerGroupExpand => '显示工作会话卡片';
+
+  @override
+  String get workerGroupCollapse => '收起工作会话卡片';
+
+  @override
+  String workerParentEnded(String name) {
+    return '$name（已结束）';
+  }
+
+  @override
+  String workerParentDeleted(String name) {
+    return '$name（已删除）';
+  }
+
+  @override
+  String get workerOpenBotChat => '聊天';
+
+  @override
+  String get workerOpenParent => '打开启动它的会话';
+
+  @override
+  String get workerParentUnnamed => '未命名会话';
 
   @override
   String get hideRunningWorkers => '在运行中隐藏工作会话';
@@ -4296,6 +4339,25 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionReplyPostponed => '已推迟回复';
+
+  @override
+  String sessionStartedWorker(String name) {
+    return '已启动 $name';
+  }
+
+  @override
+  String get sessionStartedWorkerUnnamed => '已启动工作会话';
+
+  @override
+  String sessionStoppedWorker(String name) {
+    return '已停止 $name';
+  }
+
+  @override
+  String get sessionWorkerGone => '此工作会话未在运行';
+
+  @override
+  String get sessionWorkerComplete => '已报告任务完成';
 
   @override
   String sessionReadChecked(String name) {

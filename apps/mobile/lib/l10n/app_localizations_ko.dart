@@ -2455,6 +2455,19 @@ class AppLocalizationsKo extends AppLocalizations {
   String get pushPrivacyModeSubtitle => '알림에서 프로젝트 이름과 내용을 숨깁니다';
 
   @override
+  String get workerNotifications => '워커 알림';
+
+  @override
+  String get workerNotificationsSubtitle =>
+      '봇이나 세션이 시작한 워커에 대해 이 기기에서 받을 알림을 선택합니다. \"확인 필요만\"은 승인, 질문, 실패, 목표 중단을 알립니다.';
+
+  @override
+  String get workerNotificationsAttention => '확인 필요만';
+
+  @override
+  String get workerNotificationsOff => '끄기';
+
+  @override
   String get updateNotificationLanguage => '알림 언어 업데이트';
 
   @override
@@ -2610,6 +2623,36 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get showBridgeNameInSessionListSubtitle =>
       '연결된 Mac 또는 PC의 이름을 세션 목록 헤더에 표시합니다.';
+
+  @override
+  String workerGroupCount(int count) {
+    return '워커 $count개';
+  }
+
+  @override
+  String get workerGroupExpand => '워커 카드 표시';
+
+  @override
+  String get workerGroupCollapse => '워커 카드 접기';
+
+  @override
+  String workerParentEnded(String name) {
+    return '$name (종료됨)';
+  }
+
+  @override
+  String workerParentDeleted(String name) {
+    return '$name (삭제됨)';
+  }
+
+  @override
+  String get workerOpenBotChat => '채팅';
+
+  @override
+  String get workerOpenParent => '시작한 세션 열기';
+
+  @override
+  String get workerParentUnnamed => '이름 없는 세션';
 
   @override
   String get hideRunningWorkers => '실행 중 목록에서 워커 숨기기';
@@ -4379,6 +4422,25 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sessionReplyPostponed => '답장 보류';
+
+  @override
+  String sessionStartedWorker(String name) {
+    return '$name 시작';
+  }
+
+  @override
+  String get sessionStartedWorkerUnnamed => '워커 시작';
+
+  @override
+  String sessionStoppedWorker(String name) {
+    return '$name 중지';
+  }
+
+  @override
+  String get sessionWorkerGone => '이 워커는 실행 중이 아닙니다';
+
+  @override
+  String get sessionWorkerComplete => '작업 완료 보고';
 
   @override
   String sessionReadChecked(String name) {

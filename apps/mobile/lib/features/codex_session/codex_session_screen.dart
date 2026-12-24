@@ -851,6 +851,11 @@ class _CodexChatBody extends HookWidget {
           sessionId: sessionId,
           isBackground: isBackgroundRef.value,
           remoteNotificationsReady: settingsCubit.state.fcmReady,
+          notificationLimit: notificationLimitFor(
+            context.read<BridgeService>(),
+            settingsCubit.state,
+            sessionId,
+          ),
           approval: chatSessionCubit.state.approval,
           l: l,
           collapseToolResults: collapseToolResults,

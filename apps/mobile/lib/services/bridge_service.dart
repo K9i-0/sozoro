@@ -5705,6 +5705,7 @@ class BridgeService implements BridgeServiceBase {
     required String requestId,
     String? locale,
     bool? privacyMode,
+    WorkerNotifications? workerNotifications,
   }) {
     send(
       ClientMessage.pushRegister(
@@ -5713,6 +5714,7 @@ class BridgeService implements BridgeServiceBase {
         requestId: requestId,
         locale: locale,
         privacyMode: privacyMode,
+        workerNotifications: workerNotifications,
       ),
     );
   }

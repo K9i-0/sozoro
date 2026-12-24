@@ -163,6 +163,7 @@ abstract final class SettingsEntryIds {
   static const keyboardShortcuts = 'keyboard_shortcuts';
   static const pushNotifications = 'push_notifications';
   static const pushPrivacy = 'push_privacy';
+  static const workerNotifications = 'worker_notifications';
   static const notificationLanguage = 'notification_language';
   static const usage = 'usage';
   static const gallery = 'gallery';
@@ -266,6 +267,14 @@ final List<SettingsEntry> settingsEntries = [
     category: SettingsCategory.notifications,
     title: (l) => l.pushNotifications,
     keywords: 'push notification fcm プッシュ 通知',
+    visibleWhen: _activeMachine,
+  ),
+  SettingsEntry(
+    id: SettingsEntryIds.workerNotifications,
+    category: SettingsCategory.notifications,
+    title: (l) => l.workerNotifications,
+    keywords:
+        'worker bot push notification completed approval ワーカー 通知 完了 承認 要対応',
     visibleWhen: _activeMachine,
   ),
   SettingsEntry(

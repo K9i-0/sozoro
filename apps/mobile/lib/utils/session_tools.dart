@@ -8,6 +8,10 @@ const sessionListToolName = 'mcp__sozoro__list_sessions';
 const sessionReadToolName = 'mcp__sozoro__read_session';
 const sessionReplyLaterToolName = 'mcp__sozoro__reply_later';
 
+const sessionStartWorkerToolName = 'mcp__sozoro__start_worker';
+const sessionStopWorkerToolName = 'mcp__sozoro__stop_worker';
+const sessionWorkerCompleteToolName = 'mcp__sozoro__mark_worker_complete';
+
 const legacySessionSendToolName = 'mcp__ccpocket__send_message';
 const legacySessionListToolName = 'mcp__ccpocket__list_sessions';
 const legacySessionReadToolName = 'mcp__ccpocket__read_session';
@@ -40,8 +44,23 @@ bool isSessionReadToolName(String? name) =>
 bool isSessionReplyLaterToolName(String? name) =>
     _sessionToolBaseName(name) == 'reply_later';
 
+bool isSessionStartWorkerToolName(String? name) =>
+    _sessionToolBaseName(name) == 'start_worker';
+
+bool isSessionStopWorkerToolName(String? name) =>
+    _sessionToolBaseName(name) == 'stop_worker';
+
+bool isSessionWorkerCompleteToolName(String? name) =>
+    _sessionToolBaseName(name) == 'mark_worker_complete';
+
 bool isSessionToolName(String name) => switch (_sessionToolBaseName(name)) {
-  'send_message' || 'list_sessions' || 'read_session' || 'reply_later' => true,
+  'send_message' ||
+  'list_sessions' ||
+  'read_session' ||
+  'reply_later' ||
+  'start_worker' ||
+  'stop_worker' ||
+  'mark_worker_complete' => true,
   _ => false,
 };
 
@@ -64,6 +83,14 @@ bool isRoutineSessionToolResult(String? toolName, String content) {
   if (baseName == 'reply_later') {
     return text.startsWith('Your reply to ');
   }
+  // A refusal says why; a filtered chat gets an empty result.
+  final done = switch (baseName) {
+    'start_worker' => 'Started the worker ',
+    'stop_worker' => 'Stopped the worker ',
+    'mark_worker_complete' => 'Marked complete.',
+    _ => null,
+  };
+  if (done != null) return text.isEmpty || text.startsWith(done);
   if (baseName != 'send_message') return false;
   return text.isEmpty ||
       text.startsWith('Delivered to ') ||

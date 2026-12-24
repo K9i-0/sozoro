@@ -30,6 +30,7 @@ export function beginPushTokenOperation(
   // pending. The app stays on local fallback until a successful ACK.
   server.tokenLocales.delete(token);
   server.tokenPrivacyMode.delete(token);
+  server.tokenWorkerNotifications.delete(token);
   return generation;
 }
 
@@ -66,13 +67,41 @@ export function getRegisteredLocales(server: BridgeWebSocketServer): PushLocale[
   return [...locales];
 }
 
-/** Hashes of relay tokens that are currently safe for remote delivery. */
-export function getActivePushTokenHashes(
+/** Pushes that only report progress; `attention` leaves them out for workers. */
+const QUIET_WORKER_EVENTS: ReadonlySet<string> = new Set([
+  "session_completed",
+  "goal_complete",
+  "goal_progress",
+]);
+
+function isWorkerSession(
+  server: BridgeWebSocketServer,
+  sessionId: string,
+): boolean {
+  return server.sessionManager.isWorker?.(sessionId) === true;
+}
+
+/**
+ * Hashes of relay tokens that are currently safe for remote delivery and want
+ * this event about this session.
+ */
+function pushTokenHashes(
   server: BridgeWebSocketServer,
   locale: PushLocale,
+  sessionId: string,
+  eventType: string,
+  except?: ReadonlySet<string>,
 ): string[] {
+  const worker = isWorkerSession(server, sessionId);
   return [...server.tokenLocales]
-    .filter(([, tokenLocale]) => tokenLocale === locale)
+    .filter(([token, tokenLocale]) => {
+      if (tokenLocale !== locale || except?.has(token)) return false;
+      const wanted = worker
+        ? server.tokenWorkerNotifications.get(token)
+        : undefined;
+      if (wanted === "off") return false;
+      return wanted !== "attention" || !QUIET_WORKER_EVENTS.has(eventType);
+    })
     .map(([token]) => createHash("sha256").update(token).digest("hex"));
 }
 
@@ -113,6 +142,7 @@ function sessionPushData(
     sessionId,
     provider: session?.provider ?? "claude",
     ...(providerId ? { providerSessionId: providerId } : {}),
+    ...(isWorkerSession(server, sessionId) ? { isWorker: "true" } : {}),
   };
 }
 
@@ -160,6 +190,8 @@ export function maybeSendPushNotification(
     };
 
     for (const locale of getRegisteredLocales(server)) {
+      const tokenHashes = pushTokenHashes(server, locale, sessionId, eventType);
+      if (!tokenHashes.length) continue;
       let title: string;
       let body: string;
 
@@ -193,7 +225,7 @@ export function maybeSendPushNotification(
           title,
           body,
           locale,
-          tokenHashes: getActivePushTokenHashes(server, locale),
+          tokenHashes,
           data,
         })
         .catch((err) => {
@@ -213,13 +245,15 @@ export function maybeSendPushNotification(
       : kind === "goal_progress" ? "💬"
       : kind === "goal_blocked" ? "⚠️" : "⏸";
     for (const locale of getRegisteredLocales(server)) {
+      const tokenHashes = pushTokenHashes(server, locale, sessionId, kind);
+      if (!tokenHashes.length) continue;
       const copy = t(locale, kind);
       void server.pushRelay.notify({
         eventType: kind,
         title: `${icon} ${copy}${label ? ` - ${label}` : ""}`,
         body: copy,
         locale,
-        tokenHashes: getActivePushTokenHashes(server, locale),
+        tokenHashes,
         data: { ...sessionPushData(server, sessionId), provider: "codex" },
       }).catch((err) => {
         console.warn(`[ws] Failed to send ${kind}: ${String(err)}`);
@@ -334,11 +368,13 @@ export function sendCompletionPush(
 
     const summarized = isSuccess && server.bots?.enabled &&
       server.sessionManager.workers.expectsReport(sessionId);
-    const tokenHashes = summarized
-      ? [...server.tokenLocales].filter(([token, language]) =>
-          language === locale && !server.botPushTokens.has(token))
-          .map(([token]) => createHash("sha256").update(token).digest("hex"))
-      : getActivePushTokenHashes(server, locale);
+    const tokenHashes = pushTokenHashes(
+      server,
+      locale,
+      sessionId,
+      eventType,
+      summarized ? server.botPushTokens : undefined,
+    );
     if (!tokenHashes.length) continue;
     void server.pushRelay
       .notify({
