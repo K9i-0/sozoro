@@ -2,6 +2,24 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.162.0] - 2026-12-24
+
+### Added
+
+- Let ordinary sessions, not only bots, start worker sessions with `start_worker` and stop them with `stop_worker`. A worker can use Claude, Codex, or Antigravity, an optional model and effort, another allowed project, or a new worktree. Its permission mode always comes from the shared worker settings, and workers cannot start workers of their own.
+- Close a worker automatically about one minute after it reports completion with `mark_worker_complete`. This can be turned off in the shared worker settings.
+- Let bots start, resume, read, and message Claude sessions like those of the other providers. The bot itself still runs on Codex or Antigravity.
+- Accept a per-device `workerNotifications` setting for push notifications about workers: all, only those that need attention, or off (capability `worker_sessions_v2`).
+
+### Changed
+
+- Remove the turn limit on messages between sessions. Messages now wait only while the target cannot take input.
+- Replace the per-bot, per-hour, and per-turn worker limits with one limit of 20 active workers across the Bridge, configurable with `BRIDGE_MAX_WORKERS`.
+
+### Removed
+
+- Remove the one-turn sharing of a Claude chat with a bot, which is no longer needed.
+
 ## [1.161.1] - 2026-12-23
 
 ### Fixed
