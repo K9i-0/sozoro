@@ -25,7 +25,6 @@ module sessmsg {
   const MAX_REJECTS: int   // ステアの拒否の回数。負なら数えない (活性の検査でだけ絞る)
   const LOG: bool           // ホスト呼び出しと結果を状態に持つ (再生用。全探索では false)
 
-  pure val MAX_TURNS = 2    // maxAgentTurns
   pure val MAX_INBOX = 2    // maxInbox
   pure val MAX_PENDING = 2  // 判定待ちのステア / 処理中の deliverNow の上限
 
@@ -38,7 +37,6 @@ module sessmsg {
     active: List[Env],   // 長さ 0 か 1
     interrupted: bool,   // active.interrupted
     owed: List[Owed],
-    turns: int,          // agentTurns
   }
   type Steer = { dst: str, batch: List[Env] }
   type Op = { dst: str, selected: List[Env], single: bool, steerable: bool }
@@ -75,7 +73,7 @@ module sessmsg {
 
   var s: State
 
-  pure val EMPTY: Box = { inbox: [], active: [], interrupted: false, owed: [], turns: 0 }
+  pure val EMPTY: Box = { inbox: [], active: [], interrupted: false, owed: [] }
 
   // ================= 補助 =================
 
@@ -138,7 +136,6 @@ module sessmsg {
     pure val b2 = {
       ...b,
       inbox: b.inbox.slice(0, at).concat(b.inbox.slice(at + batch.length(), b.inbox.length())),
-      turns: b.turns + 1,
       active: if (isMessage) [batch[0]] else b.active,
       interrupted: if (isMessage) false else b.interrupted,
     }
@@ -153,7 +150,7 @@ module sessmsg {
   // tryDeliver のステア側: 受信箱を全部、実行中のターンへ入れる
   pure def steerAll(st: State, x: str): State = {
     pure val b = st.box.get(x)
-    pure val b2 = { ...b, inbox: [], turns: b.turns + 1, owed: b.owed.concat(softOf(b.inbox)) }
+    pure val b2 = { ...b, inbox: [], owed: b.owed.concat(softOf(b.inbox)) }
     pure val st2 = hand(logCall(setBox(st, x, b2), "steer", x, b.inbox), b.inbox, 1)
     if (x.in(ASYNC) and st.steers.length() < MAX_PENDING)
       { ...st2, steers: st2.steers.append({ dst: x, batch: b.inbox }) }
@@ -162,7 +159,7 @@ module sessmsg {
 
   pure def tryDeliver(st: State, x: str): { st: State, r: str } = {
     pure val b = st.box.get(x)
-    if (b.inbox.length() == 0 or b.turns >= MAX_TURNS) { st: st, r: "none" }
+    if (b.inbox.length() == 0) { st: st, r: "none" }
     else if (b.active.length() == 0 and canDeliver(st, x))
       { st: deliverBatch(st, x, firstBatch(b.inbox, false), 0), r: "delivered" }
     else if (canSteer(st, x)) { st: steerAll(st, x), r: "steered" }
@@ -204,12 +201,10 @@ module sessmsg {
           kindOf: st.kindOf.set(e.id, kind),
         }
         pure val d = tryDeliver(st2, y)
-        pure val after = d.st.box.get(y)
         {
           ...d.st,
           result:
-            if (not(has(after.inbox, e.id))) (if (d.r == "steered") "steered" else "delivered")
-            else if (after.turns >= MAX_TURNS) "held"
+            if (not(has(d.st.box.get(y).inbox, e.id))) (if (d.r == "steered") "steered" else "delivered")
             else "queued",
         }
       }
@@ -225,10 +220,6 @@ module sessmsg {
         b.active[0].src, x, if (b.interrupted) "failure" else kind)
     tryDeliver(st1, x).st
   }
-
-  // onUserInput (リンクを除く)
-  pure def userInputP(st: State, x: str): State =
-    setBox(st, x, { ...st.box.get(x), turns: 0 })
 
   // onSessionGone
   pure def goneP(st: State, x: str): State = {
@@ -276,19 +267,17 @@ module sessmsg {
 
   // deliverNow の await まで (idx < 0 は全部)
   pure def deliverNowP(st: State, x: str, idx: int): State = {
-    pure val b0 = st.box.get(x)
-    pure val selected = if (idx < 0) b0.inbox else [b0.inbox[idx]]
+    pure val b = st.box.get(x)
+    pure val selected = if (idx < 0) b.inbox else [b.inbox[idx]]
     pure val single = idx >= 0
-    pure val b = { ...b0, turns: 0 }
-    pure val st1 = setBox(st, x, b)
     if (b.active.length() == 0 and canDeliver(st, x))
-      { ...deliverBatch(st1, x, firstBatch(selected, single), if (single) idx else 0), result: "ok" }
+      { ...deliverBatch(st, x, firstBatch(selected, single), if (single) idx else 0), result: "ok" }
     else {
       pure val rest =
         if (M2) b.inbox
         else if (single) b.inbox.slice(0, idx).concat(b.inbox.slice(idx + 1, b.inbox.length()))
         else []
-      pure val st2 = logCall(setBox(st1, x, { ...b, inbox: rest }), "steerNow", x, selected)
+      pure val st2 = logCall(setBox(st, x, { ...b, inbox: rest }), "steerNow", x, selected)
       {
         ...st2,
         ops: st2.ops.append({
@@ -319,10 +308,8 @@ module sessmsg {
     } else if (M2) st1
     else {
       pure val st2 = setBox(st1, x, { ...b, inbox: op.selected.concat(b.inbox) })
-      // ユーザーの操作の続きなので、待つあいだに他のセッションが始めた分は数えない
       if (b.active.length() == 0 and canDeliver(st2, x))
-        deliverBatch(setBox(st2, x, { ...st2.box.get(x), turns: 0 }), x,
-          firstBatch(op.selected, op.single), 0)
+        deliverBatch(st2, x, firstBatch(op.selected, op.single), 0)
       else st2
     }
   }
@@ -339,14 +326,13 @@ module sessmsg {
       pure val b = st1.box.get(x)
       pure val b2 = {
         ...b,
-        turns: max2(0, b.turns - 1),
         owed: b.owed.select(o => o.hard or not(has(e.batch, o.id))),
         inbox: e.batch.concat(b.inbox),
       }
       pure val st2 = hand(setBox(st1, x, b2), e.batch, -1)
       pure val st3 =
         if (M1) tryDeliver(st2, x).st
-        else if (b2.turns < MAX_TURNS and b2.active.length() == 0 and canDeliver(st2, x))
+        else if (b2.active.length() == 0 and canDeliver(st2, x))
           deliverBatch(st2, x, firstBatch(b2.inbox, false), 0)
         else st2
       {
@@ -414,11 +400,10 @@ module sessmsg {
   action TurnEnd(x: str, kind: str, chained: bool): bool = all {
     s.alive.get(x), s.turn.get(x),
     s' = {
-      val st0 = if (chained) userInputP(fresh, x) else fresh
       val st1 = {
-        ...st0,
-        turn: st0.turn.set(x, chained),
-        pokeDue: if (chained) st0.pokeDue.union(Set(x)) else st0.pokeDue,
+        ...fresh,
+        turn: s.turn.set(x, chained),
+        pokeDue: if (chained) s.pokeDue.union(Set(x)) else s.pokeDue,
       }
       lab(turnEndP(st1, x, kind), "turn_end", x)
     },
@@ -478,17 +463,14 @@ module sessmsg {
 
   action UserInput(x: str): bool = all {
     s.alive.get(x),
-    s' = lab(startUserTurn(userInputP(fresh, x), x), "user_input", x),
+    s' = lab(startUserTurn(fresh, x), "user_input", x),
   }
 
   // @name で別プロジェクトのセッションを名指しする
   action UserMention(x: str, y: str): bool = all {
     s.alive.get(x), s.alive.get(y), not(sameProject(x, y)),
-    s' = {
-      val st1 = userInputP(fresh, x)
-      lab(startUserTurn({ ...st1, links: st1.links.union(Set((x, y), (y, x))) }, x),
-        "user_mention", x)
-    },
+    s' = lab(startUserTurn({ ...fresh, links: s.links.union(Set((x, y), (y, x))) }, x),
+      "user_mention", x),
   }
 
   action UserInterrupt(x: str): bool = all {
@@ -510,7 +492,7 @@ module sessmsg {
     }, "deliver_now", x),
   }
 
-  // 上限を使い切った後にデッドロック扱いにならないための足踏み
+  // MAX_* を使い切った後にデッドロック扱いにならないための足踏み
   action Stutter = s' = s
 
   action step = any {
@@ -588,8 +570,7 @@ module sessmsg {
     s.box.get(x) == EMPTY and s.links.forall(p => p._1 != x and p._2 != x)))
   // S8: リンクは双方向で、別プロジェクトの間にだけある
   val S8_links = s.links.forall(p => (p._2, p._1).in(s.links) and not(sameProject(p._1, p._2)))
-  // S9: agentTurns は 0 以上、上限以下
-  val S9_limit = SESS.forall(x => s.box.get(x).turns >= 0 and s.box.get(x).turns <= MAX_TURNS)
+  // S9 は欠番 (自動ターンの回数の上限。上限の撤廃とともに外した)
   // S10: 停止時の failure は、延期した返信・自動返信の対象・受信箱の message の送り主にだけ、漏れなく送る
   val S10_failureOnStop = not(s.unjustifiedFailure) and not(s.missedFailure)
   // S11: ステアを拒否されたメッセージを、その場で同じターンへステアし直さない
@@ -606,27 +587,20 @@ module sessmsg {
     always(s.box.get(x).active.length() > 0 implies eventually(s.box.get(x).active.length() == 0)))
 
   // 公平性: ターンはいずれ終わる。予約された poke は走る。入力を受けられない状態はいずれ解ける。
-  // 拒否されうるステアはいずれ決着する。steerNow はいずれ返る。上限で止まった受信箱には、いずれユーザーが書く。
+  // 拒否されうるステアはいずれ決着する。steerNow はいずれ返る。ユーザーの操作は仮定しない。
   action TurnEnds(x: str): bool = TurnEnd(x, "reply", false)
   action PokeRuns(x: str): bool = all { x.in(s.pokeDue), Poke(x) }
-  action UserWritesWhenHeld(x: str): bool = all {
-    s.box.get(x).inbox.length() > 0, s.box.get(x).turns >= MAX_TURNS, UserInput(x),
-  }
   action SteerNowReturns: bool = DeliverNowReturn(0, false)
   temporal F_env = SESS.forall(x => weakFair(TurnEnds(x), s) and weakFair(PokeRuns(x), s)
     and weakFair(Unblock(x), s)) and weakFair(SteerSettle(0), s) and weakFair(SteerNowReturns, s)
-  temporal F_user = SESS.forall(x => weakFair(UserWritesWhenHeld(x), s))
-  temporal L1_fair = (F_env and F_user) implies L1
+  temporal L1_fair = F_env implies L1
   temporal L2_fair = F_env implies L2
-  // 環境が進まなければ当然成り立たない (空振りしていないことの確認)
-  temporal L1_userFairOnly = F_user implies L1
+  // 公平性を外した L1 は当然成り立たない (空振りしていないことの確認。expected-liveness.tsv)
 
   // ---- 到達できることの確認 (破れることを期待する) ----
   val W_steered = s.steers.length() == 0
   val W_softOwed = SESS.forall(x => s.box.get(x).owed.select(o => not(o.hard)).length() == 0)
   val W_hardOwed = SESS.forall(x => s.box.get(x).owed.select(o => o.hard).length() == 0)
-  val W_held = SESS.forall(x =>
-    s.box.get(x).inbox.length() == 0 or s.box.get(x).turns < MAX_TURNS)
   val W_deliverNowAwait = s.ops.length() == 0
   val W_failure = IDS.forall(i => s.settled.get(i) != "failure")
   val W_link = s.links == Set()

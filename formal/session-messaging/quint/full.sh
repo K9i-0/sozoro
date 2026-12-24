@@ -4,9 +4,9 @@
 #   bash formal/session-messaging/quint/full.sh
 #
 # Unlike check.sh this explores every reachable state of a small instance
-# (cur_s: 2 sessions, 3 sent messages; about 21 million states, 10 minutes)
+# (cur_s: 2 sessions, 3 sent messages; about 8.5 million states, 4 minutes)
 # and checks the liveness properties on a smaller one (cur_l: 2 sent
-# messages; about 5 minutes each).
+# messages; about 2 minutes each).
 # Do not run two copies at once, nor together with the permission-flow one:
 # Quint's TLA+ export uses a fixed local port.
 set -u
@@ -19,7 +19,7 @@ OUT=out/full
 rm -rf "$OUT"; mkdir -p "$OUT"
 FAILED=0
 
-SAFETY="S1_noDuplicate S2_conserved S3_noSilentDrop S4_replyOnce S5_activeInTurn S6_owedHanded S7_goneClean S8_links S9_limit S10_failureOnStop S11_noResteerOnReject"
+SAFETY="S1_noDuplicate S2_conserved S3_noSilentDrop S4_replyOnce S5_activeInTurn S6_owedHanded S7_goneClean S8_links S10_failureOnStop S11_noResteerOnReject"
 
 verify() { # log, quint verify arguments...
   local log=$1; shift

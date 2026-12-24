@@ -28,10 +28,10 @@ trap 'rm -rf "$TMP"' EXIT
 FAILED=0
 fail() { echo "FAIL: $*"; FAILED=1; }
 
-SAFETY="S1_noDuplicate S2_conserved S3_noSilentDrop S4_replyOnce S5_activeInTurn S6_owedHanded S7_goneClean S8_links S9_limit S10_failureOnStop S11_noResteerOnReject"
+SAFETY="S1_noDuplicate S2_conserved S3_noSilentDrop S4_replyOnce S5_activeInTurn S6_owedHanded S7_goneClean S8_links S10_failureOnStop S11_noResteerOnReject"
 # Reachability: each W_* must be violated in cur, or the model no longer gets
 # to the situations the properties are about.
-WITNESS="W_steered W_softOwed W_hardOwed W_held W_deliverNowAwait W_failure W_link"
+WITNESS="W_steered W_softOwed W_hardOwed W_deliverNowAwait W_failure W_link"
 INSTANCES="cur m1 m2 m3 m4"
 props() { case "$1" in cur) echo "$SAFETY $WITNESS" ;; *) echo "$SAFETY" ;; esac; }
 

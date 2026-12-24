@@ -17,7 +17,6 @@ import {
 } from "../../../../packages/bridge/src/session-messaging.js";
 
 // sessmsg.qnt の pure val と同じ値
-const MAX_TURNS = 2;
 const MAX_INBOX = 2;
 const MAX_PENDING = 2;
 // instances.qnt の ASYNC / FOREIGN と同じ
@@ -92,7 +91,6 @@ function sendResult(result: { text: string; isError?: boolean }): string {
   if (result.text.startsWith("Delivered to ")) {
     return result.text.includes("which is working") ? "steered" : "delivered";
   }
-  if (result.text.startsWith("Held for ")) return "held";
   if (result.text.startsWith("Queued for ")) return "queued";
   return `unknown: ${result.text}`;
 }
@@ -170,7 +168,7 @@ async function replay(steps: Step[]): Promise<string[]> {
     replySince: () => outcome,
     recent: () => [],
   };
-  const messenger = new SessionMessenger(host, { maxAgentTurns: MAX_TURNS, maxInbox: MAX_INBOX });
+  const messenger = new SessionMessenger(host, { maxInbox: MAX_INBOX });
   const internal = messenger as any;
 
   const startUserTurn = (x: string) => {
@@ -276,7 +274,6 @@ async function replay(steps: Step[]): Promise<string[]> {
           id: idOf(item.envelope.body),
           src: item.envelope.from.sessionId,
         })),
-        turns: box?.agentTurns ?? 0,
       };
     }
     const links: string[][] = [];

@@ -1727,37 +1727,30 @@ describe("SessionManager codex path", () => {
       expect(claude.dispatchInput.mock.calls[0][0]).toContain("its turn was interrupted");
     });
 
-    it("keeps counting agent-started turns when the agent echoes the prompt", () => {
+    it("does not open another project when the agent echoes a delivered prompt", () => {
       codexInstances.length = 0;
       sdkInstances.length = 0;
       const manager = new SessionManager(() => {});
-      const messenger = manager.enableSessionMessaging({ maxAgentTurns: 2 });
-      const senderId = manager.create("/tmp/limit");
-      const targetId = manager.create("/tmp/limit");
+      const messenger = manager.enableSessionMessaging();
+      const senderId = manager.create("/tmp/echo");
+      const targetId = manager.create("/tmp/echo");
+      const otherId = manager.create("/tmp/echo-other");
       const target = sdkInstances[1] as any;
       for (const proc of sdkInstances as any[]) proc.emit("status", "idle");
+      const mention = `ask @claude-${otherId} (${otherId})`;
 
-      for (const text of ["one", "two"]) {
-        messenger.send(senderId, targetId, text, false);
-        // The SDK reports the prompt back as a user message.
-        target.emit("message", {
-          type: "user_input",
-          text: target.dispatchInput.mock.calls.at(-1)[0],
-          userMessageUuid: `uuid-${text}`,
-        });
-        target.emit("message", { type: "result", subtype: "success" });
-        target.emit("input_ready");
-      }
-      expect(target.dispatchInput).toHaveBeenCalledTimes(2);
+      messenger.send(senderId, targetId, mention, false);
+      // The SDK reports the prompt back as a user message.
+      target.emit("message", {
+        type: "user_input",
+        text: target.dispatchInput.mock.calls.at(-1)[0],
+        userMessageUuid: "uuid-echo",
+      });
+      expect(messenger.listSessions(targetId).text).not.toContain(otherId);
 
-      const held = messenger.send(senderId, targetId, "three", false);
-      expect(held.text).toContain("Held for");
-      expect(target.dispatchInput).toHaveBeenCalledTimes(2);
-
-      // Only the user's own input starts the count again.
-      manager.appendHistory(targetId, { type: "user_input", text: "go on" } as ServerMessage);
-      target.emit("input_ready");
-      expect(target.dispatchInput).toHaveBeenCalledTimes(3);
+      // Only the user's own input opens it.
+      manager.appendHistory(targetId, { type: "user_input", text: mention } as ServerMessage);
+      expect(messenger.listSessions(targetId).text).toContain(otherId);
     });
 
     it("does not hand a delivered message back to the composer on stop", () => {
@@ -1804,7 +1797,7 @@ describe("SessionManager codex path", () => {
       const manager = new SessionManager((id, message) =>
         forwarded.push({ id, message }),
       );
-      const messenger = manager.enableSessionMessaging({ maxAgentTurns: 1 });
+      const messenger = manager.enableSessionMessaging();
       const claudeId = manager.create("/tmp/shared");
       const codexId = manager.create(
         "/tmp/shared", undefined, undefined, undefined, "codex",
@@ -1814,32 +1807,30 @@ describe("SessionManager codex path", () => {
       claude.emit("status", "idle");
       codex.emit("status", "idle");
       codex.isWaitingForInput = false;
-      codex.emit("status", "running");
+      codex.emit("status", "waiting_approval");
 
-      // First message steers automatically and hits maxAgentTurns=1.
-      messenger.send(claudeId, codexId, "first", false);
-      await vi.waitFor(() => expect(codex.steerInputStructured).toHaveBeenCalledTimes(1));
-      // Second and third wait in the inbox due to the limit.
-      messenger.send(claudeId, codexId, "second", true);
-      messenger.send(claudeId, codexId, "third", false);
+      messenger.send(claudeId, codexId, "first", true);
+      messenger.send(claudeId, codexId, "second", false);
       expect(messenger.inbox(codexId)).toHaveLength(2);
-      expect(manager.summary(codexId)?.sessionInbox?.heldByLimit).toBe(true);
-
-      // User steers one message immediately: limit resets and it joins the turn.
-      const secondId = messenger.inbox(codexId)[0].id;
-      const single = await manager.steerSessionMessages(codexId, secondId);
-      expect(single).toEqual({ ok: true });
-      expect(codex.steerInputStructured).toHaveBeenCalledTimes(2);
-      expect(codex.steerInputStructured.mock.calls[1][0]).toContain("second");
-      expect(codex.steerInputStructured.mock.calls[1][0]).toContain("into your running turn");
-      expect(messenger.inbox(codexId)).toHaveLength(1);
       expect(manager.summary(codexId)?.sessionInbox?.heldByLimit).toBe(false);
+      // Running again, before anything pokes the mailbox.
+      await Promise.resolve();
+      manager.get(codexId)!.status = "running";
+
+      // User steers one message immediately: it joins the turn.
+      const firstId = messenger.inbox(codexId)[0].id;
+      const single = await manager.steerSessionMessages(codexId, firstId);
+      expect(single).toEqual({ ok: true });
+      expect(codex.steerInputStructured).toHaveBeenCalledTimes(1);
+      expect(codex.steerInputStructured.mock.calls[0][0]).toContain("first");
+      expect(codex.steerInputStructured.mock.calls[0][0]).toContain("into your running turn");
+      expect(messenger.inbox(codexId)).toHaveLength(1);
 
       // User steers the rest.
       const rest = await manager.steerSessionMessages(codexId);
       expect(rest).toEqual({ ok: true });
-      expect(codex.steerInputStructured).toHaveBeenCalledTimes(3);
-      expect(codex.steerInputStructured.mock.calls[2][0]).toContain("third");
+      expect(codex.steerInputStructured).toHaveBeenCalledTimes(2);
+      expect(codex.steerInputStructured.mock.calls[1][0]).toContain("second");
       expect(messenger.inbox(codexId)).toHaveLength(0);
     });
 

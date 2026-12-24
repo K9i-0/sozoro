@@ -28,7 +28,7 @@ interface FakeSession extends SessionRef {
   rejectSteer?: () => void;
 }
 
-function setup(options?: { maxAgentTurns?: number; maxInbox?: number }) {
+function setup(options?: { maxInbox?: number }) {
   const sessions = new Map<string, FakeSession>();
   let seq = 0;
   const host: SessionMessengerHost = {
@@ -503,24 +503,18 @@ describe("SessionMessenger", () => {
     expect(messenger.send("a", "b1", "  ", false).isError).toBe(true);
   });
 
-  it("stops starting turns at the limit until the user writes", () => {
-    const { messenger, add, finishTurn } = setup({ maxAgentTurns: 2 });
+  it("keeps starting turns however many other sessions started", () => {
+    const { messenger, add, finishTurn } = setup();
     add("a", { free: false });
     const b = add("b");
-    messenger.send("a", "b", "one", false);
-    finishTurn("b");
-    messenger.send("a", "b", "two", false);
-    finishTurn("b");
-    expect(b.delivered).toHaveLength(2);
-
-    const held = messenger.send("a", "b", "three", false);
-    expect(held.text).toContain('Held for "b"');
-    expect(b.delivered).toHaveLength(2);
-    expect(messenger.inbox("b")).toHaveLength(1);
-
-    messenger.onUserInput("b");
-    finishTurn("b");
-    expect(b.delivered).toHaveLength(3);
+    for (let i = 1; i <= 60; i++) {
+      expect(messenger.send("a", "b", `turn ${i}`, false).text).toContain(
+        'Delivered to "b"',
+      );
+      expect(b.delivered).toHaveLength(i);
+      finishTurn("b");
+    }
+    expect(messenger.inboxState("b")).toBeUndefined();
   });
 
   it("reports a turn that produced no reply", () => {
@@ -605,8 +599,8 @@ describe("SessionMessenger", () => {
     expect(messenger.send("a", "b", "third", true).isError).toBeUndefined();
   });
 
-  it("shows what waits and why", () => {
-    const { messenger, add, finishTurn } = setup({ maxAgentTurns: 1 });
+  it("shows what waits", () => {
+    const { messenger, add, finishTurn } = setup();
     add("a", { free: false });
     const b = add("b", { free: false });
     expect(messenger.inboxState("b")).toBeUndefined();
@@ -626,8 +620,6 @@ describe("SessionMessenger", () => {
     finishTurn("b");
     expect(b.delivered).toHaveLength(1);
     expect(messenger.inboxState("b")).toBeUndefined();
-    messenger.send("a", "b", "one more thing", false);
-    expect(messenger.inboxState("b")).toMatchObject({ heldByLimit: true });
   });
 
   it("refuses more messages than the inbox holds", () => {
@@ -946,66 +938,57 @@ describe("SessionMessenger", () => {
     expect(messenger.inbox("b")).toHaveLength(0);
   });
 
-  it("counts steered messages towards the limit of agent-started turns", () => {
-    const { messenger, add } = setup({ maxAgentTurns: 2 });
+  it("keeps steering however many messages other sessions sent", () => {
+    const { messenger, add } = setup();
     add("a");
     const b = add("b", { free: false, status: "running", steerable: true });
-    messenger.send("a", "b", "one", false);
-    messenger.send("a", "b", "two", false);
-    const third = messenger.send("a", "b", "three", false);
-    expect(b.steered).toHaveLength(2);
-    expect(third.text).toContain("Held for");
-    expect(messenger.inboxState("b")?.heldByLimit).toBe(true);
-    // The user writes: the count resets, so held and new messages steer in order.
-    messenger.onUserInput("b");
-    messenger.send("a", "b", "four", false);
-    expect(b.steered).toHaveLength(3);
-    expect(b.steered[2]).toContain("three");
-    expect(b.steered[2]).toContain("four");
-    expect(messenger.inbox("b")).toHaveLength(0);
+    for (let i = 1; i <= 60; i++) {
+      expect(messenger.send("a", "b", `note ${i}`, false).text).toContain(
+        "which is working",
+      );
+      expect(b.steered).toHaveLength(i);
+    }
+    expect(messenger.inboxState("b")).toBeUndefined();
   });
 
   it("lets the user steer or deliver waiting messages immediately", async () => {
-    const { messenger, add } = setup({ maxAgentTurns: 1 });
+    const { messenger, add } = setup();
     add("a", { name: "Planner" });
-    const b = add("b", { free: false, status: "running", steerable: true });
-    // Fill limit so subsequent messages stay in inbox.
-    messenger.send("a", "b", "one", false);
+    const b = add("b", { free: false, status: "waiting_approval" });
     messenger.send("a", "b", "two", true);
     messenger.send("a", "b", "three", false);
     expect(messenger.inbox("b")).toHaveLength(2);
-    expect(messenger.inboxState("b")?.heldByLimit).toBe(true);
+    // It takes input again, before the Bridge pokes the mailbox.
+    b.status = "running";
+    b.steerable = true;
 
     // Steer a single waiting item by id.
     const firstId = messenger.inbox("b")[0].id;
     const single = await messenger.deliverNow("b", firstId);
     expect(single).toEqual({ ok: true });
-    expect(b.steered).toHaveLength(2);
-    expect(b.steered[1]).toContain("two");
-    expect(b.steered[1]).toContain("into your running turn");
+    expect(b.steered).toHaveLength(1);
+    expect(b.steered[0]).toContain("two");
+    expect(b.steered[0]).toContain("into your running turn");
     expect(messenger.inbox("b")).toHaveLength(1);
-    expect(messenger.inboxState("b")?.heldByLimit).toBe(false);
 
     // Steer the remaining item with no itemId.
     const all = await messenger.deliverNow("b");
     expect(all).toEqual({ ok: true });
-    expect(b.steered).toHaveLength(3);
-    expect(b.steered[2]).toContain("three");
+    expect(b.steered).toHaveLength(2);
+    expect(b.steered[1]).toContain("three");
     expect(messenger.inbox("b")).toHaveLength(0);
 
-    // When idle and held by limit, deliverNow resets the limit and starts a turn.
-    b.free = true;
-    b.status = "idle";
+    // When idle, deliverNow starts a turn.
+    b.status = "compacting";
     b.steerable = false;
-    messenger.send("a", "b", "turn1", false); // hits limit 1
+    messenger.send("a", "b", "waits", true);
+    expect(messenger.inbox("b")).toHaveLength(1);
     b.free = true;
     b.status = "idle";
-    messenger.send("a", "b", "held-while-idle", true);
-    expect(messenger.inboxState("b")?.heldByLimit).toBe(true);
     const idleResult = await messenger.deliverNow("b");
     expect(idleResult).toEqual({ ok: true });
-    expect(b.delivered).toHaveLength(2);
-    expect(b.delivered[1]).toContain("held-while-idle");
+    expect(b.delivered).toHaveLength(1);
+    expect(b.delivered[0]).toContain("waits");
     expect(messenger.inbox("b")).toHaveLength(0);
 
     // Missing item returns an error.
@@ -1028,10 +1011,9 @@ describe("SessionMessenger", () => {
   });
 
   it("tells the sender when the session stops during a failed user steer", async () => {
-    const { messenger, sessions, add, host } = setup({ maxAgentTurns: 1 });
+    const { messenger, sessions, add, host } = setup();
     const a = add("a");
-    const b = add("b", { free: false, status: "running", steerable: true });
-    messenger.send("a", "b", "fills the limit", false);
+    const b = add("b", { free: false, status: "waiting_approval" });
     messenger.send("a", "b", "question", true);
     expect(messenger.inbox("b")).toHaveLength(1);
 
@@ -1051,15 +1033,15 @@ describe("SessionMessenger", () => {
     expect(a.delivered[0]).toContain("the session stopped");
   });
 
-  it("does not count turns started during a failed user steer against it", async () => {
-    const { messenger, add, finishTurn, host } = setup({ maxAgentTurns: 2 });
+  it("starts a turn when the session became free during a failed user steer", async () => {
+    const { messenger, add, finishTurn, host } = setup();
     add("a");
     const b = add("b", { free: false, status: "waiting_approval" });
     messenger.send("a", "b", "first", false);
     let finish!: (result: { ok: false; error: string }) => void;
     host.steerNow = () => new Promise((resolve) => (finish = resolve));
     const pending = messenger.deliverNow("b");
-    // Meanwhile the session is free again and other messages use up the limit.
+    // Meanwhile the session is free again and takes other messages.
     b.free = true;
     b.status = "idle";
     messenger.send("a", "b", "second", false);
@@ -1073,14 +1055,10 @@ describe("SessionMessenger", () => {
     expect(b.delivered).toHaveLength(2);
     expect(b.delivered[1]).toContain("first");
     expect(messenger.inboxState("b")).toBeUndefined();
-    // One turn since the user's action, not three.
-    b.steerable = true;
-    messenger.send("a", "b", "fourth", false);
-    expect(b.steered).toHaveLength(2);
   });
 
   it("delivers a refused steer as a turn of its own", () => {
-    const { messenger, add, finishTurn } = setup({ maxAgentTurns: 1 });
+    const { messenger, add, finishTurn } = setup();
     add("a");
     const b = add("b", { free: false, status: "running", steerable: true });
     messenger.send("a", "b", "late", false);
@@ -1089,7 +1067,6 @@ describe("SessionMessenger", () => {
     b.steerable = false;
     b.rejectSteer!();
     expect(messenger.inbox("b")).toHaveLength(1);
-    expect(messenger.inboxState("b")?.heldByLimit).toBe(false);
     finishTurn("b");
     expect(b.delivered).toHaveLength(1);
     expect(b.delivered[0]).toContain("late");

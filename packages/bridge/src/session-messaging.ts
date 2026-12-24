@@ -332,11 +332,6 @@ interface Mailbox {
    * postponed with `reply_later`, or steered into a running turn).
    */
   owed: OwedReply[];
-  /**
-   * Turns started by other sessions, and messages steered into running turns,
-   * since the user last wrote here.
-   */
-  agentTurns: number;
 }
 
 export interface SessionInboxItem {
@@ -351,21 +346,18 @@ export interface SessionInboxItem {
 export interface SessionInboxState {
   items: SessionInboxItem[];
   /**
-   * True when delivery stopped at the limit of agent-started turns: the
-   * messages go on once the user writes in the session.
+   * Always false: delivery no longer stops at a number of agent-started
+   * turns. Kept for the apps that read it.
    */
   heldByLimit: boolean;
 }
 
 export interface SessionMessengerOptions {
-  /** Turns other sessions may start in a session before its user writes again. */
-  maxAgentTurns?: number;
   /** Messages a session may have waiting. */
   maxInbox?: number;
   onInboxChanged?: (sessionId: string) => void;
 }
 
-export const DEFAULT_MAX_AGENT_TURNS = 24;
 export const DEFAULT_MAX_INBOX = 50;
 /** What `read_session` returns: the latest messages, each one cut. */
 export const READ_SESSION_MAX_ENTRIES = 12;
@@ -379,7 +371,6 @@ export class SessionMessenger {
    * the user named one of them with `@name` in the other.
    */
   private readonly links = new Map<string, Set<string>>();
-  private readonly maxAgentTurns: number;
   private readonly maxInbox: number;
   private readonly onInboxChanged?: (sessionId: string) => void;
 
@@ -387,7 +378,6 @@ export class SessionMessenger {
     private readonly host: SessionMessengerHost,
     options: SessionMessengerOptions = {},
   ) {
-    this.maxAgentTurns = options.maxAgentTurns ?? DEFAULT_MAX_AGENT_TURNS;
     this.maxInbox = options.maxInbox ?? DEFAULT_MAX_INBOX;
     this.onInboxChanged = options.onInboxChanged;
   }
@@ -588,10 +578,6 @@ export class SessionMessenger {
           if (kind === "message") awaited += 1;
           lines.push(`Delivered to ${label}${as}; it is reading it now.`);
         }
-      } else if (box.agentTurns >= this.maxAgentTurns) {
-        lines.push(
-          `Held for ${label}${as}: other sessions have started ${box.agentTurns} turns there, which is the limit. It is delivered after its user writes in that session or sends it from the inbox.`,
-        );
       } else {
         const state = this.host.get(target.sessionId);
         // Whether a reply comes back by itself is open until it is delivered:
@@ -642,14 +628,12 @@ export class SessionMessenger {
   }
 
   /**
-   * The user wrote in the session: agent-started turns are counted afresh,
-   * and the sessions of other projects named in `text` with `@name` (or
-   * `@name (id)`) can be addressed from now on. Only the user's own input
-   * comes here, so a message from another session cannot open a project.
+   * The user wrote in the session: the sessions of other projects named in
+   * `text` with `@name` (or `@name (id)`) can be addressed from now on. Only
+   * the user's own input comes here, so a message from another session cannot
+   * open a project.
    */
   onUserInput(sessionId: string, text?: string): void {
-    const box = this.mailboxes.get(sessionId);
-    if (box) box.agentTurns = 0;
     if (!text?.includes("@")) return;
     // Prompts the Bridge writes (a handoff quotes the earlier conversation,
     // agent text included) are not the user naming a session.
@@ -728,7 +712,7 @@ export class SessionMessenger {
     if (!box || box.inbox.length === 0) return undefined;
     return {
       items: this.inbox(sessionId),
-      heldByLimit: box.agentTurns >= this.maxAgentTurns,
+      heldByLimit: false,
     };
   }
 
@@ -757,8 +741,8 @@ export class SessionMessenger {
 
   /**
    * User-initiated immediate delivery of waiting messages (one or all).
-   * Resets the agent-turn limit, steers into a running turn when busy, or
-   * starts a turn right away when idle.
+   * Steers into a running turn when busy, or starts a turn right away when
+   * idle.
    */
   async deliverNow(
     sessionId: string,
@@ -778,9 +762,6 @@ export class SessionMessenger {
     if (selected.length === 0) {
       return { ok: false, error: "Waiting message not found." };
     }
-
-    // Explicit user action resets the unattended-turn counter.
-    box.agentTurns = 0;
 
     if (!box.active && this.host.canDeliver(sessionId)) {
       if (this.deliverBatchAsNewTurn(sessionId, box, selected, itemId !== undefined)) {
@@ -838,9 +819,6 @@ export class SessionMessenger {
     // messages and deliver immediately if the session became idle meanwhile.
     box.inbox.unshift(...selected);
     if (!box.active && this.host.canDeliver(sessionId)) {
-      // Still the user's action: turns that other sessions started while the
-      // steer was pending do not count against it.
-      box.agentTurns = 0;
       if (this.deliverBatchAsNewTurn(sessionId, box, selected, itemId !== undefined)) {
         return { ok: true };
       }
@@ -857,7 +835,6 @@ export class SessionMessenger {
   ): void {
     if (!this.host.get(sessionId)) return;
     const box = this.mailbox(sessionId);
-    box.agentTurns = Math.max(0, box.agentTurns - 1);
     if (softOwed.length > 0) {
       const rejected = new Set(softOwed);
       box.owed = box.owed.filter((item) => !rejected.has(item));
@@ -866,7 +843,6 @@ export class SessionMessenger {
     // Only fall back to starting a new turn if the session is now idle; do not
     // immediately retry steering into a turn that just refused it.
     const delivered =
-      box.agentTurns < this.maxAgentTurns &&
       !box.active &&
       this.host.canDeliver(sessionId) &&
       this.deliverBatchAsNewTurn(sessionId, box, box.inbox, false);
@@ -958,7 +934,6 @@ export class SessionMessenger {
     if (seq === undefined) return false;
     const deliveredSet = new Set(batch);
     box.inbox = box.inbox.filter((item) => !deliveredSet.has(item));
-    box.agentTurns += 1;
     if (batch[0].kind === "message") {
       box.active = { envelope: batch[0], deliveredSeq: seq };
     }
@@ -969,7 +944,6 @@ export class SessionMessenger {
   private tryDeliver(sessionId: string): "delivered" | "steered" | "none" {
     const box = this.mailboxes.get(sessionId);
     if (!box || box.inbox.length === 0) return "none";
-    if (box.agentTurns >= this.maxAgentTurns) return "none";
 
     if (!box.active && this.host.canDeliver(sessionId)) {
       if (this.deliverBatchAsNewTurn(sessionId, box, box.inbox, false)) {
@@ -996,7 +970,6 @@ export class SessionMessenger {
       )
     ) {
       box.inbox = [];
-      box.agentTurns += 1;
       box.owed.push(...softOwed);
       this.onInboxChanged?.(sessionId);
       return "steered";
@@ -1129,7 +1102,7 @@ export class SessionMessenger {
   private mailbox(sessionId: string): Mailbox {
     let box = this.mailboxes.get(sessionId);
     if (!box) {
-      box = { inbox: [], owed: [], agentTurns: 0 };
+      box = { inbox: [], owed: [] };
       this.mailboxes.set(sessionId, box);
     }
     return box;

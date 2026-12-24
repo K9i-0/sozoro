@@ -1960,9 +1960,9 @@ export class SessionManager {
 
   /**
    * Put `text` into the running turn and record it as a prompt. It is no
-   * input of the user: the count of agent-started turns is left alone. Once
-   * it is the newest prompt, the stop button no longer takes the user's own
-   * prompt back into the composer.
+   * input of the user: an `@name` in it opens no other project. Once it is
+   * the newest prompt, the stop button no longer takes the user's own prompt
+   * back into the composer.
    */
   private steerAgentInput(
     session: SessionInfo,

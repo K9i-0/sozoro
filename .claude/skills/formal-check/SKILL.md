@@ -17,7 +17,7 @@ allowed-tools: Bash(bash formal/:*), Read, Glob, Grep, Edit
 | 既定のインスタンス | `cur_U` | `cur` |
 | 通常のテスト | `sdk-process.test.ts` | `session-messaging.test.ts` |
 
-セッション間メッセージで `full.sh` まで流すのは、配送・ステア・返信の貸し借り（`active`・`owed`）・停止時の扱い・回数の上限を変えたとき。文面、`list_sessions`・`read_session`、名前の解決だけの変更は単体テストで足りる。2つの `full.sh` も同時には走らせない。
+セッション間メッセージで `full.sh` まで流すのは、配送・ステア・返信の貸し借り（`active`・`owed`）・停止時の扱いを変えたとき。文面、`list_sessions`・`read_session`、名前の解決だけの変更は単体テストで足りる。2つの `full.sh` も同時には走らせない。
 
 ## 権限承認フロー
 
