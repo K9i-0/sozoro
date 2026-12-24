@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.241.0] - 2026-12-24
+
+### Added
+
+- Sessions can now start worker sessions of their own, with Claude, Codex, or Antigravity. Starting, stopping, and completing a worker appear as cards in the chat, and tapping a start card opens the worker (requires Bridge 1.162.0).
+- Running workers are now grouped below the session or bot that started them. The group is collapsed to one line, and workers that need attention stay visible. The history shows which session started a worker (requires Bridge 1.162.0).
+- Bots can now work with Claude sessions: start, resume, read, and message them. The bot itself still runs on Codex or Antigravity (requires Bridge 1.162.0).
+- Choose which worker notifications each device receives: all, only those that need attention, or none (requires Bridge 1.162.0).
+- The shared worker settings now cover Claude and automatic closing, and can be opened from Settings > Agents even while bots are off.
+
+### Changed
+
+- Session mentions in the message box and suggestions now use the color of each session's agent.
+
+### Removed
+
+- The one-turn sharing of a Claude chat with a bot, which is no longer needed.
+
 ## [1.240.1] - 2026-12-23
 
 ### Changed
