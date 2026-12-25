@@ -570,7 +570,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('a bot header shows only the avatar, name and chevron', (
+    testWidgets('a bot header shows only the avatar, name and chat icon', (
       tester,
     ) async {
       final bots = _FakeBotCubit(
@@ -600,7 +600,11 @@ void main() {
         texts.single.style!.color,
         AppTheme.darkTheme.colorScheme.onSurface,
       );
-      expect(inHeader(find.byIcon(Icons.chevron_right)), findsOneWidget);
+      expect(
+        inHeader(find.byIcon(Icons.chat_bubble_outline_rounded)),
+        findsOneWidget,
+      );
+      expect(inHeader(find.byIcon(Icons.chevron_right)), findsNothing);
     });
 
     testWidgets('pills put attention, working and unseen workers first', (
@@ -696,6 +700,15 @@ void main() {
       final card = tester.widget<Card>(surface('running_session_live'));
       expect(card.margin, EdgeInsets.zero);
       expect((card.shape! as RoundedRectangleBorder).side, BorderSide.none);
+      // Nothing separates it from the workers, not even a change of color.
+      expect(card.color, Colors.transparent);
+      expect(
+        find.descendant(
+          of: key('running_session_live'),
+          matching: find.byType(Divider),
+        ),
+        findsNothing,
+      );
 
       // The workers look the same below a bot and below a session.
       Finder icon(String group) => find.descendant(

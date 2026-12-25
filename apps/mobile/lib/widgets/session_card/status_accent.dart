@@ -32,8 +32,8 @@ class SessionCardStatusAccentLayer extends StatefulWidget {
   /// Draws the edge at all. Seen Ready cards stay unlit so live ones stand out.
   final bool visible;
 
-  /// Corner radii of the card the edge belongs to. The edge runs straight to
-  /// the end where the radius is 0.
+  /// Corner radii of the card the edge belongs to. With a [bottomRadius] of 0
+  /// the edge runs straight down and fades out, as the card goes on below.
   final double topRadius;
   final double bottomRadius;
 
@@ -185,6 +185,7 @@ class _LeftEdgeAccentPainter extends CustomPainter {
   static const _rimWidth = 1.9;
   static const _haloWidth = 5.0;
   static const _coreWidth = 0.85;
+  static const _fadeHeight = 32.0;
 
   /// Cache tapered paths by `(height, width, top and bottom radius)` so animated frames do not rebuild
   /// curve geometry every tick.
@@ -203,8 +204,8 @@ class _LeftEdgeAccentPainter extends CustomPainter {
     final h = size.height;
     final topFrac = (topRadius / h).clamp(0.05, 0.45);
     final bottomFrac = (bottomRadius / h).clamp(0.05, 0.45);
-    // Only a rounded corner tapers the light.
-    final squareBottom = bottomRadius == 0;
+    final fadesOut = bottomRadius == 0;
+    if (fadesOut) canvas.saveLayer(Offset.zero & size, Paint());
 
     // Delicate non-linear inward wash stopping at 12px (also replaces an
     // expensive MaskFilter.blur halo with a zero-blur soft gradient).
@@ -268,7 +269,7 @@ class _LeftEdgeAccentPainter extends CustomPainter {
             color.withValues(alpha: tipAlpha),
             color.withValues(alpha: peakAlpha),
             color.withValues(alpha: peakAlpha),
-            color.withValues(alpha: squareBottom ? peakAlpha : tipAlpha),
+            color.withValues(alpha: fadesOut ? peakAlpha : tipAlpha),
           ],
         ).createShader(verticalRect),
     );
@@ -288,10 +289,28 @@ class _LeftEdgeAccentPainter extends CustomPainter {
               coreColor.withValues(alpha: 0.0),
               coreColor.withValues(alpha: 0.72 * s),
               coreColor.withValues(alpha: 0.72 * s),
-              coreColor.withValues(alpha: squareBottom ? 0.72 * s : 0.0),
+              coreColor.withValues(alpha: fadesOut ? 0.72 * s : 0.0),
             ],
           ).createShader(verticalRect),
       );
+    }
+
+    if (fadesOut) {
+      // One mask for the wash, halo, rim and core, so that they end together.
+      final fade = math.min(_fadeHeight, h / 2);
+      final fadeRect = Rect.fromLTWH(0, h - fade, size.width, fade);
+      canvas
+        ..drawRect(
+          fadeRect,
+          Paint()
+            ..blendMode = BlendMode.dstIn
+            ..shader = const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.black, Colors.transparent],
+            ).createShader(fadeRect),
+        )
+        ..restore();
     }
   }
 

@@ -177,7 +177,11 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
         Card(
           margin: cardMargin,
           elevation: 0,
-          color: colorScheme.surfaceContainerHigh,
+          // The frame of the group shows through, with its outline below the
+          // status accent.
+          color: isGroupParent
+              ? Colors.transparent
+              : colorScheme.surfaceContainerHigh,
           shape: RoundedRectangleBorder(
             borderRadius: borderRadius,
             side: widget.isSelected
@@ -370,13 +374,6 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
             ),
           ),
         ),
-        if (isGroupParent && !widget.isSelected)
-          Positioned.fill(
-            child: _GroupParentEdges(
-              borderRadius: borderRadius,
-              color: colorScheme.outlineVariant,
-            ),
-          ),
         Positioned(
           left: cardMargin.left,
           top: cardMargin.top,
@@ -402,36 +399,6 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
     final onShowActions = widget.onShowActions;
     if (onShowActions == null) return card;
     return AdaptiveContextMenuRegion(onOpen: onShowActions, child: card);
-  }
-}
-
-/// The frame of the group where the parent covers it, and the line between
-/// the parent and its workers. Below the status accent, as on a single card.
-class _GroupParentEdges extends StatelessWidget {
-  const _GroupParentEdges({required this.borderRadius, required this.color});
-
-  final BorderRadius borderRadius;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final frame = BorderSide(color: color.withValues(alpha: .6));
-    return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: borderRadius,
-          border: Border(top: frame, left: frame, right: frame),
-        ),
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Divider(
-            height: 1,
-            thickness: 1,
-            color: color.withValues(alpha: .4),
-          ),
-        ),
-      ),
-    );
   }
 }
 

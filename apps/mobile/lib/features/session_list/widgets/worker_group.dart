@@ -230,7 +230,12 @@ class _OriginHeader extends StatelessWidget {
                 ),
               ),
               if (onTap != null)
-                Icon(Icons.chevron_right, size: 18, color: subtle),
+                // Opens a chat, unlike the chevron of the bar below.
+                Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 18,
+                  color: subtle,
+                ),
             ],
           ),
         ),
