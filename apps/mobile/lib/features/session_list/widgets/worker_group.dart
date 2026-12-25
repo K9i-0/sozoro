@@ -51,10 +51,9 @@ void openWorkerParent(BuildContext context, WorkerOrigin origin) {
   );
 }
 
-/// The workers one bot or session started, below whoever started them.
-///
-/// A running parent keeps the card it has on its own. A bot or an ended
-/// session has no card, so one frame holds its header and the workers.
+/// The workers one bot or session started, in one frame below whoever
+/// started them. Only the top differs: the running parent, or a header for a
+/// bot or an ended session.
 class WorkerGroupCard extends StatelessWidget {
   const WorkerGroupCard({
     super.key,
@@ -78,8 +77,8 @@ class WorkerGroupCard extends StatelessWidget {
   final VoidCallback onToggle;
   final ValueChanged<SessionInfo> onOpenWorker;
 
-  /// The full card of a member.
-  final Widget Function(SessionInfo session) cardBuilder;
+  /// The full card of a member. The parent fills the top of the frame.
+  final Widget Function(SessionInfo session, {bool isGroupParent}) cardBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -89,45 +88,54 @@ class WorkerGroupCard extends StatelessWidget {
         if (expanded || !showSummary || workerNeedsAttention(worker)) worker,
     ];
     final parent = group.parent;
-    final members = [
-      if (parent != null)
-        cardBuilder(parent)
-      else
-        _OriginHeader(origin: group.origin!),
-      if (showSummary)
-        _WorkerSummaryBar(
-          group: group,
-          expanded: expanded,
-          unseenSessionIds: unseenSessionIds,
-          selectedSessionId: selectedSessionId,
-          onToggle: onToggle,
-          onOpenWorker: onOpenWorker,
-        ),
-      if (cards.isNotEmpty)
-        Padding(
-          // Without a frame, the indent alone sets the workers apart.
-          padding: EdgeInsetsDirectional.only(start: parent != null ? 8 : 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [for (final worker in cards) cardBuilder(worker)],
+    final borderRadius = BorderRadius.circular(sessionGroupBorderRadius);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      // Also keeps the parent inside the frame while it is swiped.
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: borderRadius,
+            border: Border.all(
+              color: colors.outlineVariant.withValues(alpha: .6),
+            ),
+          ),
+          // Ink of the header and the summary bar shows above the frame's
+          // color.
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (parent != null)
+                  cardBuilder(parent, isGroupParent: true)
+                else
+                  _OriginHeader(origin: group.origin!),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 1, 4, 3),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showSummary)
+                        _WorkerSummaryBar(
+                          group: group,
+                          expanded: expanded,
+                          unseenSessionIds: unseenSessionIds,
+                          selectedSessionId: selectedSessionId,
+                          onToggle: onToggle,
+                          onOpenWorker: onOpenWorker,
+                        ),
+                      for (final worker in cards) cardBuilder(worker),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-    ];
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: members,
-    );
-    if (parent != null) return column;
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.fromLTRB(4, 1, 4, 3),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(sessionCardBorderRadius + 4),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: .6)),
       ),
-      // Ink of the header and the summary bar shows above the frame's color.
-      child: Material(type: MaterialType.transparency, child: column),
     );
   }
 }
@@ -182,11 +190,11 @@ class _OriginHeader extends StatelessWidget {
     return InkWell(
       key: const ValueKey('worker_group_header'),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(sessionCardBorderRadius),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          // Lines up with a session card and with the summary bar.
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Row(
             children: [
               SizedBox.square(dimension: 26, child: Center(child: leading)),

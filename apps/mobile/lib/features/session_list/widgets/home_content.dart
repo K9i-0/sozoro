@@ -1031,7 +1031,7 @@ class HomeContentState extends State<HomeContent> {
       approvalsReviewer: session.codexApprovalsReviewer,
     );
 
-    Widget runningCard(SessionInfo session) {
+    Widget runningCard(SessionInfo session, {bool isGroupParent = false}) {
       return Slidable(
         key: ValueKey('running_session_${session.id}'),
         endActionPane: ActionPane(
@@ -1066,6 +1066,7 @@ class HomeContentState extends State<HomeContent> {
           session: session,
           projectNameOverride: currentProjectNames[session.workspaceGroupKey],
           isPinned: isRunningPinned(session),
+          isGroupParent: isGroupParent,
           onTogglePinned:
               runningSessionPinKey(session) == null ||
                   widget.onToggleRunningSessionPinned == null

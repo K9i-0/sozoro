@@ -647,7 +647,7 @@ void main() {
       );
     });
 
-    testWidgets('a running parent keeps its own card without a frame', (
+    testWidgets('bot and session groups share one frame and line up', (
       tester,
     ) async {
       await show(tester, [
@@ -661,18 +661,16 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      final single = tester.getRect(key('running_session_manual'));
-      final parent = tester.getRect(key('running_session_live'));
-      final child = tester.getRect(key('running_session_w1'));
-      expect((parent.left, parent.right), (single.left, single.right));
-      expect((child.left, child.right), (single.left + 8, single.right));
+      (double, double) sides(Finder finder) {
+        final rect = tester.getRect(finder);
+        return (rect.left, rect.right);
+      }
 
-      // Only a group without a parent card has a frame of its own.
       Finder frame(String group) => find.descendant(
         of: key('worker_group_$group'),
         matching: find.byWidgetPredicate(
           (w) =>
-              w is Container &&
+              w is DecoratedBox &&
               switch (w.decoration) {
                 BoxDecoration(:final color, border: _?) =>
                   color == AppTheme.darkTheme.colorScheme.surfaceContainerLow,
@@ -680,12 +678,38 @@ void main() {
               },
         ),
       );
-      expect(frame('session:claude:p1'), findsNothing);
-      expect(frame('bot:bot'), findsOneWidget);
-      // Nothing in the frame is indented any further.
-      final header = tester.getRect(key('worker_group_header'));
-      final framed = tester.getRect(key('running_session_w2'));
-      expect((framed.left, framed.right), (header.left, header.right));
+      Finder surface(String id) =>
+          find.descendant(of: key(id), matching: find.byType(Card));
+      const session = 'session:claude:p1';
+      const bot = 'bot:bot';
+
+      // Both frames are as wide as a session on its own.
+      final single = sides(surface('running_session_manual'));
+      expect(sides(frame(session)), single);
+      expect(sides(frame(bot)), single);
+
+      // The parent fills the top of the frame and has no outline of its own.
+      final parent = tester.getRect(surface('running_session_live'));
+      final outer = tester.getRect(frame(session));
+      expect(parent.topLeft, outer.topLeft);
+      expect(parent.right, outer.right);
+      final card = tester.widget<Card>(surface('running_session_live'));
+      expect(card.margin, EdgeInsets.zero);
+      expect((card.shape! as RoundedRectangleBorder).side, BorderSide.none);
+
+      // The workers look the same below a bot and below a session.
+      Finder icon(String group) => find.descendant(
+        of: key('worker_group_toggle_$group'),
+        matching: find.byType(BotIcon),
+      );
+      expect(
+        sides(key('worker_group_toggle_$session')),
+        sides(key('worker_group_toggle_$bot')),
+      );
+      expect(sides(icon(session)), sides(icon(bot)));
+      final worker1 = sides(surface('running_session_w1'));
+      expect(worker1, sides(surface('running_session_w2')));
+      expect(worker1, (single.$1 + 4, single.$2 - 4));
     });
   });
 
