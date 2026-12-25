@@ -2732,9 +2732,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get workerOpenBotChat => 'Chat';
-
-  @override
   String get workerOpenParent => 'Open the session that started it';
 
   @override

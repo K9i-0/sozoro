@@ -1011,7 +1011,6 @@
   "workerGroupCollapse": "Hide worker cards",
   "workerParentEnded": "{name} (ended)",
   "workerParentDeleted": "{name} (deleted)",
-  "workerOpenBotChat": "Chat",
   "workerOpenParent": "Open the session that started it",
   "workerParentUnnamed": "Unnamed session",
   "hideRunningWorkers": "Hide workers in Running",

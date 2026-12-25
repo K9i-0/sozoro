@@ -949,7 +949,6 @@
   "workerGroupCollapse": "워커 카드 접기",
   "workerParentEnded": "{name} (종료됨)",
   "workerParentDeleted": "{name} (삭제됨)",
-  "workerOpenBotChat": "채팅",
   "workerOpenParent": "시작한 세션 열기",
   "workerParentUnnamed": "이름 없는 세션",
   "hideRunningWorkers": "실행 중 목록에서 워커 숨기기",

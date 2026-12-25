@@ -1075,7 +1075,6 @@
   "workerGroupCollapse": "收起工作会话卡片",
   "workerParentEnded": "{name}（已结束）",
   "workerParentDeleted": "{name}（已删除）",
-  "workerOpenBotChat": "聊天",
   "workerOpenParent": "打开启动它的会话",
   "workerParentUnnamed": "未命名会话",
   "hideRunningWorkers": "在运行中隐藏工作会话",

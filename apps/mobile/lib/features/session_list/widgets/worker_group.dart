@@ -1,4 +1,5 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,8 +51,10 @@ void openWorkerParent(BuildContext context, WorkerOrigin origin) {
   );
 }
 
-/// The workers one bot or session started, in one frame below whoever
-/// started them.
+/// The workers one bot or session started, below whoever started them.
+///
+/// A running parent keeps the card it has on its own. A bot or an ended
+/// session has no card, so one frame holds its header and the workers.
 class WorkerGroupCard extends StatelessWidget {
   const WorkerGroupCard({
     super.key,
@@ -85,6 +88,36 @@ class WorkerGroupCard extends StatelessWidget {
       for (final worker in group.workers)
         if (expanded || !showSummary || workerNeedsAttention(worker)) worker,
     ];
+    final parent = group.parent;
+    final members = [
+      if (parent != null)
+        cardBuilder(parent)
+      else
+        _OriginHeader(origin: group.origin!),
+      if (showSummary)
+        _WorkerSummaryBar(
+          group: group,
+          expanded: expanded,
+          unseenSessionIds: unseenSessionIds,
+          selectedSessionId: selectedSessionId,
+          onToggle: onToggle,
+          onOpenWorker: onOpenWorker,
+        ),
+      if (cards.isNotEmpty)
+        Padding(
+          // Without a frame, the indent alone sets the workers apart.
+          padding: EdgeInsetsDirectional.only(start: parent != null ? 8 : 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [for (final worker in cards) cardBuilder(worker)],
+          ),
+        ),
+    ];
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: members,
+    );
+    if (parent != null) return column;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.fromLTRB(4, 1, 4, 3),
@@ -94,41 +127,7 @@ class WorkerGroupCard extends StatelessWidget {
         border: Border.all(color: colors.outlineVariant.withValues(alpha: .6)),
       ),
       // Ink of the header and the summary bar shows above the frame's color.
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (group.parent case final parent?)
-              cardBuilder(parent)
-            else
-              _OriginHeader(origin: group.origin!),
-            if (showSummary)
-              _WorkerSummaryBar(
-                group: group,
-                expanded: expanded,
-                unseenSessionIds: unseenSessionIds,
-                selectedSessionId: selectedSessionId,
-                onToggle: onToggle,
-                onOpenWorker: onOpenWorker,
-              ),
-            if (cards.isNotEmpty)
-              Container(
-                margin: const EdgeInsetsDirectional.only(start: 9),
-                padding: const EdgeInsetsDirectional.only(start: 8),
-                decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(color: colors.outlineVariant, width: 1.5),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [for (final worker in cards) cardBuilder(worker)],
-                ),
-              ),
-          ],
-        ),
-      ),
+      child: Material(type: MaterialType.transparency, child: column),
     );
   }
 }
@@ -148,9 +147,6 @@ class _OriginHeader extends StatelessWidget {
     final Widget leading;
     final String title;
     String? suffix;
-    String? tag;
-    (String, Color)? status;
-    String? action;
     VoidCallback? onTap;
 
     if (origin.bot case final origin?) {
@@ -167,14 +163,7 @@ class _OriginHeader extends StatelessWidget {
       } else {
         leading = BotAvatar(bot: bot, size: 26, showStatus: false);
         title = name;
-        tag = 'Bot';
-        if (bot != null) {
-          status = (bot.activityLabel(l), bot.activityColor(context));
-        }
-        if (visible) {
-          action = l.workerOpenBotChat;
-          onTap = () => openBots(context, id: origin.botId);
-        }
+        if (visible) onTap = () => openBots(context, id: origin.botId);
       }
     } else {
       final provider = origin.parentProvider!;
@@ -213,7 +202,7 @@ class _OriginHeader extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: tag == null
+                          color: suffix != null
                               ? colors.onSurfaceVariant
                               : colors.onSurface,
                         ),
@@ -229,41 +218,11 @@ class _OriginHeader extends StatelessWidget {
                           color: colors.onSurfaceVariant,
                         ),
                       ),
-                    if (tag != null) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          tag,
-                          style: TextStyle(fontSize: 10, color: subtle),
-                        ),
-                      ),
-                    ],
-                    if (status case (final label, final color)) ...[
-                      const SizedBox(width: 6),
-                      Text(label, style: TextStyle(fontSize: 11, color: color)),
-                    ],
                   ],
                 ),
               ),
-              if (action != null)
-                Text(
-                  action,
-                  style: TextStyle(fontSize: 12, color: colors.primary),
-                ),
               if (onTap != null)
-                Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: action == null ? subtle : colors.primary,
-                ),
+                Icon(Icons.chevron_right, size: 18, color: subtle),
             ],
           ),
         ),
@@ -291,16 +250,27 @@ class _WorkerSummaryBar extends StatelessWidget {
   final VoidCallback onToggle;
   final ValueChanged<SessionInfo> onOpenWorker;
 
+  /// The bar shows only the first pills without scrolling.
+  int _pillRank(SessionInfo worker) => switch (worker.visualStatus.primary) {
+    _ when workerNeedsAttention(worker) => 0,
+    SessionPrimaryStatus.needsYou => 0,
+    SessionPrimaryStatus.working => 1,
+    SessionPrimaryStatus.ready when unseenSessionIds.contains(worker.id) => 2,
+    SessionPrimaryStatus.ready || SessionPrimaryStatus.waiting => 3,
+  };
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final subtle = Theme.of(context).extension<AppColors>()!.subtleText;
-    final count = l.workerGroupCount(group.workers.length);
+    // Stable, so that workers of equal rank keep their order.
+    final pills = [...group.workers];
+    mergeSort(pills, compare: (a, b) => _pillRank(a) - _pillRank(b));
     return Semantics(
       container: true,
       button: true,
       expanded: expanded,
-      label: count,
+      label: l.workerGroupCount(group.workers.length),
       hint: expanded ? l.workerGroupCollapse : l.workerGroupExpand,
       child: InkWell(
         key: ValueKey('worker_group_toggle_${group.key}'),
@@ -312,11 +282,11 @@ class _WorkerSummaryBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                Icon(Icons.lan_outlined, size: 15, color: subtle),
+                BotIcon(BotGlyph.workers, size: 16, color: subtle),
                 const SizedBox(width: 5),
                 ExcludeSemantics(
                   child: Text(
-                    count,
+                    '${group.workers.length}',
                     style: TextStyle(fontSize: 12, color: subtle),
                   ),
                 ),
@@ -326,7 +296,7 @@ class _WorkerSummaryBar extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final worker in group.workers)
+                        for (final worker in pills)
                           Padding(
                             padding: const EdgeInsetsDirectional.only(end: 6),
                             child: _WorkerPill(
