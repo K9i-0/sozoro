@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.241.1] - 2026-12-25
+
+### Changed
+
+- A running session and its workers now share a single card, with the same worker layout as bots. A group's one-line summary lists workers that need attention or are working first.
+- Bot headers in the session list are simpler: just the avatar, the name, and a chat icon that opens the bot's chat.
+
 ## [1.241.0] - 2026-12-24
 
 ### Added
