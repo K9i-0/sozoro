@@ -1,8 +1,10 @@
-• Hide projects from history (new): long-press a recent session and choose "Hide this project from history" to keep that project's sessions out of the history — handy for projects an AI created while testing its work.
-  - Add or remove paths and patterns with * and ** under Display settings › Hidden projects.
-  - Projects in temporary folders (such as /tmp) are hidden by default; you can show them again in settings.
-  - The list is stored on the Bridge and shared by every device connected to it.
-  - "Show hidden projects" brings them back temporarily (Bridge 1.160.0 or later).
-• History filters: the pin filter is now the leftmost chip.
-• @ file mentions: large repositories are indexed up to 100,000 files and kept on the device, so suggestions appear instantly, even offline. Matching now works like an IDE (word boundaries, camelCase, smart case) and highlights the matched characters (Bridge 1.158.0 or later).
-• Fix: the composer stays responsive when you reference files.
+• Session workers and grouped cards (new): sessions can now start their own Claude, Codex, or Antigravity workers. Starting, stopping, and completing a worker appear as cards in the chat, and tapping a start card opens the worker (Bridge 1.162.0 or later).
+  - A running session or bot and its workers share a single card, with the worker list collapsed to one line. Workers that need attention stay visible, and the history shows which session started a worker.
+  - Choose which worker notifications each device receives: all, "Needs you", or "Off" (Bridge 1.162.0 or later).
+  - Shared worker defaults now cover Claude and automatic closing, and can be opened under Settings › Agents even while bots are off.
+• Bot improvements: bots can now start, resume, read, and message Claude sessions (Bridge 1.162.0 or later).
+  - When a recurring schedule pauses automatically because its project left the bot's scope or a folder is missing, the reason is posted to the chat and sent as a notification (Bridge 1.161.0 or later).
+  - Simpler bot headers in the session list.
+• Compose while starting: write your message while a session is starting and send it as soon as the session is ready. Session mentions now use each agent's color.
+• Image preview: 2:1 images now open in the standard flat view instead of entering 360° panorama mode automatically; tap the 360° button to switch.
+• Fixes: stopped sessions appear in the history right away without a manual refresh (Antigravity sessions also require Bridge 1.161.1 or later), and the new session sheet remembers Persistent as the last Codex reasoning effort.
