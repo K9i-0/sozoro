@@ -2600,9 +2600,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get workerOpenBotChat => '聊天';
-
-  @override
   String get workerOpenParent => '打开启动它的会话';
 
   @override

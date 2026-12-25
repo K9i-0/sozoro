@@ -2631,9 +2631,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get workerOpenBotChat => 'チャット';
-
-  @override
   String get workerOpenParent => '起動元のセッションを開く';
 
   @override

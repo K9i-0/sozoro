@@ -4934,12 +4934,6 @@ abstract class AppLocalizations {
   /// **'{name}（削除済み）'**
   String workerParentDeleted(String name);
 
-  /// No description provided for @workerOpenBotChat.
-  ///
-  /// In ja, this message translates to:
-  /// **'チャット'**
-  String get workerOpenBotChat;
-
   /// No description provided for @workerOpenParent.
   ///
   /// In ja, this message translates to:

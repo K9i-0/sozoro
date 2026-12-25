@@ -7,6 +7,9 @@ import '../shared_low_fps_clock.dart';
 /// Shared corner radius for [RunningSessionCard] and its status accent layer.
 const sessionCardBorderRadius = 14.0;
 
+/// Corner radius of the frame around a session or bot and its workers.
+const sessionGroupBorderRadius = sessionCardBorderRadius + 4;
+
 /// Width of the left-edge accent strip so pulsing repaints only a narrow
 /// boundary instead of the full card.
 const sessionCardAccentWidth = 14.0;
@@ -29,11 +32,18 @@ class SessionCardStatusAccentLayer extends StatefulWidget {
   /// Draws the edge at all. Seen Ready cards stay unlit so live ones stand out.
   final bool visible;
 
+  /// Corner radii of the card the edge belongs to. With a [bottomRadius] of 0
+  /// the edge runs straight down and fades out, as the card goes on below.
+  final double topRadius;
+  final double bottomRadius;
+
   const SessionCardStatusAccentLayer({
     super.key,
     required this.color,
     required this.animate,
     required this.visible,
+    this.topRadius = sessionCardBorderRadius,
+    this.bottomRadius = sessionCardBorderRadius,
   });
 
   @override
@@ -135,14 +145,17 @@ class _SessionCardStatusAccentLayerState
     return RepaintBoundary(
       child: IgnorePointer(
         child: ClipRRect(
-          borderRadius: const BorderRadius.horizontal(
-            left: Radius.circular(sessionCardBorderRadius),
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(widget.topRadius),
+            bottomLeft: Radius.circular(widget.bottomRadius),
           ),
           child: CustomPaint(
             painter: _LeftEdgeAccentPainter(
               color: widget.color,
               strengthAnimation: strengthAnimation,
               isDark: isDark,
+              topRadius: widget.topRadius,
+              bottomRadius: widget.bottomRadius,
             ),
           ),
         ),
@@ -158,20 +171,25 @@ class _LeftEdgeAccentPainter extends CustomPainter {
   final Color color;
   final Animation<double>? strengthAnimation;
   final bool isDark;
+  final double topRadius;
+  final double bottomRadius;
 
   _LeftEdgeAccentPainter({
     required this.color,
     required this.strengthAnimation,
     required this.isDark,
+    required this.topRadius,
+    required this.bottomRadius,
   }) : super(repaint: strengthAnimation);
 
   static const _rimWidth = 1.9;
   static const _haloWidth = 5.0;
   static const _coreWidth = 0.85;
+  static const _fadeHeight = 32.0;
 
-  /// Cache tapered paths by `(height, width)` so animated frames do not rebuild
+  /// Cache tapered paths by `(height, width, top and bottom radius)` so animated frames do not rebuild
   /// curve geometry every tick.
-  static final Map<(double, double), Path> _pathCache = {};
+  static final Map<(double, double, double, double), Path> _pathCache = {};
   static const _maxPathCacheEntries = 32;
 
   /// Dark neutral colors on a light surface (e.g. unseen Ready using onSurface)
@@ -184,7 +202,10 @@ class _LeftEdgeAccentPainter extends CustomPainter {
 
     final s = strengthAnimation?.value ?? 1.0;
     final h = size.height;
-    final cornerFrac = (sessionCardBorderRadius / h).clamp(0.05, 0.45);
+    final topFrac = (topRadius / h).clamp(0.05, 0.45);
+    final bottomFrac = (bottomRadius / h).clamp(0.05, 0.45);
+    final fadesOut = bottomRadius == 0;
+    if (fadesOut) canvas.saveLayer(Offset.zero & size, Paint());
 
     // Delicate non-linear inward wash stopping at 12px (also replaces an
     // expensive MaskFilter.blur halo with a zero-blur soft gradient).
@@ -243,12 +264,12 @@ class _LeftEdgeAccentPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: [0.0, cornerFrac, 1.0 - cornerFrac, 1.0],
+          stops: [0.0, topFrac, 1.0 - bottomFrac, 1.0],
           colors: [
             color.withValues(alpha: tipAlpha),
             color.withValues(alpha: peakAlpha),
             color.withValues(alpha: peakAlpha),
-            color.withValues(alpha: tipAlpha),
+            color.withValues(alpha: fadesOut ? peakAlpha : tipAlpha),
           ],
         ).createShader(verticalRect),
     );
@@ -263,34 +284,63 @@ class _LeftEdgeAccentPainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            stops: [0.0, cornerFrac * 1.2, 1.0 - cornerFrac * 1.2, 1.0],
+            stops: [0.0, topFrac * 1.2, 1.0 - bottomFrac * 1.2, 1.0],
             colors: [
               coreColor.withValues(alpha: 0.0),
               coreColor.withValues(alpha: 0.72 * s),
               coreColor.withValues(alpha: 0.72 * s),
-              coreColor.withValues(alpha: 0.0),
+              coreColor.withValues(alpha: fadesOut ? 0.72 * s : 0.0),
             ],
           ).createShader(verticalRect),
       );
     }
+
+    if (fadesOut) {
+      // One mask for the wash, halo, rim and core, so that they end together.
+      final fade = math.min(_fadeHeight, h / 2);
+      final fadeRect = Rect.fromLTWH(0, h - fade, size.width, fade);
+      canvas
+        ..drawRect(
+          fadeRect,
+          Paint()
+            ..blendMode = BlendMode.dstIn
+            ..shader = const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.black, Colors.transparent],
+            ).createShader(fadeRect),
+        )
+        ..restore();
+    }
   }
 
-  static Path _cachedTaperedEdgePath(double height, double width) {
+  Path _cachedTaperedEdgePath(double height, double width) {
     final roundedH = (height * 2).roundToDouble() / 2;
-    final key = (roundedH, width);
+    final key = (roundedH, width, topRadius, bottomRadius);
     final existing = _pathCache[key];
     if (existing != null) return existing;
     if (_pathCache.length >= _maxPathCacheEntries) {
       _pathCache.clear();
     }
-    return _pathCache[key] = _buildTaperedEdgePath(roundedH, width);
+    return _pathCache[key] = _buildTaperedEdgePath(
+      roundedH,
+      width,
+      topRadius,
+      bottomRadius,
+    );
   }
 
-  static Path _buildTaperedEdgePath(double h, double width) {
-    final r = math.min(sessionCardBorderRadius, h / 2);
+  static Path _buildTaperedEdgePath(
+    double h,
+    double width,
+    double topRadius,
+    double bottomRadius,
+  ) {
+    final r = math.min(topRadius, h / 2);
+    final rb = math.min(bottomRadius, h / 2);
     final w = math.min(width, math.max(0.5, r - 0.5));
     final outerTop = Rect.fromCircle(center: Offset(r, r), radius: r);
-    final outerBottom = Rect.fromCircle(center: Offset(r, h - r), radius: r);
+    final outerBottom = Rect.fromCircle(center: Offset(rb, h - rb), radius: rb);
     // The inner edge is an ellipse narrower than the corner circle by [w]:
     // it sits [w] inside along the straight side and meets the corner at the
     // top and bottom edges, producing a smooth C1 taper to zero.
@@ -300,16 +350,22 @@ class _LeftEdgeAccentPainter extends CustomPainter {
       height: 2 * r,
     );
     final innerBottom = Rect.fromCenter(
-      center: Offset(r, h - r),
-      width: 2 * (r - w),
-      height: 2 * r,
+      center: Offset(rb, h - rb),
+      width: 2 * math.max(0, rb - w),
+      height: 2 * rb,
     );
-    return Path()
+    final path = Path()
       ..moveTo(r, 0)
       ..arcTo(outerTop, 1.5 * math.pi, -0.5 * math.pi, false)
-      ..lineTo(0, h - r)
-      ..arcTo(outerBottom, math.pi, -0.5 * math.pi, false)
-      ..arcTo(innerBottom, 0.5 * math.pi, 0.5 * math.pi, false)
+      ..lineTo(0, h - rb);
+    if (rb > 0) {
+      path
+        ..arcTo(outerBottom, math.pi, -0.5 * math.pi, false)
+        ..arcTo(innerBottom, 0.5 * math.pi, 0.5 * math.pi, false);
+    } else {
+      path.lineTo(w, h);
+    }
+    return path
       ..lineTo(w, r)
       ..arcTo(innerTop, math.pi, 0.5 * math.pi, false)
       ..close();
@@ -319,5 +375,7 @@ class _LeftEdgeAccentPainter extends CustomPainter {
   bool shouldRepaint(_LeftEdgeAccentPainter old) =>
       old.color != color ||
       old.strengthAnimation != strengthAnimation ||
-      old.isDark != isDark;
+      old.isDark != isDark ||
+      old.topRadius != topRadius ||
+      old.bottomRadius != bottomRadius;
 }

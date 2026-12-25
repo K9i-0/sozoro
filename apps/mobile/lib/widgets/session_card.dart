@@ -38,6 +38,10 @@ class RunningSessionCard extends StatefulWidget {
   final bool isUnseen;
   final bool isSelected;
   final bool isPinned;
+
+  /// Fills the top of the frame it shares with the workers of the session,
+  /// instead of being a card of its own.
+  final bool isGroupParent;
   final VoidCallback? onTogglePinned;
   final VoidCallback? onRename;
 
@@ -57,6 +61,7 @@ class RunningSessionCard extends StatefulWidget {
     this.isUnseen = false,
     this.isSelected = false,
     this.isPinned = false,
+    this.isGroupParent = false,
     this.onTogglePinned,
     this.onRename,
   });
@@ -158,21 +163,37 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
     final colorScheme = Theme.of(context).colorScheme;
     final isWorktree = session.worktreePath != null;
     final isCompacting = session.status == 'compacting';
-    const cardMargin = EdgeInsets.symmetric(vertical: 3, horizontal: 0);
+    final isGroupParent = widget.isGroupParent;
+    final cardMargin = isGroupParent
+        ? EdgeInsets.zero
+        : const EdgeInsets.symmetric(vertical: 3);
+    final borderRadius = isGroupParent
+        ? const BorderRadius.vertical(
+            top: Radius.circular(sessionGroupBorderRadius),
+          )
+        : BorderRadius.circular(sessionCardBorderRadius);
     final card = Stack(
       children: [
         Card(
           margin: cardMargin,
           elevation: 0,
-          color: colorScheme.surfaceContainerHigh,
+          // The frame of the group shows through, with its outline below the
+          // status accent.
+          color: isGroupParent
+              ? Colors.transparent
+              : colorScheme.surfaceContainerHigh,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(sessionCardBorderRadius),
-            side: BorderSide(
-              color: widget.isSelected
-                  ? statusColor.withValues(alpha: 0.95)
-                  : colorScheme.outlineVariant.withValues(alpha: 0.45),
-              width: widget.isSelected ? 2.2 : 1,
-            ),
+            borderRadius: borderRadius,
+            side: widget.isSelected
+                ? BorderSide(
+                    color: statusColor.withValues(alpha: 0.95),
+                    width: 2.2,
+                  )
+                : isGroupParent
+                ? BorderSide.none
+                : BorderSide(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+                  ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -357,8 +378,14 @@ class _RunningSessionCardState extends State<RunningSessionCard> {
           left: cardMargin.left,
           top: cardMargin.top,
           bottom: cardMargin.bottom,
-          width: sessionCardAccentWidth,
+          width: isGroupParent
+              ? sessionGroupBorderRadius
+              : sessionCardAccentWidth,
           child: SessionCardStatusAccentLayer(
+            topRadius: isGroupParent
+                ? sessionGroupBorderRadius
+                : sessionCardBorderRadius,
+            bottomRadius: isGroupParent ? 0 : sessionCardBorderRadius,
             color: statusColor,
             animate: visualStatus.animate,
             visible:

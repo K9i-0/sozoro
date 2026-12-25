@@ -1021,6 +1021,35 @@ void main() {
       },
     );
 
+    testWidgets('a selected group parent keeps the border emphasis', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          RunningSessionCard(
+            session: SessionInfo(
+              id: 'selected-parent',
+              projectPath: '/home/user/my-app',
+              status: 'running',
+              createdAt: DateTime.now().toIso8601String(),
+              lastActivityAt: DateTime.now().toIso8601String(),
+            ),
+            onTap: () {},
+            isSelected: true,
+            isGroupParent: true,
+          ),
+        ),
+      );
+
+      final card = tester.widget<Card>(find.byType(Card).first);
+      final appColors = Theme.of(tester.element(find.byType(Card).first))
+          .extension<AppColors>()!;
+      final side = (card.shape! as RoundedRectangleBorder).side;
+      expect(card.margin, EdgeInsets.zero);
+      expect(side.width, 2.2);
+      expect(side.color, appColors.statusRunning.withValues(alpha: 0.95));
+    });
+
     testWidgets(
       'left-edge status accent renders for working, approval, and unseen ready, but hides for seen ready',
       (tester) async {

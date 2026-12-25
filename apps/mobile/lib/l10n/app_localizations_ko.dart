@@ -2646,9 +2646,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get workerOpenBotChat => '채팅';
-
-  @override
   String get workerOpenParent => '시작한 세션 열기';
 
   @override

@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:ccpocket/features/bots/bot_icon.dart';
+import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/state/bot_cubit.dart';
+import 'package:ccpocket/features/bots/state/bot_state.dart';
 import 'package:ccpocket/features/settings/models/settings_catalog.dart';
 import 'package:ccpocket/features/settings/sections/agents_settings_section.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
@@ -69,6 +73,13 @@ class _MockBridgeService extends BridgeService {
     _recentSessionsController.close();
     _projectHistoryController.close();
   }
+}
+
+class _FakeBotCubit extends Cubit<BotState> implements BotCubit {
+  _FakeBotCubit(super.initialState);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 RecentSession _session({
@@ -147,6 +158,8 @@ Widget _buildHomeContent({
   ValueChanged<String>? onLoadMoreProject,
   void Function(String, String, {bool clearContext})? onApprove,
   ValueChanged<String>? onTapRunning,
+  Set<String> unseenSessionIds = const {},
+  BotCubit? botCubit,
   required SessionListCubit cubit,
   required DraftService draftService,
   required RevenueCatService revenueCatService,
@@ -167,10 +180,14 @@ Widget _buildHomeContent({
       theme: AppTheme.darkTheme,
       home: Scaffold(
         body: MultiBlocProvider(
-          providers: [BlocProvider<SessionListCubit>.value(value: cubit)],
+          providers: [
+            BlocProvider<SessionListCubit>.value(value: cubit),
+            if (botCubit != null) BlocProvider<BotCubit>.value(value: botCubit),
+          ],
           child: HomeContent(
             connectionState: BridgeConnectionState.connected,
             sessions: sessions,
+            unseenSessionIds: unseenSessionIds,
             offlinePendingActions: offlinePendingActions,
             recentSessions: recentSessions,
             workspaceProjects: workspaceProjects,
@@ -452,11 +469,23 @@ void main() {
     ]) {
       expect(find.descendant(of: group, matching: key(id)), findsOneWidget);
     }
-    expect(find.text('2 workers'), findsOneWidget);
+    // The summary bar counts the workers with an icon and a number.
+    Finder inBar(String key, Finder matching) => find.descendant(
+      of: find.byKey(ValueKey('worker_group_toggle_$key')),
+      matching: matching,
+    );
+    final workersIcon = find.byWidgetPredicate(
+      (w) => w is BotIcon && w.glyph == BotGlyph.workers,
+    );
+    expect(inBar('session:claude:p1', workersIcon), findsOneWidget);
+    expect(inBar('session:claude:p1', find.text('2')), findsOneWidget);
+    expect(find.bySemanticsLabel('2 workers'), findsOneWidget);
     // The parent has ended: a header stands in for its card.
     expect(find.text('Parent p2'), findsOneWidget);
     expect(find.text(' (ended)'), findsOneWidget);
-    expect(find.text('1 worker'), findsOneWidget);
+    expect(inBar('session:claude:p2', find.text('1')), findsOneWidget);
+    expect(find.bySemanticsLabel('1 worker'), findsOneWidget);
+    expect(find.textContaining('worker'), findsNothing);
     // The group stays where the parent was.
     expect(
       tester.getTopLeft(key('running_session_manual')).dy,
@@ -490,6 +519,211 @@ void main() {
     expect(key('running_session_live'), findsOneWidget);
     expect(find.textContaining('(ended)'), findsNothing);
     expect(find.textContaining('worker'), findsNothing);
+    expect(workersIcon, findsNothing);
+  });
+
+  group('worker group', () {
+    SessionInfo worker(
+      String id, {
+      String status = 'idle',
+      bool background = false,
+      String? parent,
+    }) => SessionInfo.fromJson({
+      'id': id,
+      'provider': 'codex',
+      'name': 'Name $id',
+      'projectPath': '/tmp/test',
+      'status': status,
+      'waitingForBackground': background,
+      if (parent == null)
+        'botOrigin': {'botId': 'bot', 'operationId': 'start-$id'}
+      else
+        'workerOrigin': {
+          'kind': 'session',
+          'provider': 'claude',
+          'conversationId': parent,
+          'sessionId': 'live',
+          'name': 'Parent',
+        },
+    });
+    Finder key(String id) => find.byKey(ValueKey(id));
+
+    Future<void> show(
+      WidgetTester tester,
+      List<SessionInfo> sessions, {
+      Set<String> unseen = const {},
+      BotCubit? botCubit,
+    }) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _buildHomeContent(
+          cubit: cubit,
+          draftService: draftService,
+          revenueCatService: revenueCatService,
+          supportBannerService: supportBannerService,
+          sessions: sessions,
+          unseenSessionIds: unseen,
+          botCubit: botCubit,
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('a bot header shows only the avatar, name and chat icon', (
+      tester,
+    ) async {
+      final bots = _FakeBotCubit(
+        BotState(
+          display: BotDisplay.tabs,
+          supported: true,
+          loaded: true,
+          bots: [
+            BotProfile({
+              'id': 'bot',
+              'name': 'Release helper',
+              'version': 1,
+              'provider': 'codex',
+            }),
+          ],
+        ),
+      );
+      addTearDown(bots.close);
+      await show(tester, [worker('w1')], botCubit: bots);
+
+      final header = key('worker_group_header');
+      Finder inHeader(Finder matching) =>
+          find.descendant(of: header, matching: matching);
+      final texts = tester.widgetList<Text>(inHeader(find.byType(Text)));
+      expect(texts.map((t) => t.data), ['Release helper']);
+      expect(
+        texts.single.style!.color,
+        AppTheme.darkTheme.colorScheme.onSurface,
+      );
+      expect(
+        inHeader(find.byIcon(Icons.chat_bubble_outline_rounded)),
+        findsOneWidget,
+      );
+      expect(inHeader(find.byIcon(Icons.chevron_right)), findsNothing);
+    });
+
+    testWidgets('pills put attention, working and unseen workers first', (
+      tester,
+    ) async {
+      final workers = [
+        worker('ready1'),
+        worker('background', status: 'running', background: true),
+        worker('unseen'),
+        worker('working1', status: 'running'),
+        worker('ready2'),
+        worker('failed', status: 'error'),
+        worker('working2', status: 'running'),
+        worker('approval', status: 'waiting_approval'),
+      ];
+      await show(tester, workers, unseen: {'unseen'});
+
+      List<String> ordered(String prefix, double Function(Offset) axis) {
+        double at(SessionInfo w) =>
+            axis(tester.getTopLeft(key('$prefix${w.id}')));
+        return ([
+          ...workers,
+        ]..sort((a, b) => at(a).compareTo(at(b)))).map((w) => w.id).toList();
+      }
+
+      expect(ordered('worker_pill_', (o) => o.dx), [
+        'failed',
+        'approval',
+        'working1',
+        'working2',
+        'unseen',
+        'ready1',
+        'background',
+        'ready2',
+      ]);
+
+      // The cards keep the order of the list, whatever the workers do.
+      cubit.toggleWorkerGroup('bot:bot');
+      await tester.pump();
+      await tester.pump();
+      expect(
+        ordered('running_session_', (o) => o.dy),
+        workers.map((w) => w.id),
+      );
+    });
+
+    testWidgets('bot and session groups share one frame and line up', (
+      tester,
+    ) async {
+      await show(tester, [
+        _runningSession(id: 'live', claudeSessionId: 'p1'),
+        worker('w1', parent: 'p1'),
+        _runningSession(id: 'manual'),
+        worker('w2'),
+      ]);
+      cubit.toggleWorkerGroup('session:claude:p1');
+      cubit.toggleWorkerGroup('bot:bot');
+      await tester.pump();
+      await tester.pump();
+
+      (double, double) sides(Finder finder) {
+        final rect = tester.getRect(finder);
+        return (rect.left, rect.right);
+      }
+
+      Finder frame(String group) => find.descendant(
+        of: key('worker_group_$group'),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              switch (w.decoration) {
+                BoxDecoration(:final color, border: _?) =>
+                  color == AppTheme.darkTheme.colorScheme.surfaceContainerLow,
+                _ => false,
+              },
+        ),
+      );
+      Finder surface(String id) =>
+          find.descendant(of: key(id), matching: find.byType(Card));
+      const session = 'session:claude:p1';
+      const bot = 'bot:bot';
+
+      // Both frames are as wide as a session on its own.
+      final single = sides(surface('running_session_manual'));
+      expect(sides(frame(session)), single);
+      expect(sides(frame(bot)), single);
+
+      // The parent fills the top of the frame and has no outline of its own.
+      final parent = tester.getRect(surface('running_session_live'));
+      final outer = tester.getRect(frame(session));
+      expect(parent.topLeft, outer.topLeft);
+      expect(parent.right, outer.right);
+      final card = tester.widget<Card>(surface('running_session_live'));
+      expect(card.margin, EdgeInsets.zero);
+      expect((card.shape! as RoundedRectangleBorder).side, BorderSide.none);
+      // Nothing separates it from the workers, not even a change of color.
+      expect(card.color, Colors.transparent);
+      expect(
+        find.descendant(
+          of: key('running_session_live'),
+          matching: find.byType(Divider),
+        ),
+        findsNothing,
+      );
+
+      // The workers look the same below a bot and below a session.
+      Finder icon(String group) => find.descendant(
+        of: key('worker_group_toggle_$group'),
+        matching: find.byType(BotIcon),
+      );
+      expect(
+        sides(key('worker_group_toggle_$session')),
+        sides(key('worker_group_toggle_$bot')),
+      );
+      expect(sides(icon(session)), sides(icon(bot)));
+      final worker1 = sides(surface('running_session_w1'));
+      expect(worker1, sides(surface('running_session_w2')));
+      expect(worker1, (single.$1 + 4, single.$2 - 4));
+    });
   });
 
   group('HomeContent skeleton', () {

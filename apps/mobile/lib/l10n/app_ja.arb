@@ -1099,7 +1099,6 @@
       }
     }
   },
-  "workerOpenBotChat": "チャット",
   "workerOpenParent": "起動元のセッションを開く",
   "workerParentUnnamed": "名前のないセッション",
   "hideRunningWorkers": "実行中のワーカーを隠す",
