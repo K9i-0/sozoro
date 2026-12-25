@@ -1165,8 +1165,8 @@ class _ComposerInputTextFieldState extends State<ComposerInputTextField>
       // Shift+Enter: let TextField handle newline insertion
       return KeyEventResult.ignored;
     }
-    // Enter without Shift: send message
-    if (widget.hasInputText) {
+    // Enter without Shift: send message once the session has finished starting
+    if (widget.hasInputText && widget.status != ProcessStatus.starting) {
       widget.onSend();
     }
     return KeyEventResult.handled;
@@ -1473,7 +1473,6 @@ class _ComposerInputTextFieldState extends State<ComposerInputTextField>
                   vertical: 10,
                 ),
               ),
-          enabled: widget.status != ProcessStatus.starting,
           autofillHints: null,
           maxLines: isDesktopPlatform ? 12 : 6,
           minLines: 1,
@@ -1684,7 +1683,7 @@ class _StripPrimaryAction extends StatelessWidget {
         icon: const Icon(Icons.stop_rounded),
       );
     } else {
-      final delivery = busy ? busySendDelivery : null;
+      final delivery = !starting && busy ? busySendDelivery : null;
       final enabled = hasInputText && !starting;
       primary = DuoStripPrimaryButton(
         key: const ValueKey('send_button'),

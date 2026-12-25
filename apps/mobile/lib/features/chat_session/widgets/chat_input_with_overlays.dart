@@ -269,7 +269,9 @@ class ChatInputWithOverlays extends HookWidget {
     // Steer/queue choice is only meaningful while a turn is running and the
     // Bridge understands per-message delivery. Antigravity steers by itself.
     final busyDelivery =
-        chatCubit.supportsInputDeliveryChoice && status != ProcessStatus.idle
+        chatCubit.supportsInputDeliveryChoice &&
+            status != ProcessStatus.idle &&
+            status != ProcessStatus.starting
         ? settings.defaultInputDelivery
         : null;
     final completionItems = context
@@ -878,7 +880,9 @@ class ChatInputWithOverlays extends HookWidget {
     );
 
     Future<void> sendMessage({InputDelivery? delivery}) async {
-      if (inputBlocked || isSending.value) return;
+      if (inputBlocked || status == ProcessStatus.starting || isSending.value) {
+        return;
+      }
       final inputSnapshot = inputController.text;
       final text = inputSnapshot.trim();
       if (text.isEmpty &&

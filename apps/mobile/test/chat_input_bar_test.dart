@@ -458,27 +458,54 @@ void main() {
     });
 
     testWidgets('shows disabled send button when starting', (tester) async {
-      await tester.pumpWidget(buildSubject(status: ProcessStatus.starting));
+      await tester.pumpWidget(
+        buildSubject(status: ProcessStatus.starting, hasInputText: true),
+      );
 
       // Send button is visible but stop button is not
       expect(find.byKey(const ValueKey('send_button')), findsOneWidget);
       expect(find.byKey(const ValueKey('stop_button')), findsNothing);
 
-      // Send button should be disabled (onPressed is null)
+      // Send button should remain disabled even when text is entered
       final iconButton = tester.widget<IconButton>(
         find.byKey(const ValueKey('send_button')),
       );
       expect(iconButton.onPressed, isNull);
     });
 
-    testWidgets('text field is disabled when starting', (tester) async {
-      await tester.pumpWidget(buildSubject(status: ProcessStatus.starting));
+    testWidgets(
+      'text field stays enabled when starting while desktop Enter does not send',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        var sent = false;
+        await tester.pumpWidget(
+          buildSubject(
+            status: ProcessStatus.starting,
+            hasInputText: true,
+            onSend: () => sent = true,
+          ),
+        );
 
-      final textField = tester.widget<TextField>(
-        find.byKey(const ValueKey('message_input')),
-      );
-      expect(textField.enabled, isFalse);
-    });
+        final textField = tester.widget<TextField>(
+          find.byKey(const ValueKey('message_input')),
+        );
+        expect(textField.enabled, isNot(isFalse));
+
+        await tester.enterText(
+          find.byKey(const ValueKey('message_input')),
+          'Draft while starting',
+        );
+        expect(inputController.text, 'Draft while starting');
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        expect(sent, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
 
     testWidgets('message input field exists', (tester) async {
       await tester.pumpWidget(buildSubject());

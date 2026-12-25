@@ -374,5 +374,43 @@ void main() {
         expect(find.text(r'$skill-creator'), findsOneWidget);
       },
     );
+
+    patrolWidgetTest('H12: Can compose while starting and send once idle', (
+      $,
+    ) async {
+      await $.pumpWidget(await buildTestChatScreen(bridge: bridge));
+      await pumpN($.tester);
+
+      // Initial session status is starting; user can already type a draft.
+      await $.tester.enterText(
+        find.byKey(const ValueKey('message_input')),
+        'Prepared while starting',
+      );
+      await pumpN($.tester);
+
+      final startingSendButton = $.tester.widget<IconButton>(
+        find.byKey(const ValueKey('send_button')),
+      );
+      expect(startingSendButton.onPressed, isNull);
+      expect(findSentMessage(bridge, 'input'), isNull);
+
+      // Transitioning to idle preserves the typed draft and enables sending.
+      await emitAndPump($.tester, bridge, [
+        const StatusMessage(status: ProcessStatus.idle),
+      ]);
+      await pumpN($.tester);
+
+      final textField = $.tester.widget<TextField>(
+        find.byKey(const ValueKey('message_input')),
+      );
+      expect(textField.controller?.text, 'Prepared while starting');
+
+      await $(#send_button).tap();
+      await pumpN($.tester);
+
+      final msg = findSentMessage(bridge, 'input');
+      expect(msg, isNotNull);
+      expect(msg!['text'], 'Prepared while starting');
+    });
   });
 }
