@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.242.0] - 2026-12-25
+
+### Added
+
+- You can now write your message while a session is still starting. Sending becomes available once the session is ready.
+
 ## [1.241.1] - 2026-12-25
 
 ### Changed
