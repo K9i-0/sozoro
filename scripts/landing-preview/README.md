@@ -4,7 +4,46 @@ The LP uses screenshots of Sozoro's real widgets, with curated fixture
 conversations. No chat bubbles, network indicators, or playback controls are
 redrawn in HTML. Crops on the LP open the original full screenshot.
 
-## Capture
+## Capture on macOS
+
+Run `flutter run -d macos --debug` in `apps/mobile_preview`. Keep the preview
+window in front. Restart the process after Dart changes because a hot restart
+can crash the media player. For LP Video and LP Audio only, prepare and serve
+the two media files as described below.
+
+To refresh the collaboration images, run these commands from the repository
+root in a second terminal. Set `VM` to the WebSocket URI for this preview
+(`ws://127.0.0.1:PORT/TOKEN=/ws`). The keys limit writes to the requested
+scenarios. The iPhone capture also saves the Duo outer screen.
+
+```bash
+raw=apps/mobile/fastlane/screenshots/en-US
+assets=docs/install/assets
+tmp=$(mktemp -d)
+node scripts/store-preview/capture.mjs "$VM" --only iphone --keys 01_running_sessions
+node scripts/store-preview/capture.mjs "$VM" --only ipad --keys 05_dark_workspace
+node scripts/store-preview/capture.mjs "$VM" --only site --keys bot-chat,session-messaging --out "$tmp"
+cwebp -q 88 -resize 804 0 "$raw/01_running_sessions.png" -o "$assets/running-sessions.webp"
+for key in bot-chat session-messaging; do
+  cwebp -q 88 -resize 804 0 "$tmp/$key.png" -o "$assets/$key.webp"
+done
+cwebp -q 88 -resize 1600 0 "$raw/ipad_05_dark_workspace.png" -o "$assets/workspace-en.webp"
+bash apps/mobile/fastlane/screenshots/compose.sh
+bash scripts/feature-graphic/generate.sh
+python3 scripts/store-preview/validate.py
+for locale in en-US ja zh-Hans ko; do
+  asc screenshots validate --path "apps/mobile/fastlane/screenshots/store_duo/$locale" --device-type APP_IPHONE_DUO
+done
+```
+
+The validator also reads the Android changelog for the current build number
+from `apps/mobile/pubspec.yaml`. It stops if that file is missing. The separate
+Duo check uses `asc` 6.3.0 and works without signing in.
+
+Check the resulting WebPs and README banners visually. Quit the preview with
+`q` and stop the fixture server if you started it.
+
+## Capture on an iPhone simulator
 
 1. Run `bash scripts/landing-preview/prepare.sh` (requires ffmpeg).
 2. Run `node scripts/landing-preview/serve.mjs`. This serves only two media
@@ -26,7 +65,10 @@ redrawn in HTML. Crops on the LP open the original full screenshot.
 
 | Scenario | Actual UI | LP asset |
 | --- | --- | --- |
-| Self-Hosted Agents (store scenario) | Session list with all three agents running | running-sessions.webp |
+| Self-Hosted Agents (store scenario) | Bot stories, three agents and a worker group | running-sessions.webp |
+| Dark Workspace (iPad store scenario) | Expanded worker group, Codex conversation and matching Git diff | workspace-en.webp |
+| LP Bot Chat | Mugi delegates checkout tests in a separate worktree and reports the result | bot-chat.webp |
+| LP Session Messaging | Codex starts a Claude worker, messages an Antigravity session and receives a reply | session-messaging.webp |
 | Task Progress (store scenario) | CodexSessionScreen with a task list in progress | task-progress.webp |
 | Approval List (store scenario) | Session list with inline approvals | approvals.webp |
 | Git Actions (store scenario) | Git changes screen | git-review.webp |
@@ -35,21 +77,26 @@ redrawn in HTML. Crops on the LP open the original full screenshot.
 | LP Video | CodexSessionScreen + File Peek video player | video.webp |
 | LP Audio | CodexSessionScreen + File Peek audio player | audio.webp |
 
-The assets live in `docs/install/assets/`; the site build copies them to
-`site/public/assets/`. All of them are taken from `apps/mobile_preview` with
-`scripts/store-preview/capture.mjs`: the store run writes the first six raw
-captures to `apps/mobile/fastlane/screenshots/en-US/`, and `--only site --out <dir>`
-takes the video and audio ones. Convert each with
-`cwebp -q 88 -resize 804 0 <raw.png> -o docs/install/assets/<asset>.webp`.
+The site build copies `docs/install/assets/` to `site/public/assets/`.
+The full store run writes six iPhone, six Duo and five iPad captures to
+`apps/mobile/fastlane/screenshots/en-US/`. Use `--only site --out <dir>` for
+Bot Chat, Session Messaging, Video and Audio. Only the last two need the
+fixture server. To capture just those, add `--keys video,audio`.
+
+In Session Messaging, the sent text names `@UI Polish`. The unsent follow-up
+shows the Antigravity mention color in the composer. The inbox bar shows the
+queued count and delivery controls. Expand it to read the reply from UI Polish.
+The phone preview uses 82% text size for this conversation only. The iPad
+shows a longer exchange and the matching diff. Session links stay in the
+preview, and the list is read-only if a live workspace is mounted behind it.
 
 LP scenarios are registered only in debug mode. The app's actual theme and
 controls remain unchanged. Imagegen uses the existing generated-landscape
 fixture from `mock_image_data.dart`; the short MP4 and WAV are local playback
 fixtures. Preview fixtures do not invoke an AI provider.
 
-The large-screen image `workspace-en.webp` comes from the existing raw iPad
-`fastlane/screenshots/en-US/ipad_05_dark_workspace.png` capture. Its visible
-caption identifies it as iPad. New phone captures use iPhone 17 Pro (1206×2622).
+The iPad Pro landscape image (2752×2064) becomes a 1600×1200 WebP. The
+iPhone 17 Pro images (1206×2622) become 804×1748 WebPs.
 
 To use another fixture host, set `--dart-define=LP_MEDIA_BASE_URL=<origin>`.
 For Android emulators, the host loopback is typically `http://10.0.2.2:8898`.

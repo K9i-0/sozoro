@@ -123,12 +123,14 @@ Route<void>? buildMockScenarioRoute(
   MockScenario scenario,
 ) {
   if (scenario.section == MockScenarioSection.landingScreenshot) {
-    if (scenario.name == 'LP Network') {
-      return buildStoreScenarioRoute('Network Resilience');
-    }
-    return MaterialPageRoute(
-      builder: (_) => LandingPreviewScreen(scenario: scenario.name),
-    );
+    return switch (scenario.name) {
+      'LP Network' => buildStoreScenarioRoute('Network Resilience'),
+      'LP Bot Chat' ||
+      'LP Session Messaging' => buildStoreScenarioRoute(scenario.name),
+      _ => MaterialPageRoute(
+        builder: (_) => LandingPreviewScreen(scenario: scenario.name),
+      ),
+    };
   }
   if (scenario == generatedImageChatPreviewScenario) {
     return MaterialPageRoute(
