@@ -13,12 +13,15 @@ library;
 
 import 'dart:convert';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 
+import '../features/bots/bot_chat.dart';
+import '../features/bots/state/bot_cubit.dart';
 import '../features/claude_session/claude_session_screen.dart';
 import '../features/codex_session/codex_session_screen.dart';
 import '../features/explore/explore_screen.dart';
@@ -32,12 +35,16 @@ import '../features/session_list/state/session_list_state.dart';
 import '../features/session_list/widgets/home_content.dart';
 import '../features/session_list/widgets/session_list_app_bar.dart';
 import '../features/settings/state/settings_cubit.dart';
+import '../features/workspace/workspace_layout_metrics.dart';
 import '../l10n/app_localizations.dart';
+import '../mock/mock_bots.dart';
 import '../mock/mock_scenarios.dart';
+import '../mock/mock_session_messaging.dart';
 import '../mock/store_screenshot_data.dart';
 import '../models/logo_style.dart';
 import '../models/messages.dart';
 import '../providers/bridge_cubits.dart';
+import '../router/app_router.dart';
 import '../services/bridge_service.dart';
 import '../services/draft_service.dart';
 import '../services/mock_bridge_service.dart';
@@ -288,6 +295,21 @@ Route<void> buildStoreScenarioRoute(
 ]) {
   switch (scenarioName) {
     case 'Self-Hosted Agents':
+      return MaterialPageRoute(
+        builder: (context) =>
+            MediaQuery.sizeOf(context).width >=
+                kWorkspaceDefaultMultiPaneBreakpoint
+            ? const _StoreWorkspaceRoute(preset: _darkWorkspacePreset)
+            : _StoreSessionListRoute(draftService: draftService),
+      );
+    case 'LP Bot Chat':
+    case 'LP Session Messaging':
+      return MaterialPageRoute(
+        builder: (context) => _StoreWorkspaceRoute.collaboration(
+          context,
+          scenarioName == 'LP Bot Chat' ? _botChatPreset : _darkWorkspacePreset,
+        ),
+      );
     case 'Session List':
     case 'Session List (Recent)':
       return MaterialPageRoute(
@@ -393,11 +415,11 @@ Route<void> buildStoreScenarioRoute(
       );
     case 'Dark Workspace':
       return MaterialPageRoute(
-        builder: (_) => _StoreThemeModeRoute(
+        builder: (context) => _StoreThemeModeRoute(
           themeMode: ThemeMode.dark,
-          child: _StoreWorkspaceRoute(
-            preset: _darkWorkspacePreset,
-            draftService: draftService,
+          child: _StoreWorkspaceRoute.collaboration(
+            context,
+            _darkWorkspacePreset,
           ),
         ),
       );
@@ -459,6 +481,20 @@ class _StoreExplorerRouteState extends State<_StoreExplorerRoute> {
 /// Session List route for store screenshots.
 enum _StoreSessionListVariant { home, recent, approvals }
 
+/// BotStories falls back to the app's active workspace for navigation.
+/// A screenshot list must never open a fixture bot in that workspace.
+class _PreviewBotList extends StatelessWidget {
+  const _PreviewBotList({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AbsorbPointer(
+    absorbing: WorkspaceShellScreen.activeShell != null,
+    child: child,
+  );
+}
+
 class _StoreSessionListRoute extends StatefulWidget {
   final DraftService? draftService;
   final _StoreSessionListVariant variant;
@@ -492,20 +528,23 @@ class _StoreSessionListRouteState extends State<_StoreSessionListRoute> {
 
   @override
   Widget build(BuildContext context) {
+    final duoStrip = DuoStripScope.hasStrip(context);
+    final home = widget.variant == _StoreSessionListVariant.home;
     final running = switch (widget.variant) {
-      _StoreSessionListVariant.home => storeHomeRunningSessions(),
+      _StoreSessionListVariant.home => storeHomeRunningSessions(
+        compact: duoStrip,
+      ),
       _StoreSessionListVariant.recent => storeRunningSessionsMinimal(),
       _StoreSessionListVariant.approvals => storeApprovalRunningSessions(),
     };
-    final recent = storeRecentSessions();
+    final recent = home ? const <RecentSession>[] : storeRecentSessions();
     final projectPaths = {
-      ...running.map((s) => s.projectPath),
+      if (!home) ...running.map((s) => s.projectPath),
       ...recent.map((s) => s.projectPath),
     };
 
     // Mirror the real list on an iPhone Duo strip: search and New in the
     // strip, settings/disconnect behind the bridge menu.
-    final duoStrip = DuoStripScope.hasStrip(context);
     Widget body = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -539,6 +578,7 @@ class _StoreSessionListRouteState extends State<_StoreSessionListRoute> {
       body: HomeContent(
         connectionState: BridgeConnectionState.connected,
         sessions: running,
+        unseenSessionIds: home ? const {'review'} : const {},
         recentSessions: recent,
         accumulatedProjectPaths: projectPaths,
         searchQuery: '',
@@ -619,6 +659,26 @@ class _StoreSessionListRouteState extends State<_StoreSessionListRoute> {
       child: body,
     );
 
+    if (home) {
+      final prefs = context.read<BotCubit>().prefs;
+      _mockBridge.mockSessions = running;
+      body = RepositoryProvider<BridgeService>.value(
+        value: _mockBridge,
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<BotCubit>(
+              create: (_) =>
+                  ScreenshotBotCubit(_mockBridge, prefs, unread: true),
+            ),
+            BlocProvider(
+              create: (_) =>
+                  ActiveSessionsCubit(running, _mockBridge.sessionList),
+            ),
+          ],
+          child: _PreviewBotList(child: body),
+        ),
+      );
+    }
     if (widget.draftService != null) {
       body = RepositoryProvider<DraftService>.value(
         value: widget.draftService!,
@@ -1186,7 +1246,7 @@ class _StoreNewSessionRouteState extends State<_StoreNewSessionRoute> {
 
 enum _StoreWorkspacePaneKind { none, git, explore }
 
-enum _StoreWorkspaceCenterKind { markdown, approval }
+enum _StoreWorkspaceCenterKind { markdown, approval, messaging, botChat }
 
 enum _StoreWorkspaceRunningKind { compact, approvalFocus, approvalQueue }
 
@@ -1208,6 +1268,18 @@ class _StoreWorkspacePreset {
     required this.rightPaneKind,
     this.runningKind = _StoreWorkspaceRunningKind.compact,
   });
+
+  const _StoreWorkspacePreset.collaboration(this.centerKind)
+    : sessionId = SessionMessagingPreviewBridge.sessionId,
+      projectPath = SessionMessagingPreviewBridge.projectPath,
+      sessionName = SessionMessagingPreviewBridge.sessionName,
+      sessionSummary = '',
+      rightPaneKind = _StoreWorkspacePaneKind.git,
+      runningKind = _StoreWorkspaceRunningKind.compact;
+
+  bool get collaboration =>
+      centerKind == _StoreWorkspaceCenterKind.messaging ||
+      centerKind == _StoreWorkspaceCenterKind.botChat;
 }
 
 const _storeWorkspaceProjectPath = '/Users/dev/projects/web-store';
@@ -1267,13 +1339,11 @@ const _approvalQueuePreset = _StoreWorkspacePreset(
   runningKind: _StoreWorkspaceRunningKind.approvalQueue,
 );
 
-const _darkWorkspacePreset = _StoreWorkspacePreset(
-  sessionId: _storeWorkspaceSessionId,
-  projectPath: _storeWorkspaceProjectPath,
-  sessionName: 'Checkout Refactor',
-  sessionSummary: 'Review the workspace layout in a focused dark theme',
-  centerKind: _StoreWorkspaceCenterKind.markdown,
-  rightPaneKind: _StoreWorkspacePaneKind.git,
+const _darkWorkspacePreset = _StoreWorkspacePreset.collaboration(
+  _StoreWorkspaceCenterKind.messaging,
+);
+const _botChatPreset = _StoreWorkspacePreset.collaboration(
+  _StoreWorkspaceCenterKind.botChat,
 );
 
 class _StoreThemeModeRoute extends StatefulWidget {
@@ -1287,24 +1357,27 @@ class _StoreThemeModeRoute extends StatefulWidget {
 }
 
 class _StoreThemeModeRouteState extends State<_StoreThemeModeRoute> {
+  late final SettingsCubit _settings;
   ThemeMode? _previousMode;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_previousMode != null) return;
-    final settingsCubit = context.read<SettingsCubit>();
-    _previousMode = settingsCubit.state.themeMode;
+    _settings = context.read<SettingsCubit>();
+    _previousMode = _settings.state.themeMode;
     if (_previousMode != widget.themeMode) {
-      settingsCubit.setThemeMode(widget.themeMode);
+      _settings.setThemeMode(widget.themeMode);
     }
   }
 
   @override
   void dispose() {
     final previousMode = _previousMode;
-    if (previousMode != null) {
-      context.read<SettingsCubit>().setThemeMode(previousMode);
+    if (previousMode != null &&
+        previousMode != widget.themeMode &&
+        !_settings.isClosed) {
+      _settings.setThemeMode(previousMode);
     }
     super.dispose();
   }
@@ -1336,18 +1409,45 @@ class _StoreWorkspaceRoute extends StatefulWidget {
   final _StoreWorkspacePreset preset;
   final DraftService? draftService;
   final bool adaptive;
+  final bool compact;
 
   const _StoreWorkspaceRoute({
+    super.key,
     required this.preset,
     this.draftService,
     this.adaptive = false,
+    this.compact = false,
   });
+
+  factory _StoreWorkspaceRoute.collaboration(
+    BuildContext context,
+    _StoreWorkspacePreset preset,
+  ) {
+    final compact =
+        MediaQuery.sizeOf(context).width < kWorkspaceDefaultMultiPaneBreakpoint;
+    // Changing form factor switches both the transcript and the visible panes.
+    return _StoreWorkspaceRoute(
+      key: ValueKey(compact),
+      preset: preset,
+      compact: compact,
+    );
+  }
 
   @override
   State<_StoreWorkspaceRoute> createState() => _StoreWorkspaceRouteState();
 }
 
+/// SessionToolCard and SessionMessageBubble open links on the root router.
+/// Keep fixture links from opening a real Bridge session outside this route.
+class _PreviewLinkRouter extends AppRouter {
+  @override
+  final guards = [AutoRouteGuard.simple((resolver, _) => resolver.next(false))];
+}
+
 class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
+  late final _linkRouter = widget.preset.collaboration
+      ? _PreviewLinkRouter()
+      : null;
   late final MockBridgeService _mockBridge;
   late final SessionListCubit _sessionListCubit;
   late final GitStatusCubit _gitStatusCubit;
@@ -1356,17 +1456,31 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
   @override
   void initState() {
     super.initState();
-    _mockBridge = widget.adaptive
-        ? _AdaptiveWorkspaceBridge(_workspaceRecentSessions(widget.preset))
-        : MockBridgeService();
+    _mockBridge = switch (widget.preset.centerKind) {
+      _StoreWorkspaceCenterKind.messaging ||
+      _StoreWorkspaceCenterKind.botChat => SessionMessagingPreviewBridge(),
+      _ when widget.adaptive => _AdaptiveWorkspaceBridge(
+        _workspaceRecentSessions(widget.preset),
+      ),
+      _ => MockBridgeService(),
+    };
     _gitStatusCubit = GitStatusCubit(bridge: _mockBridge);
     _gitViewCache = GitViewCacheService(
       bridge: _mockBridge,
       gitStatusCubit: _gitStatusCubit,
     );
     _sessionListCubit = SessionListCubit(bridge: _mockBridge);
-    _mockBridge.mockSessions = _workspaceRunningSessions(widget.preset);
-    _mockBridge.mockDiff = storeMockDiff;
+    _mockBridge.mockSessions = _workspaceRunningSessions(
+      widget.preset,
+      compact: widget.compact,
+    );
+    if (!widget.preset.collaboration) {
+      _mockBridge.mockDiff = storeMockDiff;
+    } else if (!widget.compact) {
+      _sessionListCubit.toggleWorkerGroup(
+        'session:codex:${widget.preset.sessionId}',
+      );
+    }
     switch (widget.preset.centerKind) {
       case _StoreWorkspaceCenterKind.markdown:
         widget.draftService?.saveDraft(
@@ -1380,6 +1494,16 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _mockBridge.loadHistory(storeChatMultiQuestion);
         });
+      case _StoreWorkspaceCenterKind.messaging:
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _mockBridge.loadHistory(
+              SessionMessagingPreviewBridge.history(compact: widget.compact),
+            );
+          }
+        });
+      case _StoreWorkspaceCenterKind.botChat:
+        return;
     }
     NotificationService.instance.setActiveSession(
       sessionId: widget.preset.sessionId,
@@ -1389,11 +1513,14 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
 
   @override
   void dispose() {
+    _linkRouter?.dispose();
     widget.draftService?.deleteDraft(widget.preset.sessionId);
-    NotificationService.instance.clearActiveSession(
-      sessionId: widget.preset.sessionId,
-      provider: 'codex',
-    );
+    if (widget.preset.centerKind != _StoreWorkspaceCenterKind.botChat) {
+      NotificationService.instance.clearActiveSession(
+        sessionId: widget.preset.sessionId,
+        provider: 'codex',
+      );
+    }
     _gitViewCache.dispose();
     _gitStatusCubit.close();
     _sessionListCubit.close();
@@ -1403,13 +1530,78 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
 
   @override
   Widget build(BuildContext context) {
+    final collaboration = widget.preset.collaboration;
+    final messaging =
+        widget.preset.centerKind == _StoreWorkspaceCenterKind.messaging;
     final recent = _workspaceRecentSessions(widget.preset);
-    final running = _workspaceRunningSessions(widget.preset);
+    final running = _mockBridge.sessions;
     final projectPaths = {
-      ...running.map((s) => s.projectPath),
+      if (!collaboration) ...running.map((s) => s.projectPath),
       ...recent.map((s) => s.projectPath),
     };
-    final rightPane = _buildRightPane();
+    final listWidth = collaboration ? 400.0 : 320.0;
+    final toolWidth = collaboration ? 396.0 : 360.0;
+    final minWidth =
+        listWidth +
+        toolWidth +
+        kWorkspaceMinCenterPaneWidth +
+        2 * kWorkspacePaneDividerWidth;
+    final rightPane =
+        collaboration && MediaQuery.sizeOf(context).width < minWidth
+        ? null
+        : _buildRightPane();
+    final center = widget.preset.centerKind == _StoreWorkspaceCenterKind.botChat
+        ? BotChatScreen(id: 'mugi', onBack: () => Navigator.of(context).pop())
+        : CodexSessionScreen(
+            sessionId: widget.preset.sessionId,
+            projectPath: widget.preset.projectPath,
+            hideSessionBackButton: !widget.compact,
+          );
+    final prefs = collaboration ? context.read<BotCubit>().prefs : null;
+    Widget content = center;
+    if (widget.compact && messaging) {
+      // Use compact text locally to fit the inbox below the full exchange.
+      content = MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 0.82,
+        child: center,
+      );
+    } else if (widget.adaptive) {
+      content = RepositoryProvider<GitViewCacheService>.value(
+        value: _gitViewCache,
+        child: BlocProvider<GitStatusCubit>.value(
+          value: _gitStatusCubit,
+          child: AdaptiveHomeScreen(debugRecentSessions: recent),
+        ),
+      );
+    } else if (!widget.compact) {
+      final list = _StoreWorkspaceListPane(
+        recentSessions: recent,
+        runningSessions: running,
+        projectPaths: projectPaths,
+      );
+      content = Row(
+        children: [
+          SizedBox(
+            width: listWidth,
+            child: collaboration ? _PreviewBotList(child: list) : list,
+          ),
+          _storePaneDivider(context),
+          Expanded(child: center),
+          if (rightPane != null) ...[
+            _storePaneDivider(context),
+            SizedBox(width: toolWidth, child: rightPane),
+          ],
+        ],
+      );
+    }
+
+    if (_linkRouter case final router?) {
+      content = StackRouterScope(
+        controller: router,
+        stateHash: router.stateHash,
+        child: content,
+      );
+    }
 
     return RepositoryProvider<BridgeService>.value(
       value: _mockBridge,
@@ -1423,7 +1615,7 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
           ),
           BlocProvider(
             create: (_) => ActiveSessionsCubit(
-              widget.adaptive ? running : const [],
+              widget.adaptive || collaboration ? running : const [],
               _mockBridge.sessionList,
             ),
           ),
@@ -1432,53 +1624,26 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
                 FileListCubit(storeMarkdownInputFileList, _mockBridge.fileList),
           ),
           BlocProvider.value(value: _sessionListCubit),
+          if (prefs != null) ...[
+            BlocProvider<BotCubit>(
+              create: (_) =>
+                  ScreenshotBotCubit(_mockBridge, prefs, unread: messaging),
+            ),
+            BlocProvider.value(value: _gitStatusCubit),
+            if (messaging)
+              RepositoryProvider<DraftService>(
+                create: (_) => SessionMessagingPreviewDrafts(prefs),
+              ),
+          ],
         ],
-        child: Scaffold(
-          backgroundColor: Theme.of(context).colorScheme.surface,
-          body: widget.adaptive
-              ? RepositoryProvider<GitViewCacheService>.value(
-                  value: _gitViewCache,
-                  child: BlocProvider<GitStatusCubit>.value(
-                    value: _gitStatusCubit,
-                    child: AdaptiveHomeScreen(debugRecentSessions: recent),
-                  ),
-                )
-              : Row(
-                  children: [
-                    SizedBox(
-                      width: 320,
-                      child: _StoreWorkspaceListPane(
-                        recentSessions: recent,
-                        runningSessions: running,
-                        projectPaths: projectPaths,
-                      ),
-                    ),
-                    _storePaneDivider(context),
-                    Expanded(child: _buildCenterPane()),
-                    if (rightPane != null) ...[
-                      _storePaneDivider(context),
-                      SizedBox(width: 360, child: rightPane),
-                    ],
-                  ],
-                ),
-        ),
+        child: widget.compact
+            ? content
+            : Scaffold(
+                backgroundColor: Theme.of(context).colorScheme.surface,
+                body: content,
+              ),
       ),
     );
-  }
-
-  Widget _buildCenterPane() {
-    return switch (widget.preset.centerKind) {
-      _StoreWorkspaceCenterKind.approval => CodexSessionScreen(
-        sessionId: widget.preset.sessionId,
-        projectPath: widget.preset.projectPath,
-        hideSessionBackButton: true,
-      ),
-      _StoreWorkspaceCenterKind.markdown => CodexSessionScreen(
-        sessionId: widget.preset.sessionId,
-        projectPath: widget.preset.projectPath,
-        hideSessionBackButton: true,
-      ),
-    };
   }
 
   Widget? _buildRightPane() {
@@ -1590,11 +1755,20 @@ Widget _storePaneDivider(BuildContext context) {
   );
 }
 
-List<RecentSession> _workspaceRecentSessions(_StoreWorkspacePreset preset) => [
-  ...storeRecentSessions(),
-];
+List<RecentSession> _workspaceRecentSessions(_StoreWorkspacePreset preset) =>
+    preset.collaboration ? const [] : storeRecentSessions();
 
-List<SessionInfo> _workspaceRunningSessions(_StoreWorkspacePreset preset) {
+List<SessionInfo> _workspaceRunningSessions(
+  _StoreWorkspacePreset preset, {
+  required bool compact,
+}) {
+  if (preset.collaboration) {
+    return storeHomeRunningSessions(
+      compact:
+          compact || preset.centerKind == _StoreWorkspaceCenterKind.botChat,
+      messaging: preset.centerKind == _StoreWorkspaceCenterKind.messaging,
+    );
+  }
   switch (preset.runningKind) {
     case _StoreWorkspaceRunningKind.compact:
       return [

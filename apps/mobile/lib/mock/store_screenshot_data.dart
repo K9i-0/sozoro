@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/messages.dart';
 import 'mock_scenarios.dart';
+import 'mock_session_messaging.dart';
 
 // =============================================================================
 // Store Screenshot Scenarios
@@ -11,7 +12,7 @@ import 'mock_scenarios.dart';
 final storeSelfHostedAgentsScenario = MockScenario(
   name: 'Self-Hosted Agents',
   icon: Icons.history,
-  description: '01: Sessions of all three agents running at once',
+  description: '01: Bots, workers and all three agents running at once',
   steps: [],
   section: MockScenarioSection.storeScreenshot,
   provider: MockScenarioProvider.codex,
@@ -173,11 +174,11 @@ final storeIpadApprovalQueueScenario = MockScenario(
   provider: MockScenarioProvider.codex,
 );
 
-/// iPad 05: Workspace overview in dark theme
+/// iPad 05: Side-by-side sessions, worker collaboration and Git changes.
 final storeIpadDarkWorkspaceScenario = MockScenario(
   name: 'Dark Workspace',
   icon: Icons.dark_mode_outlined,
-  description: 'iPad 05: Codex workspace in dark theme',
+  description: 'iPad 05: Workers, session messages and Git in dark mode',
   steps: [],
   section: MockScenarioSection.storeScreenshot,
   provider: MockScenarioProvider.codex,
@@ -204,27 +205,90 @@ final List<MockScenario> storeScreenshotScenarios = [
 // Running Sessions (for Session List screenshots)
 // =============================================================================
 
-List<SessionInfo> storeHomeRunningSessions() {
+List<SessionInfo> storeHomeRunningSessions({
+  bool compact = false,
+  bool messaging = false,
+}) {
   String ago(Duration d) => DateTime.now().subtract(d).toIso8601String();
+  final checkout = WorkerOrigin.session(
+    parentSessionId: SessionMessagingPreviewBridge.sessionId,
+    provider: Provider.codex,
+    parentName: messaging
+        ? SessionMessagingPreviewBridge.sessionName
+        : 'Checkout Redesign',
+  );
+  const store = SessionMessagingPreviewBridge.projectPath;
   return [
     SessionInfo(
-      id: 'store-home-1',
+      id: SessionMessagingPreviewBridge.sessionId,
       provider: 'codex',
-      projectPath: '/Users/dev/projects/web-store',
-      name: 'Checkout Redesign',
+      projectPath: store,
+      name: checkout.parentName,
       status: 'running',
-      codexModel: 'gpt-5.5',
+      codexModel: 'gpt-6',
       codexModelReasoningEffort: 'high',
       createdAt: ago(const Duration(minutes: 18)),
       lastActivityAt: ago(const Duration(seconds: 20)),
-      gitBranch: 'feat/checkout-redesign',
-      lastMessage: 'Editing the payment form and its order summary.',
-      queuedInput: const QueuedInputItem(
-        itemId: 'store-home-queued',
-        text: 'Stage the checkout files after the current turn finishes.',
-        createdAt: '2026-05-01T02:00:00.000Z',
-      ),
+      gitBranch: messaging
+          ? SessionMessagingPreviewBridge.branch
+          : 'feat/checkout-redesign',
+      lastMessage: messaging
+          ? 'Verifying the v2 payment form.'
+          : 'Updating the payment form and order summary.',
+      sessionInbox: messaging ? SessionMessagingPreviewBridge.inbox : null,
     ),
+    if (messaging)
+      SessionInfo(
+        id: SessionMessagingPreviewBridge.workerId,
+        name: SessionMessagingPreviewBridge.workerName(compact: compact),
+        provider: 'claude',
+        projectPath: store,
+        worktreePath: '$store-worktrees/contract-tests',
+        worktreeBranch: 'test/contract-tests',
+        workerOrigin: checkout,
+        status: 'idle',
+        model: 'claude-opus-5-5',
+        claudeEffort: 'high',
+        lastMessage: 'All 24 payment tests passed.',
+        createdAt: ago(const Duration(minutes: 4)),
+        lastActivityAt: ago(const Duration(minutes: 1)),
+      ),
+    for (final (id, name, provider, status, activity) in [
+      if (!messaging)
+        (
+          'tests',
+          'Tests',
+          'claude',
+          'running',
+          'Running the checkout test suite.',
+        ),
+      (
+        'audit',
+        messaging ? 'Accessibility' : 'UI',
+        'antigravity',
+        'running',
+        'Checking keyboard navigation.',
+      ),
+      if (!messaging)
+        (
+          'review',
+          'Review',
+          'codex',
+          'idle',
+          'The payment code is ready to merge.',
+        ),
+    ])
+      SessionInfo(
+        id: id,
+        provider: provider,
+        projectPath: store,
+        name: name,
+        status: status,
+        lastMessage: activity,
+        workerOrigin: checkout,
+        createdAt: ago(const Duration(minutes: 6)),
+        lastActivityAt: ago(const Duration(seconds: 15)),
+      ),
     SessionInfo(
       id: 'store-home-2',
       provider: 'claude',
@@ -236,15 +300,15 @@ List<SessionInfo> storeHomeRunningSessions() {
       createdAt: ago(const Duration(minutes: 12)),
       lastActivityAt: ago(const Duration(seconds: 40)),
       gitBranch: 'feat/rate-limits',
-      lastMessage: 'Running the API test suite with three reviewers.',
+      lastMessage: 'Checking rate limits across three endpoints.',
       backgroundTaskCount: 3,
       backgroundAgentCount: 3,
     ),
     SessionInfo(
-      id: 'store-home-3',
+      id: SessionMessagingPreviewBridge.peerId,
       provider: 'antigravity',
-      projectPath: '/Users/dev/projects/dashboard',
-      name: 'Usage Charts',
+      projectPath: store,
+      name: SessionMessagingPreviewBridge.peerName,
       status: 'running',
       antigravitySettings: const AntigravitySettings(
         model: 'gemini-4-neon-high',
@@ -259,8 +323,12 @@ List<SessionInfo> storeHomeRunningSessions() {
       ),
       createdAt: ago(const Duration(minutes: 9)),
       lastActivityAt: ago(const Duration(minutes: 1)),
-      gitBranch: 'feat/usage-charts',
-      lastMessage: 'Drawing the weekly usage chart from the new endpoint.',
+      gitBranch: 'feat/checkout-ui',
+      worktreePath: '$store-worktrees/checkout-ui',
+      worktreeBranch: 'feat/checkout-ui',
+      lastMessage: messaging
+          ? 'Updated the payment form for v2.'
+          : 'Tuning the mobile layout for saved cards.',
     ),
     SessionInfo(
       id: 'store-home-4',
@@ -268,29 +336,30 @@ List<SessionInfo> storeHomeRunningSessions() {
       projectPath: '/Users/dev/projects/mobile-app',
       name: 'Offline Resend',
       status: 'running',
-      codexModel: 'gpt-5.5',
+      codexModel: 'gpt-6',
       codexModelReasoningEffort: 'high',
       createdAt: ago(const Duration(minutes: 7)),
       lastActivityAt: ago(const Duration(minutes: 1)),
       gitBranch: 'feat/offline-queue',
       worktreePath: '/Users/dev/projects/mobile-app-worktrees/offline-queue',
       worktreeBranch: 'feat/offline-queue',
-      lastMessage: 'Adding a send queue that survives a dropped connection.',
+      lastMessage: 'Retrying queued messages after reconnect.',
       backgroundTaskCount: 1,
     ),
-    SessionInfo(
-      id: 'store-home-5',
-      provider: 'claude',
-      projectPath: '/Users/dev/projects/docs-site',
-      name: 'Setup Guide Refresh',
-      status: 'idle',
-      model: 'claude-opus-5-5',
-      claudeEffort: 'high',
-      createdAt: ago(const Duration(minutes: 25)),
-      lastActivityAt: ago(const Duration(minutes: 3)),
-      gitBranch: 'docs/setup-guide',
-      lastMessage: 'The setup guide is updated. Ready for your review.',
-    ),
+    if (!compact)
+      SessionInfo(
+        id: 'store-home-5',
+        provider: 'claude',
+        projectPath: '/Users/dev/projects/docs-site',
+        name: 'Setup Guide Refresh',
+        status: 'idle',
+        model: 'claude-opus-5-5',
+        claudeEffort: 'high',
+        createdAt: ago(const Duration(minutes: 25)),
+        lastActivityAt: ago(const Duration(minutes: 3)),
+        gitBranch: 'docs/setup-guide',
+        lastMessage: messaging ? 'The new guide is ready for review.' : '',
+      ),
   ];
 }
 

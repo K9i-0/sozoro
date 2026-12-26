@@ -131,6 +131,8 @@ final List<MockScenario> mockScenarios = [
   if (!kReleaseMode)
     for (final name in [
       'LP Conversation',
+      'LP Bot Chat',
+      'LP Session Messaging',
       'LP Imagegen',
       'LP Video',
       'LP Audio',
