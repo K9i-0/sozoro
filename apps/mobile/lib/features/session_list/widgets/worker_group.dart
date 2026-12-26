@@ -420,7 +420,8 @@ class _WorkerPill extends StatelessWidget {
   }
 }
 
-/// On a worker in the history: the agent of the session that started it.
+/// On a worker in the history: marks it as a worker and opens the session
+/// that started it.
 class SessionOriginBadge extends StatelessWidget {
   const SessionOriginBadge({super.key, required this.origin});
   final WorkerOrigin origin;
@@ -428,8 +429,7 @@ class SessionOriginBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final provider = origin.parentProvider!;
-    final style = providerStyleFor(context, provider);
+    final subtle = Theme.of(context).extension<AppColors>()!.subtleText;
     return Tooltip(
       message:
           '${origin.parentName ?? l.workerParentUnnamed} · ${l.workerOpenParent}',
@@ -439,16 +439,9 @@ class SessionOriginBadge extends StatelessWidget {
         onTap: () => openWorkerParent(context, origin),
         child: Padding(
           padding: const EdgeInsetsDirectional.only(end: 4),
-          child: Container(
-            width: BotAvatar.inlineSize,
-            height: BotAvatar.inlineSize,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: style.background,
-              border: Border.all(color: style.border),
-            ),
-            child: ProviderIcon(provider, size: 10, color: style.foreground),
+          child: SizedBox.square(
+            dimension: BotAvatar.inlineSize,
+            child: BotIcon(BotGlyph.workers, size: 16, color: subtle),
           ),
         ),
       ),

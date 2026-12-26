@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:ccpocket/features/bots/bot_icon.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/theme/provider_style.dart';
 import 'package:ccpocket/widgets/session_card.dart';
+import 'package:ccpocket/widgets/session_card/header_widgets.dart';
 import 'package:ccpocket/widgets/session_card/settings_summary.dart';
 import 'package:ccpocket/widgets/session_card/status_accent.dart';
 import 'package:ccpocket/widgets/session_visual_status.dart';
@@ -2791,6 +2793,54 @@ void main() {
         await tester.tap(find.text('Checking session cards'));
         expect(opened, 1);
         expect(renamed, 1);
+      },
+    );
+
+    testWidgets(
+      'session-started worker in history shows workers icon instead of parent provider icon',
+      (tester) async {
+        final session = RecentSession(
+          sessionId: 'recent-worker',
+          provider: 'codex',
+          name: 'Codex: Worker Task',
+          firstPrompt: 'Run verification',
+          created: DateTime.now().toIso8601String(),
+          modified: DateTime.now().toIso8601String(),
+          gitBranch: 'main',
+          projectPath: '/home/user/mmu',
+          isSidechain: false,
+          workerOrigin: const WorkerOrigin.session(
+            provider: Provider.antigravity,
+            parentConversationId: 'parent-conv-1',
+            parentName: 'Parent Idea',
+          ),
+        );
+
+        await tester.pumpWidget(
+          _wrap(RecentSessionCard(session: session, onTap: () {})),
+        );
+
+        final badge = find.byKey(const ValueKey('session_origin_badge'));
+        expect(badge, findsOneWidget);
+        expect(
+          find.descendant(
+            of: badge,
+            matching: find.byWidgetPredicate(
+              (w) => w is BotIcon && w.glyph == BotGlyph.workers,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: badge, matching: find.byType(ProviderIcon)),
+          findsNothing,
+        );
+
+        final label = find.byType(SessionProjectBadge);
+        final badgeRect = tester.getRect(badge);
+        final labelRect = tester.getRect(label);
+        expect(badgeRect.height, closeTo(labelRect.height, 1));
+        expect(badgeRect.center.dy, closeTo(labelRect.center.dy, 1));
       },
     );
   });
