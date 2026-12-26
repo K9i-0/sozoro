@@ -56,7 +56,12 @@ Core stack:
 Key responsibilities:
 
 - Expose a JSON WebSocket protocol to Sozoro clients.
-- Manage concurrent agent sessions.
+- Manage concurrent agent sessions, cross-session messaging (`list_sessions`,
+  `read_session`, `send_message`, `reply_later`), and parallel worker sessions
+  (`start_worker`, `stop_worker`, `mark_worker_complete`).
+- Run persistent personal Bots (Codex or Antigravity) with scoped projects,
+  delegated Claude/Codex/Antigravity workers, recurring or one-shot schedules,
+  and optional Codex voice calls.
 - Start, resume, stop, and reconnect sessions.
 - Route streaming assistant output and status changes to clients.
 - Handle approval requests, user questions, and unsupported-message fallbacks.
@@ -75,6 +80,9 @@ Important files:
 - `src/websocket.ts`: WebSocket server and message routing
 - `src/websocket/handlers/`: one function per client message type, grouped by domain
 - `src/session.ts`: session lifecycle and multi-session coordination
+- `src/session-messaging.ts`: cross-session messaging, inbox steering, and `@` project link resolution
+- `src/workers/`: session-started and bot-started worker registry, defaults, and auto-close
+- `src/bots/`: persistent Bot profiles, delegation operations, schedules, and optional Realtime calls
 - `src/parser.ts`: protocol types and message parsing
 - `src/sdk-process.ts`: shared SDK process primitives
 - `src/codex-process.ts`: Codex process/session integration
@@ -118,7 +126,8 @@ Feature-first directories:
 - `features/chat_session/`: shared chat state, widgets, message handling
 - `features/claude_session/`: Claude session screen
 - `features/codex_session/`: Codex session screen
-- `features/session_list/`: home screen, machines, recent/running sessions
+- `features/session_list/`: home screen, grouped worker cards, machines, recent/running sessions
+- `features/bots/`: personal bot Stories / Bottom tabs, bot chat, worker delegation cards, and schedules
 - `features/git/`: diff viewer and git operations UI
 - `features/explore/`: file explorer
 - `features/file_peek/`: inline file preview from messages

@@ -51,6 +51,8 @@ New to mobile coding agents? See [How to run Codex from iPhone or Android](https
 ## What You Can Do
 
 - **Mobile-first, chat-driven.** Each session is a room for prompts, replies, approvals, and questions. Markdown, voice input, and image attachments make it effortless to direct agents from your phone.
+- **Coordinate sessions & parallel workers.** Mention any running session with `@name`—even across projects—so agents can inspect progress, message each other, or spawn parallel Claude, Codex, and Antigravity workers in isolated git worktrees. Workers group neatly inside their parent card with status-colored pills and per-device notification filters.
+- **Personal bots & schedules.** Keep persistent Codex or Antigravity bots for each project or role (displayed as Stories or Bottom tabs). Ask for cross-session summaries, delegate tasks to Claude, Codex, or Antigravity workers, answer worker approvals inline, run recurring schedules, or talk over optional Codex voice calls.
 - **Continue across devices.** Resume sessions from the CLI or app on your phone, tablet, or Mac. Larger screens scale into a 3-pane ADE showing chat, files, and Git changes side by side.
 - **Keep your place on weak networks.** Outgoing messages wait while you are offline and resend after reconnecting. Missed streaming updates are recovered. New agent requests need a connection.
 - **Create and preview media.** Generate images with Codex Imagegen, open results in chat, and play video or audio files in the app.
@@ -65,8 +67,9 @@ self-hosted ADE, not only as a finished app.
 - Build an internal client that combines Codex, Claude or Antigravity with your team's Jira,
   Linear, GitHub, or private REST APIs.
 - Remove surfaces you do not need and keep a focused app for your daily workflow.
-- Reuse the Bridge sync layer, approval flow, prompt history, git operations,
-  file browsing, and image/diff viewers instead of rebuilding them from scratch.
+- Reuse the Bridge sync layer, bot and worker orchestration, session messaging,
+  approval flow, prompt history, git operations, file browsing and editing, and
+  image/diff viewers instead of rebuilding them from scratch.
 - Keep compatibility with the local agent tools and their session history while
   adding workflow-specific GUI features that are easier to use than prompts or MCP.
 - Extend desktop support. macOS, Linux, and Windows builds are available today;
@@ -128,8 +131,10 @@ see the [Bridge package README](packages/bridge/README.md#configuration).
   See [Claude authentication troubleshooting](docs/auth-troubleshooting.md).
 - Antigravity sessions use the Google login stored by the `agy` CLI by default, so sign
   in once by running `agy` on the Bridge machine. Sozoro runs the unmodified CLI and
-  you write every prompt yourself; a Gemini API key can be used instead. Rewind, fork,
-  message editing and cost display are not available because `agy` does not offer them.
+  you write every prompt yourself; a Gemini API key can be used instead. Forking idle
+  sessions (`agy` 1.5.23+), PDF/audio/video attachments (`agy` 1.5.27+), and shared
+  permission rules are supported; rewind, message editing, and cost display are not
+  available because `agy` does not offer them.
   See [the Bridge notes](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity).
 - Sozoro is designed around self-hosting and minimal data collection. Supporter purchases
   restore within the same Apple ID or Google account, but do not sync across stores.

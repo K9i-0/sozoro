@@ -48,6 +48,8 @@ Sozoro 可以免费使用。如果它对你的开发流程有帮助，欢迎在�
 ## 可以做什么
 
 - **移动优先的聊天式操作。** 每个会话就是一个房间，集中显示指令、回复、审批和问题。支持 Markdown、语音输入和图片附件，在手机上也能高效指挥代理。
+- **跨会话消息与并行 Worker。** 用 `@名称` 提及正在运行的会话（甚至跨项目），即可让代理彼此查看进度、互发消息，或在独立的 git worktree 中启动并行的 Claude、Codex 与 Antigravity Worker。Worker 会以带状态色彩的胶囊栏收纳在父卡片内，并支持按设备过滤通知。
+- **常驻 Bot 与定时任务。** 按项目或职责创建常驻的 Codex 或 Antigravity Bot（支持顶部动态栏或底部标签页展示），汇总多会话进展、将任务委派给 Claude / Codex / Antigravity Worker、在聊天内直接审批、运行定时计划，或与 Codex Bot 进行实验性语音通话。
 - **换个设备，继续工作。** 在手机、平板或 Mac 上恢复 CLI 或应用中的会话。大屏幕可扩展为三栏 ADE，并排显示聊天、文件和 Git 差异。
 - **断网也不丢输入。** 离线消息会暂存，重连后自动发送，并恢复遗漏的回复。执行新请求仍需要网络连接。
 - **生成、查看、播放。** 用 Codex Imagegen 生成图片，在聊天中查看结果。视频和音频文件也能直接在应用内播放。
@@ -101,7 +103,7 @@ npx sozoro-bridge@1 setup
   详情请见 [Claude 认证排查](docs/auth-troubleshooting.zh-CN.md)。
 - Antigravity 会话默认使用 `agy` CLI 保存的 Google 登录。请在运行 Bridge 的机器上运行一次
   `agy` 完成登录。Sozoro 运行的是未经修改的 CLI，每条提示都由你本人输入；也可以改用
-  Gemini API 密钥。由于 `agy` 没有提供相应能力，暂不支持回退、分叉、编辑消息和费用显示。
+  Gemini API 密钥。支持空闲会话分叉（`agy` 1.5.23+）、PDF/音频/视频附件（`agy` 1.5.27+）与共享权限规则管理；由于 `agy` 没有提供相应能力，暂不支持回退、编辑消息和费用显示。
   详情请见 [Bridge 说明](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity)。
 - Sozoro 围绕自托管和最少数据收集设计。Supporter 购买可以在同一个
   Apple ID / Google 账号内恢复，但不会在不同商店之间同步。

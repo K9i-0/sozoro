@@ -48,6 +48,8 @@ Mobil kodlama ajanlarına yeni misiniz? Bkz. [iPhone veya Android'den Codex nas�
 ## Neler Yapabilirsiniz?
 
 - **Mobil öncelikli, sohbet odaklı.** Her oturum istemler, yanıtlar, onaylar ve sorular için bir odadır. Markdown, sesli giriş ve görsel ekleri telefonunuzdan ajanları yönlendirmeyi kolaylaştırır.
+- **Oturumlar arası mesajlaşma ve paralel çalışanlar (workers).** Çalışan herhangi bir oturumu `@ad` ile etiketleyerek (farklı projeler arasında bile) ajanların ilerlemeyi kontrol etmesini, birbirine mesaj göndermesini veya izole git worktree'lerinde paralel Claude, Codex ve Antigravity çalışanları başlatmasını sağlayın. Çalışanlar durum renkli haplarla üst kartta gruplanır ve bildirimleri cihaz bazında filtrelenebilir.
+- **Kişisel botlar ve zamanlayıcılar.** Her proje veya rol için kalıcı Codex ya da Antigravity botları oluşturun (Hikâyeler satırı veya Alt sekmeler olarak). Oturumlar arası özetler isteyin, görevleri Claude, Codex veya Antigravity çalışanlarına devredin, onayları bot sohbetinden yanıtlayın, yinelenen zamanlamalar çalıştırın veya deneysel Codex sesli aramalarıyla konuşun.
 - **Cihazlar arası devam edin.** Telefonunuzda, tabletinizde veya Mac'inizde CLI ya da uygulamadan oturumları sürdürün. Daha büyük ekranlar sohbeti, dosyaları ve Git değişikliklerini yan yana gösteren 3 panelli bir ADE'ye genişler.
 - **Zayıf ağlarda yerinizi koruyun.** Giden mesajlar siz çevrimdışıyken bekler ve yeniden bağlandığınızda gönderilir. Kaçırılan akış güncellemeleri kurtarılır. Yeni ajan istekleri bağlantı gerektirir.
 - **Medya üretin ve önizleyin.** Codex Imagegen ile görseller üretin, sonuçları sohbette açın ve uygulama içinde video veya ses dosyalarını oynatın.
@@ -60,7 +62,7 @@ Sozoro MIT lisanslıdır; bu sayede onu yalnızca bitmiş bir uygulama olarak de
 
 - Codex, Claude veya Antigravity'yi ekibinizin Jira, Linear, GitHub veya özel REST API'leriyle birleştiren kurum içi bir istemci oluşturun.
 - İhtiyacınız olmayan yüzeyleri kaldırın ve günlük iş akışınız için odaklı bir uygulama tutun.
-- Sıfırdan yazmak yerine Bridge eşitleme katmanını, onay akışını, istem geçmişini, git işlemlerini, dosya taramayı ve görsel/fark görüntüleyicilerini yeniden kullanın.
+- Sıfırdan yazmak yerine Bridge eşitleme katmanını, bot ve paralel çalışan orkestrasyonunu, oturumlar arası mesajlaşmayı, onay akışını, istem geçmişini, git işlemlerini, dosya tarama/düzenlemeyi ve görsel/fark görüntüleyicilerini yeniden kullanın.
 - Yerel ajan araçları ve oturum geçmişleriyle uyumluluğu korurken istemlerden veya MCP'den daha kolay kullanılan iş akışına özel grafik arayüz özellikleri ekleyin.
 - Masaüstü desteğini genişletin. macOS, Linux ve Windows derlemeleri bugün mevcuttur; Linux ve Windows, proje bu ortamlar için aynı sürekli doğrulama kapsamına sahip olmadığı için deneysel kalmaktadır.
 
@@ -101,7 +103,7 @@ Bridge bayrakları ve `BRIDGE_ALLOWED_DIRS` gibi kalıcı servis ayarları için
 ## Notlar
 
 - Claude oturumları varsayılan olarak `ANTHROPIC_API_KEY` kullanır. Abonelik kimlik doğrulaması, Anthropic'in mevcut resmî yönergeleri bu mimari için net bir kapsam belirtmediğinden `BRIDGE_ALLOW_CLAUDE_OAUTH=1` ile açık Bridge onayı gerektirir. Bkz. [Claude kimlik doğrulama sorun giderme](docs/auth-troubleshooting.md).
-- Antigravity oturumları varsayılan olarak `agy` CLI tarafından saklanan Google girişini kullanır; bu nedenle Bridge makinesinde bir kez `agy` çalıştırarak giriş yapın. Sozoro değiştirilmemiş CLI'ı çalıştırır ve her istemi siz yazarsınız; bunun yerine bir Gemini API anahtarı da kullanılabilir. `agy` bunları sunmadığı için geri sarma, çatallama (fork), mesaj düzenleme ve maliyet gösterimi mevcut değildir. Bkz. [Bridge notları](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity).
+- Antigravity oturumları varsayılan olarak `agy` CLI tarafından saklanan Google girişini kullanır; bu nedenle Bridge makinesinde bir kez `agy` çalıştırarak giriş yapın. Sozoro değiştirilmemiş CLI'ı çalıştırır ve her istemi siz yazarsınız; bunun yerine bir Gemini API anahtarı da kullanılabilir. Boştaki oturumları çatallama (`agy` 1.5.23+), PDF/ses/video ekleri (`agy` 1.5.27+) ve paylaşılan izin kuralları desteklenir; `agy` sunmadığı için geri sarma, mesaj düzenleme ve maliyet gösterimi mevcut değildir. Bkz. [Bridge notları](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity).
 - Sozoro kendi sunucunuzda barındırma ve minimum veri toplama üzerine tasarlanmıştır. Destekçi satın alımları aynı Apple ID veya Google hesabı içinde geri yüklenir, ancak mağazalar arasında eşitlenmez. Bkz. [Destekçi / Satın Alımlar](docs/supporter.md).
 - macOS'ta ekran görüntüsü yakalamak, Bridge Server'ı çalıştıran terminal uygulaması için Ekran Kaydı izni gerektirir.
 - Sozoro; Anthropic, OpenAI veya Google ile bağlantılı, onlar tarafından onaylı veya ilişkili değildir.

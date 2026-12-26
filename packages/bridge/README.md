@@ -48,13 +48,14 @@ sozoro-bridge --version
 | Environment Variable | Default | Description |
 |---------------------|---------|-------------|
 | `BRIDGE_PORT` | `8765` | WebSocket port |
-| `BRIDGE_BOTS` | Enabled | Bots stay hidden on each device until you choose Stories or Bottom tabs in Settings → Bot → Bot display. Bot order and worker defaults for permissions, model and reasoning effort apply across devices using this Bridge. Individual bots can override each worker setting per provider. Set to `0` or `false` to disable bots and their watches across the Bridge. The Mac setting applies immediately. |
+| `BRIDGE_BOTS` | Enabled | Bots stay hidden on each device until you choose Stories or Bottom tabs in Settings → Bot → Bot display. Bot order and worker defaults for permissions, model, reasoning effort, and automatic worker closing apply across devices using this Bridge (covering Claude, Codex, and Antigravity workers). Individual bots can override each worker setting per provider. Set to `0` or `false` to disable bots and their schedules across the Bridge. The Mac setting applies immediately. |
 | `BRIDGE_BOT_CALLS` | Disabled | Set to `1` to enable experimental Codex voice calls when bots are enabled. |
 | `BRIDGE_IDLE_SESSION_TTL_MINUTES` | Disabled | Automatically stop idle sessions after this many minutes. Only a finite positive number enables this; unset, empty, zero, negative, or invalid values disable it. The 30-idle-session retention cap still applies. |
 | `BRIDGE_NOTIFY_GOAL_TURN_COMPLETED` | `false` | Set exactly to `true` to notify intermediate Codex turns while a Goal is active. Goal completion, blockers, limits, approvals and errors remain enabled. Read at session creation; restart Bridge to apply to all sessions. |
-| `BRIDGE_SESSION_MESSAGING` | Enabled | Lets the agent sessions of one project message each other, and a session of another project once you mention it with `@name` (`list_sessions` / `send_message` / `read_session` / `reply_later` tools), so one session can start a turn in another without the user. Set to `0` to turn it off. Read at startup; applies to sessions started afterwards. Was off by default before this became the default |
-| `BRIDGE_SESSION_MESSAGING_EXCLUDE_ANTIGRAVITY` | Disabled | Set to `1` to keep Antigravity sessions from getting the session messaging tools |
+| `BRIDGE_SESSION_MESSAGING` | Enabled | Lets running sessions in the same project (and sessions in other projects once mentioned with `@name`) inspect and message each other (`list_sessions` / `send_message` / `read_session` / `reply_later`), and lets non-worker sessions spawn and stop parallel Claude, Codex, or Antigravity workers (`start_worker` / `stop_worker`). Set to `0` to turn it off. Read at startup; applies to sessions started afterwards. |
+| `BRIDGE_SESSION_MESSAGING_EXCLUDE_ANTIGRAVITY` | Disabled | Set to `1` to keep Antigravity sessions from getting the session messaging and worker-spawning tools |
 | `BRIDGE_MAX_WORKERS` | `20` | Maximum number of worker sessions busy at once, counting those started by bots and by other sessions |
+| `SOZORO_WORKERS_FILE` | `~/.ccpocket/workers.json` | Ledger file persisting worker parent/child provenance and shared worker defaults |
 | `BRIDGE_HOST` | `0.0.0.0` | Bind address |
 | `BRIDGE_API_KEY` | (generated) | API key clients must present. Without it, a key is generated once and stored in `~/.ccpocket/bridge-api-key` (mode `0600`) |
 | `BRIDGE_INSECURE_NO_AUTH` | (none) | Set to `1` (or pass `--insecure-no-auth`) to disable API key authentication. Not recommended |
@@ -124,6 +125,7 @@ setups keep working unchanged. The file is read once at startup.
     "codexSharedAppServerUrl": "ws://127.0.0.1:8767",
     "codexAssistModel": "...",
     "codexAssistReasoningEffort": "...",
+    "bots": true,
     "sessionMessaging": true,
     "sessionMessagingExcludeAntigravity": false,
     "notifyGoalTurnCompleted": false,
@@ -463,9 +465,10 @@ the Antigravity CLI's Agent Client Protocol server (`agy acp`).
   to the key, the model list is Gemini only, and conversations started with the key
   are separate from those started with the Google login.
 
-**Limits in this preview**
+**Capabilities & limits**
 
-- No rewind, fork, message editing, sandbox toggle or pinning.
+- Supports model and thinking-level selection, plan approvals, forking idle sessions (`agy` 1.5.23+), PDF/audio/video attachments (`agy` 1.5.27+), and promoting Bridge-recorded approvals into shared `~/.gemini/config/config.json` permission rules.
+- No rewind, message editing, or sandbox toggle (not exposed by `agy`).
 - Plan usage (5-hour / weekly) is read with `agy -p /usage`, a report the CLI answers
   itself without calling a model. The Bridge runs it only when a client asks for
   usage (at most every 15 minutes, or once a minute on a manual refresh), and never
