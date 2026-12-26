@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.243.0] - 2026-12-26
+
+### Changed
+
+- Stopping a session from the session list now also stops its idle workers automatically, and asks for confirmation before stopping everything when any worker is still active.
+
+### Added
+
+- Added "Stop (keep workers)" to the running session context menu so you can stop a parent session while leaving its workers running.
+
 ## [1.242.0] - 2026-12-25
 
 ### Added
