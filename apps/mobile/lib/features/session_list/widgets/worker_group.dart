@@ -244,6 +244,24 @@ class _OriginHeader extends StatelessWidget {
   }
 }
 
+Color _workerStatusColor(
+  BuildContext context,
+  SessionInfo session, {
+  required bool unseen,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final appColors = theme.extension<AppColors>()!;
+  return switch (session.visualStatus.primary) {
+    _ when workerNeedsAttention(session) => appColors.statusApproval,
+    SessionPrimaryStatus.needsYou => appColors.statusApproval,
+    SessionPrimaryStatus.working => appColors.statusRunning,
+    SessionPrimaryStatus.ready when unseen => colors.onSurface,
+    SessionPrimaryStatus.ready ||
+    SessionPrimaryStatus.waiting => appColors.statusIdle,
+  };
+}
+
 /// One line with every worker as a pill. A pill opens its worker; the rest
 /// of the bar shows or hides the full cards.
 class _WorkerSummaryBar extends StatelessWidget {
@@ -275,10 +293,19 @@ class _WorkerSummaryBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final subtle = Theme.of(context).extension<AppColors>()!.subtleText;
+    final appColors = Theme.of(context).extension<AppColors>()!;
+    final subtle = appColors.subtleText;
     // Stable, so that workers of equal rank keep their order.
     final pills = [...group.workers];
     mergeSort(pills, compare: (a, b) => _pillRank(a) - _pillRank(b));
+    final topWorker = pills.firstOrNull;
+    final summaryColor = topWorker == null
+        ? appColors.statusIdle
+        : _workerStatusColor(
+            context,
+            topWorker,
+            unseen: unseenSessionIds.contains(topWorker.id),
+          );
     return Semantics(
       container: true,
       button: true,
@@ -295,12 +322,12 @@ class _WorkerSummaryBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                BotIcon(BotGlyph.workers, size: 16, color: subtle),
+                BotIcon(BotGlyph.workers, size: 16, color: summaryColor),
                 const SizedBox(width: 5),
                 ExcludeSemantics(
                   child: Text(
                     '${group.workers.length}',
-                    style: TextStyle(fontSize: 12, color: subtle),
+                    style: TextStyle(fontSize: 12, color: summaryColor),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -353,16 +380,12 @@ class _WorkerPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final appColors = Theme.of(context).extension<AppColors>()!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final style = providerStyleFor(context, providerFromRaw(session.provider));
     final status = session.visualStatus;
-    final statusColor = switch (status.primary) {
-      SessionPrimaryStatus.working => appColors.statusRunning,
-      SessionPrimaryStatus.needsYou => appColors.statusApproval,
-      SessionPrimaryStatus.ready when unseen => colors.onSurface,
-      _ => appColors.statusIdle,
-    };
+    final statusColor = _workerStatusColor(context, session, unseen: unseen);
     final name = sessionMentionLabel(session);
     final label = '$name · ${status.detail ?? status.label}';
     return Tooltip(
@@ -376,7 +399,9 @@ class _WorkerPill extends StatelessWidget {
           color: colors.surfaceContainerHigh,
           shape: StadiumBorder(
             side: BorderSide(
-              color: selected ? statusColor : style.border,
+              color: selected
+                  ? statusColor
+                  : statusColor.withValues(alpha: isDark ? 0.42 : 0.32),
               width: selected ? 1.6 : 1,
             ),
           ),

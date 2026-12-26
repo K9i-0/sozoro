@@ -15,6 +15,8 @@ import 'package:ccpocket/features/session_list/widgets/home_content.dart';
 import 'package:ccpocket/features/session_list/widgets/running_sessions_header.dart';
 import 'package:ccpocket/features/session_list/widgets/session_filter_bar.dart';
 import 'package:ccpocket/features/session_list/widgets/session_list_loading_view.dart';
+import 'package:ccpocket/features/session_list/widgets/worker_group.dart';
+import 'package:ccpocket/features/session_list/widgets/worker_visibility.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/models/offline_pending_action.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
@@ -25,6 +27,8 @@ import 'package:ccpocket/services/in_app_review_service.dart';
 import 'package:ccpocket/services/revenuecat_service.dart';
 import 'package:ccpocket/services/support_banner_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/theme/provider_style.dart';
+import 'package:ccpocket/widgets/session_card/status_dot.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -724,6 +728,217 @@ void main() {
       expect(worker1, sides(surface('running_session_w2')));
       expect(worker1, (single.$1 + 4, single.$2 - 4));
     });
+
+    testWidgets(
+      'summary bar colors workers icon and count by highest-priority worker status',
+      (tester) async {
+        final theme = AppTheme.darkTheme;
+        final appColors = theme.extension<AppColors>()!;
+
+        Future<void> expectSummaryColor({
+          required List<SessionInfo> sessions,
+          Set<String> unseen = const {},
+          required Color expectedColor,
+        }) async {
+          await show(tester, sessions, unseen: unseen);
+          final bar = key('worker_group_toggle_bot:bot');
+          final botIcon = tester.widget<BotIcon>(
+            find.descendant(
+              of: bar,
+              matching: find.byWidgetPredicate(
+                (w) => w is BotIcon && w.glyph == BotGlyph.workers,
+              ),
+            ),
+          );
+          final countText = tester.widget<Text>(
+            find.descendant(of: bar, matching: find.text('${sessions.length}')),
+          );
+          final chevron = tester.widget<Icon>(
+            find.descendant(
+              of: bar,
+              matching: find.byIcon(Icons.chevron_right),
+            ),
+          );
+          expect(botIcon.color, expectedColor);
+          expect(countText.style?.color, expectedColor);
+          expect(chevron.color, appColors.subtleText);
+        }
+
+        // Needs attention (error) wins over working, unseen, and idle.
+        await expectSummaryColor(
+          sessions: [
+            worker('idle'),
+            worker('unseen'),
+            worker('running', status: 'running'),
+            worker('failed', status: 'error'),
+          ],
+          unseen: const {'unseen'},
+          expectedColor: appColors.statusApproval,
+        );
+
+        // Needs attention (waiting_approval) wins over working.
+        await expectSummaryColor(
+          sessions: [
+            worker('running', status: 'running'),
+            worker('approval', status: 'waiting_approval'),
+          ],
+          expectedColor: appColors.statusApproval,
+        );
+
+        // Working wins over unseen and idle.
+        await expectSummaryColor(
+          sessions: [
+            worker('idle'),
+            worker('unseen'),
+            worker('running', status: 'running'),
+          ],
+          unseen: const {'unseen'},
+          expectedColor: appColors.statusRunning,
+        );
+
+        // Unseen ready wins over read idle and waiting.
+        await expectSummaryColor(
+          sessions: [
+            worker('idle'),
+            worker('waiting', status: 'running', background: true),
+            worker('unseen'),
+          ],
+          unseen: const {'unseen'},
+          expectedColor: theme.colorScheme.onSurface,
+        );
+
+        // Idle / waiting falls back to statusIdle.
+        await expectSummaryColor(
+          sessions: [
+            worker('idle'),
+            worker('waiting', status: 'running', background: true),
+          ],
+          expectedColor: appColors.statusIdle,
+        );
+      },
+    );
+
+    testWidgets(
+      'pills use status-colored borders instead of provider borders while preserving provider icon color',
+      (tester) async {
+        SessionInfo providerWorker(
+          String id, {
+          required String provider,
+          String status = 'idle',
+          bool background = false,
+        }) => SessionInfo.fromJson({
+          'id': id,
+          'provider': provider,
+          'name': 'Name $id',
+          'projectPath': '/tmp/test',
+          'status': status,
+          'waitingForBackground': background,
+          'botOrigin': {'botId': 'bot', 'operationId': 'start-$id'},
+        });
+
+        final workers = [
+          providerWorker('err', provider: 'codex', status: 'error'),
+          providerWorker('run', provider: 'claude', status: 'running'),
+          providerWorker('unseen', provider: 'antigravity', status: 'idle'),
+          providerWorker('idle', provider: 'codex', status: 'idle'),
+        ];
+        final group = runningGroups(
+          workers,
+          hideWorkers: false,
+          prioritizePins: false,
+          pinnedSessionKeys: const {},
+          pinnedProjectPaths: const {},
+        ).single;
+
+        for (final theme in [AppTheme.darkTheme, AppTheme.lightTheme]) {
+          final isDark = theme.brightness == Brightness.dark;
+          final appColors = theme.extension<AppColors>()!;
+          final expectedStatusColors = {
+            'err': appColors.statusApproval,
+            'run': appColors.statusRunning,
+            'unseen': theme.colorScheme.onSurface,
+            'idle': appColors.statusIdle,
+          };
+          final expectedProviders = {
+            'err': Provider.codex,
+            'run': Provider.claude,
+            'unseen': Provider.antigravity,
+            'idle': Provider.codex,
+          };
+
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('en'),
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: Scaffold(
+                body: WorkerGroupCard(
+                  group: group,
+                  expanded: false,
+                  showSummary: true,
+                  unseenSessionIds: const {'unseen'},
+                  selectedSessionId: 'run',
+                  onToggle: () {},
+                  onOpenWorker: (_) {},
+                  cardBuilder: (_, {bool isGroupParent = false}) =>
+                      const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+
+          for (final id in expectedStatusColors.keys) {
+            final pillFinder = key('worker_pill_$id');
+            final statusColor = expectedStatusColors[id]!;
+            final providerStyle = providerStyleOf(
+              theme.colorScheme,
+              expectedProviders[id]!,
+            );
+            final material = tester.widget<Material>(
+              find
+                  .ancestor(
+                    of: pillFinder,
+                    matching: find.byWidgetPredicate(
+                      (w) => w is Material && w.shape is StadiumBorder,
+                    ),
+                  )
+                  .first,
+            );
+            final side = (material.shape! as StadiumBorder).side;
+            if (id == 'run') {
+              expect(side.color, statusColor);
+              expect(side.width, 1.6);
+            } else {
+              expect(
+                side.color,
+                statusColor.withValues(alpha: isDark ? 0.42 : 0.32),
+              );
+              expect(side.width, 1);
+              expect(side.color, isNot(providerStyle.border));
+            }
+
+            final dot = tester.widget<SessionStatusDot>(
+              find.descendant(
+                of: pillFinder,
+                matching: find.byType(SessionStatusDot),
+              ),
+            );
+            expect(dot.color, statusColor);
+
+            final icon = tester.widget<ProviderIcon>(
+              find.descendant(
+                of: pillFinder,
+                matching: find.byType(ProviderIcon),
+              ),
+            );
+            expect(icon.color, providerStyle.foreground);
+          }
+        }
+      },
+    );
   });
 
   group('HomeContent skeleton', () {
