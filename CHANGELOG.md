@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.244.0] - 2026-12-26
+
+### Changed
+
+- The worker summary icon, count, and worker borders in the session list are now colored by worker status, so you can spot workers that need attention or are working at a glance.
+- Workers started by a session now show a workers icon in the history instead of the parent session's agent icon.
+
 ## [1.243.0] - 2026-12-26
 
 ### Changed
