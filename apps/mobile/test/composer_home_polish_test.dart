@@ -5,6 +5,7 @@ import 'package:ccpocket/features/bots/bot_icon.dart';
 import 'package:ccpocket/features/session_list/session_list_screen.dart';
 import 'package:ccpocket/features/session_list/widgets/section_header.dart';
 import 'package:ccpocket/features/session_list/widgets/session_list_app_bar.dart';
+import 'package:ccpocket/features/session_list/widgets/worker_visibility.dart';
 import 'package:ccpocket/features/settings/models/settings_catalog.dart';
 import 'package:ccpocket/features/settings/state/settings_state.dart';
 import 'package:ccpocket/features/settings/widgets/settings_category_visuals.dart';
@@ -450,6 +451,119 @@ void main() {
         );
       },
     );
+
+    test('descendantWorkersOf collects nested workers in leaf-first order and guards cycles', () {
+      SessionInfo make({
+        required String id,
+        String provider = 'claude',
+        String? claudeSessionId,
+        WorkerOrigin? workerOrigin,
+      }) => SessionInfo(
+        id: id,
+        provider: provider,
+        claudeSessionId: claudeSessionId,
+        workerOrigin: workerOrigin,
+        projectPath: '/tmp/ccpocket',
+        status: 'idle',
+        createdAt: '2026-01-01T00:00:00Z',
+        lastActivityAt: '2026-01-01T00:00:00Z',
+      );
+
+      final parent = make(id: 'p1', claudeSessionId: 'conv-p1');
+      final childById = make(
+        id: 'w1',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'p1',
+        ),
+      );
+      final grandchild = make(
+        id: 'w1-1',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'w1',
+        ),
+      );
+      final childByConv = make(
+        id: 'w2',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentConversationId: 'conv-p1',
+        ),
+      );
+      final botWorker = make(
+        id: 'bw1',
+        workerOrigin: const WorkerOrigin.bot(
+          BotOrigin(botId: 'bot-1', operationId: 'op-1'),
+        ),
+      );
+
+      final descendants = descendantWorkersOf(parent, [
+        parent,
+        childById,
+        grandchild,
+        childByConv,
+        botWorker,
+      ]);
+      expect(descendants.map((s) => s.id).toList(), ['w1-1', 'w1', 'w2']);
+
+      // Cycle guard: two sessions pointing to each other terminate cleanly.
+      final cycA = make(
+        id: 'cyc-a',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'cyc-b',
+        ),
+      );
+      final cycB = make(
+        id: 'cyc-b',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'cyc-a',
+        ),
+      );
+      expect(descendantWorkersOf(cycA, [cycA, cycB]).map((s) => s.id), [
+        'cyc-b',
+      ]);
+    });
+
+    test('sessionNeedsStopConfirmation flags idle parent when any descendant worker is active', () {
+      SessionInfo make({
+        required String id,
+        String status = 'idle',
+        int backgroundTaskCount = 0,
+      }) => SessionInfo(
+        id: id,
+        projectPath: '/tmp/ccpocket',
+        status: status,
+        backgroundTaskCount: backgroundTaskCount,
+        createdAt: '2026-01-01T00:00:00Z',
+        lastActivityAt: '2026-01-01T00:00:00Z',
+      );
+
+      final idleParent = make(id: 'p1');
+      expect(
+        sessionNeedsStopConfirmation(
+          idleParent,
+          descendantWorkers: [make(id: 'w1')],
+        ),
+        isFalse,
+      );
+      expect(
+        sessionNeedsStopConfirmation(
+          idleParent,
+          descendantWorkers: [make(id: 'w1', status: 'running')],
+        ),
+        isTrue,
+      );
+      expect(
+        sessionNeedsStopConfirmation(
+          idleParent,
+          descendantWorkers: [make(id: 'w1', backgroundTaskCount: 1)],
+        ),
+        isTrue,
+      );
+    });
 
     testWidgets(
       'SessionListSliverAppBar and SessionListPaneHeader omit gallery button',

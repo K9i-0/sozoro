@@ -3256,6 +3256,307 @@ void main() {
     },
   );
 
+  testWidgets(
+    'stopping an idle parent stops idle descendant workers without confirmation',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bridge = _MockBridgeService();
+      final settingsCubit = await _createSettingsCubit(bridge);
+      final draftService = DraftService(await SharedPreferences.getInstance());
+      final revenueCatService = _FakeRevenueCatService();
+      final supportBannerService = await _createSupportBannerService();
+      final shellKey = GlobalKey<WorkspaceShellScreenState>();
+      final parent = SessionInfo(
+        id: 'parent-idle-1',
+        provider: Provider.claude.value,
+        projectPath: '/Users/demo/project-parent',
+        status: 'idle',
+        createdAt: '2025-01-01T00:00:00Z',
+        lastActivityAt: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+      );
+      final worker = SessionInfo(
+        id: 'worker-idle-1',
+        provider: Provider.claude.value,
+        projectPath: '/Users/demo/project-parent',
+        status: 'idle',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'parent-idle-1',
+        ),
+        createdAt: '2025-01-01T00:00:00Z',
+        lastActivityAt: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+      );
+      final grandchild = SessionInfo(
+        id: 'grandchild-idle-1',
+        provider: Provider.claude.value,
+        projectPath: '/Users/demo/project-parent',
+        status: 'idle',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'worker-idle-1',
+        ),
+        createdAt: '2025-01-01T00:00:00Z',
+        lastActivityAt: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+      );
+
+      await tester.pumpWidget(
+        _buildWorkspaceApp(
+          bridge: bridge,
+          settingsCubit: settingsCubit,
+          draftService: draftService,
+          revenueCatService: revenueCatService,
+          supportBannerService: supportBannerService,
+          shellKey: shellKey,
+        ),
+      );
+      await _pumpUi(tester);
+
+      bridge.emitSessions([parent, worker, grandchild]);
+      await _pumpUi(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('running_session_parent-idle-1')),
+          matching: find.byKey(const ValueKey('running_session_stop_button')),
+        ),
+      );
+      await _pumpUi(tester);
+
+      expect(
+        find.byKey(const ValueKey('confirm_stop_session_button')),
+        findsNothing,
+      );
+      expect(bridge.stoppedSessionIds, [
+        'grandchild-idle-1',
+        'worker-idle-1',
+        'parent-idle-1',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'stopping a parent with an active worker confirms and stops all together',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bridge = _MockBridgeService();
+      final settingsCubit = await _createSettingsCubit(bridge);
+      final draftService = DraftService(await SharedPreferences.getInstance());
+      final revenueCatService = _FakeRevenueCatService();
+      final supportBannerService = await _createSupportBannerService();
+      final shellKey = GlobalKey<WorkspaceShellScreenState>();
+      final parent = SessionInfo(
+        id: 'parent-1',
+        provider: Provider.claude.value,
+        projectPath: '/Users/demo/project-parent',
+        status: 'idle',
+        createdAt: '2025-01-01T00:00:00Z',
+        lastActivityAt: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+      );
+      final activeWorker = SessionInfo(
+        id: 'worker-active-1',
+        provider: Provider.claude.value,
+        projectPath: '/Users/demo/project-parent',
+        status: 'running',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'parent-1',
+        ),
+        createdAt: '2025-01-01T00:00:00Z',
+        lastActivityAt: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+      );
+
+      await tester.pumpWidget(
+        _buildWorkspaceApp(
+          bridge: bridge,
+          settingsCubit: settingsCubit,
+          draftService: draftService,
+          revenueCatService: revenueCatService,
+          supportBannerService: supportBannerService,
+          shellKey: shellKey,
+        ),
+      );
+      await _pumpUi(tester);
+
+      bridge.emitSessions([parent, activeWorker]);
+      await _pumpUi(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('running_session_parent-1')),
+          matching: find.byKey(const ValueKey('running_session_stop_button')),
+        ),
+      );
+      await _pumpUi(tester);
+
+      expect(
+        find.byKey(const ValueKey('confirm_stop_session_button')),
+        findsOneWidget,
+      );
+      expect(bridge.stoppedSessionIds, isEmpty);
+
+      await tester.tap(
+        find.byKey(const ValueKey('confirm_stop_session_button')),
+      );
+      await _pumpUi(tester);
+
+      expect(bridge.stoppedSessionIds, ['worker-active-1', 'parent-1']);
+    },
+  );
+
+  testWidgets('long-press menu offers stopping parent while keeping workers', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final bridge = _MockBridgeService();
+    final settingsCubit = await _createSettingsCubit(bridge);
+    final draftService = DraftService(await SharedPreferences.getInstance());
+    final revenueCatService = _FakeRevenueCatService();
+    final supportBannerService = await _createSupportBannerService();
+    final shellKey = GlobalKey<WorkspaceShellScreenState>();
+    final parent = SessionInfo(
+      id: 'parent-keep-1',
+      provider: Provider.claude.value,
+      projectPath: '/Users/demo/project-parent',
+      status: 'idle',
+      createdAt: '2025-01-01T00:00:00Z',
+      lastActivityAt: '2025-01-01T00:00:00Z',
+      gitBranch: 'main',
+    );
+    final worker = SessionInfo(
+      id: 'worker-keep-1',
+      provider: Provider.claude.value,
+      projectPath: '/Users/demo/project-parent',
+      status: 'running',
+      workerOrigin: const WorkerOrigin.session(
+        provider: Provider.claude,
+        parentSessionId: 'parent-keep-1',
+      ),
+      createdAt: '2025-01-01T00:00:00Z',
+      lastActivityAt: '2025-01-01T00:00:00Z',
+      gitBranch: 'main',
+    );
+
+    await tester.pumpWidget(
+      _buildWorkspaceApp(
+        bridge: bridge,
+        settingsCubit: settingsCubit,
+        draftService: draftService,
+        revenueCatService: revenueCatService,
+        supportBannerService: supportBannerService,
+        shellKey: shellKey,
+      ),
+    );
+    await _pumpUi(tester);
+
+    bridge.emitSessions([parent, worker]);
+    await _pumpUi(tester);
+
+    await tester.longPress(
+      find.byKey(const ValueKey('running_session_parent-keep-1')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final keepWorkersItem = find.text('Stop (keep workers)');
+    expect(keepWorkersItem, findsOneWidget);
+
+    await tester.tap(keepWorkersItem);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(bridge.stoppedSessionIds, ['parent-keep-1']);
+  });
+
+  testWidgets(
+    'swiping a parent with an active worker confirms before stopping all',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bridge = _MockBridgeService();
+      final settingsCubit = await _createSettingsCubit(bridge);
+      final draftService = DraftService(await SharedPreferences.getInstance());
+      final revenueCatService = _FakeRevenueCatService();
+      final supportBannerService = await _createSupportBannerService();
+      final shellKey = GlobalKey<WorkspaceShellScreenState>();
+      final parent = SessionInfo(
+        id: 'swipe-parent-1',
+        provider: Provider.claude.value,
+        projectPath: '/Users/demo/project-swipe-parent',
+        status: 'idle',
+        createdAt: '2025-01-01T00:00:00Z',
+        lastActivityAt: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+      );
+      final activeWorker = SessionInfo(
+        id: 'swipe-worker-active-1',
+        provider: Provider.claude.value,
+        projectPath: '/Users/demo/project-swipe-parent',
+        status: 'running',
+        workerOrigin: const WorkerOrigin.session(
+          provider: Provider.claude,
+          parentSessionId: 'swipe-parent-1',
+        ),
+        createdAt: '2025-01-01T00:00:00Z',
+        lastActivityAt: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+      );
+
+      await tester.pumpWidget(
+        _buildWorkspaceApp(
+          bridge: bridge,
+          settingsCubit: settingsCubit,
+          draftService: draftService,
+          revenueCatService: revenueCatService,
+          supportBannerService: supportBannerService,
+          shellKey: shellKey,
+        ),
+      );
+      await _pumpUi(tester);
+
+      bridge.emitSessions([parent, activeWorker]);
+      await _pumpUi(tester);
+
+      await tester.drag(
+        find.byKey(const ValueKey('running_session_swipe-parent-1')),
+        const Offset(-200, 0),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final swipeStop = find.byKey(
+        const ValueKey('running_session_swipe_stop_swipe-parent-1'),
+      );
+      expect(swipeStop, findsOneWidget);
+
+      await tester.tap(swipeStop);
+      await _pumpUi(tester);
+
+      expect(
+        find.byKey(const ValueKey('confirm_stop_session_button')),
+        findsOneWidget,
+      );
+      expect(bridge.stoppedSessionIds, isEmpty);
+
+      await tester.tap(
+        find.byKey(const ValueKey('confirm_stop_session_button')),
+      );
+      await _pumpUi(tester);
+
+      expect(bridge.stoppedSessionIds, [
+        'swipe-worker-active-1',
+        'swipe-parent-1',
+      ]);
+    },
+  );
+
   Future<WorkspaceShellScreenState> openWorkerChat(
     WidgetTester tester,
     _WorkerBridge bridge,

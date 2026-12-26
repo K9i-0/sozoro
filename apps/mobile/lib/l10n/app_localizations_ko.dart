@@ -5552,6 +5552,25 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 세션은 현재 실행 중이며 백그라운드 작업도 남아 있습니다. 중지하시겠습니까?';
 
   @override
+  String get stopSessionConfirmWorkers =>
+      '이 세션에 실행 중인 워커가 남아 있습니다. 워커도 함께 중지하시겠습니까?';
+
+  @override
+  String get stopSessionConfirmActiveAndWorkers =>
+      '이 세션은 현재 실행 중이며 실행 중인 워커도 남아 있습니다. 워커도 함께 중지하시겠습니까?';
+
+  @override
+  String get stopSessionConfirmBackgroundAndWorkers =>
+      '이 세션에 실행 중인 백그라운드 작업과 워커가 남아 있습니다. 워커도 함께 중지하시겠습니까?';
+
+  @override
+  String get stopSessionConfirmActiveBackgroundAndWorkers =>
+      '이 세션은 현재 실행 중이며 백그라운드 작업과 실행 중인 워커도 남아 있습니다. 워커도 함께 중지하시겠습니까?';
+
+  @override
+  String get stopSessionKeepWorkers => '워커를 남기고 중지';
+
+  @override
   String get settingsCategoryGallerySummary => '저장된 이미지 및 스크린샷';
 
   @override

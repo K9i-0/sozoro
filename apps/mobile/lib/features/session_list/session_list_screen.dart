@@ -76,15 +76,24 @@ import '../../widgets/app_toast.dart';
 
 // ---- Testable helpers (top-level) ----
 
-/// Whether stopping [session] should ask for user confirmation first.
-///
-/// Confirmation is requested when the session is actively working or waiting
-/// for user input, or when background tasks/agents are still running.
-bool sessionNeedsStopConfirmation(SessionInfo session) {
+bool _sessionIsActiveOrHasBackground(SessionInfo session) {
   final visualStatus = session.visualStatus;
   return visualStatus.primary != SessionPrimaryStatus.ready ||
       session.backgroundTaskCount > 0 ||
       session.backgroundAgentCount > 0;
+}
+
+/// Whether stopping [session] should ask for user confirmation first.
+///
+/// Confirmation is requested when the session is actively working or waiting
+/// for user input, when background tasks/agents are still running, or when
+/// any descendant worker is active.
+bool sessionNeedsStopConfirmation(
+  SessionInfo session, {
+  Iterable<SessionInfo> descendantWorkers = const [],
+}) {
+  if (_sessionIsActiveOrHasBackground(session)) return true;
+  return descendantWorkers.any(_sessionIsActiveOrHasBackground);
 }
 
 /// Project name → session count, preserving first-seen order.
@@ -1771,6 +1780,8 @@ class _SessionListScreenState extends State<SessionListScreen>
     Offset? position,
   ]) async {
     final l = AppLocalizations.of(context);
+    final sessions = context.read<ActiveSessionsCubit>().state;
+    final hasWorkers = descendantWorkersOf(session, sessions).isNotEmpty;
     final action = await showAdaptiveActionMenu<String>(
       context: context,
       position: position,
@@ -1786,6 +1797,13 @@ class _SessionListScreenState extends State<SessionListScreen>
           label: l.stopSession,
           destructive: true,
         ),
+        if (hasWorkers)
+          AdaptiveActionMenuItem(
+            value: 'stop_keep_workers',
+            icon: Icons.stop_circle_outlined,
+            label: l.stopSessionKeepWorkers,
+            destructive: true,
+          ),
       ],
     );
     if (action == null || !mounted) return;
@@ -1796,7 +1814,12 @@ class _SessionListScreenState extends State<SessionListScreen>
     }
 
     if (action == 'stop') {
-      _stopSessionImmediately(session.id);
+      await _stopSessionFromExplicitAction(session.id);
+      return;
+    }
+
+    if (action == 'stop_keep_workers') {
+      _stopSingleSessionImmediately(session.id);
     }
   }
 
@@ -2259,11 +2282,12 @@ class _SessionListScreenState extends State<SessionListScreen>
     });
   }
 
-  void _stopSessionImmediately(String sessionId) {
+  void _stopSingleSessionImmediately(String sessionId) {
     context.read<BridgeService>().stopSession(sessionId);
   }
 
-  Future<void> _stopSession(String sessionId) async {
+  void _stopSessionWithWorkersImmediately(String sessionId) {
+    final bridge = context.read<BridgeService>();
     final sessions = context.read<ActiveSessionsCubit>().state;
     SessionInfo? target;
     for (final session in sessions) {
@@ -2272,27 +2296,71 @@ class _SessionListScreenState extends State<SessionListScreen>
         break;
       }
     }
-    if (target != null && sessionNeedsStopConfirmation(target)) {
-      final confirmed = await _confirmStopSession(target);
-      if (!confirmed || !mounted) return;
+    if (target != null) {
+      for (final worker in descendantWorkersOf(target, sessions)) {
+        bridge.stopSession(worker.id);
+      }
     }
-    _stopSessionImmediately(sessionId);
+    bridge.stopSession(sessionId);
   }
 
-  Future<bool> _confirmStopSession(SessionInfo session) async {
+  Future<void> _stopSessionFromExplicitAction(String sessionId) =>
+      _stopSession(sessionId, confirmParentState: false);
+
+  Future<void> _stopSession(
+    String sessionId, {
+    bool confirmParentState = true,
+  }) async {
+    final sessions = context.read<ActiveSessionsCubit>().state;
+    SessionInfo? target;
+    for (final session in sessions) {
+      if (session.id == sessionId) {
+        target = session;
+        break;
+      }
+    }
+    if (target != null) {
+      final workers = descendantWorkersOf(target, sessions);
+      final hasActiveWorkers = workers.any(_sessionIsActiveOrHasBackground);
+      final needsConfirm = confirmParentState
+          ? sessionNeedsStopConfirmation(target, descendantWorkers: workers)
+          : hasActiveWorkers;
+      if (needsConfirm) {
+        final confirmed = await _confirmStopSession(
+          target,
+          includeParentState: confirmParentState,
+          hasActiveWorkers: hasActiveWorkers,
+        );
+        if (!confirmed || !mounted) return;
+      }
+    }
+    _stopSessionWithWorkersImmediately(sessionId);
+  }
+
+  Future<bool> _confirmStopSession(
+    SessionInfo session, {
+    bool includeParentState = true,
+    bool hasActiveWorkers = false,
+  }) async {
     final l = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final visualStatus = session.visualStatus;
     final isActive =
-        visualStatus.primary == SessionPrimaryStatus.working ||
-        visualStatus.primary == SessionPrimaryStatus.needsYou;
+        includeParentState &&
+        (visualStatus.primary == SessionPrimaryStatus.working ||
+            visualStatus.primary == SessionPrimaryStatus.needsYou);
     final hasBackgroundTasks =
-        session.backgroundTaskCount > 0 || session.backgroundAgentCount > 0;
-    final message = switch ((isActive, hasBackgroundTasks)) {
-      (true, true) => l.stopSessionConfirmActiveAndBackground,
-      (true, false) => l.stopSessionConfirmActive,
-      (false, true) => l.stopSessionConfirmBackground,
-      (false, false) => l.stopSessionConfirmActive,
+        includeParentState &&
+        (session.backgroundTaskCount > 0 || session.backgroundAgentCount > 0);
+    final message = switch ((isActive, hasBackgroundTasks, hasActiveWorkers)) {
+      (true, true, true) => l.stopSessionConfirmActiveBackgroundAndWorkers,
+      (true, true, false) => l.stopSessionConfirmActiveAndBackground,
+      (true, false, true) => l.stopSessionConfirmActiveAndWorkers,
+      (true, false, false) => l.stopSessionConfirmActive,
+      (false, true, true) => l.stopSessionConfirmBackgroundAndWorkers,
+      (false, true, false) => l.stopSessionConfirmBackground,
+      (false, false, true) => l.stopSessionConfirmWorkers,
+      (false, false, false) => l.stopSessionConfirmActive,
     };
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2922,7 +2990,7 @@ class _SessionListScreenState extends State<SessionListScreen>
                     approvalsReviewer: approvalsReviewer,
                   ),
               onStopSession: _stopSession,
-              onStopSessionImmediately: _stopSessionImmediately,
+              onStopSessionImmediately: _stopSessionFromExplicitAction,
               onCancelOfflinePendingAction: (actionId) =>
                   unawaited(bridge.cancelOfflinePendingAction(actionId)),
               onApprovePermission:

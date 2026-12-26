@@ -5733,6 +5733,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'This session is currently active and has running background tasks. Are you sure you want to stop it?';
 
   @override
+  String get stopSessionConfirmWorkers =>
+      'This session still has active workers. Are you sure you want to stop it along with its workers?';
+
+  @override
+  String get stopSessionConfirmActiveAndWorkers =>
+      'This session is currently active and still has active workers. Are you sure you want to stop it along with its workers?';
+
+  @override
+  String get stopSessionConfirmBackgroundAndWorkers =>
+      'This session still has running background tasks and active workers. Are you sure you want to stop it along with its workers?';
+
+  @override
+  String get stopSessionConfirmActiveBackgroundAndWorkers =>
+      'This session is currently active and still has running background tasks and active workers. Are you sure you want to stop it along with its workers?';
+
+  @override
+  String get stopSessionKeepWorkers => 'Stop (keep workers)';
+
+  @override
   String get settingsCategoryGallerySummary => 'Saved images and screenshots';
 
   @override

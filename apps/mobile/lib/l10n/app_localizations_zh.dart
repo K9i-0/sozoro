@@ -5450,6 +5450,24 @@ class AppLocalizationsZh extends AppLocalizations {
       '此会话当前正在运行，且仍有正在运行的后台任务。确定要停止吗？';
 
   @override
+  String get stopSessionConfirmWorkers => '此会话仍有正在运行的工作会话。确定要连同工作会话一起停止吗？';
+
+  @override
+  String get stopSessionConfirmActiveAndWorkers =>
+      '此会话当前正在运行，且仍有正在运行的工作会话。确定要连同工作会话一起停止吗？';
+
+  @override
+  String get stopSessionConfirmBackgroundAndWorkers =>
+      '此会话仍有正在运行的后台任务和工作会话。确定要连同工作会话一起停止吗？';
+
+  @override
+  String get stopSessionConfirmActiveBackgroundAndWorkers =>
+      '此会话当前正在运行，且仍有正在运行的后台任务和工作会话。确定要连同工作会话一起停止吗？';
+
+  @override
+  String get stopSessionKeepWorkers => '保留工作会话并停止';
+
+  @override
   String get settingsCategoryGallerySummary => '已保存的图片和截图';
 
   @override

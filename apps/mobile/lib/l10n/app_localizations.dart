@@ -10205,6 +10205,36 @@ abstract class AppLocalizations {
   /// **'このセッションは稼働中で、実行中のバックグラウンドタスクも残っています。停止してもよろしいですか？'**
   String get stopSessionConfirmActiveAndBackground;
 
+  /// No description provided for @stopSessionConfirmWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'このセッションには稼働中のワーカーが残っています。ワーカーも含めて停止してもよろしいですか？'**
+  String get stopSessionConfirmWorkers;
+
+  /// No description provided for @stopSessionConfirmActiveAndWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'このセッションは稼働中で、稼働中のワーカーも残っています。ワーカーも含めて停止してもよろしいですか？'**
+  String get stopSessionConfirmActiveAndWorkers;
+
+  /// No description provided for @stopSessionConfirmBackgroundAndWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'このセッションには実行中のバックグラウンドタスクと稼働中のワーカーが残っています。ワーカーも含めて停止してもよろしいですか？'**
+  String get stopSessionConfirmBackgroundAndWorkers;
+
+  /// No description provided for @stopSessionConfirmActiveBackgroundAndWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'このセッションは稼働中で、実行中のバックグラウンドタスクと稼働中のワーカーも残っています。ワーカーも含めて停止してもよろしいですか？'**
+  String get stopSessionConfirmActiveBackgroundAndWorkers;
+
+  /// No description provided for @stopSessionKeepWorkers.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーを残して停止'**
+  String get stopSessionKeepWorkers;
+
   /// No description provided for @settingsCategoryGallerySummary.
   ///
   /// In ja, this message translates to:

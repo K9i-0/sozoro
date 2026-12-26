@@ -5513,6 +5513,25 @@ class AppLocalizationsJa extends AppLocalizations {
       'このセッションは稼働中で、実行中のバックグラウンドタスクも残っています。停止してもよろしいですか？';
 
   @override
+  String get stopSessionConfirmWorkers =>
+      'このセッションには稼働中のワーカーが残っています。ワーカーも含めて停止してもよろしいですか？';
+
+  @override
+  String get stopSessionConfirmActiveAndWorkers =>
+      'このセッションは稼働中で、稼働中のワーカーも残っています。ワーカーも含めて停止してもよろしいですか？';
+
+  @override
+  String get stopSessionConfirmBackgroundAndWorkers =>
+      'このセッションには実行中のバックグラウンドタスクと稼働中のワーカーが残っています。ワーカーも含めて停止してもよろしいですか？';
+
+  @override
+  String get stopSessionConfirmActiveBackgroundAndWorkers =>
+      'このセッションは稼働中で、実行中のバックグラウンドタスクと稼働中のワーカーも残っています。ワーカーも含めて停止してもよろしいですか？';
+
+  @override
+  String get stopSessionKeepWorkers => 'ワーカーを残して停止';
+
+  @override
   String get settingsCategoryGallerySummary => '保存された画像とスクリーンショット';
 
   @override

@@ -47,6 +47,42 @@ WorkerOrigin? _originOf(SessionInfo session) {
   return bot == null ? null : WorkerOrigin.bot(bot);
 }
 
+/// Whether [worker] was directly started by [parent].
+bool isDirectWorkerOf(SessionInfo worker, SessionInfo parent) {
+  final origin = _originOf(worker);
+  if (origin == null || origin.bot != null) return false;
+  return origin.parentSessionId == parent.id ||
+      (origin.parentConversationId != null &&
+          parent.claudeSessionId == origin.parentConversationId &&
+          providerFromRaw(parent.provider) == origin.parentProvider);
+}
+
+/// All running workers started by [parent], including nested descendants.
+///
+/// Returned in post-order (leaves before their parents) so stopping in order
+/// avoids transient "(ended)" parent headers.
+List<SessionInfo> descendantWorkersOf(
+  SessionInfo parent,
+  Iterable<SessionInfo> sessions,
+) {
+  final list = sessions.toList(growable: false);
+  final visited = <String>{parent.id};
+  final result = <SessionInfo>[];
+
+  void visit(SessionInfo current) {
+    for (final candidate in list) {
+      if (visited.contains(candidate.id)) continue;
+      if (!isDirectWorkerOf(candidate, current)) continue;
+      visited.add(candidate.id);
+      visit(candidate);
+      result.add(candidate);
+    }
+  }
+
+  visit(parent);
+  return result;
+}
+
 String _originKey(WorkerOrigin origin) => switch (origin.bot) {
   final bot? => 'bot:${bot.botId}',
   _ =>
