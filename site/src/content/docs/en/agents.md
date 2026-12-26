@@ -61,8 +61,8 @@ Integrates with the Google Antigravity CLI (`agy`).
 - **Gemini API key**: set `SOZORO_ANTIGRAVITY_API_KEY` (or configure it in Mac Bridge settings).
 
 ### Notes
-- Supports model and thinking-level selection, plan reviews, image generation, and per-session context/account display.
-- Rewind, fork, message editing, and direct plan-quota fetching are not currently exposed by `agy`.
+- Supports model and thinking-level selection, plan reviews, image generation, PDF/audio/video attachments (`agy` 1.5.27+), forking idle sessions (`agy` 1.5.23+), shared permission rules (`~/.gemini/config/config.json`), and per-session context/account display (plus 5-hour/weekly plan usage via `agy -p /usage` with Google login).
+- Rewind, message editing, and cost display are not currently exposed by `agy`.
 
 ---
 

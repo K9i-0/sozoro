@@ -8,7 +8,7 @@ const version = latestRelease.version;
 
 <BaseLayout
   title="Features — Sozoro"
-  description="Explore Sozoro, the self-hosted, mobile-first ADE: unified Codex, Claude, and Antigravity sessions, one-tap approvals, Git diff review, worktrees, GitHub Issues/PRs, offline queueing, and media previews."
+  description="Explore Sozoro, the self-hosted, mobile-first ADE: unified Codex, Claude, and Antigravity sessions, personal Bots, parallel workers & session messaging, one-tap approvals, Git diff review, worktrees, and offline queueing."
   titleKey="featuresMetaTitle"
   descriptionKey="featuresMetaDesc"
   canonicalPath="/features/"
@@ -20,10 +20,11 @@ const version = latestRelease.version;
         <p class="eyebrow" data-i18n="featuresHeroLabel">Features</p>
         <h1 class="h1-page" data-i18n="featuresHeroTitle">Built as a mobile-first ADE.</h1>
         <p class="lead" data-i18n="featuresHeroDesc">
-          From starting a task on a walk to reviewing a multi-file diff and committing from your phone—every surface is built for a self-hosted agent workflow.
+          From delegating parallel workers through a personal Bot on a walk to reviewing a multi-file diff and committing from your phone—every surface is built for a self-hosted agent workflow.
         </p>
         <nav class="subnav-pills" aria-label="Feature sections">
           <a class="subnav-pill" href="#agents" data-i18n="featNavAgents">3 Agents</a>
+          <a class="subnav-pill" href="#bots-workers" data-i18n="featNavBotsWorkers">Bots &amp; Workers</a>
           <a class="subnav-pill" href="#chat-approvals" data-i18n="featNavChat">Chat &amp; Approvals</a>
           <a class="subnav-pill" href="#git-github" data-i18n="featNavGit">Git &amp; GitHub</a>
           <a class="subnav-pill" href="#workspace" data-i18n="featNavWorkspace">Workspace</a>
@@ -52,7 +53,40 @@ const version = latestRelease.version;
       </div>
       <div class="feature-media" style="display: flex; justify-content: center;">
         <button type="button" class="feature-media-shot" style="max-width: 340px;" data-zoom aria-label="Enlarge running sessions screenshot">
-          <img src="/assets/running-sessions.webp" width="804" height="1748" loading="lazy" alt="Codex, Claude, and Antigravity sessions running side by side" />
+          <img src="/assets/running-sessions.webp" width="804" height="1748" loading="lazy" alt="Codex, Claude, and Antigravity sessions running side by side with Bot stories and grouped workers" />
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1b. Personal Bots, Parallel Workers & Session Messaging -->
+  <section class="section section-border" id="bots-workers">
+    <div class="wrap feature-split is-reverse">
+      <div>
+        <p class="eyebrow" data-i18n="featNavBotsWorkers">Bots &amp; Workers</p>
+        <h2 class="h2" data-i18n="featSecBotsTitle">Personal Bots, parallel workers, and session messaging.</h2>
+        <p class="lead" data-i18n="featSecBotsDesc">
+          Turn individual coding agents into a coordinated local team—without handing your repos to a cloud orchestrator.
+        </p>
+        <ul class="feature-bullets">
+          <li data-i18n="featSecBotsBullet1">Persistent Codex &amp; Antigravity Bots (Stories or Bottom tabs) summarize progress across projects, run recurring schedules, and delegate work to Claude, Codex, or Antigravity workers.</li>
+          <li data-i18n="featSecBotsBullet2">Any regular session can spawn parallel Claude, Codex, or Antigravity workers in isolated git worktrees—grouped inside the parent card with status-colored pills and per-device notification filters.</li>
+          <li data-i18n="featSecBotsBullet3">Mention @sessions (highlighted in each agent’s color, even across projects) so agents can read progress, send messages, or steer replies from the live inbox.</li>
+          <li data-i18n="featSecBotsBullet4">Answer worker permission requests directly in Bot chat, auto-close finished workers, and talk to Codex Bots over optional voice calls.</li>
+        </ul>
+        <div style="margin-top: 20px;">
+          <a class="text-link" href="/docs/bots-and-workers/" data-docs-link="bots-and-workers">
+            <span data-i18n="featSecBotsGuideLink">Read the Bots &amp; Workers guide</span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      </div>
+      <div class="feature-media feature-media-grid">
+        <button type="button" class="feature-media-shot" data-zoom aria-label="Enlarge personal Bot chat screenshot">
+          <img src="/assets/bot-chat.webp" width="804" height="1748" loading="lazy" alt="Personal Bot summarizing multi-session progress and delegating a worker in a git worktree" />
+        </button>
+        <button type="button" class="feature-media-shot" data-zoom aria-label="Enlarge session messaging and parallel worker screenshot">
+          <img src="/assets/session-messaging.webp" width="804" height="1748" loading="lazy" alt="Session chat starting a parallel worker, messaging another session, and showing the live inbox" />
         </button>
       </div>
     </div>
@@ -60,7 +94,7 @@ const version = latestRelease.version;
 
   <!-- 2. Chat & Approvals -->
   <section class="section section-border" id="chat-approvals">
-    <div class="wrap feature-split is-reverse">
+    <div class="wrap feature-split">
       <div>
         <p class="eyebrow" data-i18n="featNavChat">Chat &amp; Approvals</p>
         <h2 class="h2" data-i18n="featSec2Title">Chat-first UX &amp; one-tap approvals.</h2>
@@ -87,7 +121,7 @@ const version = latestRelease.version;
 
   <!-- 3. Git & GitHub -->
   <section class="section section-border" id="git-github">
-    <div class="wrap feature-split">
+    <div class="wrap feature-split is-reverse">
       <div>
         <p class="eyebrow" data-i18n="featNavGit">Git &amp; GitHub</p>
         <h2 class="h2" data-i18n="featSec3Title">Git diffs, line comments, and GitHub Issues.</h2>
@@ -111,7 +145,7 @@ const version = latestRelease.version;
 
   <!-- 4. Multi-pane Workspace -->
   <section class="section section-border" id="workspace">
-    <div class="wrap feature-split is-reverse">
+    <div class="wrap feature-split">
       <div>
         <p class="eyebrow" data-i18n="featNavWorkspace">Workspace</p>
         <h2 class="h2" data-i18n="featSec4Title">Same session on every screen.</h2>
@@ -134,7 +168,7 @@ const version = latestRelease.version;
 
   <!-- 5. Offline & Media -->
   <section class="section section-border" id="resilience-media">
-    <div class="wrap feature-split">
+    <div class="wrap feature-split is-reverse">
       <div>
         <p class="eyebrow" data-i18n="featNavResilience">Offline &amp; Media</p>
         <h2 class="h2" data-i18n="featSec5Title">Resilient networking &amp; built-in media.</h2>
@@ -209,7 +243,19 @@ const version = latestRelease.version;
               <td data-i18n="matrixRowUsage">Session context &amp; plan usage</td>
               <td><span class="check-pill">✓ <span data-i18n="matrixYes">Supported</span></span></td>
               <td><span class="check-pill">✓ <span data-i18n="matrixYes">Supported</span></span></td>
-              <td class="muted-cell" data-i18n="matrixNoteAgyQuota">Context &amp; account info (plan quota in Antigravity)</td>
+              <td class="muted-cell" data-i18n="matrixNoteAgyQuota">Context &amp; 5h/weekly plan usage (Google login)</td>
+            </tr>
+            <tr>
+              <td data-i18n="matrixRowMessaging">Session messaging &amp; parallel workers</td>
+              <td><span class="check-pill">✓ <span data-i18n="matrixYes">Supported</span></span></td>
+              <td><span class="check-pill">✓ <span data-i18n="matrixYes">Supported</span></span></td>
+              <td><span class="check-pill">✓ <span data-i18n="matrixYes">Supported</span></span></td>
+            </tr>
+            <tr>
+              <td data-i18n="matrixRowBots">Personal Bots &amp; delegation</td>
+              <td><span class="check-pill">✓ <span data-i18n="matrixNoteBotCoordinator">Bot brain &amp; delegated worker</span></span></td>
+              <td class="muted-cell" data-i18n="matrixNoteBotWorkerOnly">Delegated worker &amp; chat target</td>
+              <td><span class="check-pill">✓ <span data-i18n="matrixNoteBotCoordinator">Bot brain &amp; delegated worker</span></span></td>
             </tr>
             <tr>
               <td data-i18n="matrixRowImagegen">Image generation in chat</td>
@@ -221,7 +267,7 @@ const version = latestRelease.version;
               <td data-i18n="matrixRowRewind">Rewind / fork / message edit</td>
               <td><span class="check-pill">✓ <span data-i18n="matrixYes">Supported</span></span></td>
               <td><span class="check-pill">✓ <span data-i18n="matrixYes">Supported</span></span></td>
-              <td class="muted-cell" data-i18n="matrixNoteAgyNo">Not exposed by agy CLI</td>
+              <td class="muted-cell" data-i18n="matrixNoteAgyFork">Fork idle sessions (agy 1.5.23+)</td>
             </tr>
             <tr>
               <td data-i18n="matrixRowAuth">Authentication</td>

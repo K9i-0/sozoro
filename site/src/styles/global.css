@@ -973,6 +973,14 @@ pre,
   object-position: center 54%;
 }
 
+.bento-shot.focus-bots img {
+  object-position: center 38%;
+}
+
+.bento-shot.focus-messaging img {
+  object-position: center 52%;
+}
+
 .bento-shot.focus-git img {
   object-position: center 58%;
 }
