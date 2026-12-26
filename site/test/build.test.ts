@@ -202,6 +202,10 @@ describe('prepareAssets and Astro dist output', () => {
       'robots.txt',
       'sitemap.xml',
       'architecture/index.html',
+      'assets/running-sessions.webp',
+      'assets/bot-chat.webp',
+      'assets/session-messaging.webp',
+      'assets/workspace-en.webp',
     ];
     for (const relPath of expectedFiles) {
       expect(fs.existsSync(path.join(distDir, relPath)), `missing ${relPath}`).toBe(true);
