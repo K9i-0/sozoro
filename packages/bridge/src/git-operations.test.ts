@@ -30,6 +30,7 @@ import {
   revertFiles,
   revertHunks,
   gitStatus,
+  gitPush,
   gitLog,
   gitCommitDiff,
 } from "./git-operations.js";
@@ -1109,6 +1110,82 @@ describe("listProjectFilesAndDirectories", () => {
   });
 });
 
+describe("gitPush", () => {
+  let repo: string;
+  let remote: string;
+
+  beforeEach(() => {
+    repo = createTempRepo();
+    remote = createBareRemote();
+    gitCmd(["remote", "add", "origin", remote], repo);
+  });
+  afterEach(() => {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(remote, { recursive: true, force: true });
+  });
+
+  it("pushes the current branch and sets its upstream", () => {
+    const current = gitCmd(["symbolic-ref", "--short", "HEAD"], repo);
+
+    gitPush(repo);
+
+    expect(gitCmd(["rev-parse", `refs/heads/${current}`], remote)).toBe(
+      gitCmd(["rev-parse", "HEAD"], repo),
+    );
+    expect(gitCmd(["rev-parse", "--abbrev-ref", "@{upstream}"], repo)).toBe(
+      `origin/${current}`,
+    );
+  });
+
+  it("pushes a branch that shares its name with a tag", () => {
+    gitCmd(["checkout", "-b", "release/1.0"], repo);
+    gitCmd(["tag", "release/1.0"], repo);
+
+    gitPush(repo);
+
+    expect(
+      gitCmd(["for-each-ref", "--format=%(refname)", "refs/heads"], remote),
+    ).toBe("refs/heads/release/1.0");
+  });
+
+  // The ref name holds an absolute path, which is not a valid one on Windows.
+  it.skipIf(process.platform === "win32")(
+    "refuses a branch named like a push option instead of running its command",
+    () => {
+      // `git clone` checks out a default branch with such a name. With a
+      // local remote, `git push --receive-pack=<command>` runs the command.
+      const marker = join(repo, "receive-pack-ran");
+      const script = join(repo, "receive-pack.sh");
+      writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, {
+        mode: 0o755,
+      });
+      const ref = `refs/heads/--receive-pack=${script}`;
+      gitCmd(["update-ref", ref, gitCmd(["rev-parse", "HEAD"], repo)], repo);
+      gitCmd(["symbolic-ref", "HEAD", ref], repo);
+
+      expect(() => gitPush(repo)).toThrow(/Invalid branch name/);
+      expect(existsSync(marker)).toBe(false);
+      expect(gitCmd(["for-each-ref", "refs/heads"], remote)).toBe("");
+    },
+  );
+
+  it("refuses a branch whose name begins with a dash", () => {
+    const ref = "refs/heads/--mirror";
+    gitCmd(["update-ref", ref, gitCmd(["rev-parse", "HEAD"], repo)], repo);
+    gitCmd(["symbolic-ref", "HEAD", ref], repo);
+
+    expect(() => gitPush(repo)).toThrow("Invalid branch name: --mirror");
+    expect(gitCmd(["for-each-ref", "refs/heads"], remote)).toBe("");
+  });
+
+  it("refuses a detached HEAD", () => {
+    gitCmd(["checkout", "--detach"], repo);
+
+    expect(() => gitPush(repo)).toThrow("HEAD is not on a branch");
+    expect(gitCmd(["for-each-ref", "refs/heads"], remote)).toBe("");
+  });
+});
+
 // ---- Phase 3: Branch Operations ----
 
 describe("listBranches", () => {
@@ -1308,6 +1385,18 @@ describe("createBranch", () => {
     createBranch(repo, "dup-branch", false);
     expect(() => createBranch(repo, "dup-branch", false)).toThrow();
   });
+
+  it("refuses a name git would read as an option", () => {
+    const before = gitCmd(["for-each-ref", "refs/heads"], repo);
+
+    // `git branch --show-current` succeeds without creating anything.
+    expect(() => createBranch(repo, "--show-current", false)).toThrow(
+      "Invalid branch name: --show-current",
+    );
+    expect(() => createBranch(repo, "-f", true)).toThrow(/Invalid branch name/);
+    expect(() => createBranch(repo, "", false)).toThrow(/Invalid branch name/);
+    expect(gitCmd(["for-each-ref", "refs/heads"], repo)).toBe(before);
+  });
 });
 
 describe("checkoutBranch", () => {
@@ -1330,6 +1419,20 @@ describe("checkoutBranch", () => {
 
   it("throws for non-existent branch", () => {
     expect(() => checkoutBranch(repo, "nonexistent")).toThrow();
+  });
+
+  it("refuses a name git would read as an option", () => {
+    writeFileSync(join(repo, "initial.txt"), "uncommitted\n");
+    const current = gitCmd(["symbolic-ref", "--short", "HEAD"], repo);
+
+    // `git checkout -f` would discard the uncommitted change.
+    expect(() => checkoutBranch(repo, "-f")).toThrow("Invalid branch name: -f");
+    expect(() => checkoutBranch(repo, "--force")).toThrow(/Invalid branch name/);
+    expect(() => checkoutBranch(repo, "--detach")).toThrow(/Invalid branch name/);
+    expect(readFileSync(join(repo, "initial.txt"), "utf-8")).toBe(
+      "uncommitted\n",
+    );
+    expect(gitCmd(["symbolic-ref", "--short", "HEAD"], repo)).toBe(current);
   });
 });
 

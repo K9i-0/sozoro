@@ -805,11 +805,43 @@ export function toPosixRelativePath(path: string): string {
   return sep === "/" ? path : path.split(sep).join("/");
 }
 
+/**
+ * Refuses a branch name git would read as an option.
+ *
+ * git's own commands do not create a branch whose name begins with `-`, but
+ * `refs/heads/-x` is a valid ref and `git clone` checks out a default branch
+ * named like that. The name can therefore come from a repository, and as a
+ * bare argument `--receive-pack=<command>` or `-f` is an option.
+ */
+function assertBranchName(name: string): void {
+  if (name === "" || name.startsWith("-")) {
+    throw new Error(`Invalid branch name: ${name}`);
+  }
+}
+
+/** The full ref of the branch HEAD is on, e.g. `refs/heads/main`. */
+function currentBranchRef(cwd: string): string {
+  let ref: string;
+  try {
+    ref = git(["symbolic-ref", "--quiet", "HEAD"], cwd);
+  } catch (err) {
+    // Exit status 1 is a detached HEAD; anything else is git's own failure.
+    if ((err as { status?: number }).status !== 1) throw err;
+    throw new Error("HEAD is not on a branch");
+  }
+  const prefix = "refs/heads/";
+  if (!ref.startsWith(prefix)) throw new Error(`HEAD is not on a branch: ${ref}`);
+  assertBranchName(ref.slice(prefix.length));
+  return ref;
+}
+
 /** Push to remote. */
 export function gitPush(projectPath: string): void {
   const cwd = resolveProject(projectPath);
-  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], cwd);
-  execFileSync("git", ["push", "--set-upstream", "origin", branch], {
+  // The branch name is read from the repository. It is pushed as a full ref,
+  // which cannot be taken for an option and names the branch exactly.
+  const ref = currentBranchRef(cwd);
+  execFileSync("git", ["push", "--set-upstream", "origin", ref], {
     cwd,
     encoding: "utf-8",
   });
@@ -897,16 +929,20 @@ export function createBranch(
   checkout?: boolean,
 ): void {
   const cwd = resolveProject(projectPath);
+  assertBranchName(name);
   if (checkout) {
     execFileSync("git", ["checkout", "-b", name], { cwd, encoding: "utf-8" });
   } else {
-    execFileSync("git", ["branch", name], { cwd, encoding: "utf-8" });
+    execFileSync("git", ["branch", "--", name], { cwd, encoding: "utf-8" });
   }
 }
 
 /** Checkout an existing branch. */
 export function checkoutBranch(projectPath: string, branch: string): void {
   const cwd = resolveProject(projectPath);
+  // The name check is the only guard here: before git 2.44, `git checkout
+  // --end-of-options <branch>` reads <branch> as a path.
+  assertBranchName(branch);
   execFileSync("git", ["checkout", branch], { cwd, encoding: "utf-8" });
 }
 
@@ -1069,10 +1105,11 @@ export function gitRemoteStatus(projectPath: string): RemoteStatusResult {
   const branch = currentGitBranch(cwd);
   if (!branch) throw new Error("Not a git repository");
 
-  // Check if upstream is configured
+  // Check if upstream is configured. `@{upstream}` alone is the current
+  // branch's; its name, read from the repository, stays out of the arguments.
   let hasUpstream = false;
   try {
-    git(["rev-parse", "--abbrev-ref", `${branch}@{upstream}`], cwd);
+    git(["rev-parse", "--abbrev-ref", "@{upstream}"], cwd);
     hasUpstream = true;
   } catch {
     return { ahead: 0, behind: 0, branch, hasUpstream: false };
