@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { readFile, writeFile, mkdir, copyFile, stat, unlink, rename } from "node:fs/promises";
-import { join, extname, basename, isAbsolute, resolve } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, writeFile, mkdir, open, unlink, rename } from "node:fs/promises";
+import { join, basename } from "node:path";
 import { homedir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { readImageFile, sniffImageMimeType } from "./image-store.js";
 
 export interface GalleryImageMeta {
   id: string;
@@ -13,6 +14,8 @@ export interface GalleryImageMeta {
   sourcePath: string;
   addedAt: string;
   sizeBytes: number;
+  /** SHA-256 of the stored bytes. Absent on entries from older versions. */
+  contentHash?: string;
 }
 
 export interface GalleryImageInfo {
@@ -38,6 +41,29 @@ const MIME_TYPES: Record<string, string> = {
   ".webp": "image/webp",
 };
 
+const BASE64_SOURCE = "base64_upload";
+
+function extensionForMimeType(mimeType: string): string | undefined {
+  return Object.entries(MIME_TYPES).find(([, mime]) => mime === mimeType)?.[0];
+}
+
+/** False only when the file was read and does not start like an image. */
+async function storedFileIsImage(path: string): Promise<boolean> {
+  try {
+    const file = await open(path, "r");
+    try {
+      const head = Buffer.alloc(12);
+      const { bytesRead } = await file.read(head, 0, head.length, 0);
+      return sniffImageMimeType(head.subarray(0, bytesRead)) !== null;
+    } finally {
+      await file.close();
+    }
+  } catch {
+    // Missing or unreadable: nothing to decide, leave the entry alone.
+    return true;
+  }
+}
+
 function projectNameFromPath(projectPath: string): string {
   const parts = projectPath.split("/").filter(Boolean);
   return parts.length > 0 ? parts[parts.length - 1] : projectPath;
@@ -48,27 +74,6 @@ export class GalleryStore {
   /** Serializes index writes so concurrent saves never interleave. */
   private saveChain: Promise<void> = Promise.resolve();
 
-  private async resolveReadablePath(filePath: string, projectPath: string): Promise<string | null> {
-    const candidates: string[] = [];
-    if (isAbsolute(filePath)) {
-      candidates.push(filePath);
-      candidates.push(resolve(projectPath, filePath.replace(/^\/+/, "")));
-    } else {
-      candidates.push(resolve(projectPath, filePath));
-      candidates.push(filePath);
-    }
-
-    for (const candidate of candidates) {
-      try {
-        const st = await stat(candidate);
-        if (st.isFile()) return candidate;
-      } catch {
-        // Try next candidate.
-      }
-    }
-    return null;
-  }
-
   async init(): Promise<void> {
     await mkdir(IMAGES_DIR, { recursive: true });
     try {
@@ -78,6 +83,48 @@ export class GalleryStore {
       // File doesn't exist or is corrupt — start fresh
       this.index = [];
     }
+    await this.removeNonImageCopies();
+  }
+
+  /**
+   * Older versions copied any file that tool output named like an image, so
+   * an existing gallery can hold private files. Drop every copied entry whose
+   * stored file is not an image. Uploads are the only copy and are kept.
+   */
+  private async removeNonImageCopies(): Promise<void> {
+    if (!Array.isArray(this.index)) return;
+    const removed = new Set<GalleryImageMeta>();
+    for (const meta of [...this.index]) {
+      if (meta.contentHash || meta.sourcePath === BASE64_SOURCE) continue;
+      if (typeof meta.filename !== "string" || basename(meta.filename) !== meta.filename) continue;
+      const filePath = join(IMAGES_DIR, meta.filename);
+      if (await storedFileIsImage(filePath)) continue;
+      await unlink(filePath).catch(() => {});
+      removed.add(meta);
+      console.warn(`[gallery] Removed the stored copy of ${meta.sourcePath}: not an image`);
+    }
+    if (removed.size === 0) return;
+    // Filter the live index: images may have been added during the scan.
+    this.index = this.index.filter((meta) => !removed.has(meta));
+    await this.saveIndex();
+    console.warn(
+      `[gallery] Removed ${removed.size} file(s) that an older version copied ` +
+        "from paths in tool output. If one was a credential, rotate it.",
+    );
+  }
+
+  /** The entry already holding these bytes for the same project and session. */
+  private findCopy(
+    projectPath: string,
+    sessionId: string | undefined,
+    contentHash: string,
+  ): GalleryImageMeta | undefined {
+    return this.index.find(
+      (m) =>
+        m.contentHash === contentHash &&
+        m.projectPath === projectPath &&
+        m.sessionId === sessionId,
+    );
   }
 
   private saveIndex(): Promise<void> {
@@ -107,35 +154,47 @@ export class GalleryStore {
     sessionId?: string,
   ): Promise<GalleryImageMeta | null> {
     try {
-      const resolvedPath = await this.resolveReadablePath(filePath, projectPath);
-      if (!resolvedPath) return null;
-      const st = await stat(resolvedPath);
+      // Regular image files only: no symlinks, type taken from the content.
+      const image = await readImageFile(filePath, projectPath);
+      if (!image) return null;
+      const ext = extensionForMimeType(image.mimeType);
+      if (!ext) return null;
 
-      const ext = extname(resolvedPath).toLowerCase();
-      const mimeType = MIME_TYPES[ext];
-      if (!mimeType) return null;
+      // The same image named again (or spelled another way) is one entry.
+      const contentHash = createHash("sha256").update(image.buffer).digest("hex");
+      const existing = this.findCopy(projectPath, sessionId, contentHash);
+      if (existing) return existing;
 
       const id = randomUUID();
       const filename = `${id}${ext}`;
       const destPath = join(IMAGES_DIR, filename);
 
-      await copyFile(resolvedPath, destPath);
+      // Store the bytes that were checked; the source is not opened again.
+      await writeFile(destPath, image.buffer, { mode: 0o600 });
+
+      // Another call may have stored the same image during the write.
+      const concurrent = this.findCopy(projectPath, sessionId, contentHash);
+      if (concurrent) {
+        await unlink(destPath).catch(() => {});
+        return concurrent;
+      }
 
       const meta: GalleryImageMeta = {
         id,
         filename,
-        mimeType,
+        mimeType: image.mimeType,
         projectPath,
         sessionId,
-        sourcePath: resolvedPath,
+        sourcePath: image.path,
         addedAt: new Date().toISOString(),
-        sizeBytes: st.size,
+        sizeBytes: image.buffer.length,
+        contentHash,
       };
 
       this.index.push(meta);
       await this.saveIndex();
 
-      console.log(`[gallery] Added image ${id} from ${basename(resolvedPath)}`);
+      console.log(`[gallery] Added image ${id} from ${basename(image.path)}`);
       return meta;
     } catch (err) {
       console.warn(`[gallery] Failed to add image ${filePath}:`, err);
@@ -155,7 +214,7 @@ export class GalleryStore {
   ): Promise<GalleryImageMeta | null> {
     try {
       // Validate mime type and get extension
-      const ext = Object.entries(MIME_TYPES).find(([, mime]) => mime === mimeType)?.[0];
+      const ext = extensionForMimeType(mimeType);
       if (!ext) {
         console.warn(`[gallery] Unsupported mime type: ${mimeType}`);
         return null;
@@ -175,7 +234,7 @@ export class GalleryStore {
         mimeType,
         projectPath,
         sessionId,
-        sourcePath: "base64_upload",
+        sourcePath: BASE64_SOURCE,
         addedAt: new Date().toISOString(),
         sizeBytes: buffer.length,
       };

@@ -147,21 +147,54 @@ export function bearerToken(req: IncomingMessage): string | null {
 }
 
 /**
- * HTTP endpoints that expose account data or change state and therefore
- * require the API key. `/health` and `/version` stay public for probing;
- * image, media and upload URLs are capability URLs with unguessable IDs.
+ * The only HTTP routes served without the API key, by method and path.
+ *
+ * `/health` and `/version` stay public for probing. The others are capability
+ * URLs: the unguessable ID in the path is the credential, because image
+ * widgets and file transfers cannot attach headers. Their IDs must therefore
+ * only ever be handed out over an authenticated channel, and the patterns
+ * match one ID exactly so that a listing or any other route under the same
+ * prefix is not public by accident.
+ */
+const PUBLIC_HTTP_ROUTES: ReadonlyArray<{
+  methods: readonly string[];
+  path: RegExp;
+}> = [
+  { methods: ["GET"], path: /^\/(?:health|version)$/ },
+  // ImageStore: session images
+  { methods: ["GET", "HEAD"], path: /^\/images\/[a-f0-9-]+$/ },
+  // MediaStore: files registered by an authenticated read_file request
+  { methods: ["GET", "HEAD"], path: /^\/api\/media\/[a-f0-9]{48}$/ },
+  // UploadStore: upload slots prepared over the authenticated WebSocket
+  { methods: ["PUT"], path: /^\/api\/uploads\/[a-f0-9]{48}$/ },
+  // GalleryStore: one image. The list and DELETE on the same path are not public.
+  { methods: ["GET"], path: /^\/api\/gallery\/[a-zA-Z0-9_-]+$/ },
+];
+
+/** Whether [pathname] is served to anyone who can reach the port. */
+function isPublicHttpRoute(
+  method: string | undefined,
+  pathname: string,
+): boolean {
+  if (method === undefined) return false;
+  // CORS preflights carry no credentials; the server answers them itself.
+  if (method === "OPTIONS") return true;
+  return PUBLIC_HTTP_ROUTES.some(
+    (route) => route.methods.includes(method) && route.path.test(pathname),
+  );
+}
+
+/**
+ * Whether an HTTP request needs the API key. Every route does unless it is
+ * listed in [PUBLIC_HTTP_ROUTES], so a route added later (or one this gate has
+ * never heard of) is not exposed by being left out of a list.
  */
 export function httpRouteRequiresAuth(
   method: string | undefined,
   rawUrl: string | undefined,
 ): boolean {
   const pathname = new URL(rawUrl ?? "/", "http://localhost").pathname;
-  if (method === "GET" && (pathname === "/usage" || pathname === "/doctor" || pathname === "/tools")) {
-    return true;
-  }
-  if (method === "POST" && pathname === "/api/gallery/upload") return true;
-  if (method === "DELETE" && pathname.startsWith("/api/gallery/")) return true;
-  return false;
+  return !isPublicHttpRoute(method, pathname);
 }
 
 /** Whether an HTTP request may use a route protected by [apiKey]. */

@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, realpathSync } from "node:fs";
+import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect, vi } from "vitest";
 import sharp from "sharp";
-import { ImageStore } from "./image-store.js";
+import { ImageStore, sniffImageMimeType } from "./image-store.js";
 
 interface ImageResponse {
   statusCode: number;
@@ -194,6 +195,34 @@ describe("ImageStore.extractImagePaths", () => {
     const arr = ["/tmp/a.jpg", "/tmp/b.png"];
     expect(extract(arr)).toEqual(["/tmp/a.jpg", "/tmp/b.png"]);
   });
+
+  it("keeps at most 100 paths from one text", () => {
+    const text = Array.from({ length: 250 }, (_, i) => `/tmp/shot-${i}.png`).join(" ");
+    const paths = extract(text);
+    expect(paths).toHaveLength(100);
+    expect(paths[0]).toBe("/tmp/shot-0.png");
+    expect(paths[99]).toBe("/tmp/shot-99.png");
+  });
+});
+
+describe("sniffImageMimeType", () => {
+  it("recognizes the allowed image types by their signature", () => {
+    expect(sniffImageMimeType(Buffer.from("89504e470d0a1a0a", "hex"))).toBe("image/png");
+    expect(sniffImageMimeType(Buffer.from("ffd8ffe0", "hex"))).toBe("image/jpeg");
+    expect(sniffImageMimeType(Buffer.from("GIF87a"))).toBe("image/gif");
+    expect(sniffImageMimeType(Buffer.from("GIF89a"))).toBe("image/gif");
+    expect(sniffImageMimeType(Buffer.from("RIFF\x24\x00\x00\x00WEBPVP8 ", "latin1"))).toBe(
+      "image/webp",
+    );
+  });
+
+  it("returns null for anything else", () => {
+    expect(sniffImageMimeType(Buffer.alloc(0))).toBeNull();
+    expect(sniffImageMimeType(Buffer.from("89504e47", "hex"))).toBeNull();
+    expect(sniffImageMimeType(Buffer.from("-----BEGIN OPENSSH PRIVATE KEY-----"))).toBeNull();
+    expect(sniffImageMimeType(Buffer.from("RIFF\x24\x00\x00\x00WAVEfmt ", "latin1"))).toBeNull();
+    expect(sniffImageMimeType(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"))).toBeNull();
+  });
 });
 
 describe("ImageStore.registerImages", () => {
@@ -256,6 +285,149 @@ describe("ImageStore.registerImages", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("registers an image outside the project by absolute path", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ccpocket-image-store-"));
+    try {
+      const project = join(root, "project");
+      await mkdir(project);
+      const shot = join(root, "shot.png");
+      await writeFile(shot, Buffer.from("89504e470d0a1a0a", "hex"));
+
+      const refs = await new ImageStore().registerImages([shot], project);
+
+      expect(refs).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "does not read the target of a symlink named like an image",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "ccpocket-image-store-"));
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const project = join(root, "project");
+        await mkdir(join(project, "assets"), { recursive: true });
+        await writeFile(join(root, "secret-key"), "not for the image store");
+        await symlink(join(root, "secret-key"), join(project, "assets", "logo.png"));
+        await writeFile(join(project, "real.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+        await symlink(join(project, "real.png"), join(project, "alias.png"));
+
+        const store = new ImageStore();
+        const refs = await store.registerImages(
+          ["/assets/logo.png", join(project, "assets", "logo.png"), "/alias.png"],
+          project,
+        );
+
+        expect(refs).toEqual([]);
+      } finally {
+        warning.mockRestore();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("rejects non-image content and takes the type from the content", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ccpocket-image-store-"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const jpeg = Buffer.from("ffd8ffe000104a46494600", "hex");
+      await writeFile(join(root, "notes.png"), "plain text in a file named .png");
+      await writeFile(join(root, "photo.png"), jpeg);
+
+      const store = new ImageStore();
+      const refs = await store.registerImages(["/notes.png", "/photo.png"], root);
+
+      expect(refs).toHaveLength(1);
+      expect(refs[0].mimeType).toBe("image/jpeg");
+      const served = await requestImage(store, refs[0].url);
+      expect(served.headers["Content-Type"]).toBe("image/jpeg");
+      expect(served.body).toEqual(jpeg);
+    } finally {
+      warning.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a file over the size limit", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ccpocket-image-store-"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const big = join(root, "big.png");
+      await writeFile(big, Buffer.from("89504e470d0a1a0a", "hex"));
+      await truncate(big, 32 * 1024 * 1024 + 1);
+
+      expect(await new ImageStore().registerImages([big], root)).toEqual([]);
+    } finally {
+      warning.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a project-relative path inside the project", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ccpocket-image-store-"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const project = join(root, "project");
+      const outside = join(root, "outside");
+      await mkdir(project);
+      await mkdir(outside);
+      await writeFile(join(outside, "private.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+      const paths = ["/../outside/private.png"];
+      if (process.platform !== "win32") {
+        // A repository can ship a symlinked directory.
+        await symlink(outside, join(project, "pics"));
+        paths.push("/pics/private.png", join(project, "pics", "private.png"));
+      }
+
+      expect(await new ImageStore().registerImages(paths, project)).toEqual([]);
+    } finally {
+      warning.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "recognizes the project under another spelling of its path",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "ccpocket-image-store-"));
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const project = join(root, "project");
+        const outside = join(root, "outside");
+        await mkdir(project);
+        await mkdir(outside);
+        await writeFile(join(outside, "private.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+        await writeFile(join(project, "inside.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+        await symlink(outside, join(project, "pics"));
+        // Other names for the project directory: a link to it, and where the
+        // platform has them the macOS data volume prefix and, on a
+        // case-insensitive volume, another letter case.
+        await symlink(project, join(root, "other-name"));
+        const spellings = [
+          join(root, "other-name"),
+          "/System/Volumes/Data" + realpathSync(project),
+          project.toUpperCase(),
+        ].filter((spelling) => spelling !== project && existsSync(spelling));
+        expect(spellings).toContain(join(root, "other-name"));
+
+        const store = new ImageStore();
+        for (const spelling of spellings) {
+          expect(
+            await store.registerImages([join(spelling, "pics", "private.png")], project),
+          ).toEqual([]);
+          expect(
+            await store.registerImages([join(spelling, "inside.png")], project),
+          ).toHaveLength(1);
+        }
+      } finally {
+        warning.mockRestore();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("ImageStore.registerFromBase64", () => {

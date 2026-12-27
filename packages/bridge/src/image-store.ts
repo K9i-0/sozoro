@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import { constants, lstat, open, readFile, stat } from "node:fs/promises";
-import { dirname, extname, isAbsolute, resolve } from "node:path";
+import { constants, lstat, open, readlink, realpath, stat } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import sharp from "sharp";
+import { isPathWithinAllowedDirectory } from "./path-utils.js";
 
 export interface ImageRef {
   id: string;
@@ -28,6 +31,9 @@ interface StoredThumbnail {
 // 360° panoramas from image models are often 10-30 MB.
 const MAX_FILE_SIZE = 32 * 1024 * 1024; // 32MB
 const MAX_ENTRIES = 100;
+// Tool output is untrusted text. The store keeps MAX_ENTRIES images, so a
+// longer list of paths could not be shown anyway.
+const MAX_PATHS_PER_TEXT = MAX_ENTRIES;
 // Keeps a run of large images from holding gigabytes in memory.
 const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 const THUMBNAIL_MAX_DIMENSION = 768;
@@ -40,6 +46,224 @@ const MIME_TYPES: Record<string, string> = {
   ".gif": "image/gif",
   ".webp": "image/webp",
 };
+
+// The Bridge's own keys, tokens and settings. Only a project that lives in
+// this directory (a bot workspace) has images to show from it.
+const BRIDGE_STATE_DIR = join(homedir(), ".ccpocket");
+
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+
+/**
+ * Identify an allowed image type from the leading bytes of a file. A file
+ * name is not evidence: tool output can name any file `something.png`.
+ */
+export function sniffImageMimeType(head: Buffer): string | null {
+  if (head.subarray(0, 8).equals(PNG_SIGNATURE)) return "image/png";
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+    return "image/jpeg";
+  }
+  const tag = head.toString("latin1", 0, 12);
+  if (tag.startsWith("GIF87a") || tag.startsWith("GIF89a")) return "image/gif";
+  if (tag.length === 12 && tag.startsWith("RIFF") && tag.endsWith("WEBP")) {
+    return "image/webp";
+  }
+  return null;
+}
+
+/** An image read from disk after the checks in `readImageFile`. */
+export interface ImageFile {
+  /** Resolved path the bytes were read from. */
+  path: string;
+  /** Type found in the content, which may differ from the file extension. */
+  mimeType: string;
+  buffer: Buffer;
+}
+
+/**
+ * Where a path reported by a tool may point: as written, or relative to the
+ * project root. Tool outputs sometimes return project-root-relative paths
+ * with a leading slash (e.g. /images/foo.png); that reading is only for files
+ * in the project, so `..` cannot take it elsewhere.
+ */
+function imagePathCandidates(filePath: string, projectPath?: string): string[] {
+  if (!projectPath) return [resolve(filePath)];
+  const inProject = resolve(projectPath, filePath.replace(/^\/+/, ""));
+  const projectRelative = isPathWithinAllowedDirectory(inProject, projectPath)
+    ? [inProject]
+    : [];
+  return isAbsolute(filePath)
+    ? [resolve(filePath), ...projectRelative]
+    : [...projectRelative, resolve(filePath)];
+}
+
+/**
+ * Device and inode: the same for a file or directory under every spelling of
+ * its path (another letter case, or /System/Volumes/Data/... on macOS).
+ */
+interface FileId {
+  dev: bigint;
+  ino: bigint;
+}
+
+// Inode numbers can be larger than a JS number holds exactly.
+const EXACT = { bigint: true } as const;
+
+function sameFile(a: FileId, b: FileId): boolean {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+/** The directory a path leads to, or null when it leads to none. */
+async function directoryId(path: string): Promise<FileId | null> {
+  try {
+    const info = await stat(path, EXACT);
+    return info.isDirectory() ? info : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A directory and each of its parents up to the root. The path must hold no
+ * symlink; one that appears means the tree changed, and the caller gives up.
+ */
+async function directoryChain(directory: string): Promise<FileId[]> {
+  const chain: FileId[] = [];
+  for (let dir = directory; ; dir = dirname(dir)) {
+    const info = await lstat(dir, EXACT);
+    if (!info.isDirectory()) throw new Error(`Not a directory: ${dir}`);
+    chain.push(info);
+    if (dirname(dir) === dir) return chain;
+  }
+}
+
+/**
+ * Whether a path as written names `target`, or a directory inside it, on the
+ * way to the file. A link among those directories counts by where it leads.
+ */
+async function passesThrough(path: string, target: FileId): Promise<boolean> {
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    const info = await lstat(dir, EXACT);
+    if (info.isSymbolicLink()) {
+      const landing = await directoryChain(await realpath(dir));
+      if (landing.some((id) => sameFile(id, target))) return true;
+    } else if (sameFile(info, target)) {
+      return true;
+    }
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+/**
+ * A repository controls its own tree, including symlinked directories, so a
+ * path that goes through the project must end at a file inside it. Files
+ * outside the project (generated images, screenshots in a temp directory) are
+ * accepted by absolute path, except from the Bridge's own state directory.
+ * Directories are compared by identity, never by name. `openedPath` is where
+ * the opened file is (see `locateOpenedFile`).
+ */
+async function isAllowedImageLocation(
+  path: string,
+  openedPath: string,
+  projectPath?: string,
+): Promise<boolean> {
+  const parents = await directoryChain(dirname(openedPath));
+  const isInside = (directory: FileId | null) =>
+    directory !== null && parents.some((parent) => sameFile(parent, directory));
+  const project = projectPath ? await directoryId(projectPath) : null;
+  if (isInside(project)) return true;
+  if (project && (await passesThrough(path, project))) return false;
+  return !isInside(await directoryId(BRIDGE_STATE_DIR));
+}
+
+// macOS can refuse a symlink in any component of the path. The flag is not in
+// fs.constants and cannot be combined with O_NOFOLLOW. Other systems refuse a
+// symlink in the last component only.
+const O_NOFOLLOW_ANY = 0x20000000;
+const IMAGE_OPEN_FLAGS =
+  constants.O_RDONLY |
+  constants.O_NONBLOCK |
+  (process.platform === "darwin" ? O_NOFOLLOW_ANY : constants.O_NOFOLLOW);
+
+/**
+ * Where the opened file is, as a path without symlinks, or null when that
+ * cannot be established. A directory of `canonicalPath` can be replaced by a
+ * link between resolving the path and opening it, so the resolved path alone
+ * does not say which file was opened.
+ */
+async function locateOpenedFile(
+  file: FileHandle,
+  opened: FileId,
+  path: string,
+  canonicalPath: string,
+): Promise<string | null> {
+  // The open refused every symlink, so the file is where the path says.
+  if (process.platform === "darwin") return canonicalPath;
+  if (process.platform === "linux") {
+    // The kernel reports the location of an open file.
+    try {
+      const reported = await readlink(`/proc/self/fd/${file.fd}`);
+      if (sameFile(await lstat(reported, EXACT), opened)) return reported;
+    } catch {
+      // No /proc: use the check below.
+    }
+  }
+  // Best effort elsewhere: the path must still lead to the opened file. A
+  // directory swapped away and back in between goes unnoticed.
+  const current = await lstat(canonicalPath, EXACT);
+  return sameFile(current, opened) && (await realpath(path)) === canonicalPath
+    ? canonicalPath
+    : null;
+}
+
+async function readImageCandidate(
+  path: string,
+  projectPath?: string,
+): Promise<ImageFile | null> {
+  if (!MIME_TYPES[extname(path).toLowerCase()]) return null;
+  let file: FileHandle | undefined;
+  try {
+    // The name itself must be a regular file, not a symlink. lstat says so on
+    // every platform; the open flags and the inode comparison catch a name
+    // that is replaced after this check. They say nothing about the
+    // directories above it, which `locateOpenedFile` deals with.
+    const before = await lstat(path, EXACT);
+    if (!before.isFile() || Number(before.size) > MAX_FILE_SIZE) return null;
+    const canonicalPath = await realpath(path);
+    file = await open(canonicalPath, IMAGE_OPEN_FLAGS);
+    const opened = await file.stat(EXACT);
+    if (!opened.isFile() || Number(opened.size) > MAX_FILE_SIZE ||
+        !sameFile(opened, before)) return null;
+    // The location is decided for the file that is open, after opening it.
+    const openedPath = await locateOpenedFile(file, opened, path, canonicalPath);
+    if (!openedPath) return null;
+    if (!(await isAllowedImageLocation(path, openedPath, projectPath))) return null;
+    // The type check and every later use share these bytes.
+    const buffer = await file.readFile();
+    if (buffer.length > MAX_FILE_SIZE) return null;
+    const mimeType = sniffImageMimeType(buffer);
+    return mimeType ? { path, mimeType, buffer } : null;
+  } catch {
+    return null;
+  } finally {
+    await file?.close().catch(() => {});
+  }
+}
+
+/**
+ * Read an image named by tool output or a client. Returns null unless the
+ * path is a regular file (not a symlink) of at most 32MB, in an allowed
+ * location, whose content starts with a PNG, JPEG, GIF or WebP signature.
+ */
+export async function readImageFile(
+  filePath: string,
+  projectPath?: string,
+): Promise<ImageFile | null> {
+  for (const candidate of imagePathCandidates(filePath, projectPath)) {
+    const image = await readImageCandidate(candidate, projectPath);
+    if (image) return image;
+  }
+  return null;
+}
 
 // Matches absolute paths ending with image extensions. The lookbehind rejects a
 // match that starts in the middle of an ASCII token, so the tail of a relative
@@ -74,7 +298,7 @@ export function extractImagePathsFromText(text: unknown): string[] {
     if (path.startsWith("//")) continue;
     localPaths.push(path);
   }
-  return [...new Set(localPaths)];
+  return [...new Set(localPaths)].slice(0, MAX_PATHS_PER_TEXT);
 }
 
 export class ImageStore {
@@ -138,33 +362,6 @@ export class ImageStore {
     this.store.set(id, { id, mimeType, buffer, accessedAt: Date.now() });
     this.evictLRU();
     return this.imageRef(id, mimeType);
-  }
-
-  private async resolveReadablePath(filePath: string, projectPath?: string): Promise<string | null> {
-    const candidates: string[] = [];
-    if (projectPath) {
-      if (isAbsolute(filePath)) {
-        candidates.push(filePath);
-        // Tool outputs sometimes return project-root-relative paths with a
-        // leading slash (e.g. /images/foo.png). Try resolving against project.
-        candidates.push(resolve(projectPath, filePath.replace(/^\/+/, "")));
-      } else {
-        candidates.push(resolve(projectPath, filePath));
-        candidates.push(filePath);
-      }
-    } else {
-      candidates.push(filePath);
-    }
-
-    for (const candidate of candidates) {
-      try {
-        const st = await stat(candidate);
-        if (st.isFile() && st.size <= MAX_FILE_SIZE) return candidate;
-      } catch {
-        // Try next candidate.
-      }
-    }
-    return null;
   }
 
   private totalBytes(): number {
@@ -265,17 +462,12 @@ export class ImageStore {
     const refs: ImageRef[] = [];
     for (const filePath of paths) {
       try {
-        const resolvedPath = await this.resolveReadablePath(filePath, projectPath);
-        if (!resolvedPath) {
-          console.warn(`[image-store] Skipping ${filePath} (not file or >32MB)`);
+        const image = await readImageFile(filePath, projectPath);
+        if (!image) {
+          console.warn(`[image-store] Skipping ${filePath} (not an image file or >32MB)`);
           continue;
         }
-        const ext = extname(resolvedPath).toLowerCase();
-        const mimeType = MIME_TYPES[ext];
-        if (!mimeType) continue;
-
-        const buffer = await readFile(resolvedPath);
-        refs.push(this.storeBuffer(buffer, mimeType));
+        refs.push(this.storeBuffer(image.buffer, image.mimeType));
       } catch (err) {
         console.warn(`[image-store] Failed to read ${filePath}:`, err);
       }

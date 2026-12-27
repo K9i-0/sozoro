@@ -377,8 +377,10 @@ the QR code shown when the Bridge starts in a terminal, or with
 API key printed by the same command. To rotate the key, delete the file and
 restart the Bridge, then pair your devices again.
 
-`/usage`, `/doctor`, gallery upload and gallery delete require
-`Authorization: Bearer <key>`. `/health` and `/version` stay public.
+Every HTTP endpoint requires `Authorization: Bearer <key>`, including `/usage`,
+`/doctor`, `/tools` and the gallery list, upload and delete. The exceptions are
+`/health`, `/version` and the URLs of individual images, media files and upload
+slots, which carry an unguessable ID.
 
 Plain `ws://` is not encrypted, so on untrusted networks such as café Wi-Fi
 prefer Tailscale or `wss://`.

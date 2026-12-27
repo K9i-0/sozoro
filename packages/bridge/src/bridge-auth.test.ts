@@ -1,8 +1,13 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { GalleryStore } from "./gallery-store.js";
+import { ImageStore } from "./image-store.js";
+import { MediaStore } from "./media-store.js";
+import { UploadStore } from "./upload-store.js";
 import {
   bearerToken,
   httpRouteRequiresAuth,
@@ -181,9 +186,11 @@ describe("HTTP auth", () => {
     } as unknown as IncomingMessage;
   }
 
-  it("protects account data and gallery writes only", () => {
+  it("protects account data and gallery writes", () => {
     expect(httpRouteRequiresAuth("GET", "/usage")).toBe(true);
     expect(httpRouteRequiresAuth("GET", "/doctor")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/tools")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/tools?refresh=1")).toBe(true);
     expect(httpRouteRequiresAuth("POST", "/api/gallery/upload")).toBe(true);
     expect(httpRouteRequiresAuth("POST", "/api/gallery/upload?x=1")).toBe(true);
     expect(httpRouteRequiresAuth("DELETE", "/api/gallery/abc")).toBe(true);
@@ -192,6 +199,126 @@ describe("HTTP auth", () => {
     expect(httpRouteRequiresAuth("GET", "/version")).toBe(false);
     expect(httpRouteRequiresAuth("GET", "/api/gallery/abc")).toBe(false);
     expect(httpRouteRequiresAuth("OPTIONS", "/api/gallery/upload")).toBe(false);
+  });
+
+  it("protects the gallery list, with and without a query", () => {
+    expect(httpRouteRequiresAuth("GET", "/api/gallery")).toBe(true);
+    expect(
+      httpRouteRequiresAuth("GET", "/api/gallery?project=%2Ftmp%2Fx"),
+    ).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/api/gallery?")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/api/gallery/")).toBe(true);
+    // Absolute-form request target: the path is what counts.
+    expect(httpRouteRequiresAuth("GET", "http://x/api/gallery")).toBe(true);
+
+    expect(isAuthorizedHttpRequest(request("GET", "/api/gallery"), "k")).toBe(
+      false,
+    );
+    expect(
+      isAuthorizedHttpRequest(request("GET", "/api/gallery?project=/p"), "k"),
+    ).toBe(false);
+    expect(
+      isAuthorizedHttpRequest(
+        request("GET", "/api/gallery", "Bearer wrong"),
+        "k",
+      ),
+    ).toBe(false);
+    expect(
+      isAuthorizedHttpRequest(request("GET", "/api/gallery", "Bearer k"), "k"),
+    ).toBe(true);
+    // --insecure-no-auth: no key, nothing is gated.
+    expect(
+      isAuthorizedHttpRequest(request("GET", "/api/gallery"), undefined),
+    ).toBe(true);
+  });
+
+  it("requires the key for every route that is not explicitly public", () => {
+    expect(httpRouteRequiresAuth("GET", "/")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/api/sessions")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/images")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/images/")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/api/media")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/api/media/list")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/api/uploads")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/health/extra")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "/healthz")).toBe(true);
+    // A public path is public only for the methods its handler serves.
+    expect(httpRouteRequiresAuth("POST", "/health")).toBe(true);
+    expect(httpRouteRequiresAuth("DELETE", `/images/${"a".repeat(64)}`)).toBe(
+      true,
+    );
+    expect(httpRouteRequiresAuth("GET", `/api/uploads/${"a".repeat(48)}`)).toBe(
+      true,
+    );
+    expect(httpRouteRequiresAuth("HEAD", "/api/gallery/abc")).toBe(true);
+    expect(httpRouteRequiresAuth(undefined, "/health")).toBe(true);
+  });
+
+  it("keeps capability URLs loadable without headers", () => {
+    const sha256 = "0123456789abcdef".repeat(4);
+    const token = "0123456789abcdef".repeat(3);
+    const uuid = "a270aec2-0777-425f-a52b-e563a720e4cb";
+
+    expect(httpRouteRequiresAuth("GET", `/images/${sha256}`)).toBe(false);
+    expect(
+      httpRouteRequiresAuth("GET", `/images/${sha256}?variant=thumbnail`),
+    ).toBe(false);
+    expect(httpRouteRequiresAuth("HEAD", `/images/${sha256}`)).toBe(false);
+    expect(httpRouteRequiresAuth("GET", `/api/media/${token}`)).toBe(false);
+    expect(httpRouteRequiresAuth("HEAD", `/api/media/${token}`)).toBe(false);
+    expect(httpRouteRequiresAuth("PUT", `/api/uploads/${token}`)).toBe(false);
+    expect(httpRouteRequiresAuth("GET", `/api/gallery/${uuid}`)).toBe(false);
+    expect(httpRouteRequiresAuth("OPTIONS", `/api/uploads/${token}`)).toBe(
+      false,
+    );
+    expect(isAuthorizedHttpRequest(request("GET", `/api/gallery/${uuid}`), "k"))
+      .toBe(true);
+  });
+
+  it("keeps the URLs the stores hand out public", async () => {
+    const dir = await realpath(
+      await mkdtemp(join(tmpdir(), "ccpocket-public-routes-")),
+    );
+    const uploads = new UploadStore();
+    try {
+      const image = new ImageStore().registerFromBase64(
+        Buffer.from("fixture image bytes").toString("base64"),
+        "image/png",
+      );
+      expect(image).not.toBeNull();
+      expect(httpRouteRequiresAuth("GET", image!.url)).toBe(false);
+      expect(httpRouteRequiresAuth("GET", image!.thumbnailUrl)).toBe(false);
+
+      const file = join(dir, "clip.mp4");
+      await writeFile(file, "media");
+      const media = await new MediaStore().register(file, "video/mp4", 5);
+      expect(httpRouteRequiresAuth("GET", media.url)).toBe(false);
+      expect(httpRouteRequiresAuth("HEAD", media.url)).toBe(false);
+
+      const upload = await uploads.register({
+        directoryPath: dir,
+        relativeDirectoryPath: ".",
+        fileName: "report.pdf",
+        sizeBytes: 1,
+        conflictPolicy: "rename",
+      });
+      expect(httpRouteRequiresAuth("PUT", upload.url)).toBe(false);
+
+      const gallery = new GalleryStore().metaToInfo({
+        id: randomUUID(),
+        filename: "fixture.png",
+        mimeType: "image/png",
+        projectPath: "/tmp/project",
+        sourcePath: "base64_upload",
+        addedAt: new Date(0).toISOString(),
+        sizeBytes: 1,
+      });
+      expect(httpRouteRequiresAuth("GET", gallery.url)).toBe(false);
+      expect(httpRouteRequiresAuth("DELETE", gallery.url)).toBe(true);
+    } finally {
+      await uploads.dispose();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads bearer tokens", () => {
