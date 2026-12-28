@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { claudeUsageResetAt, codexUsageResetAt, futureResetAt } from "./usage-limit.js";
+import {
+  antigravityQuotaGroup,
+  claudeUsageResetAt,
+  codexUsageResetAt,
+  futureResetAt,
+  parseAntigravityQuotaNotice,
+} from "./usage-limit.js";
 
 describe("usage limit reset times", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-03T00:00:00Z")); });
@@ -86,5 +92,41 @@ describe("usage limit reset times", () => {
       seven_day_opus: { utilization: 100, resets_at: "2026-11-08T00:00:00Z" },
       extra_usage: null,
     } }, "claude-sonnet-4-6")).toBe(Date.parse("2026-11-03T02:40:00Z"));
+  });
+});
+
+describe("parseAntigravityQuotaNotice", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ["\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h23m48s.\n", 5_028_000],
+    ["⚠ Individual quota reached. Resets in 40m3s.", 2_403_000],
+    ["⚠️ 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 4h27m6s.", 16_026_000],
+    ["⚠ Individual quota reached. Resets in 5d2h.", 439_200_000],
+  ])("reads the reset time of %j", (text, ms) => {
+    vi.useFakeTimers();
+    expect(parseAntigravityQuotaNotice(text)?.retryAt).toBe(Date.now() + ms + 5_000);
+  });
+
+  it("recognizes a notice without a reset time", () => {
+    expect(parseAntigravityQuotaNotice("⚠ Model quota reached.")).toEqual({ message: "Model quota reached." });
+  });
+
+  it.each([
+    "Individual quota reached. Resets in 1h.",
+    "The log says:\n⚠ Individual quota reached. Resets in 1h.",
+    "⚠ Individual quota reached. Resets in 1h.\nThat is why the build stopped.",
+    "⚠ The disk is almost full.",
+  ])("ignores ordinary replies: %j", (text) => {
+    expect(parseAntigravityQuotaNotice(text)).toBeUndefined();
+  });
+});
+
+describe("antigravityQuotaGroup", () => {
+  it("separates Claude and GPT models from Gemini models", () => {
+    expect(antigravityQuotaGroup("claude-opus-5-5-high")).toBe("third_party");
+    expect(antigravityQuotaGroup("gpt-oss-120b")).toBe("third_party");
+    expect(antigravityQuotaGroup("gemini-pro-orchestrator-neon")).toBe("gemini");
+    expect(antigravityQuotaGroup(undefined)).toBe("gemini");
   });
 });

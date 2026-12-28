@@ -70,6 +70,11 @@ import { isPathWithinAllowedDirectory } from "./path-utils.js";
 import { SESSION_TOOL_SERVER_NAMES } from "./session-messaging.js";
 import type { SessionToolServerSpec } from "./session-tool-relay.js";
 import {
+  antigravityQuotaGroup,
+  parseAntigravityQuotaNotice,
+  type AntigravityQuotaNotice,
+} from "./usage-limit.js";
+import {
   resolveBridgeCommand,
   type SessionEnvResolver,
 } from "./session-shell-env.js";
@@ -299,6 +304,8 @@ export interface AntigravityProcessEvents extends AcpProcessEvents {
   permission_decided: [
     { toolUseId: string; decision: "approved" | "approved_for_session" | "rejected" },
   ];
+  /** The model now draws on another plan quota; read `usageLimitResetAt` again. */
+  usage_limit_changed: [];
 }
 
 export function buildAntigravitySpawnSpec(
@@ -818,6 +825,11 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private planArtifact: { path: string; content: string } | null = null;
   private pendingPlan: PendingPlan | null = null;
   private lastStopReason: string | undefined;
+  /** The quota rejection the current turn stopped at, if that is the last thing it said. */
+  private quotaNotice: AntigravityQuotaNotice | undefined;
+  /** When each used-up quota resets. Models of the other group still work. */
+  private readonly quotaResets = new Map<string, number>();
+  private quotaGroup: string | undefined;
   private queuedInputs: Array<{
     text: string;
     images?: Array<{ base64: string; mimeType: string }>;
@@ -1018,6 +1030,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           }
         : {}),
     };
+  }
+
+  /** When the current model's quota resets, if it is known to be used up. */
+  get usageLimitResetAt(): number | undefined {
+    const reset = this.quotaResets.get(antigravityQuotaGroup(this._model));
+    return reset !== undefined && reset > Date.now() ? reset : undefined;
   }
 
   /** The part of the settings that holds for any new session on this account. */
@@ -1406,6 +1424,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       return;
     }
     this.clearBackgroundWait();
+    this.quotaNotice = undefined;
     // Flush any uncommitted output from a prior turn so it stays above the new prompt.
     this.flushAssistant();
     // A prompt sent into a turn the agent started steers it and owns its end.
@@ -1486,11 +1505,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (this.contextUsageDirty) this.emitSettings();
     const succeeded =
       !err && this.lastStopReason !== "cancelled" && !this.cancelRequested;
+    const quota = this.takeQuotaNotice();
     const wasManualCompacting = this.manualCompacting;
     const preTokens = this.compactionPreTokens;
     this.manualCompacting = false;
     this.compactionPreTokens = undefined;
-    if (wasManualCompacting && succeeded && !this.compactionEmittedInTurn) {
+    if (wasManualCompacting && succeeded && !quota && !this.compactionEmittedInTurn) {
       this.compactionEmittedInTurn = true;
       this.emitContextCompaction({
         trigger: "manual",
@@ -1517,9 +1537,13 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     } else {
       this.emitMessage({
         type: "result",
-        subtype: "success",
+        ...(quota
+          ? { subtype: "error", error: quota.message }
+          : {
+              subtype: "success",
+              ...(this.lastResultText ? { result: this.lastResultText } : {}),
+            }),
         sessionId,
-        ...(this.lastResultText ? { result: this.lastResultText } : {}),
         ...(this.lastStopReason ? { stopReason: this.lastStopReason } : {}),
         ...(this.turnUsage.inputTokens != null
           ? { inputTokens: this.turnUsage.inputTokens }
@@ -1543,12 +1567,42 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this.cancelRequested = false;
     const planArtifact = this.planArtifact;
     this.planArtifact = null;
-    if (succeeded && planArtifact && this._permissionMode === "plan") {
+    if (succeeded && !quota && planArtifact && this._permissionMode === "plan") {
       void this.requestPlanReview(planArtifact);
       return;
     }
     this.setStatus(this.restingStatus());
     this.emit("input_ready");
+  }
+
+  /**
+   * Agent text that is really a quota rejection becomes the turn's error
+   * instead of a reply. Returns false for anything else.
+   */
+  private handleQuotaNotice(text: string): boolean {
+    // Replayed notices are history; their "Resets in" is relative to back then.
+    const notice = this.replaying ? undefined : parseAntigravityQuotaNotice(text);
+    if (!notice) return false;
+    this.noteAgentActivity();
+    this.flushAssistant();
+    this.quotaNotice = notice;
+    // Nothing follows the notice, and no request frames this turn.
+    if (this.selfTurn) this.endSelfTurn("success");
+    return true;
+  }
+
+  /** Reports the limit before the result, so nothing is sent on `input_ready`. */
+  private takeQuotaNotice(): AntigravityQuotaNotice | undefined {
+    const notice = this.quotaNotice;
+    this.quotaNotice = undefined;
+    // Without a reset time nothing could tell when to send again: input then
+    // goes to `agy` as usual, which answers for itself.
+    if (notice?.retryAt !== undefined) {
+      this.quotaGroup = antigravityQuotaGroup(this._model);
+      this.quotaResets.set(this.quotaGroup, notice.retryAt);
+      this.emit("usage_limit", notice.retryAt);
+    }
+    return notice;
   }
 
   /**
@@ -1954,6 +2008,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
    */
   private noteAgentActivity(): void {
     this.clearBackgroundWait();
+    this.quotaNotice = undefined;
     if (this.selfTurnTimer) {
       clearTimeout(this.selfTurnTimer);
       this.selfTurnTimer = null;
@@ -2019,8 +2074,10 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     const wokeFromBg = this.wokeFromBackgroundCall;
     this.clearSelfTurn();
     const settledImages = this.flushAssistant();
+    const quota = this.takeQuotaNotice();
     if (
       subtype === "success" &&
+      !quota &&
       this.lastResultText &&
       !settledImages &&
       !this.turnSettledImages &&
@@ -2049,9 +2106,13 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       // No prompt answered, so there is no token usage to report.
       this.emitMessage({
         type: "result",
-        subtype: "success",
+        ...(quota
+          ? { subtype: "error", error: quota.message }
+          : {
+              subtype: "success",
+              ...(this.lastResultText ? { result: this.lastResultText } : {}),
+            }),
         sessionId,
-        ...(this.lastResultText ? { result: this.lastResultText } : {}),
         ...(this.turnStartedAt > 0
           ? { duration: Date.now() - this.turnStartedAt }
           : {}),
@@ -2643,7 +2704,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = isRecord(update.content) ? stringOr(update.content.text) : "";
-        if (!text) return;
+        if (!text || this.handleQuotaNotice(text)) return;
         this.noteAgentActivity();
         this.beginAssistantChunk(update);
         this.textBuffer += text;
@@ -3692,6 +3753,11 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       antigravity: settings,
       acpSettings: settings,
     });
+    const group = antigravityQuotaGroup(this._model);
+    if (this.quotaGroup && this.quotaGroup !== group) {
+      this.quotaGroup = group;
+      this.emit("usage_limit_changed");
+    }
   }
 
   /** Same shape Claude sessions use, so clients update their mode chip. */

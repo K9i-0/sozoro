@@ -86,3 +86,45 @@ export function claudeUsageResetAt(response: unknown, model?: string): number | 
   // reading says nothing about exhaustion.
   return exhaustedWindowReset(windows.filter((window) => window.used !== null));
 }
+
+/** `agy` cuts the remaining time to whole seconds; do not send just too early. */
+const ANTIGRAVITY_RESET_MARGIN_MS = 5_000;
+const DURATION_UNIT_MS: Record<string, number> = {
+  d: 86_400_000,
+  h: 3_600_000,
+  m: 60_000,
+  s: 1_000,
+};
+
+export interface AntigravityQuotaNotice {
+  message: string;
+  /** Omitted when the notice does not say when the quota resets. */
+  retryAt?: number;
+}
+
+/**
+ * ACP has no structured quota error: `agy` ends the turn with a normal
+ * `end_turn` after one message chunk that holds nothing but the notice, e.g.
+ * "\n⚠ Individual quota reached. … Resets in 1h23m48s.\n". Pass whole chunks,
+ * so that a reply quoting the notice is not taken for one.
+ */
+export function parseAntigravityQuotaNotice(
+  chunk: string,
+): AntigravityQuotaNotice | undefined {
+  const message = /^⚠\uFE0F?[ \t]+(\S.*)$/u.exec(chunk.trim())?.[1];
+  if (!message || !/\b(?:quota|usage limit) reached\b/i.test(message)) return undefined;
+  const duration = /\bResets in ((?:\d+[dhms])+)\.?$/i.exec(message)?.[1];
+  let ms = 0;
+  for (const [, amount, unit] of duration?.matchAll(/(\d+)([dhms])/gi) ?? []) {
+    ms += Number(amount) * DURATION_UNIT_MS[unit.toLowerCase()];
+  }
+  return {
+    message,
+    ...(duration ? { retryAt: Date.now() + ms + ANTIGRAVITY_RESET_MARGIN_MS } : {}),
+  };
+}
+
+/** Gemini models share one plan quota, Claude and GPT models another. */
+export function antigravityQuotaGroup(model: string | undefined): "gemini" | "third_party" {
+  return model && /^(?:claude|gpt)\b/i.test(model) ? "third_party" : "gemini";
+}
