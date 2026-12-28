@@ -6896,6 +6896,10 @@ class SessionInfo {
   final String? codexServiceTier;
   final bool? codexNetworkAccessEnabled;
   final String? codexWebSearchMode;
+
+  /// Folders the session uses besides the one it works in. Null when it was
+  /// started without any, or when the Bridge is too old to tell.
+  final List<String>? additionalRoots;
   final List<String> codexAdditionalWritableRoots;
 
   final AcpSettings? acpSettings;
@@ -6955,6 +6959,7 @@ class SessionInfo {
     this.codexServiceTier,
     this.codexNetworkAccessEnabled,
     this.codexWebSearchMode,
+    this.additionalRoots,
     this.codexAdditionalWritableRoots = const [],
     AcpSettings? acpSettings,
     AntigravitySettings? antigravitySettings,
@@ -6985,6 +6990,12 @@ class SessionInfo {
   List<String> get workspaceRootPaths => workspace?.rootPaths.isNotEmpty == true
       ? workspace!.rootPaths
       : [projectPath];
+
+  /// Whether the session uses more folders than the one it works in.
+  bool get spansFolders =>
+      additionalRoots?.isNotEmpty ??
+      (workspaceRootPaths.length > 1 ||
+          codexAdditionalWritableRoots.isNotEmpty);
 
   ExecutionMode get resolvedExecutionMode => deriveExecutionMode(
     provider: provider,
@@ -7026,6 +7037,7 @@ class SessionInfo {
     String? codexServiceTier,
     bool? codexNetworkAccessEnabled,
     String? codexWebSearchMode,
+    List<String>? additionalRoots,
     List<String>? codexAdditionalWritableRoots,
     AcpSettings? acpSettings,
     AntigravitySettings? antigravitySettings,
@@ -7074,6 +7086,7 @@ class SessionInfo {
       codexNetworkAccessEnabled:
           codexNetworkAccessEnabled ?? this.codexNetworkAccessEnabled,
       codexWebSearchMode: codexWebSearchMode ?? this.codexWebSearchMode,
+      additionalRoots: additionalRoots ?? this.additionalRoots,
       codexAdditionalWritableRoots:
           codexAdditionalWritableRoots ?? this.codexAdditionalWritableRoots,
       acpSettings: acpSettings ?? antigravitySettings ?? this.acpSettings,
@@ -7144,6 +7157,9 @@ class SessionInfo {
       codexNetworkAccessEnabled:
           codexSettings?['networkAccessEnabled'] as bool?,
       codexWebSearchMode: codexSettings?['webSearchMode'] as String?,
+      additionalRoots: json['additionalRoots'] == null
+          ? null
+          : _stringList(json['additionalRoots']),
       codexAdditionalWritableRoots: _stringList(
         codexSettings?['additionalWritableRoots'],
       ),

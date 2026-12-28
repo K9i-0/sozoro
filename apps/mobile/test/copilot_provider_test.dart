@@ -123,18 +123,45 @@ class _HandoffBridge extends BridgeService {
 
   @override
   List<SessionInfo> get sessions => [
-    for (final (id, roots) in [
-      ('one-folder', <String>[]),
-      ('extra-folder', ['/api']),
+    for (final (id, provider, roots) in [
+      ('one-folder', 'codex', <String>[]),
+      ('extra-folder', 'codex', ['/api']),
+      ('claude-one-folder', 'claude', <String>[]),
+      ('claude-extra-folder', 'claude', ['/api']),
     ])
       SessionInfo.fromJson({
         'id': id,
-        'provider': 'codex',
+        'provider': provider,
         'projectPath': '/repo',
         'status': 'idle',
         'createdAt': '2026-12-01T00:00:00Z',
         'lastActivityAt': '2026-12-01T00:00:00Z',
-        'codexSettings': {'additionalWritableRoots': roots},
+        if (provider == 'codex')
+          'codexSettings': {'additionalWritableRoots': roots}
+        else
+          'additionalRoots': roots,
+      }),
+    // The Bridge says whether the folders are all the session's own.
+    for (final (id, roots) in [
+      ('own-folder', <String>[]),
+      ('old-bridge', null),
+    ])
+      SessionInfo.fromJson({
+        'id': id,
+        'provider': 'claude',
+        'projectPath': '/repo',
+        'status': 'idle',
+        'createdAt': '2026-12-01T00:00:00Z',
+        'lastActivityAt': '2026-12-01T00:00:00Z',
+        'workspace': {
+          'kind': 'project',
+          'projectId': 'p1',
+          'rootPaths': ['/repo', '/link-to-repo'],
+        },
+        'codexSettings': {
+          'additionalWritableRoots': ['/link-to-repo'],
+        },
+        'additionalRoots': ?roots,
       }),
   ];
 }
@@ -631,14 +658,24 @@ void main() {
         ),
       ),
     );
-    List<String?> targets(String id) => handoffSessionMenuItems(
-      context,
-      sessionId: id,
-      current: Provider.codex,
-    ).map((item) => item.value).toList();
+    List<String?> targets(String id, [Provider current = Provider.codex]) =>
+        handoffSessionMenuItems(
+          context,
+          sessionId: id,
+          current: current,
+        ).map((item) => item.value).toList();
     expect(targets('one-folder'), contains('handoff:copilot'));
+    expect(targets('own-folder'), contains('handoff:copilot'));
+    expect(targets('old-bridge'), isNot(contains('handoff:copilot')));
     expect(targets('extra-folder'), isNot(contains('handoff:copilot')));
     expect(targets('extra-folder'), contains('handoff:claude'));
+    expect(
+      targets('claude-one-folder', Provider.claude),
+      contains('handoff:copilot'),
+    );
+    final claude = targets('claude-extra-folder', Provider.claude);
+    expect(claude, isNot(contains('handoff:copilot')));
+    expect(claude, contains('handoff:codex'));
   });
 
   testWidgets('is not handed a session once it was turned off', (tester) async {
