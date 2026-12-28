@@ -33,6 +33,8 @@ const NOTE_START_WAIT_MS = 10_000;
 const NOTE_TURN_WAIT_MS = 180_000;
 /** A reply shorter than this is not a usable note. */
 const NOTE_MIN_LENGTH = 40;
+/** How long an ACP target may take to sign in and open its session. */
+const TARGET_READY_WAIT_MS = 120_000;
 /** How long the target may take to get its provider session id. */
 const NAME_PERSIST_WAIT_MS = 120_000;
 const NAME_PERSIST_POLL_MS = 2_000;
@@ -42,6 +44,7 @@ export const handoffTimings = {
   interruptWaitMs: INTERRUPT_WAIT_MS,
   noteStartWaitMs: NOTE_START_WAIT_MS,
   noteTurnWaitMs: NOTE_TURN_WAIT_MS,
+  targetReadyWaitMs: TARGET_READY_WAIT_MS,
   namePersistWaitMs: NAME_PERSIST_WAIT_MS,
   namePersistPollMs: NAME_PERSIST_POLL_MS,
 };
@@ -91,6 +94,11 @@ export async function handleHandoffSession(
   const target = msg.targetProvider;
   if (session.provider === target) {
     fail(`This session already runs in ${handoffAgentName(target)}`);
+    return;
+  }
+  if (session.additionalRoots?.length && isAcpProvider(target) &&
+      !acpProvider(target).takesExtraFolders) {
+    fail(`${handoffAgentName(target)} works in one folder, and this session uses several`);
     return;
   }
   if (handoffsInProgress.has(sourceSessionId)) {
@@ -147,7 +155,7 @@ export async function handleHandoffSession(
       }
     }
     const lastSeq = session.historyEntries.at(-1)?.seq ?? 0;
-    const { queuedInput } = session;
+    const queued = queuedInputVersion(session);
     const prompt = buildHandoffPrompt({
       source: session.provider,
       target,
@@ -170,6 +178,9 @@ export async function handleHandoffSession(
       msg.start,
       summary?.executionMode,
     );
+    // These agents sign in and open their session after `handleStart`. Until
+    // then the handoff can be called off, and the target must not have begun.
+    const promptWhenReady = isAcpProvider(target);
     const newSessionId = await handleStart(
       server,
       {
@@ -177,7 +188,7 @@ export async function handleHandoffSession(
         type: "start",
         projectPath: session.projectPath,
         provider: target,
-        initialPrompt: prompt,
+        ...(promptWhenReady ? {} : { initialPrompt: prompt }),
         ...(workspace?.kind === "project" && workspace.projectId
           ? { projectId: workspace.projectId }
           : workspace && workspace.rootPaths.length > 1
@@ -204,23 +215,43 @@ export async function handleHandoffSession(
     // handleStart has reported the failure; the source keeps running.
     if (!newSessionId) return;
 
-    // These agents sign in and open their session after `handleStart`.
+    // The client already shows the target, so it is told there as well.
+    const stopTarget = (reason: string) => {
+      server.send(ws, { type: "error", sessionId: newSessionId, message: reason });
+      stopSessionAndNotify(server, newSessionId);
+      fail(reason);
+    };
+
     const started = server.sessionManager.get(newSessionId)?.process;
     if (isAcpProcess(started)) {
-      await started.waitUntilReady();
+      if (!(await isReadyInTime(started.waitUntilReady()))) {
+        stopTarget(`Handoff failed: ${handoffAgentName(target)} took too long to start`);
+        return;
+      }
       if (!started.isRunning) throw new Error(`${handoffAgentName(target)} has ended`);
     }
 
-    if (name) void persistSessionName(server, newSessionId, name);
     // The target does not know a message sent to the source meanwhile, from
-    // another device for example. Keep the session that is working on it.
+    // another device for example. Two agents must not work on the project, so
+    // the one that has the message goes on.
     const wroteMeanwhile =
-      (session.queuedInput && session.queuedInput !== queuedInput) ||
+      (session.queuedInput && queuedInputVersion(session) !== queued) ||
       session.historyEntries.some(
         ({ seq, message }) => seq > lastSeq && message.type === "user_input",
       );
-    if (wroteMeanwhile) return;
+    if (wroteMeanwhile) {
+      stopTarget("Handoff cancelled: the original session got a new message and goes on");
+      return;
+    }
+    if (name) void persistSessionName(server, newSessionId, name);
     stopSessionAndNotify(server, sourceSessionId);
+    if (promptWhenReady) {
+      await server.handleClientMessage(
+        { type: "input", sessionId: newSessionId, text: prompt, clientMessageId: randomUUID() },
+        ws,
+        true,
+      );
+    }
   } catch (err) {
     console.error("[ws] handoff failed:", err);
     fail(`Handoff failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -228,6 +259,23 @@ export async function handleHandoffSession(
     handoffsInProgress.delete(sourceSessionId);
     // Messages held back during the handoff, when the source lives on.
     server.sessionManager.sessionMessenger?.poke(sourceSessionId);
+  }
+}
+
+/** Changes when the user queues or edits a message, not when it is rescheduled. */
+function queuedInputVersion({ queuedInput }: SessionInfo): string | undefined {
+  return queuedInput && `${queuedInput.itemId} ${queuedInput.updatedAt}`;
+}
+
+async function isReadyInTime(ready: Promise<void>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), handoffTimings.targetReadyWaitMs);
+  });
+  try {
+    return await Promise.race([ready.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

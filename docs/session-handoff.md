@@ -46,11 +46,17 @@ blocks and encrypted Codex compaction summaries cannot be moved in any case.
    (tool calls and results included, long items shortened, files older than
    30 days removed).
 5. The target is started through `handleStart` in the same project, worktree
-   and workspace, with the handoff prompt as its `initialPrompt`.
+   and workspace, with the handoff prompt as its `initialPrompt`. An ACP agent
+   gets the prompt after step 6 instead, so that it has not begun when the
+   handoff is called off.
 6. The source is stopped, after the target was created and, for an ACP agent,
    is ready. When the target cannot be started, because its CLI is signed out
-   for example, the source keeps running. It also does when it was sent a
-   message meanwhile, because the target does not know that message.
+   for example, the source keeps running. When the source was sent a message
+   meanwhile, which the target does not know, or the target is not ready after
+   two minutes, the target is stopped and the source goes on.
+
+A session that uses extra folders is not handed to an agent that works in one
+folder (GitHub Copilot).
 
 The note step is skipped, and the target starts from the Bridge-built context
 alone, when the source cannot write it: the usage limit is reached, the
