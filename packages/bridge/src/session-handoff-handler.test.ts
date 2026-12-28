@@ -403,8 +403,9 @@ describe("handleHandoffSession", () => {
     expect(prompts).toEqual([]);
 
     // Called off: the target must not have begun.
-    await start(Promise.resolve(), true, (session) =>
-      session.historyEntries.push({ seq: 99, message: { type: "user_input", text: "Wait" } }));
+    await start(Promise.resolve(), true, (session) => {
+      session.userInputRevision = (session.userInputRevision ?? 0) + 1;
+    });
     expect(prompts).toEqual([]);
     stopSessionAndNotifyMock.mockClear();
 
@@ -430,7 +431,7 @@ describe("handleHandoffSession", () => {
     };
     // While the usage limit is reached, input is queued outside the history.
     for (const arrive of [
-      (session: any) => session.historyEntries.push({ seq: 99, message: { type: "user_input", text: "Wait" } }),
+      (session: any) => { session.userInputRevision = (session.userInputRevision ?? 0) + 1; },
       (session: any) => { session.queuedInput = { itemId: "q-2", text: "Wait" }; },
     ]) {
       const { sent, stopped } = await handoffWhile(arrive);
@@ -440,6 +441,11 @@ describe("handleHandoffSession", () => {
         expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" }),
       ]);
     }
+
+    // Old inputs get new numbers when a Codex history is read again.
+    expect(await handoffWhile((session) => {
+      session.historyEntries = [{ seq: 500, message: { type: "user_input", text: "Earlier" } }];
+    })).toEqual({ sent: [], stopped: ["s-1"] });
 
     // Queued before the handoff, and only rescheduled during it.
     expect(await handoffWhile((session) => {

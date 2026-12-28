@@ -132,6 +132,8 @@ export interface SessionInfo {
   /** IDs only. Automatic retries can arrive long after the history window moved. */
   inputReceipts?: Map<string, number | "queued" | "removed">;
   historyRevision: number;
+  /** Counts recorded user inputs; unlike history entries it is never trimmed or renumbered. */
+  userInputRevision?: number;
   historyLowWatermark: number;
   /** Past conversation loaded from disk on resume (SessionHistoryMessage[]). */
   pastMessages?: unknown[];
@@ -2420,6 +2422,9 @@ export class SessionManager {
     }
     session.history.push(msg);
     session.historyEntries.push(entry);
+    if (msg.type === "user_input") {
+      session.userInputRevision = (session.userInputRevision ?? 0) + 1;
+    }
     if (msg.type === "user_input" && msg.clientMessageId) {
       (session.inputReceipts ??= new Map()).set(msg.clientMessageId, entry.seq);
     }

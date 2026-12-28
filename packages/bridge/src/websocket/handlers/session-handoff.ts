@@ -154,7 +154,7 @@ export async function handleHandoffSession(
         console.warn(`[ws] could not save the transcript: ${err}`);
       }
     }
-    const lastSeq = session.historyEntries.at(-1)?.seq ?? 0;
+    const inputRevision = session.userInputRevision ?? 0;
     const queued = queuedInputVersion(session);
     const prompt = buildHandoffPrompt({
       source: session.provider,
@@ -233,12 +233,11 @@ export async function handleHandoffSession(
 
     // The target does not know a message sent to the source meanwhile, from
     // another device for example. Two agents must not work on the project, so
-    // the one that has the message goes on.
+    // the one that has the message goes on. The history cannot tell: it is
+    // short, and a Codex history read numbers its entries anew.
     const wroteMeanwhile =
       (session.queuedInput && queuedInputVersion(session) !== queued) ||
-      session.historyEntries.some(
-        ({ seq, message }) => seq > lastSeq && message.type === "user_input",
-      );
+      (session.userInputRevision ?? 0) !== inputRevision;
     if (wroteMeanwhile) {
       stopTarget("Handoff cancelled: the original session got a new message and goes on");
       return;
