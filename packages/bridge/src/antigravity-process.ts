@@ -1,4 +1,4 @@
-import type { AcpCatalog, AcpSettings, AcpStartOptions } from "./acp-provider.js";
+import type { AcpCatalog, AcpProcessEvents, AcpSettings, AcpStartOptions } from "./acp-provider.js";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -289,15 +289,7 @@ export function isSupportedAntigravityAttachmentMime(mimeType: string): boolean 
   );
 }
 
-export interface AntigravityProcessEvents {
-  message: [ServerMessage];
-  status: [ProcessStatus];
-  exit: [number | null];
-  input_ready: [];
-  usage_limit: [retryAt?: number];
-  /** Title assigned by Antigravity itself (`session_info_update`). */
-  title: [string];
-  background_wait_changed: [];
+export interface AntigravityProcessEvents extends AcpProcessEvents {
   /** Context compaction boundary recorded for persistence. */
   compaction: [AntigravityCompactionRecord];
   /** Session-scoped "always allow" grants updated for persistence across resumes. */

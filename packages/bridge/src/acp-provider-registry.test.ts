@@ -5,9 +5,20 @@ import {
   isAcpProcess,
   isAcpProvider,
 } from "./acp-provider-registry.js";
+import { isWorkerProvider } from "./bots/protocol.js";
+import { isProvider, PROVIDERS } from "./providers.js";
 import { AntigravityProcess } from "./antigravity-process.js";
 
 describe("ACP provider registry", () => {
+  it("registers every optional wire ID while keeping worker support opt-in", () => {
+    for (const provider of PROVIDERS) {
+      expect(isProvider(provider)).toBe(true);
+      expect(isAcpProvider(provider)).toBe(provider !== "claude" && provider !== "codex");
+    }
+    expect(PROVIDERS.filter(isWorkerProvider).sort()).toEqual(["antigravity", "claude", "codex"]);
+    expect(isWorkerProvider("constructor")).toBe(false);
+  });
+
   it("recognizes only registered optional providers and their processes", () => {
     expect(isAcpProvider("antigravity")).toBe(true);
     expect(isAcpProvider("claude")).toBe(false);

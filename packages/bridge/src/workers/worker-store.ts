@@ -9,7 +9,7 @@ import {
   type WorkerDefaultsInput,
 } from "../bots/protocol.js";
 import { atomicWrite, type BotStore } from "../bots/store.js";
-import type { Provider } from "../parser.js";
+import { PROVIDERS, type Provider } from "../providers.js";
 
 const provider = z.enum(["claude", "codex", "antigravity"]);
 const recordSchema = z.object({
@@ -18,7 +18,7 @@ const recordSchema = z.object({
   name: z.string(),
   createdAt: z.number(),
   parent: z.object({
-    provider,
+    provider: z.enum(PROVIDERS),
     conversationId: z.string().optional(),
     name: z.string().optional(),
   }),

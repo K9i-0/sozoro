@@ -1,3 +1,4 @@
+import { isProvider, PROVIDERS, type Provider } from "./providers.js";
 import type { AcpCatalog, AcpSettings } from "./acp-provider.js";
 import type {
   AntigravityCatalog,
@@ -115,12 +116,7 @@ export interface AutoReviewMetadata {
   [key: string]: unknown;
 }
 
-const PROVIDERS = ["claude", "codex", "antigravity"] as const;
-export type Provider = (typeof PROVIDERS)[number];
-
-export function isProvider(value: unknown): value is Provider {
-  return isEnum(value, PROVIDERS);
-}
+export { isProvider, type Provider } from "./providers.js";
 
 export type CodexGoalStatus =
   | "active"
@@ -1121,7 +1117,7 @@ export type ContextCompactionMessage = {
   type: "context_compaction";
   /** Provider boundary id (Claude boundary uuid / Codex item id). */
   id?: string;
-  provider: "claude" | "codex" | "antigravity";
+  provider: Provider;
   trigger?: "manual" | "auto";
   preTokens?: number;
   postTokens?: number;
@@ -1399,7 +1395,7 @@ export type ServerMessage =
       type: "session_transcript";
       sessionId: string;
       requestId: string;
-      provider: "claude" | "codex" | "antigravity";
+      provider: Provider;
       /** Index of messages[0] within the full transcript. */
       startIndex: number;
       /** Exclusive end index of this page. */
@@ -2094,7 +2090,7 @@ export interface UsageWindowPayload {
 }
 
 export interface UsageInfoPayload {
-  provider: "claude" | "codex" | "antigravity";
+  provider: Provider;
   /** Quota group name, for providers with several groups (Antigravity). */
   label?: string;
   fiveHour: UsageWindowPayload | null;
@@ -3243,9 +3239,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
       case "handoff_session":
         if (
           typeof msg.sessionId !== "string" ||
-          (msg.targetProvider !== "claude" &&
-            msg.targetProvider !== "codex" &&
-            msg.targetProvider !== "antigravity")
+          !isProvider(msg.targetProvider)
         )
           return null;
         if (

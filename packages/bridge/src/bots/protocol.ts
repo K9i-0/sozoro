@@ -7,6 +7,11 @@ const botId = z.uuid();
 const provider = z.enum(["antigravity", "codex"]);
 /** What a bot can start, resume and message. */
 const workerProvider = z.enum(["antigravity", "codex", "claude"]);
+/** Registering a new CLI does not authorize it to run as a worker. */
+export type WorkerProvider = z.infer<typeof workerProvider>;
+export function isWorkerProvider(value: unknown): value is WorkerProvider {
+  return workerProvider.options.some((provider) => provider === value);
+}
 const maxFileBytes = 20 * 1024 * 1024;
 const encodedFile = z.string().min(4).max(Math.ceil(maxFileBytes / 3) * 4).refine(value =>
   value.length % 4 === 0 && !/[^A-Za-z0-9+/]/.test(value.replace(/={1,2}$/, "")) &&

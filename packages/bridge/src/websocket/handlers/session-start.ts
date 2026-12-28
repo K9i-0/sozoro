@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { WebSocket } from "ws";
 import { isAcpProvider, type AcpLaunchOptions } from "../../acp-provider-registry.js";
-import type { BotWorkerSettings } from "../../bots/protocol.js";
+import { type BotWorkerSettings, isWorkerProvider, type WorkerProvider } from "../../bots/protocol.js";
 import type { SessionInfo, WorktreeOptions } from "../../session.js";
 import type { CodexStartOptions } from "../../codex-process.js";
 import type { ClientMessage, Provider } from "../../parser.js";
@@ -421,7 +421,7 @@ function createFromStart(
 
 // Bot workers have their own policy. Never inherit a manual session's Full Access.
 function workerPermissions(
-  provider: Provider,
+  provider: WorkerProvider,
   workerSettings?: BotWorkerSettings,
 ): Pick<StartMessage, "permissionMode" | "codexPermissionsMode"> {
   if (provider === "codex") {
@@ -460,7 +460,7 @@ export async function createBotWorker(
   folder?: string,
   workerSettings?: BotWorkerSettings,
 ) {
-  if (!action.projectId || !["claude", "codex", "antigravity"].includes(action.provider)) {
+  if (!action.projectId || !isWorkerProvider(action.provider)) {
     throw new Error("Missing worker project or provider.");
   }
   const permissions = workerPermissions(action.provider, workerSettings);
@@ -490,7 +490,7 @@ export async function createBotWorker(
 
 /** Where and how a session starts a worker; everything is resolved. */
 export interface SessionWorkerLaunch {
-  provider: Provider;
+  provider: WorkerProvider;
   projectPath: string;
   /** Saved with the conversation when the worker belongs to a project. */
   workspace?: ResolvedWorkspace;
@@ -567,7 +567,7 @@ export async function resumeBotWorker(
   savedWorktreePath?: string,
   workerSettings?: BotWorkerSettings,
 ) {
-  if (!action.projectId || !action.conversationId || !["claude", "codex", "antigravity"].includes(action.provider)) {
+  if (!action.projectId || !action.conversationId || !isWorkerProvider(action.provider)) {
     throw new Error("Missing worker project, provider, or conversationId.");
   }
   const wtMapping = server.worktreeStore?.get?.(action.conversationId);

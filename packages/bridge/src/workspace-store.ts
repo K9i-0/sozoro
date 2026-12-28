@@ -1,10 +1,11 @@
+import { isProvider, type Provider } from "./providers.js";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export type WorkspaceProvider = "claude" | "codex" | "antigravity";
+export type WorkspaceProvider = Provider;
 export type WorkspaceKind = "project";
 
 export interface WorkspaceProject {
@@ -82,9 +83,7 @@ function validAssignment(value: unknown): value is SessionWorkspaceAssignment {
   if (!value || typeof value !== "object") return false;
   const assignment = value as Partial<SessionWorkspaceAssignment>;
   return (
-    (assignment.provider === "claude" ||
-      assignment.provider === "codex" ||
-      assignment.provider === "antigravity") &&
+    isProvider(assignment.provider) &&
     isNonEmptyString(assignment.providerSessionId) &&
     assignment.kind === "project" &&
     (assignment.projectId === undefined || isNonEmptyString(assignment.projectId)) &&

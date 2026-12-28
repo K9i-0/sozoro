@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { hasSavedWorkerTurn } from "../bots/past-sessions.js";
-import { BotError } from "../bots/protocol.js";
+import { BotError, isWorkerProvider, type WorkerProvider } from "../bots/protocol.js";
 import {
   botModelEfforts,
   modelForEffort,
@@ -40,7 +40,7 @@ const NAME_MAX_LENGTH = 80;
 const PROJECTS_MAX = 40;
 
 /** Used unless the shared worker settings name another mode. */
-const DEFAULT_PERMISSION_MODES: Record<Provider, string> = {
+const DEFAULT_PERMISSION_MODES: Record<WorkerProvider, string> = {
   claude: "auto",
   codex: "autoReview",
   antigravity: "auto",
@@ -343,7 +343,7 @@ export class SessionWorkers implements SessionWorkerHost {
     }
   }
 
-  private permissionMode(provider: Provider): string {
+  private permissionMode(provider: WorkerProvider): string {
     return (
       this.store.defaults[provider].permissionMode ||
       DEFAULT_PERMISSION_MODES[provider]
@@ -352,7 +352,7 @@ export class SessionWorkers implements SessionWorkerHost {
 
   /** The arguments, then the shared settings, then the agent's own default. */
   private async resolveSettings(
-    provider: Provider,
+    provider: WorkerProvider,
     requestedModel: string | undefined,
     requestedEffort: string | undefined,
     projectPath: string,
@@ -666,10 +666,10 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" ? value.trim() || undefined : undefined;
 }
 
-function providerOf(value: unknown): Provider {
+function providerOf(value: unknown): WorkerProvider {
   const provider = text(value)?.toLowerCase();
   check(
-    provider === "claude" || provider === "codex" || provider === "antigravity",
+    isWorkerProvider(provider),
     'Give "claude", "codex" or "antigravity" as "provider".',
   );
   return provider;

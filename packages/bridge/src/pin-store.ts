@@ -1,10 +1,11 @@
+import { isProvider, type Provider } from "./providers.js";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { readBrandEnv } from "./env.js";
 
-export type PinProvider = "claude" | "codex" | "antigravity";
+export type PinProvider = Provider;
 
 export interface PinnedSession {
   provider: PinProvider;
@@ -25,8 +26,6 @@ interface PinStoreData extends PinState {
 export const PIN_STORE_MAX_SESSIONS = 1000;
 export const PIN_STORE_MAX_PROJECTS = 1000;
 
-const PROVIDERS: readonly string[] = ["claude", "codex", "antigravity"];
-
 function identity(pin: { provider: string; sessionId: string }): string {
   return `${pin.provider}:${pin.sessionId}`;
 }
@@ -38,10 +37,10 @@ function sanitizeSessions(value: unknown): PinnedSession[] {
   for (const item of value) {
     if (!item || typeof item !== "object") continue;
     const { provider, sessionId, projectPath } = item as Record<string, unknown>;
-    if (typeof provider !== "string" || !PROVIDERS.includes(provider)) continue;
+    if (!isProvider(provider)) continue;
     if (typeof sessionId !== "string" || sessionId.length === 0) continue;
     const pin: PinnedSession = {
-      provider: provider as PinProvider,
+      provider,
       sessionId,
       projectPath: typeof projectPath === "string" ? projectPath : "",
     };
