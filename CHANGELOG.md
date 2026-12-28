@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.246.0] - 2026-12-28
+
+### Changed
+
+- The session history now shows only sessions you started yourself by default. Choose another option in the filter, renamed from "Origin" to "Session type", to include workers and bots. A choice you already saved is kept.
+- On macOS, status animations now run at a lower frame rate to reduce GPU load and keep typing responsive alongside GPU-heavy apps.
+- Typing in the message composer now triggers less redundant work, including during IME conversion.
+
+### Fixed
+
+- Collapsed messages between sessions no longer scroll on their own inside the card.
+
 ## [1.245.0] - 2026-12-28
 
 ### Added
