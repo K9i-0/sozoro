@@ -66,6 +66,27 @@ or in a stricter one if only part of the change went through.
 "Always allow" is Copilot's own. It covers the command name (every `touch`, say)
 until the session ends.
 
+### Plan usage
+
+While Copilot is turned on in the app, the usage display shows how much of the plan's
+monthly budget is used and when it resets, in AI credits or premium requests, whichever
+the plan is billed in. A plan without a limit shows nothing.
+
+ACP has no method for this: `/usage` sent over ACP answers with the current session only,
+and the documented REST API reports what was used but not what the plan includes. The
+Bridge asks the CLI's server mode (`copilot --headless --stdio`) for `account.getQuota`. This
+is the interface of GitHub's Copilot SDK, which
+[documents the method](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing#account-quota-and-premium-interactions),
+and takes `premium_interactions` from the answer. The types of SDK 1.0.34 mark the method
+as experimental, so an answer the Bridge does not know shows nothing. No prompt is sent,
+no session is stored, and the Bridge never handles the sign-in: the CLI uses its own.
+
+The app names Copilot in `get_usage.includeProviders` only while it is turned on, because
+a reading starts the CLI. A reading is reused for 15 minutes, or for one minute after a
+tap on refresh, and nothing runs on a timer in the Bridge. The result is the `month`
+window of a `usage_result` entry. An older Bridge ignores `includeProviders`, and an older
+app never sends it, so neither needs a capability.
+
 ## Limitations
 
 - Autopilot is not offered, `acceptEdits` does not exist, and there is no rewind, fork
@@ -74,7 +95,8 @@ until the session ends.
 - Copilot sessions cannot be workers or bots, bots cannot write to them, and they get no
   session messaging tools.
 - Commit messages cannot be generated in a Copilot session.
-- No plan usage or cost.
+- The cost of a session is not shown, nor are the session and weekly rate limits that the
+  terminal's `/usage` lists: `account.getQuota` does not report them.
 - Renaming lasts only while a session runs: ACP cannot rename a stored session.
 - A resumed session shows the last 100 history entries, and no images the user had sent.
 - The transcript of a resumed session has no images and no slash commands, because Copilot
@@ -128,5 +150,7 @@ response, not part of ACP. Recheck this table when the CLI changes.
 - `packages/bridge/src/copilot-config.ts`: settings and permission modes
 - `packages/bridge/src/copilot-process.ts`: one session
 - `packages/bridge/src/copilot-sessions.ts`: models, recent sessions and stored conversations
+- `packages/bridge/src/copilot-server.ts`: requests to the CLI's server mode
+- `packages/bridge/src/copilot-usage.ts`: the plan's usage
 - `packages/bridge/src/copilot.test.ts`, `copilot-bridge.test.ts`: tests against stand-ins
   for the CLI

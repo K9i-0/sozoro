@@ -898,6 +898,7 @@
   "usageFetchFailed": "가져오기 실패",
   "usageFiveHour": "5시간",
   "usageSevenDay": "7일",
+  "usageMonth": "1개월",
   "settingsUsageSectionTitle": "사용량",
   "settingsUsageNoData": "사용량 데이터를 찾을 수 없습니다.",
   "settingsUsageAllHidden": "모든 사용량 항목이 숨겨져 있습니다.",

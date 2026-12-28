@@ -1266,6 +1266,9 @@ class UsageInfo {
   final UsageWindow? fiveHour;
   final UsageWindow? sevenDay;
 
+  /// The calendar month, for plans that are limited by it (Copilot).
+  final UsageWindow? month;
+
   /// Model-scoped weekly windows; empty when the account has none or the
   /// Bridge predates the field.
   final List<UsageModelWindow> modelWindows;
@@ -1276,6 +1279,7 @@ class UsageInfo {
     this.label,
     this.fiveHour,
     this.sevenDay,
+    this.month,
     this.modelWindows = const [],
     this.error,
   });
@@ -1290,6 +1294,9 @@ class UsageInfo {
       sevenDay: json['sevenDay'] != null
           ? UsageWindow.fromJson(json['sevenDay'] as Map<String, dynamic>)
           : null,
+      month: json['month'] != null
+          ? UsageWindow.fromJson(json['month'] as Map<String, dynamic>)
+          : null,
       modelWindows: [
         for (final entry in json['modelWindows'] as List? ?? const [])
           if (entry is Map<String, dynamic>) UsageModelWindow.fromJson(entry),
@@ -1298,7 +1305,7 @@ class UsageInfo {
     );
   }
 
-  bool get hasData => fiveHour != null || sevenDay != null;
+  bool get hasData => fiveHour != null || sevenDay != null || month != null;
   bool get hasError => error != null && !hasData;
 
   /// Short name of the quota group (`Gemini`, `Claude · GPT`), or null when
@@ -8669,12 +8676,17 @@ class ClientMessage {
       ClientMessage._({'type': 'list_windows'});
 
   /// [refreshAntigravity] has the Bridge ask the Antigravity CLI for the
-  /// plan quota anew; it is set only when a person asks for a refresh.
-  factory ClientMessage.getUsage({bool refreshAntigravity = false}) =>
-      ClientMessage._({
-        'type': 'get_usage',
-        if (refreshAntigravity) 'refreshAntigravity': true,
-      });
+  /// plan quota anew; it is set only when a person asks for a refresh. The
+  /// same goes for the CLIs of [includeProviders], whose usage the Bridge
+  /// otherwise leaves out.
+  factory ClientMessage.getUsage({
+    bool refreshAntigravity = false,
+    List<String> includeProviders = const [],
+  }) => ClientMessage._({
+    'type': 'get_usage',
+    if (refreshAntigravity) 'refreshAntigravity': true,
+    if (includeProviders.isNotEmpty) 'includeProviders': includeProviders,
+  });
 
   factory ClientMessage.getWorkerPolicy({String? requestId}) =>
       ClientMessage._({'type': 'get_worker_policy', 'requestId': ?requestId});

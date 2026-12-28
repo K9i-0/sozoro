@@ -1024,6 +1024,7 @@
   "usageFetchFailed": "获取失败",
   "usageFiveHour": "5 小时",
   "usageSevenDay": "7 天",
+  "usageMonth": "1 个月",
   "settingsUsageSectionTitle": "用量",
   "settingsUsageNoData": "未找到用量数据。",
   "settingsUsageAllHidden": "所有用量项目均已隐藏。",

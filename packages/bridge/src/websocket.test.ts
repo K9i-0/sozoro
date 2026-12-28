@@ -1909,7 +1909,11 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         internal.antigravityUsageCache.at = Date.now() - 2 * 60_000;
         await internal.antigravityUsage(false);
         expect(fetchAntigravityUsage).toHaveBeenCalledTimes(1);
-        await internal.antigravityUsage(true);
+        fetchAntigravityUsage.mockResolvedValueOnce([]);
+        // Who asks meanwhile gets the new reading too.
+        const refreshed = internal.antigravityUsage(true);
+        expect(await internal.antigravityUsage(false)).toEqual([]);
+        await refreshed;
         expect(fetchAntigravityUsage).toHaveBeenCalledTimes(2);
         bridge.close();
       });

@@ -1041,6 +1041,7 @@
   "usageFetchFailed": "取得に失敗しました",
   "usageFiveHour": "5時間",
   "usageSevenDay": "7日間",
+  "usageMonth": "1か月",
   "settingsUsageSectionTitle": "利用量",
   "settingsUsageNoData": "利用量データが見つかりませんでした。",
   "settingsUsageAllHidden": "すべての利用量項目が非表示になっています。",

@@ -4688,6 +4688,12 @@ abstract class AppLocalizations {
   /// **'7日間'**
   String get usageSevenDay;
 
+  /// No description provided for @usageMonth.
+  ///
+  /// In ja, this message translates to:
+  /// **'1か月'**
+  String get usageMonth;
+
   /// No description provided for @settingsUsageSectionTitle.
   ///
   /// In ja, this message translates to:

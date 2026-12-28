@@ -218,7 +218,7 @@ export type AppSent =
       type: "get_usage";
       from: "ClientMessage.getUsage";
       always: "type";
-      sometimes: "refreshAntigravity";
+      sometimes: "includeProviders" | "refreshAntigravity";
     }
   | {
       type: "get_worker_policy";

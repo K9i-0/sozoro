@@ -2497,6 +2497,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get usageSevenDay => '7日間';
 
   @override
+  String get usageMonth => '1か月';
+
+  @override
   String get settingsUsageSectionTitle => '利用量';
 
   @override

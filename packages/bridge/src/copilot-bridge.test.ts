@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,12 +13,30 @@ import { BridgeWebSocketServer } from "./websocket.js";
 
 type Json = Record<string, any>;
 
+// The other agents' usage would come from the CLIs of this machine.
+vi.mock("./usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./usage.js")>()),
+  fetchAllUsage: async () => [{ provider: "codex", fiveHour: null, sevenDay: null }],
+}));
+
 /** A `copilot --acp` whose prompts ask for one approval; it stores its sessions. */
 const CLI = `#!${process.execPath}
 const fs = require("node:fs"), path = require("node:path");
 const store = path.join(__dirname, "sessions.json");
 const read = () => fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, "utf8")) : {};
 if (process.argv.includes("--help")) { console.log("  --acp  Start as an ACP server"); process.exit(); }
+if (process.argv.includes("--headless")) {
+  let input = "";
+  process.stdin.on("data", (data) => {
+    input += data;
+    const { id, method, params } = JSON.parse(input.slice(input.indexOf("{")));
+    fs.appendFileSync(path.join(__dirname, "asked.jsonl"), JSON.stringify({ method, params }) + "\\n");
+    const result = { quotaSnapshots: { premium_interactions: { entitlementRequests: 300, remainingPercentage: 75, resetDate: "2027-01-01T00:00:00.000Z" } } };
+    const body = JSON.stringify({ jsonrpc: "2.0", id, result });
+    process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+  });
+  return;
+}
 let session, prompt, approval = "off";
 const flag = (name) => fs.existsSync(path.join(__dirname, name));
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
@@ -586,5 +604,56 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
       rmSync(join(dir, "sessions.json"));
       expect(words(await sessionTranscriptMessages(bridge, session) as Json[])).toEqual(["user: latest"]);
     });
+  });
+
+  it("reports the plan's usage only to a client that wants Copilot's", async () => {
+    // As when a client connects to a Bridge that has just started.
+    void (bridge as any).refreshAcpAvailability();
+    const usage = async (request: Json, results: number) => {
+      const from = sent.length;
+      const answers = () => sent.slice(from).filter(({ type }) => type === "usage_result");
+      send({ type: "get_usage", ...request });
+      await vi.waitFor(() => expect(answers()).toHaveLength(results), { timeout: 4_000 });
+      return answers().map(({ providers }) => providers.map(({ provider, month }: Json) => [provider, month?.utilization]));
+    };
+    // The others do not wait for the CLI.
+    expect(await usage({ includeProviders: ["copilot"] }, 2)).toEqual([
+      [["codex", undefined]],
+      [["codex", undefined], ["copilot", 25]],
+    ]);
+    expect(await usage({ includeProviders: ["copilot"] }, 1)).toEqual([[["codex", undefined], ["copilot", 25]]]);
+    expect(await usage({}, 1)).toEqual([[["codex", undefined]]]);
+    // Nothing is left of it once the CLI is gone.
+    (bridge as any).detectAcpProvider = async () => false;
+    await (bridge as any).refreshAcpAvailability();
+    expect(await usage({ includeProviders: ["copilot"] }, 1)).toEqual([[["codex", undefined]]]);
+    expect(readFileSync(join(dir, "asked.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
+  it("does not read the plan's usage when Copilot was turned off meanwhile", async () => {
+    void (bridge as any).refreshAcpAvailability();
+    send({ type: "get_usage", includeProviders: ["copilot"] });
+    const from = sent.length;
+    send({ type: "get_usage" });
+    await next(({ type }) => type === "usage_result", from);
+    await (bridge as any).acpDetection;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(existsSync(join(dir, "asked.jsonl"))).toBe(false);
+  });
+
+  it("does not take the plan's usage away with the late answer to an older request", async () => {
+    await (bridge as any).refreshAcpAvailability();
+    let answerFirst!: (usage: Json[]) => void;
+    vi.spyOn(bridge as any, "antigravityUsage")
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValue([]);
+    const last = () => sent.filter(({ type }) => type === "usage_result").at(-1)?.providers.map(({ provider }: Json) => provider);
+    send({ type: "get_usage" });
+    await vi.waitFor(() => expect(last()).toEqual(["codex"]));
+    send({ type: "get_usage", includeProviders: ["copilot"] });
+    await vi.waitFor(() => expect(last()).toEqual(["codex", "copilot"]), { timeout: 4_000 });
+    answerFirst([{ provider: "antigravity" }]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(last()).toEqual(["codex", "copilot"]);
   });
 });

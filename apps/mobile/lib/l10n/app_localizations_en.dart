@@ -2590,6 +2590,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usageSevenDay => '7 days';
 
   @override
+  String get usageMonth => '1 month';
+
+  @override
   String get settingsUsageSectionTitle => 'Usage';
 
   @override

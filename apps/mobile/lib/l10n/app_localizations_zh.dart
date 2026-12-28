@@ -2469,6 +2469,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usageSevenDay => '7 天';
 
   @override
+  String get usageMonth => '1 个月';
+
+  @override
   String get settingsUsageSectionTitle => '用量';
 
   @override

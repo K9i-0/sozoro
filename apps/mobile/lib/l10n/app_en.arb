@@ -960,6 +960,7 @@
   "usageFetchFailed": "Failed to fetch",
   "usageFiveHour": "5 hours",
   "usageSevenDay": "7 days",
+  "usageMonth": "1 month",
   "settingsUsageSectionTitle": "Usage",
   "settingsUsageNoData": "No usage data found.",
   "settingsUsageAllHidden": "All usage items are hidden.",

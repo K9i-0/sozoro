@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { isRecord, stringOr } from "./acp-protocol.js";
 
 export const ACP_PROTOCOL_VERSION = 1;
@@ -84,21 +85,32 @@ export class StdioAcpTransport extends AcpTransport {
       // EPIPE while the child is going away. Its exit is reported separately.
     });
     child.stderr.resume();
-    createInterface({ input: child.stdout }).on("line", (line) => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        // Non-JSON output is not part of the protocol.
-        return;
-      }
-      if (isRecord(parsed)) this.emit("message", parsed);
-    });
+    this.read(child.stdout);
+  }
+
+  /** ACP puts each message on a line of its own; a subclass can frame them otherwise. */
+  protected read(output: Readable): void {
+    createInterface({ input: output }).on("line", (line) => this.receive(line));
+  }
+
+  protected frame(message: string): string {
+    return `${message}\n`;
+  }
+
+  protected receive(text: string): void {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // Non-JSON output is not part of the protocol.
+      return;
+    }
+    if (isRecord(parsed)) this.emit("message", parsed);
   }
 
   write(message: JsonObject): void {
     if (!this.child || this.child.stdin.destroyed) return;
-    this.child.stdin.write(`${JSON.stringify(message)}\n`);
+    this.child.stdin.write(this.frame(JSON.stringify(message)));
   }
 
   stop(): void {

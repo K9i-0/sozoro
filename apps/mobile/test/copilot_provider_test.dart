@@ -11,6 +11,7 @@ import 'package:ccpocket/features/settings/models/settings_catalog.dart';
 import 'package:ccpocket/features/settings/sections/agents_settings_section.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/features/settings/state/settings_state.dart';
+import 'package:ccpocket/features/settings/widgets/usage_section.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
@@ -105,6 +106,32 @@ class _DetectingBridge extends BridgeService {
     _lists.close();
     super.dispose();
   }
+}
+
+class _UsageBridge extends BridgeService {
+  @override
+  bool get isConnected => true;
+
+  @override
+  void send(ClientMessage message) {}
+
+  @override
+  UsageResultMessage get lastUsageResult => UsageResultMessage(
+    providers: [
+      UsageInfo.fromJson({
+        'provider': 'copilot',
+        'fiveHour': null,
+        'sevenDay': null,
+        'month': {
+          'utilization': 25,
+          'resetsAt': DateTime.now()
+              .add(const Duration(days: 12))
+              .toUtc()
+              .toIso8601String(),
+        },
+      }),
+    ],
+  );
 }
 
 class _HandoffBridge extends BridgeService {
@@ -711,6 +738,99 @@ void main() {
       expect(takesFolders(), isFalse);
     },
   );
+
+  test('its plan usage is asked for only while it is on', () async {
+    final settings = await _settings({}, bridge);
+    await peer.announce(_copilotBridge);
+    Future<Object?> asked([void Function()? action]) async {
+      action?.call();
+      await pumpEventQueue();
+      return peer.of('get_usage').last['includeProviders'];
+    }
+
+    expect(await asked(bridge.requestUsage), isNull);
+    // The switch asks anew, so that the usage appears or goes at once, also
+    // when the first answer is still to come.
+    expect(
+      await asked(() => settings.setAgentEnabled(Provider.copilot, true)),
+      ['copilot'],
+    );
+    expect(
+      await asked(() => settings.setAgentEnabled(Provider.copilot, false)),
+      isNull,
+    );
+    expect(peer.of('get_usage'), hasLength(3));
+  });
+
+  test('its plan usage goes with the switch, late answers included', () async {
+    final settings = await _settings({}, bridge);
+    await peer.announce(_copilotBridge);
+    final shown = <List<String>>[];
+    final usage = bridge.usageResults.listen(
+      (message) => shown.add([for (final p in message.providers) p.provider]),
+    );
+    addTearDown(usage.cancel);
+    Future<void> answer() async {
+      peer.push({
+        'type': 'usage_result',
+        'providers': [
+          {'provider': 'claude'},
+          {'provider': 'copilot'},
+        ],
+      });
+      await pumpEventQueue();
+    }
+
+    settings.setAgentEnabled(Provider.copilot, true);
+    await answer();
+    expect(shown, [
+      ['claude', 'copilot'],
+    ]);
+    settings.setAgentEnabled(Provider.copilot, false);
+    await pumpEventQueue();
+    expect(shown.last, ['claude']);
+    await answer();
+    expect(shown.last, ['claude']);
+    settings.setAgentEnabled(Provider.copilot, true);
+    await answer();
+    expect(shown.last, contains('copilot'));
+    await peer.drop();
+    settings.setAgentEnabled(Provider.copilot, false);
+    await pumpEventQueue();
+    expect(shown.last, ['claude']);
+  });
+
+  for (final embedded in [true, false]) {
+    testWidgets('the month of its plan is shown (embedded: $embedded)', (
+      tester,
+    ) async {
+      final fake = _UsageBridge();
+      addTearDown(fake.dispose);
+      final settings = await _settings({'settings_show_copilot_tab': true});
+      await tester.pumpWidget(
+        _app(
+          BlocProvider.value(
+            value: settings,
+            child: UsageSection(bridgeService: fake, embedded: embedded),
+          ),
+        ),
+      );
+      final month = find.byKey(const ValueKey('usage_month_window'));
+      Finder inMonth(String text) =>
+          find.descendant(of: month, matching: find.textContaining(text));
+      expect(inMonth(embedded ? '1mo' : '1 month'), findsOneWidget);
+      expect(
+        inMonth(
+          settings.state.usageDisplayMode == UsageDisplayMode.used
+              ? '25%'
+              : '75%',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Copilot'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   group('a chat', () {
     Future<ChatSessionCubit> chat() async {

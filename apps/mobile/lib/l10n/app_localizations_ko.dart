@@ -2511,6 +2511,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get usageSevenDay => '7일';
 
   @override
+  String get usageMonth => '1개월';
+
+  @override
   String get settingsUsageSectionTitle => '사용량';
 
   @override

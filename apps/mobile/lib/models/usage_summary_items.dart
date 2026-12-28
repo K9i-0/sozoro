@@ -7,19 +7,20 @@ import 'usage_visibility.dart';
 /// Window ids used by [UsageSummaryItem.window].
 const usageWindowFiveHour = '5h';
 const usageWindowSevenDay = '1w';
+const usageWindowMonth = '1mo';
 const _modelWindowPrefix = 'model:';
 
 /// Window id of a model-scoped weekly window (e.g. `model:Fable`).
 String usageModelWindowId(String label) => '$_modelWindowPrefix$label';
 
-/// Short label shown next to the percentage (`5h`, `1w`, `Fable`).
+/// Short label shown next to the percentage (`5h`, `1w`, `1mo`, `Fable`).
 String usageWindowLabel(String window) => window.startsWith(_modelWindowPrefix)
     ? window.substring(_modelWindowPrefix.length)
     : window;
 
 /// One quota window the user picked for the session list summary: a window
-/// ([usageWindowFiveHour], [usageWindowSevenDay] or a model window id) of the
-/// usage entry [usageKey] (see [UsageInfo.usageKey]).
+/// ([usageWindowFiveHour], [usageWindowSevenDay], [usageWindowMonth] or a model
+/// window id) of the usage entry [usageKey] (see [UsageInfo.usageKey]).
 class UsageSummaryItem {
   final String usageKey;
   final String window;
@@ -105,16 +106,19 @@ bool _isExhausted(UsageWindow window) => window.utilization >= 100;
 UsageWindow? _windowOf(UsageInfo info, String id) {
   if (id == usageWindowFiveHour) return info.fiveHour;
   if (id == usageWindowSevenDay) return info.sevenDay;
+  if (id == usageWindowMonth) return info.month;
   for (final model in info.modelWindows) {
     if (usageModelWindowId(model.label) == id) return model;
   }
   return null;
 }
 
-/// Window ids [info] reports, in display order: 5h, 1w, then model windows.
+/// Window ids [info] reports, in display order: 5h, 1w, 1mo, then model
+/// windows.
 List<String> usageWindowIds(UsageInfo info) => [
   if (info.fiveHour != null) usageWindowFiveHour,
   if (info.sevenDay != null) usageWindowSevenDay,
+  if (info.month != null) usageWindowMonth,
   for (final model in info.modelWindows) usageModelWindowId(model.label),
 ];
 
@@ -133,8 +137,9 @@ List<UsageInfo> _orderedEntries(
 ];
 
 /// The selection used until the user customizes it: the 5h window of every
-/// entry. Antigravity has several quota groups; only one is picked, the Gemini
-/// one (its own models) when present.
+/// entry, or the month of a plan that is limited by it. Antigravity has several
+/// quota groups; only one is picked, the Gemini one (its own models) when
+/// present.
 List<UsageSummaryItem> defaultUsageSummaryItems(List<UsageInfo> providers) {
   final items = <UsageSummaryItem>[];
   final seenProviders = <String>{};
@@ -158,7 +163,10 @@ List<UsageSummaryItem> defaultUsageSummaryItems(List<UsageInfo> providers) {
       continue;
     }
     items.add(
-      UsageSummaryItem(usageKey: usage.usageKey, window: usageWindowFiveHour),
+      UsageSummaryItem(
+        usageKey: usage.usageKey,
+        window: usage.month != null ? usageWindowMonth : usageWindowFiveHour,
+      ),
     );
   }
   return items;
@@ -269,10 +277,11 @@ List<UsageSummaryOptionGroup> buildUsageSummaryOptionGroups({
   )) {
     // 5h and 1w are always offered: a window can be missing for a while (an
     // expired window, a short-term limit switched off), and the choice must
-    // not depend on when the sheet is opened.
+    // not depend on when the sheet is opened. A monthly plan has neither.
     final windows = windowsByKey.putIfAbsent(
       info.usageKey,
-      () => [usageWindowFiveHour, usageWindowSevenDay],
+      () =>
+          info.month != null ? [] : [usageWindowFiveHour, usageWindowSevenDay],
     );
     for (final id in usageWindowIds(info)) {
       if (!windows.contains(id)) windows.add(id);
@@ -316,7 +325,8 @@ List<String> _sortedWindows(List<String> windows) {
   int rank(String id) => switch (id) {
     usageWindowFiveHour => 0,
     usageWindowSevenDay => 1,
-    _ => 2,
+    usageWindowMonth => 2,
+    _ => 3,
   };
   final position = {for (final (i, id) in windows.indexed) id: i};
   return [...windows]..sort((a, b) {
