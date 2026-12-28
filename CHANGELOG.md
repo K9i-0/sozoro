@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.245.0] - 2026-12-28
+
+### Added
+
+- Support the shared Agent Client Protocol (ACP) catalog on Bridges that advertise `acp_providers_v1`. When starting a session or changing settings in chat, you can choose from the models and thinking levels the CLI offers for your account.
+
+### Changed
+
+- Optional CLI providers now share availability checks, session tabs and model settings. Each tab keeps its own selections. Antigravity uses this shared setup and retains your saved preferences.
+- The app now expects Bridge 1.163.0 (`expectedBridgeVersion`). On older Bridges it uses the Antigravity messages they support, including when a session queued offline starts after reconnection.
+- Updated phone and iPad previews to show bot chats and messages between sessions and their workers.
+
+### Fixed
+
+- If the Bridge cannot apply a model or thinking level, the chat shows the actual settings again. Unsupported requests now show a Bridge update prompt in the affected screen, and pending catalog requests clear when the connection changes or the CLI disappears.
+
 ## [1.244.0] - 2026-12-26
 
 ### Changed
