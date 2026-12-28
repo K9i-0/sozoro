@@ -210,6 +210,8 @@ export const ANTIGRAVITY_EXTRA_CAPABILITIES = [
 export const COPILOT_EXTRA_CAPABILITIES = [
   // A session can work in folders outside its project.
   "copilot_folders_v1",
+  // `git_commit` with `autoGenerate` works in Copilot sessions.
+  "copilot_commit_messages_v1",
 ];
 /**
  * How long a catalog read is reused. Every read opens an empty conversation

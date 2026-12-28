@@ -24,8 +24,9 @@ The Bridge announces `copilot_v1` only when `copilot --help` lists `--acp`. AWS 
 an unrelated CLI that is also called `copilot`.
 
 Sessions use the user's Copilot plan. The model list and the recent sessions are read
-without a prompt, and opening extra folders does not use the model. The one request to the
-model that the Bridge makes itself is for a handoff note, when the user hands a session off.
+without a prompt, and opening extra folders does not use the model. The Bridge itself makes
+two requests to the model, both when the user asks for the result: for a handoff note, and
+for a commit message.
 
 The account is the one the Bridge sees. `COPILOT_*`, `GH_TOKEN`, `GITHUB_TOKEN` and
 `GH_HOST` keep the Bridge's values in every session, whatever a project sets.
@@ -66,6 +67,24 @@ or in a stricter one if only part of the change went through.
 "Always allow" is Copilot's own. It covers the command name (every `touch`, say)
 until the session ends.
 
+### Commit messages
+
+A Bridge that advertises `copilot_commit_messages_v1` writes the message of a commit in a
+Copilot session (`git_commit` with `autoGenerate`). It starts a `copilot` process of its
+own, with the staged diff on standard input (`-p` ignores standard input, and an argument
+has a size limit). It uses the model of the session with the lightest effort that model
+has out of `none`, `minimal` and `low`. The process gets no tools and no custom
+instructions, and runs in an empty temporary folder, so that nothing in the diff or in the
+project can make it act.
+
+The CLI stores every conversation, this one too, and has no option against it. The Bridge
+therefore picks the session ID and deletes that session afterwards, also when no message
+came back. ACP cannot delete a session. `session.delete` is a method of the CLI's server
+mode (`copilot --headless --stdio`), the interface of GitHub's
+[Copilot SDK](https://docs.github.com/en/copilot/how-tos/copilot-sdk); the Bridge speaks
+it directly, without the SDK. If it fails, the conversation stays in the list of recent
+sessions, and the commit goes on.
+
 ### Plan usage
 
 While Copilot is turned on in the app, the usage display shows how much of the plan's
@@ -74,9 +93,8 @@ the plan is billed in. A plan without a limit shows nothing.
 
 ACP has no method for this: `/usage` sent over ACP answers with the current session only,
 and the documented REST API reports what was used but not what the plan includes. The
-Bridge asks the CLI's server mode (`copilot --headless --stdio`) for `account.getQuota`. This
-is the interface of GitHub's Copilot SDK, which
-[documents the method](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing#account-quota-and-premium-interactions),
+Bridge asks the CLI's server mode (see above) for `account.getQuota`, which GitHub
+[documents for its SDK](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing#account-quota-and-premium-interactions)
 and takes `premium_interactions` from the answer. The types of SDK 1.0.34 mark the method
 as experimental, so an answer the Bridge does not know shows nothing. No prompt is sent,
 no session is stored, and the Bridge never handles the sign-in: the CLI uses its own.
@@ -94,7 +112,6 @@ app never sends it, so neither needs a capability.
 - Images are the only attachments.
 - Copilot sessions cannot be workers or bots, bots cannot write to them, and they get no
   session messaging tools.
-- Commit messages cannot be generated in a Copilot session.
 - The cost of a session is not shown, nor are the session and weekly rate limits that the
   terminal's `/usage` lists: `account.getQuota` does not report them.
 - Renaming lasts only while a session runs: ACP cannot rename a stored session.
@@ -150,6 +167,7 @@ response, not part of ACP. Recheck this table when the CLI changes.
 - `packages/bridge/src/copilot-config.ts`: settings and permission modes
 - `packages/bridge/src/copilot-process.ts`: one session
 - `packages/bridge/src/copilot-sessions.ts`: models, recent sessions and stored conversations
+- `packages/bridge/src/copilot-assist.ts`: one answer without tools, for commit messages
 - `packages/bridge/src/copilot-server.ts`: requests to the CLI's server mode
 - `packages/bridge/src/copilot-usage.ts`: the plan's usage
 - `packages/bridge/src/copilot.test.ts`, `copilot-bridge.test.ts`: tests against stand-ins

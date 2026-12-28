@@ -712,33 +712,6 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  test(
-    'remembers what the Bridge can do with Copilot while disconnected',
-    () async {
-      bool takesFolders() => bridge.providerSupports(
-        Provider.copilot,
-        ProviderFeature.extraDirectories,
-      );
-      await peer.announce(_copilotBridge);
-      expect(takesFolders(), isFalse);
-      expect(
-        bridge.providerSupports(
-          Provider.claude,
-          ProviderFeature.extraDirectories,
-        ),
-        isTrue,
-      );
-      await peer.announce([..._copilotBridge, 'copilot_folders_v1']);
-      expect(takesFolders(), isTrue);
-      await peer.drop();
-      expect(bridge.isConnected, isFalse);
-      expect(takesFolders(), isTrue);
-      // Nothing is known about another Bridge yet.
-      bridge.connect('ws://127.0.0.1:8767');
-      expect(takesFolders(), isFalse);
-    },
-  );
-
   test('its plan usage is asked for only while it is on', () async {
     final settings = await _settings({}, bridge);
     await peer.announce(_copilotBridge);
@@ -831,6 +804,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  test(
+    'remembers what the Bridge can do with Copilot while disconnected',
+    () async {
+      bool takesFolders() => bridge.providerSupports(
+        Provider.copilot,
+        ProviderFeature.extraDirectories,
+      );
+      await peer.announce(_copilotBridge);
+      expect(takesFolders(), isFalse);
+      expect(
+        bridge.providerSupports(
+          Provider.claude,
+          ProviderFeature.extraDirectories,
+        ),
+        isTrue,
+      );
+      await peer.announce([..._copilotBridge, 'copilot_folders_v1']);
+      expect(takesFolders(), isTrue);
+      await peer.drop();
+      expect(bridge.isConnected, isFalse);
+      expect(takesFolders(), isTrue);
+      // Nothing is known about another Bridge yet.
+      bridge.connect('ws://127.0.0.1:8767');
+      expect(takesFolders(), isFalse);
+    },
+  );
 
   group('a chat', () {
     Future<ChatSessionCubit> chat() async {

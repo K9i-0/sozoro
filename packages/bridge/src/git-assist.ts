@@ -8,6 +8,8 @@ import {
   getCodexAssistModel,
   getCodexAssistReasoningConfig,
 } from "./codex-assist.js";
+import { askCopilotOnce } from "./copilot-assist.js";
+import { currentGitBranch } from "./git-project-state.js";
 
 const COMMIT_MESSAGE_PROMPT =
   "Write a single Conventional Commits message in English for the staged changes below. Output only the commit message, with no quotes or explanation.";
@@ -15,38 +17,23 @@ export interface GitAssistOptions {
   provider: Provider;
   projectPath: string;
   model?: string;
+  /** Used for GitHub Copilot only. */
+  effort?: string;
 }
 
-export function generateCommitMessage(options: GitAssistOptions): string {
-  // Any other CLI would have its diff sent to Claude.
-  if (options.provider === "copilot") {
-    throw new Error(
-      "Commit messages cannot be generated in GitHub Copilot sessions yet. Enter one instead.",
-    );
-  }
+export async function generateCommitMessage(options: GitAssistOptions): Promise<string> {
   const diff = getStagedDiff(options.projectPath).trim();
   if (!diff) {
     throw new Error("Nothing to commit: no files are staged");
   }
 
   const cwd = resolve(options.projectPath);
-  const output =
-    options.provider === "codex"
-      ? runCodexCommitAssist(cwd, diff, options.model)
-      : execFileSync(
-          "claude",
-          [
-            "-p",
-            ...(options.model ? ["--model", options.model] : []),
-            COMMIT_MESSAGE_PROMPT,
-          ],
-          {
-            cwd,
-            encoding: "utf-8",
-            input: diff,
-            maxBuffer: 1024 * 1024,
-          },
-        );
+  const branch = currentGitBranch(cwd);
+  const output = await askForCommitMessage(cwd, diff, options);
+  // The caller commits what is staged now, which another client can have changed.
+  if (getStagedDiff(options.projectPath).trim() !== diff || currentGitBranch(cwd) !== branch) {
+    throw new Error("The staged changes or the branch changed while the message was written. Try again.");
+  }
 
   const message = output
     .split("\n")
@@ -56,6 +43,27 @@ export function generateCommitMessage(options: GitAssistOptions): string {
     throw new Error("Commit message generation returned empty output");
   }
   return message;
+}
+
+function askForCommitMessage(
+  cwd: string,
+  diff: string,
+  { provider, model, effort }: GitAssistOptions,
+): string | Promise<string> {
+  if (provider === "codex") return runCodexCommitAssist(cwd, diff, model);
+  if (provider === "copilot") {
+    return askCopilotOnce(`${COMMIT_MESSAGE_PROMPT}\n\n${diff}`, { model, effort });
+  }
+  return execFileSync(
+    "claude",
+    ["-p", ...(model ? ["--model", model] : []), COMMIT_MESSAGE_PROMPT],
+    {
+      cwd,
+      encoding: "utf-8",
+      input: diff,
+      maxBuffer: 1024 * 1024,
+    },
+  );
 }
 
 function runCodexCommitAssist(

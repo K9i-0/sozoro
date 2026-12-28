@@ -52,7 +52,7 @@ export interface CopilotServerOptions {
  * describes. None of them may send a prompt: that would spend AI credits.
  */
 export async function copilotServerRequest(
-  method: "account.getQuota",
+  method: "account.getQuota" | "session.delete",
   params: JsonObject,
   options: CopilotServerOptions = {},
 ): Promise<JsonObject> {

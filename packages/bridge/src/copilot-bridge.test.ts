@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -23,6 +24,7 @@ vi.mock("./usage.js", async (importOriginal) => ({
 const CLI = `#!${process.execPath}
 const fs = require("node:fs"), path = require("node:path");
 const store = path.join(__dirname, "sessions.json");
+const flag = (name) => fs.existsSync(path.join(__dirname, name));
 const read = () => fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, "utf8")) : {};
 if (process.argv.includes("--help")) { console.log("  --acp  Start as an ACP server"); process.exit(); }
 if (process.argv.includes("--headless")) {
@@ -31,14 +33,22 @@ if (process.argv.includes("--headless")) {
     input += data;
     const { id, method, params } = JSON.parse(input.slice(input.indexOf("{")));
     fs.appendFileSync(path.join(__dirname, "asked.jsonl"), JSON.stringify({ method, params }) + "\\n");
-    const result = { quotaSnapshots: { premium_interactions: { entitlementRequests: 300, remainingPercentage: 75, resetDate: "2027-01-01T00:00:00.000Z" } } };
+    const result = method === "account.getQuota"
+      ? { quotaSnapshots: { premium_interactions: { entitlementRequests: 300, remainingPercentage: 75, resetDate: "2027-01-01T00:00:00.000Z" } } }
+      : { success: true };
     const body = JSON.stringify({ jsonrpc: "2.0", id, result });
     process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
   });
   return;
 }
+if (!process.argv.includes("--acp")) {
+  const input = fs.readFileSync(0, "utf8");
+  fs.appendFileSync(path.join(__dirname, "asked.jsonl"), JSON.stringify({ args: process.argv.slice(2), input }) + "\\n");
+  if (flag("broken")) { console.error('Error: Model "m1" is not available.'); process.exit(1); }
+  console.log("feat: say hello\\n\\nMore.");
+  return;
+}
 let session, prompt, approval = "off";
-const flag = (name) => fs.existsSync(path.join(__dirname, name));
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 const update = (update) => send({ method: "session/update", params: { sessionId: session.id, update } });
 const text = (sessionUpdate, text, messageId) => update({ sessionUpdate, messageId, content: { type: "text", text } });
@@ -604,6 +614,43 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
       rmSync(join(dir, "sessions.json"));
       expect(words(await sessionTranscriptMessages(bridge, session) as Json[])).toEqual(["user: latest"]);
     });
+  });
+
+  it("has Copilot write a commit message, and keeps that conversation out of the list", async () => {
+    await (bridge as any).refreshAcpAvailability();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: project, encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@example.com");
+    writeFileSync(join(project, "hello.txt"), "hello\n");
+    git("add", ".");
+    send({ type: "start", provider: "copilot", projectPath: project, permissionMode: "default" });
+    const { sessionId } = await next(created);
+    await next((message) => message.subtype === "init");
+    const commit = async () => {
+      const from = sent.length;
+      send({ type: "git_commit", projectPath: project, sessionId, autoGenerate: true });
+      return next((message) => message.type === "git_commit_result", from);
+    };
+
+    writeFileSync(join(dir, "broken"), "");
+    expect(await commit()).toMatchObject({
+      success: false, error: 'GitHub Copilot could not answer: Error: Model "m1" is not available.',
+    });
+    rmSync(join(dir, "broken"));
+    expect(await commit()).toMatchObject({ success: true, message: "feat: say hello" });
+    expect(git("log", "--format=%s").trim()).toBe("feat: say hello");
+
+    const asked = readFileSync(join(dir, "asked.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    // One conversation each, deleted also when it failed.
+    expect(asked.map(({ method }) => method)).toEqual([undefined, "session.delete", undefined, "session.delete"]);
+    const [{ args, input }, deleted] = asked.slice(2);
+    expect(input).toContain("+hello");
+    expect(args).toEqual(expect.arrayContaining(["--model", "m1", "--silent"]));
+    expect(args.slice(args.indexOf("--available-tools"))).toEqual(["--available-tools", ""]);
+    // The model lists no effort levels.
+    expect(args).not.toContain("--effort");
+    expect(deleted.params).toEqual({ sessionId: args[args.indexOf("--session-id") + 1] });
   });
 
   it("reports the plan's usage only to a client that wants Copilot's", async () => {
