@@ -699,7 +699,7 @@ describe("turns", () => {
     expect(of("assistant").map((message) => message.message.content[0].text)).toEqual(["One", "Two"]);
     expect(of("system").at(-1)!.acpSettings.contextUsage).toEqual({ used: 250, size: 1000 });
     expect(of("result")).toEqual([expect.objectContaining({
-      subtype: "success", result: "Two", inputTokens: 5, cachedInputTokens: 3, outputTokens: 2, thoughtTokens: 1,
+      subtype: "success", result: "Two", inputTokens: 2, cachedInputTokens: 3, outputTokens: 2, thoughtTokens: 1,
     })]);
     expect(proc.status).toBe("idle");
   });
@@ -747,7 +747,7 @@ describe("turns", () => {
       await flush();
     }
     expect(of("result").map((m) => [m.inputTokens, m.outputTokens, m.cachedInputTokens])).toEqual([
-      [100, 10, 0], [150, 0, 90],
+      [100, 10, 0], [60, 0, 90],
       // A total that went down was started over.
       [40, 2, undefined],
     ]);
@@ -760,7 +760,7 @@ describe("turns", () => {
       if (stop) proc.interrupt();
       agent.endTurn({
         stopReason: "end_turn",
-        usage: { inputTokens: total, outputTokens: total, cachedReadTokens: total, thoughtTokens: total },
+        usage: { inputTokens: total * 2, outputTokens: total, cachedReadTokens: total, thoughtTokens: total },
       });
       await flush();
     };

@@ -695,10 +695,14 @@ export class CopilotProcess
     // Also for a turn that is reported as interrupted: when the stop came too
     // late, its tokens would otherwise be counted for the next one.
     const usage = isRecord(result.usage) ? result.usage : {};
-    const inputTokens = this.tokensOfTurn(usage, "inputTokens");
+    const allInputTokens = this.tokensOfTurn(usage, "inputTokens");
     const cachedInputTokens = this.tokensOfTurn(usage, "cachedReadTokens");
     const outputTokens = this.tokensOfTurn(usage, "outputTokens");
     const thoughtTokens = this.tokensOfTurn(usage, "thoughtTokens");
+    // Copilot's input includes what came from the cache; clients add the two.
+    const inputTokens = allInputTokens === undefined
+      ? undefined
+      : Math.max(0, allInputTokens - (cachedInputTokens ?? 0));
     if (err && !cancelled) {
       this.emitMessage({
         type: "result",
