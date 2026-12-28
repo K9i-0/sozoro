@@ -54,6 +54,7 @@ import {
   handoffTimings,
   persistSessionName,
 } from "./websocket/handlers/session-handoff.js";
+import { AntigravityProcess } from "./antigravity-process.js";
 import { CodexProcess } from "./codex-process.js";
 
 const NOTE = "Goal: ship the login form. Done: markup. Remaining: validation and tests.";
@@ -352,6 +353,64 @@ describe("handleHandoffSession", () => {
     );
 
     expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the source when an ACP target ends while it starts", async () => {
+    const start = async (ready: Promise<void>, isRunning = true) => {
+      const { server, ws, sent, sessions } = setup();
+      const process = Object.assign(Object.create(AntigravityProcess.prototype), {
+        waitUntilReady: () => ready,
+      });
+      Object.defineProperty(process, "isRunning", { value: isRunning });
+      sessions.set("s-2", { id: "s-2", provider: "antigravity", process });
+      await handleHandoffSession(
+        server,
+        { type: "handoff_session", sessionId: "s-1", targetProvider: "antigravity" },
+        ws,
+      );
+      return sent;
+    };
+
+    expect(await start(Promise.reject(new Error("Not signed in")))).toEqual([
+      expect.objectContaining({
+        sessionId: "s-1",
+        errorCode: "handoff_failed",
+        message: "Handoff failed: Not signed in",
+      }),
+    ]);
+    expect(await start(Promise.resolve(), false)).toHaveLength(1);
+    expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+
+    expect(await start(Promise.resolve())).toEqual([]);
+    expect(stopSessionAndNotifyMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the source when it gets a message while the target starts", async () => {
+    const handoffWhile = async (arrive: (session: any) => void, overrides = {}) => {
+      const { server, session, ws, sent } = setup(overrides);
+      handleStartMock.mockImplementation(async () => {
+        arrive(session);
+        return "s-2";
+      });
+      await handleHandoffSession(
+        server,
+        { type: "handoff_session", sessionId: "s-1", targetProvider: "codex" },
+        ws,
+      );
+      expect(sent).toEqual([]);
+    };
+    await handoffWhile((session) => {
+      session.historyEntries.push({ seq: 99, message: { type: "user_input", text: "Wait" } });
+    });
+    // While the usage limit is reached, input is queued outside the history.
+    await handoffWhile((session) => {
+      session.queuedInput = { itemId: "q-2", text: "Wait" };
+    });
+    expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+
+    // Queued before the handoff.
+    await handoffWhile(() => {}, { queuedInput: { itemId: "q-1", text: "Earlier" } });
+    expect(stopSessionAndNotifyMock).toHaveBeenCalledOnce();
   });
 
   it("still hands off when the transcript cannot be read or saved", async () => {

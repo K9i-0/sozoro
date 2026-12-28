@@ -47,8 +47,10 @@ blocks and encrypted Codex compaction summaries cannot be moved in any case.
    30 days removed).
 5. The target is started through `handleStart` in the same project, worktree
    and workspace, with the handoff prompt as its `initialPrompt`.
-6. The source is stopped, after the target was created. When the target
-   cannot be started the source keeps running.
+6. The source is stopped, after the target was created and, for an ACP agent,
+   is ready. When the target cannot be started, because its CLI is signed out
+   for example, the source keeps running. It also does when it was sent a
+   message meanwhile, because the target does not know that message.
 
 The note step is skipped, and the target starts from the Bridge-built context
 alone, when the source cannot write it: the usage limit is reached, the

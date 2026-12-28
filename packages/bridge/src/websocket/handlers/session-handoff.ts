@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { parseClientMessage } from "../../parser.js";
-import { acpProvider, isAcpProvider } from "../../acp-provider-registry.js";
+import { acpProvider, isAcpProcess, isAcpProvider } from "../../acp-provider-registry.js";
 import type { ClientMessage, Provider } from "../../parser.js";
 import { deriveCodexPermissionsMode } from "../../codex-permissions.js";
 import type { SessionInfo } from "../../session.js";
@@ -146,6 +146,8 @@ export async function handleHandoffSession(
         console.warn(`[ws] could not save the transcript: ${err}`);
       }
     }
+    const lastSeq = session.historyEntries.at(-1)?.seq ?? 0;
+    const { queuedInput } = session;
     const prompt = buildHandoffPrompt({
       source: session.provider,
       target,
@@ -202,7 +204,22 @@ export async function handleHandoffSession(
     // handleStart has reported the failure; the source keeps running.
     if (!newSessionId) return;
 
+    // These agents sign in and open their session after `handleStart`.
+    const started = server.sessionManager.get(newSessionId)?.process;
+    if (isAcpProcess(started)) {
+      await started.waitUntilReady();
+      if (!started.isRunning) throw new Error(`${handoffAgentName(target)} has ended`);
+    }
+
     if (name) void persistSessionName(server, newSessionId, name);
+    // The target does not know a message sent to the source meanwhile, from
+    // another device for example. Keep the session that is working on it.
+    const wroteMeanwhile =
+      (session.queuedInput && session.queuedInput !== queuedInput) ||
+      session.historyEntries.some(
+        ({ seq, message }) => seq > lastSeq && message.type === "user_input",
+      );
+    if (wroteMeanwhile) return;
     stopSessionAndNotify(server, sourceSessionId);
   } catch (err) {
     console.error("[ws] handoff failed:", err);
