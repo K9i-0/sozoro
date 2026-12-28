@@ -14,6 +14,7 @@ import {
   writeHandoffTranscript,
 } from "./session-handoff.js";
 import type { SessionHistoryMessage } from "./sessions-index.js";
+import type { Provider } from "./parser.js";
 
 const user = (text: string): SessionHistoryMessage => ({
   role: "user",
@@ -328,16 +329,42 @@ describe("handoffModeFields", () => {
     expect(
       handoffModeFields("antigravity", "auto", {
         codexAutoReview: true,
-        antigravityModes: ["default", "acceptEdits", "plan", "bypassPermissions"],
+        acpModes: ["default", "acceptEdits", "plan", "bypassPermissions"],
       }),
     ).toBeUndefined();
     expect(
       handoffModeFields("antigravity", "auto", {
         codexAutoReview: true,
-        antigravityModes: ["default", "auto"],
+        acpModes: ["default", "auto"],
       }),
     ).toEqual({ permissionMode: "auto" });
     expect(handoffModeFields("claude", undefined, all)).toBeUndefined();
+  });
+
+  it("only forwards advertised permissions to an additional ACP provider", () => {
+    const provider = "test_cli" as Provider;
+    const remembered = {
+      model: "fast",
+      permissionMode: "auto",
+      executionMode: "fullAccess",
+      planMode: true,
+    };
+    const start = (acpModes?: string[]) => handoffStartOptions(
+      provider,
+      remembered,
+      handoffModeFields(provider, "fullAccess", {
+        ...all,
+        acpModes,
+        rememberedMode: remembered.permissionMode,
+      }),
+    );
+    expect(start()).toEqual({ model: "fast" });
+    expect(start(["default"])).toEqual({ model: "fast" });
+    expect(start(["auto"])).toEqual({ model: "fast", permissionMode: "auto" });
+    expect(start(["auto", "bypassPermissions"])).toEqual({
+      model: "fast", permissionMode: "bypassPermissions",
+    });
+    expect(handoffModeFields(provider, undefined, all)).toEqual({});
   });
 });
 

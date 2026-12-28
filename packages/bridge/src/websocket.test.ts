@@ -624,6 +624,10 @@ import {
 } from "./websocket.js";
 import { CodexProcess, CodexRpcError } from "./codex-process.js";
 import { AntigravityProcess } from "./antigravity-process.js";
+import {
+  registerPastUserMessageImages,
+  sessionTranscriptMessages,
+} from "./websocket/session-history.js";
 
 describe("downloadMimeType", () => {
   it("recognizes common deliverables and falls back safely", () => {
@@ -1596,9 +1600,11 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         };
         const fetchCatalog = vi.fn(async () => catalog);
         const detect = vi.fn(async (id: string) => id === "antigravity");
+        const store = new AntigravityStore(dir);
+        const persisted = vi.spyOn(store, "setCatalog");
         const bridge = new BridgeWebSocketServer({
           server: httpServer, detectAcpProvider: detect,
-          antigravityStore: new AntigravityStore(dir),
+          antigravityStore: store,
           fetchAntigravityCatalog: fetchCatalog,
         });
         const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
@@ -1627,6 +1633,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           expect(catalogOf(bridge).protocolCapabilities).not.toContain("antigravity_v1");
         } finally {
           bridge.close();
+          await Promise.all(persisted.mock.results.map((result) => result.value));
           rmSync(dir, { recursive: true, force: true });
         }
       });
@@ -8063,6 +8070,23 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     expect(sends[0].toSeq).toBeGreaterThan(1);
 
     bridge.close();
+  });
+
+  it("does not look up another provider's history or images using an ACP ID", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer, imageStore: new ImageStore() });
+    const session = {
+      provider: "test_cli",
+      projectPath: "/workspace",
+      claudeSessionId: "external-id",
+    } as unknown as import("./session.js").SessionInfo;
+    try {
+      expect(await sessionTranscriptMessages(bridge, session)).toEqual([]);
+      expect(await registerPastUserMessageImages(bridge, session, { uuid: "turn" })).toEqual([]);
+      expect(getSessionHistoryMock).not.toHaveBeenCalled();
+      expect(extractMessageImagesMock).not.toHaveBeenCalled();
+    } finally {
+      bridge.close();
+    }
   });
 
   it("keeps reference images out of Antigravity generation results when paging history", async () => {

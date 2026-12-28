@@ -2,6 +2,7 @@ import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Provider } from "./parser.js";
+import { providerLabel } from "./acp-provider-registry.js";
 import type {
   SessionHistoryContentItem,
   SessionHistoryMessage,
@@ -27,14 +28,7 @@ const TITLE_LIMIT = 60;
 const TRANSCRIPT_RETENTION_MS = 30 * 24 * 60 * 60_000;
 
 export function handoffAgentName(provider: Provider): string {
-  switch (provider) {
-    case "codex":
-      return "Codex";
-    case "antigravity":
-      return "Antigravity";
-    default:
-      return "Claude Code";
-  }
+  return provider === "claude" ? "Claude Code" : providerLabel(provider);
 }
 
 function truncate(text: string, limit: number): string {
@@ -352,7 +346,7 @@ export type HandoffMode = "default" | "acceptEdits" | "auto" | "fullAccess";
 
 export function handoffModeOfSource(source: {
   provider: Provider;
-  /** Claude and Antigravity. */
+  /** Claude and ACP providers. */
   permissionMode?: string;
   /** Antigravity keeps the mode that plan mode replaced. */
   modeBeforePlan?: string;
@@ -388,23 +382,21 @@ export function handoffModeOfSource(source: {
 }
 
 /**
- * `start` fields that put the target into the counterpart of [mode], or
- * undefined when the target has none: Codex has no accept-edits mode, auto
- * review can be switched off, and Antigravity offers `auto` only on some
- * accounts.
+ * Fields to replace the remembered mode. Returning undefined retains the
+ * Protocol 1 fallback. An empty object clears all mode fields so a new ACP
+ * agent can use its own default when no advertised choice matches.
  */
 export function handoffModeFields(
   target: Provider,
   mode: HandoffMode | undefined,
   available: {
     codexAutoReview: boolean;
-    /** Modes Antigravity offers, when known. */
-    antigravityModes?: readonly string[];
+    acpModes?: readonly string[];
+    rememberedMode?: unknown;
   },
 ): Record<string, unknown> | undefined {
-  if (!mode) return undefined;
   if (target === "codex") {
-    if (mode === "acceptEdits") return undefined;
+    if (!mode || mode === "acceptEdits") return undefined;
     if (mode === "auto") {
       return available.codexAutoReview
         ? { codexPermissionsMode: "autoReview" }
@@ -413,14 +405,15 @@ export function handoffModeFields(
     return { codexPermissionsMode: mode };
   }
   const permissionMode = mode === "fullAccess" ? "bypassPermissions" : mode;
-  if (
-    target === "antigravity" &&
-    available.antigravityModes &&
-    !available.antigravityModes.includes(permissionMode)
-  ) {
-    return undefined;
+  const { acpModes, rememberedMode } = available;
+  if (target === "claude" || (target === "antigravity" && !acpModes)) {
+    return permissionMode ? { permissionMode } : undefined;
   }
-  return { permissionMode };
+  if (permissionMode && acpModes?.includes(permissionMode)) return { permissionMode };
+  if (target === "antigravity") return undefined;
+  return typeof rememberedMode === "string" && acpModes?.includes(rememberedMode)
+    ? { permissionMode: rememberedMode }
+    : {};
 }
 
 /** Options of `start` that come from the source session, never the app. */

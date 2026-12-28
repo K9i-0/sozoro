@@ -16,11 +16,11 @@ type RecentRequest = Extract<ClientMessage, { type: "list_recent_sessions" }>;
  * Static registration only. A wire provider ID never selects an executable,
  * module or shell command. Keep per-Bridge caches in the server/adapter store.
  */
-interface AcpProviderAdapter {
+interface AcpProviderAdapter<Process extends AcpSessionProcess = AcpSessionProcess> {
   label: string;
   detect(): Promise<boolean>;
   extraCapabilities: readonly string[];
-  Process: new () => AcpSessionProcess;
+  Process: new () => Process;
   cachedCatalog(server: BridgeWebSocketServer): AcpCatalog | undefined;
   catalog(server: BridgeWebSocketServer): Promise<AcpCatalog>;
   listRecent(server: BridgeWebSocketServer, request: RecentRequest): Promise<AcpRecentSession[]>;
@@ -48,7 +48,9 @@ export function isAcpProvider(provider: unknown): provider is AcpProviderId {
   return typeof provider === "string" && Object.hasOwn(providers, provider);
 }
 
-export function acpProvider(id: AcpProviderId) {
+// Expose the common fields even when one adapter's inferred return type omits
+// optional values (for example, a provider that never saves permissionMode).
+export function acpProvider(id: AcpProviderId): AcpProviderAdapter<AcpProcess> {
   return providers[id];
 }
 

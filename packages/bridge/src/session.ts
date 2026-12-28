@@ -1563,7 +1563,10 @@ export class SessionManager {
     try {
       // A session's worker always gets the tools to answer with, also where
       // Antigravity is left out of session messaging.
-      const excluded = effectiveProvider === "antigravity" && !this.sessionToolRelay;
+      // The relay setting grants access only to Antigravity. Registering a
+      // new ACP adapter must not opt it into cross-session tools.
+      const excluded = isAcpProvider(effectiveProvider) &&
+        (effectiveProvider !== "antigravity" || !this.sessionToolRelay);
       const normal = excluded && !creationOptions?.sessionWorker
         ? undefined
         : this.messenger?.toolsFor(id, {

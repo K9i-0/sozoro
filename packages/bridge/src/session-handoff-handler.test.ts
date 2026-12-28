@@ -52,6 +52,7 @@ vi.mock("./session-handoff.js", async () => {
 import {
   handleHandoffSession,
   handoffTimings,
+  persistSessionName,
 } from "./websocket/handlers/session-handoff.js";
 import { CodexProcess } from "./codex-process.js";
 
@@ -516,6 +517,17 @@ describe("handleHandoffSession", () => {
   });
 
   describe("carried-over name", () => {
+    it("keeps the name in memory for a provider without a name store", async () => {
+      const ctx = setup({
+        provider: "test_cli",
+        name: "Login form",
+        claudeSessionId: "external-id",
+      });
+      await persistSessionName(ctx.server, "s-1", "Login form");
+      expect(renameClaudeMock).not.toHaveBeenCalled();
+      expect(ctx.server.antigravityStore.setName).not.toHaveBeenCalled();
+    });
+
     const handoff = (ctx: ReturnType<typeof setup>, target: "claude" | "codex") =>
       handleHandoffSession(
         ctx.server,
