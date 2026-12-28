@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { isCodexThreadWriterConflict } from "../codex-process.js";
-import type { Provider } from "../parser.js";
 import { canStartClaudeSdk, SdkProcess } from "../sdk-process.js";
 import type { SessionInfo } from "../session.js";
 import type { SessionReplyOutcome } from "../session-messaging.js";
@@ -11,7 +10,21 @@ import { stopSessionAndNotify } from "../websocket/handlers/session-catalog.js";
 import { persistSessionName } from "../websocket/handlers/session-handoff.js";
 import { createBotWorker, resumeBotWorker } from "../websocket/handlers/session-start.js";
 import { hasSavedWorkerTurn, resolveBotPastSession } from "./past-sessions.js";
-import { type BotAction, type BotCommand, type BotOperation, type BotRecord, type BotSchedule, type BotTarget, type BotWorkerSettings, BotError, requireBot, sourceOf, type WorkerDefaultsInput } from "./protocol.js";
+import {
+  type BotAction,
+  type BotCommand,
+  type BotOperation,
+  type BotRecord,
+  type BotSchedule,
+  type BotTarget,
+  type BotWorkerSettings,
+  BotError,
+  requireBot,
+  sourceOf,
+  type WorkerDefaultsInput,
+  type WorkerProvider,
+  isWorkerProvider,
+} from "./protocol.js";
 import { removeScheduleFiles, writeScheduleFiles } from "./schedule-runner.js";
 import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
 import { BotScope, sameRoots, workerProjectName } from "./scope.js";
@@ -28,6 +41,7 @@ const SEND_DEDUPE_WINDOW_MS = 15_000;
 // Check the launch snapshot before releasing the first turn, as well as the live policy.
 function verifyWorkerSettings(session: SessionInfo, bot: BotRecord, defaults: WorkerDefaultsInput, settings?: BotWorkerSettings) {
   const provider = session.provider;
+  requireBot(isWorkerProvider(provider), "worker_failed");
   const fallback = provider === "codex" ? "autoReview" : "auto";
   const expectedMode = settings?.[provider]?.permissionMode || fallback;
   // The owner may revoke a permission while the process is starting.
@@ -516,7 +530,7 @@ export class BotOperations {
     }
   }
 
-  private prepareWorker(bot: BotRecord, provider: Provider) {
+  private prepareWorker(bot: BotRecord, provider: WorkerProvider) {
     if (provider === "claude") requireBot(canStartClaudeSdk(), "claude_unavailable");
     // Keep ordinary Codex launches synchronous. A background launch with
     // mixed settings can precede the first client's asynchronous model/list.

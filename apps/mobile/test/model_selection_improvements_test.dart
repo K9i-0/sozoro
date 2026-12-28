@@ -516,6 +516,15 @@ void main() {
         expect(bridge.requests, 1);
         expect(find.text('1 / 1'), findsOneWidget);
         bridge.results.add(
+          const AntigravityCatalogMessage(error: 'unsupported_message'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('enabled_models_bridge_update')),
+          findsOneWidget,
+        );
+        expect(find.text('saved'), findsOneWidget);
+        bridge.results.add(
           const AntigravityCatalogMessage(error: 'unavailable'),
         );
         await tester.pumpAndSettle();
@@ -532,6 +541,10 @@ void main() {
         const extra = AntigravityModel(id: 'extra', name: 'Extra');
         announce([extra, extra]);
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('enabled_models_bridge_update')),
+          findsNothing,
+        );
         expect(find.text('1 / 2'), findsOneWidget);
         await tester.tap(
           find.byKey(const ValueKey('enabled_model_antigravity_extra')),

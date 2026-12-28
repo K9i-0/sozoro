@@ -8,6 +8,10 @@ part 'chat_session_state.freezed.dart';
 /// Core state for a single chat session, managed by [ChatSessionNotifier].
 @freezed
 abstract class ChatSessionState with _$ChatSessionState {
+  const ChatSessionState._();
+
+  AntigravitySettings? get antigravitySettings => acpSettings;
+
   const factory ChatSessionState({
     // Process status
     @Default(ProcessStatus.starting) ProcessStatus status,
@@ -59,9 +63,8 @@ abstract class ChatSessionState with _$ChatSessionState {
     @Default(false) bool claudeFastMode,
     @Default(false) bool claudeUltracode,
 
-    // Antigravity model / permission modes (system init, antigravity_settings
-    // and session summaries). Null until the Bridge reports them.
-    AntigravitySettings? antigravitySettings,
+    // Model and permission modes from ACP system events and session summaries.
+    AcpSettings? acpSettings,
     @Default(false) bool planMode,
 
     // Sandbox mode - Freezed default is .on but Cubit constructor overrides

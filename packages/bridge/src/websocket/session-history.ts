@@ -72,7 +72,9 @@ export async function sessionTranscriptMessages(
       ? stored
       : restoreAntigravityTranscript(stored, retained, digest);
   }
-  if (!session.claudeSessionId) return [];
+  // The legacy field holds the provider's own ID. An adapter without a
+  // transcript reader must never use it to look up another CLI's history.
+  if (session.provider !== "claude" || !session.claudeSessionId) return [];
   return getSessionHistory(session.claudeSessionId);
 }
 
@@ -664,7 +666,7 @@ export async function registerPastUserMessageImages(
   const messageUuid = typeof msg.uuid === "string" ? msg.uuid : undefined;
   const providerSessionId = session.claudeSessionId;
   if (
-    session.provider !== "antigravity" &&
+    (session.provider === "claude" || session.provider === "codex") &&
     refs.length === 0 &&
     messageUuid &&
     providerSessionId

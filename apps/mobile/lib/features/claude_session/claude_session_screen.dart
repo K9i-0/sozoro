@@ -97,7 +97,7 @@ const _fileListRefreshToolNames = {
 class ClaudeSessionScreen extends StatefulWidget {
   final String sessionId;
 
-  /// [Provider.claude] or [Provider.antigravity].
+  /// [Provider.claude] or an optional ACP provider.
   final Provider provider;
   final String? projectPath;
   final SessionWorkspaceInfo? workspace;
@@ -137,7 +137,7 @@ class ClaudeSessionScreen extends StatefulWidget {
 class WorkspaceClaudeSessionScreen extends StatelessWidget {
   final String sessionId;
 
-  /// [Provider.claude] or [Provider.antigravity].
+  /// [Provider.claude] or an optional ACP provider.
   final Provider provider;
   final String? projectPath;
   final SessionWorkspaceInfo? workspace;
@@ -197,8 +197,8 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
   PermissionMode? _permissionMode;
 
   /// What a session started from here asked for; shown while it starts.
-  AntigravitySettings? _antigravityStartSettings;
-  bool _antigravitySettingsProvisional = false;
+  AcpSettings? _acpStartSettings;
+  bool _acpSettingsProvisional = false;
   SandboxMode? _sandboxMode;
   StreamSubscription<ServerMessage>? _pendingSub;
   StreamSubscription<ServerMessage>? _sessionSwitchSub;
@@ -364,8 +364,11 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
     final draftService = context.read<DraftService>();
     draftService.migrateDraft(oldId, newId);
     draftService.migrateImageDraft(oldId, newId);
-    final startSettings = widget.provider == Provider.antigravity
-        ? context.read<BridgeService>().takeAntigravityStartSettings(oldId)
+    final startSettings = widget.provider.isOptional
+        ? context.read<BridgeService>().takeAcpStartSettings(
+            widget.provider,
+            oldId,
+          )
         : null;
     setState(() {
       _sessionId = newId;
@@ -376,10 +379,12 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       _permissionMode =
           permissionModeFromRaw(msg.permissionMode) ?? _permissionMode;
       _sandboxMode = sandboxModeFromRaw(msg.sandboxMode) ?? _sandboxMode;
-      _antigravityStartSettings = startSettings?.copyWith(
-        permissionMode: _permissionMode,
-      );
-      _antigravitySettingsProvisional = _antigravityStartSettings != null;
+      final live = widget.provider.isOptional ? msg.acpSettings : null;
+      _acpStartSettings = live?.hasModels == true
+          ? live
+          : startSettings?.copyWith(permissionMode: _permissionMode) ?? live;
+      _acpSettingsProvisional =
+          startSettings != null && live?.hasModels != true;
       _isPending = false;
     });
     _syncSessionRouteIdentity();
@@ -436,10 +441,8 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       _permissionMode =
           permissionModeFromRaw(msg.permissionMode) ?? _permissionMode;
       _sandboxMode = sandboxModeFromRaw(msg.sandboxMode) ?? _sandboxMode;
-      _antigravityStartSettings = widget.provider == Provider.antigravity
-          ? msg.antigravity
-          : null;
-      _antigravitySettingsProvisional = false;
+      _acpStartSettings = widget.provider.isOptional ? msg.acpSettings : null;
+      _acpSettingsProvisional = false;
       _explorerCurrentPath = explorerHistory.currentPath;
       _recentPeekedFiles = explorerHistory.recentPeekedFiles;
     });
@@ -473,8 +476,8 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       _permissionMode = permissionModeFromRaw(widget.initialPermissionMode);
       _sandboxMode = sandboxModeFromRaw(widget.initialSandboxMode);
       if (oldWidget.sessionId != widget.sessionId) {
-        _antigravityStartSettings = null;
-        _antigravitySettingsProvisional = false;
+        _acpStartSettings = null;
+        _acpSettingsProvisional = false;
       }
       _explorerCurrentPath = explorerHistory.currentPath;
       _recentPeekedFiles = explorerHistory.recentPeekedFiles;
@@ -548,8 +551,8 @@ class _ClaudeSessionScreenState extends State<ClaudeSessionScreen> {
       recentPeekedFiles: _recentPeekedFiles,
       permissionMode: _permissionMode,
       sandboxMode: _sandboxMode,
-      antigravityStartSettings: _antigravityStartSettings,
-      antigravitySettingsProvisional: _antigravitySettingsProvisional,
+      acpStartSettings: _acpStartSettings,
+      acpSettingsProvisional: _acpSettingsProvisional,
       onBackToSessions: widget.onBackToSessions,
       hideSessionBackButton: widget.hideSessionBackButton,
     );
@@ -568,8 +571,8 @@ class _ChatScreenProviders extends StatelessWidget {
   final List<String> recentPeekedFiles;
   final PermissionMode? permissionMode;
   final SandboxMode? sandboxMode;
-  final AntigravitySettings? antigravityStartSettings;
-  final bool antigravitySettingsProvisional;
+  final AcpSettings? acpStartSettings;
+  final bool acpSettingsProvisional;
   final VoidCallback? onBackToSessions;
   final bool hideSessionBackButton;
 
@@ -585,8 +588,8 @@ class _ChatScreenProviders extends StatelessWidget {
     this.recentPeekedFiles = const [],
     this.permissionMode,
     this.sandboxMode,
-    this.antigravityStartSettings,
-    this.antigravitySettingsProvisional = true,
+    this.acpStartSettings,
+    this.acpSettingsProvisional = true,
     this.onBackToSessions,
     this.hideSessionBackButton = false,
   });
@@ -607,9 +610,8 @@ class _ChatScreenProviders extends StatelessWidget {
             initialRecentPeekedFiles: recentPeekedFiles,
             initialPermissionMode: permissionMode,
             initialSandboxMode: sandboxMode,
-            initialAntigravitySettings: antigravityStartSettings,
-            initialAntigravitySettingsProvisional:
-                antigravitySettingsProvisional,
+            initialAcpSettings: acpStartSettings,
+            initialAcpSettingsProvisional: acpSettingsProvisional,
             initialProjectPath: projectPath,
             initialWorktreePath: worktreePath,
             initialGitBranch: gitBranch,
@@ -1736,8 +1738,8 @@ class _SessionUsageSummaryBar extends StatelessWidget {
             entries: cubit.state.entries,
             totalCost: cubit.state.totalCost,
             totalDuration: cubit.state.totalDuration,
-            contextUsed: cubit.state.antigravitySettings?.contextUsage?.used,
-            contextSize: cubit.state.antigravitySettings?.contextUsage?.size,
+            contextUsed: cubit.state.acpSettings?.contextUsage?.used,
+            contextSize: cubit.state.acpSettings?.contextUsage?.size,
           ),
         );
     final tokenUsage = _collectTokenUsage(data.entries);

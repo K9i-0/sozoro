@@ -156,6 +156,7 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "codex_service_tiers_v1",
   "input_delivery_v1",
   "claude_session_settings_v1",
+  "acp_providers_v1",
   "claude_fork_v1",
   "message_edit_v1",
   "recent_sessions_filters_v1",
@@ -188,8 +189,7 @@ export const SESSION_MESSAGING_CAPABILITY = "session_messaging_v1";
 export const SESSION_MESSAGING_ANY_PROJECT_CAPABILITY =
   "session_messaging_any_project_v1";
 /** Advertised only while the Antigravity CLI is installed on this machine. */
-export const ANTIGRAVITY_PROTOCOL_CAPABILITIES = [
-  "antigravity_v1",
+export const ANTIGRAVITY_EXTRA_CAPABILITIES = [
   // Catalog, model family and thinking level, question forms, plan review,
   // context usage and the bypass mode.
   "antigravity_v2",

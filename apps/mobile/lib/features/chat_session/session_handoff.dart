@@ -85,7 +85,8 @@ Future<void> handoffSessionFromScreen(
   final bridge = context.read<BridgeService>();
   final start = await rememberedStartOptions(
     target,
-    antigravityPermissionModes: antigravityStartPermissionModes(bridge),
+    acpPermissionModes: acpStartPermissionModes(bridge, target),
+    supportsAcpProviders: bridge.supportsAcpProviders,
   );
   if (!context.mounted) return;
   bridge.send(
@@ -107,7 +108,8 @@ Future<void> handoffSessionFromScreen(
 /// The Bridge ignores the project, worktree and prompt in it.
 Future<Map<String, dynamic>?> rememberedStartOptions(
   Provider target, {
-  List<PermissionMode>? antigravityPermissionModes,
+  List<PermissionMode>? acpPermissionModes,
+  bool supportsAcpProviders = false,
   SessionStartDefaultsStore store = const SessionStartDefaultsStore(),
 }) async {
   final defaults = await store.loadFor(target);
@@ -115,7 +117,8 @@ Future<Map<String, dynamic>?> rememberedStartOptions(
   final message = sessionStartMessage(
     defaults,
     autoRename: false,
-    antigravityPermissionModes: antigravityPermissionModes,
+    acpPermissionModes: acpPermissionModes,
+    supportsAcpProviders: supportsAcpProviders,
     requestId: '',
   );
   return jsonDecode(message.toJson()) as Map<String, dynamic>;

@@ -5,6 +5,7 @@ import {
   CodexProcess,
   type CodexStartOptions,
 } from "../../codex-process.js";
+import { acpProvider, applyAcpSettings, isAcpProcess, isAcpProvider } from "../../acp-provider-registry.js";
 import { AntigravityProcess } from "../../antigravity-process.js";
 import {
   normalizeCodexServiceTierForClient,
@@ -14,93 +15,71 @@ import { sanitizeCodexModel, errorMessageOf } from "../shared.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
 import { recordDebugEvent } from "../debug-trace.js";
 import {
-  sendAntigravityCurrentSettings,
+  sendAcpCurrentSettings,
   sendClaudeCurrentSettings,
   claudeSettingsMessage,
 } from "../session-state.js";
 import { codexServiceTierError } from "../models.js";
 
-export async function handleSetAntigravityModel(
+export async function handleSetProviderSettings(
   server: BridgeWebSocketServer,
-  msg: Extract<ClientMessage, { type: "set_antigravity_model" }>,
-  ws: WebSocket,
-): Promise<void> {
-  const session = server.resolveSession(msg.sessionId);
-  if (!(session?.process instanceof AntigravityProcess)) {
-    server.send(ws, {
-      type: "error",
-      sessionId: msg.sessionId,
-      message: "Model switching here is only supported for Antigravity sessions.",
-      errorCode: "set_antigravity_model_unsupported",
-    });
-    return;
-  }
-  session.process
-    .setModel(msg.model.trim())
-    .then(() => server.broadcastSessionList())
-    .catch((err) => {
-      server.send(ws, {
-        type: "error",
-        sessionId: session.id,
-        message: `Failed to switch model: ${errorMessageOf(err)}`,
-        errorCode: "set_antigravity_model_rejected",
-      });
-      sendAntigravityCurrentSettings(server, ws, session.id, session);
-    });
-}
-
-export async function handleSetAntigravitySettings(
-  server: BridgeWebSocketServer,
-  msg: Extract<ClientMessage, { type: "set_antigravity_settings" }>,
+  msg: Extract<ClientMessage, {
+    type: "set_provider_settings" | "set_antigravity_model" | "set_antigravity_settings";
+  }>,
   ws: WebSocket,
 ): Promise<void> {
   const session = server.resolveSession(msg.sessionId);
   const proc = session?.process;
-  if (!session || !(proc instanceof AntigravityProcess)) {
+  const legacy = msg.type !== "set_provider_settings";
+  const modelOnly = msg.type === "set_antigravity_model";
+  if (!session || !isAcpProcess(proc) || (legacy && !(proc instanceof AntigravityProcess))) {
     server.send(ws, {
       type: "error",
       sessionId: msg.sessionId,
-      message: "These settings are only supported for Antigravity sessions.",
-      errorCode: "set_antigravity_settings_unsupported",
+      message: modelOnly
+        ? "Model switching here is only supported for Antigravity sessions."
+        : `These settings are only supported for ${legacy ? "Antigravity" : "ACP"} sessions.`,
+      errorCode: `${msg.type}_unsupported`,
     });
     return;
   }
-  void (async () => {
-    if (msg.model) await proc.setModel(msg.model.trim());
-    if (msg.thoughtLevel) await proc.setThoughtLevel(msg.thoughtLevel.trim());
-  })()
-    .then(() => server.broadcastSessionList())
-    .catch((err) => {
-      server.send(ws, {
-        type: "error",
-        sessionId: session.id,
-        message: `Failed to change Antigravity settings: ${errorMessageOf(err)}`,
-        errorCode: "set_antigravity_settings_rejected",
-      });
-      sendAntigravityCurrentSettings(server, ws, session.id, session);
+  try {
+    // A legacy model-only request must ignore extra, unvalidated keys.
+    await applyAcpSettings(proc, modelOnly ? { model: msg.model } : msg);
+    server.broadcastSessionList();
+  } catch (err) {
+    const action = modelOnly ? "switch model" : `change ${legacy ? "Antigravity" : "ACP"} settings`;
+    server.send(ws, {
+      type: "error",
+      sessionId: session.id,
+      message: `Failed to ${action}: ${errorMessageOf(err)}`,
+      errorCode: `${msg.type}_rejected`,
     });
+    // The model may already have changed before the level was rejected.
+    sendAcpCurrentSettings(server, ws, session.id, session);
+  }
 }
 
-export async function handleGetAntigravityCatalog(
+export async function handleGetProviderCatalog(
   server: BridgeWebSocketServer,
-  msg: Extract<ClientMessage, { type: "get_antigravity_catalog" }>,
+  msg: Extract<ClientMessage, { type: "get_provider_catalog" | "get_antigravity_catalog" }>,
   ws: WebSocket,
 ): Promise<void> {
-  server.antigravityCatalog()
-    .then((catalog) =>
-      server.send(ws, {
-        type: "antigravity_catalog",
-        requestId: msg.requestId,
-        catalog,
-      }),
-    )
-    .catch((err) =>
-      server.send(ws, {
-        type: "antigravity_catalog",
-        requestId: msg.requestId,
-        error: errorMessageOf(err),
-      }),
-    );
+  const legacy = msg.type === "get_antigravity_catalog";
+  const provider = legacy ? "antigravity" : msg.provider;
+  const response = legacy
+    ? { type: "antigravity_catalog" as const, requestId: msg.requestId }
+    : { type: "provider_catalog" as const, provider, requestId: msg.requestId };
+  if (!isAcpProvider(provider) || (!legacy && !server.isAcpAvailable(provider))) {
+    server.send(ws, { ...response, error: `No ACP catalog available for ${provider}.` });
+    return;
+  }
+  try {
+    const catalog = await acpProvider(provider).catalog(server);
+    server.send(ws, { ...response, catalog });
+  } catch (err) {
+    server.send(ws, { ...response, error: errorMessageOf(err) });
+  }
 }
 
 export async function handleSetCodexModel(

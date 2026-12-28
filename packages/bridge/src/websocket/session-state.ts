@@ -6,7 +6,7 @@ import type {
 } from "../session.js";
 import { SdkProcess, type StartOptions } from "../sdk-process.js";
 import { CodexProcess } from "../codex-process.js";
-import { AntigravityProcess } from "../antigravity-process.js";
+import { acpSettingsSnapshot, isAcpProcess, isAcpProvider } from "../acp-provider-registry.js";
 import type { Provider, ServerMessage } from "../parser.js";
 import {
   getClaudeSessionAiTitle,
@@ -78,24 +78,25 @@ export function sendClaudeCurrentSettings(
   server.send(ws, claudeSettingsMessage(sessionId, session));
 }
 
-export function sendAntigravityCurrentSettings(
+export function sendAcpCurrentSettings(
   server: BridgeWebSocketServer,
   ws: WebSocket,
   sessionId: string,
   session: SessionInfo,
 ): void {
-  if (!(session.process instanceof AntigravityProcess)) return;
-  const settings = session.process.settings;
+  if (!isAcpProcess(session.process)) return;
+  const snapshot = acpSettingsSnapshot(session.process);
+  const settings = snapshot.acpSettings;
   server.send(ws, {
     type: "system",
-    subtype: "antigravity_settings",
+    subtype: session.provider === "antigravity" ? "antigravity_settings" : "acp_settings",
     sessionId,
-    provider: "antigravity",
+    provider: session.provider,
     ...(settings.model ? { model: settings.model } : {}),
     ...(settings.permissionMode
       ? { permissionMode: settings.permissionMode }
       : {}),
-    antigravity: settings,
+    ...snapshot,
   });
 }
 
@@ -215,8 +216,8 @@ export async function prepareInitialPrompt(
   sessionId: string,
   text: string,
 ): Promise<{ text: string; skills: Array<{ name: string; path: string }> }> {
-  // Antigravity has no skill catalog to translate triggers against.
-  if (provider === "antigravity") return { text, skills: [] };
+  // ACP providers have no skill catalog to translate triggers against.
+  if (isAcpProvider(provider)) return { text, skills: [] };
   if (!hasForeignSkillTrigger(text, provider)) return { text, skills: [] };
   const deadline = Date.now() + INITIAL_PROMPT_SKILL_WAIT_MS;
   let catalog = catalogFromCachedCommands(

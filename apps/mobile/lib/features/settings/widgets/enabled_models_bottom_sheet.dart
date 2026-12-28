@@ -66,7 +66,8 @@ class _EnabledModelsBottomSheetContentState
   late final _catalog = ProviderModelCatalog(widget.bridge);
   final _loadedItems = <Provider, List<SelectableModelItem>>{};
   final _loading = <Provider>{};
-  final _subscriptions = <StreamSubscription<List<SelectableModelItem>?>>[];
+  final _requiresBridgeUpdate = <Provider>{};
+  final _subscriptions = <StreamSubscription<ModelCatalogResult>>[];
 
   @override
   void initState() {
@@ -78,10 +79,16 @@ class _EnabledModelsBottomSheetContentState
       if (pending == null) continue;
       _loading.add(provider);
       _subscriptions.add(
-        pending.results.listen((items) {
+        pending.results.listen((result) {
           if (!mounted) return;
+          final items = result.items;
           setState(() {
             _loading.remove(provider);
+            if (result.requiresBridgeUpdate) {
+              _requiresBridgeUpdate.add(provider);
+            } else {
+              _requiresBridgeUpdate.remove(provider);
+            }
             if (items != null) {
               _loadedItems[provider] = items;
               _initializeDraftIfNeeded(provider);
@@ -311,6 +318,14 @@ class _EnabledModelsBottomSheetContentState
               ),
             ),
           const Divider(height: 1),
+          if (_requiresBridgeUpdate.contains(_selectedProvider))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text(
+                l.directoryBrowserBridgeUpdateRequired,
+                key: const ValueKey('enabled_models_bridge_update'),
+              ),
+            ),
           Flexible(
             child: _EnabledModelsListBody(
               provider: _selectedProvider,

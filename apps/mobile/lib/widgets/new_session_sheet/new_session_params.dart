@@ -42,13 +42,17 @@ class NewSessionParams {
   final bool? claudeForkSession;
   final bool? claudePersistSession;
 
-  /// Antigravity start options. The mode is kept apart from [executionMode]
-  /// and [planMode], which cannot say `auto` or `bypassPermissions`.
-  final PermissionMode? antigravityPermissionMode;
+  /// Keep ACP options separate from Claude and Codex when changing tabs.
+  final PermissionMode? acpPermissionMode;
+  final String? acpModel;
+  final String? acpThoughtLevel;
 
-  /// Model family (`gemini-3.8-flash`); null starts on the account default.
-  final String? antigravityModel;
-  final String? antigravityThoughtLevel;
+  PermissionMode? get antigravityPermissionMode =>
+      provider == Provider.antigravity ? acpPermissionMode : null;
+  String? get antigravityModel =>
+      provider == Provider.antigravity ? acpModel : null;
+  String? get antigravityThoughtLevel =>
+      provider == Provider.antigravity ? acpThoughtLevel : null;
 
   NewSessionParams({
     required this.projectPath,
@@ -91,11 +95,29 @@ class NewSessionParams {
     this.claudeFallbackModel,
     this.claudeForkSession,
     this.claudePersistSession,
+    PermissionMode? acpPermissionMode,
+    String? acpModel,
+    String? acpThoughtLevel,
     PermissionMode? antigravityPermissionMode,
-    this.antigravityModel,
-    this.antigravityThoughtLevel,
-  }) : antigravityPermissionMode = provider == Provider.antigravity
-           ? (antigravityPermissionMode ?? permissionMode)
+    String? antigravityModel,
+    String? antigravityThoughtLevel,
+  }) : acpPermissionMode =
+           provider.isOptional && provider.supportsPermissionMode
+           ? acpPermissionMode ??
+                 (provider == Provider.antigravity
+                     ? antigravityPermissionMode
+                     : null) ??
+                 permissionMode
+           : null,
+       acpModel = provider.isOptional
+           ? acpModel ??
+                 (provider == Provider.antigravity ? antigravityModel : null)
+           : null,
+       acpThoughtLevel = provider.isOptional
+           ? acpThoughtLevel ??
+                 (provider == Provider.antigravity
+                     ? antigravityThoughtLevel
+                     : null)
            : null,
        claudePermissionMode = provider == Provider.claude
            ? (claudePermissionMode ?? permissionMode)
@@ -139,9 +161,11 @@ class NewSessionParams {
       executionMode: executionMode,
       planMode: planMode,
     );
-    if (provider != Provider.antigravity) return mode;
-    // What the account really offers is checked when the session starts.
-    return antigravityPermissionMode ?? antigravityStartPermissionMode(mode);
+    if (!provider.isOptional) return mode;
+    return acpPermissionMode ??
+        (provider == Provider.antigravity
+            ? antigravityStartPermissionMode(mode)
+            : PermissionMode.defaultMode);
   }
 
   /// The same agent options aimed at another project's main checkout.
@@ -187,9 +211,9 @@ class NewSessionParams {
       claudeFallbackModel: claudeFallbackModel,
       claudeForkSession: claudeForkSession,
       claudePersistSession: claudePersistSession,
-      antigravityPermissionMode: antigravityPermissionMode,
-      antigravityModel: antigravityModel,
-      antigravityThoughtLevel: antigravityThoughtLevel,
+      acpPermissionMode: acpPermissionMode,
+      acpModel: acpModel,
+      acpThoughtLevel: acpThoughtLevel,
     );
   }
 
@@ -226,6 +250,9 @@ class NewSessionParams {
     ClaudeEffort? claudeEffort,
     bool? claudeFastMode,
     bool? claudeUltracode,
+    PermissionMode? acpPermissionMode,
+    String? acpModel,
+    String? acpThoughtLevel,
     PermissionMode? antigravityPermissionMode,
     String? antigravityModel,
     String? antigravityThoughtLevel,
@@ -235,6 +262,7 @@ class NewSessionParams {
     bool? claudeForkSession,
     bool? claudePersistSession,
   }) {
+    final sameProvider = provider == null || provider == this.provider;
     return NewSessionParams(
       projectPath: projectPath ?? this.projectPath,
       initialPrompt: projectPath == null || projectPath == this.projectPath
@@ -282,11 +310,16 @@ class NewSessionParams {
       claudeEffort: claudeEffort ?? this.claudeEffort,
       claudeFastMode: claudeFastMode ?? this.claudeFastMode,
       claudeUltracode: claudeUltracode ?? this.claudeUltracode,
-      antigravityPermissionMode:
-          antigravityPermissionMode ?? this.antigravityPermissionMode,
-      antigravityModel: antigravityModel ?? this.antigravityModel,
-      antigravityThoughtLevel:
-          antigravityThoughtLevel ?? this.antigravityThoughtLevel,
+      acpPermissionMode:
+          acpPermissionMode ??
+          antigravityPermissionMode ??
+          (sameProvider ? this.acpPermissionMode : null),
+      acpModel:
+          acpModel ?? antigravityModel ?? (sameProvider ? this.acpModel : null),
+      acpThoughtLevel:
+          acpThoughtLevel ??
+          antigravityThoughtLevel ??
+          (sameProvider ? this.acpThoughtLevel : null),
       claudeMaxTurns: claudeMaxTurns ?? this.claudeMaxTurns,
       claudeMaxBudgetUsd: claudeMaxBudgetUsd ?? this.claudeMaxBudgetUsd,
       claudeFallbackModel: claudeFallbackModel ?? this.claudeFallbackModel,
@@ -416,8 +449,13 @@ Map<String, dynamic> sessionStartDefaultsToJson(NewSessionParams params) {
     'claudeFallbackModel': params.claudeFallbackModel,
     'claudeForkSession': params.claudeForkSession,
     'claudePersistSession': params.claudePersistSession,
-    'antigravityModel': params.antigravityModel,
-    'antigravityThoughtLevel': params.antigravityThoughtLevel,
+    if (params.provider == Provider.antigravity) ...{
+      'antigravityModel': params.acpModel,
+      'antigravityThoughtLevel': params.acpThoughtLevel,
+    } else if (params.provider.isOptional) ...{
+      'acpModel': params.acpModel,
+      'acpThoughtLevel': params.acpThoughtLevel,
+    },
   };
 }
 
@@ -474,9 +512,9 @@ NewSessionParams? sessionStartDefaultsFromJson(Map<String, dynamic> json) {
     claudeFallbackModel: json['claudeFallbackModel'] as String?,
     claudeForkSession: json['claudeForkSession'] as bool?,
     claudePersistSession: json['claudePersistSession'] as bool?,
-    antigravityPermissionMode: permissionModeFromRaw(
-      json['permissionMode'] as String?,
-    ),
+    acpPermissionMode: permissionModeFromRaw(json['permissionMode'] as String?),
+    acpModel: json['acpModel'] as String?,
+    acpThoughtLevel: json['acpThoughtLevel'] as String?,
     antigravityModel: json['antigravityModel'] as String?,
     antigravityThoughtLevel: json['antigravityThoughtLevel'] as String?,
   );

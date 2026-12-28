@@ -5,7 +5,7 @@ import type { Provider } from "../parser.js";
 import { SdkProcess } from "../sdk-process.js";
 import type { SessionInfo } from "../session.js";
 import { isClaudeAutoModeUnavailableError } from "../websocket/shared.js";
-import { type BotWorkerSettings, requireBot, type WorkerDefaultsInput } from "./protocol.js";
+import { type BotWorkerSettings, requireBot, type WorkerDefaultsInput, type WorkerProvider } from "./protocol.js";
 
 /** The model an effort belongs to when none is chosen. Only Claude has a
  * model that stands for its own default. */
@@ -43,7 +43,7 @@ export function botModelEfforts(
  * Never copy defaults (or a fallback effort) into the bot's profile. */
 export function workerLaunchSettings(
   server: BridgeWebSocketServer,
-  provider: Provider,
+  provider: WorkerProvider,
   overrides: BotWorkerSettings | undefined,
   defaults: WorkerDefaultsInput,
   catalog?: AntigravityCatalog,

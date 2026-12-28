@@ -1,5 +1,5 @@
 import type { CodexThreadSummary } from "../codex-process.js";
-import type { ClientMessage, RecentProjectFilter } from "../parser.js";
+import { isProvider, type ClientMessage, type RecentProjectFilter } from "../parser.js";
 import {
   codexEntryAsThreadListShape,
   recentSessionIdentityKey,
@@ -11,7 +11,8 @@ import {
   listIndexedCodexThreadIds,
 } from "../sessions-index.js";
 import { threadTimestampToIso } from "./shared.js";
-import type { AntigravityRecentSession } from "../antigravity-sessions.js";
+import { acpProvider, isAcpProvider } from "../acp-provider-registry.js";
+import type { AcpProviderId, AcpRecentSession } from "../acp-provider.js";
 import { recentSessionMetadataSearchField } from "../recent-session-search.js";
 import { resolvePlatformPath } from "../path-utils.js";
 import { compileHiddenProjectMatcher } from "../hidden-projects.js";
@@ -136,6 +137,7 @@ export function recentSessionsCoalescingKey(
     requestScope: msg.requestScope ?? null,
     provider: msg.provider ?? null,
     includeAntigravity: msg.includeAntigravity ?? null,
+    includeProviders: msg.includeProviders ? [...msg.includeProviders].sort() : null,
     namedOnly: msg.namedOnly ?? null,
     searchQuery: msg.searchQuery ?? null,
     searchContent: msg.searchContent ?? null,
@@ -363,8 +365,9 @@ export function mergeRecentSessionPages(sessions: unknown[]): unknown[] {
   );
 }
 
-export async function listFilteredAntigravitySessions(
+export async function listFilteredAcpSessions(
   server: BridgeWebSocketServer,
+  provider: AcpProviderId,
   msg: Extract<ClientMessage, { type: "list_recent_sessions" }>,
 ): Promise<{ sessions: unknown[]; pinnedSessions?: unknown[] }> {
   const pinnedKeys = pinnedSessionKeysForRecentRequest(msg);
@@ -382,7 +385,8 @@ export async function listFilteredAntigravitySessions(
         projectPath: resolvePlatformPath(msg.projectPath, server.platform),
       }
     : msg;
-  const raw = await server.listRecentAntigravitySessions(normalizedMsg);
+  const adapter = acpProvider(provider);
+  const raw = await adapter.listRecent(server, normalizedMsg);
   const enriched = raw.map((session) =>
     enrichRecentSessionWorkspace(server, session),
   );
@@ -393,18 +397,14 @@ export async function listFilteredAntigravitySessions(
   );
   const filtered = enriched.filter((session) => {
     if (!matches(session)) return false;
-    if (normalizedMsg.namedOnly) {
-      const id = (session as AntigravityRecentSession).sessionId;
-      if (!server.antigravityStore.get(id)?.name?.trim()) return false;
-    }
-    return true;
+    return !normalizedMsg.namedOnly || adapter.isNamed(server, session as AcpRecentSession);
   });
   const pinnedSessions = pinnedKeys
     ? filtered.filter((session) =>
         pinnedKeys.has(
           recentSessionIdentityKey(
-            "antigravity",
-            (session as AntigravityRecentSession).sessionId,
+            provider,
+            (session as AcpRecentSession).sessionId,
           ),
         ),
       )
@@ -525,8 +525,8 @@ export async function listWorkspaceFilteredIndexedSessions(
   incomplete: boolean;
   filesRead?: number;
 }> {
-  // Antigravity conversations carry no project assignment to filter by.
-  if (msg.provider === "antigravity") {
+  // ACP histories are handled by the registered provider.
+  if (isAcpProvider(msg.provider)) {
     return { sessions: [], incomplete: false };
   }
   const result = await getAllRecentSessions({
@@ -605,9 +605,7 @@ export function enrichRecentSessionWorkspace(
   const providerSessionId = value.sessionId;
   const projectPath = value.projectPath;
   if (
-    (provider !== "claude" &&
-      provider !== "codex" &&
-      provider !== "antigravity") ||
+    !isProvider(provider) ||
     typeof providerSessionId !== "string" ||
     typeof projectPath !== "string"
   ) {

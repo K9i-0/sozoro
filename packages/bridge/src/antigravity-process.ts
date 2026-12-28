@@ -1,3 +1,4 @@
+import type { AcpCatalog, AcpProcessEvents, AcpSettings, AcpStartOptions } from "./acp-provider.js";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -33,7 +34,6 @@ import {
   textFromToolContent,
   type AcpConfigState,
   type AcpModelInfo as AntigravityModelInfo,
-  type AcpModelOption as AntigravityModelOption,
   type AcpSessionState as BaseAcpSessionState,
   type AcpToolDescription,
   type ElicitationField,
@@ -236,27 +236,13 @@ export function isAntigravityCliAvailable(
   });
 }
 
-export interface AntigravityStartOptions {
-  /** Existing ACP session id. Loads it and replays its history. */
-  sessionId?: string;
-  /**
-   * Model to start with: an ACP model id (`gemini-3.8-flash-high`) or a model
-   * family from the `model` config option (`gemini-3.8-flash`).
-   */
-  model?: string;
-  /** Value for the `thought_level` config option (`low`, `high`, ...). */
-  thoughtLevel?: string;
-  permissionMode?: PermissionMode;
+export interface AntigravityStartOptions extends AcpStartOptions {
   /** Mode to return to once a plan is approved (restored on resume). */
   modeBeforePlan?: PermissionMode;
   /** Recorded context compaction boundaries to re-emit during `session/load` replay. */
   compactions?: AntigravityCompactionRecord[];
   /** Previously approved session-scoped grants to restore on resume. */
   permissionGrants?: AntigravityPermissionGrants;
-  /** Extra workspace roots (absolute paths). */
-  additionalDirectories?: string[];
-  /** MCP server with the Bridge's session tools (docs/session-messaging.md). */
-  sessionToolServer?: SessionToolServerSpec;
 }
 
 /** The plan the signed-in account is on (`_meta.antigravity.tier`). */
@@ -270,29 +256,10 @@ export interface AntigravityContextUsage {
   size: number;
 }
 
-export interface AntigravitySettings {
-  /** ACP model id: family and thinking level in one (`gemini-3.8-flash-high`). */
-  model?: string;
-  models: AntigravityModelInfo[];
-  /** Current model family (`gemini-3.8-flash`). */
-  baseModel?: string;
-  /** Model families, each with the thinking levels it offers. */
-  modelOptions: AntigravityModelOption[];
-  thoughtLevel?: string;
-  /** Thinking levels the current model offers. */
-  thoughtLevels: string[];
-  permissionMode?: PermissionMode;
-  permissionModes: PermissionMode[];
+export interface AntigravitySettings extends AcpSettings {
   authMode: AntigravityAuthMode;
   tier?: AntigravityTier;
-  /** Tokens in the context window, as Antigravity reports them. */
   contextUsage?: AntigravityContextUsage;
-  /** `agy` version. */
-  agentVersion?: string;
-  /** Whether the connected `agy` CLI declared `sessionCapabilities.fork` (1.5.23+). */
-  supportsFork?: boolean;
-  /** Whether the connected `agy` CLI declared `promptCapabilities.audio` (PDF/audio/video input, 1.5.27+). */
-  supportsMediaAttachments?: boolean;
 }
 
 /** Result of ACP `session/fork`. */
@@ -302,16 +269,9 @@ export interface AntigravityForkResult {
 }
 
 /** What a session can be started with, read without sending a prompt. */
-export interface AntigravityCatalog {
-  model?: string;
-  models: AntigravityModelInfo[];
-  baseModel?: string;
-  modelOptions: AntigravityModelOption[];
-  thoughtLevel?: string;
-  permissionModes: PermissionMode[];
+export interface AntigravityCatalog extends AcpCatalog {
   authMode: AntigravityAuthMode;
   tier?: AntigravityTier;
-  agentVersion?: string;
 }
 
 /** Maximum non-image media attachments per prompt and byte limits (agy 1.5.27+). */
@@ -329,15 +289,7 @@ export function isSupportedAntigravityAttachmentMime(mimeType: string): boolean 
   );
 }
 
-export interface AntigravityProcessEvents {
-  message: [ServerMessage];
-  status: [ProcessStatus];
-  exit: [number | null];
-  input_ready: [];
-  usage_limit: [retryAt?: number];
-  /** Title assigned by Antigravity itself (`session_info_update`). */
-  title: [string];
-  background_wait_changed: [];
+export interface AntigravityProcessEvents extends AcpProcessEvents {
   /** Context compaction boundary recorded for persistence. */
   compaction: [AntigravityCompactionRecord];
   /** Session-scoped "always allow" grants updated for persistence across resumes. */
@@ -1321,6 +1273,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     }
 
     this.ready = true;
+    const settings = this.settings;
     this.emitMessage({
       type: "system",
       subtype: "init",
@@ -1330,7 +1283,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       ...(this._permissionMode ? { permissionMode: this._permissionMode } : {}),
       slashCommands: [...this._slashCommands],
       slashCommandDescriptions: { ...this._slashCommandDescriptions },
-      antigravity: this.settings,
+      antigravity: settings,
+      acpSettings: settings,
     });
     this.setStatus("idle");
     this.resolveReady?.();
@@ -3729,13 +3683,15 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   private emitSettings(): void {
     this.contextUsageDirty = false;
+    const settings = this.settings;
     this.emitMessage({
       type: "system",
       subtype: "antigravity_settings",
       provider: "antigravity",
       ...(this._model ? { model: this._model } : {}),
       ...(this._permissionMode ? { permissionMode: this._permissionMode } : {}),
-      antigravity: this.settings,
+      antigravity: settings,
+      acpSettings: settings,
     });
   }
 

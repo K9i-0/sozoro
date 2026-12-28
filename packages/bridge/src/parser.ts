@@ -1,3 +1,5 @@
+import { isProvider, PROVIDERS, type Provider } from "./providers.js";
+import type { AcpCatalog, AcpSettings } from "./acp-provider.js";
 import type {
   AntigravityCatalog,
   AntigravitySettings,
@@ -114,7 +116,7 @@ export interface AutoReviewMetadata {
   [key: string]: unknown;
 }
 
-export type Provider = "claude" | "codex" | "antigravity";
+export { isProvider, type Provider } from "./providers.js";
 
 export type CodexGoalStatus =
   | "active"
@@ -276,6 +278,8 @@ export type ClientMessage =
       planMode?: boolean;
       sandboxMode?: string;
       model?: string;
+      /** An agent-defined ACP thought level. Legacy Antigravity clients use effort. */
+      thoughtLevel?: string;
       effort?: "low" | "medium" | "high" | "xhigh" | "max";
       /** Claude Code fast mode (supported models only). */
       claudeFastMode?: boolean;
@@ -370,6 +374,13 @@ export type ClientMessage =
       type: "set_codex_speed";
       serviceTier: string;
       sessionId?: string;
+    }
+  | { type: "get_provider_catalog"; provider: Provider; requestId?: string }
+  | {
+      type: "set_provider_settings";
+      sessionId?: string;
+      model?: string;
+      thoughtLevel?: string;
     }
   | { type: "set_antigravity_model"; sessionId: string; model: string }
   | {
@@ -481,6 +492,8 @@ export type ClientMessage =
        * Clients that can open them send it (capability `antigravity_v1`).
        */
       includeAntigravity?: boolean;
+      /** Optional providers the client can open in a mixed listing. */
+      includeProviders?: Provider[];
       namedOnly?: boolean;
       searchQuery?: string;
       /**
@@ -489,7 +502,7 @@ export type ClientMessage =
        * Bridges ignore it.
        */
       pinnedSessions?: Array<{
-        provider: "claude" | "codex" | "antigravity";
+        provider: Provider;
         sessionId: string;
       }>;
       /**
@@ -1104,7 +1117,7 @@ export type ContextCompactionMessage = {
   type: "context_compaction";
   /** Provider boundary id (Claude boundary uuid / Codex item id). */
   id?: string;
-  provider: "claude" | "codex" | "antigravity";
+  provider: Provider;
   trigger?: "manual" | "auto";
   preTokens?: number;
   postTokens?: number;
@@ -1203,6 +1216,7 @@ export type ServerMessage =
       codexCliJoin?: CodexCliJoinTarget;
       /** Antigravity session settings: current and selectable models/modes. */
       antigravity?: AntigravitySettings;
+      acpSettings?: AcpSettings;
     }
   | {
       type: "assistant";
@@ -1364,6 +1378,8 @@ export type ServerMessage =
       protocolVersion: number;
       minimumProtocolVersion: number;
       protocolCapabilities: string[];
+      providerCatalogs?: Partial<Record<Provider, AcpCatalog>>;
+      antigravityCatalog?: AcpCatalog;
     }
   | { type: "status"; status: ProcessStatus }
   | {
@@ -1379,7 +1395,7 @@ export type ServerMessage =
       type: "session_transcript";
       sessionId: string;
       requestId: string;
-      provider: "claude" | "codex" | "antigravity";
+      provider: Provider;
       /** Index of messages[0] within the full transcript. */
       startIndex: number;
       /** Exclusive end index of this page. */
@@ -1717,6 +1733,13 @@ export type ServerMessage =
       savedBundlePath?: string;
     }
   | { type: "usage_result"; providers: UsageInfoPayload[] }
+  | {
+      type: "provider_catalog";
+      provider: Provider;
+      requestId?: string;
+      catalog?: AcpCatalog;
+      error?: string;
+    }
   | {
       type: "antigravity_catalog";
       requestId?: string;
@@ -2067,7 +2090,7 @@ export interface UsageWindowPayload {
 }
 
 export interface UsageInfoPayload {
-  provider: "claude" | "codex" | "antigravity";
+  provider: Provider;
   /** Quota group name, for providers with several groups (Antigravity). */
   label?: string;
   fiveHour: UsageWindowPayload | null;
@@ -2098,7 +2121,6 @@ export function normalizeToolResultContent(
   return typeof content === "string" ? content : String(content ?? "");
 }
 
-const PROVIDERS = ["claude", "codex", "antigravity"] as const;
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const PERMISSION_MODES = [
   "default",
@@ -2213,6 +2235,7 @@ function hasValidSessionOptions(msg: Record<string, unknown>): boolean {
 function hasValidStartOptions(msg: Record<string, unknown>): boolean {
   return (
     hasValidSessionOptions(msg) &&
+    isOptionalNonEmptyString(msg.thoughtLevel) &&
     isOptionalString(msg.sessionId) &&
     isOptionalBoolean(msg.continue) &&
     isOptionalBoolean(msg.useWorktree) &&
@@ -2296,12 +2319,7 @@ function isValidRecentPinnedSessions(value: unknown): boolean {
   return value.every((pin) => {
     if (!pin || typeof pin !== "object") return false;
     const { provider, sessionId } = pin as Record<string, unknown>;
-    return (
-      (provider === "claude" ||
-        provider === "codex" ||
-        provider === "antigravity") &&
-      isNonEmptyString(sessionId)
-    );
+    return isProvider(provider) && isNonEmptyString(sessionId);
   });
 }
 const GALLERY_MAX_PROJECT_PATH_LENGTH = 4096;
@@ -2595,13 +2613,18 @@ export function parseClientMessage(data: string): ClientMessage | null {
         if (typeof msg.model !== "string" || msg.model.trim() === "")
           return null;
         break;
+      case "set_provider_settings":
       case "set_antigravity_settings":
-        if (typeof msg.sessionId !== "string" || !msg.sessionId) return null;
+        if (msg.type === "set_provider_settings") {
+          if (!isOptionalNonEmptyString(msg.sessionId)) return null;
+        } else if (typeof msg.sessionId !== "string" || !msg.sessionId) return null;
         if (!isOptionalNonEmptyString(msg.model)) return null;
         if (!isOptionalNonEmptyString(msg.thoughtLevel)) return null;
         if (msg.model === undefined && msg.thoughtLevel === undefined) return null;
         break;
+      case "get_provider_catalog":
       case "get_antigravity_catalog":
+        if (msg.type === "get_provider_catalog" && !isProvider(msg.provider)) return null;
         if (msg.requestId !== undefined && typeof msg.requestId !== "string")
           return null;
         break;
@@ -2734,13 +2757,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
           typeof msg.sessionId !== "string"
         )
           return null;
-        if (
-          msg.provider !== undefined &&
-          msg.provider !== "claude" &&
-          msg.provider !== "codex" &&
-          msg.provider !== "antigravity"
-        )
-          return null;
+        if (!isOptionalEnum(msg.provider, PROVIDERS)) return null;
         break;
       case "list_recent_sessions":
         if (
@@ -2790,13 +2807,9 @@ export function parseClientMessage(data: string): ClientMessage | null {
             msg.requestId.length > RECENT_SESSIONS_MAX_REQUEST_ID_LENGTH)
         )
           return null;
-        if (
-          msg.provider !== undefined &&
-          msg.provider !== "claude" &&
-          msg.provider !== "codex" &&
-          msg.provider !== "antigravity"
-        )
-          return null;
+        if (!isOptionalEnum(msg.provider, PROVIDERS)) return null;
+        if (msg.includeProviders !== undefined &&
+          (!Array.isArray(msg.includeProviders) || !msg.includeProviders.every(isProvider))) return null;
         if (
           msg.namedOnly !== undefined &&
           typeof msg.namedOnly !== "boolean"
@@ -3226,9 +3239,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
       case "handoff_session":
         if (
           typeof msg.sessionId !== "string" ||
-          (msg.targetProvider !== "claude" &&
-            msg.targetProvider !== "codex" &&
-            msg.targetProvider !== "antigravity")
+          !isProvider(msg.targetProvider)
         )
           return null;
         if (

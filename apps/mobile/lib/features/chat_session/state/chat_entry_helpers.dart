@@ -324,13 +324,6 @@ bool isPermissionModeFailure(ErrorMessage msg) {
       );
 }
 
-bool isAntigravityModelFailure(ErrorMessage msg) {
-  return msg.errorCode == 'set_antigravity_model_rejected' ||
-      msg.errorCode == 'set_antigravity_model_unsupported';
-  // A rejected `set_antigravity_settings` needs no rollback here: the
-  // Bridge sends the session's real settings right after the error.
-}
-
 bool isSandboxModeFailure(ErrorMessage msg) {
   return msg.errorCode == 'set_sandbox_mode_rejected' ||
       msg.message.startsWith('Failed to set sandbox mode:') ||

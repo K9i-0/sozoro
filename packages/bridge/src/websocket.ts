@@ -38,6 +38,8 @@ import {
   type AntigravityCatalog,
   type AntigravityConfig,
 } from "./antigravity-process.js";
+import { acpProviderIds, acpProvider, acpSettingsSnapshot, isAcpProcess, isAcpProvider } from "./acp-provider-registry.js";
+import type { AcpCatalog, AcpProviderId } from "./acp-provider.js";
 import { AntigravityStore } from "./antigravity-store.js";
 import {
   AntigravityApprovalHistoryStore,
@@ -140,7 +142,6 @@ import {
   HIDDEN_PROJECTS_CAPABILITY,
   SESSION_MESSAGING_ANY_PROJECT_CAPABILITY,
   SESSION_MESSAGING_CAPABILITY,
-  ANTIGRAVITY_PROTOCOL_CAPABILITIES,
   ANTIGRAVITY_CATALOG_TTL_MS,
   OPT_IN_SERVER_MESSAGES,
   isRecord,
@@ -264,9 +265,8 @@ import {
   handleClearGoal,
 } from "./websocket/handlers/codex-control.js";
 import {
-  handleSetAntigravityModel,
-  handleSetAntigravitySettings,
-  handleGetAntigravityCatalog,
+  handleSetProviderSettings,
+  handleGetProviderCatalog,
   handleSetCodexModel,
   handleSetCodexSpeed,
   handleSetClaudeSettings,
@@ -367,7 +367,7 @@ import {
   sendConversationQueue,
 } from "./websocket/session-state.js";
 import {
-  listFilteredAntigravitySessions,
+  listFilteredAcpSessions,
   listPinnedCodexSessions,
   listSnapshotOnlyCodexSessions,
   listWorkspaceFilteredIndexedSessions,
@@ -404,10 +404,9 @@ export { downloadMimeType } from "./websocket/shared.js";
 export type { ClaudeModelOption } from "./websocket/shared.js";
 
 export interface BridgeServerOptions {
-  /**
-   * Reports whether the Antigravity CLI can be used. Left out, Antigravity is
-   * treated as unavailable (tests); the Bridge entry point passes the real probe.
-   */
+  /** Only the production entry point enables real CLI probes. */
+  detectAcpProvider?: (id: AcpProviderId) => Promise<boolean>;
+  /** Compatibility override for embedders and tests. */
   detectAntigravity?: () => Promise<boolean>;
   /** Reads what a new Antigravity session offers. Tests replace it. */
   fetchAntigravityCatalog?: () => Promise<AntigravityCatalog>;
@@ -542,9 +541,8 @@ export class BridgeWebSocketServer {
   codexProfiles: string[] = [];
   defaultCodexProfile: string | undefined;
   codexAutoReviewDisabled = false;
-  /** `agy acp` is installed; gates the `antigravity_v1` capability. */
-  private antigravityAvailable = false;
-  private readonly detectAntigravity: (() => Promise<boolean>) | undefined;
+  private readonly availableAcpProviders = new Set<AcpProviderId>();
+  private readonly detectAcpProvider: (id: AcpProviderId) => Promise<boolean>;
   private readonly antigravityConfigOverride: AntigravityConfig | undefined;
   private antigravitySessionsCache:
     | { at: number; entries: Promise<AntigravitySessionEntry[]> }
@@ -652,7 +650,11 @@ export class BridgeWebSocketServer {
   private resumeOperations = new Map<string, ResumeOperation>();
 
   constructor(options: BridgeServerOptions) {
-    this.detectAntigravity = options.detectAntigravity;
+    const { detectAcpProvider, detectAntigravity } = options;
+    this.detectAcpProvider = async (id) =>
+      id === "antigravity" && detectAntigravity
+        ? detectAntigravity()
+        : detectAcpProvider?.(id) ?? false;
     this.antigravityConfigOverride = options.antigravityConfig;
     this.loadAntigravityUsage =
       options.fetchAntigravityUsage ?? fetchAntigravityUsage;
@@ -1089,7 +1091,7 @@ export class BridgeWebSocketServer {
           ? session.process.approvalPolicy === "never"
             ? "fullAccess"
             : "default"
-          : session?.process instanceof AntigravityProcess
+          : isAcpProcess(session?.process)
             ? session.process.permissionMode === "bypassPermissions"
               ? "fullAccess"
               : session.process.permissionMode === "acceptEdits"
@@ -1108,7 +1110,7 @@ export class BridgeWebSocketServer {
                   ? session.process.approvalPolicy === "never"
                     ? "fullAccess"
                     : "default"
-                  : session?.process instanceof AntigravityProcess
+                  : isAcpProcess(session?.process)
                     ? session.process.permissionMode === "bypassPermissions"
                       ? "fullAccess"
                       : session.process.permissionMode === "acceptEdits"
@@ -1122,7 +1124,7 @@ export class BridgeWebSocketServer {
           ? session.process.permissionMode === "plan"
           : session?.process instanceof CodexProcess
             ? session.process.collaborationMode === "plan"
-            : session?.process instanceof AntigravityProcess
+            : isAcpProcess(session?.process)
               ? session.process.permissionMode === "plan"
               : undefined)) != null
         ? {
@@ -1132,7 +1134,7 @@ export class BridgeWebSocketServer {
                 ? session.process.permissionMode === "plan"
                 : session?.process instanceof CodexProcess
                   ? session.process.collaborationMode === "plan"
-                  : session?.process instanceof AntigravityProcess
+                  : isAcpProcess(session?.process)
                     ? session.process.permissionMode === "plan"
                     : false),
           }
@@ -1206,18 +1208,10 @@ export class BridgeWebSocketServer {
       }
     }
 
-    if (
-      provider === "antigravity" &&
-      session?.process instanceof AntigravityProcess &&
-      session.process.isReady
-    ) {
-      const agySettings = session.process.settings;
-      if (agySettings) {
-        msg.antigravity = agySettings;
-        if (agySettings.model !== undefined) {
-          msg.model = agySettings.model;
-        }
-      }
+    if (isAcpProcess(session?.process) && session.process.isReady) {
+      const snapshot = acpSettingsSnapshot(session.process);
+      Object.assign(msg, snapshot);
+      if (snapshot.acpSettings.model !== undefined) msg.model = snapshot.acpSettings.model;
     }
 
     return msg;
@@ -1531,7 +1525,7 @@ export class BridgeWebSocketServer {
     this.lastConnectMetadataRefreshAt = now;
     void this.refreshCodexMetadata();
     void this.refreshClaudeModels();
-    void this.refreshAntigravityAvailability();
+    void this.refreshAcpAvailability();
     // Load the Codex thread snapshot before the first search / filter.
     this.codexThreadSnapshot.warm();
   }
@@ -1697,16 +1691,15 @@ export class BridgeWebSocketServer {
         await handleSetPermissionMode(this, msg, ws);
         break;
 
+      case "set_provider_settings":
       case "set_antigravity_model":
-        await handleSetAntigravityModel(this, msg, ws);
-        break;
-
       case "set_antigravity_settings":
-        await handleSetAntigravitySettings(this, msg, ws);
+        await handleSetProviderSettings(this, msg, ws);
         break;
 
+      case "get_provider_catalog":
       case "get_antigravity_catalog":
-        await handleGetAntigravityCatalog(this, msg, ws);
+        await handleGetProviderCatalog(this, msg, ws);
         break;
 
       case "get_antigravity_permissions":
@@ -2584,12 +2577,19 @@ export class BridgeWebSocketServer {
     return true;
   }
 
-  sendSessionList(ws: WebSocket): void {
+  private sessionListMessage(): Extract<ServerMessage, { type: "session_list" }> {
     pruneDebugEvents(this);
-    const sessions = runtimeSessionsWithWorkspaces(this);
-    this.send(ws, {
+    // Never spawn a probe on the hot path. An explicit catalog request fills the cache.
+    const providerCatalogs: Partial<Record<Provider, AcpCatalog>> = {};
+    for (const id of this.availableAcpProviders) {
+      const catalog = acpProvider(id).cachedCatalog(this);
+      if (catalog) providerCatalogs[id] = catalog;
+    }
+    return {
       type: "session_list",
-      sessions,
+      sessions: runtimeSessionsWithWorkspaces(this),
+      ...(Object.keys(providerCatalogs).length > 0 ? { providerCatalogs } : {}),
+      ...(providerCatalogs.antigravity ? { antigravityCatalog: providerCatalogs.antigravity } : {}),
       allowedDirs: this.allowedDirs,
       claudeModels: this.claudeModels,
       claudeModelOptions: this.claudeModelOptions,
@@ -2607,34 +2607,16 @@ export class BridgeWebSocketServer {
       protocolVersion: BRIDGE_PROTOCOL_MAX_VERSION,
       minimumProtocolVersion: BRIDGE_PROTOCOL_MIN_VERSION,
       protocolCapabilities: this.protocolCapabilities(),
-    });
+    };
+  }
+
+  sendSessionList(ws: WebSocket): void {
+    this.send(ws, this.sessionListMessage());
   }
 
   /** Broadcast session list to all connected clients. */
   broadcastSessionList(): void {
-    pruneDebugEvents(this);
-    const sessions = runtimeSessionsWithWorkspaces(this);
-    this.broadcast({
-      type: "session_list",
-      sessions,
-      allowedDirs: this.allowedDirs,
-      claudeModels: this.claudeModels,
-      claudeModelOptions: this.claudeModelOptions,
-      claudeModelEfforts: this.claudeModelEfforts,
-      codexModels: this.codexModels,
-      codexModelReasoningEfforts: this.codexModelReasoningEfforts,
-      codexFallbackEffortModels: this.codexFallbackEffortModels,
-      codexModelServiceTiers: this.codexModelServiceTiers,
-      codexModelServiceTierMetadata: this.codexModelServiceTierMetadata,
-      codexProfiles: this.codexProfiles,
-      defaultCodexProfile: this.defaultCodexProfile,
-      codexAutoReviewDisabled: this.codexAutoReviewDisabled,
-      bridgeVersion: getPackageVersion(),
-      bridgeInstanceId: this.promptHistoryStore?.bridgeInstanceId,
-      protocolVersion: BRIDGE_PROTOCOL_MAX_VERSION,
-      minimumProtocolVersion: BRIDGE_PROTOCOL_MIN_VERSION,
-      protocolCapabilities: this.protocolCapabilities(),
-    });
+    this.broadcast(this.sessionListMessage());
   }
 
   broadcastSessionMessage(
@@ -2874,7 +2856,7 @@ export class BridgeWebSocketServer {
   private async listRecentSessions(
     msg: Extract<ClientMessage, { type: "list_recent_sessions" }>,
   ): Promise<RecentSessionsListing> {
-    if (msg.provider === "antigravity") {
+    if (isAcpProvider(msg.provider)) {
       const pinnedOnlyExtras =
         msg.pinnedOnly === true &&
         msg.requestScope !== "project" &&
@@ -2884,7 +2866,7 @@ export class BridgeWebSocketServer {
           : {};
       const limit = msg.limit ?? 20;
       const offset = msg.offset ?? 0;
-      const filtered = await listFilteredAntigravitySessions(this, msg);
+      const filtered = await listFilteredAcpSessions(this, msg.provider, msg);
       return {
         sessions: filtered.sessions.slice(offset, offset + limit),
         hasMore: filtered.sessions.length > offset + limit,
@@ -2893,53 +2875,37 @@ export class BridgeWebSocketServer {
           : pinnedOnlyExtras),
       };
     }
-    // Origin-aware clients page the combined timeline, including older
-    // Antigravity workers. Earlier clients count Claude/Codex offsets only.
-    if (msg.sessionOrigin && !msg.provider && msg.includeAntigravity && this.antigravityAvailable) {
-      const offset = msg.offset ?? 0;
-      const limit = msg.limit ?? 20;
-      const [indexed, agy] = await Promise.all([
-        this.listRecentClaudeAndCodexSessions({
-          ...msg, offset: 0, limit: offset + limit,
-          pinnedSessions: offset && !msg.pinnedOnly ? undefined : msg.pinnedSessions,
-        }, offset),
-        listFilteredAntigravitySessions(this, msg),
-      ]);
-      const merged = mergeRecentSessionPages([...indexed.sessions, ...agy.sessions]);
-      return {
-        sessions: merged.slice(offset, offset + limit),
-        hasMore: indexed.hasMore || merged.length > offset + limit,
-        ...(indexed.pinnedSessions || agy.pinnedSessions ? {
-          pinnedSessions: mergeRecentSessionPages([...(indexed.pinnedSessions ?? []), ...(agy.pinnedSessions ?? [])]),
-        } : {}),
-      };
+    // Old v1 clients opt into Antigravity only. Never hand them a row
+    // they might mistake for a Claude conversation when resuming.
+    const included = acpProviderIds.filter((id) =>
+      !msg.provider && this.isAcpAvailable(id) &&
+      (msg.includeProviders?.includes(id) || (id === "antigravity" && msg.includeAntigravity)),
+    );
+    const offset = msg.offset ?? 0;
+    const limit = msg.limit ?? 20;
+    // Origin-aware clients page a combined timeline. Otherwise only the
+    // first page includes ACP rows and offsets count Claude/Codex rows.
+    if (!included.length || (!msg.sessionOrigin && offset > 0)) {
+      return this.listRecentClaudeAndCodexSessions(msg);
     }
-    const listing = await this.listRecentClaudeAndCodexSessions(msg);
-    // Antigravity rows join the first page: its list is small and the
-    // other providers page on their own offsets.
-    if (
-      msg.provider !== undefined ||
-      !msg.includeAntigravity ||
-      !this.antigravityAvailable ||
-      (msg.offset ?? 0) > 0
-    ) {
-      return listing;
-    }
-    const antigravity = await listFilteredAntigravitySessions(this, msg);
-    const mergedPinned =
-      listing.pinnedSessions || antigravity.pinnedSessions
-        ? mergeRecentSessionPages([
-            ...(listing.pinnedSessions ?? []),
-            ...(antigravity.pinnedSessions ?? []),
-          ])
-        : undefined;
+    const [indexed, ...optional] = await Promise.all([
+      this.listRecentClaudeAndCodexSessions(msg.sessionOrigin ? {
+        ...msg, offset: 0, limit: offset + limit,
+        pinnedSessions: offset && !msg.pinnedOnly ? undefined : msg.pinnedSessions,
+      } : msg, offset),
+      ...included.map((id) => listFilteredAcpSessions(this, id, msg)),
+    ]);
+    const merged = mergeRecentSessionPages([
+      ...indexed.sessions,
+      ...optional.flatMap((page) => msg.sessionOrigin ? page.sessions : page.sessions.slice(0, limit)),
+    ]);
+    const pages = [indexed, ...optional];
     return {
-      ...listing,
-      sessions: mergeRecentSessionPages([
-        ...listing.sessions,
-        ...antigravity.sessions.slice(0, msg.limit ?? 20),
-      ]),
-      ...(mergedPinned ? { pinnedSessions: mergedPinned } : {}),
+      sessions: msg.sessionOrigin ? merged.slice(offset, offset + limit) : merged,
+      hasMore: indexed.hasMore || (!!msg.sessionOrigin && merged.length > offset + limit),
+      ...(pages.some((page) => page.pinnedSessions) ? {
+        pinnedSessions: mergeRecentSessionPages(pages.flatMap((page) => page.pinnedSessions ?? [])),
+      } : {}),
     };
   }
 
@@ -3112,7 +3078,7 @@ export class BridgeWebSocketServer {
   async listRecentAntigravitySessions(
     msg: Extract<ClientMessage, { type: "list_recent_sessions" }>,
   ): Promise<AntigravityRecentSession[]> {
-    if (!this.antigravityAvailable) return [];
+    if (!this.availableAcpProviders.has("antigravity")) return [];
     const now = Date.now();
     if (
       !this.antigravitySessionsCache ||
@@ -3162,7 +3128,7 @@ export class BridgeWebSocketServer {
    */
   async antigravityUsage(refresh: boolean): Promise<UsageInfo[]> {
     const config = this.antigravityConfigOverride ?? getAntigravityConfig();
-    if (!this.antigravityAvailable || config.apiKey || config.requireApiKey) {
+    if (!this.availableAcpProviders.has("antigravity") || config.apiKey || config.requireApiKey) {
       return [];
     }
     const cached = this.antigravityUsageCache;
@@ -3191,6 +3157,12 @@ export class BridgeWebSocketServer {
     return this.antigravityUsageRead;
   }
 
+  cachedAntigravityCatalog(): AntigravityCatalog | undefined {
+    const config = this.antigravityConfigOverride ?? getAntigravityConfig();
+    const authMode = config.apiKey ? "api_key" : "login";
+    return this.antigravityStore.catalog(authMode, ANTIGRAVITY_CATALOG_TTL_MS);
+  }
+
   /** What a new Antigravity session offers; read without sending a prompt. */
   antigravityCatalog(): Promise<AntigravityCatalog> {
     // A running session already knows, and is fresher than the cache.
@@ -3201,8 +3173,7 @@ export class BridgeWebSocketServer {
         if (catalog.models.length > 0) return Promise.resolve(catalog);
       }
     }
-    const authMode = getAntigravityConfig().apiKey ? "api_key" : "login";
-    const stored = this.antigravityStore.catalog(authMode, ANTIGRAVITY_CATALOG_TTL_MS);
+    const stored = this.cachedAntigravityCatalog();
     if (stored) return Promise.resolve(stored);
     if (!this.antigravityCatalogRead) {
       const read = this.loadAntigravityCatalog().then((catalog) => {
@@ -3220,11 +3191,19 @@ export class BridgeWebSocketServer {
     return this.antigravityCatalogRead;
   }
 
-  private async refreshAntigravityAvailability(): Promise<void> {
-    const available = (await this.detectAntigravity?.().catch(() => false)) ?? false;
-    if (available === this.antigravityAvailable) return;
-    this.antigravityAvailable = available;
-    this.broadcastSessionList();
+  isAcpAvailable(id: AcpProviderId): boolean {
+    return this.availableAcpProviders.has(id);
+  }
+
+  private async refreshAcpAvailability(): Promise<void> {
+    // A broken or missing CLI must not hide the other providers.
+    await Promise.all(acpProviderIds.map(async (id) => {
+      const available = await this.detectAcpProvider(id).catch(() => false);
+      if (available === this.availableAcpProviders.has(id)) return;
+      if (available) this.availableAcpProviders.add(id);
+      else this.availableAcpProviders.delete(id);
+      this.broadcastSessionList();
+    }));
   }
 
   private protocolCapabilities(): string[] {
@@ -3232,7 +3211,9 @@ export class BridgeWebSocketServer {
       ...BRIDGE_PROTOCOL_CAPABILITIES,
       ...this.bots.capabilities,
       ...(this.hiddenProjectsEnabled ? [HIDDEN_PROJECTS_CAPABILITY] : []),
-      ...(this.antigravityAvailable ? ANTIGRAVITY_PROTOCOL_CAPABILITIES : []),
+      ...acpProviderIds.flatMap((id) => this.availableAcpProviders.has(id)
+        ? [`${id}_v1`, ...acpProvider(id).extraCapabilities]
+        : []),
       ...(this.sessionManager.sessionMessenger
         ? [SESSION_MESSAGING_CAPABILITY, SESSION_MESSAGING_ANY_PROJECT_CAPABILITY]
         : []),

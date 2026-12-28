@@ -1,8 +1,6 @@
 import { createServer } from "node:http";
-import {
-  getAntigravityConfig,
-  isAntigravityCliAvailable,
-} from "./antigravity-process.js";
+import { getAntigravityConfig } from "./antigravity-process.js";
+import { acpProvider } from "./acp-provider-registry.js";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setupProxy } from "./proxy.js";
@@ -430,7 +428,7 @@ export async function startServer() {
   // Capture the Antigravity key before any provider child can inherit it.
   getAntigravityConfig();
   wsServer = new BridgeWebSocketServer({
-    detectAntigravity: () => isAntigravityCliAvailable(),
+    detectAcpProvider: (id) => acpProvider(id).detect(),
     hiddenProjects: true,
     server: httpServer,
     apiKey: API_KEY,

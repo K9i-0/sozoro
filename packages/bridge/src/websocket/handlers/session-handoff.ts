@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { parseClientMessage } from "../../parser.js";
+import { acpProvider, isAcpProvider } from "../../acp-provider-registry.js";
 import type { ClientMessage, Provider } from "../../parser.js";
 import { deriveCodexPermissionsMode } from "../../codex-permissions.js";
 import type { SessionInfo } from "../../session.js";
@@ -231,8 +232,8 @@ type StartMessage = Extract<ClientMessage, { type: "start" }>;
  * The mode follows the source where the target has a counterpart (auto to
  * auto, full access to full access). Everything else, and the mode when
  * there is no counterpart, comes from the start options the app remembers
- * for the target provider. An app that sends none gets the source's
- * execution mode.
+ * for the target provider. Only legacy providers fall back to the source's
+ * execution mode. New ACP providers must advertise any mode we carry over.
  */
 async function targetStartOptions(
   server: BridgeWebSocketServer,
@@ -263,17 +264,19 @@ async function targetStartOptions(
           })
         : undefined,
   });
-  let antigravityModes: readonly string[] | undefined;
-  if (target === "antigravity" && sourceMode) {
+  let acpModes: readonly string[] | undefined;
+  if (isAcpProvider(target) && (sourceMode || target !== "antigravity")) {
     try {
-      antigravityModes = (await server.antigravityCatalog()).permissionModes;
+      acpModes = (await acpProvider(target).catalog(server)).permissionModes;
     } catch {
-      // Unknown: `start` checks the mode itself and falls back to default.
+      // Antigravity validates the legacy fallback in start. Other agents
+      // receive no mode until they explicitly advertise support.
     }
   }
   const modeFields = handoffModeFields(target, sourceMode, {
     codexAutoReview: !server.codexAutoReviewDisabled,
-    antigravityModes,
+    acpModes,
+    rememberedMode: remembered?.permissionMode,
   });
 
   const legacy: Partial<StartMessage> = {
@@ -398,6 +401,9 @@ export async function persistSessionName(
     const session = server.sessionManager.get(sessionId);
     // Stopped, or renamed by the user in the meantime.
     if (!session || session.name !== name) return;
+    // The in-memory name is sufficient for adapters without a name store.
+    if (session.provider !== "claude" && session.provider !== "codex" &&
+        session.provider !== "antigravity") return;
     const providerSessionId =
       session.claudeSessionId ??
       (session.process instanceof CodexProcess

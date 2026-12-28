@@ -16,8 +16,13 @@ class SelectableModelItem {
   });
 }
 
+typedef ModelCatalogResult = ({
+  List<SelectableModelItem>? items,
+  bool requiresBridgeUpdate,
+});
+
 typedef PendingModelCatalog = ({
-  Stream<List<SelectableModelItem>?> results,
+  Stream<ModelCatalogResult> results,
   void Function() request,
 });
 
@@ -53,40 +58,37 @@ class ProviderModelCatalog {
           SelectableModelItem(id: id, label: codexModelDisplayName(id)),
       ];
     }
-    if (provider == Provider.antigravity) {
-      final cached = bridge?.antigravityCatalog;
-      if (cached != null) return _antigravityItems(cached);
+    if (provider.isOptional) {
+      final cached = bridge?.providerCatalog(provider);
+      if (cached != null) return _acpItems(cached);
     }
     return const [];
   }
 
-  /// Subscribe before requesting an uncached catalog. A null result means a
+  /// Subscribe before requesting an uncached catalog. A null list means a
   /// failed request and must not erase saved IDs.
   PendingModelCatalog? pendingFor(Provider provider) {
     final bridge = _bridge;
-    if (provider == Provider.antigravity &&
+    if (provider.isOptional &&
         bridge != null &&
-        bridge.antigravityCatalog == null &&
-        bridge.supportsAntigravityCatalog) {
+        bridge.providerCatalog(provider) == null &&
+        bridge.supportsProviderCatalog(provider)) {
       return (
-        results: bridge.antigravityCatalogResults.map((msg) {
+        results: bridge.providerCatalogResultsFor(provider).map((msg) {
           final catalog = msg.catalog;
-          return catalog == null ? null : _antigravityItems(catalog);
+          return (
+            items: catalog == null ? null : _acpItems(catalog),
+            requiresBridgeUpdate: msg.requiresBridgeUpdate,
+          );
         }),
-        request: bridge.requestAntigravityCatalog,
+        request: () => bridge.requestProviderCatalog(provider),
       );
     }
     return null;
   }
 
-  static List<SelectableModelItem> _antigravityItems(
-    AntigravitySettings catalog,
-  ) => [
-    if (catalog.hasModelOptions)
-      for (final option in catalog.modelOptions)
-        SelectableModelItem(id: option.id, label: option.name)
-    else
-      for (final model in catalog.models)
-        SelectableModelItem(id: model.id, label: model.name),
+  static List<SelectableModelItem> _acpItems(AcpSettings catalog) => [
+    for (final option in catalog.selectableModels)
+      SelectableModelItem(id: option.id, label: option.name),
   ];
 }

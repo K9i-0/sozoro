@@ -4,12 +4,13 @@ import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../models/model_picker_style.dart';
 import '../../theme/app_theme.dart';
-import '../antigravity_model_options_panel.dart';
+import '../acp_model_options_panel.dart';
 import '../model_picker.dart';
 import '../claude_settings_panel.dart';
 import '../codex_effort_slider.dart';
 import 'project_choice.dart';
 import 'advanced_options.dart';
+import 'acp_start_selection.dart';
 import 'worktree_options.dart';
 
 class NewSessionOptionsSection extends StatelessWidget {
@@ -20,17 +21,10 @@ class NewSessionOptionsSection extends StatelessWidget {
   final ModelPickerStyle modelPickerStyle;
   final PermissionMode claudePermissionMode;
   final ValueChanged<PermissionMode> onClaudePermissionModeChanged;
-  final PermissionMode antigravityPermissionMode;
-  final List<PermissionMode> antigravityPermissionModes;
-  final ValueChanged<PermissionMode> onAntigravityPermissionModeChanged;
-
-  /// Model families from the Bridge's catalog; empty when it is not known.
-  final List<AntigravityModelOption> antigravityModelOptions;
-  final AntigravityModelOption? antigravityModelOption;
-  final String? antigravityThoughtLevel;
-  final String? antigravityTierName;
-  final ValueChanged<AntigravityModelOption> onAntigravityModelChanged;
-  final ValueChanged<String?> onAntigravityThoughtLevelChanged;
+  final AcpStartSelection? acp;
+  final ValueChanged<PermissionMode> onAcpPermissionModeChanged;
+  final ValueChanged<AcpModelOption> onAcpModelChanged;
+  final ValueChanged<String> onAcpThoughtLevelChanged;
   final ValueChanged<ExecutionMode> onExecutionModeChanged;
   final CodexPermissionsMode codexPermissionsMode;
   final bool codexAutoReviewDisabled;
@@ -106,15 +100,10 @@ class NewSessionOptionsSection extends StatelessWidget {
     required this.modelPickerStyle,
     required this.claudePermissionMode,
     required this.onClaudePermissionModeChanged,
-    required this.antigravityPermissionMode,
-    required this.antigravityPermissionModes,
-    required this.onAntigravityPermissionModeChanged,
-    required this.antigravityModelOptions,
-    required this.antigravityModelOption,
-    required this.antigravityThoughtLevel,
-    required this.antigravityTierName,
-    required this.onAntigravityModelChanged,
-    required this.onAntigravityThoughtLevelChanged,
+    required this.acp,
+    required this.onAcpPermissionModeChanged,
+    required this.onAcpModelChanged,
+    required this.onAcpThoughtLevelChanged,
     required this.onExecutionModeChanged,
     required this.codexPermissionsMode,
     required this.codexAutoReviewDisabled,
@@ -174,6 +163,7 @@ class NewSessionOptionsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final acp = this.acp;
     final l = AppLocalizations.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final autoModeColor = isDark
@@ -300,8 +290,8 @@ class NewSessionOptionsSection extends StatelessWidget {
 
     // -- BottomSheet helpers --
 
-    String antigravityPermissionDescription(PermissionMode mode) =>
-        mode == PermissionMode.auto
+    String acpPermissionDescription(PermissionMode mode) =>
+        provider == Provider.antigravity && mode == PermissionMode.auto
         ? l.permissionAutoDescriptionAntigravity
         : permissionDescription(mode);
 
@@ -494,16 +484,14 @@ class NewSessionOptionsSection extends StatelessWidget {
                 },
               ),
             )
-          else if (provider == Provider.antigravity)
+          else if (acp != null && acp.permissionModes.isNotEmpty)
             modeSelectorField(
-              key: const ValueKey('dialog_antigravity_permission_mode'),
+              key: ValueKey('dialog_${provider.value}_permission_mode'),
               label: l.approval,
-              icon: permissionIcon(antigravityPermissionMode),
-              title: antigravityPermissionMode.label,
-              subtitle: antigravityPermissionDescription(
-                antigravityPermissionMode,
-              ),
-              accentColor: switch (antigravityPermissionMode) {
+              icon: permissionIcon(acp.permissionMode),
+              title: acp.permissionMode.label,
+              subtitle: acpPermissionDescription(acp.permissionMode),
+              accentColor: switch (acp.permissionMode) {
                 PermissionMode.auto => autoModeColor,
                 PermissionMode.bypassPermissions => Theme.of(
                   context,
@@ -514,12 +502,12 @@ class NewSessionOptionsSection extends StatelessWidget {
                 title: l.approval,
                 subtitle: l.sheetSubtitleApproval,
                 // The account's own list once the Bridge reported it.
-                modes: antigravityPermissionModes,
-                currentMode: antigravityPermissionMode,
+                modes: acp.permissionModes,
+                currentMode: acp.permissionMode,
                 iconFor: permissionIcon,
                 labelFor: (m) => m.label,
-                descriptionFor: antigravityPermissionDescription,
-                onSelected: onAntigravityPermissionModeChanged,
+                descriptionFor: acpPermissionDescription,
+                onSelected: onAcpPermissionModeChanged,
                 colorFor: (mode, cs) => switch (mode) {
                   PermissionMode.auto => autoModeColor,
                   PermissionMode.bypassPermissions => cs.error,
@@ -598,24 +586,30 @@ class NewSessionOptionsSection extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          if (provider == Provider.antigravity)
-            if (antigravityModelOption case final option?) ...[
-              AntigravityModelOptionsPanel(
-                key: const ValueKey('dialog_antigravity_settings'),
-                keyPrefix: 'dialog_antigravity',
-                modelOptions: antigravityModelOptions,
+          if (acp != null)
+            if (acp.modelOption case final option?) ...[
+              AcpModelOptionsPanel(
+                provider: provider,
+                key: ValueKey('dialog_${provider.value}_settings'),
+                keyPrefix: 'dialog_${provider.value}',
+                modelOptions: acp.modelOptions,
                 model: option.id,
-                thoughtLevel: antigravityThoughtLevel,
+                thoughtLevel: acp.effectiveThoughtLevel,
                 thoughtLevels: option.thoughtLevels,
-                tierName: antigravityTierName,
+                tierName: acp.catalog?.tierName,
                 modelPickerStyle: modelPickerStyle,
-                onModelSelected: onAntigravityModelChanged,
-                onThoughtLevelSelected: onAntigravityThoughtLevelChanged,
+                onModelSelected: onAcpModelChanged,
+                onThoughtLevelSelected: onAcpThoughtLevelChanged,
               ),
               const SizedBox(height: 4),
             ],
-          if (provider == Provider.antigravity &&
-              antigravityModelOption == null)
+          if (acp?.requiresBridgeUpdate == true)
+            Padding(
+              key: ValueKey('dialog_${provider.value}_bridge_update'),
+              padding: const EdgeInsets.all(4),
+              child: Text(l.directoryBrowserBridgeUpdateRequired),
+            )
+          else if (provider == Provider.antigravity && acp?.modelOption == null)
             Padding(
               key: const ValueKey('dialog_antigravity_model_note'),
               padding: const EdgeInsets.symmetric(horizontal: 4),
