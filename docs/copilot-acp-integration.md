@@ -26,7 +26,8 @@ an unrelated CLI that is also called `copilot`.
 Sessions use the user's Copilot plan. The model list and the recent sessions are read
 without a prompt, and opening extra folders does not use the model. The Bridge itself makes
 two requests to the model, both when the user asks for the result: for a handoff note, and
-for a commit message.
+for a commit message. A Copilot bot also uses the plan without a new message: for its
+scheduled reports, and to report what its workers answered.
 
 The account is the one the Bridge sees. `COPILOT_*`, `GH_TOKEN`, `GITHUB_TOKEN` and
 `GH_HOST` keep the Bridge's values in every session, whatever a project sets.
@@ -110,8 +111,7 @@ app never sends it, so neither needs a capability.
 - Autopilot is not offered, `acceptEdits` does not exist, and there is no rewind, fork
   or sandbox setting.
 - Images are the only attachments.
-- Copilot sessions cannot be workers or bots, bots cannot write to them, and they get no
-  session messaging tools.
+- Bots cannot make voice calls on Copilot; that takes Codex.
 - The cost of a session is not shown, nor are the session and weekly rate limits that the
   terminal's `/usage` lists: `account.getQuota` does not report them.
 - Renaming lasts only while a session runs: ACP cannot rename a stored session.
@@ -120,6 +120,40 @@ app never sends it, so neither needs a capability.
   does not replay them, and compactions are not marked.
 - `namedOnly` lists no Copilot sessions: ACP does not say which titles a user chose.
 - Not verified on Windows or Linux.
+
+## Working with other agents
+
+While the Bridge announces `copilot_sozoro_tools_v1`, Copilot takes part wherever
+Antigravity does:
+
+- A session has the Bridge's own tools: it lists, reads and messages other sessions, starts
+  workers, and asks the user without waiting. See [session messaging](session-messaging.md).
+- A session or a bot can start it as a worker, in `auto` unless the
+  [worker settings](bot.md#ワーカーの共通設定と個別指定) say otherwise.
+- A bot can run on it, with Copilot's own tools in `auto`, or without approvals when the bot
+  is set to that. What Copilot does not approve itself is refused: a bot has nobody to ask.
+  A temporary conversation (a summary, a shared or scheduled report) has nothing but the
+  tools the Bridge gives it. Copilot is then started with `--available-tools`,
+  `--disable-builtin-mcps` and `--no-custom-instructions`, so it has no shell and reads no
+  files.
+
+A message from another session, or an addition to a worker's request, joins the running turn
+only if the model reads it there. Copilot confirms it earlier and drops it when the turn ends
+or is stopped first. The Bridge therefore waits for the next model call and otherwise puts
+the message back in the inbox, or reports the addition as refused. If the session is closed
+first, the sender is told.
+
+The tools are an MCP server passed to `session/new`, and again to `session/load`. The Bridge
+approves a call by itself only if it came to that server, names a tool the Bridge offered,
+and was not made by a sub-agent. Everything else follows the permission mode, except that
+the tools a bot needs a decision for are never approved this way. `BRIDGE_SESSION_MESSAGING_EXCLUDE_ANTIGRAVITY` does not concern Copilot.
+
+An app without this support shows a Copilot bot, and leaves its Copilot settings as they are.
+An older Bridge can still read `workers.json`, where Copilot has a key of its own, but it
+forgets the Copilot workers when it saves the file. It would run a Copilot bot on
+Antigravity, so the registry has these bots under a key of their own, with a copy in
+`copilot-bots.json` because it drops that key: they rest while it runs, and come back with
+the next update.
 
 ## Transcript
 
@@ -154,6 +188,8 @@ is not documented, and ACP gives the same conversation.
 | A new session reports the user's default model, and moves to `auto` on the first prompt unless a model was set | A model the client asks for is always set, even when it is the one reported. Without one, Copilot's choice stands |
 | Token counts are totals since the CLI process started, and a cancelled turn repeats the last ones | The Bridge reports the difference for each turn, and none for a cancelled one. Tokens that Copilot adds to its totals only later count for the turn that reports them |
 | The input count includes the tokens read from the cache | The Bridge reports the two apart, as for Claude |
+| An MCP server in the user's own settings replaces one of the same name from the client | The Bridge's server is called `sozoro-` and eight random hex digits, different in every process. The chat shows its tools as `mcp__sozoro__<tool>` |
+| The approval request for an MCP tool names the tool but not its server | The server is taken from the title of the tool call with the same id |
 | `Info: …` status lines arrive as agent messages | The two that repeat what the chat already shows are dropped |
 | The `cwd` filter of `session/list` compares strings, so symlinked folders are missed | The Bridge lists everything and compares resolved paths |
 
@@ -170,5 +206,5 @@ response, not part of ACP. Recheck this table when the CLI changes.
 - `packages/bridge/src/copilot-assist.ts`: one answer without tools, for commit messages
 - `packages/bridge/src/copilot-server.ts`: requests to the CLI's server mode
 - `packages/bridge/src/copilot-usage.ts`: the plan's usage
-- `packages/bridge/src/copilot.test.ts`, `copilot-bridge.test.ts`: tests against stand-ins
-  for the CLI
+- `packages/bridge/src/copilot.test.ts`, `copilot-bridge.test.ts`,
+  `workers/copilot-workers.test.ts`: tests against stand-ins for the CLI
