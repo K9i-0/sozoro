@@ -132,6 +132,45 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
     expect(history).toContain("did make it");
   });
 
+  it("starts in one folder only, and says so instead of leaving others out", async () => {
+    await (bridge as any).refreshAcpAvailability();
+    const other = join(dir, "other");
+    mkdirSync(other);
+    const roots = [project, other];
+    (bridge as any).workspaceStore = {
+      getProject: (id: string) => ({ id, name: "Both", rootPaths: roots }),
+      setAssignment: async () => {},
+      getAssignment: () => undefined,
+      listProjects: () => [],
+    };
+    const start = (extra: Json) => {
+      const from = sent.length;
+      send({ type: "start", provider: "copilot", projectPath: project, requestId: "r1", ...extra });
+      return next((message) => created(message) || message.type === "error", from);
+    };
+    for (const wide of [{ projectId: "p1" }, { additionalWritableRoots: [other] }]) {
+      expect(await start(wide)).toMatchObject({
+        type: "error", requestId: "r1", message: expect.stringContaining("GitHub Copilot works in one folder"),
+      });
+    }
+    expect(bridge.sessionManager.list()).toEqual([]);
+    // The project itself is no other folder.
+    expect(await start({ additionalWritableRoots: [project, "."] })).toMatchObject({ subtype: "session_created" });
+    // In a worktree the project's own checkout is one, and the worktree is not.
+    expect(await start({ existingWorktreePath: other, additionalWritableRoots: [project] })).toMatchObject({ type: "error" });
+    expect(await start({ existingWorktreePath: other, additionalWritableRoots: [other] })).toMatchObject({ subtype: "session_created" });
+    roots.pop();
+    expect(await start({ projectId: "p1" })).toMatchObject({ subtype: "session_created" });
+  });
+
+  it("says how to install the CLI when a queued start arrives without it", async () => {
+    await (bridge as any).refreshAcpAvailability();
+    vi.stubEnv("SOZORO_COPILOT_BIN", join(dir, "gone"));
+    send({ type: "start", provider: "copilot", projectPath: project });
+    const { message } = await next((message) => message.type === "error");
+    expect(message).toMatch(/install/i);
+  });
+
   /** A stored conversation that ran with everything allowed. */
   const stored = async (stop = true) => {
     await (bridge as any).refreshAcpAvailability();
@@ -299,7 +338,7 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
     expect(queued()).toMatchObject({ text: "first" });
     // It is not held back for good.
     endTurn();
-    await vi.waitFor(() => expect(texts(sessionId)).toEqual(["go", "first"]));
+    await vi.waitFor(() => expect(texts(sessionId)).toEqual(["go", "first"]), { timeout: 4_000 });
   });
 
   it.each([

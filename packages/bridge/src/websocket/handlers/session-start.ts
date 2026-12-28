@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { WebSocket } from "ws";
-import { isAcpProvider, type AcpLaunchOptions } from "../../acp-provider-registry.js";
+import { acpProvider, isAcpProvider, type AcpLaunchOptions } from "../../acp-provider-registry.js";
 import { type BotWorkerSettings, isWorkerProvider, type WorkerProvider } from "../../bots/protocol.js";
 import type { SessionInfo, WorktreeOptions } from "../../session.js";
 import type { CodexStartOptions } from "../../codex-process.js";
 import type { ClientMessage, Provider } from "../../parser.js";
 import type { ResolvedWorkspace } from "../../workspace-store.js";
-import { resolvePlatformPath } from "../../path-utils.js";
+import { foldersBeside, resolvePlatformPath } from "../../path-utils.js";
 import { worktreeExists } from "../../worktree.js";
 import { isBridgeDataPath } from "../../worktree-hook-trust.js";
 import { normalizeCodexPermissionsMode } from "../../codex-permissions.js";
@@ -102,6 +102,31 @@ function resolveStart(
     return;
   }
   return { projectPath, resolvedWorkspace };
+}
+
+/**
+ * Why the agent cannot start here, when it works in one folder only and the
+ * start asks for more. It would ignore the others without a word. The app may
+ * know an older version of the project, so it cannot rule this out alone.
+ */
+function extraFoldersError(
+  server: BridgeWebSocketServer,
+  msg: StartMessage,
+  { projectPath, resolvedWorkspace }: NonNullable<ReturnType<typeof resolveStart>>,
+): string | undefined {
+  const { provider } = msg;
+  if (!isAcpProvider(provider) || acpProvider(provider).takesExtraFolders) return;
+  // A stored conversation goes on in the folder it has.
+  if (msg.sessionId) return;
+  const { roots } = normalizeAdditionalWritableRoots(
+    server,
+    resolvedWorkspace?.rootPaths.slice(1) ?? msg.additionalWritableRoots,
+    projectPath,
+  );
+  // In a worktree the project's own checkout is one more folder.
+  const cwd = msg.existingWorktreePath ?? (msg.useWorktree ? undefined : projectPath);
+  if (foldersBeside(cwd, roots ?? [], server.platform).length === 0) return;
+  return `${acpProvider(provider).label} works in one folder, and this start uses several`;
 }
 
 /**
@@ -699,6 +724,11 @@ export async function handleStart(
   const report = (error: Record<string, unknown>) => server.send(ws, error);
   const resolved = resolveStart(server, msg, report);
   if (!resolved) return;
+  const tooWide = extraFoldersError(server, msg, resolved);
+  if (tooWide) {
+    report({ type: "error", requestId: msg.requestId, message: tooWide });
+    return;
+  }
   if (msg.provider === "codex" && msg.profile &&
       !(await server.validateCodexProfile(msg.profile, resolved.projectPath))) {
     report({

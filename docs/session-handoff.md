@@ -57,7 +57,10 @@ blocks and encrypted Codex compaction summaries cannot be moved in any case.
    target is stopped and the source goes on.
 
 A session that uses extra folders is not handed to an agent that works in one
-folder (GitHub Copilot).
+folder (GitHub Copilot). The session list names these folders in
+`additionalRoots`, so the app can leave such an agent out of the menu. A start
+of such an agent in several folders is refused as well, which covers a project
+that got more folders after the session began.
 
 The note step is skipped, and the target starts from the Bridge-built context
 alone, when the source cannot write it: the usage limit is reached, the

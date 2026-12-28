@@ -3439,6 +3439,16 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
     const id = manager.create("/workspace", {}, undefined, undefined, "antigravity", undefined, undefined, options);
     expect(start).toHaveBeenCalledWith("/workspace", expect.objectContaining(options));
     expect(manager.get(id)?.additionalRoots).toEqual(["/extra"]);
+    const listed = () => manager.list()[0].additionalRoots;
+    expect(listed()).toEqual(["/extra"]);
+    const session = manager.get(id)!;
+    session.additionalRoots = [session.projectPath, "/extra"];
+    expect(listed()).toEqual(["/extra"]);
+    session.additionalRoots = [session.projectPath];
+    expect(listed()).toEqual([]);
+    // In a worktree the project's own checkout is one more folder.
+    session.worktreePath = "/worktree";
+    expect(listed()).toEqual([session.projectPath]);
     const summary = manager.summary(id);
     expect(summary?.claudeSessionId).toBe("conversation");
     expect(summary?.acpSettings).toBeDefined();

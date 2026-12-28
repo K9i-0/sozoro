@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { parseClientMessage } from "../../parser.js";
+import { foldersBeside } from "../../path-utils.js";
 import { acpProvider, isAcpProcess, isAcpProvider } from "../../acp-provider-registry.js";
 import type { AcpSessionProcess } from "../../acp-provider.js";
 import type { ClientMessage, Provider } from "../../parser.js";
@@ -64,6 +65,18 @@ type NoteOutcome =
   /** The user stopped the note turn: keep the source and do not hand off. */
   | { kind: "cancelled" };
 
+/** The target starts in the project as it is now, which may have grown. */
+function usesSeveralFolders(server: BridgeWebSocketServer, session: SessionInfo): boolean {
+  const { worktreePath, projectPath, additionalRoots = [] } = session;
+  if (foldersBeside(worktreePath ?? projectPath, additionalRoots, server.platform).length > 0) return true;
+  const projectId = workspaceForRuntimeSession(server, session)?.projectId;
+  const project = projectId ? server.workspaceStore?.getProject(projectId) : undefined;
+  if (!project) return false;
+  // Its first folder can be another one by now.
+  const [primary, ...others] = project.rootPaths;
+  return foldersBeside(worktreePath ?? primary, others, server.platform).length > 0;
+}
+
 /**
  * Stop a session and continue its task in a new session of another provider.
  *
@@ -97,8 +110,8 @@ export async function handleHandoffSession(
     fail(`This session already runs in ${handoffAgentName(target)}`);
     return;
   }
-  if (session.additionalRoots?.length && isAcpProvider(target) &&
-      !acpProvider(target).takesExtraFolders) {
+  if (isAcpProvider(target) && !acpProvider(target).takesExtraFolders &&
+      usesSeveralFolders(server, session)) {
     fail(`${handoffAgentName(target)} works in one folder, and this session uses several`);
     return;
   }
@@ -213,8 +226,12 @@ export async function handleHandoffSession(
         ...(name ? { name } : {}),
       },
     );
-    // handleStart has reported the failure; the source keeps running.
-    if (!newSessionId) return;
+    // The source keeps running. handleStart has reported the reason, but not
+    // to the chat of the source.
+    if (!newSessionId) {
+      fail(`Handoff failed: ${handoffAgentName(target)} could not be started`);
+      return;
+    }
 
     // The client already shows the target, so it is told there as well.
     const stopTarget = (reason: string) => {

@@ -61,6 +61,7 @@ import type {
   AgentActivityState,
 } from "./parser.js";
 import { isAgentBackgroundTask } from "./parser.js";
+import { foldersBeside } from "./path-utils.js";
 import type { ImageRef, ImageStore } from "./image-store.js";
 import {
   assistantTextBlocks,
@@ -287,6 +288,11 @@ export interface SessionSummary {
   backgroundAgentCount?: number;
   worktreePath?: string;
   worktreeBranch?: string;
+  /**
+   * Folders the session uses besides the one it works in. Absent when it was
+   * started without any, and empty when they were all that one.
+   */
+  additionalRoots?: string[];
   permissionMode?: string;
   executionMode?: string;
   planMode?: boolean;
@@ -2361,6 +2367,14 @@ export class SessionManager {
         : {}),
       worktreePath: session.worktreePath,
       worktreeBranch: session.worktreeBranch,
+      ...(session.additionalRoots?.length
+        ? {
+            additionalRoots: foldersBeside(
+              session.worktreePath ?? session.projectPath,
+              session.additionalRoots,
+            ),
+          }
+        : {}),
       permissionMode:
         session.process instanceof SdkProcess
           ? session.process.permissionMode

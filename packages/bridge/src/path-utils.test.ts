@@ -1,6 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   directoryListWarnings,
+  foldersBeside,
   isPathWithinAllowedDirectory,
   normalizePlatformPath,
   parseAllowedDirectories,
@@ -10,6 +14,25 @@ import {
 } from "./path-utils.js";
 
 describe("path-utils", () => {
+  it("finds the folders beside the one a session works in", () => {
+    expect(foldersBeside("/gone/repo", ["/gone/repo/", "/gone/api", "/gone/x/../repo"], "linux")).toEqual(["/gone/api"]);
+    expect(foldersBeside("/gone/repo", ["/gone/Repo"], "linux")).toEqual(["/gone/Repo"]);
+    expect(foldersBeside("C:\\Gone\\Repo", ["c:\\gone\\repo", "C:\\Gone\\Api"], "win32")).toEqual(["C:\\Gone\\Api"]);
+    // The folder is not known yet, so none of them can be it.
+    expect(foldersBeside(undefined, ["/gone/repo"], "linux")).toEqual(["/gone/repo"]);
+  });
+
+  it.skipIf(process.platform === "win32")("sees through a link to the folder a session works in", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sozoro-paths-"));
+    try {
+      mkdirSync(join(dir, "repo"));
+      symlinkSync(join(dir, "repo"), join(dir, "link"));
+      expect(foldersBeside(join(dir, "repo"), [join(dir, "link")])).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("accepts Windows subdirectories under an allowed parent", () => {
     expect(
       isPathWithinAllowedDirectory(

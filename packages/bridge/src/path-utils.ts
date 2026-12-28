@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
 function getPathApi(platform: NodeJS.Platform) {
@@ -47,6 +48,28 @@ export function resolvePlatformPathFrom(
     resolvePlatformPath(basePath, platform),
     normalizedInput,
   );
+}
+
+/**
+ * The folders among `roots` that are not `cwd` itself, also when they are
+ * written differently or are links to it.
+ */
+export function foldersBeside(
+  cwd: string | undefined,
+  roots: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const identity = (path: string): string => {
+    let resolved = resolvePlatformPath(path, platform);
+    try {
+      resolved = realpathSync.native(resolved);
+    } catch {
+      // It does not exist (any more); compare the path as given.
+    }
+    return platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
+  const own = cwd === undefined ? undefined : identity(cwd);
+  return roots.filter((root) => identity(root) !== own);
 }
 
 export function parseAllowedDirectories(

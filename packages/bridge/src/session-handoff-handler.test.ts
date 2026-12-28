@@ -125,6 +125,8 @@ function setup(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Reading its models would start an installed CLI.
+  vi.stubEnv("SOZORO_COPILOT_BIN", "/nonexistent/copilot");
   handleStartMock.mockResolvedValue("s-2");
   transcriptMock.mockResolvedValue([
     { role: "user", content: [{ type: "text", text: "Add a login form" }] },
@@ -486,6 +488,51 @@ describe("handleHandoffSession", () => {
     expect(server.handleClientMessage).not.toHaveBeenCalled();
     await handOffTo("codex");
     expect(handleStartMock).toHaveBeenCalledOnce();
+
+    const same = setup({ additionalRoots: ["/tmp/project"] });
+    handleStartMock.mockResolvedValueOnce(undefined);
+    await handleHandoffSession(same.server, {
+      type: "handoff_session", sessionId: "s-1", targetProvider: "copilot",
+    }, same.ws);
+    expect(handleStartMock).toHaveBeenCalledTimes(2);
+    // The start failed for another reason, which the source chat learns too.
+    expect(same.sent).toEqual([
+      expect.objectContaining({ sessionId: "s-1", message: expect.stringContaining("could not be started") }),
+    ]);
+  });
+
+  it.each([
+    ["behind the first", ["/tmp/project", "/tmp/api"]],
+    ["before it", ["/tmp/api", "/tmp/project"]],
+  ])("refuses it as well when the project got a folder %s since", async (_, rootPaths) => {
+    const { server, session, ws, sent } = setup({ status: "running" });
+    workspaceMock.mockReturnValueOnce({
+      kind: "project", projectId: "p1", rootPaths: ["/tmp/project"],
+    });
+    server.workspaceStore = { getProject: () => ({ rootPaths }) };
+    await handleHandoffSession(server, {
+      type: "handoff_session", sessionId: "s-1", targetProvider: "copilot",
+    }, ws);
+    expect(sent).toEqual([
+      expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" }),
+    ]);
+    // The source goes on undisturbed.
+    expect(session.process.interrupt).not.toHaveBeenCalled();
+    expect(server.handleClientMessage).not.toHaveBeenCalled();
+    expect(handleStartMock).not.toHaveBeenCalled();
+  });
+
+  it("takes the project's own checkout for an extra folder of a worktree", async () => {
+    const worktree = { worktreePath: "/tmp/project-wt" };
+    for (const [folder, starts] of [["/tmp/project", 0], ["/tmp/project-wt", 1]] as const) {
+      handleStartMock.mockClear();
+      handleStartMock.mockResolvedValueOnce(undefined);
+      const { server, ws } = setup({ ...worktree, additionalRoots: [folder] });
+      await handleHandoffSession(server, {
+        type: "handoff_session", sessionId: "s-1", targetProvider: "copilot",
+      }, ws);
+      expect(handleStartMock).toHaveBeenCalledTimes(starts);
+    }
   });
 
   it("still hands off when the transcript cannot be read or saved", async () => {
