@@ -3,6 +3,7 @@ import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/utils/session_message.dart';
 import 'package:ccpocket/widgets/bubbles/session_message_bubble.dart';
+import 'package:ccpocket/widgets/bubbles/session_tool_card.dart';
 import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -110,7 +111,9 @@ void main() {
     expect(opened, ['ab12cd34']);
   });
 
-  testWidgets('folds a long message until it is expanded', (tester) async {
+  testWidgets('folds a long message without inner scrolling until expanded', (
+    tester,
+  ) async {
     final long = List.generate(30, (i) => 'line $i').join('\n');
     await tester.pumpWidget(
       _wrap(
@@ -127,14 +130,98 @@ void main() {
         ),
       ),
     );
-    SelectableText body() => tester.widget<SelectableText>(
-      find.byKey(const ValueKey('session_message_body')),
+    final bodyFinder = find.byKey(const ValueKey('session_message_body'));
+    final collapsedText = tester.widget<Text>(bodyFinder);
+    expect(collapsedText.maxLines, 8);
+    expect(collapsedText.overflow, TextOverflow.ellipsis);
+    expect(
+      find.descendant(
+        of: find.byType(SessionMessageBubble),
+        matching: find.byType(Scrollable),
+      ),
+      findsNothing,
     );
-    expect(body().maxLines, 8);
+
     await tester.tap(find.byKey(const ValueKey('session_message_expand')));
     await tester.pump();
-    expect(body().maxLines, isNull);
+    final expandedText = tester.widget<SelectableText>(bodyFinder);
+    expect(expandedText.maxLines, isNull);
   });
+
+  testWidgets('dragging on a collapsed card scrolls the parent list', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final long = List.generate(30, (i) => 'line $i').join('\n');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        home: Scaffold(
+          body: ListView(
+            controller: controller,
+            children: [
+              for (var i = 0; i < 6; i++)
+                SessionMessageBubble(
+                  messages: [
+                    SessionMessage(
+                      kind: SessionMessageKind.reply,
+                      senderName: 'A$i',
+                      senderProvider: 'codex',
+                      senderSessionId: 's$i',
+                      body: long,
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(controller.offset, 0);
+    await tester.drag(
+      find.byKey(const ValueKey('session_message_body')).first,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(0));
+  });
+
+  testWidgets(
+    'folds a long SessionToolCard message without inner scrolling until expanded',
+    (tester) async {
+      final long = List.generate(20, (i) => 'line $i').join('\n');
+      await tester.pumpWidget(
+        _wrap(
+          SessionToolCard(
+            name: 'mcp__sozoro__send_message',
+            input: {'to': 'Render', 'message': long},
+          ),
+        ),
+      );
+
+      final bodyFinder = find.byKey(const ValueKey('session_send_body'));
+      final collapsedText = tester.widget<Text>(bodyFinder);
+      expect(collapsedText.maxLines, 6);
+      expect(collapsedText.overflow, TextOverflow.ellipsis);
+      expect(
+        find.descendant(
+          of: find.byType(SessionToolCard),
+          matching: find.byType(Scrollable),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('session_send_expand')));
+      await tester.pump();
+      final expandedText = tester.widget<SelectableText>(bodyFinder);
+      expect(expandedText.maxLines, isNull);
+    },
+  );
 
   testWidgets('keeps ordinary messages as they are', (tester) async {
     await tester.pumpWidget(_wrap(const UserBubble(text: 'hello')));

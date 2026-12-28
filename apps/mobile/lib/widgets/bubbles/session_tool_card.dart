@@ -227,6 +227,10 @@ class _SessionToolCardState extends State<SessionToolCard> {
     final long =
         '\n'.allMatches(message).length >= _collapsedLines ||
         message.length > 400;
+    final collapsed = long && !_expanded;
+    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurface,
+    );
 
     return Container(
       key: key,
@@ -278,14 +282,19 @@ class _SessionToolCardState extends State<SessionToolCard> {
           if (message.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4, right: 8),
-              child: SelectableText(
-                message,
-                key: const ValueKey('session_send_body'),
-                maxLines: long && !_expanded ? _collapsedLines : null,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
+              child: collapsed
+                  ? Text(
+                      message,
+                      key: const ValueKey('session_send_body'),
+                      maxLines: _collapsedLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: bodyStyle,
+                    )
+                  : SelectableText(
+                      message,
+                      key: const ValueKey('session_send_body'),
+                      style: bodyStyle,
+                    ),
             ),
           if (long)
             InkWell(

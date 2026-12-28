@@ -98,6 +98,10 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
     final long =
         '\n'.allMatches(message.body).length >= _collapsedLines ||
         message.body.length > 600;
+    final collapsed = long && !_expanded;
+    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurface,
+    );
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -178,14 +182,19 @@ class _SessionMessageCardState extends State<_SessionMessageCard> {
                 AppSpacing.bubblePaddingH,
                 AppSpacing.bubblePaddingV,
               ),
-              child: SelectableText(
-                message.body,
-                key: const ValueKey('session_message_body'),
-                maxLines: long && !_expanded ? _collapsedLines : null,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
+              child: collapsed
+                  ? Text(
+                      message.body,
+                      key: const ValueKey('session_message_body'),
+                      maxLines: _collapsedLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: bodyStyle,
+                    )
+                  : SelectableText(
+                      message.body,
+                      key: const ValueKey('session_message_body'),
+                      style: bodyStyle,
+                    ),
             ),
             if (long)
               InkWell(
