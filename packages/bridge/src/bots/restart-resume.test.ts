@@ -1255,6 +1255,53 @@ describe("single-root workers", () => {
     expect(env.createWorker.mock.calls.map(call => call[1].rootPath)).toEqual([roots[1], roots[0]]);
   });
 
+  it("scopes workspace_busy to overlapping rootPath in multi-root projects", async () => {
+    const env = await createEnv();
+    env.projects[0].rootPaths.push(env.other);
+    const roots = env.projects[0].rootPaths.map(path => canonical(path)!);
+    const base = { projectId: "project", provider: "codex", useWorktree: false };
+
+    env.run.mockImplementationOnce(async (_prompt, tools) => {
+      // Starting on root[0] succeeds
+      const r0 = await tools.call("start_session", { ...base, rootPath: roots[0], prompt: "Task 0" });
+      expect(r0.isError).toBeUndefined();
+
+      // Starting concurrently on a different root[1] succeeds
+      const r1 = await tools.call("start_session", { ...base, rootPath: roots[1], prompt: "Task 1" });
+      expect(r1.isError).toBeUndefined();
+
+      // Starting concurrently on the same root[0] fails with workspace_busy
+      const sameRoot = await tools.call("start_session", { ...base, rootPath: roots[0], prompt: "Task 0 again" });
+      expect(sameRoot.isError).toBe(true);
+      expect(sameRoot.text).toBe("workspace_busy");
+
+      // Starting concurrently on the whole project (no rootPath) fails with workspace_busy
+      const whole = await tools.call("start_session", { ...base, prompt: "Whole project task" });
+      expect(whole.isError).toBe(true);
+      expect(whole.text).toBe("workspace_busy");
+      return "Started both roots";
+    });
+    await env.command("chat", { messageId: "u-multi-1", text: "Run on both roots" });
+    await vi.waitFor(() => expect(env.bot.busy).toBe(false));
+    expect(env.createWorker.mock.calls.map(call => call[1].rootPath)).toEqual([roots[0], roots[1]]);
+
+    // Whole-project non-worktree start blocks a concurrent single-root start
+    const env2 = await createEnv();
+    env2.projects[0].rootPaths.push(env2.other);
+    const roots2 = env2.projects[0].rootPaths.map(path => canonical(path)!);
+    env2.run.mockImplementationOnce(async (_prompt, tools) => {
+      const whole = await tools.call("start_session", { ...base, prompt: "Whole project task 2" });
+      expect(whole.isError).toBeUndefined();
+
+      const singleRoot = await tools.call("start_session", { ...base, rootPath: roots2[0], prompt: "Single root task" });
+      expect(singleRoot.isError).toBe(true);
+      expect(singleRoot.text).toBe("workspace_busy");
+      return "Started whole project";
+    });
+    await env2.command("chat", { messageId: "u-multi-2", text: "Run whole project" });
+    await vi.waitFor(() => expect(env2.bot.busy).toBe(false));
+  });
+
   it("pins a provider-only singleton assignment across approval", async () => {
     const env = await createEnv();
     env.projects[0].rootPaths.push(env.other);

@@ -300,6 +300,9 @@ export class BotOperations {
             op.action.kind === "start" &&
             op.action.projectId === action.projectId &&
             !op.action.useWorktree &&
+            (op.action.rootPath === undefined ||
+              action.rootPath === undefined ||
+              op.action.rootPath === action.rootPath) &&
             waitingForReply(op),
         );
         requireBot(!busy, "workspace_busy");
