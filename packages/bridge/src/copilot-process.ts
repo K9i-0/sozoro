@@ -1,0 +1,1340 @@
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import {
+  cleanCommandOutput,
+  describeAcpTool,
+  elicitationContentFromAnswer,
+  elicitationFieldsFromSchema,
+  fileChangesFromContent,
+  imageBlocksFromToolContent,
+  isRecord,
+  numberOr,
+  stringOr,
+  textFromToolContent,
+  type AcpToolDescription,
+  type ElicitationField,
+} from "./acp-protocol.js";
+import {
+  AcpStartError,
+  type AcpCatalog,
+  type AcpProcessEvents,
+  type AcpSessionProcess,
+  type AcpSettings,
+  type AcpStartOptions,
+  type InputAdmission,
+} from "./acp-provider.js";
+import {
+  AcpError,
+  AcpRpcClient,
+  buildAcpInitializeParams,
+  StdioAcpTransport,
+  type AcpTransport,
+} from "./acp-transport.js";
+import { copilotBin, copilotEnv } from "./copilot-cli.js";
+import {
+  AGENT_MODE,
+  APPROVAL_OPTION,
+  AUTOPILOT_MODE,
+  buildCopilotCatalog,
+  COPILOT_MODE_SETTINGS,
+  copilotPermissionMode,
+  copilotPermissionModes,
+  EFFORT_OPTION,
+  MODE_LOOSENESS,
+  MODE_OPTION,
+  MODEL_OPTION,
+  parseCopilotConfig,
+  rememberCopilotEfforts,
+  type CopilotConfigState,
+} from "./copilot-config.js";
+import type {
+  AssistantContent,
+  MediaAttachmentInput,
+  PermissionMode,
+  ProcessStatus,
+  ServerMessage,
+} from "./parser.js";
+import { resolveBridgeCommand, type SessionEnvResolver } from "./session-shell-env.js";
+
+export const COPILOT_CLI_NOT_FOUND_MESSAGE =
+  "GitHub Copilot CLI (`copilot`) was not found on the Bridge machine. Install it and restart the Bridge.";
+export const COPILOT_AUTH_REQUIRED_MESSAGE =
+  "GitHub Copilot CLI is not signed in. Run `copilot login` on the Bridge machine, then try again.";
+
+/** Replaying a long conversation takes a while. */
+const LOAD_TIMEOUT_MS = 10 * 60_000;
+
+/** Copilot's extension for adding a message to the running turn. */
+const STEERING_METHOD = "_session/steering";
+
+type JsonObject = Record<string, unknown>;
+type Images = Array<{ base64: string; mimeType: string }>;
+
+export function createCopilotTransport(): AcpTransport {
+  return new StdioAcpTransport((cwd, env) => {
+    const bin = copilotBin();
+    return {
+      // With a session environment the lookup would follow that
+      // environment's PATH; the CLI stays the one on the Bridge's PATH.
+      command: env ? resolveBridgeCommand(bin) : bin,
+      args: ["--acp"],
+      cwd,
+      env: copilotEnv(env ?? process.env),
+      cliNotFoundMessage: COPILOT_CLI_NOT_FOUND_MESSAGE,
+    };
+  });
+}
+
+export function isCopilotAuthError(err: unknown): boolean {
+  return (
+    err instanceof AcpError &&
+    (err.code === -32000 || /authentication required/i.test(err.message))
+  );
+}
+
+/** Copilot reports a created file with an empty `oldText` instead of none. */
+function markCreatedFiles(update: JsonObject): JsonObject {
+  if (!Array.isArray(update.content)) return update;
+  return {
+    ...update,
+    content: update.content.map((block) =>
+      isRecord(block) && block.type === "diff" && block.oldText === ""
+        ? { ...block, oldText: null }
+        : block,
+    ),
+  };
+}
+
+function questionInput(fields: ElicitationField[], message: string): JsonObject {
+  return {
+    ...(message ? { message } : {}),
+    questions: fields.map((field) => ({
+      id: field.id,
+      question: field.question,
+      header: "",
+      options: field.options.map((option) => ({ label: option.label, description: "" })),
+      multiSelect: field.type === "multi",
+      // Free text is possible unless the schema offers options only.
+      isOther: field.otherId !== undefined || field.options.length === 0,
+    })),
+  };
+}
+
+function describeCopilotTool(update: JsonObject, cwd: string): AcpToolDescription {
+  const rawInput = isRecord(update.rawInput) ? update.rawInput : {};
+  const title = stringOr(update.title);
+  if (title === "ask_user") {
+    const fields = elicitationFieldsFromSchema(rawInput.requestedSchema);
+    return {
+      toolName: "AskUserQuestion",
+      input: questionInput(fields, stringOr(rawInput.message).trim()),
+    };
+  }
+  const known = describeAcpTool(markCreatedFiles(update), cwd);
+  if (known?.toolName === "Bash") {
+    const description = stringOr(rawInput.description);
+    return description
+      ? { ...known, input: { ...known.input, description } }
+      : known;
+  }
+  return known ?? {
+    toolName: title || stringOr(update.kind, "other"),
+    input: { ...rawInput },
+  };
+}
+
+/**
+ * Status lines Copilot prints as if the agent had said them. Both repeat what
+ * the client already shows (a file card, an interrupted turn) and are missing
+ * from the stored conversation. Other notices stay visible.
+ */
+function isRedundantNotice(update: JsonObject, text: string): boolean {
+  if (stringOr(update.messageId)) return false;
+  return (
+    text === "Info: Operation cancelled by user" ||
+    /^Info: (?:\/|[A-Za-z]:\\)[^\n]*$/.test(text)
+  );
+}
+
+interface PendingPermission {
+  requestId: number | string;
+  toolUseId: string;
+  /** Tool call the request belongs to. */
+  callId: string;
+  toolName: string;
+  input: JsonObject;
+  options: Array<{ optionId: string; kind: string }>;
+}
+
+interface PendingQuestion {
+  requestId: number | string;
+  toolUseId: string;
+  /** Tool call the question belongs to. */
+  callId: string;
+  input: JsonObject;
+  fields: ElicitationField[];
+}
+
+interface ToolCallState extends AcpToolDescription {
+  kind: string;
+  title: string;
+  /** The user's decision is already shown as this call's result. */
+  settled: boolean;
+}
+
+interface HeldInput {
+  text: string;
+  images?: Images;
+}
+
+/** One GitHub Copilot CLI session (`copilot --acp`). */
+export class CopilotProcess
+  extends EventEmitter<AcpProcessEvents>
+  implements AcpSessionProcess
+{
+  sessionEnvResolver: SessionEnvResolver | null = null;
+  // Copilot reports no work that goes on after a turn.
+  readonly waitingForBackground = false;
+
+  private readonly createTransport: () => AcpTransport;
+  private readonly readyPromise: Promise<void>;
+  private resolveReady!: () => void;
+  private rejectReady!: (err: Error) => void;
+
+  private rpc: AcpRpcClient | null = null;
+  private cwd = "";
+  private _status: ProcessStatus = "starting";
+  private _sessionId: string | null = null;
+  private state: CopilotConfigState | undefined;
+  private agentVersion: string | undefined;
+  private contextUsage: { used: number; size: number } | undefined;
+  private contextUsageDirty = false;
+  private _supportsImages = false;
+  private supportsSteering = false;
+  private ready = false;
+  private resumed = false;
+  private stopped = false;
+  private exited = false;
+  private replaying = false;
+  private replayedUserTurns = 0;
+
+  private turnActive = false;
+  private cancelRequested = false;
+  private turnStartedAt = 0;
+  private turnToolCalls = 0;
+  private turnFileEdits = 0;
+  private lastResultText = "";
+  /** Copilot can report any of them as the title. */
+  private readonly prompts = new Set<string>();
+  /** Messages in the order they were sent, until Copilot has taken them. */
+  private outbox: HeldInput[] = [];
+  /** Messages added to the running turn that the model has not read yet. */
+  private unread: HeldInput[] = [];
+  /** Tells an answer for an earlier turn from one for the running turn. */
+  private turn = 0;
+  /** The first message of the outbox is being added to the running turn. */
+  private steering = false;
+  private steeringRefused = false;
+  /** The user denied something since the model was last called. */
+  private denied = false;
+  /** Tool calls that have already asked the user something. */
+  private readonly askedCalls = new Set<string>();
+
+  private textBuffer = "";
+  private thinkingBuffer = "";
+  private bufferedMessageId: string | undefined;
+  private readonly toolCalls = new Map<string, ToolCallState>();
+  private readonly pendingPermissions = new Map<string, PendingPermission>();
+  private readonly pendingQuestions = new Map<string, PendingQuestion>();
+  private changingPermissionMode = false;
+  /** Changes the user makes during startup come after the start options. */
+  private settingsQueue: Promise<unknown>;
+  private openSettings!: () => void;
+  private pendingChanges = 0;
+  /** The latest mode change under way; resolves to why input must not follow it. */
+  private modeChange: Promise<string | undefined> | undefined;
+  private reportsApprovals = false;
+  /** Lets input that waits elsewhere notice that the user pressed stop. */
+  private interruptCount = 0;
+
+  constructor(options?: { createTransport?: () => AcpTransport }) {
+    super();
+    this.createTransport = options?.createTransport ?? createCopilotTransport;
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      this.resolveReady = resolve;
+      this.rejectReady = reject;
+    });
+    this.settingsQueue = new Promise<void>((resolve) => {
+      this.openSettings = resolve;
+    });
+    // Callers that never wait must not see an unhandled rejection.
+    this.readyPromise.catch(() => {});
+  }
+
+  waitUntilReady(): Promise<void> {
+    return this.readyPromise;
+  }
+
+  get status(): ProcessStatus {
+    return this._status;
+  }
+
+  get sessionId(): string | null {
+    return this._sessionId;
+  }
+
+  get isRunning(): boolean {
+    return this.rpc !== null && !this.stopped;
+  }
+
+  get isReady(): boolean {
+    return this.ready;
+  }
+
+  get isReplaying(): boolean {
+    return this.replaying;
+  }
+
+  get isTurnActive(): boolean {
+    return this.turnActive;
+  }
+
+  get isWaitingForInput(): boolean {
+    return this.ready && !this.turnActive;
+  }
+
+  get supportsImages(): boolean {
+    return this._supportsImages;
+  }
+
+  get model(): string | undefined {
+    return this.state?.config.baseModel;
+  }
+
+  get permissionMode(): PermissionMode | undefined {
+    return this.state && copilotPermissionMode(this.state);
+  }
+
+  get catalog(): AcpCatalog {
+    return this.state
+      ? buildCopilotCatalog(this.state, this.agentVersion)
+      : { models: [], modelOptions: [], permissionModes: [] };
+  }
+
+  get settings(): AcpSettings {
+    const permissionMode = this.permissionMode;
+    return {
+      ...this.catalog,
+      thoughtLevels: [...(this.state?.config.thoughtLevels ?? [])],
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(this.contextUsage ? { contextUsage: { ...this.contextUsage } } : {}),
+      supportsFork: false,
+      supportsMediaAttachments: false,
+    };
+  }
+
+  // ---- lifecycle ----------------------------------------------------------
+
+  start(projectPath: string, options?: AcpStartOptions): void {
+    if (this.rpc) return;
+    this.cwd = projectPath;
+    this.resumed = options?.sessionId !== undefined;
+    // From the start: new input must be recorded below the restored messages.
+    this.replaying = this.resumed;
+    this.stopped = false;
+    this.exited = false;
+    const transport = this.createTransport();
+    this.rpc = new AcpRpcClient(transport, {
+      agentName: "GitHub Copilot",
+      onNotification: (method, params) => {
+        if (method === "session/update" && isRecord(params.update)) {
+          this.handleUpdate(params.update);
+        }
+      },
+      requests: {
+        "session/request_permission": (id, params) => this.handlePermissionRequest(id, params),
+        "elicitation/create": (id, params) => this.handleQuestion(id, params),
+      },
+    });
+    transport.on("error", (err) => {
+      if (this.ready) {
+        // The connection is closed for good, whether or not an exit follows.
+        const { rpc } = this;
+        this.handleExit(null);
+        rpc?.stop();
+        return;
+      }
+      // A missing working directory fails the spawn with ENOENT as well.
+      if (!existsSync(projectPath)) {
+        this.failStart(`Project folder not found: ${projectPath}`);
+        return;
+      }
+      const notFound = (err as NodeJS.ErrnoException).code === "ENOENT";
+      this.failStart(
+        notFound ? COPILOT_CLI_NOT_FOUND_MESSAGE : err.message,
+        notFound ? "copilot_cli_not_found" : undefined,
+      );
+    });
+    transport.on("exit", (code) => this.handleExit(code));
+    const sessionEnv = this.sessionEnvResolver?.(projectPath);
+    if (sessionEnv && sessionEnv !== process.env) {
+      transport.start(projectPath, sessionEnv);
+    } else {
+      transport.start(projectPath);
+    }
+    void this.bootstrap(options).catch((err: unknown) => {
+      const authRequired = isCopilotAuthError(err);
+      this.failStart(
+        authRequired
+          ? COPILOT_AUTH_REQUIRED_MESSAGE
+          : err instanceof Error ? err.message : String(err),
+        authRequired ? "copilot_auth_required" : undefined,
+      );
+    });
+  }
+
+  private async bootstrap(options?: AcpStartOptions): Promise<void> {
+    const initialized = await this.request(
+      "initialize",
+      // Without the form capability Copilot cannot ask the user questions.
+      buildAcpInitializeParams({ elicitation: { form: {} } }),
+    );
+    const agentInfo = isRecord(initialized.agentInfo) ? initialized.agentInfo : {};
+    this.agentVersion = stringOr(agentInfo.version) || undefined;
+    const capabilities = isRecord(initialized.agentCapabilities)
+      ? initialized.agentCapabilities
+      : {};
+    this._supportsImages =
+      isRecord(capabilities.promptCapabilities) &&
+      capabilities.promptCapabilities.image === true;
+    if (options?.sessionId && capabilities.loadSession !== true) {
+      throw new Error("This version of GitHub Copilot CLI cannot resume sessions");
+    }
+    const meta = isRecord(initialized._meta) ? initialized._meta : {};
+    this.supportsSteering = isRecord(meta.steering) && meta.steering.supported === true;
+
+    const session = options?.sessionId
+      ? await this.load(options.sessionId)
+      : await this.request(
+        "session/new",
+        { cwd: this.cwd, mcpServers: [] },
+        undefined,
+        (result) => this.applyConfig(result.configOptions),
+      );
+    this._sessionId = options?.sessionId ?? (stringOr(session.sessionId) || null);
+    if (!this._sessionId) throw new Error("GitHub Copilot did not return a session id");
+
+    if (options) await this.applyStartOptions(options);
+    this.openSettings();
+    for (let queue; queue !== this.settingsQueue;) {
+      queue = this.settingsQueue;
+      await queue;
+    }
+    if (this.stopped) return;
+
+    this.ready = true;
+    this.emitMessage({
+      type: "system",
+      subtype: "init",
+      sessionId: this._sessionId,
+      provider: "copilot",
+      ...(this.model ? { model: this.model } : {}),
+      ...(this.permissionMode ? { permissionMode: this.permissionMode } : {}),
+      acpSettings: this.settings,
+    });
+    this.setStatus("idle");
+    this.resolveReady();
+    this.pump();
+  }
+
+  private async applyStartOptions(options: AcpStartOptions): Promise<void> {
+    const { model, thoughtLevel, permissionMode } = options;
+    if (model && model !== this.model) {
+      // Keep Copilot's default when the plan no longer has the model.
+      await this.setConfigOption(MODEL_OPTION, model).catch(() => {});
+    }
+    if (thoughtLevel) {
+      // Levels differ per model; keep the one the model starts with.
+      await this.applyThoughtLevel(thoughtLevel).catch(() => {});
+    }
+    if (!permissionMode) return;
+    try {
+      await this.applyPermissionMode(permissionMode);
+    } catch (err) {
+      if (this.stopped) return;
+      // A stored session comes back with its approvals. Without the mode the
+      // user asked for it has to be stricter, or it must not run.
+      await this.requireAtMost(permissionMode);
+      this.emitMessage({
+        type: "error",
+        message: `Could not start in the requested permission mode: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+        errorCode: "set_permission_mode_rejected",
+      });
+    }
+  }
+
+  /** After a refused mode: whatever starts next must not be allowed more. */
+  private async requireAtMost(mode: PermissionMode): Promise<void> {
+    if (this.state?.approval && this.state.approval.current !== "off") {
+      await this.setConfigOption(APPROVAL_OPTION, "off");
+    }
+    if (this.state?.mode?.current === AUTOPILOT_MODE) {
+      await this.setConfigOption(MODE_OPTION, AGENT_MODE);
+    }
+    if (this.looseness > MODE_LOOSENESS[mode]) {
+      throw new Error(`GitHub Copilot did not switch to the ${mode} mode`);
+    }
+  }
+
+  private get looseness(): number {
+    const mode = this.permissionMode;
+    if (mode) return MODE_LOOSENESS[mode];
+    // An unknown mode still asks while the approvals are known to be on. A new
+    // session also does with a CLI that never reports them.
+    const asks = this.state?.approval
+      ? this.state.approval.current === "off"
+      : !this.resumed && !this.reportsApprovals;
+    return asks ? MODE_LOOSENESS.default : MODE_LOOSENESS.bypassPermissions;
+  }
+
+  private async load(sessionId: string): Promise<JsonObject> {
+    this._sessionId = sessionId;
+    try {
+      return await this.request(
+        "session/load",
+        { sessionId, cwd: this.cwd, mcpServers: [] },
+        LOAD_TIMEOUT_MS,
+        (result) => this.applyConfig(result.configOptions),
+      );
+    } finally {
+      this.flushAssistant();
+      this.replaying = false;
+      this.toolCalls.clear();
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.replaying = false;
+    this.rejectReady(new Error("GitHub Copilot session stopped"));
+    this.openSettings();
+    this.clearTurn();
+    this.outbox = [];
+    const rpc = this.rpc;
+    this.rpc = null;
+    rpc?.stop();
+  }
+
+  private clearTurn(): void {
+    this.turnActive = false;
+    this.cancelRequested = false;
+    this.pendingPermissions.clear();
+    this.pendingQuestions.clear();
+    this.toolCalls.clear();
+    this.turn++;
+    this.steering = false;
+    this.steeringRefused = false;
+    this.unread = [];
+    this.denied = false;
+    this.askedCalls.clear();
+  }
+
+  private failStart(message: string, errorCode?: string): void {
+    // After startup the exit handler reports how the session ended.
+    if (this.stopped || this.ready) return;
+    this.emitMessage({ type: "error", message, ...(errorCode ? { errorCode } : {}) });
+    // Before stop(), which would report a generic "stopped" instead.
+    this.rejectReady(new AcpStartError(message, errorCode));
+    this.stop();
+    this.setStatus("idle");
+    this.emitExit(null);
+  }
+
+  private handleExit(code: number | null): void {
+    if (!this.stopped && !this.ready) {
+      this.failStart(`GitHub Copilot exited before the session was ready (code ${code})`);
+      return;
+    }
+    const interrupted = !this.stopped && this.turnActive;
+    if (interrupted) this.flushAssistant();
+    this.rpc = null;
+    this.stopped = true;
+    this.ready = false;
+    this.outbox = [];
+    this.clearTurn();
+    if (interrupted) {
+      this.emitMessage({
+        type: "result",
+        subtype: "error",
+        error: "GitHub Copilot exited unexpectedly",
+        sessionId: this._sessionId ?? undefined,
+      });
+    }
+    this.setStatus("idle");
+    this.emitExit(code);
+  }
+
+  private emitExit(code: number | null): void {
+    if (this.exited) return;
+    this.exited = true;
+    this.emit("exit", code);
+  }
+
+  // ---- input --------------------------------------------------------------
+
+  /** Returns false when the process cannot take the input. */
+  sendInput(text: string, images?: Images, attachments?: MediaAttachmentInput[]): boolean {
+    if (this.stopped || !this.rpc) return false;
+    if (attachments?.length) {
+      this.emitMessage({
+        type: "error",
+        message: "GitHub Copilot sessions accept images, but no PDF, audio, or video files.",
+      });
+      return true;
+    }
+    this.outbox.push({ text, ...(images?.length ? { images } : {}) });
+    this.pump();
+    return true;
+  }
+
+  steerWorkerImages(text: string, images: Images): Promise<boolean> | undefined {
+    if (!this.supportsImages || !this.ready || !this.turnActive) return undefined;
+    return Promise.resolve(this.sendInput(text, images));
+  }
+
+  /**
+   * Hands the waiting messages to Copilot, one at a time and in order. Settings
+   * changes under way go first.
+   *
+   * A second `session/prompt` would cancel the running turn. A message is added
+   * to that turn instead, or waits for its end. Copilot confirms an addition
+   * before the model reads it and drops it when the turn ends first, after a
+   * denial say, so it counts as delivered with the next model call only. Added
+   * right after a denial it can even keep the turn from ending.
+   */
+  private pump(): void {
+    const next = this.outbox[0];
+    if (!next || !this.ready || this.stopped || this.pendingChanges > 0) return;
+    if (!this.turnActive) {
+      this.outbox.shift();
+      this.dispatchPrompt(next);
+      this.pump();
+      return;
+    }
+    if (!this.supportsSteering || this.steering || this.steeringRefused) return;
+    if (this.cancelRequested || this.denied) return;
+    this.steering = true;
+    const { turn } = this;
+    void this.request(
+      STEERING_METHOD,
+      { sessionId: this._sessionId, prompt: promptBlocks(next) },
+      undefined,
+      (result) => {
+        if (this.turn !== turn || result.outcome !== "injected") return;
+        this.outbox.shift();
+        this.unread.push(next);
+      },
+    ).catch(() => {}).then(() => {
+      if (this.turn !== turn) return;
+      this.steering = false;
+      this.steeringRefused = this.outbox[0] === next;
+      this.pump();
+    });
+  }
+
+  private dispatchPrompt(input: HeldInput): void {
+    this.flushAssistant();
+    this.turnActive = true;
+    this.cancelRequested = false;
+    this.turnStartedAt = Date.now();
+    this.turnToolCalls = 0;
+    this.turnFileEdits = 0;
+    this.lastResultText = "";
+    this.prompts.add(input.text.trim());
+    this.setStatus("running");
+    this.request(
+      "session/prompt",
+      { sessionId: this._sessionId, prompt: promptBlocks(input) },
+      0,
+    ).then(
+      (result) => this.handlePromptSettled(result),
+      (err: unknown) => this.handlePromptSettled({}, err),
+    );
+  }
+
+  private handlePromptSettled(result: JsonObject, err?: unknown): void {
+    // An exit is reported by handleExit.
+    if (this.stopped || !this.rpc) return;
+    this.flushAssistant();
+    const cancelled = this.cancelRequested || result.stopReason === "cancelled";
+    const sessionId = this._sessionId ?? undefined;
+    // One denial ends the turn, also while other approvals are open.
+    this.cancelPending();
+    this.outbox.unshift(...this.unread);
+    this.clearTurn();
+    if (this.contextUsageDirty) this.emitSettings();
+    if (err && !cancelled) {
+      this.emitMessage({
+        type: "result",
+        subtype: "error",
+        error: isCopilotAuthError(err)
+          ? COPILOT_AUTH_REQUIRED_MESSAGE
+          : err instanceof Error ? err.message : String(err),
+        sessionId,
+      });
+    } else if (cancelled) {
+      // Copilot repeats the previous turn's token counts here; leave them out.
+      this.emitMessage({ type: "result", subtype: "interrupted", sessionId });
+    } else {
+      const usage = isRecord(result.usage) ? result.usage : {};
+      const inputTokens = numberOr(usage.inputTokens);
+      const cachedInputTokens = numberOr(usage.cachedReadTokens);
+      const outputTokens = numberOr(usage.outputTokens);
+      const thoughtTokens = numberOr(usage.thoughtTokens);
+      const stopReason = stringOr(result.stopReason);
+      this.emitMessage({
+        type: "result",
+        subtype: "success",
+        sessionId,
+        ...(this.lastResultText ? { result: this.lastResultText } : {}),
+        ...(stopReason ? { stopReason } : {}),
+        ...(inputTokens !== undefined ? { inputTokens } : {}),
+        ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+        ...(outputTokens !== undefined ? { outputTokens } : {}),
+        ...(thoughtTokens !== undefined ? { thoughtTokens } : {}),
+        duration: Date.now() - this.turnStartedAt,
+        toolCalls: this.turnToolCalls,
+        fileEdits: this.turnFileEdits,
+      });
+    }
+    this.pump();
+    if (this.turnActive) return;
+    this.setStatus("idle");
+    this.emit("input_ready");
+  }
+
+  interrupt(): void {
+    this.interruptCount++;
+    if (!this.turnActive) {
+      // Nothing has reached Copilot yet, during startup for example.
+      if (this.outbox.length === 0) return;
+      this.outbox = [];
+      this.emitMessage({
+        type: "result", subtype: "interrupted", sessionId: this._sessionId ?? undefined,
+      });
+      return;
+    }
+    this.cancelRequested = true;
+    this.flushAssistant();
+    // ACP requires open requests to be answered as cancelled.
+    this.cancelPending();
+    this.rpc?.notify("session/cancel", { sessionId: this._sessionId });
+  }
+
+  // ---- approvals and questions --------------------------------------------
+
+  /** Closes open requests, of one tool call or all, that need no answer any more. */
+  private cancelPending(callId?: string): void {
+    for (const pending of [...this.pendingPermissions.values()]) {
+      if (callId && pending.callId !== callId) continue;
+      this.pendingPermissions.delete(pending.toolUseId);
+      this.rpc?.respond(pending.requestId, { outcome: { outcome: "cancelled" } });
+      this.settleCall(pending);
+      this.emitDecision(pending.toolUseId, "Cancelled", "rejected");
+    }
+    for (const pending of [...this.pendingQuestions.values()]) {
+      if (callId && pending.callId !== callId) continue;
+      this.pendingQuestions.delete(pending.toolUseId);
+      this.rpc?.respond(pending.requestId, { action: "cancel" });
+      this.settleCall(pending);
+      this.emitDecision(pending.toolUseId, "Cancelled", "rejected");
+    }
+  }
+
+  getPendingPermissions(): Array<{ toolUseId: string; toolName: string; input: JsonObject }> {
+    return [
+      ...[...this.pendingPermissions.values()].map(({ toolUseId, toolName, input }) => ({
+        toolUseId, toolName, input: { ...input },
+      })),
+      ...[...this.pendingQuestions.values()].map(({ toolUseId, input }) => ({
+        toolUseId, toolName: "AskUserQuestion", input: { ...input },
+      })),
+    ];
+  }
+
+  private handlePermissionRequest(requestId: number | string, params: JsonObject): void {
+    // Sent before Copilot saw the interrupt.
+    if (this.cancelRequested) {
+      this.rpc?.respond(requestId, { outcome: { outcome: "cancelled" } });
+      return;
+    }
+    const toolCall = isRecord(params.toolCall) ? params.toolCall : {};
+    const callId = stringOr(toolCall.toolCallId) || `permission-${requestId}`;
+    const options = (Array.isArray(params.options) ? params.options : [])
+      .filter(isRecord)
+      .map((option) => ({ optionId: stringOr(option.optionId), kind: stringOr(option.kind) }))
+      .filter((option) => option.optionId.length > 0);
+    const offers = (kind: string): boolean => options.some((option) => option.kind === kind);
+    const call = this.toolCalls.get(callId);
+    // The request describes an edit as raw text; the call has the real diff.
+    const described = call && call.kind === stringOr(toolCall.kind, call.kind)
+      ? call
+      : describeCopilotTool(toolCall, this.cwd);
+    // One call can need several approvals, for a command and a path say. The
+    // title tells them apart.
+    const title = stringOr(toolCall.title);
+    const reason =
+      title && title !== described.input.command && title !== call?.title ? title : "";
+    const pending: PendingPermission = {
+      requestId,
+      toolUseId: this.requestKey(callId, requestId),
+      callId,
+      toolName: described.toolName,
+      input: {
+        ...described.input,
+        ...(reason ? { description: reason } : {}),
+        availableDecisions: [
+          ...(offers("allow_once") ? ["accept"] : []),
+          ...(offers("allow_always") ? ["acceptForSession"] : []),
+          "decline",
+        ],
+      },
+      options,
+    };
+    this.flushAssistant();
+    this.pendingPermissions.set(pending.toolUseId, pending);
+    // Status first: the session summary broadcast with the request must
+    // already say "waiting_approval", or clients drop the approval again.
+    this.setStatus("waiting_approval");
+    this.emitMessage({
+      type: "permission_request",
+      toolUseId: pending.toolUseId,
+      toolName: pending.toolName,
+      input: pending.input,
+    });
+  }
+
+  approve(toolUseId?: string): boolean {
+    return this.resolvePermission(toolUseId, "allow_once", "approved");
+  }
+
+  /** Copilot itself remembers the choice, for the rest of this session. */
+  approveAlways(toolUseId?: string): boolean {
+    return this.resolvePermission(toolUseId, "allow_always", "approved_for_session");
+  }
+
+  reject(toolUseId?: string, message?: string): boolean {
+    const question = this.findPending(this.pendingQuestions, toolUseId);
+    if (question && (toolUseId !== undefined || this.pendingPermissions.size === 0)) {
+      this.pendingQuestions.delete(question.toolUseId);
+      this.denied = true;
+      this.rpc?.respond(question.requestId, { action: "decline" });
+      this.settleCall(question);
+      this.emitDecision(question.toolUseId, "Rejected", "rejected");
+      this.resumeRunning();
+      return true;
+    }
+    if (!this.resolvePermission(toolUseId, "reject_once", "rejected")) return false;
+    // ACP carries no reason with a denial, which moreover ends the turn, so it
+    // goes in as the user's next message.
+    const reason = message?.trim();
+    if (reason) void this.sendReason(reason);
+    return true;
+  }
+
+  /** The reason is input like any other, so it must not follow a refused mode. */
+  private async sendReason(text: string): Promise<void> {
+    const admission = this.admitInput();
+    if (admission.pending) {
+      await admission.pending;
+      if (this.stopped || admission.interrupted) return;
+      if (admission.refused) {
+        this.emitMessage({ type: "error", message: `Not sent: ${admission.refused}` });
+        return;
+      }
+    }
+    this.emitMessage({
+      type: "user_input",
+      text,
+      clientMessageId: `copilot-${randomUUID()}`,
+      timestamp: new Date().toISOString(),
+    });
+    this.sendInput(text);
+  }
+
+  private resolvePermission(
+    toolUseId: string | undefined,
+    kind: "allow_once" | "allow_always" | "reject_once",
+    outcome: "approved" | "approved_for_session" | "rejected",
+  ): boolean {
+    const pending = this.findPending(this.pendingPermissions, toolUseId);
+    if (!pending) return false;
+    const rejected = outcome === "rejected";
+    const option = pending.options.find((candidate) => candidate.kind === kind);
+    // Never widen or invent an approval Copilot did not offer.
+    if (!option && !rejected) return false;
+    this.pendingPermissions.delete(pending.toolUseId);
+    this.rpc?.respond(pending.requestId, {
+      outcome: option
+        ? { outcome: "selected", optionId: option.optionId }
+        : { outcome: "cancelled" },
+    });
+    if (rejected) {
+      this.denied = true;
+      this.settleCall(pending);
+    }
+    this.emitDecision(pending.toolUseId, rejected ? "Rejected" : "Approved", outcome);
+    this.resumeRunning();
+    return true;
+  }
+
+  private handleQuestion(requestId: number | string, params: JsonObject): void {
+    if (this.cancelRequested) {
+      this.rpc?.respond(requestId, { action: "cancel" });
+      return;
+    }
+    const fields = elicitationFieldsFromSchema(params.requestedSchema);
+    if (params.mode !== "form" || fields.length === 0) {
+      this.rpc?.respond(requestId, { action: "decline" });
+      return;
+    }
+    const callId = stringOr(params.toolCallId) || `question-${requestId}`;
+    const toolUseId = this.requestKey(callId, requestId);
+    const input = questionInput(fields, stringOr(params.message).trim());
+    this.flushAssistant();
+    this.pendingQuestions.set(toolUseId, { requestId, toolUseId, callId, input, fields });
+    this.setStatus("waiting_approval");
+    this.emitMessage({
+      type: "permission_request",
+      toolUseId,
+      toolName: "AskUserQuestion",
+      input,
+    });
+  }
+
+  answer(toolUseId: string, result: string): boolean {
+    const pending = this.pendingQuestions.get(toolUseId);
+    if (!pending) return false;
+    this.pendingQuestions.delete(toolUseId);
+    this.rpc?.respond(pending.requestId, {
+      action: "accept",
+      content: elicitationContentFromAnswer(pending.fields, result),
+    });
+    this.settleCall(pending);
+    this.emitDecision(toolUseId, result, "answered");
+    this.resumeRunning();
+    return true;
+  }
+
+  private findPending<T>(pending: Map<string, T>, toolUseId?: string): T | undefined {
+    return toolUseId === undefined ? pending.values().next().value : pending.get(toolUseId);
+  }
+
+  /** Clients ignore a request whose id they have answered before. */
+  private requestKey(callId: string, requestId: number | string): string {
+    const key = this.askedCalls.has(callId) ? `${callId}:${requestId}` : callId;
+    this.askedCalls.add(callId);
+    return key;
+  }
+
+  /** A decision shown under another id leaves the call's own result to come. */
+  private settleCall(pending: { callId: string; toolUseId: string }): void {
+    if (pending.toolUseId !== pending.callId) return;
+    const call = this.toolCalls.get(pending.callId);
+    if (call) call.settled = true;
+  }
+
+  private resumeRunning(): void {
+    if (this.pendingPermissions.size > 0 || this.pendingQuestions.size > 0) return;
+    this.setStatus(this.turnActive ? "running" : "idle");
+  }
+
+  private emitDecision(
+    toolUseId: string,
+    content: string,
+    permissionOutcome: "approved" | "approved_for_session" | "rejected" | "answered",
+  ): void {
+    this.emitMessage({ type: "tool_result", toolUseId, content, permissionOutcome });
+  }
+
+  // ---- settings -----------------------------------------------------------
+
+  async setModel(model: string): Promise<void> {
+    await this.changeSettings(() => this.setConfigOption(MODEL_OPTION, model));
+  }
+
+  async setThoughtLevel(level: string): Promise<void> {
+    await this.changeSettings(() => this.applyThoughtLevel(level));
+  }
+
+  private async applyThoughtLevel(level: string): Promise<void> {
+    const config = this.state?.config;
+    if (level === config?.thoughtLevel) return;
+    if (!config?.thoughtLevels.includes(level)) {
+      throw new Error(`The current model has no ${level} reasoning effort`);
+    }
+    await this.setConfigOption(EFFORT_OPTION, level);
+  }
+
+  async setPermissionMode(mode: PermissionMode): Promise<void> {
+    await this.changeMode(mode);
+  }
+
+  async restrictPermissionMode(mode: PermissionMode): Promise<void> {
+    await this.changeMode(mode, true);
+  }
+
+  private async changeMode(mode: PermissionMode, onlyStricter = false): Promise<void> {
+    const run = this.changeSettings(async () => {
+      if (onlyStricter && this.looseness <= MODE_LOOSENESS[mode]) return;
+      try {
+        await this.applyPermissionMode(mode);
+      } catch (err) {
+        // A prompt may be waiting for the start; see applyStartOptions.
+        if (!onlyStricter && !this.ready && !this.stopped) {
+          await this.requireAtMost(mode).catch((failure: Error) => this.failStart(failure.message));
+        }
+        throw err;
+      }
+    });
+    const change = run.then(
+      () => undefined,
+      () => this.looseness > MODE_LOOSENESS[mode]
+        ? `the session could not switch to the ${mode} mode.`
+        : undefined,
+    ).finally(() => {
+      if (this.modeChange === change) this.modeChange = undefined;
+    });
+    this.modeChange = change;
+    await run;
+  }
+
+  admitInput(): InputAdmission {
+    const { interruptCount, modeChange, settingsQueue } = this;
+    const interrupted = (): boolean => this.interruptCount !== interruptCount;
+    let refused: string | undefined;
+    const settle = async (): Promise<void> => {
+      await settingsQueue;
+      refused = await modeChange;
+    };
+    // The queue opens once the start options are applied; those of a stored
+    // session are no change of their own.
+    const waits = this.pendingChanges > 0 || (this.resumed && !this.ready);
+    return {
+      ...(waits ? { pending: settle() } : {}),
+      get refused() { return refused; },
+      get interrupted() { return interrupted(); },
+    };
+  }
+
+  async applySettings(settings: { model?: string; thoughtLevel?: string }): Promise<void> {
+    const { model, thoughtLevel } = settings;
+    await this.changeSettings(async () => {
+      if (model) await this.setConfigOption(MODEL_OPTION, model);
+      if (thoughtLevel) await this.applyThoughtLevel(thoughtLevel);
+    });
+  }
+
+  private async applyPermissionMode(mode: PermissionMode): Promise<void> {
+    const target = COPILOT_MODE_SETTINGS[mode];
+    if (!target || !this.state || !copilotPermissionModes(this.state).includes(mode)) {
+      throw new Error(`GitHub Copilot does not support the ${mode} mode`);
+    }
+    const before = this.permissionMode;
+    // Each step is reported on its own; clients only need the outcome.
+    this.changingPermissionMode = true;
+    try {
+      // Ask for everything first, so that no step in between, and no
+      // failure, leaves more allowed than either mode.
+      if (this.state.approval?.current !== "off") {
+        await this.setConfigOption(APPROVAL_OPTION, "off");
+      }
+      if (this.state.mode?.current !== target.mode) {
+        await this.setConfigOption(MODE_OPTION, target.mode);
+      }
+      if (this.state.approval?.current !== target.approval) {
+        await this.setConfigOption(APPROVAL_OPTION, target.approval);
+      }
+      // An answer without an error does not mean that the setting took.
+      if (
+        this.state.mode?.current !== target.mode ||
+        this.state.approval?.current !== target.approval
+      ) {
+        throw new Error(`GitHub Copilot did not switch to the ${mode} mode`);
+      }
+    } finally {
+      this.changingPermissionMode = false;
+      if (this.permissionMode !== before) this.emitPermissionMode();
+    }
+    if (mode === "bypassPermissions") {
+      for (const pending of [...this.pendingPermissions.values()]) {
+        this.resolvePermission(pending.toolUseId, "allow_once", "approved");
+      }
+    }
+  }
+
+  /** One change at a time: a permission mode takes several requests. */
+  private changeSettings(change: () => Promise<void>): Promise<void> {
+    if (!this.rpc) {
+      return Promise.reject(new Error("GitHub Copilot is not running"));
+    }
+    this.pendingChanges++;
+    const run = this.settingsQueue.then(change);
+    this.settingsQueue = run.catch(() => {}).then(() => {
+      this.pendingChanges--;
+      this.pump();
+    });
+    return run;
+  }
+
+  private async setConfigOption(configId: string, value: string): Promise<void> {
+    await this.request(
+      "session/set_config_option",
+      { sessionId: this._sessionId, configId, value },
+      undefined,
+      (result) => this.applyConfig(result.configOptions),
+    );
+  }
+
+  /** Copilot also reports changes made by the agent or a slash command. */
+  private applyConfig(configOptions: unknown): void {
+    const next = parseCopilotConfig(configOptions);
+    if (!next) return;
+    const previousMode = this.permissionMode;
+    const previous = JSON.stringify(this.state);
+    this.state = next;
+    this.reportsApprovals ||= next.approval !== undefined;
+    rememberCopilotEfforts(next.config);
+    if (!this.ready || this.changingPermissionMode) return;
+    if (this.permissionMode !== previousMode) this.emitPermissionMode();
+    else if (JSON.stringify(next) !== previous) this.emitSettings();
+  }
+
+  private emitPermissionMode(): void {
+    if (!this.ready) return;
+    const permissionMode = this.permissionMode;
+    if (permissionMode) {
+      this.emitMessage({
+        type: "system",
+        subtype: "set_permission_mode",
+        provider: "copilot",
+        permissionMode,
+        sessionId: this._sessionId ?? undefined,
+      });
+    }
+    this.emitSettings();
+  }
+
+  private emitSettings(): void {
+    this.contextUsageDirty = false;
+    const settings = this.settings;
+    this.emitMessage({
+      type: "system",
+      subtype: "acp_settings",
+      provider: "copilot",
+      ...(settings.model ? { model: settings.model } : {}),
+      ...(settings.permissionMode ? { permissionMode: settings.permissionMode } : {}),
+      acpSettings: settings,
+    });
+  }
+
+  // ---- agent output -------------------------------------------------------
+
+  private handleUpdate(update: JsonObject): void {
+    const text = isRecord(update.content) ? stringOr(update.content.text) : "";
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk":
+        if (!text || isRedundantNotice(update, text)) return;
+        this.beginAssistantChunk(update);
+        this.textBuffer += text;
+        if (!this.replaying) this.emitMessage({ type: "stream_delta", text });
+        return;
+      case "agent_thought_chunk":
+        if (!text) return;
+        this.beginAssistantChunk(update);
+        this.thinkingBuffer += text;
+        if (!this.replaying) this.emitMessage({ type: "thinking_delta", text });
+        return;
+      case "user_message_chunk":
+        // Only the replay of a stored conversation needs these; live messages
+        // are recorded when they are sent.
+        if (!this.replaying || !text) return;
+        this.flushAssistant();
+        this.prompts.add(text.trim());
+        // Without an id, two identical prompts would be merged into one.
+        this.emitMessage({
+          type: "user_input",
+          text,
+          userMessageUuid: `copilot:replay:${++this.replayedUserTurns}`,
+        });
+        return;
+      case "tool_call":
+      case "tool_call_update":
+        this.handleToolCall(update);
+        return;
+      case "session_info_update": {
+        // Until Copilot has a real title it reports the prompt, and the
+        // first title a session gets is the one it keeps.
+        const title = stringOr(update.title).trim();
+        if (title && !this.prompts.has(title)) this.emit("title", title);
+        return;
+      }
+      case "config_option_update":
+        this.applyConfig(update.configOptions);
+        return;
+      case "usage_update": {
+        // Sent at the start of each model call, which includes what was added.
+        this.unread = [];
+        this.denied = false;
+        this.steeringRefused = false;
+        this.pump();
+        const used = numberOr(update.used);
+        const size = numberOr(update.size);
+        if (used === undefined || size === undefined || size <= 0) return;
+        this.contextUsage = { used, size };
+        // Reported with the turn's result: this arrives after every model
+        // call and each report lands in the session history.
+        this.contextUsageDirty = true;
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private handleToolCall(update: JsonObject): void {
+    const toolUseId = stringOr(update.toolCallId);
+    if (!toolUseId) return;
+    let call = this.toolCalls.get(toolUseId);
+    const status = stringOr(update.status);
+    const finished = status === "completed" || status === "failed";
+    if (!call) {
+      // The late result of a call that ended with its cancelled turn.
+      if (update.sessionUpdate !== "tool_call") return;
+      this.flushAssistant();
+      call = {
+        ...describeCopilotTool(update, this.cwd),
+        kind: stringOr(update.kind, "other"),
+        title: stringOr(update.title),
+        settled: false,
+      };
+      this.toolCalls.set(toolUseId, call);
+      if (!this.replaying) {
+        this.turnToolCalls++;
+        if (call.toolName === "FileChange") this.turnFileEdits++;
+      }
+      this.emitMessage({
+        type: "assistant",
+        message: {
+          id: toolUseId,
+          role: "assistant",
+          content: [{ type: "tool_use", id: toolUseId, name: call.toolName, input: call.input }],
+          model: this.model ?? "copilot",
+        },
+      });
+    }
+    if (!finished) return;
+    // A denied call takes those next to it down, approvals included.
+    this.cancelPending(toolUseId);
+    if (this._status === "waiting_approval") this.resumeRunning();
+    this.toolCalls.delete(toolUseId);
+    if (call.settled) return;
+    const rawContentBlocks = imageBlocksFromToolContent(update.content);
+    this.emitMessage({
+      type: "tool_result",
+      toolUseId,
+      content: this.toolResultText(call, update, status === "failed"),
+      toolName: call.toolName,
+      ...(this.replaying ? { skipGallery: true } : {}),
+      ...(rawContentBlocks.length > 0 ? { rawContentBlocks } : {}),
+    });
+  }
+
+  private toolResultText(call: ToolCallState, update: JsonObject, failed: boolean): string {
+    if (call.toolName === "FileChange" && !failed) {
+      const changes = fileChangesFromContent(markCreatedFiles(update).content, this.cwd);
+      return changes.map((change) => change.diff).join("\n\n") || "File changed";
+    }
+    const rawOutput = isRecord(update.rawOutput) ? update.rawOutput : {};
+    const output =
+      textFromToolContent(update.content) ||
+      stringOr(rawOutput.content) ||
+      stringOr(rawOutput.message);
+    return cleanCommandOutput(output) || (failed ? "Failed" : "Done");
+  }
+
+  /** Two messages can follow each other with no tool call in between. */
+  private beginAssistantChunk(update: JsonObject): void {
+    const id = stringOr(update.messageId) || undefined;
+    if (this.bufferedMessageId !== id) this.flushAssistant();
+    this.bufferedMessageId = id;
+  }
+
+  /** Commits earlier output, so that it stays above what comes next. */
+  flushPendingOutput(): void {
+    if (!this.replaying && !this.stopped) this.flushAssistant();
+  }
+
+  private flushAssistant(): void {
+    const messageId = this.bufferedMessageId;
+    const thinking = this.thinkingBuffer.trim();
+    const text = this.textBuffer.trim();
+    this.bufferedMessageId = undefined;
+    this.thinkingBuffer = "";
+    this.textBuffer = "";
+    if (!thinking && !text) return;
+    const content: AssistantContent[] = [];
+    if (thinking) content.push({ type: "thinking", thinking });
+    if (text) {
+      content.push({ type: "text", text });
+      this.lastResultText = text;
+    }
+    this.emitMessage({
+      type: "assistant",
+      message: {
+        // A flush can split one message; both parts need an id of their own.
+        id: `copilot:${messageId ?? "notice"}:${randomUUID()}`,
+        role: "assistant",
+        content,
+        model: this.model ?? "copilot",
+      },
+    });
+  }
+
+  // ---- outgoing -----------------------------------------------------------
+
+  private request(
+    method: string,
+    params: JsonObject,
+    timeoutMs?: number,
+    onResult?: (result: JsonObject) => void,
+  ): Promise<JsonObject> {
+    if (!this.rpc) return Promise.reject(new Error("GitHub Copilot is not running"));
+    return this.rpc.request(method, params, timeoutMs, onResult);
+  }
+
+  private setStatus(status: ProcessStatus): void {
+    if (this._status === status) return;
+    this._status = status;
+    this.emit("status", status);
+    this.emitMessage({ type: "status", status });
+  }
+
+  private emitMessage(message: ServerMessage): void {
+    this.emit("message", message);
+  }
+}
+
+function promptBlocks(input: HeldInput): JsonObject[] {
+  return [
+    ...(input.images ?? []).map((image) => ({
+      type: "image",
+      data: image.base64,
+      mimeType: image.mimeType,
+    })),
+    { type: "text", text: input.text },
+  ];
+}

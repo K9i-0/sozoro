@@ -118,6 +118,7 @@ Flutter App ←WebSocket→ websocket.ts ←→ session.ts ─┤
 | `HTTPS_PROXY` | (なし) | プロキシ設定 (`http://`, `socks5://` 対応) |
 | `SOZORO_ANTIGRAVITY_API_KEY` | (なし) | Antigravity 用の Gemini APIキー。未設定なら `agy` の Google ログインを使う。詳細は [antigravity-acp-integration.md](antigravity-acp-integration.md) |
 | `SOZORO_ANTIGRAVITY_REQUIRE_API_KEY` | (なし) | `1` で、APIキー認証を確認できない限り Antigravity にプロンプトを送らない（エージェント検証用。`scripts/e2e-env.sh bridge` が設定する） |
+| `SOZORO_COPILOT_BIN` | `copilot` | 起動する GitHub Copilot CLI。詳細は [copilot-acp-integration.md](copilot-acp-integration.md) |
 
 ### プッシュ通知 (FCM)
 

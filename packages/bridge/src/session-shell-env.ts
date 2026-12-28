@@ -38,6 +38,7 @@ const PINNED_PREFIXES = [
   "CODEX_",
   "GEMINI_",
   "ANTIGRAVITY_",
+  "COPILOT_",
 ];
 
 /** As [PINNED_PREFIXES], plus what only describes the capturing shell. */

@@ -878,6 +878,11 @@ describe("bot coordination", () => {
     const targets = service.scope.targets(bot);
     expect(targets.map(t => t.sessionId)).toEqual(["worker", "claude"]);
     expect(targets[1]).toMatchObject({ provider: "claude", canSend: true, owned: false, lastMessage: "private-claude" });
+    // A CLI that is no worker provider can be read, but not written to.
+    const claude = server.sessionManager.get("claude")!;
+    claude.provider = "copilot";
+    expect(service.scope.targets(bot)[1]).toMatchObject({ provider: "copilot", canSend: false });
+    claude.provider = "claude";
     const detail = await command("get");
     expect((detail.targets as BotTarget[]).map(t => t.sessionId)).toEqual(["worker", "claude"]);
     expect(JSON.stringify(detail)).not.toContain("private-other");

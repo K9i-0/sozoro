@@ -627,6 +627,8 @@ import {
 } from "./websocket.js";
 import { CodexProcess, CodexRpcError } from "./codex-process.js";
 import { AntigravityProcess } from "./antigravity-process.js";
+import { acpProvider } from "./acp-provider-registry.js";
+import { CopilotProcess } from "./copilot-process.js";
 import {
   registerPastUserMessageImages,
   sessionTranscriptMessages,
@@ -1543,6 +1545,34 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         present.close();
       });
 
+      it("offers Copilot only where its CLI is found, and lists it only when asked", async () => {
+        const bridge = new BridgeWebSocketServer({
+          server: httpServer,
+          detectAcpProvider: async (id) => id === "copilot",
+        });
+        const internal = bridge as any;
+        const listRecent = vi.spyOn(acpProvider("copilot"), "listRecent").mockResolvedValue([
+          { sessionId: "g1", provider: "copilot", modified: "2026-11-03T00:00:00Z", projectPath: "/p" },
+        ]);
+        vi.spyOn(internal, "listRecentClaudeAndCodexSessions").mockResolvedValue({ sessions: [], hasMore: false });
+        const list = (msg: Record<string, unknown>) =>
+          internal.listRecentSessions({ type: "list_recent_sessions", ...msg });
+        try {
+          expect(catalogOf(bridge).protocolCapabilities).not.toContain("copilot_v1");
+          await internal.refreshAcpAvailability();
+          expect(catalogOf(bridge).protocolCapabilities).toContain("copilot_v1");
+          expect(catalogOf(bridge).protocolCapabilities).not.toContain("antigravity_v1");
+          // Older apps would resume these rows as Claude sessions.
+          expect(ids(await list({}))).toEqual([]);
+          expect(ids(await list({ includeAntigravity: true }))).toEqual([]);
+          expect(ids(await list({ includeProviders: ["copilot"] }))).toEqual(["g1"]);
+          expect(ids(await list({ provider: "copilot" }))).toEqual(["g1"]);
+        } finally {
+          listRecent.mockRestore();
+          bridge.close();
+        }
+      });
+
       it("merges Antigravity rows only for clients that ask for them", async () => {
         const bridge = new BridgeWebSocketServer({
           server: httpServer,
@@ -2110,6 +2140,36 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           slashCommandDescriptions: { compact: "Compact conversation" },
         });
 
+        // Joining it approves nothing: the mode stays the one it runs in.
+        const joined = createdSession.process;
+        internal.sessionManager.waitForPendingMessages = async () => {};
+        Object.setPrototypeOf(joined, AntigravityProcess.prototype);
+        Object.defineProperty(joined, "permissionMode", { value: "default" });
+        for (const fields of [{ permissionMode: "bypassPermissions" }, { executionMode: "fullAccess" }]) {
+          ws.send.mockClear();
+          await internal.handleClientMessage(
+            { type: "resume_session", sessionId: "conv-live", projectPath: dir, provider: "antigravity", ...fields },
+            ws,
+          );
+          expect(
+            ws.send.mock.calls
+              .map((call: unknown[]) => JSON.parse(call[0] as string))
+              .find((m: any) => m.subtype === "session_created"),
+          ).toMatchObject({ sessionId: createdMsg.sessionId, permissionMode: "default" });
+        }
+        expect(joined.setPermissionMode).not.toHaveBeenCalled();
+        // An interrupt right behind a message finds it sent.
+        joined.sendInput.mockReturnValue(true);
+        joined.flushPendingOutput = vi.fn();
+        const sending = [
+          internal.handleClientMessage({ type: "input", sessionId: createdMsg.sessionId, text: "go" }, ws),
+          internal.handleClientMessage({ type: "interrupt", sessionId: createdMsg.sessionId }, ws),
+        ];
+        await Promise.all(sending);
+        expect(joined.sendInput.mock.invocationCallOrder[0])
+          .toBeLessThan(joined.interrupt.mock.invocationCallOrder[0]);
+        Object.setPrototypeOf(joined, Object.prototype);
+
         // 4. get_session_transcript returns provider: "antigravity" with untrimmed transcript
         createdSession.antigravityTranscript = Array.from({ length: 120 }, (_, i) => ({
           role: "user",
@@ -2186,11 +2246,14 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
             sessionId: "conv-deleted-wt",
             projectPath: join(dir, ".claude", "worktrees", "deleted-wt"),
             provider: "antigravity",
+            // Antigravity never read the older mode fields.
+            executionMode: "fullAccess",
           },
           ws,
         );
         expect(createSpy).toHaveBeenCalledTimes(1);
         expect(createSpy.mock.calls[0][0]).toBe(dir);
+        expect((createSpy.mock.calls[0] as any[])[7].permissionMode).toBeUndefined();
 
         bridge.close();
         rmSync(dir, { recursive: true, force: true });
@@ -15303,6 +15366,41 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         messages.some((m: any) => m.type === "system" && m.subtype === "session_created"),
       ).toBe(false);
       expect(manager.get(sessionId)).toBe(session);
+      bridge.close();
+    });
+
+    it("only interrupts an ACP session, which cannot drop a turn", async () => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const { sessionId, session } = await startClaude(bridge, ws);
+      session.process = new CopilotProcess();
+      const interrupt = vi.spyOn(session.process, "interrupt");
+      const manager = (bridge as any).sessionManager;
+      manager.retractableUserInput.mockReturnValue({ text: "typo", historySeq: 3 });
+      (bridge as any).handleClientMessage({ type: "interrupt", sessionId, retract: true }, ws);
+      await flush();
+      expect(interrupt).toHaveBeenCalledOnce();
+      expect(manager.rewindInPlace).not.toHaveBeenCalled();
+      bridge.close();
+    });
+
+    it("says which mode is left when an ACP session cannot switch to auto", async () => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const { sessionId, session } = await startClaude(bridge, ws);
+      const proc = new CopilotProcess();
+      session.process = proc;
+      let mode = "bypassPermissions";
+      vi.spyOn(proc, "permissionMode", "get").mockImplementation(() => mode as any);
+      vi.spyOn(proc, "setPermissionMode").mockImplementation(async () => {
+        mode = "default";
+        throw new Error("refused");
+      });
+      (bridge as any).handleClientMessage({ type: "set_permission_mode", sessionId, mode: "auto" }, ws);
+      await flush();
+      expect(sent(ws)).toContainEqual(expect.objectContaining({
+        errorCode: "auto_mode_unavailable", message: expect.stringContaining("now in default mode"),
+      }));
       bridge.close();
     });
 

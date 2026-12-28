@@ -10,6 +10,7 @@ import {
   sessionTranscriptPage,
   shouldResetCodexHistoryDelta,
   sendCodexCanonicalHistorySnapshot,
+  hasTranscript,
 } from "../session-history.js";
 import {
   sendCodexCurrentSettings,
@@ -56,7 +57,7 @@ export async function handleGetHistory(
       type: "history",
       messages: [...splitPastHistory.historyMessages, ...session.history],
       sessionId: msg.sessionId,
-      ...(session.olderHistoryDropped
+      ...(session.olderHistoryDropped && hasTranscript(session)
         ? { olderHistoryAvailable: true }
         : {}),
     } as Record<string, unknown>);
@@ -254,7 +255,7 @@ export async function handleGetHistoryDelta(
       messages: result.entries,
       status: session.status,
       ...(result.kind === "snapshot" ? { reason: result.reason } : {}),
-      ...(result.kind === "snapshot" && session.olderHistoryDropped
+      ...(result.kind === "snapshot" && session.olderHistoryDropped && hasTranscript(session)
         ? { olderHistoryAvailable: true }
         : {}),
     } as ServerMessage);

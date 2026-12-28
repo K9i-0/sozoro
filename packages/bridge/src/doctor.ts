@@ -26,6 +26,7 @@ import {
   usesLegacyBridgePackage,
   usesUnboundedBridgeLatest,
 } from "./distribution.js";
+import { copilotBin, speaksCopilotAcp } from "./copilot-cli.js";
 import { activeBrandEnvName } from "./env.js";
 import { probeTerminalAvailability } from "./terminal-manager.js";
 
@@ -244,6 +245,24 @@ export async function checkCliProviders(): Promise<
     });
   } catch {
     // Not installed: Antigravity sessions are simply not offered.
+  }
+
+  // --- GitHub Copilot CLI (optional: listed only when installed) ---
+  try {
+    const bin = `"${copilotBin()}"`;
+    // AWS ships an unrelated CLI under the same name.
+    if (speaksCopilotAcp(execQuiet(`${bin} --help`))) {
+      const output = execQuiet(`${bin} --version`);
+      providers.push({
+        name: "GitHub Copilot CLI",
+        installed: true,
+        version: /\d+\.\d+\.\d+\S*(?<!\.)/.exec(output)?.[0] ?? output.split("\n")[0],
+        authenticated: true,
+        authMessage: "Uses the login from `copilot`; checked when a session starts",
+      });
+    }
+  } catch {
+    // Not installed: Copilot sessions are simply not offered.
   }
 
   const installedCount = providers.filter((p) => p.installed).length;

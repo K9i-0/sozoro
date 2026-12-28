@@ -9,7 +9,8 @@ import { isPathAllowed } from "../websocket/file-access.js";
 import { normalizeWorkspaceRoots, workspaceForRuntimeSession } from "../websocket/workspaces.js";
 import { worktreesRoot } from "../worktree.js";
 import {
-  type BotOperation, type BotRecord, type BotSchedule, type BotTarget, type SchedulePauseDetail, requireBot,
+  type BotOperation, type BotRecord, type BotSchedule, type BotTarget, type SchedulePauseDetail, isWorkerProvider,
+  requireBot,
 } from "./protocol.js";
 import type { BotStore } from "./store.js";
 
@@ -347,7 +348,7 @@ export class BotScope {
       const owned = origin?.botId === bot.id;
       const previouslyAuthorized = owned || (!!session.claudeSessionId &&
         this.previouslyAuthorized(bot, session.provider, session.claudeSessionId, project.id));
-      const canSend = owned || (!!manager.sessionMessenger &&
+      const canSend = owned || (!!manager.sessionMessenger && isWorkerProvider(session.provider) &&
         (session.provider !== "antigravity" || manager.relaysSessionToolsToAntigravity));
       targets.push({
         sessionId: session.id, provider: session.provider, conversationId: session.claudeSessionId,

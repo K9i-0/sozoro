@@ -1,0 +1,105 @@
+# GitHub Copilot over ACP
+
+Experimental, best effort. The Bridge runs the user's own GitHub Copilot CLI as
+`copilot --acp` and talks to it over the
+[Agent Client Protocol](acp-provider-foundation.md). It does not use
+`@github/copilot-sdk`. The behavior below was checked against Copilot CLI 1.0.129
+on macOS.
+
+The app does not offer Copilot yet; that is a separate change.
+
+## Setup
+
+1. Install the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
+   on the Bridge machine, so that `copilot` is on the `PATH` the Bridge runs with.
+   `SOZORO_COPILOT_BIN` can name another executable.
+2. Sign in with `copilot login`.
+3. Restart the Bridge. `npx sozoro-bridge@latest doctor` lists
+   `GitHub Copilot CLI` when it is found.
+
+The Bridge announces `copilot_v1` only when `copilot --help` lists `--acp`. AWS ships
+an unrelated CLI that is also called `copilot`.
+
+Sessions use the user's Copilot plan. The model list and the recent sessions are read
+without a prompt. The one prompt the Bridge writes itself is the request for a handoff
+note, when the user hands a session off.
+
+The account is the one the Bridge sees. `COPILOT_*`, `GH_TOKEN`, `GITHUB_TOKEN` and
+`GH_HOST` keep the Bridge's values in every session, whatever a project sets.
+`COPILOT_ALLOW_ALL` is never passed on: with it, Copilot 1.0.129 runs every tool without
+asking while it reports `allow_all` as `off`.
+
+## What works
+
+Start, resume with history, stop, interrupt, streaming, images, approvals, questions,
+model and reasoning effort, permission modes, context usage, and recent sessions
+including those started in a terminal.
+
+| Permission mode | Copilot `mode` | Copilot `allow_all` |
+| --- | --- | --- |
+| `default` | agent | off |
+| `plan` | plan | off |
+| `auto` | agent | auto |
+| `bypassPermissions` | agent | on |
+
+A session that Copilot itself puts in autopilot is reported as `bypassPermissions`,
+because it asks for nothing. When the mode changes, `allow_all` is set to `off` first, so
+that a failure in between never leaves more allowed than before, and the Bridge checks what
+Copilot reports afterwards. A message that arrives during a mode change waits for it.
+When the change fails and leaves the session looser than the mode chosen, the Bridge
+rejects the message before recording it, so the client can send it again. The same goes
+for editing a queued message or sending it at once: it stays as it was, and is not sent
+while such a change waits. Once the failure has been reported, messages run in the mode
+the session still has.
+
+Copilot restores the mode of a resumed session, `bypassPermissions` included, unless the
+client asks for another one. If Copilot cannot switch to that mode, the session starts
+only in one that is at least as strict. Resuming a session that is still running can make
+it stricter but never looser, since that would approve what it is waiting for. If it
+cannot be made that strict, the resume fails and the session goes on in the mode it had,
+or in a stricter one if only part of the change went through.
+
+"Always allow" is Copilot's own. It covers the command name (every `touch`, say)
+until the session ends.
+
+## Limitations
+
+- Autopilot is not offered, `acceptEdits` does not exist, and there is no rewind, fork
+  or sandbox setting.
+- Images are the only attachments.
+- Copilot sessions cannot be workers or bots, bots cannot write to them, and they get no
+  session messaging tools or extra directories.
+- Commit messages cannot be generated in a Copilot session.
+- No plan usage or cost.
+- Renaming lasts only while a session runs: ACP cannot rename a stored session.
+- A resumed session shows the last 100 history entries, and no images the user had sent.
+- The transcript view is empty, and a handoff from Copilot passes on the note without the
+  conversation.
+- `namedOnly` lists no Copilot sessions: ACP does not say which titles a user chose.
+- Not verified on Windows or Linux.
+
+## Behavior the adapter works around
+
+| Copilot CLI | Bridge |
+| --- | --- |
+| A second `session/prompt` cancels the running turn | A message sent during a turn uses Copilot's `_session/steering` extension, or waits for the end of the turn when it cannot be added. Messages go out one at a time, in order |
+| A turn that ends before the model has read a steered message loses it, although it was confirmed as `injected`. A denial ends the turn at once, so this is easy to run into | They are sent as the next prompt. `usage_update`, which starts every model call, shows what has been read |
+| A message steered right after a denial can keep the turn from ever ending | Nothing is steered after a denial; the reason typed for it becomes the next prompt |
+| One tool call can ask several times in a row, for a path and then for the command, under the same id | Later requests get an id of their own, because clients ignore one they have answered |
+| Denying one of several parallel calls ends them all, without closing their requests | The Bridge closes the remaining approvals |
+| Effort levels are reported for the current model only | An empty session is switched through all models once, and again when a client asks more than 10 minutes later. This does not change the user's defaults |
+| A cancelled turn repeats the token counts of the turn before | They are left out |
+| `Info: …` status lines arrive as agent messages | The two that repeat what the chat already shows are dropped |
+| The `cwd` filter of `session/list` compares strings, so symlinked folders are missed | The Bridge lists everything and compares resolved paths |
+
+`_session/steering` is an extension announced in `_meta.steering` of the `initialize`
+response, not part of ACP. Recheck this table when the CLI changes.
+
+## Code
+
+- `packages/bridge/src/copilot-cli.ts`: executable, detection and environment
+- `packages/bridge/src/copilot-config.ts`: settings and permission modes
+- `packages/bridge/src/copilot-process.ts`: one session
+- `packages/bridge/src/copilot-sessions.ts`: models and recent sessions
+- `packages/bridge/src/copilot.test.ts`, `copilot-bridge.test.ts`: tests against stand-ins
+  for the CLI

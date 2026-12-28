@@ -12,6 +12,16 @@ import type { SessionToolServerSpec } from "./session-tool-relay.js";
 
 export type AcpProviderId = Exclude<Provider, "claude" | "codex">;
 
+/** Start failure with the error code clients can act on. */
+export class AcpStartError extends Error {
+  constructor(
+    message: string,
+    readonly errorCode?: string,
+  ) {
+    super(message);
+  }
+}
+
 /** Shared start/load fields. Adapters can extend these with local resume state. */
 export interface AcpStartOptions {
   sessionId?: string;
@@ -58,6 +68,19 @@ export interface AcpProcessEvents {
 
 type Images = Array<{ base64: string; mimeType: string }>;
 
+/** Ties input to the settings and interrupts of the moment it arrived. */
+export interface InputAdmission {
+  /**
+   * The start or settings changes to wait for first; never rejects. Settles in
+   * the order the input arrived in.
+   */
+  pending?: Promise<void>;
+  /** After `pending`: why the input must not follow the mode change before it, as a clause. */
+  readonly refused: string | undefined;
+  /** The user has pressed stop since. */
+  readonly interrupted: boolean;
+}
+
 /**
  * Commands and state consumed by SessionManager and the WebSocket handlers.
  * Processes also extend EventEmitter with AcpProcessEvents (or a superset).
@@ -98,6 +121,12 @@ export interface AcpSessionProcess {
   setModel(model: string): Promise<void>;
   setThoughtLevel(level: string): Promise<void>;
   setPermissionMode(mode: PermissionMode): Promise<void>;
+  /** Switches only when that leaves the agent less free than it is now. */
+  restrictPermissionMode?(mode: PermissionMode): Promise<void>;
+  /** Changes both without letting a message in between. */
+  applySettings?(settings: { model?: string; thoughtLevel?: string }): Promise<void>;
+  /** To be called as soon as input, new or queued, arrives or changes. */
+  admitInput?(): InputAdmission;
 }
 
 export interface AcpRecentSession {

@@ -4,6 +4,7 @@ import type { QueuedSessionInput, SessionInfo } from "../../session.js";
 import { SdkProcess } from "../../sdk-process.js";
 import { CodexProcess } from "../../codex-process.js";
 import { isAcpProcess, providerLabel } from "../../acp-provider-registry.js";
+import type { AcpSessionProcess, InputAdmission } from "../../acp-provider.js";
 import { AntigravityProcess } from "../../antigravity-process.js";
 import { summarizeMediaAttachments } from "../../media-attachments.js";
 import type {
@@ -92,6 +93,12 @@ function acknowledgeExistingInput(
   return true;
 }
 
+function admit(session: SessionInfo): InputAdmission | undefined {
+  const acp: AcpSessionProcess | undefined =
+    isAcpProcess(session.process) ? session.process : undefined;
+  return acp?.admitInput?.();
+}
+
 export async function handleInput(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "input" }>,
@@ -102,6 +109,7 @@ export async function handleInput(
   // the user's input waits on replay, gallery reads or earlier output.
   const session = server.resolveSession(msg.sessionId);
   if (!session) return deliverUserInput(server, msg, ws, echoInput, session);
+  const admission = admit(session);
   const id = msg.clientMessageId;
   const pending =
     pendingDeliveries.get(session) ?? new Map<string, Promise<void>>();
@@ -118,7 +126,7 @@ export async function handleInput(
   // Optional calls: test doubles of the manager do not have these.
   server.sessionManager.beginUserInput?.(session.id);
   try {
-    const delivery = deliverUserInput(server, msg, ws, echoInput, session);
+    const delivery = deliverUserInput(server, msg, ws, echoInput, session, admission);
     if (id) pending.set(id, delivery);
     await delivery;
   } finally {
@@ -133,6 +141,7 @@ async function deliverUserInput(
   ws: WebSocket,
   echoInput: boolean,
   session: SessionInfo | undefined,
+  admission?: InputAdmission,
 ): Promise<void> {
   const clientMessageId = msg.clientMessageId;
   const unavailable = (message: string): void => {
@@ -177,7 +186,11 @@ async function deliverUserInput(
     images = [image];
   }
   if (isAcpProcess(session.process)) {
-    if (session.process.isReplaying) {
+    // Nothing may yield here without a reason: an interrupt right behind the
+    // input has to find it sent.
+    if (admission?.pending) {
+      await admission.pending;
+    } else if (session.process.isReplaying) {
       await session.process.waitUntilReady().catch(() => {});
     }
     if (!session.process.isRunning && !server.sessionManager.isUsageLimited(session.id)) {
@@ -193,6 +206,9 @@ async function deliverUserInput(
   // Two distinct sends can wait on the same history drain. Only the first
   // can take the current Codex resolver, the other must steer or queue.
   if (server.resolveSession(session.id) !== session) return unavailable(stopped);
+  // Before the message is recorded, so that a refused one can be sent again.
+  if (admission?.refused) return unavailable(`Not sent: ${admission.refused}`);
+  if (admission?.interrupted) return unavailable("Not sent: the session was interrupted.");
   const usageLimited = server.sessionManager.isUsageLimited(session.id);
   if (
     !usageLimited &&
@@ -502,6 +518,34 @@ async function deliverUserInput(
   }
 }
 
+/**
+ * Changing or sending a queued message is input like any other. Resolves to
+ * undefined, once reported, when it must not follow a refused mode.
+ */
+async function changeQueuedInput<T>(
+  server: BridgeWebSocketServer,
+  ws: WebSocket,
+  session: SessionInfo,
+  change: () => T | Promise<T>,
+): Promise<T | undefined> {
+  const admission = admit(session);
+  if (!admission?.pending) return change();
+  const release = server.sessionManager.holdQueuedInput(session.id);
+  try {
+    await admission.pending;
+    if (!admission.refused) return await change();
+    server.send(ws, {
+      type: "error",
+      sessionId: session.id,
+      message: `The queued message stays as it was: ${admission.refused}`,
+    });
+    server.broadcastSessionList();
+    return undefined;
+  } finally {
+    release();
+  }
+}
+
 export async function handleUpdateQueuedInput(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "update_queued_input" }>,
@@ -524,12 +568,14 @@ export async function handleUpdateQueuedInput(
     });
     return;
   }
-  const success = server.sessionManager.updateQueuedInput(
-    session.id,
-    msg.itemId,
-    msg.text,
-    { skills: msg.skills ?? [], mentions: msg.mentions ?? [] },
-  );
+  const success = await changeQueuedInput(server, ws, session, () =>
+    server.sessionManager.updateQueuedInput(
+      session.id,
+      msg.itemId,
+      msg.text,
+      { skills: msg.skills ?? [], mentions: msg.mentions ?? [] },
+    ));
+  if (success === undefined) return;
   if (!success) {
     server.send(ws, {
       type: "error",
@@ -586,10 +632,9 @@ export async function handleSteerQueuedInput(
     });
     return;
   }
-  const result = await server.sessionManager.steerQueuedInput(
-    session.id,
-    msg.itemId,
-  );
+  const result = await changeQueuedInput(server, ws, session, () =>
+    server.sessionManager.steerQueuedInput(session.id, msg.itemId));
+  if (!result) return;
   if (!result.ok) {
     server.send(ws, {
       type: "error",

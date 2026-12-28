@@ -250,6 +250,23 @@ describe("doctor checks", () => {
       });
     });
 
+    it("lists GitHub's Copilot CLI, but not the AWS tool of the same name", async () => {
+      const install = (help: string) =>
+        mockExecSync.mockImplementation((cmd: string) => {
+          if (cmd === "claude --version") return "1.0.23";
+          if (cmd === "claude auth status") return "Logged in";
+          if (cmd === '"copilot" --help') return help;
+          if (cmd === '"copilot" --version') return "GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates.";
+          throw new Error("not found");
+        });
+      install("  --acp   Start as Agent Client Protocol server");
+      expect((await checkCliProviders()).providers.at(-1)).toMatchObject({
+        name: "GitHub Copilot CLI", installed: true, version: "1.0.129",
+      });
+      install("Launch and manage containerized applications on AWS.");
+      expect((await checkCliProviders()).providers.map(({ name }) => name)).not.toContain("GitHub Copilot CLI");
+    });
+
     it("passes when both CLIs are installed and authenticated", async () => {
       mockExecSync.mockImplementation((cmd: string) => {
         if (cmd === "claude --version") return "1.0.23";

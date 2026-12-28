@@ -2867,7 +2867,11 @@ export class BridgeWebSocketServer {
     // The session moves to the recent list, so the next listing must not
     // reuse one read (or still being read) before it stopped.
     this.recentSessionsInFlight.clear();
-    if (provider === "antigravity") this.antigravitySessionsCache = undefined;
+    if (isAcpProvider(provider)) acpProvider(provider).forgetRecent(this);
+  }
+
+  forgetAntigravitySessions(): void {
+    this.antigravitySessionsCache = undefined;
   }
 
   private trackSessionMessage(sessionId: string, msg: ServerMessage): void {

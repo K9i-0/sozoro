@@ -127,7 +127,8 @@ export interface AcpRpcOptions {
 
 interface PendingRequest {
   resolve: (value: JsonObject) => void;
-  reject: (err: Error) => void;
+  reject: (err: unknown) => void;
+  onResult?: (result: JsonObject) => void;
   timer?: NodeJS.Timeout;
 }
 
@@ -149,11 +150,16 @@ export class AcpRpcClient {
     transport.on("exit", this.handleExit);
   }
 
-  /** Pass zero for a prompt or a task with its own overall deadline. */
+  /**
+   * Pass zero for a prompt or a task with its own overall deadline. `onResult`
+   * runs before any later message is handled; the promise settles after those
+   * that arrived together with the response.
+   */
   request(
     method: string,
     params: JsonObject,
     timeoutMs = REQUEST_TIMEOUT_MS,
+    onResult?: (result: JsonObject) => void,
   ): Promise<JsonObject> {
     return new Promise((resolve, reject) => {
       if (this.closed) {
@@ -161,7 +167,7 @@ export class AcpRpcClient {
         return;
       }
       const id = ++this.nextId;
-      const pending: PendingRequest = { resolve, reject };
+      const pending: PendingRequest = { resolve, reject, ...(onResult ? { onResult } : {}) };
       if (timeoutMs > 0) {
         pending.timer = setTimeout(() => {
           this.pending.delete(id);
@@ -239,7 +245,13 @@ export class AcpRpcClient {
         typeof message.error.code === "number" ? message.error.code : undefined,
       ));
     } else {
-      pending.resolve(isRecord(message.result) ? message.result : {});
+      const result = isRecord(message.result) ? message.result : {};
+      try {
+        pending.onResult?.(result);
+        pending.resolve(result);
+      } catch (err) {
+        pending.reject(err);
+      }
     }
   };
 
