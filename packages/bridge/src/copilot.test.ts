@@ -589,6 +589,15 @@ describe("start", () => {
     await expect(proc.setThoughtLevel("low")).rejects.toThrow("low");
   });
 
+  it("sets the requested model even when Copilot already reports it", async () => {
+    // Otherwise the first prompt moves the session to `auto`.
+    const { proc } = await started();
+    const current = proc.settings.model!;
+    const { agent } = await started({ model: current });
+    expect(agent.sent("session/set_config_option").map(({ params }) => [params.configId, params.value]))
+      .toEqual([["model", current]]);
+  });
+
   it("starts with the level of the model when the requested one does not exist", async () => {
     const { proc, of } = await started({ model: "haiku", thoughtLevel: "high" });
     expect(proc.model).toBe("haiku");

@@ -450,8 +450,10 @@ export class CopilotProcess
 
   private async applyStartOptions(options: AcpStartOptions): Promise<void> {
     const { model, thoughtLevel, permissionMode } = options;
-    if (model && model !== this.model) {
-      // Keep Copilot's default when the plan no longer has the model.
+    if (model) {
+      // Even when it is reported as current: Copilot 1.0.129 moves a new
+      // session to `auto` on the first prompt unless a model was set. Keep
+      // Copilot's default when the plan no longer has the model.
       await this.setConfigOption(MODEL_OPTION, model).catch(() => {});
     }
     if (thoughtLevel) {
