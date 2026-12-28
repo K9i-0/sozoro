@@ -617,6 +617,14 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
     - Bridge → クライアント: `antigravity_permissions { requestId?, configPath?, permissions?, history?, error? }`
 - 明示エラーを返す操作: 途中メッセージからのフォーク（`targetUuid` 指定）、巻き戻し、メッセージ編集、サンドボックス切替、ゴール、Codex / Claude 用の設定変更。
 
+### 利用枠切れ（2026-12-28 追加）
+
+- `agy` 1.6.4 の `agy acp` は、枠を使い切ってもエラーを返さない。`"\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h23m48s.\n"` という独立した `agent_message_chunk` を1つ送り、`session/prompt` には通常の `end_turn` を返す（Google ログインで枠切れ中に採取）。Claude / GPT 系の枠は `5-hour third-party usage limit reached. … Resets in 4h27m6s.`（`agy` のログで確認。ACP 上の形は未採取）。
+- Bridge はチャンク全体が通知文のときだけ枠切れと判定し（`parseAntigravityQuotaNotice`）、本文としては出さずにターンを `result` の `error` で終える。返答の中での引用や、続きのあるターンは対象外。`session/load` の再生では従来どおり本文として出す。
+- サブエージェントの報告などで `agy` が自分で始めたターンは、枠切れのあとに `usage_update` が来ない。通知を受けた時点で終わらせる（それまでは「実行中」のまま残っていた）。
+- 解除までの入力は [usage-limit-queue.md](usage-limit-queue.md) のキューで保持する。
+- 枠切れ中に AI クレジットの有効化やプラン変更をしても、Bridge は解除時刻まで保持を続ける。すぐ使うにはセッションを停止して再開する。
+
 ### 利用量（2026-11-19 追加、11-27 削除、12-01 復活、12-08 `agy usage --json` 移行）
 
 - `agy usage --json`（agy 1.5.22 以降。非対応の古い `agy` では `agy -p /usage --output-format json` にフォールバック）は CLI 自身が答えるコマンドで、モデルを呼ばず会話も作らない（`num_turns: 0`、トークン 0）。`command.data.groups[]` に枠のグループ（`Gemini Models`、`Claude and GPT models`）があり、各 `buckets[]` に `window`（`5h` / `weekly`）、`remaining_fraction`、`reset_time` が入る。

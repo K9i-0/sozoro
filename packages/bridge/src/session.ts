@@ -1441,6 +1441,14 @@ export class SessionManager {
           this.onAntigravityCompaction?.(providerSessionId, record);
         }
       });
+      proc.on("usage_limit_changed", () => {
+        if (this.sessions.get(id) !== session) return;
+        // The new model draws on another quota, which may be free or used up.
+        session.usageLimitRevision = (session.usageLimitRevision ?? 0) + 1;
+        session.usageLimitUntil = proc.usageLimitResetAt;
+        if (this.isUsageLimited(id)) this.scheduleUsageLimitQueue(session);
+        else this.releaseUsageLimit(session);
+      });
       proc.on("permission_grants", (grants) => {
         if (this.sessions.get(id) !== session) return;
         const providerSessionId = session.claudeSessionId ?? proc.sessionId;
@@ -2983,9 +2991,8 @@ export class SessionManager {
       return false;
     }
     session.queuedInput = undefined;
-    clearTimeout(session.usageLimitTimer);
-    clearTimeout(session.claudeTitleTimer);
-    session.usageLimitTimer = undefined;
+    // Stops the timer, unless messages from other sessions still need it.
+    this.scheduleUsageLimitQueue(session);
     session.lastActivityAt = new Date();
     this.broadcastQueue(session);
     this.workers.poke(id);
@@ -3116,14 +3123,16 @@ export class SessionManager {
     clearTimeout(session.usageLimitTimer);
     clearTimeout(session.claudeTitleTimer);
     session.usageLimitTimer = undefined;
-    if (!session.queuedInput || !this.isUsageLimited(session.id)) return;
+    if (!this.isUsageLimited(session.id) || !this.awaitsUsageReset(session)) return;
     const retryAt = session.usageLimitUntil!;
-    session.queuedInput = {
-      ...session.queuedInput,
-      waitingForUsageLimit: true,
-      retryAt: retryAt > Date.now() ? new Date(retryAt).toISOString() : undefined,
-    };
-    this.broadcastQueue(session);
+    if (session.queuedInput) {
+      session.queuedInput = {
+        ...session.queuedInput,
+        waitingForUsageLimit: true,
+        retryAt: retryAt > Date.now() ? new Date(retryAt).toISOString() : undefined,
+      };
+      this.broadcastQueue(session);
+    }
     session.usageLimitTimer = setTimeout(() => {
       session.usageLimitTimer = undefined;
       if (this.sessions.get(session.id) !== session) return;
@@ -3136,8 +3145,17 @@ export class SessionManager {
     session.usageLimitTimer.unref?.();
   }
 
+  /**
+   * ACP agents know their reset time without asking anyone, so their limit is
+   * lifted on time even with an empty queue: messages from other sessions
+   * wait for it too.
+   */
+  private awaitsUsageReset(session: SessionInfo): boolean {
+    return session.queuedInput !== undefined || isAcpProcess(session.process);
+  }
+
   private async refreshUsageLimitQueue(session: SessionInfo): Promise<void> {
-    if (session.usageLimitCheckPending || !session.queuedInput) return;
+    if (session.usageLimitCheckPending || !this.awaitsUsageReset(session)) return;
     session.usageLimitCheckPending = true;
     const previousRevision = session.usageLimitRevision;
     let reset: number | undefined;
@@ -3145,7 +3163,11 @@ export class SessionManager {
     try {
       reset = await Promise.race([
         isAcpProcess(session.process)
-          ? Promise.resolve(undefined)
+          ? Promise.resolve(
+              session.process instanceof AntigravityProcess
+                ? session.process.usageLimitResetAt
+                : undefined,
+            )
           : session.process.readUsageLimitResetAt(),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => reject(new Error("Usage lookup timed out")), 10_000);
@@ -3159,7 +3181,7 @@ export class SessionManager {
       clearTimeout(timeout);
       session.usageLimitCheckPending = false;
     }
-    if (this.sessions.get(session.id) !== session || !session.queuedInput) return;
+    if (this.sessions.get(session.id) !== session || !this.awaitsUsageReset(session)) return;
     // A newer provider rejection wins over an in-flight lookup.
     if (session.usageLimitRevision !== previousRevision) {
       this.scheduleUsageLimitQueue(session);
@@ -3170,9 +3192,18 @@ export class SessionManager {
       this.scheduleUsageLimitQueue(session);
       return;
     }
-    session.queuedInput = { ...session.queuedInput, retryAt: undefined, waitingForUsageLimit: undefined };
-    this.broadcastQueue(session);
-    this.drainQueuedInput(session);
+    this.releaseUsageLimit(session);
+  }
+
+  /** The limit is gone: deliver what waited for it. */
+  private releaseUsageLimit(session: SessionInfo): void {
+    clearTimeout(session.usageLimitTimer);
+    session.usageLimitTimer = undefined;
+    if (session.queuedInput) {
+      session.queuedInput = { ...session.queuedInput, retryAt: undefined, waitingForUsageLimit: undefined };
+      this.broadcastQueue(session);
+      this.drainQueuedInput(session);
+    }
     this.workers.poke(session.id);
     this.messenger?.poke(session.id);
   }

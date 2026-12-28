@@ -980,6 +980,83 @@ async function startSession(
 const settingsOf = (messages: ServerMessage[]) =>
   ofType(messages, "system").at(-1)?.antigravity;
 
+describe("AntigravityProcess plan quota", () => {
+  // Recorded from agy 1.6.4: one chunk of its own, then a normal end_turn.
+  const NOTICE =
+    "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h23m48s.";
+  const notice = { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `\n⚠ ${NOTICE}\n` }, messageId: "step-1" };
+  const RESET_MS = ((60 + 23) * 60 + 48) * 1000;
+  const say = (text: string) => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+
+  async function limitedSession() {
+    const session = await startSession({ "session/set_model": { result: {} } });
+    const events: string[] = [];
+    const limits: Array<number | undefined> = [];
+    session.proc.on("usage_limit", (at) => { events.push("usage_limit"); limits.push(at); });
+    session.proc.on("message", (m) => { if (m.type === "result") events.push("result"); });
+    session.proc.on("input_ready", () => events.push("input_ready"));
+    return { ...session, events, limits };
+  }
+
+  it("ends the turn as an error and reports the reset before the result", async () => {
+    const { proc, messages, update, endTurn, events, limits } = await limitedSession();
+    proc.sendInput("go");
+    update(say("Working on it."));
+    const before = Date.now();
+    update(notice);
+    endTurn();
+    await until(() => proc.status === "idle", "turn done");
+    expect(events).toEqual(["usage_limit", "result", "input_ready"]);
+    expect(limits[0]).toBeGreaterThanOrEqual(before + RESET_MS);
+    expect(limits[0]).toBeLessThan(before + RESET_MS + 60_000);
+    expect(proc.usageLimitResetAt).toBe(limits[0]);
+    expect(ofType(messages, "result").at(-1)).toMatchObject({ subtype: "error", error: NOTICE, inputTokens: 5 });
+    const replies = ofType(messages, "assistant").flatMap((m) => m.message.content);
+    expect(replies).toEqual([{ type: "text", text: "Working on it." }]);
+  });
+
+  it("ends a turn the agent started itself, which nothing else closes", async () => {
+    const { proc, messages, update, endTurn, events } = await limitedSession();
+    proc.sendInput("go");
+    update(say("Started a subagent."));
+    endTurn();
+    await until(() => proc.status === "idle", "turn done");
+    events.length = 0;
+    update(notice);
+    expect(events).toEqual(["usage_limit", "result", "input_ready"]);
+    expect(proc.status).toBe("idle");
+    expect(ofType(messages, "result").at(-1)).toMatchObject({ subtype: "error", error: NOTICE });
+  });
+
+  it("keeps a turn that went on after the notice", async () => {
+    const { proc, messages, update, endTurn, limits } = await limitedSession();
+    proc.sendInput("go");
+    update(notice);
+    update(say("Done after all."));
+    endTurn();
+    await until(() => proc.status === "idle", "turn done");
+    expect(limits).toEqual([]);
+    expect(ofType(messages, "result").at(-1)).toMatchObject({ subtype: "success", result: "Done after all." });
+  });
+
+  it("tells sessions when the model moves to another quota", async () => {
+    const { proc, update, endTurn } = await limitedSession();
+    const changed = vi.fn();
+    proc.on("usage_limit_changed", changed);
+    proc.sendInput("go");
+    update(notice);
+    endTurn();
+    await until(() => proc.status === "idle", "turn done");
+    expect(changed).not.toHaveBeenCalled();
+    // Known only as a full model id here, so it goes through set_model.
+    (proc as unknown as { _models: Array<{ id: string }> })._models.push({ id: "claude-opus-5-5" });
+    await proc.setModel("claude-opus-5-5");
+    expect(proc.model).toBe("claude-opus-5-5");
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(proc.usageLimitResetAt).toBeUndefined();
+  });
+});
+
 describe("AntigravityProcess settings", () => {
   it("reports model families, thinking levels, the plan and the version", async () => {
     const { proc } = await startSession();

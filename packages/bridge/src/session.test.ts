@@ -1906,6 +1906,70 @@ describe("SessionManager codex path", () => {
       manager.destroy(id);
     });
 
+    function setupAntigravity() {
+      vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+      const manager = new SessionManager(() => {});
+      const id = manager.create("/tmp/limited", undefined, undefined, undefined, "antigravity");
+      const proc = manager.get(id)!.process as AntigravityProcess;
+      let resetAt: number | undefined;
+      vi.spyOn(proc, "isWaitingForInput", "get").mockReturnValue(true);
+      vi.spyOn(proc, "usageLimitResetAt", "get").mockImplementation(() =>
+        resetAt !== undefined && resetAt > Date.now() ? resetAt : undefined);
+      const send = vi.spyOn(proc, "sendInput").mockReturnValue(true);
+      const limit = (at: number | undefined) => { resetAt = at; };
+      const input = { itemId: "queued-limit", text: "continue", createdAt: new Date().toISOString() };
+      return { manager, id, proc, send, limit, input };
+    }
+
+    it("holds antigravity input until reset, then sends it exactly once", async () => {
+      const { manager, id, proc, send, limit, input } = setupAntigravity();
+      const reset = Date.now() + 60000;
+      limit(reset);
+      proc.emit("usage_limit", reset);
+      manager.queueInput(id, input);
+      proc.emit("input_ready");
+      expect(manager.summary(id)?.queuedInput).toMatchObject({
+        waitingForUsageLimit: true, retryAt: new Date(reset).toISOString(),
+      });
+      await vi.advanceTimersByTimeAsync(59999);
+      expect(send).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      manager.destroy(id);
+    });
+
+    it("sends antigravity input once the model moves to a free quota, and holds it again on the way back", async () => {
+      const { manager, id, proc, send, limit, input } = setupAntigravity();
+      const reset = Date.now() + 60000;
+      limit(reset);
+      proc.emit("usage_limit", reset);
+      manager.queueInput(id, input);
+      limit(undefined);
+      proc.emit("usage_limit_changed");
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(manager.isUsageLimited(id)).toBe(false);
+      limit(reset);
+      proc.emit("usage_limit_changed");
+      expect(manager.isUsageLimited(id)).toBe(true);
+      manager.destroy(id);
+    });
+
+    it.each([false, true])("lifts the antigravity limit without queued input (cancelled: %s)", async (cancelled) => {
+      const { manager, id, proc, send, limit, input } = setupAntigravity();
+      const reset = Date.now() + 60000;
+      limit(reset);
+      proc.emit("usage_limit", reset);
+      if (cancelled) {
+        manager.queueInput(id, input);
+        manager.cancelQueuedInput(id, input.itemId);
+      }
+      expect(manager.isUsageLimited(id)).toBe(true);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(manager.isUsageLimited(id)).toBe(false);
+      expect(send).not.toHaveBeenCalled();
+      manager.destroy(id);
+    });
+
     it("waits for input readiness if the reset happens during another turn", async () => {
       const { manager, id, proc, send, input } = setup("codex");
       proc.emit("usage_limit", Date.now() + 60000);
