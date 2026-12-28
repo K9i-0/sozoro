@@ -145,6 +145,15 @@ function describeCopilotTool(update: JsonObject, cwd: string): AcpToolDescriptio
 }
 
 /**
+ * Sub-agents report in the session of the agent that started them, several at
+ * a time. What they write goes to that agent, which reads it with a tool.
+ */
+function isFromSubAgent(update: JsonObject): boolean {
+  const meta = isRecord(update._meta) ? update._meta["github.com/copilot"] : undefined;
+  return isRecord(meta) && Boolean(stringOr(meta.agentId));
+}
+
+/**
  * Status lines Copilot prints as if the agent had said them. Both repeat what
  * the client already shows (a file card, an interrupted turn) and are missing
  * from the stored conversation. Other notices stay visible.
@@ -248,6 +257,8 @@ export class CopilotProcess
   private textBuffer = "";
   private thinkingBuffer = "";
   private bufferedMessageId: string | undefined;
+  /** Tool calls of sub-agents that arrived while Copilot was writing. */
+  private heldToolCalls: JsonObject[] = [];
   private readonly toolCalls = new Map<string, ToolCallState>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
   private readonly pendingQuestions = new Map<string, PendingQuestion>();
@@ -804,6 +815,8 @@ export class CopilotProcess
       this.rpc?.respond(requestId, { outcome: { outcome: "cancelled" } });
       return;
     }
+    // The call it is about may be held.
+    this.flushAssistant();
     const toolCall = isRecord(params.toolCall) ? params.toolCall : {};
     const callId = stringOr(toolCall.toolCallId) || `permission-${requestId}`;
     const options = (Array.isArray(params.options) ? params.options : [])
@@ -837,7 +850,6 @@ export class CopilotProcess
       },
       options,
     };
-    this.flushAssistant();
     this.pendingPermissions.set(pending.toolUseId, pending);
     // Status first: the session summary broadcast with the request must
     // already say "waiting_approval", or clients drop the approval again.
@@ -1195,13 +1207,13 @@ export class CopilotProcess
     const text = isRecord(update.content) ? stringOr(update.content.text) : "";
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
-        if (!text || isRedundantNotice(update, text)) return;
+        if (!text || isFromSubAgent(update) || isRedundantNotice(update, text)) return;
         this.beginAssistantChunk(update);
         this.textBuffer += text;
         if (!this.replaying) this.emitMessage({ type: "stream_delta", text });
         return;
       case "agent_thought_chunk":
-        if (!text) return;
+        if (!text || isFromSubAgent(update)) return;
         this.beginAssistantChunk(update);
         this.thinkingBuffer += text;
         if (!this.replaying) this.emitMessage({ type: "thinking_delta", text });
@@ -1259,6 +1271,11 @@ export class CopilotProcess
   private handleToolCall(update: JsonObject): void {
     const toolUseId = stringOr(update.toolCallId);
     if (!toolUseId) return;
+    // Sub-agents work while Copilot writes; do not cut its text in two.
+    if (isFromSubAgent(update) && (this.textBuffer || this.thinkingBuffer)) {
+      this.heldToolCalls.push(update);
+      return;
+    }
     let call = this.toolCalls.get(toolUseId);
     const status = stringOr(update.status);
     const finished = status === "completed" || status === "failed";
@@ -1330,6 +1347,13 @@ export class CopilotProcess
   }
 
   private flushAssistant(): void {
+    this.commitAssistant();
+    const held = this.heldToolCalls;
+    this.heldToolCalls = [];
+    for (const update of held) this.handleToolCall(update);
+  }
+
+  private commitAssistant(): void {
     const messageId = this.bufferedMessageId;
     const thinking = this.thinkingBuffer.trim();
     const text = this.textBuffer.trim();

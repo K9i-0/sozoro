@@ -86,6 +86,7 @@ until the session ends.
 | A second `session/prompt` cancels the running turn | A message sent during a turn uses Copilot's `_session/steering` extension, or waits for the end of the turn when it cannot be added. Messages go out one at a time, in order |
 | A turn that ends before the model has read a steered message loses it, although it was confirmed as `injected`. A denial ends the turn at once, so this is easy to run into | They are sent as the next prompt. `usage_update`, which starts every model call, shows what has been read |
 | A message steered right after a denial can keep the turn from ever ending | Nothing is steered after a denial; the reason typed for it becomes the next prompt |
+| Sub-agents write into the session of the agent that started them, several at a time, marked with `_meta["github.com/copilot"].agentId` | Their text is left out; the agent reads it with a tool, and that result is shown. Their tool calls are shown, and their approvals asked, like any other |
 | One tool call can ask several times in a row, for a path and then for the command, under the same id | Later requests get an id of their own, because clients ignore one they have answered |
 | Denying one of several parallel calls ends them all, without closing their requests | The Bridge closes the remaining approvals |
 | Effort levels are reported for the current model only | An empty session is switched through all models once, and again when a client asks more than 10 minutes later. This does not change the user's defaults |

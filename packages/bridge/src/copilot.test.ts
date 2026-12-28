@@ -704,6 +704,45 @@ describe("turns", () => {
     expect(proc.status).toBe("idle");
   });
 
+  it("keeps what sub-agents write out of the answer", async () => {
+    const { agent, proc, of } = await started();
+    const _meta = { "github.com/copilot": { agentId: "a1" } };
+    const write = (text: string, sessionUpdate = "agent_message_chunk") =>
+      agent.update({ sessionUpdate, content: { type: "text", text }, messageId: "sub", _meta });
+    proc.sendInput("go");
+    agent.say("Both ", "main");
+    write("thinking", "agent_thought_chunk");
+    write("Part of a report");
+    agent.update({
+      sessionUpdate: "tool_call", toolCallId: "t1", title: "Viewing a.js", kind: "read", status: "pending",
+      rawInput: { path: "a.js" }, _meta,
+    });
+    agent.update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", _meta });
+    agent.say("are fine", "main");
+    agent.endTurn();
+    await flush();
+    const content = of("assistant").map((message) => message.message.content[0]);
+    expect(content.map((block) => block.text ?? block.name)).toEqual(["Both are fine", "Read"]);
+    expect(of("tool_result")).toHaveLength(1);
+    expect(of("stream_delta").map((message) => message.text)).toEqual(["Both ", "are fine"]);
+    expect(of("thinking_delta")).toEqual([]);
+    expect(of("result")[0]).toMatchObject({ result: "Both are fine" });
+  });
+
+  it("shows a sub-agent's call before asking to approve it", async () => {
+    const { agent, proc, messages } = await started();
+    const toolCall = { toolCallId: "t1", title: "Run ls", kind: "execute", rawInput: { command: "ls" } };
+    proc.sendInput("go");
+    agent.say("Waiting");
+    agent.update({
+      sessionUpdate: "tool_call", status: "pending", ...toolCall,
+      _meta: { "github.com/copilot": { agentId: "a1" } },
+    });
+    agent.askPermission(7, toolCall);
+    const shown = messages.filter(({ type }) => type === "assistant" || type === "permission_request");
+    expect(shown.map((m) => m.message?.content[0].type ?? m.toolUseId)).toEqual(["text", "tool_use", "t1"]);
+  });
+
   it("lists the slash commands Copilot announces", async () => {
     const { agent, of } = await started();
     const announce = (...names: string[]) => agent.update({
