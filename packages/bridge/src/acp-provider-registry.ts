@@ -28,6 +28,8 @@ interface AcpProviderAdapter<Process extends AcpSessionProcess = AcpSessionProce
   label: string;
   detect(): Promise<boolean>;
   extraCapabilities: readonly string[];
+  /** Whether a session can work in more folders than its project. */
+  takesExtraFolders: boolean;
   Process: new () => Process;
   cachedCatalog(server: BridgeWebSocketServer): AcpCatalog | undefined;
   catalog(server: BridgeWebSocketServer): Promise<AcpCatalog>;
@@ -43,6 +45,7 @@ const providers = {
     label: "Antigravity",
     detect: () => isAntigravityCliAvailable(),
     extraCapabilities: ANTIGRAVITY_EXTRA_CAPABILITIES,
+    takesExtraFolders: true,
     Process: AntigravityProcess,
     cachedCatalog: (server) => server.cachedAntigravityCatalog(),
     catalog: (server) => server.antigravityCatalog(),
@@ -55,6 +58,7 @@ const providers = {
     label: "GitHub Copilot",
     detect: () => isCopilotCliAvailable(),
     extraCapabilities: [],
+    takesExtraFolders: false,
     Process: CopilotProcess,
     cachedCatalog: cachedCopilotCatalog,
     catalog: copilotCatalog,

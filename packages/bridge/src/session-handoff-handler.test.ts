@@ -54,7 +54,9 @@ import {
   handoffTimings,
   persistSessionName,
 } from "./websocket/handlers/session-handoff.js";
+import { AntigravityProcess } from "./antigravity-process.js";
 import { CodexProcess } from "./codex-process.js";
+import { CopilotProcess } from "./copilot-process.js";
 
 const NOTE = "Goal: ship the login form. Done: markup. Remaining: validation and tests.";
 
@@ -208,7 +210,11 @@ describe("handleHandoffSession", () => {
       additionalWritableRoots: ["/tmp/shared"],
       autoRename: false,
     });
-    expect(start.initialPrompt).toContain("Only write the tests.");
+    // Sent once the ACP session is ready.
+    expect(server.handleClientMessage.mock.lastCall[0]).toMatchObject({
+      sessionId: "s-2",
+      text: expect.stringContaining("Only write the tests."),
+    });
     expect(internal).toMatchObject({ name: "Login form" });
   });
 
@@ -352,6 +358,134 @@ describe("handleHandoffSession", () => {
     );
 
     expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the source when an ACP target ends while it starts", async () => {
+    const start = async (ready: Promise<void>, isRunning = true, arrive = (_: any) => {}) => {
+      const { server, session, ws, sent, sessions } = setup();
+      handleStartMock.mockImplementation(async (_server, message) => {
+        expect(message.initialPrompt).toBeUndefined();
+        arrive(session);
+        return "s-2";
+      });
+      const process = Object.assign(Object.create(AntigravityProcess.prototype), {
+        waitUntilReady: () => ready,
+      });
+      Object.defineProperty(process, "isRunning", { value: isRunning });
+      sessions.set("s-2", { id: "s-2", provider: "antigravity", process });
+      await handleHandoffSession(
+        server,
+        { type: "handoff_session", sessionId: "s-1", targetProvider: "antigravity" },
+        ws,
+      );
+      prompts.push(...server.handleClientMessage.mock.calls
+        .map(([message]: any) => message)
+        .filter((message: any) => message.sessionId === "s-2"));
+      return sent;
+    };
+    const prompts: any[] = [];
+
+    expect(await start(Promise.reject(new Error("Not signed in")))).toEqual([
+      expect.objectContaining({
+        sessionId: "s-1",
+        errorCode: "handoff_failed",
+        message: "Handoff failed: Not signed in",
+      }),
+    ]);
+    expect(await start(Promise.resolve(), false)).toHaveLength(1);
+    expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+
+    // It hangs: neither the source nor the client waits for ever.
+    handoffTimings.targetReadyWaitMs = 5;
+    const late = await start(new Promise(() => {}));
+    handoffTimings.targetReadyWaitMs = 5_000;
+    expect(late.map(({ sessionId }: any) => sessionId)).toEqual(["s-2", "s-1"]);
+    expect(stopSessionAndNotifyMock.mock.calls.map(([, id]) => id)).toEqual(["s-2"]);
+    expect(prompts).toEqual([]);
+
+    // Called off: the target must not have begun.
+    await start(Promise.resolve(), true, (session) => {
+      session.userInputRevision = (session.userInputRevision ?? 0) + 1;
+    });
+    expect(prompts).toEqual([]);
+    stopSessionAndNotifyMock.mockClear();
+
+    expect(await start(Promise.resolve())).toEqual([]);
+    expect(stopSessionAndNotifyMock).toHaveBeenCalledOnce();
+    expect(prompts).toEqual([expect.objectContaining({ type: "input", text: expect.stringContaining(NOTE) })]);
+  });
+
+  it("goes on in the source when the target is stopped while it starts", async () => {
+    const { server, ws, sent, sessions } = setup();
+    let interrupted = false;
+    const process = Object.assign(Object.create(CopilotProcess.prototype), {
+      admitInput: () => ({ refused: undefined, get interrupted() { return interrupted; } }),
+      waitUntilReady: async () => { interrupted = true; },
+    });
+    Object.defineProperty(process, "isRunning", { value: true });
+    sessions.set("s-2", { id: "s-2", provider: "copilot", process });
+    await handleHandoffSession(
+      server,
+      { type: "handoff_session", sessionId: "s-1", targetProvider: "copilot" },
+      ws,
+    );
+    expect(stopSessionAndNotifyMock.mock.calls.map(([, id]) => id)).toEqual(["s-2"]);
+    expect(server.handleClientMessage.mock.calls.map(([message]: any) => message.sessionId))
+      .not.toContain("s-2");
+    expect(sent.at(-1)).toMatchObject({ sessionId: "s-1", errorCode: "handoff_failed" });
+  });
+
+  it("goes on in the source when it gets a message while the target starts", async () => {
+    const handoffWhile = async (arrive: (session: any) => void, overrides = {}) => {
+      const { server, session, ws, sent } = setup(overrides);
+      stopSessionAndNotifyMock.mockClear();
+      handleStartMock.mockImplementation(async () => {
+        arrive(session);
+        return "s-2";
+      });
+      await handleHandoffSession(
+        server,
+        { type: "handoff_session", sessionId: "s-1", targetProvider: "codex" },
+        ws,
+      );
+      return { sent, stopped: stopSessionAndNotifyMock.mock.calls.map(([, id]) => id) };
+    };
+    // While the usage limit is reached, input is queued outside the history.
+    for (const arrive of [
+      (session: any) => { session.userInputRevision = (session.userInputRevision ?? 0) + 1; },
+      (session: any) => { session.queuedInput = { itemId: "q-2", text: "Wait" }; },
+    ]) {
+      const { sent, stopped } = await handoffWhile(arrive);
+      expect(stopped).toEqual(["s-2"]);
+      expect(sent).toEqual([
+        expect.objectContaining({ type: "error", sessionId: "s-2" }),
+        expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" }),
+      ]);
+    }
+
+    // Old inputs get new numbers when a Codex history is read again.
+    expect(await handoffWhile((session) => {
+      session.historyEntries = [{ seq: 500, message: { type: "user_input", text: "Earlier" } }];
+    })).toEqual({ sent: [], stopped: ["s-1"] });
+
+    // Queued before the handoff, and only rescheduled during it.
+    expect(await handoffWhile((session) => {
+      session.queuedInput = { ...session.queuedInput, waitingForUsageLimit: true };
+    }, { queuedInput: { itemId: "q-1", text: "Earlier" } }))
+      .toEqual({ sent: [], stopped: ["s-1"] });
+  });
+
+  it("refuses an agent that cannot take the extra folders", async () => {
+    const { server, ws, sent } = setup({ additionalRoots: ["/tmp/shared"] });
+    const handOffTo = (targetProvider: "copilot" | "codex") =>
+      handleHandoffSession(server, { type: "handoff_session", sessionId: "s-1", targetProvider }, ws);
+    await handOffTo("copilot");
+    expect(sent).toEqual([
+      expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" }),
+    ]);
+    expect(server.handleClientMessage).not.toHaveBeenCalled();
+    await handOffTo("codex");
+    expect(handleStartMock).toHaveBeenCalledOnce();
   });
 
   it("still hands off when the transcript cannot be read or saved", async () => {

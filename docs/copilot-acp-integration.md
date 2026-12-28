@@ -32,8 +32,8 @@ asking while it reports `allow_all` as `off`.
 ## What works
 
 Start, resume with history, stop, interrupt, streaming, images, approvals, questions,
-model and reasoning effort, permission modes, context usage, and recent sessions
-including those started in a terminal.
+model and reasoning effort, permission modes, slash commands, context usage, and recent
+sessions including those started in a terminal.
 
 | Permission mode | Copilot `mode` | Copilot `allow_all` |
 | --- | --- | --- |
@@ -86,10 +86,13 @@ until the session ends.
 | A second `session/prompt` cancels the running turn | A message sent during a turn uses Copilot's `_session/steering` extension, or waits for the end of the turn when it cannot be added. Messages go out one at a time, in order |
 | A turn that ends before the model has read a steered message loses it, although it was confirmed as `injected`. A denial ends the turn at once, so this is easy to run into | They are sent as the next prompt. `usage_update`, which starts every model call, shows what has been read |
 | A message steered right after a denial can keep the turn from ever ending | Nothing is steered after a denial; the reason typed for it becomes the next prompt |
+| Sub-agents write into the session of the agent that started them, several at a time, marked with `_meta["github.com/copilot"].agentId` | Their text is left out; the agent reads it with a tool, and that result is shown. Their tool calls are shown, and their approvals asked, like any other |
 | One tool call can ask several times in a row, for a path and then for the command, under the same id | Later requests get an id of their own, because clients ignore one they have answered |
 | Denying one of several parallel calls ends them all, without closing their requests | The Bridge closes the remaining approvals |
 | Effort levels are reported for the current model only | An empty session is switched through all models once, and again when a client asks more than 10 minutes later. This does not change the user's defaults |
-| A cancelled turn repeats the token counts of the turn before | They are left out |
+| A new session reports the user's default model, and moves to `auto` on the first prompt unless a model was set | A model the client asks for is always set, even when it is the one reported. Without one, Copilot's choice stands |
+| Token counts are totals since the CLI process started, and a cancelled turn repeats the last ones | The Bridge reports the difference for each turn, and none for a cancelled one. Tokens that Copilot adds to its totals only later count for the turn that reports them |
+| The input count includes the tokens read from the cache | The Bridge reports the two apart, as for Claude |
 | `Info: …` status lines arrive as agent messages | The two that repeat what the chat already shows are dropped |
 | The `cwd` filter of `session/list` compares strings, so symlinked folders are missed | The Bridge lists everything and compares resolved paths |
 

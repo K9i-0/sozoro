@@ -589,6 +589,15 @@ describe("start", () => {
     await expect(proc.setThoughtLevel("low")).rejects.toThrow("low");
   });
 
+  it("sets the requested model even when Copilot already reports it", async () => {
+    // Otherwise the first prompt moves the session to `auto`.
+    const { proc } = await started();
+    const current = proc.settings.model!;
+    const { agent } = await started({ model: current });
+    expect(agent.sent("session/set_config_option").map(({ params }) => [params.configId, params.value]))
+      .toEqual([["model", current]]);
+  });
+
   it("starts with the level of the model when the requested one does not exist", async () => {
     const { proc, of } = await started({ model: "haiku", thoughtLevel: "high" });
     expect(proc.model).toBe("haiku");
@@ -690,9 +699,118 @@ describe("turns", () => {
     expect(of("assistant").map((message) => message.message.content[0].text)).toEqual(["One", "Two"]);
     expect(of("system").at(-1)!.acpSettings.contextUsage).toEqual({ used: 250, size: 1000 });
     expect(of("result")).toEqual([expect.objectContaining({
-      subtype: "success", result: "Two", inputTokens: 5, cachedInputTokens: 3, outputTokens: 2, thoughtTokens: 1,
+      subtype: "success", result: "Two", inputTokens: 2, cachedInputTokens: 3, outputTokens: 2, thoughtTokens: 1,
     })]);
     expect(proc.status).toBe("idle");
+  });
+
+  it("keeps what sub-agents write out of the answer", async () => {
+    const { agent, proc, of } = await started();
+    const _meta = { "github.com/copilot": { agentId: "a1" } };
+    const write = (text: string, sessionUpdate = "agent_message_chunk") =>
+      agent.update({ sessionUpdate, content: { type: "text", text }, messageId: "sub", _meta });
+    proc.sendInput("go");
+    agent.say("Both ", "main");
+    write("thinking", "agent_thought_chunk");
+    write("Part of a report");
+    agent.update({
+      sessionUpdate: "tool_call", toolCallId: "t1", title: "Viewing a.js", kind: "read", status: "pending",
+      rawInput: { path: "a.js" }, _meta,
+    });
+    agent.update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", _meta });
+    agent.say("are fine", "main");
+    agent.endTurn();
+    await flush();
+    const content = of("assistant").map((message) => message.message.content[0]);
+    expect(content.map((block) => block.text ?? block.name)).toEqual(["Both are fine", "Read"]);
+    expect(of("tool_result")).toHaveLength(1);
+    expect(of("stream_delta").map((message) => message.text)).toEqual(["Both ", "are fine"]);
+    expect(of("thinking_delta")).toEqual([]);
+    expect(of("result")[0]).toMatchObject({ result: "Both are fine" });
+  });
+
+  it("shows a sub-agent's call before asking to approve it", async () => {
+    const { agent, proc, messages } = await started();
+    const toolCall = { toolCallId: "t1", title: "Run ls", kind: "execute", rawInput: { command: "ls" } };
+    proc.sendInput("go");
+    agent.say("Waiting");
+    agent.update({
+      sessionUpdate: "tool_call", status: "pending", ...toolCall,
+      _meta: { "github.com/copilot": { agentId: "a1" } },
+    });
+    agent.askPermission(7, toolCall);
+    const shown = messages.filter(({ type }) => type === "assistant" || type === "permission_request");
+    expect(shown.map((m) => m.message?.content[0].type ?? m.toolUseId)).toEqual(["text", "tool_use", "t1"]);
+  });
+
+  it("lists the slash commands Copilot announces", async () => {
+    const { agent, of } = await started();
+    const announce = (...names: string[]) => agent.update({
+      sessionUpdate: "available_commands_update",
+      availableCommands: names.map((name) => ({ name, description: name === "compact" ? "Shorten the context" : "" })),
+    });
+    announce("compact", "review");
+    announce("compact", "review");
+    const listed = () => of("system").filter((message) => message.subtype === "supported_commands");
+    expect(listed()).toEqual([expect.objectContaining({
+      provider: "copilot", slashCommands: ["compact", "review"],
+      slashCommandDescriptions: { compact: "Shorten the context" },
+    })]);
+    announce();
+    expect(listed().at(-1)).toMatchObject({ slashCommands: [] });
+  });
+
+  it("includes commands announced during startup in the init message", async () => {
+    const agent = new FakeCopilot();
+    agent.replay = [{
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "compact", description: "Shorten the context" }],
+    }];
+    const { of } = await started({ sessionId: "stored" }, agent);
+    expect(of("system").map(({ subtype }) => subtype)).not.toContain("supported_commands");
+    expect(of("system").find(({ subtype }) => subtype === "init")).toMatchObject({
+      slashCommands: ["compact"], slashCommandDescriptions: { compact: "Shorten the context" },
+    });
+  });
+
+  it("reports the tokens of one turn from Copilot's running totals", async () => {
+    const { agent, proc, of } = await started();
+    const totals = [
+      { stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, cachedReadTokens: 0 } },
+      { stopReason: "end_turn", usage: { inputTokens: 250, outputTokens: 10, cachedReadTokens: 90 } },
+      { stopReason: "end_turn", usage: { inputTokens: 40, outputTokens: 12 } },
+    ];
+    for (const result of totals) {
+      proc.sendInput("go");
+      agent.endTurn(result);
+      await flush();
+    }
+    expect(of("result").map((m) => [m.inputTokens, m.outputTokens, m.cachedInputTokens])).toEqual([
+      [100, 10, 0], [60, 0, 90],
+      // A total that went down was started over.
+      [40, 2, undefined],
+    ]);
+  });
+
+  it("does not count a turn that was stopped too late for the next one", async () => {
+    const { agent, proc, of } = await started();
+    const turn = async (total: number, stop = false) => {
+      proc.sendInput("go");
+      if (stop) proc.interrupt();
+      agent.endTurn({
+        stopReason: "end_turn",
+        usage: { inputTokens: total * 2, outputTokens: total, cachedReadTokens: total, thoughtTokens: total },
+      });
+      await flush();
+    };
+    await turn(100);
+    await turn(180, true);
+    await turn(215);
+    expect(of("result").map((m) => [m.subtype, m.inputTokens, m.outputTokens, m.cachedInputTokens, m.thoughtTokens])).toEqual([
+      ["success", 100, 100, 100, 100],
+      ["interrupted", undefined, undefined, undefined, undefined],
+      ["success", 35, 35, 35, 35],
+    ]);
   });
 
   it("hides status lines that repeat what the chat shows, and keeps the others", async () => {
@@ -1184,8 +1302,14 @@ describe("stored sessions", () => {
     expect(ids({ projectPath: "/p" })).toEqual(["new", "old"]);
     expect(ids({ archivedSessionIds: new Set(["new"]) })).toEqual(["other", "old"]);
     expect(copilotRecentSessions(entries, { searchQuery: "LOGIN" })).toEqual([
-      expect.objectContaining({ sessionId: "old", provider: "copilot", searchMatch: { field: "summary" } }),
+      expect.objectContaining({ sessionId: "old", provider: "copilot", searchMatch: { field: "name" } }),
     ]);
+    expect(ids({ searchQuery: "Q" })).toEqual(["other"]);
+    expect(ids({ searchQuery: "nothing" })).toEqual([]);
+    // Only the folder's own name counts, like for the other agents.
+    const nested = [{ sessionId: "a", projectPath: "/work/app" }];
+    expect(copilotRecentSessions(nested, { searchQuery: "work" })).toEqual([]);
+    expect(copilotRecentSessions(nested, { searchQuery: "app" })).toHaveLength(1);
   });
 
   it("lists a worktree session under its project", () => {

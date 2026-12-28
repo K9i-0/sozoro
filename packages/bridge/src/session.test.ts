@@ -771,6 +771,8 @@ describe("SessionManager codex path", () => {
 
     expect(session?.inputReceipts?.get("send-0")).toBe(1);
     expect(session?.inputReceipts?.get("send-59")).toBe(119);
+    // Counts the inputs that were trimmed as well.
+    expect(session?.userInputRevision).toBe(60);
     expect(session?.history).toHaveLength(100);
     expect(result).toMatchObject({
       kind: "snapshot",

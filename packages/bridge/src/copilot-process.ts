@@ -145,6 +145,15 @@ function describeCopilotTool(update: JsonObject, cwd: string): AcpToolDescriptio
 }
 
 /**
+ * Sub-agents report in the session of the agent that started them, several at
+ * a time. What they write goes to that agent, which reads it with a tool.
+ */
+function isFromSubAgent(update: JsonObject): boolean {
+  const meta = isRecord(update._meta) ? update._meta["github.com/copilot"] : undefined;
+  return isRecord(meta) && Boolean(stringOr(meta.agentId));
+}
+
+/**
  * Status lines Copilot prints as if the agent had said them. Both repeat what
  * the client already shows (a file card, an interrupted turn) and are missing
  * from the stored conversation. Other notices stay visible.
@@ -213,6 +222,10 @@ export class CopilotProcess
   private _supportsImages = false;
   private supportsSteering = false;
   private ready = false;
+  private readonly tokenTotals = new Map<string, number>();
+  private commands: { slashCommands: string[]; slashCommandDescriptions: Record<string, string> } = {
+    slashCommands: [], slashCommandDescriptions: {},
+  };
   private resumed = false;
   private stopped = false;
   private exited = false;
@@ -244,6 +257,8 @@ export class CopilotProcess
   private textBuffer = "";
   private thinkingBuffer = "";
   private bufferedMessageId: string | undefined;
+  /** Tool calls of sub-agents that arrived while Copilot was writing. */
+  private heldToolCalls: JsonObject[] = [];
   private readonly toolCalls = new Map<string, ToolCallState>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
   private readonly pendingQuestions = new Map<string, PendingQuestion>();
@@ -442,6 +457,7 @@ export class CopilotProcess
       ...(this.model ? { model: this.model } : {}),
       ...(this.permissionMode ? { permissionMode: this.permissionMode } : {}),
       acpSettings: this.settings,
+      ...this.commands,
     });
     this.setStatus("idle");
     this.resolveReady();
@@ -450,8 +466,10 @@ export class CopilotProcess
 
   private async applyStartOptions(options: AcpStartOptions): Promise<void> {
     const { model, thoughtLevel, permissionMode } = options;
-    if (model && model !== this.model) {
-      // Keep Copilot's default when the plan no longer has the model.
+    if (model) {
+      // Even when it is reported as current: Copilot 1.0.129 moves a new
+      // session to `auto` on the first prompt unless a model was set. Keep
+      // Copilot's default when the plan no longer has the model.
       await this.setConfigOption(MODEL_OPTION, model).catch(() => {});
     }
     if (thoughtLevel) {
@@ -685,6 +703,17 @@ export class CopilotProcess
     this.outbox.unshift(...this.unread);
     this.clearTurn();
     if (this.contextUsageDirty) this.emitSettings();
+    // Also for a turn that is reported as interrupted: when the stop came too
+    // late, its tokens would otherwise be counted for the next one.
+    const usage = isRecord(result.usage) ? result.usage : {};
+    const allInputTokens = this.tokensOfTurn(usage, "inputTokens");
+    const cachedInputTokens = this.tokensOfTurn(usage, "cachedReadTokens");
+    const outputTokens = this.tokensOfTurn(usage, "outputTokens");
+    const thoughtTokens = this.tokensOfTurn(usage, "thoughtTokens");
+    // Copilot's input includes what came from the cache; clients add the two.
+    const inputTokens = allInputTokens === undefined
+      ? undefined
+      : Math.max(0, allInputTokens - (cachedInputTokens ?? 0));
     if (err && !cancelled) {
       this.emitMessage({
         type: "result",
@@ -695,14 +724,9 @@ export class CopilotProcess
         sessionId,
       });
     } else if (cancelled) {
-      // Copilot repeats the previous turn's token counts here; leave them out.
+      // Copilot usually repeats the totals from before this turn.
       this.emitMessage({ type: "result", subtype: "interrupted", sessionId });
     } else {
-      const usage = isRecord(result.usage) ? result.usage : {};
-      const inputTokens = numberOr(usage.inputTokens);
-      const cachedInputTokens = numberOr(usage.cachedReadTokens);
-      const outputTokens = numberOr(usage.outputTokens);
-      const thoughtTokens = numberOr(usage.thoughtTokens);
       const stopReason = stringOr(result.stopReason);
       this.emitMessage({
         type: "result",
@@ -723,6 +747,15 @@ export class CopilotProcess
     if (this.turnActive) return;
     this.setStatus("idle");
     this.emit("input_ready");
+  }
+
+  /** Copilot counts from the start of its process; clients show one turn. */
+  private tokensOfTurn(usage: Record<string, unknown>, name: string): number | undefined {
+    const total = numberOr(usage[name]);
+    if (total === undefined) return undefined;
+    const before = this.tokenTotals.get(name) ?? 0;
+    this.tokenTotals.set(name, total);
+    return total < before ? total : total - before;
   }
 
   interrupt(): void {
@@ -782,6 +815,8 @@ export class CopilotProcess
       this.rpc?.respond(requestId, { outcome: { outcome: "cancelled" } });
       return;
     }
+    // The call it is about may be held.
+    this.flushAssistant();
     const toolCall = isRecord(params.toolCall) ? params.toolCall : {};
     const callId = stringOr(toolCall.toolCallId) || `permission-${requestId}`;
     const options = (Array.isArray(params.options) ? params.options : [])
@@ -815,7 +850,6 @@ export class CopilotProcess
       },
       options,
     };
-    this.flushAssistant();
     this.pendingPermissions.set(pending.toolUseId, pending);
     // Status first: the session summary broadcast with the request must
     // already say "waiting_approval", or clients drop the approval again.
@@ -1110,6 +1144,21 @@ export class CopilotProcess
     );
   }
 
+  private updateCommands(available: unknown): void {
+    const commands = (Array.isArray(available) ? available : []).filter(isRecord)
+      .map((command) => [stringOr(command.name), stringOr(command.description).trim()] as const)
+      .filter(([name]) => name);
+    const next = {
+      slashCommands: commands.map(([name]) => name),
+      slashCommandDescriptions: Object.fromEntries(commands.filter(([, description]) => description)),
+    };
+    // Copilot announces the same list more than once.
+    if (JSON.stringify(next) === JSON.stringify(this.commands)) return;
+    this.commands = next;
+    if (!this.ready) return;
+    this.emitMessage({ type: "system", subtype: "supported_commands", provider: "copilot", ...next });
+  }
+
   /** Copilot also reports changes made by the agent or a slash command. */
   private applyConfig(configOptions: unknown): void {
     const next = parseCopilotConfig(configOptions);
@@ -1158,13 +1207,13 @@ export class CopilotProcess
     const text = isRecord(update.content) ? stringOr(update.content.text) : "";
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
-        if (!text || isRedundantNotice(update, text)) return;
+        if (!text || isFromSubAgent(update) || isRedundantNotice(update, text)) return;
         this.beginAssistantChunk(update);
         this.textBuffer += text;
         if (!this.replaying) this.emitMessage({ type: "stream_delta", text });
         return;
       case "agent_thought_chunk":
-        if (!text) return;
+        if (!text || isFromSubAgent(update)) return;
         this.beginAssistantChunk(update);
         this.thinkingBuffer += text;
         if (!this.replaying) this.emitMessage({ type: "thinking_delta", text });
@@ -1196,6 +1245,9 @@ export class CopilotProcess
       case "config_option_update":
         this.applyConfig(update.configOptions);
         return;
+      case "available_commands_update":
+        this.updateCommands(update.availableCommands);
+        return;
       case "usage_update": {
         // Sent at the start of each model call, which includes what was added.
         this.unread = [];
@@ -1219,6 +1271,11 @@ export class CopilotProcess
   private handleToolCall(update: JsonObject): void {
     const toolUseId = stringOr(update.toolCallId);
     if (!toolUseId) return;
+    // Sub-agents work while Copilot writes; do not cut its text in two.
+    if (isFromSubAgent(update) && (this.textBuffer || this.thinkingBuffer)) {
+      this.heldToolCalls.push(update);
+      return;
+    }
     let call = this.toolCalls.get(toolUseId);
     const status = stringOr(update.status);
     const finished = status === "completed" || status === "failed";
@@ -1290,6 +1347,13 @@ export class CopilotProcess
   }
 
   private flushAssistant(): void {
+    this.commitAssistant();
+    const held = this.heldToolCalls;
+    this.heldToolCalls = [];
+    for (const update of held) this.handleToolCall(update);
+  }
+
+  private commitAssistant(): void {
     const messageId = this.bufferedMessageId;
     const thinking = this.thinkingBuffer.trim();
     const text = this.textBuffer.trim();
