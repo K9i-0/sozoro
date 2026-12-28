@@ -125,6 +125,8 @@ function setup(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Reading its models would start an installed CLI.
+  vi.stubEnv("SOZORO_COPILOT_BIN", "/nonexistent/copilot");
   handleStartMock.mockResolvedValue("s-2");
   transcriptMock.mockResolvedValue([
     { role: "user", content: [{ type: "text", text: "Add a login form" }] },
@@ -475,17 +477,24 @@ describe("handleHandoffSession", () => {
       .toEqual({ sent: [], stopped: ["s-1"] });
   });
 
-  it("refuses an agent that cannot take the extra folders", async () => {
-    const { server, ws, sent } = setup({ additionalRoots: ["/tmp/shared"] });
-    const handOffTo = (targetProvider: "copilot" | "codex") =>
-      handleHandoffSession(server, { type: "handoff_session", sessionId: "s-1", targetProvider }, ws);
-    await handOffTo("copilot");
+  it("passes on extra folders that belong to no project", async () => {
+    const { server, ws } = setup({ additionalRoots: ["/tmp/shared"] });
+    await handleHandoffSession(server, {
+      type: "handoff_session", sessionId: "s-1", targetProvider: "codex",
+    }, ws);
+    const [, start] = handleStartMock.mock.calls[0];
+    expect(start.additionalWritableRoots).toEqual(["/tmp/shared"]);
+  });
+
+  it("tells the source chat when the target could not be started", async () => {
+    handleStartMock.mockResolvedValue(undefined);
+    const { server, ws, sent } = setup();
+    await handleHandoffSession(server, {
+      type: "handoff_session", sessionId: "s-1", targetProvider: "codex",
+    }, ws);
     expect(sent).toEqual([
-      expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" }),
+      expect.objectContaining({ sessionId: "s-1", message: expect.stringContaining("could not be started") }),
     ]);
-    expect(server.handleClientMessage).not.toHaveBeenCalled();
-    await handOffTo("codex");
-    expect(handleStartMock).toHaveBeenCalledOnce();
   });
 
   it("still hands off when the transcript cannot be read or saved", async () => {

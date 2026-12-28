@@ -97,11 +97,6 @@ export async function handleHandoffSession(
     fail(`This session already runs in ${handoffAgentName(target)}`);
     return;
   }
-  if (session.additionalRoots?.length && isAcpProvider(target) &&
-      !acpProvider(target).takesExtraFolders) {
-    fail(`${handoffAgentName(target)} works in one folder, and this session uses several`);
-    return;
-  }
   if (handoffsInProgress.has(sourceSessionId)) {
     fail("A handoff of this session is already in progress");
     return;
@@ -194,7 +189,9 @@ export async function handleHandoffSession(
           ? { projectId: workspace.projectId }
           : workspace && workspace.rootPaths.length > 1
             ? { additionalWritableRoots: workspace.rootPaths.slice(1) }
-            : {}),
+            : session.additionalRoots?.length
+              ? { additionalWritableRoots: session.additionalRoots }
+              : {}),
         ...(session.worktreePath
           ? {
               existingWorktreePath: session.worktreePath,
@@ -213,8 +210,12 @@ export async function handleHandoffSession(
         ...(name ? { name } : {}),
       },
     );
-    // handleStart has reported the failure; the source keeps running.
-    if (!newSessionId) return;
+    // The source keeps running. handleStart has reported the reason, but not
+    // to the chat of the source.
+    if (!newSessionId) {
+      fail(`Handoff failed: ${handoffAgentName(target)} could not be started`);
+      return;
+    }
 
     // The client already shows the target, so it is told there as well.
     const stopTarget = (reason: string) => {

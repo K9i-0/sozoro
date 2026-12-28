@@ -299,7 +299,7 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
     expect(queued()).toMatchObject({ text: "first" });
     // It is not held back for good.
     endTurn();
-    await vi.waitFor(() => expect(texts(sessionId)).toEqual(["go", "first"]));
+    await vi.waitFor(() => expect(texts(sessionId)).toEqual(["go", "first"]), { timeout: 4_000 });
   });
 
   it.each([

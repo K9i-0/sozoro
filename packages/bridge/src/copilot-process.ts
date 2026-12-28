@@ -65,6 +65,12 @@ export const COPILOT_AUTH_REQUIRED_MESSAGE =
 /** Replaying a long conversation takes a while. */
 const LOAD_TIMEOUT_MS = 10 * 60_000;
 
+/** Slash commands run in Copilot itself and answer within milliseconds. */
+const COMMAND_TIMEOUT_MS = 15_000;
+
+/** Copilot announces its slash commands shortly after a session opens. */
+const COMMANDS_WAIT_MS = 5_000;
+
 /** Copilot's extension for adding a message to the running turn. */
 const STEERING_METHOD = "_session/steering";
 
@@ -226,6 +232,10 @@ export class CopilotProcess
   private commands: { slashCommands: string[]; slashCommandDescriptions: Record<string, string> } = {
     slashCommands: [], slashCommandDescriptions: {},
   };
+  /** Resolves with the next list of slash commands. */
+  private commandsAnnounced: (() => void) | undefined;
+  /** What a slash command of the Bridge has answered so far; not for the chat. */
+  private commandOutput: string | undefined;
   private resumed = false;
   private stopped = false;
   private exited = false;
@@ -440,6 +450,7 @@ export class CopilotProcess
     this._sessionId = options?.sessionId ?? (stringOr(session.sessionId) || null);
     if (!this._sessionId) throw new Error("GitHub Copilot did not return a session id");
 
+    await this.addFolders(options?.additionalDirectories ?? []);
     if (options) await this.applyStartOptions(options);
     this.openSettings();
     for (let queue; queue !== this.settingsQueue;) {
@@ -462,6 +473,65 @@ export class CopilotProcess
     this.setStatus("idle");
     this.resolveReady();
     this.pump();
+  }
+
+  /**
+   * Lets the session work outside its project. Copilot 1.0.129 ignores the
+   * folders of `session/new` and `--add-dir` in ACP mode, but runs `/add-dir`
+   * sent as a prompt. That calls no model and is not part of the conversation.
+   * The folders are not stored with the session, so a resume adds them again.
+   */
+  private async addFolders(folders: string[]): Promise<void> {
+    if (folders.length === 0) return;
+    const failures: string[] = [];
+    // Without the command, its text would be a prompt for the model.
+    if (await this.hasCommand("add-dir")) {
+      for (const folder of folders) {
+        const answer = await this.runCommand(`/add-dir "${folder}"`);
+        if (!answer.startsWith("Added directory")) {
+          failures.push(`GitHub Copilot cannot work in ${folder}: ${answer || "no answer"}`);
+        }
+      }
+    } else {
+      failures.push("This version of GitHub Copilot CLI cannot work in more than one folder");
+    }
+    if (failures.length === 0 || this.stopped) return;
+    // A stored conversation stays readable when one of its folders is gone.
+    if (!this.resumed) throw new Error(failures.join("\n"));
+    this.emitMessage({ type: "error", message: failures.join("\n") });
+  }
+
+  private async hasCommand(name: string): Promise<boolean> {
+    const listed = () => this.commands.slashCommands.includes(name);
+    const deadline = Date.now() + COMMANDS_WAIT_MS;
+    while (!listed() && !this.stopped) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, remaining);
+        this.commandsAnnounced = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+    }
+    this.commandsAnnounced = undefined;
+    return listed();
+  }
+
+  /** Runs a slash command before the first turn and returns what it answers. */
+  private async runCommand(command: string): Promise<string> {
+    this.commandOutput = "";
+    try {
+      await this.request(
+        "session/prompt",
+        { sessionId: this._sessionId, prompt: promptBlocks({ text: command }) },
+        COMMAND_TIMEOUT_MS,
+      );
+      return this.commandOutput.trim();
+    } finally {
+      this.commandOutput = undefined;
+    }
   }
 
   private async applyStartOptions(options: AcpStartOptions): Promise<void> {
@@ -539,6 +609,7 @@ export class CopilotProcess
     this.replaying = false;
     this.rejectReady(new Error("GitHub Copilot session stopped"));
     this.openSettings();
+    this.commandsAnnounced?.();
     this.clearTurn();
     this.outbox = [];
     const rpc = this.rpc;
@@ -1155,6 +1226,7 @@ export class CopilotProcess
     // Copilot announces the same list more than once.
     if (JSON.stringify(next) === JSON.stringify(this.commands)) return;
     this.commands = next;
+    this.commandsAnnounced?.();
     if (!this.ready) return;
     this.emitMessage({ type: "system", subtype: "supported_commands", provider: "copilot", ...next });
   }
@@ -1207,6 +1279,10 @@ export class CopilotProcess
     const text = isRecord(update.content) ? stringOr(update.content.text) : "";
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
+        if (this.commandOutput !== undefined) {
+          this.commandOutput += text;
+          return;
+        }
         if (!text || isFromSubAgent(update) || isRedundantNotice(update, text)) return;
         this.beginAssistantChunk(update);
         this.textBuffer += text;

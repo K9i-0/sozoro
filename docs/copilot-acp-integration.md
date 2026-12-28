@@ -24,8 +24,8 @@ The Bridge announces `copilot_v1` only when `copilot --help` lists `--acp`. AWS 
 an unrelated CLI that is also called `copilot`.
 
 Sessions use the user's Copilot plan. The model list and the recent sessions are read
-without a prompt. The one prompt the Bridge writes itself is the request for a handoff
-note, when the user hands a session off.
+without a prompt, and opening extra folders does not use the model. The one request to the
+model that the Bridge makes itself is for a handoff note, when the user hands a session off.
 
 The account is the one the Bridge sees. `COPILOT_*`, `GH_TOKEN`, `GITHUB_TOKEN` and
 `GH_HOST` keep the Bridge's values in every session, whatever a project sets.
@@ -35,8 +35,8 @@ asking while it reports `allow_all` as `off`.
 ## What works
 
 Start, resume with history, stop, interrupt, streaming, images, approvals, questions,
-model and reasoning effort, permission modes, slash commands, context usage, and recent
-sessions including those started in a terminal.
+model and reasoning effort, permission modes, slash commands, context usage, recent
+sessions including those started in a terminal, and folders outside the project.
 
 | Permission mode | Copilot `mode` | Copilot `allow_all` |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ until the session ends.
   or sandbox setting.
 - Images are the only attachments.
 - Copilot sessions cannot be workers or bots, bots cannot write to them, and they get no
-  session messaging tools or extra directories.
+  session messaging tools.
 - Commit messages cannot be generated in a Copilot session.
 - No plan usage or cost.
 - Renaming lasts only while a session runs: ACP cannot rename a stored session.
@@ -92,6 +92,8 @@ until the session ends.
 | Sub-agents write into the session of the agent that started them, several at a time, marked with `_meta["github.com/copilot"].agentId` | Their text is left out; the agent reads it with a tool, and that result is shown. Their tool calls are shown, and their approvals asked, like any other |
 | One tool call can ask several times in a row, for a path and then for the command, under the same id | Later requests get an id of their own, because clients ignore one they have answered |
 | Denying one of several parallel calls ends them all, without closing their requests | The Bridge closes the remaining approvals |
+| `--add-dir` and the `additionalDirectories` of `session/new` have no effect in ACP mode | Before the first message the Bridge sends `/add-dir "<folder>"` as a prompt for each folder outside the project. Copilot runs it without calling a model and leaves it out of the conversation; the answer is not shown. Reading there then needs no approval, like in the project, while edits and commands still ask. If the CLI does not announce the command or refuses a folder, a new session does not start, and a resumed one starts and says so |
+| The added folders are not stored with the session | Every resume adds the folders of the session's project again. Folders chosen for one session only are not remembered: unless the client sends them with the resume, Copilot asks before it reads there |
 | Effort levels are reported for the current model only | An empty session is switched through all models once, and again when a client asks more than 10 minutes later. This does not change the user's defaults |
 | A new session reports the user's default model, and moves to `auto` on the first prompt unless a model was set | A model the client asks for is always set, even when it is the one reported. Without one, Copilot's choice stands |
 | Token counts are totals since the CLI process started, and a cancelled turn repeats the last ones | The Bridge reports the difference for each turn, and none for a cancelled one. Tokens that Copilot adds to its totals only later count for the turn that reports them |
