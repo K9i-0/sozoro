@@ -134,17 +134,10 @@ class _UsageSectionState extends State<UsageSection> {
       (SettingsCubit cubit) => cubit.state.hiddenUsageKeys,
     );
     // Tools follow the order of the new session sheet.
-    final providerOrder = context
-        .select(
-          (SettingsCubit cubit) => usageProviderOrder(
-            cubit.state.newSessionTabs,
-            antigravity: cubit.state.showAntigravityTab,
-          ).map((provider) => provider.value).join(','),
-        )
-        .split(',')
-        .map(Provider.fromValue)
-        .nonNulls
-        .toList();
+    final providerOrder = context.select(
+      (SettingsCubit cubit) =>
+          usageProviderOrder(cubit.state.enabledSessionTabs),
+    );
     final allProviders = _allProvidersIn(providerOrder);
     final visibleProviders = visibleUsageInfos(
       allProviders,

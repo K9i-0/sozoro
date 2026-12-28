@@ -476,7 +476,18 @@
   "antigravityUsagePlanNote": "プランの残量は Antigravity 側で確認してください。コンテキスト使用量は各セッションに表示されます。",
   "antigravityUsageRefreshHint": "更新ボタンを押すと、プランの残量（5時間・週）を取得します。",
   "antigravityUsageApiKeyNote": "APIキーでの利用にはプランの枠がありません。コンテキスト使用量は各セッションに表示されます。",
-  "showAntigravityTabSubtitle": "接続先の Mac / PC に Antigravity CLI（agy）があるときだけ表示されます",
+  "optionalCliTabsSubtitle": "{agents} のタブは、接続先の Mac / PC で対応する CLI が検出されたときだけ表示されます。",
+  "@optionalCliTabsSubtitle": {
+    "placeholders": {
+      "agents": { "type": "String" }
+    }
+  },
+  "sessionProviderUnavailable": "接続中の Bridge では {provider} を利用できません。",
+  "@sessionProviderUnavailable": {
+    "placeholders": {
+      "provider": { "type": "String" }
+    }
+  },
   "permissionAcceptEditsDescription": "ファイル編集を自動で承認します",
   "permissionPlanDescription": "変更を実行する前に分析と計画を行います",
   "permissionBypassDescription": "ほとんどの承認確認なしで実行します",

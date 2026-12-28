@@ -1,107 +1,82 @@
 import 'dart:convert';
 
 import '../l10n/app_localizations.dart';
-import 'messages.dart';
+import 'provider_descriptor.dart';
 
-/// Tabs available in the new session sheet.
-enum NewSessionTab {
-  codex('codex', 'Codex'),
-  claude('claude', 'Claude'),
-
-  /// Offered only while the Bridge advertises `antigravity_v1`. In the saved
-  /// tab setting it only marks a position; see [visibleNewSessionTabs].
-  antigravity('antigravity', 'Antigravity');
-
-  final String value;
-  final String label;
-  const NewSessionTab(this.value, this.label);
-
-  /// Convert to [Provider].
-  Provider toProvider() => switch (this) {
-    NewSessionTab.claude => Provider.claude,
-    NewSessionTab.codex => Provider.codex,
-    NewSessionTab.antigravity => Provider.antigravity,
-  };
-
-  /// Look up a tab by its wire-format value.
-  static NewSessionTab? fromValue(String value) {
-    for (final tab in values) {
-      if (tab.value == value) return tab;
-    }
-    return null;
-  }
-}
+/// Every agent has exactly one tab and uses the same persisted ID.
+typedef NewSessionTab = Provider;
 
 extension NewSessionTabL10n on NewSessionTab {
   String localizedLabel(AppLocalizations l) => switch (this) {
-    NewSessionTab.codex => l.newSessionTabCodex,
-    NewSessionTab.claude => l.newSessionTabClaudeCode,
-    // Product name, not translated.
-    NewSessionTab.antigravity => NewSessionTab.antigravity.label,
+    Provider.codex => l.newSessionTabCodex,
+    Provider.claude => l.newSessionTabClaudeCode,
+    _ => label,
   };
 }
 
 /// Default tab order when no user preference is saved.
 const defaultNewSessionTabs = [NewSessionTab.codex, NewSessionTab.claude];
 
-/// Tabs saved by name. Antigravity is not one of them: whether it is used is
-/// its own setting, and in the saved list it only marks a position.
-const configurableNewSessionTabs = [NewSessionTab.codex, NewSessionTab.claude];
+/// The selector and recent filters keep their fixed order even after a reorder.
+final selectableNewSessionTabs = List<NewSessionTab>.unmodifiable([
+  ...defaultNewSessionTabs,
+  ...Provider.optional,
+]);
 
-/// Agents the saved settings enable, in their saved order.
-///
-/// [antigravity] is the Antigravity setting. Antigravity sits at its saved
-/// position, or after the others when it has none. A setting that enables
-/// nothing falls back to the defaults.
-List<NewSessionTab> enabledAgents(
-  List<NewSessionTab> savedTabs, {
-  required bool antigravity,
-}) {
-  final saved = savedTabs.isEmpty ? defaultNewSessionTabs : savedTabs;
-  final agents = <NewSessionTab>[
-    for (final tab in saved.toSet())
-      if (tab != NewSessionTab.antigravity || antigravity) tab,
-  ];
-  if (antigravity && !agents.contains(NewSessionTab.antigravity)) {
-    agents.add(NewSessionTab.antigravity);
+/// Optional tabs in the saved list are position markers. Their switches, and
+/// the capabilities of the connected Bridge, are independent of that list.
+class SessionTabOrder<T> {
+  const SessionTabOrder({required this.defaults, required this.optional});
+
+  final List<T> defaults;
+  final List<T> optional;
+
+  List<T> resolve(List<T> savedTabs, Set<T> availableOptionalTabs) {
+    final saved = savedTabs.isEmpty ? defaults : savedTabs;
+    final tabs = <T>{
+      for (final tab in saved)
+        if (!optional.contains(tab) || availableOptionalTabs.contains(tab)) tab,
+      ...optional.where(availableOptionalTabs.contains),
+    };
+    return tabs.isEmpty ? defaults : tabs.toList();
   }
-  return agents.isEmpty ? defaultNewSessionTabs : agents;
+
+  /// Only built-ins store their enabled state in the order itself. Preserve
+  /// existing markers, even for CLIs that are currently unavailable.
+  List<T> withAgent(List<T> savedTabs, T agent, bool enabled) {
+    final saved = savedTabs.isEmpty ? defaults : savedTabs;
+    if (optional.contains(agent)) return saved;
+    if (enabled) return saved.contains(agent) ? saved : [...saved, agent];
+    final rest = saved.where((tab) => tab != agent).toList();
+    // Empty means "nothing saved" on disk. Keep markers when the user has
+    // turned off the last built-in and uses only optional agents.
+    return rest.isEmpty ? optional : rest;
+  }
 }
 
-/// Tabs to show in the new session sheet for the saved [enabledTabs].
-///
-/// [supportsAntigravity] is true when Antigravity is enabled in settings and
-/// the Bridge advertises `antigravity_v1`. With only Antigravity enabled and
-/// no such Bridge, the default tabs are shown so a session can still start.
-List<NewSessionTab> visibleNewSessionTabs(
-  List<NewSessionTab> enabledTabs, {
-  required bool supportsAntigravity,
-}) => enabledAgents(enabledTabs, antigravity: supportsAntigravity);
+final _order = SessionTabOrder(
+  defaults: defaultNewSessionTabs,
+  optional: Provider.optional,
+);
 
-/// The saved tab list with Codex or Claude switched on or off. Antigravity
-/// keeps its position marker either way.
+/// The agents enabled in settings, independent of the connected Bridge.
+List<NewSessionTab> enabledAgents(
+  List<NewSessionTab> savedTabs, {
+  required Set<NewSessionTab> enabledOptionalTabs,
+}) => _order.resolve(savedTabs, enabledOptionalTabs);
+
+/// Pass only optional agents that are both enabled and supported. If none
+/// remain and no built-in was selected, offer the defaults for this Bridge.
+List<NewSessionTab> visibleNewSessionTabs(
+  List<NewSessionTab> savedTabs, {
+  required Set<NewSessionTab> availableOptionalTabs,
+}) => _order.resolve(savedTabs, availableOptionalTabs);
+
 List<NewSessionTab> tabsWithAgent(
   List<NewSessionTab> savedTabs,
   NewSessionTab agent,
   bool enabled,
-) {
-  assert(agent != NewSessionTab.antigravity);
-  final saved = savedTabs.isEmpty ? defaultNewSessionTabs : savedTabs;
-  if (enabled) return saved.contains(agent) ? saved : [...saved, agent];
-  final rest = [
-    for (final tab in saved)
-      if (tab != agent) tab,
-  ];
-  // An empty list would read as "nothing saved", which enables the defaults.
-  return rest.isEmpty ? const [NewSessionTab.antigravity] : rest;
-}
-
-bool isNewSessionTabEnabled(
-  List<NewSessionTab> enabledTabs,
-  NewSessionTab tab,
-) {
-  return enabledTabs.contains(tab);
-}
+) => _order.withAgent(savedTabs, agent, enabled);
 
 /// Serialize a tab list to a JSON string for SharedPreferences.
 String tabsToJson(List<NewSessionTab> tabs) =>

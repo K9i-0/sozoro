@@ -148,12 +148,14 @@ class BotWorkerSettings {
   bool get isDefault =>
       codex.isDefault && antigravity.isDefault && claude.isDefault;
 
-  BotWorkerProviderSettings operator [](Provider provider) =>
-      switch (provider) {
-        Provider.codex => codex,
-        Provider.antigravity => antigravity,
-        Provider.claude => claude,
-      };
+  // Installing an optional CLI does not add it to the worker-settings wire
+  // format. Only the providers in that format can have worker defaults.
+  BotWorkerProviderSettings operator [](Provider provider) {
+    if (provider == Provider.codex) return codex;
+    if (provider == Provider.antigravity) return antigravity;
+    if (provider == Provider.claude) return claude;
+    return BotWorkerProviderSettings.empty;
+  }
 
   BotWorkerSettings replace(
     Provider provider,

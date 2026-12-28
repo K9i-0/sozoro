@@ -116,7 +116,7 @@ class _TabsBottomSheetContentState extends State<_TabsBottomSheetContent> {
           },
           itemBuilder: (context, index) {
             final tab = _items[index];
-            final style = providerStyleFor(context, tab.toProvider());
+            final style = providerStyleFor(context, tab);
 
             return ReorderableDragStartListener(
               key: ValueKey(tab.value),
@@ -125,10 +125,7 @@ class _TabsBottomSheetContentState extends State<_TabsBottomSheetContent> {
                 leading: SizedBox(
                   width: 48,
                   child: Center(
-                    child: ProviderIcon(
-                      tab.toProvider(),
-                      color: style.foreground,
-                    ),
+                    child: ProviderIcon(tab, color: style.foreground),
                   ),
                 ),
                 title: Text(

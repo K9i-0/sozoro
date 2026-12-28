@@ -772,12 +772,7 @@ class _RecentAdvancedSearchSheetState extends State<RecentAdvancedSearchSheet> {
                         for (final option in widget.providerOptions)
                           ButtonSegment(
                             value: option,
-                            label: Text(switch (option) {
-                              ProviderFilter.all => l.all,
-                              ProviderFilter.claude => 'Claude',
-                              ProviderFilter.codex => 'Codex',
-                              ProviderFilter.antigravity => 'Antigravity',
-                            }),
+                            label: Text(option.provider?.label ?? l.all),
                           ),
                       ],
                       selected: {_provider},

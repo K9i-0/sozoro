@@ -1269,8 +1269,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'API key usage has no plan limits. Context usage is shown in each session.';
 
   @override
-  String get showAntigravityTabSubtitle =>
-      'Shown only when the connected Mac or PC has the Antigravity CLI (agy)';
+  String optionalCliTabsSubtitle(String agents) {
+    return 'Tabs for $agents appear only when the connected Mac or PC detects the corresponding CLI.';
+  }
+
+  @override
+  String sessionProviderUnavailable(String provider) {
+    return '$provider is unavailable on the connected Bridge.';
+  }
 
   @override
   String get permissionAcceptEditsDescription => 'Auto-approve file edits';

@@ -2923,8 +2923,9 @@ class _WorkspaceContentHost extends StatelessWidget {
         }
     }
 
-    return switch (selection.provider) {
-      Provider.codex => CodexSessionScreen(
+    final provider = selection.provider ?? Provider.claude;
+    return switch (provider.sessionScreen) {
+      ProviderSessionScreen.codex => CodexSessionScreen(
         key: ValueKey('workspace_codex_${selection.sessionId}'),
         sessionId: selection.sessionId,
         projectPath: selection.projectPath,
@@ -2941,15 +2942,10 @@ class _WorkspaceContentHost extends StatelessWidget {
             shell?.clearSelectedSession(entry: sessionEntry),
         hideSessionBackButton: !(shell?.isSinglePane ?? true),
       ),
-      // Antigravity shares the Claude-style screen. An unknown provider is
-      // Claude: Bridges that predate the field only ran Claude.
-      Provider.claude || Provider.antigravity || null => ClaudeSessionScreen(
-        key: ValueKey(
-          'workspace_${(selection.provider ?? Provider.claude).value}_'
-          '${selection.sessionId}',
-        ),
+      ProviderSessionScreen.generic => ClaudeSessionScreen(
+        key: ValueKey('workspace_${provider.value}_${selection.sessionId}'),
         sessionId: selection.sessionId,
-        provider: selection.provider ?? Provider.claude,
+        provider: provider,
         projectPath: selection.projectPath,
         workspace: selection.workspace,
         gitBranch: selection.gitBranch,

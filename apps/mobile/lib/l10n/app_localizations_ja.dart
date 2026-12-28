@@ -1234,8 +1234,14 @@ class AppLocalizationsJa extends AppLocalizations {
       'APIキーでの利用にはプランの枠がありません。コンテキスト使用量は各セッションに表示されます。';
 
   @override
-  String get showAntigravityTabSubtitle =>
-      '接続先の Mac / PC に Antigravity CLI（agy）があるときだけ表示されます';
+  String optionalCliTabsSubtitle(String agents) {
+    return '$agents のタブは、接続先の Mac / PC で対応する CLI が検出されたときだけ表示されます。';
+  }
+
+  @override
+  String sessionProviderUnavailable(String provider) {
+    return '接続中の Bridge では $provider を利用できません。';
+  }
 
   @override
   String get permissionAcceptEditsDescription => 'ファイル編集を自動で承認します';

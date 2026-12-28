@@ -121,6 +121,11 @@ void main() {
   });
 
   group('buildResumeCommand', () {
+    test('does not offer a Claude command for an unknown CLI', () {
+      final session = _session(projectPath: '/project', provider: 'unknown');
+      expect(buildResumeCommand(session), isNull);
+    });
+
     test('builds Claude resume command with quoted project path', () {
       final session = _session(
         projectPath: "/home/user/My Project",

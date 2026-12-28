@@ -23,7 +23,11 @@ class _CatalogBridge extends BridgeService {
   _CatalogBridge(this.models);
 
   List<String> models;
+  bool connected = false;
   final _catalogController = StreamController<List<SessionInfo>>.broadcast();
+
+  @override
+  bool get isConnected => connected;
 
   @override
   List<String> get codexModels => models;
@@ -46,6 +50,13 @@ class _CatalogBridge extends BridgeService {
 /// Bridge that knows what a new Antigravity session offers (`antigravity_v2`).
 class _AntigravityCatalogBridge extends _CatalogBridge {
   _AntigravityCatalogBridge() : super(const ['gpt-6-astra']);
+
+  bool available = true;
+
+  @override
+  bool supportsProvider(Provider provider) => provider == Provider.antigravity
+      ? available
+      : super.supportsProvider(provider);
 
   final _results = StreamController<AntigravityCatalogMessage>.broadcast();
   AntigravitySettings? catalog;
@@ -103,9 +114,9 @@ Future<void> _pumpSheet(
   required NewSessionParams initialParams,
   Map<Provider, NewSessionParams> providerDefaults = const {},
   List<NewSessionTab> visibleTabs = defaultNewSessionTabs,
+  bool lockProvider = false,
   required void Function(NewSessionParams?) onResult,
 }) async {
-  SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(1080, 1920);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -128,6 +139,7 @@ Future<void> _pumpSheet(
                   initialParams: initialParams,
                   providerDefaults: providerDefaults,
                   visibleTabs: visibleTabs,
+                  lockProvider: lockProvider,
                 ),
               );
             },
@@ -159,10 +171,13 @@ SystemMessage _created({
 );
 
 void main() {
+  // Seed preferences before BridgeService starts restoring pending messages.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   group('new session sheet Antigravity tab', () {
     final withAntigravity = visibleNewSessionTabs(
       defaultNewSessionTabs,
-      supportsAntigravity: true,
+      availableOptionalTabs: const {Provider.antigravity},
     );
 
     testWidgets(
@@ -195,6 +210,92 @@ void main() {
       },
     );
 
+    testWidgets('editing a recent session keeps a hidden but available CLI', (
+      tester,
+    ) async {
+      final bridge = _AntigravityCatalogBridge()
+        ..connected = true
+        ..catalog = _antigravityCatalog;
+      addTearDown(bridge.dispose);
+      NewSessionParams? result;
+      await _pumpSheet(
+        tester,
+        bridge: bridge,
+        initialParams: NewSessionParams(
+          projectPath: '/workspace/app',
+          provider: Provider.antigravity,
+        ),
+        lockProvider: true,
+        onResult: (value) => result = value,
+      );
+
+      expect(
+        find.byKey(const ValueKey('dialog_antigravity_permission_mode')),
+        findsOneWidget,
+      );
+      await _start(tester);
+      expect(result?.provider, Provider.antigravity);
+    });
+
+    testWidgets('an unavailable locked CLI never falls back to another agent', (
+      tester,
+    ) async {
+      final bridge = _CatalogBridge(const ['gpt-6-astra'])..connected = true;
+      addTearDown(bridge.dispose);
+      final results = <NewSessionParams?>[];
+      await _pumpSheet(
+        tester,
+        bridge: bridge,
+        initialParams: NewSessionParams(
+          projectPath: '/workspace/app',
+          provider: Provider.antigravity,
+        ),
+        lockProvider: true,
+        onResult: results.add,
+      );
+
+      expect(find.byKey(const ValueKey('dialog_start_button')), findsNothing);
+      expect(results, [null]);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
+
+    testWidgets(
+      'rechecks capability on submit and still allows offline queuing',
+      (tester) async {
+        final bridge = _AntigravityCatalogBridge()
+          ..connected = true
+          ..catalog = _antigravityCatalog;
+        addTearDown(bridge.dispose);
+        final results = <NewSessionParams?>[];
+        await _pumpSheet(
+          tester,
+          bridge: bridge,
+          initialParams: NewSessionParams(
+            projectPath: '/workspace/app',
+            provider: Provider.antigravity,
+          ),
+          lockProvider: true,
+          onResult: results.add,
+        );
+        bridge.available = false;
+        await _start(tester);
+        expect(results, isEmpty);
+        expect(
+          find.textContaining('Antigravity is unavailable'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('dialog_start_button')),
+          findsOneWidget,
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+
+        bridge.connected = false;
+        await _start(tester);
+        expect(results.single?.provider, Provider.antigravity);
+      },
+    );
+
     testWidgets('is hidden without the Bridge capability', (tester) async {
       final bridge = _CatalogBridge(const ['gpt-6-astra']);
       addTearDown(bridge.dispose);
@@ -204,7 +305,7 @@ void main() {
         initialParams: NewSessionParams(projectPath: '/workspace/app'),
         visibleTabs: visibleNewSessionTabs(
           defaultNewSessionTabs,
-          supportsAntigravity: false,
+          availableOptionalTabs: const {},
         ),
         onResult: (_) {},
       );
@@ -521,6 +622,40 @@ void main() {
     });
   });
 
+  test('loadAll preserves per-provider keys, legacy migration and last selection', () async {
+    const store = SessionStartDefaultsStore();
+    const claude =
+        '{"provider":"claude","projectPath":"/app","claudeModel":"opus"}';
+    const codex =
+        '{"provider":"codex","projectPath":"/app","model":"gpt-6-astra"}';
+    const agy =
+        '{"provider":"antigravity","projectPath":"/app","antigravityModel":"gemini","antigravityThoughtLevel":"low"}';
+    SharedPreferences.setMockInitialValues({
+      'session_start_defaults_last_provider_v1': 'codex',
+      'session_start_defaults_claude_v1': claude,
+      'session_start_defaults_codex_v1': codex,
+      'session_start_defaults_v1': agy,
+    });
+
+    final all = await store.loadAll();
+    expect(all[Provider.claude]?.claudeModel, 'opus');
+    expect(all[Provider.codex]?.model, 'gpt-6-astra');
+    expect(all[Provider.antigravity]?.antigravityModel, 'gemini');
+    expect(all[Provider.antigravity]?.antigravityThoughtLevel, 'low');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('session_start_defaults_v1'), isFalse);
+    expect(prefs.getString('session_start_defaults_last_provider_v1'), 'codex');
+    expect(prefs.getString('session_start_defaults_claude_v1'), claude);
+    expect(prefs.getString('session_start_defaults_codex_v1'), codex);
+    final migrated = jsonDecode(
+      prefs.getString('session_start_defaults_antigravity_v1')!,
+    ) as Map;
+    expect(migrated['provider'], 'antigravity');
+    expect(migrated['antigravityModel'], 'gemini');
+    expect(migrated['antigravityThoughtLevel'], 'low');
+    expect((await store.loadInitial())?.provider, Provider.codex);
+  });
+
   group('SessionStartDefaultsStore Codex model', () {
     const store = SessionStartDefaultsStore();
 
@@ -613,7 +748,7 @@ void main() {
   group('Antigravity new-session model/level handling', () {
     final withAntigravity = visibleNewSessionTabs(
       defaultNewSessionTabs,
-      supportsAntigravity: true,
+      availableOptionalTabs: const {Provider.antigravity},
     );
 
     testWidgets(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ccpocket/features/chat_session/widgets/codex_settings_sheet.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/features/settings/widgets/enabled_models_bottom_sheet.dart';
@@ -29,6 +31,29 @@ class _FakeModelCatalogBridge extends BridgeService {
     this.codexModels = const [],
     this.antigravityCatalog,
   });
+}
+
+class _PendingModelCatalogBridge extends BridgeService {
+  final results = StreamController<AntigravityCatalogMessage>.broadcast();
+  int requests = 0;
+
+  @override
+  bool get supportsAntigravityCatalog => true;
+
+  @override
+  Stream<AntigravityCatalogMessage> get antigravityCatalogResults =>
+      results.stream;
+
+  @override
+  void requestAntigravityCatalog() {
+    requests++;
+  }
+
+  @override
+  void dispose() {
+    results.close();
+    super.dispose();
+  }
 }
 
 Widget _app(Widget child) => MaterialApp(
@@ -427,6 +452,106 @@ void main() {
       expect(saved?[Provider.antigravity], const {'gemini-3.8-flash'});
     });
 
+    testWidgets('reads the live model list when switching providers', (
+      tester,
+    ) async {
+      final models = <String>[];
+      final bridge = _FakeModelCatalogBridge(codexModels: models);
+      addTearDown(bridge.dispose);
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showEnabledModelsBottomSheet(
+                context: context,
+                agents: const [Provider.claude, Provider.codex],
+                initialEnabledByProvider: const {},
+                bridge: bridge,
+                onSaved: (_) {},
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      models.add('live-model');
+      await tester.tap(find.byKey(const ValueKey('enabled_models_tab_codex')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('enabled_model_codex_live-model')),
+        findsOneWidget,
+      );
+      expect(find.text('1 / 1'), findsOneWidget);
+    });
+
+    testWidgets(
+      'late catalogs keep saved IDs and independent draft selections',
+      (tester) async {
+        final bridge = _PendingModelCatalogBridge();
+        addTearDown(bridge.dispose);
+        Map<Provider, Set<String>>? saved;
+        await tester.pumpWidget(
+          _app(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showEnabledModelsBottomSheet(
+                  context: context,
+                  agents: const [Provider.antigravity, Provider.codex],
+                  initialEnabledByProvider: const {
+                    Provider.antigravity: {'saved'},
+                    Provider.codex: {'codex-saved'},
+                  },
+                  bridge: bridge,
+                  onSaved: (updated) => saved = updated,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(bridge.requests, 1);
+        expect(find.text('1 / 1'), findsOneWidget);
+        bridge.results.add(
+          const AntigravityCatalogMessage(error: 'unavailable'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('saved'), findsOneWidget);
+
+        void announce(List<AntigravityModel> models) {
+          bridge.results.add(
+            AntigravityCatalogMessage(
+              catalog: AntigravitySettings(models: models),
+            ),
+          );
+        }
+
+        const extra = AntigravityModel(id: 'extra', name: 'Extra');
+        announce([extra, extra]);
+        await tester.pumpAndSettle();
+        expect(find.text('1 / 2'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('enabled_model_antigravity_extra')),
+        );
+        await tester.pumpAndSettle();
+        announce([extra, const AntigravityModel(id: 'next', name: 'Next')]);
+        await tester.pumpAndSettle();
+        expect(find.text('2 / 3'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('enabled_models_save_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(saved, {
+          Provider.antigravity: {'saved', 'extra'},
+          Provider.codex: {'codex-saved'},
+        });
+        expect(bridge.results.hasListener, isFalse);
+      },
+    );
+
     testWidgets('selecting all normalizes back to empty set (unrestricted)', (
       tester,
     ) async {
@@ -505,7 +630,9 @@ void main() {
                   ),
                   visibleTabs: const [NewSessionTab.claude],
                   modelPickerStyle: ModelPickerStyle.popupMenu,
-                  enabledClaudeModels: const {'fable-5.2', 'opus-5.5'},
+                  enabledModelsByProvider: const {
+                    Provider.claude: {'fable-5.2', 'opus-5.5'},
+                  },
                 ),
                 child: const Text('Open'),
               ),

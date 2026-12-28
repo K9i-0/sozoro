@@ -5,9 +5,11 @@ import '../utils/request_user_input.dart';
 import 'github.dart';
 import 'input_delivery.dart';
 import 'protocol_version.dart';
+import 'provider_descriptor.dart';
 
 export 'github.dart';
 export 'input_delivery.dart';
+export 'provider_descriptor.dart';
 
 bool isCodexAutoReviewApprovalsReviewer(String? value) {
   return value == 'auto_review' || value == 'guardian_subagent';
@@ -239,26 +241,6 @@ class CodexGoal {
     createdAt,
     updatedAt,
   );
-}
-
-// ---- Provider ----
-
-enum Provider {
-  claude('claude', 'Claude'),
-  codex('codex', 'Codex'),
-  antigravity('antigravity', 'Antigravity');
-
-  final String value;
-  final String label;
-  const Provider(this.value, this.label);
-
-  /// Look up a provider by its wire-format value.
-  static Provider? fromValue(String? value) {
-    for (final provider in values) {
-      if (provider.value == value) return provider;
-    }
-    return null;
-  }
 }
 
 // ---- Antigravity session settings ----

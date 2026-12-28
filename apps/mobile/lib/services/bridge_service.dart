@@ -236,10 +236,54 @@ class BridgeService implements BridgeServiceBase {
   int _originListOffset = 0;
   bool _lastRecentSessionsKeptPages = false;
 
-  /// The Antigravity CLI is installed on the Bridge machine. Without it no
-  /// Antigravity UI is offered.
-  bool get supportsAntigravity =>
-      _protocolCapabilities.contains('antigravity_v1');
+  /// Built-ins are always available, including before capability negotiation.
+  bool supportsProvider(Provider provider) =>
+      provider.supportedBy(_protocolCapabilities);
+
+  /// Revalidate a provider already selected in a sheet or recent session.
+  /// Disconnection clears capabilities, but starts and resumes can be queued.
+  bool canStartOrQueueSession(Provider provider) =>
+      !isConnected || supportsProvider(provider);
+
+  Set<Provider> get availableOptionalProviders =>
+      Provider.optional.where(supportsProvider).toSet();
+
+  /// A CLI was added/removed, or the first page was requested before the
+  /// Bridge announced it. Read [supportsProvider] for the current value.
+  Stream<Provider> get providerAvailabilityChanged =>
+      _providerAvailabilityController.stream.map((event) => event.provider);
+  final _providerAvailabilityController =
+      StreamController<({Provider provider, bool available})>.broadcast();
+  Set<Provider> _announcedProviders = const {};
+  Set<Provider>? _providersAtLastListRequest;
+
+  bool _publishProviderAvailability() {
+    final available = availableOptionalProviders;
+    final requested = _providersAtLastListRequest;
+    var changed = false;
+    for (final provider in Provider.optional) {
+      final supported = available.contains(provider);
+      if (supported != _announcedProviders.contains(provider) ||
+          (requested != null && supported != requested.contains(provider))) {
+        changed = true;
+        _providerAvailabilityController.add((
+          provider: provider,
+          available: supported,
+        ));
+      }
+    }
+    _announcedProviders = available;
+    _providersAtLastListRequest = null;
+    return changed;
+  }
+
+  bool get supportsAntigravity => supportsProvider(Provider.antigravity);
+
+  /// Keep the value at announcement time, including for paused listeners.
+  Stream<bool> get antigravityAvailabilityChanged =>
+      _providerAvailabilityController.stream
+          .where((event) => event.provider == Provider.antigravity)
+          .map((event) => event.available);
 
   /// The Bridge reports model families, thinking levels, the plan and context
   /// usage for Antigravity, and serves [requestAntigravityCatalog].
@@ -280,18 +324,6 @@ class BridgeService implements BridgeServiceBase {
     if (!supportsAntigravityCatalog) return;
     send(ClientMessage.getAntigravityCatalog());
   }
-
-  /// Emits [supportsAntigravity] when the Bridge announces a different value
-  /// than before, or than the one the last list request was built with (the
-  /// capability arrives after the first request, and the CLI can be installed
-  /// while connected). Listeners rebuild gated UI and request the list again.
-  Stream<bool> get antigravityAvailabilityChanged =>
-      _antigravityAvailabilityController.stream;
-  final _antigravityAvailabilityController = StreamController<bool>.broadcast();
-  bool _antigravityAnnounced = false;
-
-  /// [supportsAntigravity] when the last first list page was requested.
-  bool? _antigravityAtLastListRequest;
 
   void retainSessionHistory(String sessionId) {
     _historyObservers.update(
@@ -1351,14 +1383,8 @@ class BridgeService implements BridgeServiceBase {
                   recentCapabilitiesChanged = true;
                   _recentFiltersAvailableController.add(null);
                 }
-                final antigravity = supportsAntigravity;
-                if (antigravity != _antigravityAnnounced ||
-                    (_antigravityAtLastListRequest != null &&
-                        _antigravityAtLastListRequest != antigravity)) {
-                  _antigravityAnnounced = antigravity;
-                  _antigravityAtLastListRequest = null;
+                if (_publishProviderAvailability()) {
                   recentCapabilitiesChanged = true;
-                  _antigravityAvailabilityController.add(antigravity);
                 }
                 // Ask ahead of the new-session sheet: the Bridge needs a few
                 // seconds to read the catalog the first time.
@@ -4043,7 +4069,7 @@ class BridgeService implements BridgeServiceBase {
         !showHiddenProjects &&
         requestScope != 'project';
     if (requestScope == 'list' && (offset ?? 0) == 0) {
-      _antigravityAtLastListRequest = supportsAntigravity;
+      _providersAtLastListRequest = availableOptionalProviders;
     }
     final queryKey = jsonEncode([
       limit,
@@ -6404,7 +6430,7 @@ class BridgeService implements BridgeServiceBase {
     _projectsController.close();
     _codexAutoReviewPolicyController.close();
     _recentFiltersAvailableController.close();
-    _antigravityAvailabilityController.close();
+    _providerAvailabilityController.close();
     _diffResultController.close();
     _diffImageResultController.close();
     _worktreeListController.close();

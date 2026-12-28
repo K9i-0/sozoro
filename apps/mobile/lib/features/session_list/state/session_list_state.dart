@@ -5,8 +5,32 @@ import 'recent_session_filters.dart';
 
 part 'session_list_state.freezed.dart';
 
-/// Provider filter for recent sessions (toggles: All → Codex → Claude → All).
-enum ProviderFilter { all, claude, codex, antigravity }
+/// A recent-session filter uses the same persisted ID as its provider.
+/// A null provider means all agents, including optional CLIs.
+@immutable
+final class ProviderFilter {
+  const ProviderFilter(this.provider);
+
+  final Provider? provider;
+  String get name => provider?.value ?? 'all';
+
+  static const all = ProviderFilter(null);
+  static const claude = ProviderFilter(Provider.claude);
+  static const codex = ProviderFilter(Provider.codex);
+  static const antigravity = ProviderFilter(Provider.antigravity);
+
+  static final values = List<ProviderFilter>.unmodifiable([
+    all,
+    ...Provider.values.map(ProviderFilter.new),
+  ]);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ProviderFilter && other.provider == provider;
+
+  @override
+  int get hashCode => provider.hashCode;
+}
 
 /// Core state for the session list screen.
 @freezed
@@ -53,7 +77,7 @@ abstract class SessionListState with _$SessionListState {
     /// Pinned project paths, shared through the Bridge.
     @Default({}) Set<String> pinnedProjectPaths,
 
-    /// Provider filter (All / Claude / Codex). Applied server-side.
+    /// Provider filter applied server-side.
     @Default(ProviderFilter.all) ProviderFilter providerFilter,
 
     /// Named-only filter toggle. Applied server-side.

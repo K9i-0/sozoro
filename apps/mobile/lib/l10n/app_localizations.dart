@@ -2384,11 +2384,17 @@ abstract class AppLocalizations {
   /// **'APIキーでの利用にはプランの枠がありません。コンテキスト使用量は各セッションに表示されます。'**
   String get antigravityUsageApiKeyNote;
 
-  /// No description provided for @showAntigravityTabSubtitle.
+  /// No description provided for @optionalCliTabsSubtitle.
   ///
   /// In ja, this message translates to:
-  /// **'接続先の Mac / PC に Antigravity CLI（agy）があるときだけ表示されます'**
-  String get showAntigravityTabSubtitle;
+  /// **'{agents} のタブは、接続先の Mac / PC で対応する CLI が検出されたときだけ表示されます。'**
+  String optionalCliTabsSubtitle(String agents);
+
+  /// No description provided for @sessionProviderUnavailable.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続中の Bridge では {provider} を利用できません。'**
+  String sessionProviderUnavailable(String provider);
 
   /// No description provided for @permissionAcceptEditsDescription.
   ///

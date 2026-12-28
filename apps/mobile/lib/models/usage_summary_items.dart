@@ -70,19 +70,8 @@ List<UsageSummaryItem>? usageSummaryItemsFromJson(String? raw) {
 
 /// Providers in the order their usage is shown: the agents enabled for the new
 /// session sheet in their saved order, then every other provider.
-List<Provider> usageProviderOrder(
-  List<NewSessionTab> newSessionTabs, {
-  required bool antigravity,
-}) {
-  final order = <Provider>[
-    for (final tab in enabledAgents(newSessionTabs, antigravity: antigravity))
-      tab.toProvider(),
-  ];
-  for (final provider in Provider.values) {
-    if (!order.contains(provider)) order.add(provider);
-  }
-  return order;
-}
+List<Provider> usageProviderOrder(List<NewSessionTab> enabledTabs) =>
+    {...enabledTabs, ...Provider.values}.toList();
 
 /// A window shown in the session list summary.
 class UsageSummaryMetric {

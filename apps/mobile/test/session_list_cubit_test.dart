@@ -191,18 +191,24 @@ class MockBridgeService extends BridgeService {
     _projectFilter = projectPath;
   }
 
-  bool antigravity = false;
-  final _antigravityChanged = StreamController<bool>.broadcast();
+  final availableProviders = {Provider.claude, Provider.codex};
+  final _availabilityChanged = StreamController<Provider>.broadcast();
 
   @override
-  bool get supportsAntigravity => antigravity;
+  bool supportsProvider(Provider provider) =>
+      availableProviders.contains(provider);
 
   @override
-  Stream<bool> get antigravityAvailabilityChanged => _antigravityChanged.stream;
+  Stream<Provider> get providerAvailabilityChanged =>
+      _availabilityChanged.stream;
 
-  void announceAntigravity(bool available) {
-    antigravity = available;
-    _antigravityChanged.add(available);
+  void announceProvider(Provider provider, bool available) {
+    if (available) {
+      availableProviders.add(provider);
+    } else {
+      availableProviders.remove(provider);
+    }
+    _availabilityChanged.add(provider);
   }
 
   bool supportsFilters = false;
@@ -250,7 +256,7 @@ class MockBridgeService extends BridgeService {
     _recentSessionsController.close();
     _projectHistoryController.close();
     _messageController.close();
-    _antigravityChanged.close();
+    _availabilityChanged.close();
   }
 }
 
@@ -812,7 +818,7 @@ void main() {
     });
 
     test('enabled agents constrain provider filter', () {
-      cubit.applyEnabledAgents(const [NewSessionTab.codex], antigravity: false);
+      cubit.applyEnabledAgents(const [NewSessionTab.codex]);
 
       expect(cubit.state.providerFilter, ProviderFilter.codex);
       expect(
@@ -824,7 +830,7 @@ void main() {
       cubit.toggleProviderFilter(
         allowedFilters: providerFiltersForEnabledTabs(const [
           NewSessionTab.codex,
-        ], supportsAntigravity: false),
+        ]),
       );
 
       expect(cubit.state.providerFilter, ProviderFilter.codex);
@@ -837,7 +843,7 @@ void main() {
         cubit.toggleProviderFilter();
         expect(cubit.state.providerFilter, ProviderFilter.all);
 
-        mockBridge.antigravity = true;
+        mockBridge.availableProviders.add(Provider.antigravity);
         cubit.setProviderFilter(ProviderFilter.claude);
         cubit.toggleProviderFilter();
         expect(cubit.state.providerFilter, ProviderFilter.antigravity);
@@ -845,7 +851,7 @@ void main() {
       });
 
       test('requests Antigravity rows when selected', () {
-        mockBridge.antigravity = true;
+        mockBridge.availableProviders.add(Provider.antigravity);
 
         cubit.setProviderFilter(ProviderFilter.antigravity);
 
@@ -865,47 +871,78 @@ void main() {
         expect(cubit.state.providerFilter, ProviderFilter.antigravity);
 
         // The agents setting allows it, so it is not rewritten.
-        cubit.applyEnabledAgents(defaultNewSessionTabs, antigravity: true);
+        cubit.applyEnabledAgents(selectableNewSessionTabs);
         expect(cubit.state.providerFilter, ProviderFilter.antigravity);
 
         cubit.refresh();
         expect(mockBridge.lastJson.containsKey('provider'), isFalse);
 
-        mockBridge.announceAntigravity(true);
+        mockBridge.announceProvider(Provider.antigravity, true);
         await Future<void>.delayed(Duration.zero);
         expect(mockBridge.lastJson['provider'], 'antigravity');
       });
 
+      test(
+        'losing a CLI keeps the saved filter and refreshes only affected lists',
+        () async {
+          mockBridge.availableProviders.add(Provider.antigravity);
+          cubit.setProviderFilter(ProviderFilter.antigravity);
+          mockBridge.sentMessages.clear();
+          mockBridge.announceProvider(Provider.antigravity, false);
+          await Future<void>.delayed(Duration.zero);
+          expect(mockBridge.sentMessages, hasLength(1));
+          expect(mockBridge.lastJson.containsKey('provider'), isFalse);
+          expect(cubit.state.providerFilter, ProviderFilter.antigravity);
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getString('session_list_provider'), 'antigravity');
+
+          cubit.setProviderFilter(ProviderFilter.codex);
+          mockBridge.sentMessages.clear();
+          mockBridge.announceProvider(Provider.antigravity, true);
+          await Future<void>.delayed(Duration.zero);
+          expect(mockBridge.sentMessages, isEmpty);
+          expect(cubit.state.providerFilter, ProviderFilter.codex);
+        },
+      );
+
+      test(
+        'a missing provider lists all and responds to other CLI changes',
+        () async {
+          // Simulate a second capability-gated agent using the mock Bridge.
+          mockBridge.availableProviders.remove(Provider.codex);
+          cubit.setProviderFilter(ProviderFilter.codex);
+          expect(mockBridge.lastJson.containsKey('provider'), isFalse);
+          mockBridge.sentMessages.clear();
+          mockBridge.announceProvider(Provider.antigravity, true);
+          await Future<void>.delayed(Duration.zero);
+          expect(mockBridge.sentMessages, hasLength(1));
+          expect(mockBridge.lastJson.containsKey('provider'), isFalse);
+          expect(cubit.state.providerFilter, ProviderFilter.codex);
+        },
+      );
+
       test('switching Antigravity off drops the Antigravity filter', () {
-        mockBridge.antigravity = true;
+        mockBridge.availableProviders.add(Provider.antigravity);
         cubit.setProviderFilter(ProviderFilter.antigravity);
 
-        cubit.applyEnabledAgents(const [
-          NewSessionTab.claude,
-        ], antigravity: false);
+        cubit.applyEnabledAgents(const [NewSessionTab.claude]);
 
         expect(cubit.state.providerFilter, ProviderFilter.claude);
       });
 
       test('Antigravity next to one agent keeps its filter and All', () {
-        mockBridge.antigravity = true;
+        mockBridge.availableProviders.add(Provider.antigravity);
         cubit.setProviderFilter(ProviderFilter.antigravity);
 
-        cubit.applyEnabledAgents(const [
-          NewSessionTab.claude,
-        ], antigravity: true);
+        const enabled = [NewSessionTab.claude, NewSessionTab.antigravity];
+        cubit.applyEnabledAgents(enabled);
 
         expect(cubit.state.providerFilter, ProviderFilter.antigravity);
-        expect(
-          providerFiltersForEnabledTabs(const [
-            NewSessionTab.claude,
-          ], supportsAntigravity: true),
-          [
-            ProviderFilter.all,
-            ProviderFilter.claude,
-            ProviderFilter.antigravity,
-          ],
-        );
+        expect(providerFiltersForEnabledTabs(enabled), [
+          ProviderFilter.all,
+          ProviderFilter.claude,
+          ProviderFilter.antigravity,
+        ]);
       });
 
       test('the unfiltered list is requested again when the capability '
@@ -913,7 +950,7 @@ void main() {
         cubit.refresh();
         mockBridge.sentMessages.clear();
 
-        mockBridge.announceAntigravity(true);
+        mockBridge.announceProvider(Provider.antigravity, true);
         await Future<void>.delayed(Duration.zero);
 
         expect(mockBridge.sentMessages, hasLength(1));
@@ -1305,7 +1342,7 @@ void main() {
       await Future.microtask(() {});
       expect(cubit.state.isInitialLoading, isFalse);
 
-      mockBridge.announceAntigravity(true);
+      mockBridge.announceProvider(Provider.antigravity, true);
       await Future<void>.delayed(Duration.zero);
       expect(cubit.state.isInitialLoading, isTrue);
 
@@ -1362,7 +1399,7 @@ void main() {
       expect(cubit.state.isInitialLoading, isFalse);
 
       final requestsBeforeAg = mockBridge.sentMessages.length;
-      mockBridge.announceAntigravity(true);
+      mockBridge.announceProvider(Provider.antigravity, true);
       await Future<void>.delayed(Duration.zero);
       expect(cubit.state.isInitialLoading, isFalse);
       expect(mockBridge.sentMessages.length, greaterThan(requestsBeforeAg));

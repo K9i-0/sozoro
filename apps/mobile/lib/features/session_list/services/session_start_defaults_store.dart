@@ -8,10 +8,7 @@ import '../../../services/shared_state_sync.dart';
 import '../../../widgets/new_session_sheet.dart';
 
 const _legacyKey = 'session_start_defaults_v1';
-const _lastProviderKey = 'session_start_defaults_last_provider_v1';
-const _claudeKey = 'session_start_defaults_claude_v1';
-const _codexKey = 'session_start_defaults_codex_v1';
-const _antigravityKey = 'session_start_defaults_antigravity_v1';
+const _lastProviderKey = SharedStatePrefs.sessionStartLastProvider;
 
 /// Owns persistence and one-time migration of new-session defaults.
 class SessionStartDefaultsStore {
@@ -27,6 +24,22 @@ class SessionStartDefaultsStore {
     if (legacy?.provider != provider) return null;
     await _migrateLegacy(prefs, legacy!);
     return legacy;
+  }
+
+  /// Read every tab's saved options in a single migration pass.
+  Future<Map<Provider, NewSessionParams>> loadAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _removeObsoleteProjectlessDefaults(prefs);
+    final defaults = {
+      for (final provider in Provider.values)
+        provider: ?_loadScoped(prefs, provider),
+    };
+    final legacy = _decode(prefs.getString(_legacyKey));
+    if (legacy != null && !defaults.containsKey(legacy.provider)) {
+      await _migrateLegacy(prefs, legacy);
+      defaults[legacy.provider] = legacy;
+    }
+    return defaults;
   }
 
   Future<NewSessionParams?> loadInitial() async {
@@ -161,7 +174,7 @@ class SessionStartDefaultsStore {
   Future<void> _removeObsoleteProjectlessDefaults(
     SharedPreferences prefs,
   ) async {
-    for (final key in [_legacyKey, _claudeKey, _codexKey, _antigravityKey]) {
+    for (final key in [_legacyKey, ...Provider.values.map(_keyFor)]) {
       final raw = prefs.getString(key);
       if (raw == null || raw.isEmpty) continue;
       try {
@@ -175,11 +188,8 @@ class SessionStartDefaultsStore {
     }
   }
 
-  String _keyFor(Provider provider) => switch (provider) {
-    Provider.claude => _claudeKey,
-    Provider.codex => _codexKey,
-    Provider.antigravity => _antigravityKey,
-  };
+  String _keyFor(Provider provider) =>
+      SharedStatePrefs.sessionStartDefaults(provider.value);
 
   Provider? _providerFromRaw(String? raw) => Provider.fromValue(raw);
 }
