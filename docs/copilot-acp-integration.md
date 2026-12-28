@@ -44,8 +44,9 @@ including those started in a terminal.
 
 A session that Copilot itself puts in autopilot is reported as `bypassPermissions`,
 because it asks for nothing. When the mode changes, `allow_all` is set to `off` first, so
-that a failure in between never leaves more allowed than before, and the Bridge checks what
-Copilot reports afterwards. A message that arrives during a mode change waits for it.
+that a failure in between never leaves more allowed than both the previous and the
+requested mode (switching out of `plan` can stop at `default` if turning `allow_all` on
+fails), and the Bridge checks what Copilot reports afterwards. A message that arrives during a mode change waits for it.
 When the change fails and leaves the session looser than the mode chosen, the Bridge
 rejects the message before recording it, so the client can send it again. The same goes
 for editing a queued message or sending it at once: it stays as it was, and is not sent

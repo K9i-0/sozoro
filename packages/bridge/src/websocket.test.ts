@@ -15384,7 +15384,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       bridge.close();
     });
 
-    it("says which mode is left when an ACP session cannot switch to auto", async () => {
+    it("says which mode is left when an ACP session cannot switch to auto or another mode", async () => {
       const bridge = new BridgeWebSocketServer({ server: httpServer });
       const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
       const { sessionId, session } = await startClaude(bridge, ws);
@@ -15400,6 +15400,15 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       await flush();
       expect(sent(ws)).toContainEqual(expect.objectContaining({
         errorCode: "auto_mode_unavailable", message: expect.stringContaining("now in default mode"),
+      }));
+
+      ws.send.mockClear();
+      mode = "plan";
+      (bridge as any).handleClientMessage({ type: "set_permission_mode", sessionId, mode: "bypassPermissions" }, ws);
+      await flush();
+      expect(sent(ws)).toContainEqual(expect.objectContaining({
+        errorCode: "set_permission_mode_rejected",
+        message: expect.stringContaining("The session is now in default mode."),
       }));
       bridge.close();
     });

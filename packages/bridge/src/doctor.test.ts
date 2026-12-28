@@ -227,6 +227,8 @@ describe("doctor checks", () => {
       vi.stubEnv("CLAUDE_CODE_USE_BEDROCK", "");
       vi.stubEnv("CLAUDE_CODE_USE_VERTEX", "");
       vi.stubEnv("AWS_REGION", "");
+      vi.stubEnv("SOZORO_COPILOT_BIN", "");
+      vi.stubEnv("CCPOCKET_COPILOT_BIN", "");
     });
 
     afterEach(() => {

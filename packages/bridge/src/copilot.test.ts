@@ -832,7 +832,10 @@ describe("messages during a turn", () => {
     proc.sendInput("read");
     confirm();
     agent.modelCall();
+    await flush();
     proc.sendInput("unread");
+    expect(agent.sent("_session/steering")).toHaveLength(2);
+    expect(agent.sent("_session/steering")[1].id).not.toBe(agent.sent("_session/steering")[0].id);
     agent.modelCall();
     confirm();
     await flush();
@@ -881,6 +884,58 @@ describe("messages during a turn", () => {
     agent.endTurn({ stopReason: "cancelled" });
     await flush();
     expect(agent.prompts()).toEqual(["first"]);
+  });
+
+  it("drops an unread steered message when the user interrupts the turn", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("first");
+    proc.sendInput("steered-unread");
+    await flush();
+    proc.interrupt();
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+    expect(proc.status).toBe("idle");
+  });
+
+  it("drops an unsteered buffered message when the user interrupts the turn", async () => {
+    const agent = new FakeCopilot();
+    agent.steering = undefined;
+    const { proc } = await started(undefined, agent);
+    proc.sendInput("first");
+    proc.sendInput("buffered");
+    proc.interrupt();
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+  });
+
+  it("ignores a late steering confirmation from before interrupt while keeping a later message", async () => {
+    const { agent, proc } = await started();
+    agent.answering = false;
+    proc.sendInput("first");
+    proc.sendInput("before-stop");
+    const steeringReq = agent.sent("_session/steering")[0];
+    expect(steeringReq).toBeDefined();
+    proc.interrupt();
+    proc.sendInput("after-stop");
+    agent.emit("message", {
+      jsonrpc: "2.0", id: steeringReq.id, result: { outcome: "injected" },
+    });
+    await flush();
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "after-stop"]);
+  });
+
+  it("still resends an unread steered message when a denied turn settles as cancelled", async () => {
+    const { agent, proc } = await askingToRun();
+    proc.sendInput("do this instead");
+    await flush();
+    proc.reject("t1");
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["run it", "do this instead"]);
   });
 });
 

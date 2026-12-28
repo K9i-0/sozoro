@@ -627,20 +627,29 @@ export class CopilotProcess
     if (!this.supportsSteering || this.steering || this.steeringRefused) return;
     if (this.cancelRequested || this.denied) return;
     this.steering = true;
-    const { turn } = this;
+    const { turn, interruptCount } = this;
     void this.request(
       STEERING_METHOD,
       { sessionId: this._sessionId, prompt: promptBlocks(next) },
       undefined,
       (result) => {
-        if (this.turn !== turn || result.outcome !== "injected") return;
+        if (
+          this.turn !== turn ||
+          this.interruptCount !== interruptCount ||
+          this.outbox[0] !== next ||
+          result.outcome !== "injected"
+        ) {
+          return;
+        }
         this.outbox.shift();
         this.unread.push(next);
       },
     ).catch(() => {}).then(() => {
       if (this.turn !== turn) return;
       this.steering = false;
-      this.steeringRefused = this.outbox[0] === next;
+      if (this.interruptCount === interruptCount) {
+        this.steeringRefused = this.outbox[0] === next;
+      }
       this.pump();
     });
   }
@@ -727,6 +736,8 @@ export class CopilotProcess
       });
       return;
     }
+    this.outbox = [];
+    this.unread = [];
     this.cancelRequested = true;
     this.flushAssistant();
     // ACP requires open requests to be answered as cancelled.
@@ -1048,7 +1059,7 @@ export class CopilotProcess
     this.changingPermissionMode = true;
     try {
       // Ask for everything first, so that no step in between, and no
-      // failure, leaves more allowed than either mode.
+      // failure, leaves more allowed than both the old and the target mode.
       if (this.state.approval?.current !== "off") {
         await this.setConfigOption(APPROVAL_OPTION, "off");
       }
