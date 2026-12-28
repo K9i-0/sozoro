@@ -14,7 +14,6 @@ import {
   renameCodexSession,
   saveCodexSessionAdditionalWritableRoots,
   saveCodexSessionProfile,
-  type SessionHistoryContentItem,
   type SessionHistoryMessage,
 } from "./sessions-index.js";
 import {
@@ -41,7 +40,7 @@ import {
   type AcpProcess,
 } from "./acp-provider-registry.js";
 import type { AcpSettings } from "./acp-provider.js";
-import { trimAntigravityTranscript } from "./antigravity-transcript.js";
+import { acpTranscriptRow, trimAcpTranscript } from "./acp-transcript.js";
 import { generatedImageResultPaths } from "./antigravity-images.js";
 import type {
   AntigravityCompactionRecord,
@@ -132,15 +131,18 @@ export interface SessionInfo {
   /** IDs only. Automatic retries can arrive long after the history window moved. */
   inputReceipts?: Map<string, number | "queued" | "removed">;
   historyRevision: number;
-  /** Counts recorded user inputs; unlike history entries it is never trimmed or renumbered. */
+  /**
+   * Counts recorded user inputs, without those an agent injects itself. Unlike
+   * history entries it is never trimmed or renumbered.
+   */
   userInputRevision?: number;
   historyLowWatermark: number;
   /** Past conversation loaded from disk on resume (SessionHistoryMessage[]). */
   pastMessages?: unknown[];
   /** Rich replay + live tail, separate from the 100-message chat window. */
-  antigravityTranscript?: SessionHistoryMessage[];
-  /** Set on eviction so transcript reads can verify and prepend older disk rows. */
-  antigravityEvictedDigest?: string;
+  acpTranscript?: SessionHistoryMessage[];
+  /** Set on eviction so transcript reads can verify and prepend older stored rows. */
+  acpEvictedDigest?: string;
   /**
    * True until the first Codex history response consumes the history already
    * loaded during resume. This also distinguishes a loaded empty history from
@@ -2250,7 +2252,7 @@ export class SessionManager {
         msg.type === "context_compaction" ||
         msg.type === "result",
     );
-    const inheritedTranscript = source.antigravityTranscript?.map((item) =>
+    const inheritedTranscript = source.acpTranscript?.map((item) =>
       structuredClone(item),
     );
     if (inheritedMessages.length === 0 && !inheritedTranscript?.length) {
@@ -2262,7 +2264,7 @@ export class SessionManager {
     target.historyEntries = [];
     target.historyRevision = 0;
     target.historyLowWatermark = 1;
-    target.antigravityTranscript = [];
+    target.acpTranscript = [];
     for (const msg of inheritedMessages) {
       const cloned = structuredClone(msg);
       delete (cloned as Record<string, unknown>).historySeq;
@@ -2274,8 +2276,8 @@ export class SessionManager {
       this.appendHistoryToSession(target, cloned);
     }
     if (inheritedTranscript && inheritedTranscript.length > 0) {
-      target.antigravityTranscript = inheritedTranscript;
-      target.antigravityEvictedDigest = source.antigravityEvictedDigest;
+      target.acpTranscript = inheritedTranscript;
+      target.acpEvictedDigest = source.acpEvictedDigest;
     }
     target.olderHistoryDropped = source.olderHistoryDropped;
     return true;
@@ -2422,7 +2424,7 @@ export class SessionManager {
     }
     session.history.push(msg);
     session.historyEntries.push(entry);
-    if (msg.type === "user_input") {
+    if (msg.type === "user_input" && !msg.isMeta && !msg.isSynthetic) {
       session.userInputRevision = (session.userInputRevision ?? 0) + 1;
     }
     if (msg.type === "user_input" && msg.clientMessageId) {
@@ -2434,81 +2436,28 @@ export class SessionManager {
     if (session.provider === "codex" && msg.type === "user_input") {
       session.codexLatestUserInput = msg;
     }
-    if (session.provider === "antigravity") {
-      this.appendAntigravityTranscript(session, msg, replayImagePaths);
+    if (isAcpProvider(session.provider)) {
+      this.appendAcpTranscript(session, msg, replayImagePaths);
     }
     this.trimHistory(session);
     return entry;
   }
 
-  private static readonly MAX_ANTIGRAVITY_TRANSCRIPT = 5000;
+  private static readonly MAX_ACP_TRANSCRIPT = 5000;
 
-  private appendAntigravityTranscript(
+  private appendAcpTranscript(
     session: SessionInfo,
     msg: ServerMessage,
     replayImagePaths?: string[],
   ): void {
-    let item: SessionHistoryMessage | null = null;
-    if (msg.type === "user_input") {
-      item = {
-        role: "user",
-        ...(msg.userMessageUuid ? { uuid: msg.userMessageUuid } : {}),
-        ...(msg.timestamp ? { timestamp: msg.timestamp } : {}),
-        ...(msg.isMeta ? { isMeta: true } : {}),
-        ...(msg.imageCount ? { imageCount: msg.imageCount } : {}),
-        ...(msg.images?.length ? { images: msg.images } : {}),
-        ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
-        content: msg.text,
-      };
-    } else if (msg.type === "assistant") {
-      const blocks: SessionHistoryContentItem[] = msg.message.content.map(
-        (block) =>
-          block.type === "text"
-            ? { ...block }
-            : block.type === "thinking"
-              ? { type: "thinking", thinking: block.thinking }
-              : {
-                  type: "tool_use",
-                  id: block.id,
-                  name: block.name,
-                  input: block.input,
-                },
-      );
-      item = {
-        role: "assistant",
-        uuid: msg.messageUuid ?? msg.message.id,
-        content: blocks,
-      };
-    } else if (msg.type === "tool_result") {
-      item = {
-        role: "tool_result",
-        toolUseId: msg.toolUseId,
-        ...(replayImagePaths ? { imagePaths: replayImagePaths } : {}),
-        ...(msg.toolName ? { toolName: msg.toolName } : {}),
-        ...(msg.images?.length ? { images: msg.images } : {}),
-        content: msg.content,
-      };
-    } else if (msg.type === "context_compaction") {
-      item = {
-        role: "compaction",
-        ...(msg.id ? { uuid: msg.id } : {}),
-        ...(msg.timestamp ? { timestamp: msg.timestamp } : {}),
-        compaction: {
-          ...(msg.trigger ? { trigger: msg.trigger } : {}),
-          ...(msg.preTokens !== undefined ? { preTokens: msg.preTokens } : {}),
-          ...(msg.postTokens !== undefined ? { postTokens: msg.postTokens } : {}),
-          ...(msg.summary ? { summary: msg.summary } : {}),
-        },
-        content: "",
-      };
-    }
+    const item = acpTranscriptRow(msg, replayImagePaths);
     if (!item) return;
-    session.antigravityTranscript ??= [];
-    session.antigravityTranscript.push(item);
-    session.antigravityEvictedDigest = trimAntigravityTranscript(
-      session.antigravityTranscript,
-      session.antigravityEvictedDigest,
-      SessionManager.MAX_ANTIGRAVITY_TRANSCRIPT,
+    session.acpTranscript ??= [];
+    session.acpTranscript.push(item);
+    session.acpEvictedDigest = trimAcpTranscript(
+      session.acpTranscript,
+      session.acpEvictedDigest,
+      SessionManager.MAX_ACP_TRANSCRIPT,
     );
   }
 

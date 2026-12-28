@@ -9,8 +9,10 @@ import {
   rememberCopilotEfforts,
   replaceCopilotEfforts,
 } from "./copilot-config.js";
+import { acpTranscriptRow } from "./acp-transcript.js";
 import {
   COPILOT_AUTH_REQUIRED_MESSAGE,
+  CopilotProcess,
   createCopilotTransport,
   isCopilotAuthError,
 } from "./copilot-process.js";
@@ -20,13 +22,14 @@ import {
   type RecentSessionSearchMatch,
 } from "./recent-session-search.js";
 import type { BridgeWebSocketServer } from "./websocket.js";
-import { normalizeWorktreePath } from "./sessions-index.js";
+import { normalizeWorktreePath, type SessionHistoryMessage } from "./sessions-index.js";
 
 type JsonObject = Record<string, unknown>;
 type AcpRequest = (method: string, params: JsonObject) => Promise<JsonObject>;
 type RecentRequest = Extract<ClientMessage, { type: "list_recent_sessions" }>;
 
 const TASK_TIMEOUT_MS = 20_000;
+const TRANSCRIPT_TIMEOUT_MS = 60_000;
 const MAX_PAGES = 20;
 const LIST_TTL_MS = 15_000;
 /**
@@ -155,6 +158,34 @@ export function listCopilotSessions(
     }
     return entries;
   });
+}
+
+/**
+ * A stored conversation, from what `session/load` replays: the only way ACP
+ * offers to read one. It costs no AI credits and leaves the session as it is,
+ * also when another process has it open.
+ */
+export async function readCopilotTranscript(
+  sessionId: string,
+  cwd: string,
+  options: ShortLivedOptions = {},
+): Promise<SessionHistoryMessage[]> {
+  const rows: SessionHistoryMessage[] = [];
+  const copilot = new CopilotProcess(options);
+  copilot.on("message", (message) => {
+    const row = acpTranscriptRow(message);
+    if (row) rows.push(row);
+  });
+  // Stopping it rejects the wait.
+  const timer = setTimeout(() => copilot.stop(), options.timeoutMs ?? TRANSCRIPT_TIMEOUT_MS);
+  try {
+    copilot.start(cwd, { sessionId });
+    await copilot.waitUntilReady();
+    return rows;
+  } finally {
+    clearTimeout(timer);
+    copilot.stop();
+  }
 }
 
 /** Recent-session row in the shape the session list sends to clients. */

@@ -26,6 +26,9 @@ import { workspaceForRuntimeSession } from "../workspaces.js";
 import { handleStart } from "./session-start.js";
 import { stopSessionAndNotify } from "./session-catalog.js";
 
+const NEW_MESSAGE_MESSAGE =
+  "Handoff cancelled: the original session got a new message and goes on";
+
 /** How long a running turn may take to stop after the interrupt. */
 const INTERRUPT_WAIT_MS = 15_000;
 /** How long the note request may take to start a turn. */
@@ -118,14 +121,23 @@ export async function handleHandoffSession(
     // Read while the source is alive: Codex history comes from its
     // app-server. Reading before the note turn also keeps the note request
     // and its reply out of the conversation given to the target.
+    const before = inputVersion(session);
     let history: SessionHistoryMessage[] = [];
     try {
       history = await sessionTranscriptMessages(server, session);
     } catch (err) {
       console.warn(`[ws] handoff: could not read the transcript: ${err}`);
     }
+    // Reading can take a while, and the transcript lacks what came meanwhile.
+    if (gotInputSince(session, before)) {
+      fail(NEW_MESSAGE_MESSAGE);
+      return;
+    }
 
-    const note = await requestHandoffNote(server, session, target, ws);
+    const noteRequestId = randomUUID();
+    const note = await requestHandoffNote(server, session, target, ws, noteRequestId);
+    // The request itself is no message the target would miss.
+    if (typeof session.inputReceipts?.get(noteRequestId) === "number") before.revision++;
     if (note.kind === "cancelled") {
       fail("Handoff cancelled: the handoff note was interrupted");
       return;
@@ -150,8 +162,6 @@ export async function handleHandoffSession(
         console.warn(`[ws] could not save the transcript: ${err}`);
       }
     }
-    const inputRevision = session.userInputRevision ?? 0;
-    const queued = queuedInputVersion(session);
     const prompt = buildHandoffPrompt({
       source: session.provider,
       target,
@@ -177,6 +187,11 @@ export async function handleHandoffSession(
     // These agents sign in and open their session after `handleStart`. Until
     // then the handoff can be called off, and the target must not have begun.
     const promptWhenReady = isAcpProvider(target);
+    // The client switches to the target as soon as it is created.
+    if (gotInputSince(session, before)) {
+      fail(NEW_MESSAGE_MESSAGE);
+      return;
+    }
     const newSessionId = await handleStart(
       server,
       {
@@ -244,11 +259,8 @@ export async function handleHandoffSession(
     // another device for example. Two agents must not work on the project, so
     // the one that has the message goes on. The history cannot tell: it is
     // short, and a Codex history read numbers its entries anew.
-    const wroteMeanwhile =
-      (session.queuedInput && queuedInputVersion(session) !== queued) ||
-      (session.userInputRevision ?? 0) !== inputRevision;
-    if (wroteMeanwhile) {
-      stopTarget("Handoff cancelled: the original session got a new message and goes on");
+    if (gotInputSince(session, before)) {
+      stopTarget(NEW_MESSAGE_MESSAGE);
       return;
     }
     if (name) void persistSessionName(server, newSessionId, name);
@@ -270,9 +282,24 @@ export async function handleHandoffSession(
   }
 }
 
-/** Changes when the user queues or edits a message, not when it is rescheduled. */
-function queuedInputVersion({ queuedInput }: SessionInfo): string | undefined {
-  return queuedInput && `${queuedInput.itemId} ${queuedInput.updatedAt}`;
+interface InputVersion {
+  revision: number;
+  /** Changes when the user queues or edits a message, not when it is rescheduled. */
+  queued: string | undefined;
+}
+
+function inputVersion({ userInputRevision, queuedInput }: SessionInfo): InputVersion {
+  return {
+    revision: userInputRevision ?? 0,
+    queued: queuedInput && `${queuedInput.itemId} ${queuedInput.updatedAt}`,
+  };
+}
+
+/** A queued message that is gone has been sent, or withdrawn by the user. */
+function gotInputSince(session: SessionInfo, before: InputVersion): boolean {
+  const now = inputVersion(session);
+  return now.revision !== before.revision ||
+    (now.queued !== undefined && now.queued !== before.queued);
 }
 
 async function isReadyInTime(ready: Promise<void>): Promise<boolean> {
@@ -377,6 +404,7 @@ async function requestHandoffNote(
   session: SessionInfo,
   target: Provider,
   ws: WebSocket,
+  clientMessageId: string,
 ): Promise<NoteOutcome> {
   if (!isSessionIdle(session)) {
     return { kind: "unavailable", reason: "the session is not idle" };
@@ -391,7 +419,6 @@ async function requestHandoffNote(
     return { kind: "unavailable", reason: "input is queued" };
   }
 
-  const clientMessageId = randomUUID();
   await server.handleClientMessage(
     {
       type: "input",

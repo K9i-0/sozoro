@@ -342,8 +342,8 @@ vi.mock("./session.js", async (importOriginal) => ({
         message,
       }));
       target.historyRevision = target.historyEntries.length;
-      if (source.antigravityTranscript) {
-        target.antigravityTranscript = [...source.antigravityTranscript];
+      if (source.acpTranscript) {
+        target.acpTranscript = [...source.acpTranscript];
       }
       return true;
     }
@@ -2171,7 +2171,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         Object.setPrototypeOf(joined, Object.prototype);
 
         // 4. get_session_transcript returns provider: "antigravity" with untrimmed transcript
-        createdSession.antigravityTranscript = Array.from({ length: 120 }, (_, i) => ({
+        createdSession.acpTranscript = Array.from({ length: 120 }, (_, i) => ({
           role: "user",
           content: [{ type: "text", text: `turn ${i}` }],
         }));
@@ -14373,7 +14373,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           },
         },
       ];
-      session.antigravityTranscript = [
+      session.acpTranscript = [
         { role: "user", uuid: "u1", content: "Hello Antigravity" },
         {
           role: "assistant",
@@ -14501,7 +14501,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           },
         });
         expect(forkedSession.history).toHaveLength(2);
-        expect(forkedSession.antigravityTranscript).toHaveLength(2);
+        expect(forkedSession.acpTranscript).toHaveLength(2);
 
         // Store metadata copied for future resumes.
         const storedFork = ctx.store.get("agy-forked-2");

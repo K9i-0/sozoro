@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  restoreAntigravityTranscript,
-  trimAntigravityTranscript,
-} from "./antigravity-transcript.js";
+  restoreAcpTranscript,
+  trimAcpTranscript,
+} from "./acp-transcript.js";
 import type { SessionHistoryMessage } from "./sessions-index.js";
 
 const prompt = (content: string): SessionHistoryMessage => ({ role: "user", content });
@@ -11,7 +11,7 @@ const reply = (text: string): SessionHistoryMessage => ({
   content: [{ type: "text", text }],
 });
 
-describe("Antigravity transcript overflow", () => {
+describe("ACP transcript overflow", () => {
   it("joins repeated prompts by ordered utterances even when disk and ACP group tools differently", () => {
     const tool = { type: "tool_use", id: "one", name: "Read", input: {} };
     const result: SessionHistoryMessage = { role: "tool_result", toolUseId: "one", content: "ok" };
@@ -33,9 +33,9 @@ describe("Antigravity transcript overflow", () => {
       next,
       reply("outdated"),
     ];
-    const digest = trimAntigravityTranscript(live, undefined, 4);
+    const digest = trimAcpTranscript(live, undefined, 4);
     expect(live).toHaveLength(3);
-    expect(restoreAntigravityTranscript(stored, live, digest!)).toEqual([
+    expect(restoreAcpTranscript(stored, live, digest!)).toEqual([
       ...stored.slice(0, 3), next, reply("second"), prompt("only in memory"),
     ]);
     for (const invalid of [
@@ -44,7 +44,7 @@ describe("Antigravity transcript overflow", () => {
       [start, reply("first"), prompt("different join")],
       [start, reply("missing or changed text"), next],
     ]) {
-      expect(restoreAntigravityTranscript(invalid, live, digest!)).toEqual(live);
+      expect(restoreAcpTranscript(invalid, live, digest!)).toEqual(live);
     }
   });
 
@@ -56,17 +56,34 @@ describe("Antigravity transcript overflow", () => {
     let digest: string | undefined;
     for (const message of stored) {
       live.push(message);
-      digest = trimAntigravityTranscript(live, digest, 5_000);
+      digest = trimAcpTranscript(live, digest, 5_000);
     }
     expect(live.length).toBeLessThanOrEqual(5_000);
-    expect(restoreAntigravityTranscript(stored, live, digest!)).toEqual(stored);
+    expect(restoreAcpTranscript(stored, live, digest!)).toEqual(stored);
+  });
+
+  it("joins inside a tool batch longer than the lookahead by its ids", () => {
+    const tools = Array.from({ length: 400 }, (_, n): SessionHistoryMessage[] => [
+      { role: "assistant", content: [{ type: "tool_use", id: `t${n}`, name: "Read", input: {} }] },
+      { role: "tool_result", toolUseId: `t${n}`, content: "ok" },
+    ]).flat();
+    const whole = [prompt("start"), ...tools, reply("done")];
+    // Also while the batch is still the last thing that happened.
+    for (const [stored, limit] of [[whole, 500], [whole, 501], [whole.slice(0, -1), 500]] as const) {
+      const live = [...stored];
+      const digest = trimAcpTranscript(live, undefined, limit);
+      expect(restoreAcpTranscript([...stored], live, digest!)).toEqual(stored);
+      // Without a common id nothing is shown twice, and the live rows stay.
+      const renamed = stored.map((row) => ({ ...row, toolUseId: undefined, content: row.role === "assistant" && row !== whole.at(-1) ? [] : row.content }));
+      expect(restoreAcpTranscript(renamed, live, digest!)).toEqual([stored[0], ...live]);
+    }
   });
 
   it("can restore a very long single turn, including an unflushed tail", () => {
     const stored = [prompt("start"), reply("one"), reply("two"), reply("three")];
     const live = [...stored, reply("still in progress")];
-    const digest = trimAntigravityTranscript(live, undefined, 3);
-    expect(restoreAntigravityTranscript(stored, live, digest!)).toEqual([
+    const digest = trimAcpTranscript(live, undefined, 3);
+    expect(restoreAcpTranscript(stored, live, digest!)).toEqual([
       ...stored, reply("still in progress"),
     ]);
   });

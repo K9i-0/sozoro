@@ -54,6 +54,7 @@ import {
   handoffTimings,
   persistSessionName,
 } from "./websocket/handlers/session-handoff.js";
+import { acpProvider } from "./acp-provider-registry.js";
 import { AntigravityProcess } from "./antigravity-process.js";
 import { CodexProcess } from "./codex-process.js";
 import { CopilotProcess } from "./copilot-process.js";
@@ -103,6 +104,8 @@ function setup(overrides: Record<string, unknown> = {}) {
           clientMessageId: msg.clientMessageId,
         },
       });
+      session.userInputRevision = (session.userInputRevision ?? 0) + 1;
+      session.inputReceipts = new Map([[msg.clientMessageId, seq]]);
       reply(seq);
     }),
     antigravityStore: { setName: vi.fn() },
@@ -419,6 +422,7 @@ describe("handleHandoffSession", () => {
 
   it("goes on in the source when the target is stopped while it starts", async () => {
     const { server, ws, sent, sessions } = setup();
+    vi.spyOn(acpProvider("copilot"), "catalog").mockResolvedValueOnce({ permissionModes: ["default"] } as any);
     let interrupted = false;
     const process = Object.assign(Object.create(CopilotProcess.prototype), {
       admitInput: () => ({ refused: undefined, get interrupted() { return interrupted; } }),
@@ -435,6 +439,32 @@ describe("handleHandoffSession", () => {
     expect(server.handleClientMessage.mock.calls.map(([message]: any) => message.sessionId))
       .not.toContain("s-2");
     expect(sent.at(-1)).toMatchObject({ sessionId: "s-1", errorCode: "handoff_failed" });
+  });
+
+  it.each([
+    ["its transcript is read", 0],
+    ["it writes the note", 1],
+    ["the transcript is saved", 1],
+  ])("goes on in the source when it gets a message while %s", async (moment, requests) => {
+    const { server, session, ws, sent } = setup();
+    const arrive = () => { session.userInputRevision = (session.userInputRevision ?? 0) + 1; };
+    if (requests === 0) {
+      transcriptMock.mockImplementation(async () => { arrive(); return []; });
+    } else if (moment === "it writes the note") {
+      const answer = server.handleClientMessage.getMockImplementation()!;
+      server.handleClientMessage.mockImplementation(async (msg: any) => { await answer(msg); arrive(); });
+    } else {
+      writeTranscriptMock.mockImplementationOnce(async () => { arrive(); return "/tmp/t.md"; });
+    }
+    await handleHandoffSession(
+      server,
+      { type: "handoff_session", sessionId: "s-1", targetProvider: "codex" },
+      ws,
+    );
+    expect(sent.at(-1)).toMatchObject({ sessionId: "s-1", errorCode: "handoff_failed" });
+    expect(server.handleClientMessage).toHaveBeenCalledTimes(requests);
+    expect(handleStartMock).not.toHaveBeenCalled();
+    expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
   });
 
   it("goes on in the source when it gets a message while the target starts", async () => {

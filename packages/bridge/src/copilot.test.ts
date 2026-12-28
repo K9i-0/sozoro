@@ -21,6 +21,7 @@ import {
   copilotRecentSessions,
   fetchCopilotCatalog,
   listCopilotSessions,
+  readCopilotTranscript,
 } from "./copilot-sessions.js";
 
 type Json = Record<string, any>;
@@ -1437,6 +1438,47 @@ describe("stored sessions", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("stored conversations", () => {
+  const chunk = (sessionUpdate: string, text: string, messageId?: string): Json => ({
+    sessionUpdate, messageId, content: { type: "text", text },
+  });
+
+  it("reads one without a prompt and stops the CLI", async () => {
+    const agent = new FakeCopilot();
+    agent.replay = [
+      chunk("user_message_chunk", "look"),
+      chunk("agent_thought_chunk", "hm", "m1"),
+      { sessionUpdate: "tool_call", toolCallId: "t1", kind: "execute", title: "ls", status: "pending", rawInput: { command: "ls" } },
+      { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "content", content: { type: "text", text: "a.txt" } }] },
+      chunk("agent_message_chunk", "one file", "m2"),
+    ];
+    expect(await readCopilotTranscript("s9", "/work", { createTransport: () => agent })).toMatchObject([
+      { role: "user", content: "look" },
+      { role: "assistant", content: [{ type: "thinking", thinking: "hm" }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] },
+      { role: "tool_result", toolUseId: "t1", toolName: "Bash", content: "a.txt" },
+      { role: "assistant", content: [{ type: "text", text: "one file" }] },
+    ]);
+    expect(agent.cwd).toBe("/work");
+    expect(agent.written.map(({ method }) => method)).toEqual(["initialize", "session/load"]);
+    expect(agent.stopped).toBe(true);
+  });
+
+  it("fails when the CLI refuses or does not answer", async () => {
+    const refusing = new FakeCopilot();
+    refusing.failures["session/load"] = { code: -32002, message: "Resource not found" };
+    await expect(readCopilotTranscript("s9", "/work", { createTransport: () => refusing }))
+      .rejects.toThrow("Resource not found");
+    expect(refusing.stopped).toBe(true);
+
+    const silent = new FakeCopilot();
+    silent.answering = false;
+    await expect(readCopilotTranscript("s9", "/work", { createTransport: () => silent, timeoutMs: 10 }))
+      .rejects.toThrow();
+    expect(silent.stopped).toBe(true);
   });
 });
 

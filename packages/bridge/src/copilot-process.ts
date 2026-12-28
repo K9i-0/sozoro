@@ -241,6 +241,7 @@ export class CopilotProcess
   private exited = false;
   private replaying = false;
   private replayedUserTurns = 0;
+  private replayedMessages = 0;
 
   private turnActive = false;
   private cancelRequested = false;
@@ -1447,7 +1448,11 @@ export class CopilotProcess
       type: "assistant",
       message: {
         // A flush can split one message; both parts need an id of their own.
-        id: `copilot:${messageId ?? "notice"}:${randomUUID()}`,
+        // Every replay gives the same ids: a transcript is read page by page,
+        // and each page can come from another replay.
+        id: `copilot:${messageId ?? "notice"}:${
+          this.replaying ? `replay-${++this.replayedMessages}` : randomUUID()
+        }`,
         role: "assistant",
         content,
         model: this.model ?? "copilot",

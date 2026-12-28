@@ -77,10 +77,27 @@ until the session ends.
 - No plan usage or cost.
 - Renaming lasts only while a session runs: ACP cannot rename a stored session.
 - A resumed session shows the last 100 history entries, and no images the user had sent.
-- The transcript view is empty, and a handoff from Copilot passes on the note without the
-  conversation.
+- The transcript of a resumed session has no images and no slash commands, because Copilot
+  does not replay them, and compactions are not marked.
 - `namedOnly` lists no Copilot sessions: ACP does not say which titles a user chose.
 - Not verified on Windows or Linux.
+
+## Transcript
+
+The transcript view and a handoff from Copilot use what the CLI reports over ACP. The Bridge
+keeps every message of a running session, up to 5,000 (`SessionInfo.acpTranscript`). A
+resumed session starts with the whole stored conversation, because `session/load` replays
+all of it, also the part before a compaction.
+
+`readCopilotTranscript` reads a stored conversation without resuming it: a second CLI process
+loads the session, and is stopped once the replay is complete. The Bridge uses it for the older
+messages of a session that has more than 5,000. If the two parts do not fit together, which
+slash commands can cause, only the messages the Bridge holds are shown. With Copilot 1.0.129
+this takes about two seconds, costs no AI credits, and changes nothing in the stored session,
+even while another process has it open.
+
+Copilot also writes `session-state/<id>/events.jsonl`. The Bridge does not read it: the format
+is not documented, and ACP gives the same conversation.
 
 ## Behavior the adapter works around
 
@@ -110,6 +127,6 @@ response, not part of ACP. Recheck this table when the CLI changes.
 - `packages/bridge/src/copilot-cli.ts`: executable, detection and environment
 - `packages/bridge/src/copilot-config.ts`: settings and permission modes
 - `packages/bridge/src/copilot-process.ts`: one session
-- `packages/bridge/src/copilot-sessions.ts`: models and recent sessions
+- `packages/bridge/src/copilot-sessions.ts`: models, recent sessions and stored conversations
 - `packages/bridge/src/copilot.test.ts`, `copilot-bridge.test.ts`: tests against stand-ins
   for the CLI

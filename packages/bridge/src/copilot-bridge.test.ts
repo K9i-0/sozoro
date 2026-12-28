@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { trimAcpTranscript } from "./acp-transcript.js";
 import { PinStore } from "./pin-store.js";
+import { buildHandoffPrompt } from "./session-handoff.js";
 import { SharedStateStore } from "./shared-state-store.js";
+import { sessionTranscriptMessages } from "./websocket/session-history.js";
 import { BridgeWebSocketServer } from "./websocket.js";
 
 type Json = Record<string, any>;
@@ -495,5 +498,93 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
     send({ type: "resume_session", provider: "copilot", sessionId: row.sessionId, projectPath: project, permissionMode: "acceptEdits" });
     const resumed = await next(created, from);
     expect((bridge.sessionManager.get(resumed.sessionId)!.process as any).permissionMode).toBe("default");
+  });
+
+  describe("transcript", () => {
+    const say = async (sessionId: string, text: string) => {
+      const from = sent.length;
+      send({ type: "input", sessionId, text });
+      await next((message) => message.type === "result", from);
+    };
+    const transcript = async (sessionId: string) => {
+      const from = sent.length;
+      send({ type: "get_session_transcript", sessionId, requestId: "transcript-1" });
+      return next((message) => message.type === "session_transcript", from);
+    };
+    const words = (messages: Json[]) =>
+      messages.map(({ role, content }) => `${role}: ${typeof content === "string" ? content : content[0].text}`);
+
+    it("has the whole conversation, running or resumed", async () => {
+      const { sessionId, id } = await stored(false);
+      await say(sessionId, "more");
+      const all = ["user: go", "assistant: did go env:undefined", "user: more", "assistant: did more env:undefined"];
+      expect(await transcript(sessionId)).toMatchObject({ provider: "copilot", total: 4 });
+      expect(words((await transcript(sessionId)).messages)).toEqual(all);
+
+      send({ type: "stop_session", sessionId });
+      await vi.waitFor(() => expect(bridge.sessionManager.get(sessionId)).toBeUndefined());
+      const from = sent.length;
+      send({ type: "resume_session", provider: "copilot", sessionId: id, projectPath: project });
+      const resumed = await next(created, from);
+      expect(words((await transcript(resumed.sessionId)).messages)).toEqual([
+        "user: go", "assistant: did go", "user: more", "assistant: did more",
+      ]);
+    });
+
+    it("keeps what the chat window drops, and says so", async () => {
+      const { sessionId } = await stored(false);
+      const session = bridge.sessionManager.get(sessionId)!;
+      for (let i = 0; i < 100; i++) {
+        session.process.emit("message", { type: "user_input", text: `turn ${i}` });
+      }
+      expect(JSON.stringify(session.history)).not.toContain("did go");
+      const from = sent.length;
+      send({ type: "get_history", sessionId });
+      expect(await next((message) => message.type === "history", from)).toMatchObject({ olderHistoryAvailable: true });
+      expect(await transcript(sessionId)).toMatchObject({ total: 102 });
+    });
+
+    it("gives a handoff the conversation and not only the note", async () => {
+      const { sessionId } = await stored(false);
+      const prompt = buildHandoffPrompt({
+        source: "copilot",
+        target: "claude",
+        note: "All done.",
+        history: await sessionTranscriptMessages(bridge, bridge.sessionManager.get(sessionId)!),
+      });
+      expect(prompt).toContain("The whole conversation, oldest first.");
+      expect(prompt).toContain("### User\n\ngo");
+      expect(prompt).toContain("### GitHub Copilot\n\ndid go");
+    });
+
+    it("keeps what comes after the reading out of it", async () => {
+      const { sessionId } = await stored(false);
+      const session = bridge.sessionManager.get(sessionId)!;
+      const before = await sessionTranscriptMessages(bridge, session);
+      session.process.emit("message", { type: "user_input", text: "Write a handoff note" });
+      expect(words(before as Json[])).toEqual(["user: go", expect.stringContaining("did go")]);
+      expect(session.acpTranscript).toHaveLength(before.length + 1);
+    });
+
+    it("reads what a very long session no longer holds from the CLI", async () => {
+      const { id } = await stored();
+      const from = sent.length;
+      send({ type: "resume_session", provider: "copilot", sessionId: id, projectPath: project });
+      const { sessionId } = await next(created, from);
+      const session = bridge.sessionManager.get(sessionId)!;
+      session.process.emit("message", { type: "user_input", text: "latest" });
+      session.acpEvictedDigest = trimAcpTranscript(session.acpTranscript!, undefined, 1);
+      expect(session.acpTranscript).toHaveLength(1);
+      expect(words(await sessionTranscriptMessages(bridge, session) as Json[])).toEqual([
+        "user: go", "assistant: did go", "user: latest",
+      ]);
+      // Pages are compared row by row, and each comes from its own replay.
+      expect(await sessionTranscriptMessages(bridge, session))
+        .toEqual(await sessionTranscriptMessages(bridge, session));
+
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      rmSync(join(dir, "sessions.json"));
+      expect(words(await sessionTranscriptMessages(bridge, session) as Json[])).toEqual(["user: latest"]);
+    });
   });
 });

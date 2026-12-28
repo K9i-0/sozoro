@@ -13,9 +13,10 @@ resumed later.
 
 ## Why a prompt and not native history
 
-All three agents can be read: `sessionTranscriptMessages` returns the
-conversation of any running session as `SessionHistoryMessage[]`. Writing is
-what differs.
+Every agent can be read: `sessionTranscriptMessages` returns the
+conversation of any running session as `SessionHistoryMessage[]`, for GitHub
+Copilot from what it reports over ACP
+([details](copilot-acp-integration.md#transcript)). Writing is what differs.
 
 | Target | Way to give it earlier history | Used |
 | --- | --- | --- |
