@@ -119,6 +119,8 @@ Future<SettingsCubit> _settings(
   return cubit;
 }
 
+typedef _Resolution = ({SessionLinkResolutionStatus status, String? sessionId});
+
 Widget _app(Widget child) => MaterialApp(
   theme: AppTheme.lightTheme,
   localizationsDelegates: appLocalizationsDelegates,
@@ -277,6 +279,120 @@ void main() {
       expect(queued(), ['claude']);
     });
 
+    test('a handover to it is a start of it', () {
+      expect(
+        ClientMessage.handoffSession(
+          's1',
+          target: Provider.copilot,
+        ).providerToStart,
+        Provider.copilot,
+      );
+    });
+
+    test('a start that was on its way is not repeated once off', () async {
+      final settings = await _settings({
+        'settings_show_copilot_tab': true,
+      }, bridge);
+      await peer.announce(_copilotBridge);
+      for (final provider in ['copilot', 'claude']) {
+        bridge.resumeSession('$provider-1', '/repo', provider: provider);
+      }
+      await pumpEventQueue();
+      expect(peer.of('resume_session'), hasLength(2));
+
+      settings.setAgentEnabled(Provider.copilot, false);
+      await peer.drop();
+      expect(bridge.offlinePendingActions.map((a) => a.provider), ['claude']);
+    });
+
+    test('a start is withdrawn while the queue is being sent', () async {
+      final settings = await _settings({
+        'settings_show_copilot_tab': true,
+      }, bridge);
+      for (final provider in ['copilot', 'claude']) {
+        bridge.resumeSession('$provider-1', '/repo', provider: provider);
+      }
+      await pumpEventQueue();
+      bool isQueued() =>
+          bridge.debugQueuedMessageTypes.contains('resume_session');
+      expect(isQueued(), isTrue);
+
+      final announced = peer.announce(_copilotBridge);
+      // The queue is taken over for sending, then saved, then sent.
+      await bridge.sessionList.first;
+      while (isQueued()) {
+        await Future<void>.microtask(() {});
+      }
+      settings.setAgentEnabled(Provider.copilot, false);
+      await announced;
+      expect(peer.of('resume_session').map((message) => message['provider']), [
+        'claude',
+      ]);
+    });
+
+    test('a start saved by an earlier run is not sent once off', () async {
+      SharedPreferences.setMockInitialValues({});
+      final earlier = _Peer();
+      earlier.bridge.setEnabledOptInProviders({Provider.copilot});
+      for (final provider in ['copilot', 'claude']) {
+        earlier.bridge.resumeSession(
+          '$provider-1',
+          '/repo',
+          provider: provider,
+        );
+      }
+      await pumpEventQueue();
+      earlier.bridge.dispose();
+
+      final later = _Peer();
+      addTearDown(later.bridge.dispose);
+      await pumpEventQueue();
+      expect(later.bridge.offlinePendingActions, hasLength(2));
+      await later.announce(_copilotBridge);
+      expect(later.of('resume_session').map((message) => message['provider']), [
+        'claude',
+      ]);
+    });
+
+    test('a link finds only its running sessions while it is off', () async {
+      Future<_Resolution> resolve(String id) async {
+        final result = await bridge.resolveSessionLink(id, provider: 'copilot');
+        final message = result.resolution!;
+        return (status: message.status, sessionId: message.bridgeSessionId);
+      }
+
+      // Tapped before the first session list of the connection.
+      final running = resolve('stored-1');
+      await pumpEventQueue();
+      await peer.announce(
+        _copilotBridge,
+        sessions: [
+          {
+            'id': 'bridge-1',
+            'provider': 'copilot',
+            'projectPath': '/repo',
+            'claudeSessionId': 'stored-1',
+            'status': 'idle',
+            'createdAt': '2026-12-01T00:00:00Z',
+            'lastActivityAt': '2026-12-01T00:00:00Z',
+            'gitBranch': 'main',
+            'lastMessage': '',
+          },
+        ],
+      );
+      const live = (
+        status: SessionLinkResolutionStatus.live,
+        sessionId: 'bridge-1',
+      );
+      expect(await running, live);
+      expect(await resolve('bridge-1'), live);
+      expect(await resolve('stored-2'), (
+        status: SessionLinkResolutionStatus.unavailable,
+        sessionId: null,
+      ));
+      expect(peer.of('resolve_session_link'), isEmpty);
+    });
+
     test('its pins are kept from a Bridge that predates it', () async {
       await _settings({'settings_show_copilot_tab': true}, bridge);
       bridge.setPinnedRecentSessions([
@@ -383,6 +499,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.state.isProviderEnabled(Provider.copilot), isTrue);
       expect(settings.state.isProviderEnabled(Provider.claude), isTrue);
+
+      // The order of the tabs names it for as long as the CLI is there.
+      final named = find.textContaining(', Copilot');
+      expect(named, findsOneWidget);
+      fake.detected = false;
+      fake.publishSessionList();
+      await tester.pumpAndSettle();
+      expect(named, findsNothing);
+      expect(copilot, findsOneWidget);
     });
   });
 

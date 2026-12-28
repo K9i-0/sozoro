@@ -30,6 +30,21 @@ class AgentsSettingsSection extends StatelessWidget {
   final SettingsState state;
   final SettingsVisibility visibility;
 
+  /// Follows the Bridge, which can detect a CLI while this screen is open.
+  @override
+  Widget build(BuildContext context) => StreamBuilder(
+    stream: _maybeBridge(context)?.sessionList,
+    builder: (context, _) =>
+        _AgentsSettingsContent(state: state, visibility: visibility),
+  );
+}
+
+class _AgentsSettingsContent extends StatelessWidget {
+  const _AgentsSettingsContent({required this.state, required this.visibility});
+
+  final SettingsState state;
+  final SettingsVisibility visibility;
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -38,10 +53,10 @@ class AgentsSettingsSection extends StatelessWidget {
     final sessions = context.watch<SessionListCubit?>();
     final hasSessionOptions = visibility.codexEnabled;
     final bridge = _maybeBridge(context);
-    final usable = detectedAgents(
-      agents,
-      isDetected: (agent) => bridge?.supportsProvider(agent) ?? false,
-    );
+    bool isDetected(NewSessionTab agent) =>
+        bridge?.supportsProvider(agent) ?? false;
+    final listed = listedAgents(enabled: agents, isDetected: isDetected);
+    final usable = detectedAgents(agents, isDetected: isDetected);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -49,47 +64,33 @@ class AgentsSettingsSection extends StatelessWidget {
           children: [
             SettingsItem(
               id: SettingsEntryIds.enabledAgents,
-              // The Bridge can detect a CLI while this screen is open.
-              child: StreamBuilder(
-                stream: bridge?.sessionList,
-                builder: (context, _) {
-                  final listed = listedAgents(
-                    enabled: agents,
-                    isDetected: (agent) =>
-                        bridge?.supportsProvider(agent) ?? false,
-                  );
-                  return SettingsControlTile(
-                    icon: Icons.smart_toy_rounded,
-                    title: l.settingsEnabledAgents,
-                    description: l.optionalCliTabsSubtitle(
-                      listed
-                          .where((p) => p.isOptional)
-                          .map((p) => p.cliLabel)
-                          .join(' / '),
-                    ),
-                    control: FittingSegments<NewSessionTab>(
-                      key: const ValueKey('enabled_agents_selector'),
-                      multiSelectionEnabled: true,
-                      options: [
-                        for (final agent in listed)
-                          (
-                            value: agent,
-                            label: agent.label,
-                            labelKey: ValueKey('enabled_agent_${agent.value}'),
-                          ),
-                      ],
-                      selected: agents.toSet(),
-                      onSelectionChanged: (selection) {
-                        for (final agent in listed) {
-                          cubit.setAgentEnabled(
-                            agent,
-                            selection.contains(agent),
-                          );
-                        }
-                      },
-                    ),
-                  );
-                },
+              child: SettingsControlTile(
+                icon: Icons.smart_toy_rounded,
+                title: l.settingsEnabledAgents,
+                description: l.optionalCliTabsSubtitle(
+                  listed
+                      .where((p) => p.isOptional)
+                      .map((p) => p.cliLabel)
+                      .join(' / '),
+                ),
+                control: FittingSegments<NewSessionTab>(
+                  key: const ValueKey('enabled_agents_selector'),
+                  multiSelectionEnabled: true,
+                  options: [
+                    for (final agent in listed)
+                      (
+                        value: agent,
+                        label: agent.label,
+                        labelKey: ValueKey('enabled_agent_${agent.value}'),
+                      ),
+                  ],
+                  selected: agents.toSet(),
+                  onSelectionChanged: (selection) {
+                    for (final agent in listed) {
+                      cubit.setAgentEnabled(agent, selection.contains(agent));
+                    }
+                  },
+                ),
               ),
             ),
             if (visibility.multipleAgents)

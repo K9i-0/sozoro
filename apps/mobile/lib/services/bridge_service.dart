@@ -295,18 +295,19 @@ class BridgeService implements BridgeServiceBase {
   Future<void> _dropQueuedStartsOfTurnedOffProviders() async {
     await _ensureOfflineQueueRestored();
     if (_disposed) return;
-    bool matches(ClientMessage message) {
-      final provider = message.providerToStart;
-      return provider != null && !_isTurnedOn(provider);
-    }
-
-    if (!_messageQueue.any(matches) && !_flushingMessageQueue.any(matches)) {
+    if (!_messageQueue.any(_startsTurnedOffProvider) &&
+        !_flushingMessageQueue.any(_startsTurnedOffProvider)) {
       return;
     }
-    _messageQueue.removeWhere(matches);
-    _flushingMessageQueue.removeWhere(matches);
+    _messageQueue.removeWhere(_startsTurnedOffProvider);
+    _flushingMessageQueue.removeWhere(_startsTurnedOffProvider);
     _publishOfflinePendingActions();
     await _persistOfflinePendingMessages();
+  }
+
+  bool _startsTurnedOffProvider(ClientMessage message) {
+    final provider = message.providerToStart;
+    return provider != null && !_isTurnedOn(provider);
   }
 
   /// A CLI was added/removed, or the first page was requested before the
@@ -3236,11 +3237,17 @@ class BridgeService implements BridgeServiceBase {
     }
     _inFlightPendingMessages.clear();
     var didAdd = false;
+    var didDrop = false;
     for (final message in messages) {
+      // Sent while its agent was on. Do not repeat it now that it is off.
+      if (_startsTurnedOffProvider(message)) {
+        didDrop = true;
+        continue;
+      }
       didAdd = _addQueuedMessageIfAbsent(message) || didAdd;
     }
     _publishOfflinePendingActions();
-    if (didAdd) {
+    if (didAdd || didDrop) {
       unawaited(_persistOfflinePendingMessages());
     }
   }
@@ -3263,7 +3270,9 @@ class BridgeService implements BridgeServiceBase {
   }
 
   Future<void> _flushMessageQueueAsync() async {
-    await _ensureOfflineQueueRestored();
+    // A queue saved by an earlier run can hold starts of an agent that has
+    // been turned off since.
+    await _dropQueuedStartsOfTurnedOffProviders();
     if (_disposed ||
         _messageQueue.isEmpty ||
         !isConnected ||
@@ -3292,8 +3301,9 @@ class BridgeService implements BridgeServiceBase {
       _publishOfflinePendingActions();
       for (final msg in readyToSend) {
         if (generation != _offlineQueueGeneration) return;
+        // Withdrawn while an earlier message was being sent.
+        if (!_flushingMessageQueue.contains(msg)) continue;
         if (msg.type == 'input') {
-          if (!_flushingMessageQueue.contains(msg)) continue;
           final inputKey = offlineMessageDedupeKey(msg);
           if (inputKey != null) {
             _trackInFlightInputMessage(msg);
@@ -3934,6 +3944,14 @@ class BridgeService implements BridgeServiceBase {
     if (!await _waitForConnection(deadline)) {
       return const SessionLinkResolveResult.unavailable();
     }
+    final linkedProvider = Provider.fromValue(provider);
+    if (linkedProvider != null && !_isTurnedOn(linkedProvider)) {
+      return _resolveSessionLinkOfTurnedOffProvider(
+        sessionId,
+        linkedProvider,
+        deadline,
+      );
+    }
     final initialUrl = _lastUrl;
     final initialEpoch = _connectionEpoch;
 
@@ -4048,6 +4066,42 @@ class BridgeService implements BridgeServiceBase {
       timeout: remaining,
     );
     return retryResult ?? const SessionLinkResolveResult.unavailable();
+  }
+
+  /// To look up a session that is not running, the Bridge would start the CLI.
+  /// While the CLI is turned off, only its running sessions are looked at.
+  Future<SessionLinkResolveResult> _resolveSessionLinkOfTurnedOffProvider(
+    String sessionId,
+    Provider provider,
+    DateTime deadline,
+  ) async {
+    // The first list of a connection sets this just before it is published.
+    if (_protocolCompatibility == null) {
+      final remaining = deadline.difference(DateTime.now());
+      try {
+        await sessionList.first.timeout(remaining);
+      } on TimeoutException {
+        return const SessionLinkResolveResult.unavailable();
+      } on StateError {
+        return const SessionLinkResolveResult.unavailable();
+      }
+    }
+    final running = _sessions.firstWhereOrNull(
+      (session) =>
+          session.provider == provider.value &&
+          (session.id == sessionId || session.claudeSessionId == sessionId),
+    );
+    return SessionLinkResolveResult.resolved(
+      SessionLinkResolutionMessage(
+        requestId: 'session-link-${++_nextSessionLinkRequestId}',
+        sourceSessionId: sessionId,
+        status: running == null
+            ? SessionLinkResolutionStatus.unavailable
+            : SessionLinkResolutionStatus.live,
+        bridgeSessionId: running?.id,
+        provider: provider.value,
+      ),
+    );
   }
 
   bool _prepareSessionLinkConnection() {

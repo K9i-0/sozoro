@@ -7361,7 +7361,7 @@ class ClientMessage {
   Provider? get providerToStart => switch (type) {
     'start' ||
     'resume_session' => Provider.fromValue(_json['provider'] as String?),
-    'handoff_session' => Provider.fromValue(_json['target'] as String?),
+    'handoff_session' => Provider.fromValue(_json['targetProvider'] as String?),
     _ => null,
   };
 

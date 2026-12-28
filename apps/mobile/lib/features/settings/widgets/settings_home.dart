@@ -247,29 +247,33 @@ class _CategoryList extends StatelessWidget {
       machineState,
       state.activeMachineId,
     )?.machine.displayName;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final group in _groups)
-          if (group.any(visible.contains))
-            SettingsGroup(
-              children: [
-                for (final category in group)
-                  if (visible.contains(category))
-                    _CategoryTile(
-                      category: category,
-                      summary: _summary(
-                        context,
-                        category,
-                        machineName:
-                            machineName ?? displayBridgeUrl(bridge.lastUrl),
+    // The agents summary names the CLIs that the Bridge detects.
+    return StreamBuilder(
+      stream: bridge.sessionList,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final group in _groups)
+            if (group.any(visible.contains))
+              SettingsGroup(
+                children: [
+                  for (final category in group)
+                    if (visible.contains(category))
+                      _CategoryTile(
+                        category: category,
+                        summary: _summary(
+                          context,
+                          category,
+                          machineName:
+                              machineName ?? displayBridgeUrl(bridge.lastUrl),
+                        ),
+                        selected: category == selectedCategory,
+                        onTap: () => onOpenCategory(category),
                       ),
-                      selected: category == selectedCategory,
-                      onTap: () => onOpenCategory(category),
-                    ),
-              ],
-            ),
-      ],
+                ],
+              ),
+        ],
+      ),
     );
   }
 
