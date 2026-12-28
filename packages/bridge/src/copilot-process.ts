@@ -214,6 +214,9 @@ export class CopilotProcess
   private supportsSteering = false;
   private ready = false;
   private readonly tokenTotals = new Map<string, number>();
+  private commands: { slashCommands: string[]; slashCommandDescriptions: Record<string, string> } = {
+    slashCommands: [], slashCommandDescriptions: {},
+  };
   private resumed = false;
   private stopped = false;
   private exited = false;
@@ -443,6 +446,7 @@ export class CopilotProcess
       ...(this.model ? { model: this.model } : {}),
       ...(this.permissionMode ? { permissionMode: this.permissionMode } : {}),
       acpSettings: this.settings,
+      ...this.commands,
     });
     this.setStatus("idle");
     this.resolveReady();
@@ -1124,6 +1128,21 @@ export class CopilotProcess
     );
   }
 
+  private updateCommands(available: unknown): void {
+    const commands = (Array.isArray(available) ? available : []).filter(isRecord)
+      .map((command) => [stringOr(command.name), stringOr(command.description).trim()] as const)
+      .filter(([name]) => name);
+    const next = {
+      slashCommands: commands.map(([name]) => name),
+      slashCommandDescriptions: Object.fromEntries(commands.filter(([, description]) => description)),
+    };
+    // Copilot announces the same list more than once.
+    if (JSON.stringify(next) === JSON.stringify(this.commands)) return;
+    this.commands = next;
+    if (!this.ready) return;
+    this.emitMessage({ type: "system", subtype: "supported_commands", provider: "copilot", ...next });
+  }
+
   /** Copilot also reports changes made by the agent or a slash command. */
   private applyConfig(configOptions: unknown): void {
     const next = parseCopilotConfig(configOptions);
@@ -1209,6 +1228,9 @@ export class CopilotProcess
       }
       case "config_option_update":
         this.applyConfig(update.configOptions);
+        return;
+      case "available_commands_update":
+        this.updateCommands(update.availableCommands);
         return;
       case "usage_update": {
         // Sent at the start of each model call, which includes what was added.

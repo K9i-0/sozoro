@@ -704,6 +704,36 @@ describe("turns", () => {
     expect(proc.status).toBe("idle");
   });
 
+  it("lists the slash commands Copilot announces", async () => {
+    const { agent, of } = await started();
+    const announce = (...names: string[]) => agent.update({
+      sessionUpdate: "available_commands_update",
+      availableCommands: names.map((name) => ({ name, description: name === "compact" ? "Shorten the context" : "" })),
+    });
+    announce("compact", "review");
+    announce("compact", "review");
+    const listed = () => of("system").filter((message) => message.subtype === "supported_commands");
+    expect(listed()).toEqual([expect.objectContaining({
+      provider: "copilot", slashCommands: ["compact", "review"],
+      slashCommandDescriptions: { compact: "Shorten the context" },
+    })]);
+    announce();
+    expect(listed().at(-1)).toMatchObject({ slashCommands: [] });
+  });
+
+  it("includes commands announced during startup in the init message", async () => {
+    const agent = new FakeCopilot();
+    agent.replay = [{
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "compact", description: "Shorten the context" }],
+    }];
+    const { of } = await started({ sessionId: "stored" }, agent);
+    expect(of("system").map(({ subtype }) => subtype)).not.toContain("supported_commands");
+    expect(of("system").find(({ subtype }) => subtype === "init")).toMatchObject({
+      slashCommands: ["compact"], slashCommandDescriptions: { compact: "Shorten the context" },
+    });
+  });
+
   it("reports the tokens of one turn from Copilot's running totals", async () => {
     const { agent, proc, of } = await started();
     const totals = [

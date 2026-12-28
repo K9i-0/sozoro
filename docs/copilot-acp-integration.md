@@ -32,8 +32,8 @@ asking while it reports `allow_all` as `off`.
 ## What works
 
 Start, resume with history, stop, interrupt, streaming, images, approvals, questions,
-model and reasoning effort, permission modes, context usage, and recent sessions
-including those started in a terminal.
+model and reasoning effort, permission modes, slash commands, context usage, and recent
+sessions including those started in a terminal.
 
 | Permission mode | Copilot `mode` | Copilot `allow_all` |
 | --- | --- | --- |
