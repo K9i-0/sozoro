@@ -56,6 +56,7 @@ import {
 } from "./websocket/handlers/session-handoff.js";
 import { AntigravityProcess } from "./antigravity-process.js";
 import { CodexProcess } from "./codex-process.js";
+import { CopilotProcess } from "./copilot-process.js";
 
 const NOTE = "Goal: ship the login form. Done: markup. Remaining: validation and tests.";
 
@@ -412,6 +413,26 @@ describe("handleHandoffSession", () => {
     expect(await start(Promise.resolve())).toEqual([]);
     expect(stopSessionAndNotifyMock).toHaveBeenCalledOnce();
     expect(prompts).toEqual([expect.objectContaining({ type: "input", text: expect.stringContaining(NOTE) })]);
+  });
+
+  it("goes on in the source when the target is stopped while it starts", async () => {
+    const { server, ws, sent, sessions } = setup();
+    let interrupted = false;
+    const process = Object.assign(Object.create(CopilotProcess.prototype), {
+      admitInput: () => ({ refused: undefined, get interrupted() { return interrupted; } }),
+      waitUntilReady: async () => { interrupted = true; },
+    });
+    Object.defineProperty(process, "isRunning", { value: true });
+    sessions.set("s-2", { id: "s-2", provider: "copilot", process });
+    await handleHandoffSession(
+      server,
+      { type: "handoff_session", sessionId: "s-1", targetProvider: "copilot" },
+      ws,
+    );
+    expect(stopSessionAndNotifyMock.mock.calls.map(([, id]) => id)).toEqual(["s-2"]);
+    expect(server.handleClientMessage.mock.calls.map(([message]: any) => message.sessionId))
+      .not.toContain("s-2");
+    expect(sent.at(-1)).toMatchObject({ sessionId: "s-1", errorCode: "handoff_failed" });
   });
 
   it("goes on in the source when it gets a message while the target starts", async () => {

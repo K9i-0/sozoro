@@ -52,8 +52,9 @@ blocks and encrypted Codex compaction summaries cannot be moved in any case.
 6. The source is stopped, after the target was created and, for an ACP agent,
    is ready. When the target cannot be started, because its CLI is signed out
    for example, the source keeps running. When the source was sent a message
-   meanwhile, which the target does not know, or the target is not ready after
-   two minutes, the target is stopped and the source goes on.
+   meanwhile, which the target does not know, the user presses Stop in a
+   starting Copilot target, or the target is not ready after two minutes, the
+   target is stopped and the source goes on.
 
 A session that uses extra folders is not handed to an agent that works in one
 folder (GitHub Copilot).

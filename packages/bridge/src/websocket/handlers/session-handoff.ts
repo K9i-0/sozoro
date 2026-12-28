@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { parseClientMessage } from "../../parser.js";
 import { acpProvider, isAcpProcess, isAcpProvider } from "../../acp-provider-registry.js";
+import type { AcpSessionProcess } from "../../acp-provider.js";
 import type { ClientMessage, Provider } from "../../parser.js";
 import { deriveCodexPermissionsMode } from "../../codex-permissions.js";
 import type { SessionInfo } from "../../session.js";
@@ -224,11 +225,18 @@ export async function handleHandoffSession(
 
     const started = server.sessionManager.get(newSessionId)?.process;
     if (isAcpProcess(started)) {
+      // The prompt is not there yet for a Stop in the target to remove.
+      const acp: AcpSessionProcess = started;
+      const admission = acp.admitInput?.();
       if (!(await isReadyInTime(started.waitUntilReady()))) {
         stopTarget(`Handoff failed: ${handoffAgentName(target)} took too long to start`);
         return;
       }
       if (!started.isRunning) throw new Error(`${handoffAgentName(target)} has ended`);
+      if (admission?.interrupted) {
+        stopTarget(`Handoff cancelled: ${handoffAgentName(target)} was stopped before it began`);
+        return;
+      }
     }
 
     // The target does not know a message sent to the source meanwhile, from
