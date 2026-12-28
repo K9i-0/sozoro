@@ -5,6 +5,7 @@ import {
   isAcpProcess,
   isAcpProvider,
 } from "./acp-provider-registry.js";
+import { CopilotProcess } from "./copilot-process.js";
 import { isWorkerProvider } from "./bots/protocol.js";
 import { isProvider, PROVIDERS } from "./providers.js";
 import { AntigravityProcess } from "./antigravity-process.js";
@@ -29,6 +30,7 @@ describe("ACP provider registry", () => {
     expect(process).toBeInstanceOf(AntigravityProcess);
     expect(isAcpProcess(process)).toBe(true);
     expect(isAcpProcess({ settings: {}, setModel() {} })).toBe(false);
+    expect(new (acpProvider("copilot").Process)()).toBeInstanceOf(CopilotProcess);
   });
 
   it("waits for the model switch before selecting a dependent level", async () => {

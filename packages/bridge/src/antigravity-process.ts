@@ -1,4 +1,10 @@
-import type { AcpCatalog, AcpProcessEvents, AcpSettings, AcpStartOptions } from "./acp-provider.js";
+import {
+  AcpStartError,
+  type AcpCatalog,
+  type AcpProcessEvents,
+  type AcpSettings,
+  type AcpStartOptions,
+} from "./acp-provider.js";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -202,14 +208,7 @@ export function setAntigravityApiKey(apiKey: string | undefined): void {
 }
 
 /** Start failure with the error code clients can act on. */
-export class AntigravityStartError extends Error {
-  constructor(
-    message: string,
-    readonly errorCode?: string,
-  ) {
-    super(message);
-  }
-}
+export class AntigravityStartError extends AcpStartError {}
 
 export function resolveAntigravityConfig(
   env: NodeJS.ProcessEnv = process.env,

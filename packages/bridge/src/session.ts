@@ -176,6 +176,8 @@ export interface SessionInfo {
   /** Zero means the reset is unknown; usage must be checked before sending. */
   usageLimitUntil?: number;
   usageLimitCheckPending?: boolean;
+  /** Changes to the queued input that still wait; see holdQueuedInput. */
+  queueHolds?: number;
   usageLimitRevision?: number;
   usageLimitTimer?: ReturnType<typeof setTimeout>;
   /** Pending input waiting for the next turn or a usage-limit reset. */
@@ -2960,6 +2962,20 @@ export class SessionManager {
     return true;
   }
 
+  /**
+   * Keeps the queued input from being sent when the turn ends while a change to
+   * it has to wait. The returned function lets it go again.
+   */
+  holdQueuedInput(id: string): () => void {
+    const session = this.sessions.get(id);
+    if (!session) return () => {};
+    session.queueHolds = (session.queueHolds ?? 0) + 1;
+    return () => {
+      session.queueHolds = (session.queueHolds ?? 1) - 1;
+      if (this.sessions.get(id) === session) this.drainQueuedInput(session);
+    };
+  }
+
   cancelQueuedInput(id: string, itemId: string): boolean {
     const session = this.sessions.get(id);
     if (!session) return false;
@@ -3173,7 +3189,7 @@ export class SessionManager {
 
   private drainQueuedInput(session: SessionInfo): void {
     const queued = session.queuedInput;
-    if (!queued || this.isUsageLimited(session.id)) return;
+    if (!queued || session.queueHolds || this.isUsageLimited(session.id)) return;
     if (session.process instanceof CodexProcess) {
       if (!session.process.isWaitingForInput) return;
     } else if (session.process instanceof SdkProcess) {

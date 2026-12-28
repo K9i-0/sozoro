@@ -6,6 +6,7 @@ import {
   CodexProcess,
   type CodexStartOptions,
 } from "../codex-process.js";
+import { isAcpProcess } from "../acp-provider-registry.js";
 import { AntigravityProcess } from "../antigravity-process.js";
 import type { ClientMessage } from "../parser.js";
 import { getSessionHistory } from "../sessions-index.js";
@@ -39,8 +40,8 @@ export async function interruptAndRetract(
 ): Promise<void> {
   const sessionId = session.id;
   const interrupt = () => interruptSession(session, options.turnOnly);
-  if (session.process instanceof AntigravityProcess) {
-    // Antigravity cannot drop a turn from its conversation, so the prompt
+  if (isAcpProcess(session.process)) {
+    // ACP agents cannot drop a turn from a conversation, so the prompt
     // stays in history and only the turn is cancelled.
     session.process.interrupt();
     return;

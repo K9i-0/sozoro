@@ -1,0 +1,1257 @@
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AcpStartOptions } from "./acp-provider.js";
+import { applyAcpSettings } from "./acp-provider-registry.js";
+import { AcpTransport } from "./acp-transport.js";
+import { copilotBin, copilotEnv, isCopilotCliAvailable } from "./copilot-cli.js";
+import { copilotPermissionMode, copilotPermissionModes, parseCopilotConfig } from "./copilot-config.js";
+import { CopilotProcess } from "./copilot-process.js";
+import {
+  CopilotCache,
+  copilotRecentSessions,
+  fetchCopilotCatalog,
+  listCopilotSessions,
+} from "./copilot-sessions.js";
+
+type Json = Record<string, any>;
+
+const MODE = "https://agentclientprotocol.com/protocol/session-modes#";
+
+/**
+ * Stands in for `copilot --acp` (1.0.129): keeps the config options of one
+ * session and answers like the CLI does. Tests drive the turns themselves.
+ */
+class FakeCopilot extends AcpTransport {
+  readonly written: Json[] = [];
+  cwd: string | undefined;
+  stopped = false;
+  mode = "agent";
+  approval = "off";
+  model = "sonnet";
+  effort = "medium";
+  /** Levels per model; Copilot has no effort option for one without any. */
+  efforts: Record<string, string[]> = { sonnet: ["low", "medium", "high"], haiku: [], gpt: ["none", "low"] };
+  /** Methods that fail, with the error they fail with. */
+  failures: Record<string, Json> = {};
+  steering: Json | undefined = { outcome: "injected" };
+  /** Answers for the next steering requests, before `steering`. */
+  steeringAnswers: Json[] = [];
+  sessionCapabilities: Json = { list: {}, close: {} };
+  loadSession = true;
+  /** Options that are acknowledged without changing. */
+  stuck: string[] = [];
+  /** What session/load replays. */
+  replay: Json[] = [];
+  sessions: Json[][] = [[]];
+  /** Set to false to answer requests from the test. */
+  answering = true;
+
+  start(cwd: string): void {
+    this.cwd = cwd;
+  }
+
+  stop(): void {
+    this.stopped = true;
+  }
+
+  write(message: Json): void {
+    this.written.push(message);
+    if (message.id === undefined || !message.method || !this.answering) return;
+    const failure = this.failures[message.method];
+    const result = failure ? undefined : this.answer(message.method, message.params);
+    if (!failure && !result) return;
+    setImmediate(() =>
+      this.emit("message", {
+        jsonrpc: "2.0", id: message.id, ...(failure ? { error: failure } : { result }),
+      }),
+    );
+  }
+
+  private answer(method: string, params: Json): Json | undefined {
+    switch (method) {
+      case "initialize":
+        return {
+          agentInfo: { name: "Copilot", version: "1.0.129" },
+          agentCapabilities: {
+            loadSession: this.loadSession, promptCapabilities: { image: true, audio: false },
+            sessionCapabilities: this.sessionCapabilities,
+          },
+          _meta: { steering: { supported: this.steering !== undefined } },
+        };
+      case "session/new":
+        return { sessionId: "s1", configOptions: this.configOptions() };
+      case "session/load":
+        for (const update of this.replay) this.update(update);
+        return { configOptions: this.configOptions() };
+      case "session/list": {
+        const page = Number(params.cursor ?? 0);
+        return {
+          sessions: this.sessions[page],
+          ...(this.sessions[page + 1] ? { nextCursor: String(page + 1) } : {}),
+        };
+      }
+      case "session/set_config_option":
+        if (!this.stuck.includes(params.configId)) this.setOption(params.configId, params.value);
+        return { configOptions: this.configOptions() };
+      case "_session/steering":
+        return this.steeringAnswers.shift() ?? this.steering;
+      case "session/close":
+        return {};
+      default:
+        return undefined;
+    }
+  }
+
+  private setOption(id: string, value: string): void {
+    if (id === "model") {
+      this.model = value;
+      this.effort = this.efforts[value].at(-1) ?? "";
+    } else if (id === "reasoning_effort") this.effort = value;
+    else if (id === "allow_all") this.approval = value;
+    else if (id === "mode") {
+      this.mode = value.slice(MODE.length);
+      if (this.mode === "autopilot") this.approval = "on";
+      if (this.mode === "agent") this.approval = "off";
+    }
+  }
+
+  configOptions(): Json[] {
+    const select = (id: string, category: string, currentValue: string, values: string[]): Json => ({
+      id, category, type: "select", name: id, currentValue,
+      options: values.map((value) => ({ value, name: value })),
+    });
+    const levels = this.efforts[this.model];
+    return [
+      select("mode", "mode", MODE + this.mode, ["agent", "plan", "autopilot"].map((mode) => MODE + mode)),
+      select("model", "model", this.model, Object.keys(this.efforts)),
+      ...(levels.length ? [select("reasoning_effort", "thought_level", this.effort, levels)] : []),
+      select("allow_all", "permissions", this.approval, ["off", "auto", "on"]),
+    ];
+  }
+
+  // ---- driven by the test ---------------------------------------------------
+
+  update(update: Json): void {
+    this.emit("message", { jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update } });
+  }
+
+  say(text: string, messageId?: string): void {
+    this.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text }, ...(messageId ? { messageId } : {}) });
+  }
+
+  /** Copilot reports the usage whenever it calls the model. */
+  modelCall(used = 100): void {
+    this.update({ sessionUpdate: "usage_update", used, size: 1000 });
+  }
+
+  ask(id: number, method: string, params: Json): void {
+    this.emit("message", { jsonrpc: "2.0", id, method, params: { sessionId: "s1", ...params } });
+  }
+
+  askPermission(id: number, toolCall: Json, kinds = ["allow_once", "allow_always", "reject_once"]): void {
+    this.ask(id, "session/request_permission", {
+      toolCall, options: kinds.map((kind) => ({ optionId: `opt-${kind}`, kind, name: kind })),
+    });
+  }
+
+  endTurn(result: Json = { stopReason: "end_turn" }): void {
+    const prompt = this.sent("session/prompt").at(-1)!;
+    this.emit("message", { jsonrpc: "2.0", id: prompt.id, result });
+  }
+
+  sent(method: string): Json[] {
+    return this.written.filter((message) => message.method === method);
+  }
+
+  prompts(): string[] {
+    return this.sent("session/prompt").map((message) => message.params.prompt.at(-1).text);
+  }
+
+  response(id: number): Json | undefined {
+    return this.written.find((message) => message.id === id && !message.method)?.result;
+  }
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function create(agent = new FakeCopilot()) {
+  const proc = new CopilotProcess({ createTransport: () => agent });
+  const messages: Json[] = [];
+  proc.on("message", (message) => messages.push(message));
+  const of = (type: string) => messages.filter((message) => message.type === type);
+  return { agent, proc, messages, of };
+}
+
+async function started(options?: AcpStartOptions, agent?: FakeCopilot) {
+  const created = create(agent);
+  created.proc.start(tmpdir(), options);
+  await created.proc.waitUntilReady();
+  return created;
+}
+
+const touch = (id = "t1", command = "touch a") => ({
+  sessionUpdate: "tool_call", toolCallId: id, kind: "execute", status: "pending",
+  title: command, rawInput: { command, description: "Create a file" },
+});
+
+async function askingToRun(agent?: FakeCopilot) {
+  const session = await started(undefined, agent);
+  session.proc.sendInput("run it");
+  session.agent.modelCall();
+  session.agent.update(touch());
+  session.agent.askPermission(90, { toolCallId: "t1", kind: "execute", title: "touch a", rawInput: { command: "touch a" } });
+  return session;
+}
+
+describe("detection", () => {
+  it("takes the executable from the Bridge environment only", () => {
+    expect(copilotBin({})).toBe("copilot");
+    expect(copilotBin({ SOZORO_COPILOT_BIN: " /opt/copilot " })).toBe("/opt/copilot");
+  });
+
+  it.skipIf(process.platform === "win32")("ignores a copilot that does not speak ACP", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sozoro-copilot-"));
+    const script = (name: string, help: string) => {
+      const path = join(dir, name);
+      writeFileSync(path, `#!/bin/sh\necho '${help}'\n`);
+      chmodSync(path, 0o755);
+      return path;
+    };
+    try {
+      expect(await isCopilotCliAvailable(script("github", "  --acp   Start as an ACP server"))).toBe(true);
+      expect(await isCopilotCliAvailable(script("aws", "Launch and manage applications on AWS"))).toBe(false);
+      expect(await isCopilotCliAvailable(join(dir, "missing"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("environment", () => {
+  it("keeps the account of the Bridge and never disables the approvals", () => {
+    const bridge = { PATH: "/bridge", GH_TOKEN: "bridge", COPILOT_ALLOW_ALL: "1" };
+    const session = { PATH: "/project", GH_TOKEN: "project", GITHUB_TOKEN: "project", GH_HOST: "x", COPILOT_ALLOW_ALL: "true", COPILOT_HOME: "/h" };
+    expect(copilotEnv(session, bridge)).toEqual({ PATH: "/project", GH_TOKEN: "bridge", COPILOT_HOME: "/h" });
+    expect(copilotEnv(bridge, bridge)).toEqual({ PATH: "/bridge", GH_TOKEN: "bridge" });
+    expect(session.COPILOT_ALLOW_ALL).toBe("true");
+  });
+});
+
+describe("permission modes", () => {
+  const read = (mode: string, approval: string) => {
+    const agent = new FakeCopilot();
+    agent.mode = mode;
+    agent.approval = approval;
+    return copilotPermissionMode(parseCopilotConfig(agent.configOptions())!);
+  };
+
+  it("never shows a session that asks for nothing as one that asks", () => {
+    expect(read("agent", "off")).toBe("default");
+    expect(read("agent", "auto")).toBe("auto");
+    expect(read("agent", "on")).toBe("bypassPermissions");
+    expect(read("plan", "off")).toBe("plan");
+    expect(read("plan", "auto")).toBe("auto");
+    expect(read("plan", "on")).toBe("bypassPermissions");
+    expect(read("autopilot", "on")).toBe("bypassPermissions");
+    expect(read("something-new", "off")).toBeUndefined();
+  });
+
+  it("offers only what the CLI lists", () => {
+    const options = new FakeCopilot().configOptions();
+    expect(copilotPermissionModes(parseCopilotConfig(options)!)).toEqual(["default", "plan", "auto", "bypassPermissions"]);
+    options.find((option) => option.id === "allow_all")!.options.pop();
+    expect(copilotPermissionModes(parseCopilotConfig(options)!)).toEqual(["default", "plan", "auto"]);
+    expect(copilotPermissionModes(parseCopilotConfig(options.filter((option) => option.id !== "allow_all"))!)).toEqual([]);
+  });
+
+  it("asks for everything before it changes the mode, and reports the outcome once", async () => {
+    const { agent, proc, of } = await started({ permissionMode: "bypassPermissions" });
+    expect(of("system")[0]).toMatchObject({ subtype: "init", permissionMode: "bypassPermissions" });
+    agent.written.length = 0;
+    await proc.setPermissionMode("plan");
+    expect(agent.sent("session/set_config_option").map(({ params }) => [params.configId, params.value.split("#").pop()]))
+      .toEqual([["allow_all", "off"], ["mode", "plan"]]);
+    expect(of("system").filter((message) => message.subtype === "set_permission_mode"))
+      .toEqual([expect.objectContaining({ permissionMode: "plan" })]);
+  });
+
+  it("stays strict when a step fails, and refuses modes Copilot does not have", async () => {
+    const { agent, proc } = await started({ permissionMode: "bypassPermissions" });
+    await expect(proc.setPermissionMode("acceptEdits")).rejects.toThrow("acceptEdits");
+    expect(proc.permissionMode).toBe("bypassPermissions");
+    const write = agent.write.bind(agent);
+    agent.write = (message) => {
+      if (message.params?.configId === "mode") agent.failures["session/set_config_option"] = { code: -32603, message: "no" };
+      write(message);
+    };
+    await expect(proc.setPermissionMode("plan")).rejects.toThrow("no");
+    expect(proc.permissionMode).toBe("default");
+  });
+
+  it("says so when it cannot start in the requested mode", async () => {
+    const { of, proc } = await started({ permissionMode: "acceptEdits" });
+    expect(of("error")).toEqual([expect.objectContaining({ errorCode: "set_permission_mode_rejected" })]);
+    expect(proc.permissionMode).toBe("default");
+  });
+
+  it("asks again when a stored session cannot get the requested mode", async () => {
+    const agent = new FakeCopilot();
+    agent.approval = "on";
+    const { proc, of } = create(agent);
+    proc.start(tmpdir(), { sessionId: "stored", permissionMode: "acceptEdits" });
+    proc.sendInput("waiting");
+    await proc.waitUntilReady();
+    expect(proc.permissionMode).toBe("default");
+    expect(of("system")[0]).toMatchObject({ subtype: "init", permissionMode: "default" });
+    expect(of("error")).toHaveLength(1);
+    const methods = agent.written.map((message) => message.method);
+    expect(methods.indexOf("session/prompt")).toBeGreaterThan(methods.lastIndexOf("session/set_config_option"));
+  });
+
+  it("does not start when Copilot keeps the approvals off", async () => {
+    const agent = new FakeCopilot();
+    agent.approval = "on";
+    agent.failures["session/set_config_option"] = { code: -32603, message: "refused" };
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { sessionId: "stored", permissionMode: "default" });
+    proc.sendInput("waiting");
+    await expect(proc.waitUntilReady()).rejects.toThrow("refused");
+    expect(agent.prompts()).toEqual([]);
+    expect(proc.isRunning).toBe(false);
+  });
+
+  it("does not resume for a requested mode when the approvals are unknown", async () => {
+    const agent = new FakeCopilot();
+    agent.configOptions = () => [];
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { sessionId: "stored", permissionMode: "default" });
+    proc.sendInput("waiting");
+    await expect(proc.waitUntilReady()).rejects.toThrow("default mode");
+    expect(agent.prompts()).toEqual([]);
+  });
+
+  it("does not run a waiting prompt when a mode chosen during startup is refused", async () => {
+    const agent = new FakeCopilot();
+    agent.approval = "on";
+    agent.failures["session/set_config_option"] = { code: -32603, message: "refused" };
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { sessionId: "stored" });
+    proc.sendInput("waiting");
+    const change = expect(proc.setPermissionMode("default")).rejects.toThrow("refused");
+    await expect(proc.waitUntilReady()).rejects.toThrow("refused");
+    await change;
+    expect(agent.prompts()).toEqual([]);
+  });
+
+  it("reports a CLI that exits during startup once", async () => {
+    const { proc, agent, of } = create();
+    const write = agent.write.bind(agent);
+    agent.write = (message) => {
+      if (message.method === "session/set_config_option") setImmediate(() => agent.emit("exit", 1));
+      else write(message);
+    };
+    proc.start(tmpdir(), { permissionMode: "plan" });
+    await expect(proc.waitUntilReady()).rejects.toThrow("exited");
+    await flush();
+    expect(of("error")).toHaveLength(1);
+  });
+
+  it("does not trust an answer that leaves the approvals off", async () => {
+    const agent = new FakeCopilot();
+    agent.approval = "on";
+    agent.stuck = ["allow_all"];
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { sessionId: "stored", permissionMode: "default" });
+    proc.sendInput("waiting");
+    await expect(proc.waitUntilReady()).rejects.toThrow("default mode");
+    expect(agent.prompts()).toEqual([]);
+  });
+
+  it("turns assisted approvals off in a stored plan session", async () => {
+    const agent = new FakeCopilot();
+    agent.mode = "plan";
+    agent.approval = "auto";
+    const { proc } = await started({ sessionId: "stored", permissionMode: "plan" }, agent);
+    expect(agent.approval).toBe("off");
+    expect(proc.permissionMode).toBe("plan");
+  });
+
+  it("applies a mode before the message sent after it", async () => {
+    const { agent, proc } = await started({ permissionMode: "bypassPermissions" });
+    const approvals: string[] = [];
+    const write = agent.write.bind(agent);
+    agent.write = (message) => {
+      if (/prompt|steering/.test(message.method)) approvals.push(agent.approval);
+      write(message);
+    };
+    const change = proc.setPermissionMode("default");
+    proc.sendInput("first");
+    expect(agent.prompts()).toEqual([]);
+    await change;
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+    const again = proc.setPermissionMode("plan");
+    proc.sendInput("during the turn");
+    await again;
+    await flush();
+    expect(approvals).toEqual(["off", "off"]);
+    expect(agent.mode).toBe("plan");
+  });
+
+  /** What input sent during a refused change to `mode` is told. */
+  const refusedChange = async (proc: CopilotProcess, mode: "default" | "plan") => {
+    const change = expect(proc.setPermissionMode(mode)).rejects.toThrow();
+    const admission = proc.admitInput();
+    await admission.pending;
+    await change;
+    return admission.refused;
+  };
+
+  it("hands input back when the mode chosen for it is refused", async () => {
+    const { agent, proc } = await started({ permissionMode: "bypassPermissions" });
+    expect(proc.admitInput().pending).toBeUndefined();
+    agent.stuck = ["allow_all"];
+    expect(await refusedChange(proc, "default")).toContain("default mode");
+    expect(proc.admitInput().pending).toBeUndefined();
+    agent.stuck = ["mode"];
+    await proc.setPermissionMode("default");
+    // It asks, but plan would not have changed anything at all.
+    expect(await refusedChange(proc, "plan")).toContain("plan mode");
+  });
+
+  it("ties input to the mode chosen just before it", async () => {
+    const { agent, proc } = await started({ permissionMode: "bypassPermissions" });
+    agent.stuck = ["mode"];
+    const plan = expect(proc.setPermissionMode("plan")).rejects.toThrow();
+    const first = proc.admitInput();
+    const ask = proc.setPermissionMode("default");
+    const second = proc.admitInput();
+    await Promise.all([plan, ask, first.pending, second.pending]);
+    expect(first.refused).toContain("plan mode");
+    expect(second.refused).toBeUndefined();
+  });
+
+  it("lets input through in the order it arrived in", async () => {
+    const { proc } = await started();
+    const order: string[] = [];
+    // Both changes are refused without asking the CLI.
+    const changes = [proc.setPermissionMode("acceptEdits")];
+    const first = proc.admitInput().pending!.then(() => order.push("first"));
+    changes.push(proc.setThoughtLevel("none"));
+    const second = proc.admitInput().pending!.then(() => order.push("second"));
+    await Promise.allSettled([...changes, first, second]);
+    expect(order).toEqual(["first", "second"]);
+  });
+
+  it("takes unknown approvals for none", async () => {
+    const agent = new FakeCopilot();
+    const options = agent.configOptions.bind(agent);
+    agent.configOptions = () => options().filter(({ id }) => id !== "allow_all");
+    const stored = await started({ sessionId: "stored" }, agent);
+    expect(await refusedChange(stored.proc, "default")).toContain("default mode");
+    // Not even planning is certain then.
+    agent.mode = "plan";
+    const plan = create(agent);
+    plan.proc.start(tmpdir(), { sessionId: "stored", permissionMode: "plan" });
+    await expect(plan.proc.waitUntilReady()).rejects.toThrow("plan mode");
+    // A new session asks, whether the CLI reports it or not.
+    const fresh = await started(undefined, agent);
+    expect(await refusedChange(fresh.proc, "default")).toBeUndefined();
+  });
+
+  it("does not start a prompt meant for planning in another mode", async () => {
+    const agent = new FakeCopilot();
+    agent.stuck = ["mode"];
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { permissionMode: "plan" });
+    proc.sendInput("only plan");
+    await expect(proc.waitUntilReady()).rejects.toThrow("plan mode");
+    expect(agent.prompts()).toEqual([]);
+  });
+
+  it("only makes a session stricter when it is joined", async () => {
+    const { agent, proc } = await started();
+    await proc.restrictPermissionMode("bypassPermissions");
+    expect(proc.permissionMode).toBe("default");
+    // Judged after the change that is still under way.
+    const loosen = proc.setPermissionMode("bypassPermissions");
+    await Promise.all([loosen, proc.restrictPermissionMode("default")]);
+    expect(proc.permissionMode).toBe("default");
+    agent.stuck = ["mode"];
+    await expect(proc.restrictPermissionMode("plan")).rejects.toThrow("plan");
+    // A session still starting for someone else goes on as well.
+    const other = new FakeCopilot();
+    other.stuck = ["mode"];
+    const starting = create(other).proc;
+    starting.start(tmpdir());
+    await expect(starting.restrictPermissionMode("plan")).rejects.toThrow("plan");
+    await starting.waitUntilReady();
+  });
+
+  it("keeps a message of the running turn when a later change is refused", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("go");
+    proc.sendInput("note");
+    await flush();
+    agent.stuck = ["mode"];
+    await refusedChange(proc, "plan");
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["go", "note"]);
+  });
+
+  it("does not send the reason of a denial after a refused mode", async () => {
+    const { agent, proc, of } = await askingToRun();
+    await proc.setPermissionMode("auto");
+    agent.stuck = ["allow_all"];
+    const change = expect(proc.setPermissionMode("default")).rejects.toThrow();
+    proc.reject("t1", "use mv instead");
+    await change;
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["run it"]);
+    expect(of("user_input")).toEqual([]);
+    expect(of("error").at(-1)!.message).toContain("Not sent");
+  });
+
+  it("changes model and level without a message in between", async () => {
+    const { agent, proc } = await started();
+    agent.written.length = 0;
+    const change = applyAcpSettings(proc, { model: "gpt", thoughtLevel: "none" });
+    proc.sendInput("go");
+    await change;
+    await flush();
+    expect(agent.written.map(({ method, params }) => params.configId ?? method))
+      .toEqual(["model", "reasoning_effort", "session/prompt"]);
+  });
+
+  it("lets a mode chosen during startup win over the start options", async () => {
+    const { proc, agent } = create();
+    proc.start(tmpdir(), { model: "gpt", permissionMode: "bypassPermissions" });
+    proc.sendInput("waiting");
+    const changed = proc.setPermissionMode("default");
+    await proc.waitUntilReady();
+    await changed;
+    expect(proc.permissionMode).toBe("default");
+    expect(agent.written.at(-1)!.method).toBe("session/prompt");
+  });
+
+  it("keeps the newest settings when a response and a change arrive together", async () => {
+    const { agent, proc } = await started();
+    agent.answering = false;
+    const change = proc.setModel("haiku");
+    await flush();
+    const request = agent.sent("session/set_config_option").at(-1)!;
+    agent.model = "haiku";
+    agent.emit("message", { jsonrpc: "2.0", id: request.id, result: { configOptions: agent.configOptions() } });
+    agent.mode = "autopilot";
+    agent.approval = "on";
+    agent.update({ sessionUpdate: "config_option_update", configOptions: agent.configOptions() });
+    await change;
+    expect(proc.permissionMode).toBe("bypassPermissions");
+  });
+
+  it("approves what is waiting when everything becomes allowed", async () => {
+    const { agent, proc } = await askingToRun();
+    await proc.setPermissionMode("bypassPermissions");
+    expect(agent.response(90)).toEqual({ outcome: { outcome: "selected", optionId: "opt-allow_once" } });
+  });
+
+  it("follows changes made by the CLI", async () => {
+    const { agent, of } = await started();
+    agent.mode = "autopilot";
+    agent.approval = "on";
+    agent.update({ sessionUpdate: "config_option_update", configOptions: agent.configOptions() });
+    expect(of("system").at(-2)).toMatchObject({ subtype: "set_permission_mode", permissionMode: "bypassPermissions" });
+  });
+});
+
+describe("start", () => {
+  it("applies the model before the level that depends on it", async () => {
+    const { proc, agent, of } = await started({ model: "gpt", thoughtLevel: "none" });
+    expect(agent.written[0].params.clientCapabilities.elicitation).toEqual({ form: {} });
+    expect(of("system")[0]).toMatchObject({
+      subtype: "init", provider: "copilot", sessionId: "s1", model: "gpt",
+      acpSettings: { model: "gpt", thoughtLevel: "none", thoughtLevels: ["none", "low"], supportsFork: false },
+    });
+    await proc.setModel("haiku");
+    expect(proc.settings.thoughtLevels).toEqual([]);
+    await expect(proc.setThoughtLevel("low")).rejects.toThrow("low");
+  });
+
+  it("starts with the level of the model when the requested one does not exist", async () => {
+    const { proc, of } = await started({ model: "haiku", thoughtLevel: "high" });
+    expect(proc.model).toBe("haiku");
+    expect(of("error")).toEqual([]);
+  });
+
+  it("holds input until the session is ready", async () => {
+    const { proc, agent } = create();
+    proc.start(tmpdir());
+    expect(proc.sendInput("early")).toBe(true);
+    expect(agent.prompts()).toEqual([]);
+    await proc.waitUntilReady();
+    expect(agent.prompts()).toEqual(["early"]);
+  });
+
+  it.each([
+    ["signed out", (agent: FakeCopilot) => { agent.failures["session/new"] = { code: -32000, message: "Authentication required" }; }, "copilot_auth_required"],
+    ["not installed", (agent: FakeCopilot) => { agent.start = () => { setImmediate(() => agent.emit("error", Object.assign(new Error("spawn"), { code: "ENOENT" }))); }; agent.write = () => {}; }, "copilot_cli_not_found"],
+  ])("reports %s with a code", async (_name, prepare, errorCode) => {
+    const { proc, agent, of } = create();
+    prepare(agent);
+    let exits = 0;
+    proc.on("exit", () => exits++);
+    proc.start(tmpdir());
+    await expect(proc.waitUntilReady()).rejects.toMatchObject({ errorCode });
+    expect(of("error")).toEqual([expect.objectContaining({ errorCode })]);
+    expect(exits).toBe(1);
+    expect(proc.isRunning).toBe(false);
+  });
+
+  it("drops what waits for the start when it is interrupted", async () => {
+    const { proc, agent, of } = create();
+    proc.start(tmpdir());
+    proc.sendInput("too soon");
+    proc.interrupt();
+    await proc.waitUntilReady();
+    await flush();
+    expect(of("result")).toEqual([expect.objectContaining({ subtype: "interrupted" })]);
+    expect(agent.prompts()).toEqual([]);
+    proc.sendInput("now");
+    expect(agent.prompts()).toEqual(["now"]);
+  });
+
+  it("does not resume with a CLI that cannot", async () => {
+    const agent = new FakeCopilot();
+    agent.loadSession = false;
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { sessionId: "stored" });
+    await expect(proc.waitUntilReady()).rejects.toThrow("cannot resume");
+    expect(agent.sent("session/load")).toEqual([]);
+    expect(proc.isReplaying).toBe(false);
+  });
+
+  it("counts as replaying before the stored messages arrive", async () => {
+    const { proc } = create();
+    proc.start(tmpdir(), { sessionId: "stored" });
+    expect(proc.isReplaying).toBe(true);
+    await proc.waitUntilReady();
+    expect(proc.isReplaying).toBe(false);
+  });
+
+  it("names a missing project folder instead of the CLI", async () => {
+    const { proc, agent } = create();
+    agent.start = () => { setImmediate(() => agent.emit("error", Object.assign(new Error("spawn"), { code: "ENOENT" }))); };
+    agent.write = () => {};
+    proc.start("/does/not/exist");
+    await expect(proc.waitUntilReady()).rejects.toThrow("Project folder not found");
+  });
+
+  it("restores a stored conversation without streaming it", async () => {
+    const agent = new FakeCopilot();
+    const user = (text: string) => ({ sessionUpdate: "user_message_chunk", content: { type: "text", text } });
+    agent.replay = [
+      user("hi"), { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "hello" } },
+      user("hi"), touch(), { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [] },
+    ];
+    const { messages, proc } = await started({ sessionId: "stored" }, agent);
+    expect(agent.sent("session/load")[0].params).toMatchObject({ sessionId: "stored" });
+    expect(proc.sessionId).toBe("stored");
+    expect(messages.map((message) => message.type)).toEqual(
+      ["user_input", "assistant", "user_input", "assistant", "tool_result", "system", "status"],
+    );
+    const ids = messages.filter((message) => message.type === "user_input").map((message) => message.userMessageUuid);
+    expect(new Set(ids).size).toBe(2);
+  });
+});
+
+describe("turns", () => {
+  it("streams, commits messages one by one and reports the usage", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("hello");
+    expect(proc.status).toBe("running");
+    agent.modelCall(250);
+    agent.say("One", "m1");
+    agent.say("Two", "m2");
+    agent.endTurn({ stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2, cachedReadTokens: 3, thoughtTokens: 1 } });
+    await flush();
+    expect(of("stream_delta").map((message) => message.text)).toEqual(["One", "Two"]);
+    expect(of("assistant").map((message) => message.message.content[0].text)).toEqual(["One", "Two"]);
+    expect(of("system").at(-1)!.acpSettings.contextUsage).toEqual({ used: 250, size: 1000 });
+    expect(of("result")).toEqual([expect.objectContaining({
+      subtype: "success", result: "Two", inputTokens: 5, cachedInputTokens: 3, outputTokens: 2, thoughtTokens: 1,
+    })]);
+    expect(proc.status).toBe("idle");
+  });
+
+  it("hides status lines that repeat what the chat shows, and keeps the others", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("go");
+    agent.say("Info: Operation cancelled by user");
+    agent.say("Info: /work/a.txt");
+    agent.say("Info: Request limit is near");
+    agent.say("Info: Operation cancelled by user", "m1");
+    expect(of("stream_delta").map((message) => message.text)).toEqual([
+      "Info: Request limit is near", "Info: Operation cancelled by user",
+    ]);
+  });
+
+  it("sends images before the text and refuses other files", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("look", [{ base64: "AA==", mimeType: "image/png" }]);
+    expect(agent.sent("session/prompt")[0].params.prompt).toEqual([
+      { type: "image", data: "AA==", mimeType: "image/png" }, { type: "text", text: "look" },
+    ]);
+    expect(proc.sendInput("read", undefined, [{} as never])).toBe(true);
+    expect(of("error")).toHaveLength(1);
+    expect(agent.sent("session/prompt")).toHaveLength(1);
+  });
+
+  it("shows a created file as an addition", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("create");
+    agent.update({
+      sessionUpdate: "tool_call", toolCallId: "e1", kind: "edit", status: "pending", title: "Create a.txt",
+      content: [{ type: "diff", path: join(tmpdir(), "a.txt"), oldText: "", newText: "hi\n" }],
+    });
+    expect(of("assistant")[0].message.content[0]).toMatchObject({
+      name: "FileChange", input: { changes: [{ kind: "add", diff: expect.stringContaining("+hi") }] },
+    });
+  });
+
+  it("passes on real titles only", async () => {
+    const { agent, proc } = await started();
+    const titles: string[] = [];
+    proc.on("title", (title) => titles.push(title));
+    proc.sendInput("fix the bug");
+    agent.update({ sessionUpdate: "session_info_update", title: "fix the bug" });
+    agent.endTurn();
+    await flush();
+    proc.sendInput("now test it");
+    agent.update({ sessionUpdate: "session_info_update", title: "fix the bug" });
+    agent.update({ sessionUpdate: "session_info_update", title: "Fix login crash" });
+    expect(titles).toEqual(["Fix login crash"]);
+  });
+
+  it("reports a CLI that dies in the middle of a turn", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("go");
+    agent.say("par", "m1");
+    agent.emit("exit", 1);
+    expect(of("assistant")).toHaveLength(1);
+    expect(of("result")).toEqual([expect.objectContaining({ subtype: "error" })]);
+    expect(proc.isRunning).toBe(false);
+    expect(proc.sendInput("again")).toBe(false);
+  });
+
+  it("ends with a connection that fails without an exit", async () => {
+    const { agent, proc, of } = await started();
+    let exits = 0;
+    proc.on("exit", () => exits++);
+    proc.sendInput("go");
+    agent.emit("error", new Error("EPIPE"));
+    agent.emit("exit", 1);
+    expect(of("result")).toEqual([expect.objectContaining({ subtype: "error" })]);
+    expect(proc.isRunning).toBe(false);
+    expect(agent.stopped).toBe(true);
+    expect(exits).toBe(1);
+    expect(proc.sendInput("again")).toBe(false);
+  });
+});
+
+describe("messages during a turn", () => {
+  it("adds them to the turn, since a second prompt would cancel it", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("first");
+    proc.sendInput("second");
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+    expect(agent.sent("_session/steering")[0].params).toEqual({ sessionId: "s1", prompt: [{ type: "text", text: "second" }] });
+    agent.modelCall();
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+  });
+
+  it.each([
+    ["the CLI cannot steer", undefined],
+    ["the turn is already over for the CLI", { outcome: "promptRequired", reason: "noRunningTurn" }],
+  ])("sends them after the turn when %s", async (_name, steering) => {
+    const agent = new FakeCopilot();
+    agent.steering = steering;
+    const { proc } = await started(undefined, agent);
+    proc.sendInput("first");
+    proc.sendInput("second");
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "second"]);
+    expect(proc.status).toBe("running");
+  });
+
+  it("sends a message again that a denial kept the model from reading", async () => {
+    const { agent, proc } = await askingToRun();
+    proc.sendInput("do this instead");
+    await flush();
+    proc.reject("t1");
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["run it", "do this instead"]);
+  });
+
+  it("sends a message again when the turn ends before the model is called again", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("first");
+    agent.modelCall();
+    proc.sendInput("second");
+    await flush();
+    agent.endTurn({ stopReason: "max_tokens" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "second"]);
+  });
+
+  it("only counts a message as read by a model call after its confirmation", async () => {
+    const { agent, proc } = await started();
+    const confirm = () => agent.emit("message", {
+      jsonrpc: "2.0", id: agent.sent("_session/steering").at(-1)!.id, result: { outcome: "injected" },
+    });
+    agent.answering = false;
+    proc.sendInput("first");
+    proc.sendInput("read");
+    confirm();
+    agent.modelCall();
+    await flush();
+    proc.sendInput("unread");
+    expect(agent.sent("_session/steering")).toHaveLength(2);
+    expect(agent.sent("_session/steering")[1].id).not.toBe(agent.sent("_session/steering")[0].id);
+    agent.modelCall();
+    confirm();
+    await flush();
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "unread"]);
+  });
+
+  it("keeps the order of a waiting message and a later one", async () => {
+    const { agent, proc } = await askingToRun();
+    proc.reject("t1", "reason");
+    proc.sendInput("later");
+    await flush();
+    expect(agent.sent("_session/steering")).toEqual([]);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["run it", "reason"]);
+    expect(agent.sent("_session/steering").map(({ params }) => params.prompt[0].text)).toEqual(["later"]);
+  });
+
+  it("adds messages one at a time, so that none overtakes another", async () => {
+    const { agent, proc } = await started();
+    agent.steeringAnswers = [{ outcome: "promptRequired" }];
+    proc.sendInput("first");
+    proc.sendInput("second");
+    proc.sendInput("third");
+    await flush();
+    expect(agent.sent("_session/steering")).toHaveLength(1);
+    // The next model call shows that the turn is running after all.
+    agent.modelCall();
+    await flush();
+    expect(agent.sent("_session/steering").map(({ params }) => params.prompt[0].text)).toEqual(["second", "second", "third"]);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "second"]);
+    expect(agent.sent("_session/steering").at(-1)!.params.prompt[0].text).toBe("third");
+  });
+
+  it("does not repeat a message the model has read", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("first");
+    proc.sendInput("second");
+    await flush();
+    agent.modelCall();
+    proc.interrupt();
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+  });
+
+  it("drops an unread steered message when the user interrupts the turn", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("first");
+    proc.sendInput("steered-unread");
+    await flush();
+    proc.interrupt();
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+    expect(proc.status).toBe("idle");
+  });
+
+  it("drops an unsteered buffered message when the user interrupts the turn", async () => {
+    const agent = new FakeCopilot();
+    agent.steering = undefined;
+    const { proc } = await started(undefined, agent);
+    proc.sendInput("first");
+    proc.sendInput("buffered");
+    proc.interrupt();
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first"]);
+  });
+
+  it("ignores a late steering confirmation from before interrupt while keeping a later message", async () => {
+    const { agent, proc } = await started();
+    agent.answering = false;
+    proc.sendInput("first");
+    proc.sendInput("before-stop");
+    const steeringReq = agent.sent("_session/steering")[0];
+    expect(steeringReq).toBeDefined();
+    proc.interrupt();
+    proc.sendInput("after-stop");
+    agent.emit("message", {
+      jsonrpc: "2.0", id: steeringReq.id, result: { outcome: "injected" },
+    });
+    await flush();
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "after-stop"]);
+  });
+
+  it("still resends an unread steered message when a denied turn settles as cancelled", async () => {
+    const { agent, proc } = await askingToRun();
+    proc.sendInput("do this instead");
+    await flush();
+    proc.reject("t1");
+    agent.endTurn({ stopReason: "cancelled" });
+    await flush();
+    expect(agent.prompts()).toEqual(["run it", "do this instead"]);
+  });
+});
+
+describe("approvals", () => {
+  it("offers what Copilot offers and answers with its options", async () => {
+    const { agent, proc, of } = await askingToRun();
+    expect(proc.status).toBe("waiting_approval");
+    expect(of("permission_request")[0]).toMatchObject({
+      toolUseId: "t1", toolName: "Bash",
+      input: { command: "touch a", availableDecisions: ["accept", "acceptForSession", "decline"] },
+    });
+    expect(proc.getPendingPermissions()).toHaveLength(1);
+    expect(proc.approveAlways("t1")).toBe(true);
+    expect(agent.response(90)).toEqual({ outcome: { outcome: "selected", optionId: "opt-allow_always" } });
+    expect(proc.status).toBe("running");
+    expect(proc.approve("t1")).toBe(false);
+  });
+
+  it("never widens an approval that was not offered", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("go");
+    agent.askPermission(91, touch("t2"), ["allow_once", "reject_once"]);
+    expect(proc.approveAlways("t2")).toBe(false);
+    expect(agent.response(91)).toBeUndefined();
+  });
+
+  it("does not take an empty id for any request", async () => {
+    const { agent, proc } = await askingToRun();
+    expect(proc.approveAlways("")).toBe(false);
+    expect(proc.approve("")).toBe(false);
+    expect(proc.reject("")).toBe(false);
+    expect(agent.response(90)).toBeUndefined();
+  });
+
+  it("keeps two approvals of one call apart", async () => {
+    const { agent, proc, of } = await askingToRun();
+    agent.askPermission(91, { toolCallId: "t1", kind: "read", title: "Access paths outside trusted directories", rawInput: { path: "/etc" } });
+    const [first, second] = of("permission_request");
+    expect(second.toolUseId).not.toBe(first.toolUseId);
+    expect(second.input.description).toBe("Access paths outside trusted directories");
+    proc.approve(second.toolUseId);
+    expect(agent.response(91)).toBeDefined();
+    expect(agent.response(90)).toBeUndefined();
+    expect(proc.status).toBe("waiting_approval");
+  });
+
+  it("gives a second approval of one call an id clients have not answered", async () => {
+    const { agent, proc, of } = await askingToRun();
+    proc.approve("t1");
+    agent.askPermission(91, { toolCallId: "t1", kind: "execute", title: "touch a" });
+    const [first, second] = of("permission_request");
+    expect(second.toolUseId).not.toBe(first.toolUseId);
+    expect(proc.approve(second.toolUseId)).toBe(true);
+    expect(agent.response(91)).toEqual({ outcome: { outcome: "selected", optionId: "opt-allow_once" } });
+  });
+
+  it("shows the result of a call whose second approval was denied", async () => {
+    const { agent, proc, of } = await askingToRun();
+    proc.approve("t1");
+    agent.askPermission(91, { toolCallId: "t1", kind: "execute", title: "touch a" });
+    proc.reject("t1:91");
+    agent.update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed", content: [] });
+    expect(of("tool_result").map(({ toolUseId, content }) => [toolUseId, content])).toEqual([
+      ["t1", "Approved"], ["t1:91", "Rejected"], ["t1", "Failed"],
+    ]);
+  });
+
+  it("cancels requests that cross an interrupt", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("go");
+    proc.interrupt();
+    agent.askPermission(91, touch());
+    agent.ask(92, "elicitation/create", { mode: "form", requestedSchema: {} });
+    expect(agent.response(91)).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(agent.response(92)).toEqual({ action: "cancel" });
+    expect(of("permission_request")).toEqual([]);
+    expect(proc.status).toBe("running");
+  });
+
+  it("sends the reason of a denial as the next message, not into the ending turn", async () => {
+    const { agent, proc, of } = await askingToRun();
+    proc.reject("t1", " use mkdir ");
+    expect(agent.response(90)).toEqual({ outcome: { outcome: "selected", optionId: "opt-reject_once" } });
+    expect(of("user_input")).toEqual([expect.objectContaining({ text: "use mkdir" })]);
+    agent.update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed", content: [] });
+    await flush();
+    // Copilot would accept it and then never finish the turn.
+    expect(agent.sent("_session/steering")).toEqual([]);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["run it", "use mkdir"]);
+    expect(of("tool_result")).toEqual([expect.objectContaining({ content: "Rejected", permissionOutcome: "rejected" })]);
+  });
+
+  it.each(["with its call", "with the turn"])("closes the approvals a denial takes down %s", async (how) => {
+    const { agent, proc, of } = await askingToRun();
+    agent.update(touch("t2", "mkdir b"));
+    agent.askPermission(91, { toolCallId: "t2", kind: "execute", title: "mkdir b" });
+    proc.reject("t1");
+    if (how === "with its call") {
+      agent.update({ sessionUpdate: "tool_call_update", toolCallId: "t2", status: "failed", content: [] });
+      expect(proc.status).toBe("running");
+    }
+    agent.endTurn();
+    await flush();
+    expect(of("tool_result").map((message) => message.toolUseId)).toEqual(["t1", "t2"]);
+    expect(proc.getPendingPermissions()).toEqual([]);
+    expect(proc.status).toBe("idle");
+  });
+
+  it("answers open requests when interrupted and leaves the stale usage out", async () => {
+    const { agent, proc, of } = await askingToRun();
+    proc.interrupt();
+    expect(agent.response(90)).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(agent.sent("session/cancel")).toHaveLength(1);
+    proc.sendInput("next");
+    agent.endTurn({ stopReason: "cancelled", usage: { inputTokens: 9 } });
+    await flush();
+    expect(of("result")).toEqual([{ type: "result", subtype: "interrupted", sessionId: "s1" }]);
+    expect(agent.prompts()).toEqual(["run it", "next"]);
+  });
+});
+
+describe("questions", () => {
+  const question = {
+    mode: "form", toolCallId: "q1", message: "Pick one",
+    requestedSchema: { type: "object", properties: { color: { type: "string", title: "Color?", enum: ["red", "green"] } }, required: ["color"] },
+  };
+
+  it("asks and sends the answer back", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("ask me");
+    agent.ask(92, "elicitation/create", question);
+    const input = of("permission_request")[0].input;
+    expect(of("permission_request")[0]).toMatchObject({ toolUseId: "q1", toolName: "AskUserQuestion" });
+    expect(input.questions[0].options.map((option: Json) => option.label)).toEqual(["red", "green"]);
+    proc.answer("q1", JSON.stringify({ answers: { [input.questions[0].question]: "green" } }));
+    expect(agent.response(92)).toEqual({ action: "accept", content: { color: "green" } });
+    expect(proc.status).toBe("running");
+  });
+
+  it("gives a call that asks again another id and answers each request", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("ask me");
+    agent.askPermission(90, { toolCallId: "q1", kind: "other", title: "mcp" });
+    proc.approve("q1");
+    agent.ask(91, "elicitation/create", question);
+    agent.ask(92, "elicitation/create", question);
+    const ids = of("permission_request").map((message) => message.toolUseId);
+    expect(ids).toEqual(["q1", "q1:91", "q1:92"]);
+    const answer = JSON.stringify({ answers: { [of("permission_request")[1].input.questions[0].question]: "red" } });
+    proc.answer("q1:91", answer);
+    proc.answer("q1:92", answer);
+    for (const id of [91, 92]) expect(agent.response(id)).toEqual({ action: "accept", content: { color: "red" } });
+    agent.askPermission(93, { toolCallId: "q1", kind: "other", title: "mcp" });
+    expect(of("permission_request").at(-1)!.toolUseId).toBe("q1:93");
+  });
+
+  it("declines what it cannot show or the user skips", async () => {
+    const { agent, proc } = await started();
+    proc.sendInput("ask me");
+    agent.ask(93, "elicitation/create", { mode: "url", url: "https://example.com" });
+    expect(agent.response(93)).toEqual({ action: "decline" });
+    agent.ask(94, "elicitation/create", question);
+    proc.reject("q1");
+    expect(agent.response(94)).toEqual({ action: "decline" });
+  });
+});
+
+describe("fetchCopilotCatalog", () => {
+  it("collects the levels of every model without sending a prompt", async () => {
+    const agent = new FakeCopilot();
+    const catalog = await fetchCopilotCatalog({ createTransport: () => agent });
+    expect(catalog).toMatchObject({
+      model: "sonnet", thoughtLevel: "medium", agentVersion: "1.0.129",
+      permissionModes: ["default", "plan", "auto", "bypassPermissions"],
+      modelOptions: [
+        { id: "sonnet", thoughtLevels: ["low", "medium", "high"] },
+        { id: "haiku", thoughtLevels: [] },
+        { id: "gpt", thoughtLevels: ["none", "low"] },
+      ],
+    });
+    expect(agent.sent("session/prompt")).toEqual([]);
+    expect(agent.stopped).toBe(true);
+  });
+
+  it("leaves out levels another account had, and methods the CLI does not list", async () => {
+    await fetchCopilotCatalog({ createTransport: () => new FakeCopilot() });
+    const other = await started();
+    const agent = new FakeCopilot();
+    agent.sessionCapabilities = {};
+    const write = agent.write.bind(agent);
+    agent.write = (message) => {
+      if (message.params?.value === "gpt") {
+        agent.failures["session/set_config_option"] = { code: -32603, message: "plan" };
+        // A session of the other account is still running.
+        other.agent.model = "gpt";
+        other.agent.update({ sessionUpdate: "config_option_update", configOptions: other.agent.configOptions() });
+      }
+      write(message);
+    };
+    const { modelOptions } = await fetchCopilotCatalog({ createTransport: () => agent });
+    expect(modelOptions.find(({ id }) => id === "gpt")!.thoughtLevels).toEqual([]);
+    expect(await listCopilotSessions({ createTransport: () => agent })).toEqual([]);
+    expect([...agent.sent("session/close"), ...agent.sent("session/list")]).toEqual([]);
+  });
+
+  it("explains a missing login and stops the CLI", async () => {
+    const agent = new FakeCopilot();
+    agent.failures["session/new"] = { code: -32000, message: "Authentication required" };
+    await expect(fetchCopilotCatalog({ createTransport: () => agent })).rejects.toThrow("copilot login");
+    expect(agent.stopped).toBe(true);
+  });
+
+  it("gives up on a CLI that does not answer", async () => {
+    const agent = new FakeCopilot();
+    agent.write = () => {};
+    await expect(fetchCopilotCatalog({ createTransport: () => agent, timeoutMs: 20 })).rejects.toThrow("in time");
+    expect(agent.stopped).toBe(true);
+  });
+});
+
+describe("stored sessions", () => {
+  it("reads every page and skips rows it cannot resume", async () => {
+    const agent = new FakeCopilot();
+    agent.sessions = [
+      [{ sessionId: "a", cwd: "/p", title: " One ", updatedAt: "2026-12-01T00:00:00Z" }, { sessionId: "no-folder" }],
+      [{ sessionId: "b", cwd: "/q" }],
+    ];
+    expect(await listCopilotSessions({ createTransport: () => agent })).toEqual([
+      { sessionId: "a", projectPath: "/p", title: "One", updatedAt: "2026-12-01T00:00:00Z" },
+      { sessionId: "b", projectPath: "/q" },
+    ]);
+  });
+
+  const entries = [
+    { sessionId: "old", projectPath: "/p", title: "Fix login", updatedAt: "2026-12-01T00:00:00Z" },
+    { sessionId: "new", projectPath: "/p", title: "Add tests", updatedAt: "2026-12-02T00:00:00Z" },
+    { sessionId: "other", projectPath: "/q", title: "Docs", updatedAt: "2026-12-03T00:00:00Z" },
+  ];
+  const ids = (filter: Parameters<typeof copilotRecentSessions>[1]) =>
+    copilotRecentSessions(entries, filter).map((row) => row.sessionId);
+
+  it("sorts, filters and searches", () => {
+    expect(ids({})).toEqual(["other", "new", "old"]);
+    expect(ids({ projectPath: "/p" })).toEqual(["new", "old"]);
+    expect(ids({ archivedSessionIds: new Set(["new"]) })).toEqual(["other", "old"]);
+    expect(copilotRecentSessions(entries, { searchQuery: "LOGIN" })).toEqual([
+      expect.objectContaining({ sessionId: "old", provider: "copilot", searchMatch: { field: "summary" } }),
+    ]);
+  });
+
+  it("lists a worktree session under its project", () => {
+    const worktrees = new Map([["old", { projectPath: "/main", worktreeBranch: "fix" }]]);
+    expect(copilotRecentSessions(entries, { projectPath: "/main", worktrees })).toEqual([
+      expect.objectContaining({ sessionId: "old", projectPath: "/main", gitBranch: "fix" }),
+    ]);
+  });
+
+  it.skipIf(process.platform === "win32")("finds a project under any of its paths", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "sozoro-copilot-")));
+    const real = join(dir, "real");
+    const links = [join(dir, "link"), join(dir, "other")];
+    mkdirSync(real);
+    for (const link of links) symlinkSync(real, link);
+    try {
+      const stored = [real, ...links].map((projectPath, i) => ({ sessionId: String(i), projectPath }));
+      for (const projectPath of [real, ...links]) {
+        const rows = copilotRecentSessions(stored, { projectPath });
+        expect(rows.map((row) => row.projectPath)).toEqual([projectPath, projectPath, projectPath]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("CopilotCache", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const catalog = (model: string) => ({ model, models: [], modelOptions: [], permissionModes: [] });
+
+  it("reads the models once for simultaneous requests, and again after a while", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockResolvedValueOnce(catalog("old")).mockResolvedValueOnce(catalog("new"));
+    const cache = new CopilotCache(read);
+    expect(cache.cachedCatalog()).toBeUndefined();
+    const [first, second] = await Promise.all([cache.catalog(), cache.catalog()]);
+    expect(first).toBe(second);
+    vi.advanceTimersByTime(11 * 60_000);
+    // The session list goes on showing the models meanwhile.
+    expect(cache.cachedCatalog()?.model).toBe("old");
+    expect((await cache.catalog()).model).toBe("new");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the models after a failure and tries again on the next request", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockResolvedValueOnce(catalog("old")).mockRejectedValueOnce(new Error("sign in")).mockResolvedValueOnce(catalog("new"));
+    const cache = new CopilotCache(read);
+    await cache.catalog();
+    vi.advanceTimersByTime(11 * 60_000);
+    await expect(cache.catalog()).rejects.toThrow("sign in");
+    expect(cache.cachedCatalog()).toBeUndefined();
+    expect((await cache.catalog()).model).toBe("new");
+  });
+
+  it("reuses a listing until a session stops", async () => {
+    const read = vi.fn().mockResolvedValue([]);
+    const cache = new CopilotCache(undefined, read);
+    await cache.sessions();
+    await cache.sessions();
+    expect(read).toHaveBeenCalledTimes(1);
+    cache.forgetSessions();
+    await cache.sessions();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});

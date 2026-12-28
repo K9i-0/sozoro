@@ -6,6 +6,14 @@ import type {
   AcpStartOptions,
 } from "./acp-provider.js";
 import { AntigravityProcess, isAntigravityCliAvailable } from "./antigravity-process.js";
+import { isCopilotCliAvailable } from "./copilot-cli.js";
+import { CopilotProcess } from "./copilot-process.js";
+import {
+  cachedCopilotCatalog,
+  copilotCatalog,
+  forgetCopilotSessions,
+  listRecentCopilotSessions,
+} from "./copilot-sessions.js";
 import type { ClientMessage, Provider } from "./parser.js";
 import type { BridgeWebSocketServer } from "./websocket.js";
 import { ANTIGRAVITY_EXTRA_CAPABILITIES } from "./websocket/shared.js";
@@ -24,6 +32,8 @@ interface AcpProviderAdapter<Process extends AcpSessionProcess = AcpSessionProce
   cachedCatalog(server: BridgeWebSocketServer): AcpCatalog | undefined;
   catalog(server: BridgeWebSocketServer): Promise<AcpCatalog>;
   listRecent(server: BridgeWebSocketServer, request: RecentRequest): Promise<AcpRecentSession[]>;
+  /** A session has stopped: the next listing must not reuse an older one. */
+  forgetRecent(server: BridgeWebSocketServer): void;
   isNamed(server: BridgeWebSocketServer, session: AcpRecentSession): boolean;
   resumeOptions(server: BridgeWebSocketServer, id: string): (AcpStartOptions & { name?: string }) | undefined;
 }
@@ -37,8 +47,23 @@ const providers = {
     cachedCatalog: (server) => server.cachedAntigravityCatalog(),
     catalog: (server) => server.antigravityCatalog(),
     listRecent: (server, request) => server.listRecentAntigravitySessions(request),
+    forgetRecent: (server) => server.forgetAntigravitySessions(),
     isNamed: (server, row) => !!server.antigravityStore.get(row.sessionId)?.name?.trim(),
     resumeOptions: (server, id) => server.antigravityStore.get(id),
+  },
+  copilot: {
+    label: "GitHub Copilot",
+    detect: () => isCopilotCliAvailable(),
+    extraCapabilities: [],
+    Process: CopilotProcess,
+    cachedCatalog: cachedCopilotCatalog,
+    catalog: copilotCatalog,
+    listRecent: listRecentCopilotSessions,
+    forgetRecent: forgetCopilotSessions,
+    // Copilot titles every session; ACP does not say which ones a user named.
+    isNamed: () => false,
+    // Copilot itself restores the model, the mode and the approvals.
+    resumeOptions: () => undefined,
   },
 } satisfies Record<AcpProviderId, AcpProviderAdapter>;
 
@@ -82,6 +107,9 @@ export async function applyAcpSettings(
   process: AcpSessionProcess,
   settings: { model?: string; thoughtLevel?: string },
 ): Promise<void> {
-  if (settings.model) await process.setModel(settings.model.trim());
-  if (settings.thoughtLevel) await process.setThoughtLevel(settings.thoughtLevel.trim());
+  const model = settings.model?.trim();
+  const thoughtLevel = settings.thoughtLevel?.trim();
+  if (process.applySettings) return process.applySettings({ model, thoughtLevel });
+  if (model) await process.setModel(model);
+  if (thoughtLevel) await process.setThoughtLevel(thoughtLevel);
 }

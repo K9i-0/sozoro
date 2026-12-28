@@ -5,6 +5,7 @@ import {
   type SessionInfo,
 } from "../session.js";
 import { CodexProcess, codexStubbedItemIds } from "../codex-process.js";
+import { isAcpProvider } from "../acp-provider-registry.js";
 import { AntigravityProcess } from "../antigravity-process.js";
 import { generatedImageResultPaths } from "../antigravity-images.js";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
@@ -36,6 +37,11 @@ export async function splitPastHistoryMessages(
   session: SessionInfo,
 ): Promise<{ pastMessages: unknown[]; historyMessages: ServerMessage[] }> {
   return server.preparePastHistoryMessages(session, session.pastMessages ?? []);
+}
+
+/** Whether messages dropped from memory can be read from a transcript. */
+export function hasTranscript(session: SessionInfo): boolean {
+  return !isAcpProvider(session.provider) || session.provider === "antigravity";
 }
 
 /**

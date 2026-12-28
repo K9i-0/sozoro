@@ -61,7 +61,7 @@ whatever the rc files export now:
 - `BRIDGE_*`, `SOZORO_*`, `CCPOCKET_*`: the Bridge read its settings at startup
   and acts on them.
 - `ANTHROPIC_*`, `CLAUDE_*`, `CLAUDECODE`, `OPENAI_*`, `CODEX_*`, `GEMINI_*`,
-  `ANTIGRAVITY_*`, `AWS_REGION`: credentials and provider switches. The Bridge
+  `ANTIGRAVITY_*`, `COPILOT_*`, `AWS_REGION`: credentials and provider switches. The Bridge
   checks them before it starts a session (`canStartClaudeSdk`,
   `claude-provider.ts`), and they decide which account pays. A key added to an
   rc file must not reach a session the Bridge started under a different
@@ -71,7 +71,8 @@ whatever the rc files export now:
 
 The scrubs at the spawn sites run after this. `buildAntigravitySpawnSpec`
 still removes `GEMINI_API_KEY` and the Antigravity key from the child
-environment.
+environment. `copilotEnv` gives Copilot the Bridge's `GH_TOKEN`, `GITHUB_TOKEN`
+and `GH_HOST`, which it would use as its login, and removes `COPILOT_ALLOW_ALL`.
 
 ## Agent CLIs stay on the Bridge's PATH
 

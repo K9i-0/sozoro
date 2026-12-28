@@ -417,15 +417,24 @@ export async function handleSetPermissionMode(
     return;
   }
   if (isAcpProcess(session.process)) {
-    session.process.setPermissionMode(msg.mode).catch((err) => {
+    const acp = session.process;
+    const before = acp.permissionMode;
+    acp.setPermissionMode(msg.mode).catch((err) => {
       // Modes differ per account: auto needs the OS terminal sandbox.
+      const changed = acp.permissionMode !== before;
+      const nowIn = `The session is now in ${acp.permissionMode ?? "an unknown"} mode.`;
+      const detail = errorMessageOf(err);
       server.send(ws, {
         type: "error",
         sessionId: msg.sessionId,
         message:
           msg.mode === "auto"
-            ? "Auto mode is unavailable in this environment. Keeping the current permission mode."
-            : `Failed to set permission mode: ${errorMessageOf(err)}`,
+            ? `Auto mode is unavailable in this environment. ${
+              changed ? nowIn : "Keeping the current permission mode."
+            }`
+            : `Failed to set permission mode: ${
+              changed ? `${detail.replace(/\.$/, "")}. ${nowIn}` : detail
+            }`,
         errorCode:
           msg.mode === "auto"
             ? "auto_mode_unavailable"

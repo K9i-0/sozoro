@@ -44,7 +44,7 @@ Sozoro は App と Bridge の間で [WebSocket Protocol v1](protocol-versioning.
 ### 1. Bridge
 
 1. 対象 CLI の公式仕様、バージョン、認証方法を確認する。まず [ACP の設定 API](https://agentclientprotocol.com/protocol/v1/session-config-options) と [セッション一覧](https://agentclientprotocol.com/protocol/v1/session-list) の対応を確認し、独自の推定やログの使用が必要なら不足点と適用範囲を記録する。
-2. [providers.ts](../packages/bridge/src/providers.ts) の `PROVIDERS` に永続的な ID を加える。同じ ID でレジストリに `label`、`detect`、`extraCapabilities`、`Process`、`cachedCatalog`、`catalog`、`listRecent`、`isNamed`、`resumeOptions` を実装する。キャッシュは接続先・認証に応じて分離する。履歴には正しい `provider` とその CLI の `sessionId` を入れる。
+2. [providers.ts](../packages/bridge/src/providers.ts) の `PROVIDERS` に永続的な ID を加える。同じ ID でレジストリに `label`、`detect`、`extraCapabilities`、`Process`、`cachedCatalog`、`catalog`、`listRecent`、`forgetRecent`、`isNamed`、`resumeOptions` を実装する。キャッシュは接続先・認証に応じて分離する。履歴には正しい `provider` とその CLI の `sessionId` を入れる。
 3. `AcpSessionProcess` と `AcpProcessEvents` に沿って起動・再開、入力、承認、設定変更、停止を実装する。初期化と設定変更で `system.acpSettings` を配信する。CLI が明示したモードだけを対応付け、引き継ぎ時も未対応の権限を渡さない。ワーカーやセッション間ツールの利用は別途対応が必要。
 4. CLI がない場合、カタログの成功と失敗、履歴とリンク、起動・再開、設定の部分失敗、旧 Antigravity 経路をテストする。リポジトリ直下で `npm test --workspace=packages/bridge`、`npx tsc --noEmit -p packages/bridge/tsconfig.json`、`npm run bridge:build` を実行する。
 

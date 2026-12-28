@@ -18,6 +18,12 @@ export interface GitAssistOptions {
 }
 
 export function generateCommitMessage(options: GitAssistOptions): string {
+  // Any other CLI would have its diff sent to Claude.
+  if (options.provider === "copilot") {
+    throw new Error(
+      "Commit messages cannot be generated in GitHub Copilot sessions yet. Enter one instead.",
+    );
+  }
   const diff = getStagedDiff(options.projectPath).trim();
   if (!diff) {
     throw new Error("Nothing to commit: no files are staged");

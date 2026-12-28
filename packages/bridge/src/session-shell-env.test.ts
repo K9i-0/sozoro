@@ -80,6 +80,7 @@ describe("mergeSessionEnv", () => {
         // The rc files export these now; the Bridge started without them.
         ANTHROPIC_API_KEY: "from-rc",
         GEMINI_API_KEY: "from-rc",
+        COPILOT_GITHUB_TOKEN: "from-rc",
         BRIDGE_PORT: "9999",
         SHLVL: "3",
       },

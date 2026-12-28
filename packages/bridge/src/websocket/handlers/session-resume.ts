@@ -7,8 +7,8 @@ import {
   type CodexStartOptions,
 } from "../../codex-process.js";
 import { acpProvider, isAcpProcess, isAcpProvider } from "../../acp-provider-registry.js";
-import { AntigravityStartError } from "../../antigravity-process.js";
-import type { ClientMessage } from "../../parser.js";
+import { AcpStartError, type AcpSessionProcess } from "../../acp-provider.js";
+import type { ClientMessage, PermissionMode } from "../../parser.js";
 import {
   getSessionHistory,
   normalizeWorktreePath,
@@ -187,6 +187,17 @@ export async function handleResumeSession(
       liveSession.process.isRunning;
     // An exited process stays listed until eviction; replace it.
     if (liveSession && !reusable) server.sessionManager.destroy(liveSession.id);
+    // As in `start`: older fields count only when the client sent one. They
+    // were never read for Antigravity, which has a remembered mode instead.
+    const usesOlderFields = provider !== "antigravity" && msg.permissionMode === undefined &&
+      (msg.executionMode !== undefined || msg.planMode !== undefined);
+    const requestedMode = usesOlderFields
+      ? modesToLegacyPermissionMode(
+          provider,
+          deriveExecutionMode({ provider, executionMode: msg.executionMode }),
+          derivePlanMode({ planMode: msg.planMode }),
+        )
+      : msg.permissionMode as PermissionMode | undefined;
     const { name, ...remembered } = adapter.resumeOptions(server, msg.sessionId) ?? {};
     const wtMapping = server.worktreeStore.get(msg.sessionId);
     let effectiveResumeProjectPath = resumeProjectPath;
@@ -213,6 +224,35 @@ export async function handleResumeSession(
         effectiveResumeProjectPath = fallbackPath;
       }
     }
+    // A running session is joined as it is, or stricter. Loosening it from here
+    // would approve what it is asking for right now. This comes before anything
+    // else is awaited: input right behind the resume must come after it, and a
+    // failure must be known before more input is taken.
+    const joined: AcpSessionProcess | undefined =
+      reusable && isAcpProcess(liveSession?.process) ? liveSession.process : undefined;
+    if (requestedMode && joined?.restrictPermissionMode) {
+      try {
+        await joined.restrictPermissionMode(requestedMode);
+      } catch (err) {
+        // A session that ended meanwhile is reported below, with the reason.
+        if (joined.isRunning) {
+          server.sendResumeFailed(ws, {
+            provider,
+            sourceSessionId: msg.sessionId,
+            projectPath: resumeProjectPath,
+            resumeRequestId: msg.resumeRequestId,
+          });
+          server.send(ws, {
+            type: "error",
+            sessionId: msg.sessionId,
+            requestId: msg.resumeRequestId,
+            message: `Failed to set permission mode: ${errorMessageOf(err)}`,
+            errorCode: "set_permission_mode_rejected",
+          });
+          return;
+        }
+      }
+    }
     let sessionId: string | undefined;
     let resumed: SessionInfo | undefined;
     try {
@@ -232,7 +272,7 @@ export async function handleResumeSession(
             // `session/load` starts on the agent default, so put back the
             // model and mode the conversation last ran on.
             model: msg.model ?? remembered.model,
-            permissionMode: msg.permissionMode ?? remembered.permissionMode,
+            permissionMode: requestedMode ?? remembered.permissionMode,
             // Roots outside the allowed folders are left out.
             additionalDirectories: normalizeAdditionalWritableRoots(
               server,
@@ -244,12 +284,16 @@ export async function handleResumeSession(
       if (!reusable && name) {
         server.sessionManager.renameSession(sessionId, name);
       }
-      resumed = server.sessionManager.get(sessionId);
+      // It may be gone by now; its process still knows why.
+      resumed = reusable ? liveSession : server.sessionManager.get(sessionId);
       // `session/load` replays the conversation into history before
       // the client asks for it.
       if (isAcpProcess(resumed?.process)) {
         await resumed.process.waitUntilReady();
         await server.sessionManager.waitForPendingMessages(sessionId);
+        if (server.sessionManager.get(sessionId) !== resumed || !resumed.process.isRunning) {
+          throw new Error("The session has ended");
+        }
       }
     } catch (err) {
       if (sessionId && !reusable) server.sessionManager.destroy(sessionId);
@@ -264,7 +308,7 @@ export async function handleResumeSession(
         sessionId: msg.sessionId,
         requestId: msg.resumeRequestId,
         message: `Failed to restore ${adapter.label} session: ${errorMessageOf(err)}`,
-        ...(err instanceof AntigravityStartError && err.errorCode
+        ...(err instanceof AcpStartError && err.errorCode
           ? { errorCode: err.errorCode }
           : {}),
       });
