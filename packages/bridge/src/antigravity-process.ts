@@ -1,14 +1,58 @@
-import {
-  execFile,
-  spawn,
-  type ChildProcessWithoutNullStreams,
-} from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { basename, extname, resolve } from "node:path";
-import { createInterface } from "node:readline";
+import { basename, resolve } from "node:path";
+import {
+  AcpError,
+  AcpRpcClient,
+  type AcpTransport,
+  buildAcpInitializeParams,
+  StdioAcpTransport as BaseStdioAcpTransport,
+} from "./acp-transport.js";
+import {
+  acpModeFromPermissionMode as toAcpMode,
+  buildAcpMediaAttachmentBlock,
+  buildModelOptions,
+  cleanCommandOutput,
+  describeAcpTool as describeStandardTool,
+  elicitationContentFromAnswer,
+  elicitationFieldsFromSchema,
+  fileChangesFromContent as acpFileChangesFromContent,
+  fileChangesFromTool,
+  firstLocation,
+  firstString,
+  imageBlocksFromToolContent,
+  isRecord,
+  numberOr,
+  parseAcpConfigOptions,
+  parseAcpSessionState as parseStandardSessionState,
+  permissionModeFromAcpMode as fromAcpMode,
+  stringOr,
+  textFromToolContent,
+  type AcpConfigState,
+  type AcpModelInfo as AntigravityModelInfo,
+  type AcpModelOption as AntigravityModelOption,
+  type AcpSessionState as BaseAcpSessionState,
+  type AcpToolDescription,
+  type ElicitationField,
+  type FileChange,
+} from "./acp-protocol.js";
+export { ACP_CLIENT_INFO, AcpTransport, type AcpTransportEvents } from "./acp-transport.js";
+export {
+  buildAcpMediaAttachmentBlock,
+  buildModelOptions,
+  buildUnifiedDiff,
+  cleanCommandOutput,
+  elicitationContentFromAnswer,
+  elicitationFieldsFromSchema,
+  parseAcpConfigOptions,
+  sanitizeMediaAttachmentName,
+  type AcpConfigState,
+  type AcpModelInfo as AntigravityModelInfo,
+  type AcpModelOption as AntigravityModelOption,
+} from "./acp-protocol.js";
 import { deleteBrandEnv, readBrandEnv } from "./env.js";
 import {
   defaultIsImageFile,
@@ -83,8 +127,6 @@ export const ANTIGRAVITY_AUTH_REQUIRED_MESSAGE =
 /** `~/.gemini/<name>` profile used when the Bridge authenticates with an API key. */
 export const ANTIGRAVITY_API_KEY_PROFILE = "antigravity-cli-ccpocket-apikey";
 
-const ACP_PROTOCOL_VERSION = 1;
-const REQUEST_TIMEOUT_MS = 60_000;
 /** `session/load` replays history before it answers. */
 const LOAD_TIMEOUT_MS = 10 * 60_000;
 /** Silence after a usage report that ends a turn the agent started itself. */
@@ -217,18 +259,6 @@ export interface AntigravityStartOptions {
   sessionToolServer?: SessionToolServerSpec;
 }
 
-export interface AntigravityModelInfo {
-  id: string;
-  name: string;
-}
-
-/** A model family and the thinking levels it can run with. */
-export interface AntigravityModelOption {
-  id: string;
-  name: string;
-  thoughtLevels: string[];
-}
-
 /** The plan the signed-in account is on (`_meta.antigravity.tier`). */
 export interface AntigravityTier {
   id?: string;
@@ -284,9 +314,6 @@ export interface AntigravityCatalog {
   agentVersion?: string;
 }
 
-/** Capabilities every Bridge ACP client declares. */
-export const ACP_CLIENT_INFO = { name: "ccpocket-bridge", version: "1" };
-
 /** Maximum non-image media attachments per prompt and byte limits (agy 1.5.27+). */
 export const ANTIGRAVITY_MAX_MEDIA_ATTACHMENTS = 5;
 export const ANTIGRAVITY_MAX_MEDIA_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -300,54 +327,6 @@ export function isSupportedAntigravityAttachmentMime(mimeType: string): boolean 
     base.startsWith("audio/") ||
     base.startsWith("video/")
   );
-}
-
-function defaultExtensionForMime(mimeType: string): string {
-  const base = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (base === "application/pdf") return ".pdf";
-  const sub = base.split("/")[1]?.replace(/[^a-z0-9.+-]/g, "") ?? "";
-  if (!sub) return "";
-  if (sub === "mpeg") return base.startsWith("audio/") ? ".mp3" : ".mpeg";
-  if (sub === "quicktime") return ".mov";
-  if (sub === "x-m4v") return ".m4v";
-  if (sub === "x-matroska") return ".mkv";
-  if (sub === "x-msvideo") return ".avi";
-  return `.${sub.replace(/^x-/, "")}`;
-}
-
-export function sanitizeMediaAttachmentName(
-  name: string | undefined,
-  mimeType: string,
-  index: number,
-): string {
-  const raw = (name ?? "").replace(/[/\\]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
-  const base = raw && raw !== "." && raw !== ".." ? raw : `attachment-${index + 1}`;
-  if (extname(base)) return base;
-  return `${base}${defaultExtensionForMime(mimeType)}`;
-}
-
-/** Converts a Bridge media attachment into an ACP 1.5.27+ `session/prompt` content block. */
-export function buildAcpMediaAttachmentBlock(
-  attachment: MediaAttachmentInput,
-  index: number,
-): Record<string, unknown> {
-  const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() || attachment.mimeType;
-  if (mimeType.startsWith("audio/")) {
-    return {
-      type: "audio",
-      data: attachment.base64,
-      mimeType,
-    };
-  }
-  const safeName = sanitizeMediaAttachmentName(attachment.name, mimeType, index);
-  return {
-    type: "resource",
-    resource: {
-      uri: `file:///attachment/${encodeURIComponent(safeName)}`,
-      mimeType,
-      blob: attachment.base64,
-    },
-  };
 }
 
 export interface AntigravityProcessEvents {
@@ -369,20 +348,6 @@ export interface AntigravityProcessEvents {
   permission_decided: [
     { toolUseId: string; decision: "approved" | "approved_for_session" | "rejected" },
   ];
-}
-
-export interface AcpTransportEvents {
-  message: [Record<string, unknown>];
-  error: [Error];
-  exit: [number | null];
-}
-
-/** Line-delimited JSON-RPC channel to an ACP agent. */
-export abstract class AcpTransport extends EventEmitter<AcpTransportEvents> {
-  /** [env]: the session environment; omitted, the child gets the Bridge's. */
-  abstract start(cwd: string, env?: NodeJS.ProcessEnv): void;
-  abstract write(message: Record<string, unknown>): void;
-  abstract stop(): void;
 }
 
 export function buildAntigravitySpawnSpec(
@@ -410,62 +375,20 @@ export function buildAntigravitySpawnSpec(
   };
 }
 
-export class StdioAcpTransport extends AcpTransport {
-  private child: ChildProcessWithoutNullStreams | null = null;
-
-  constructor(
-    private readonly config: AntigravityConfig,
-    private readonly botGeminiDir?: string,
-  ) {
-    super();
-  }
-
-  start(cwd: string, env?: NodeJS.ProcessEnv): void {
-    const spec = buildAntigravitySpawnSpec(cwd, this.config, env);
-    if (this.botGeminiDir) {
-      // Keep the login/API-key distinction. Never touch the default profile.
-      spec.args.push("--gemini-dir", this.botGeminiDir, "--include-default-customizations=false", "--sandbox");
-    }
-    const child = spawn(spec.command, spec.args, {
-      cwd: spec.cwd,
-      env: spec.env,
-      stdio: "pipe",
-    });
-    this.child = child;
-    child.on("error", (err) => this.emit("error", err));
-    child.on("exit", (code) => {
-      this.child = null;
-      this.emit("exit", code);
-    });
-    child.stdin.on("error", () => {
-      // EPIPE while the child is going away; its exit is reported separately.
-    });
-    child.stderr.on("data", () => {
-      // agy writes its own log file; stderr only repeats it.
-    });
-    createInterface({ input: child.stdout }).on("line", (line) => {
-      if (!line.trim()) return;
-      try {
-        const parsed: unknown = JSON.parse(line);
-        if (parsed && typeof parsed === "object") {
-          this.emit("message", parsed as Record<string, unknown>);
-        }
-      } catch {
-        // Non-JSON output is not part of the protocol.
+/** Preserve the Antigravity constructor used by sessions, probes and restricted bots. */
+export class StdioAcpTransport extends BaseStdioAcpTransport {
+  constructor(config: AntigravityConfig, botGeminiDir?: string) {
+    super((cwd, env) => {
+      const spec = buildAntigravitySpawnSpec(cwd, config, env);
+      if (botGeminiDir) {
+        // Keep bot permissions separate from the default login/API-key profile.
+        spec.args.push(
+          "--gemini-dir", botGeminiDir,
+          "--include-default-customizations=false", "--sandbox",
+        );
       }
+      return { ...spec, cliNotFoundMessage: ANTIGRAVITY_CLI_NOT_FOUND_MESSAGE };
     });
-  }
-
-  write(message: Record<string, unknown>): void {
-    if (!this.child || this.child.stdin.destroyed) return;
-    this.child.stdin.write(`${JSON.stringify(message)}\n`);
-  }
-
-  stop(): void {
-    const child = this.child;
-    if (!child) return;
-    child.stdin.end();
-    child.kill();
   }
 }
 
@@ -536,15 +459,6 @@ interface ToolCallState {
   autoReview?: AutoReviewMetadata;
 }
 
-interface ElicitationField {
-  id: string;
-  /** Sibling free-text property (`q1_other`) for answers outside the options. */
-  otherId?: string;
-  question: string;
-  type: "choice" | "multi" | "boolean" | "number" | "text";
-  options: Array<{ value: unknown; label: string }>;
-}
-
 interface PendingElicitation {
   requestId: number | string;
   toolUseId: string;
@@ -567,59 +481,6 @@ interface PromptUsage {
 /** Bridge-only mode: the ACP session stays in `default` and every request is allowed. */
 const BYPASS_MODE: PermissionMode = "bypassPermissions";
 const PLAN_APPROVED_PROMPT = "Approved. Proceed with the implementation plan.";
-const THOUGHT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
-
-class AcpError extends Error {
-  constructor(
-    message: string,
-    readonly code?: number,
-  ) {
-    super(message);
-  }
-}
-
-const ACP_MODE_TO_PERMISSION_MODE: Record<string, PermissionMode> = {
-  default: "default",
-  "accept-edits": "acceptEdits",
-  auto: "auto",
-  plan: "plan",
-};
-
-export function permissionModeFromAcpMode(
-  mode: unknown,
-): PermissionMode | undefined {
-  return typeof mode === "string"
-    ? ACP_MODE_TO_PERMISSION_MODE[mode]
-    : undefined;
-}
-
-export function acpModeFromPermissionMode(
-  mode: PermissionMode,
-): string | undefined {
-  return Object.entries(ACP_MODE_TO_PERMISSION_MODE).find(
-    ([, value]) => value === mode,
-  )?.[0];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function stringOr(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-/** Drop the timing header `agy` puts in front of command output. */
-export function cleanCommandOutput(raw: string): string {
-  const normalized = raw.replace(/\r\n/g, "\n");
-  const marker = "Command output:\n";
-  const index = normalized.indexOf(marker);
-  const body = index >= 0 ? normalized.slice(index + marker.length) : normalized;
-  return body.replace(/\n+$/, "");
-}
-
-const DIFF_CONTEXT_LINES = 3;
-const DIFF_MAX_CELLS = 4_000_000;
 
 function cloneAutoReviewMetadata(
   autoReview: AutoReviewMetadata,
@@ -647,143 +508,6 @@ export function extractAutoReviewMetadata(
   return cloneAutoReviewMetadata(raw as AutoReviewMetadata);
 }
 
-/** Unified diff hunks (without file headers) for an `{oldText, newText}` edit. */
-function buildUnifiedDiffHunks(
-  oldText: string | null | undefined,
-  newText: string,
-): string[] {
-  const split = (text: string): string[] => {
-    if (text === "") return [];
-    const lines = text.split("\n");
-    if (lines[lines.length - 1] === "") lines.pop();
-    return lines;
-  };
-  const before = split(oldText ?? "");
-  const after = split(newText);
-  type Op = { tag: " " | "-" | "+"; line: string };
-  const ops: Op[] = [];
-
-  // Strip common prefix and suffix in O(N) so large files with localized edits
-  // only run LCS (and DIFF_MAX_CELLS) on the changed middle slice.
-  let prefixLen = 0;
-  const minLen = Math.min(before.length, after.length);
-  while (prefixLen < minLen && before[prefixLen] === after[prefixLen]) {
-    prefixLen++;
-  }
-  let suffixLen = 0;
-  const maxSuffix = minLen - prefixLen;
-  while (
-    suffixLen < maxSuffix &&
-    before[before.length - 1 - suffixLen] === after[after.length - 1 - suffixLen]
-  ) {
-    suffixLen++;
-  }
-
-  for (let p = 0; p < prefixLen; p++) {
-    ops.push({ tag: " ", line: before[p] });
-  }
-
-  const midBefore = before.slice(prefixLen, before.length - suffixLen);
-  const midAfter = after.slice(prefixLen, after.length - suffixLen);
-
-  if (midBefore.length * midAfter.length > DIFF_MAX_CELLS) {
-    for (const line of midBefore) ops.push({ tag: "-", line });
-    for (const line of midAfter) ops.push({ tag: "+", line });
-  } else if (midBefore.length > 0 || midAfter.length > 0) {
-    const rows = midBefore.length + 1;
-    const cols = midAfter.length + 1;
-    const lcs = new Uint32Array(rows * cols);
-    for (let i = midBefore.length - 1; i >= 0; i--) {
-      for (let j = midAfter.length - 1; j >= 0; j--) {
-        lcs[i * cols + j] =
-          midBefore[i] === midAfter[j]
-            ? lcs[(i + 1) * cols + j + 1] + 1
-            : Math.max(lcs[(i + 1) * cols + j], lcs[i * cols + j + 1]);
-      }
-    }
-    let i = 0;
-    let j = 0;
-    while (i < midBefore.length && j < midAfter.length) {
-      if (midBefore[i] === midAfter[j]) {
-        ops.push({ tag: " ", line: midBefore[i] });
-        i++;
-        j++;
-      } else if (lcs[(i + 1) * cols + j] >= lcs[i * cols + j + 1]) {
-        ops.push({ tag: "-", line: midBefore[i++] });
-      } else {
-        ops.push({ tag: "+", line: midAfter[j++] });
-      }
-    }
-    while (i < midBefore.length) ops.push({ tag: "-", line: midBefore[i++] });
-    while (j < midAfter.length) ops.push({ tag: "+", line: midAfter[j++] });
-  }
-
-  for (let s = before.length - suffixLen; s < before.length; s++) {
-    ops.push({ tag: " ", line: before[s] });
-  }
-
-  const keep = new Array<boolean>(ops.length).fill(false);
-  ops.forEach((op, index) => {
-    if (op.tag === " ") return;
-    const from = Math.max(0, index - DIFF_CONTEXT_LINES);
-    const to = Math.min(ops.length - 1, index + DIFF_CONTEXT_LINES);
-    for (let k = from; k <= to; k++) keep[k] = true;
-  });
-  if (!keep.includes(true)) return [];
-
-  const hunks: string[] = [];
-  let oldLine = 1;
-  let newLine = 1;
-  let index = 0;
-  while (index < ops.length) {
-    if (!keep[index]) {
-      if (ops[index].tag !== "+") oldLine++;
-      if (ops[index].tag !== "-") newLine++;
-      index++;
-      continue;
-    }
-    const oldStart = oldLine;
-    const newStart = newLine;
-    let oldCount = 0;
-    let newCount = 0;
-    const body: string[] = [];
-    while (index < ops.length && keep[index]) {
-      const op = ops[index++];
-      body.push(`${op.tag}${op.line}`);
-      if (op.tag !== "+") {
-        oldCount++;
-        oldLine++;
-      }
-      if (op.tag !== "-") {
-        newCount++;
-        newLine++;
-      }
-    }
-    hunks.push(
-      `@@ -${oldCount === 0 ? oldStart - 1 : oldStart},${oldCount} +${newCount === 0 ? newStart - 1 : newStart},${newCount} @@\n${body.join("\n")}`,
-    );
-  }
-  return hunks;
-}
-
-/** Minimal unified diff for the `{oldText, newText}` pairs ACP reports. */
-export function buildUnifiedDiff(
-  path: string,
-  oldText: string | null | undefined,
-  newText: string,
-): string {
-  const relative = path.replace(/^\/+/, "");
-  const header = `--- ${oldText == null ? "/dev/null" : `a/${relative}`}\n+++ b/${relative}\n`;
-  const hunks = buildUnifiedDiffHunks(oldText, newText);
-  return hunks.length > 0 ? header + hunks.join("\n") : `${header}@@ -0,0 +0,0 @@`;
-}
-
-interface FileChange {
-  path: string;
-  kind: "add" | "update";
-  diff: string;
-}
-
 /** `agy` keeps plans and other documents it writes for the user here. */
 const ARTIFACT_PATH_PATTERN = /\/brain\/[^/]+\/[^/]+$/;
 const PLAN_ARTIFACT_NAME = "implementation_plan.md";
@@ -793,232 +517,39 @@ function isArtifactPath(path: string, cwd: string): boolean {
   return !(prefix && path.startsWith(prefix)) && ARTIFACT_PATH_PATTERN.test(path);
 }
 
-/** Path to show for a file: relative to the project, or an artifact's name. */
-function displayPath(path: string, cwd: string): string {
-  const prefix = cwd ? `${cwd.replace(/\/+$/, "")}/` : "";
-  if (prefix && path.startsWith(prefix)) return path.slice(prefix.length);
+function normalizeArtifactPath(path: string, cwd: string): string {
   return isArtifactPath(path, cwd) ? basename(path) : path;
 }
 
-/**
- * Converts ACP `diff` content blocks into `FileChange` entries. Multiple diff
- * blocks for the same file path (e.g. `edit_file` with `Edits: [...]` in agy
- * 1.5.22+) are consolidated into one `FileChange` with a single file header
- * and combined hunks.
- */
 export function fileChangesFromContent(content: unknown, cwd = ""): FileChange[] {
-  if (!Array.isArray(content)) return [];
-  const order: string[] = [];
-  const grouped = new Map<
-    string,
-    { path: string; shown: string; kind: "add" | "update"; hunks: string[] }
-  >();
-  for (const block of content) {
-    if (!isRecord(block) || block.type !== "diff") continue;
-    const rawPath = stringOr(block.path);
-    if (!rawPath) continue;
-    const oldText = typeof block.oldText === "string" ? block.oldText : null;
-    const newText = stringOr(block.newText);
-    const shown = displayPath(rawPath, cwd);
-    // Artifacts live deep in the Antigravity profile; show their name.
-    const normalizedPath = isArtifactPath(rawPath, cwd) ? shown : rawPath;
-    const blockHunks = buildUnifiedDiffHunks(oldText, newText);
-    const existing = grouped.get(normalizedPath);
-    if (existing) {
-      if (oldText != null) existing.kind = "update";
-      existing.hunks.push(...blockHunks);
-    } else {
-      order.push(normalizedPath);
-      grouped.set(normalizedPath, {
-        path: normalizedPath,
-        shown,
-        kind: oldText == null ? "add" : "update",
-        hunks: [...blockHunks],
-      });
-    }
-  }
-  return order.map((key) => {
-    const entry = grouped.get(key)!;
-    const relative = entry.shown.replace(/^\/+/, "");
-    const header = `--- ${entry.kind === "add" ? "/dev/null" : `a/${relative}`}\n+++ b/${relative}\n`;
-    const diff =
-      entry.hunks.length > 0
-        ? header + entry.hunks.join("\n")
-        : `${header}@@ -0,0 +0,0 @@`;
-    return { path: entry.path, kind: entry.kind, diff };
-  });
+  return acpFileChangesFromContent(content, cwd, normalizeArtifactPath);
 }
 
-function textFromToolContent(content: unknown): string {
-  if (!Array.isArray(content)) return "";
-  const parts: string[] = [];
-  for (const block of content) {
-    if (!isRecord(block) || block.type !== "content") continue;
-    const inner = block.content;
-    if (isRecord(inner) && inner.type === "text" && typeof inner.text === "string") {
-      parts.push(inner.text);
-    }
-  }
-  return parts.join("\n");
-}
-
-function imageBlocksFromToolContent(
-  content: unknown,
-): Array<{
-  type: "image";
-  source: { type: "base64"; media_type: string; data: string };
-}> {
-  if (!Array.isArray(content)) return [];
-  const blocks: Array<{
-    type: "image";
-    source: { type: "base64"; media_type: string; data: string };
-  }> = [];
-  for (const block of content) {
-    if (!isRecord(block)) continue;
-    const candidate =
-      block.type === "content" && isRecord(block.content) ? block.content : block;
-    if (
-      candidate.type === "image" &&
-      typeof candidate.data === "string" &&
-      candidate.data.length > 0 &&
-      typeof candidate.mimeType === "string" &&
-      candidate.mimeType.length > 0
-    ) {
-      blocks.push({
-        type: "image",
-        source: {
-          type: "base64",
-          media_type: candidate.mimeType,
-          data: candidate.data,
-        },
-      });
-    }
-  }
-  return blocks;
-}
-
-function numberOr(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-interface AcpSelectOption {
-  current?: string;
-  options: AntigravityModelInfo[];
-}
-
-function selectOption(configOptions: unknown, id: string): AcpSelectOption | undefined {
-  if (!Array.isArray(configOptions)) return undefined;
-  const option = configOptions.find(
-    (candidate) => isRecord(candidate) && candidate.id === id,
-  );
-  if (!isRecord(option)) return undefined;
-  return {
-    current: stringOr(option.currentValue) || undefined,
-    options: (Array.isArray(option.options) ? option.options : [])
-      .filter(isRecord)
-      .map((entry) => ({
-        id: stringOr(entry.value),
-        name: stringOr(entry.name, stringOr(entry.value)),
-      }))
-      .filter((entry) => entry.id.length > 0),
-  };
-}
-
-export interface AcpConfigState {
-  baseModel?: string;
-  baseModels: AntigravityModelInfo[];
-  thoughtLevel?: string;
-  thoughtLevels: string[];
-}
-
-/** Reads the `model` and `thought_level` config options. */
-export function parseAcpConfigOptions(configOptions: unknown): AcpConfigState | undefined {
-  const model = selectOption(configOptions, "model");
-  const thought = selectOption(configOptions, "thought_level");
-  if (!model && !thought) return undefined;
-  return {
-    ...(model?.current ? { baseModel: model.current } : {}),
-    baseModels: model?.options ?? [],
-    ...(thought?.current ? { thoughtLevel: thought.current } : {}),
-    thoughtLevels: (thought?.options ?? []).map((option) => option.id),
-  };
-}
-
-/**
- * Model families with their thinking levels. ACP lists every family/level
- * pair as its own model (`gemini-3.8-flash-high`), so the levels of a family
- * are the suffixes of the models that start with its id.
- */
-export function buildModelOptions(
-  baseModels: AntigravityModelInfo[],
-  models: AntigravityModelInfo[],
-): AntigravityModelOption[] {
-  return baseModels.map((base) => ({
-    id: base.id,
-    name: base.name,
-    thoughtLevels: models
-      .filter((model) => model.id.startsWith(`${base.id}-`))
-      .map((model) => model.id.slice(base.id.length + 1))
-      .filter((level) => THOUGHT_LEVELS.includes(level))
-      // Lowest first, whatever order the models are listed in.
-      .sort((a, b) => THOUGHT_LEVELS.indexOf(a) - THOUGHT_LEVELS.indexOf(b)),
-  }));
-}
-
-export interface AcpSessionState {
-  model?: string;
-  models: AntigravityModelInfo[];
-  permissionMode?: PermissionMode;
-  permissionModes: PermissionMode[];
-  config?: AcpConfigState;
+export interface AcpSessionState extends BaseAcpSessionState {
   tier?: AntigravityTier;
 }
 
-/** Reads a `session/new` or `session/load` response. */
+// Preserve the unary callback signatures, including use with Array.map.
+export function permissionModeFromAcpMode(mode: unknown): PermissionMode | undefined {
+  return fromAcpMode(mode);
+}
+
+export function acpModeFromPermissionMode(mode: PermissionMode): string | undefined {
+  return toAcpMode(mode);
+}
+
 export function parseAcpSessionState(session: Record<string, unknown>): AcpSessionState {
-  const models = isRecord(session.models) ? session.models : {};
-  const modes = isRecord(session.modes) ? session.modes : {};
+  // Only modes advertised for session/set_mode may participate in automatic startup.
+  const state: AcpSessionState = parseStandardSessionState(session, { useModeConfig: false });
   const meta = isRecord(session._meta) ? session._meta : {};
   const antigravity = isRecord(meta.antigravity) ? meta.antigravity : {};
   const tier = isRecord(antigravity.tier) ? antigravity.tier : undefined;
   const tierName = stringOr(tier?.name).trim();
-  const config = parseAcpConfigOptions(session.configOptions);
-  const model = stringOr(models.currentModelId) || undefined;
-  const permissionMode = permissionModeFromAcpMode(modes.currentModeId);
-  return {
-    ...(model ? { model } : {}),
-    models: (Array.isArray(models.availableModels) ? models.availableModels : [])
-      .filter(isRecord)
-      .map((entry) => ({
-        id: stringOr(entry.modelId),
-        name: stringOr(entry.name, stringOr(entry.modelId)),
-      }))
-      .filter((entry) => entry.id.length > 0),
-    ...(permissionMode ? { permissionMode } : {}),
-    permissionModes: (Array.isArray(modes.availableModes) ? modes.availableModes : [])
-      .map((mode) => (isRecord(mode) ? permissionModeFromAcpMode(mode.id) : undefined))
-      .filter((mode): mode is PermissionMode => mode !== undefined),
-    ...(config ? { config } : {}),
-    ...(tierName
-      ? { tier: { ...(stringOr(tier?.id) ? { id: stringOr(tier?.id) } : {}), name: tierName } }
-      : {}),
-  };
-}
-
-function firstString(source: Record<string, unknown>, keys: string[]): string {
-  for (const key of keys) {
-    const value = source[key];
-    if (typeof value === "string" && value.length > 0) return value;
+  if (tierName) {
+    const id = stringOr(tier?.id);
+    state.tier = { ...(id ? { id } : {}), name: tierName };
   }
-  return "";
-}
-
-function firstLocation(update: Record<string, unknown>): string {
-  const locations = Array.isArray(update.locations) ? update.locations : [];
-  for (const location of locations) {
-    if (isRecord(location) && typeof location.path === "string") return location.path;
-  }
-  return "";
+  return state;
 }
 
 /** `ask_question` arguments in the shape clients render question forms from. */
@@ -1035,10 +566,6 @@ function questionsFromAskQuestion(rawInput: Record<string, unknown>): Array<Reco
     }));
 }
 
-/**
- * Tool name and input clients already know how to render. Antigravity's own
- * names (`read_file`, `search_web`, ...) would otherwise show as raw JSON.
- */
 /**
  * An MCP tool call. Antigravity reports every one as its own `call_mcp_tool`
  * of kind `execute`, which would otherwise show as a shell command.
@@ -1141,11 +668,7 @@ function todosFromUpdateSteps(
   });
 }
 
-export function describeAcpTool(
-  update: Record<string, unknown>,
-  cwd = "",
-): { toolName: string; input: Record<string, unknown> } | undefined {
-  const kind = stringOr(update.kind, "other");
+function describeAntigravityTool(update: Record<string, unknown>): AcpToolDescription | undefined {
   const name = stringOr(update.name);
   const rawInput = isRecord(update.rawInput) ? update.rawInput : {};
   const mcp = mcpToolFromAcp(update);
@@ -1176,74 +699,22 @@ export function describeAcpTool(
     const todos = todosFromUpdateSteps(rawInput.steps);
     if (todos.length > 0) return { toolName: "TodoWrite", input: { todos } };
   }
-  if (kind === "read") {
-    const rawPath =
-      firstString(rawInput, ["Path", "AbsolutePath", "path", "file_path"]) ||
-      firstLocation(update);
-    if (rawPath) {
-      const file_path = displayPath(rawPath, cwd);
-      const startLine = numberOr(
-        rawInput.StartLine ?? rawInput.startLine ?? rawInput.offset,
-      );
-      const endLine = numberOr(rawInput.EndLine ?? rawInput.endLine);
-      const explicitLimit = numberOr(rawInput.limit);
-      const offset =
-        startLine !== undefined && startLine > 0 ? startLine : undefined;
-      const limit =
-        explicitLimit !== undefined && explicitLimit > 0
-          ? explicitLimit
-          : endLine !== undefined && endLine > 0
-            ? Math.max(1, endLine - (offset ?? 1) + 1)
-            : undefined;
-      return {
-        toolName: "Read",
-        input: {
-          file_path,
-          ...(offset !== undefined ? { offset } : {}),
-          ...(limit !== undefined ? { limit } : {}),
-        },
-      };
-    }
-  }
-  if (kind === "search") {
-    const query = firstString(rawInput, ["query", "Query", "Pattern", "pattern"]);
-    const path = firstString(rawInput, ["SearchPath", "SearchDirectory", "Path", "path"]);
-    if (query) {
-      return name.includes("web")
-        ? { toolName: "WebSearch", input: { query } }
-        : { toolName: "Grep", input: { pattern: query, ...(path ? { path } : {}) } };
-    }
-  }
-  if (kind === "fetch") {
-    const url = firstString(rawInput, ["Url", "url", "URL"]);
-    if (url) return { toolName: "WebFetch", input: { url } };
-  }
   return undefined;
 }
 
-function schemaOptions(schema: Record<string, unknown>): Array<{ value: unknown; label: string }> {
-  const variants = Array.isArray(schema.oneOf)
-    ? schema.oneOf
-    : Array.isArray(schema.anyOf)
-      ? schema.anyOf
-      : undefined;
-  if (variants) {
-    return variants
-      .filter(isRecord)
-      .filter((variant) => variant.const !== undefined)
-      .map((variant) => ({
-        value: variant.const,
-        label: stringOr(variant.title, String(variant.const)),
-      }));
-  }
-  if (Array.isArray(schema.enum)) {
-    const names = Array.isArray(schema.enumNames) ? schema.enumNames : [];
-    return schema.enum.map((value, index) => ({
-      value,
-      label: typeof names[index] === "string" ? (names[index] as string) : String(value),
-    }));
-  }
-  return [];
+const ANTIGRAVITY_TOOL_OPTIONS = {
+  normalizePath: normalizeArtifactPath,
+  describeTool: describeAntigravityTool,
+  commandKey: "CommandLine",
+};
+
+/** The public helper historically leaves ordinary execute/edit cards to the caller. */
+export function describeAcpTool(
+  update: Record<string, unknown>,
+  cwd = "",
+): AcpToolDescription | undefined {
+  if (update.kind === "execute" || update.kind === "edit") return describeAntigravityTool(update);
+  return describeStandardTool(update, cwd, ANTIGRAVITY_TOOL_OPTIONS);
 }
 
 const STORED_TOOL_KINDS: Record<string, string> = {
@@ -1285,29 +756,12 @@ export function describeStoredToolCall(
 ): { toolName: string; input: Record<string, unknown> } {
   const rawInput = decodeStoredArgs(args);
   const kind = STORED_TOOL_KINDS[name] ?? "other";
-  const update = { name, kind, rawInput };
-  const mcp = mcpToolFromAcp(update);
-  if (mcp) return { toolName: mcp.toolName, input: mcp.input };
-  if (kind === "execute") {
-    const summary = stringOr(rawInput.toolSummary);
-    return {
-      toolName: "Bash",
-      input: {
-        command: stringOr(rawInput.CommandLine),
-        ...(summary ? { description: summary } : {}),
-      },
-    };
-  }
-  if (kind === "edit") {
-    const path = firstString(rawInput, ["Path", "TargetFile", "AbsolutePath"]);
-    return {
-      toolName: "FileChange",
-      input: {
-        changes: path ? [{ path: displayPath(path, cwd), kind: "update", diff: "" }] : [],
-      },
-    };
-  }
-  const described = describeAcpTool(update, cwd);
+  const path = kind === "edit" ? firstString(rawInput, ["Path", "TargetFile", "AbsolutePath"]) : "";
+  const described = describeStandardTool(
+    { name, kind, rawInput, ...(path ? { locations: [{ path }] } : {}) },
+    cwd,
+    ANTIGRAVITY_TOOL_OPTIONS,
+  );
   // History must not reopen prompts or show a running generation when
   // no complete result batch was written.
   if (!described || described.toolName === "AskUserQuestion") {
@@ -1322,110 +776,8 @@ export function describeStoredToolCall(
   return described;
 }
 
-/** Turns an ACP elicitation form schema into the questions clients render. */
-export function elicitationFieldsFromSchema(requestedSchema: unknown): ElicitationField[] {
-  const schema = isRecord(requestedSchema) ? requestedSchema : {};
-  const properties = isRecord(schema.properties) ? schema.properties : {};
-  const fields: ElicitationField[] = [];
-  for (const [id, raw] of Object.entries(properties)) {
-    if (!isRecord(raw)) continue;
-    // `q1_other` is the free-text escape hatch of `q1`, not its own question.
-    if (id.endsWith("_other") && isRecord(properties[id.slice(0, -"_other".length)])) {
-      continue;
-    }
-    const items = isRecord(raw.items) ? raw.items : undefined;
-    const multi = raw.type === "array" && items !== undefined;
-    const options = schemaOptions(multi ? items : raw);
-    fields.push({
-      id,
-      ...(isRecord(properties[`${id}_other`]) ? { otherId: `${id}_other` } : {}),
-      question: stringOr(raw.title) || stringOr(raw.description) || id,
-      type: multi
-        ? "multi"
-        : options.length > 0
-          ? "choice"
-          : raw.type === "boolean"
-            ? "boolean"
-            : raw.type === "number" || raw.type === "integer"
-              ? "number"
-              : "text",
-      options:
-        options.length === 0 && raw.type === "boolean"
-          ? [
-              { value: true, label: "Yes" },
-              { value: false, label: "No" },
-            ]
-          : options,
-    });
-  }
-  return fields;
-}
-
-function answerValues(value: unknown): string[] {
-  if (Array.isArray(value)) return value.flatMap(answerValues);
-  if (typeof value === "string") return value.trim() ? [value.trim()] : [];
-  if (typeof value === "number" || typeof value === "boolean") return [String(value)];
-  if (isRecord(value)) return answerValues(value.answers ?? value.value);
-  return [];
-}
-
-/**
- * Builds the elicitation `content` from a client answer: either
- * `{"answers": {<id or question>: <label or labels>}}` or plain text for the
- * first question.
- */
-export function elicitationContentFromAnswer(
-  fields: ElicitationField[],
-  rawResult: string,
-): Record<string, unknown> {
-  let answers: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(rawResult);
-    if (isRecord(parsed) && isRecord(parsed.answers)) answers = parsed.answers;
-  } catch {
-    // Plain text answers the first question.
-  }
-  const structured = Object.keys(answers).length > 0;
-  const content: Record<string, unknown> = {};
-  fields.forEach((field, index) => {
-    const values = answerValues(
-      answers[field.id] ??
-        answers[field.question] ??
-        (!structured && index === 0 ? rawResult : undefined),
-    );
-    if (values.length === 0) return;
-    const matched: unknown[] = [];
-    const other: string[] = [];
-    for (const value of values) {
-      const option = field.options.find(
-        (candidate) => candidate.label === value || String(candidate.value) === value,
-      );
-      if (option) matched.push(option.value);
-      else other.push(value);
-    }
-    if (field.type === "multi") {
-      if (matched.length > 0) content[field.id] = matched;
-      if (other.length > 0) {
-        if (field.otherId) content[field.otherId] = other.join(", ");
-        else content[field.id] = [...matched, ...other];
-      }
-      return;
-    }
-    if (matched.length > 0) {
-      content[field.id] = matched[0];
-    } else if (field.otherId) {
-      content[field.otherId] = other.join(", ");
-    } else if (field.type === "number" && Number.isFinite(Number(other[0]))) {
-      content[field.id] = Number(other[0]);
-    } else {
-      content[field.id] = other.join(", ");
-    }
-  });
-  return content;
-}
-
 export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
-  private transport: AcpTransport | null = null;
+  private rpc: AcpRpcClient | null = null;
   /**
    * Set for agent sessions: the environment each launch gets, read from the
    * user's shell in the project directory. Unset for probes, which run on the
@@ -1484,16 +836,6 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private resolveReady: (() => void) | null = null;
   private rejectReady: ((err: Error) => void) | null = null;
   private readonly readyPromise: Promise<void>;
-
-  private nextRequestId = 0;
-  private readonly pendingRequests = new Map<
-    number,
-    {
-      resolve: (value: Record<string, unknown>) => void;
-      reject: (err: Error) => void;
-      timer?: NodeJS.Timeout;
-    }
-  >();
 
   /** `session/prompt` requests that have not answered yet. */
   private outstandingPrompts = 0;
@@ -1619,7 +961,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   }
 
   get isRunning(): boolean {
-    return this.transport !== null && !this.stopped;
+    return this.rpc !== null && !this.stopped;
   }
 
   /** True once startup (`initialize` + `session/new` or `session/load`) has completed. */
@@ -1744,7 +1086,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   }
 
   start(projectPath: string, options?: AntigravityStartOptions): void {
-    if (this.transport) return;
+    if (this.rpc) return;
     this.cwd = projectPath;
     this.sessionToolServer = options?.sessionToolServer ?? null;
     this.sessionToolKeys = new Set(
@@ -1776,8 +1118,27 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     }
 
     const transport = this.createTransport(this.config);
-    this.transport = transport;
-    transport.on("message", (message) => this.handleIncoming(message));
+    this.rpc = new AcpRpcClient(transport, {
+      agentName: "Antigravity",
+      onNotification: (method, params) => {
+        if (method !== "session/update" || !isRecord(params.update)) return;
+        const workerId = this.workerSessionId(params);
+        if (workerId) this.noteSwarmWorkerUpdate(workerId, params.update);
+        else this.handleUpdate(params.update);
+      },
+      requests: {
+        "session/request_permission": (id, params) => this.routePermissionRequest(id, params),
+        "elicitation/create": (id, params) => {
+          if (this.workerSessionId(params)) {
+            // Workers answer to the coordinator, which is who asks the user.
+            this.rpc?.respond(id, { action: "decline" });
+            return;
+          }
+          this.noteAgentActivity();
+          this.handleElicitation(id, params);
+        },
+      },
+    });
     transport.on("error", (err) => {
       // A missing working directory fails the spawn with ENOENT as well.
       if (!existsSync(projectPath)) {
@@ -1818,16 +1179,13 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     projectPath: string,
     options?: AntigravityStartOptions,
   ): Promise<void> {
-    const initialized = await this.request("initialize", {
-      protocolVersion: ACP_PROTOCOL_VERSION,
-      clientInfo: ACP_CLIENT_INFO,
-      clientCapabilities: {
-        fs: { readTextFile: false, writeTextFile: false },
-        terminal: false,
+    const initialized = await this.request(
+      "initialize",
+      buildAcpInitializeParams({
         // Without this, `ask_question` prints its options and ends the turn.
         elicitation: { form: {} },
-      },
-    });
+      }),
+    );
     const agentInfo = isRecord(initialized.agentInfo) ? initialized.agentInfo : {};
     this._agentVersion = stringOr(agentInfo.version) || undefined;
     const capabilities = isRecord(initialized.agentCapabilities)
@@ -1990,11 +1348,6 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this.stopped = true;
     this.clearBackgroundWait();
     this.rejectReady?.(new Error("Antigravity session stopped"));
-    for (const pending of this.pendingRequests.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error("Antigravity session stopped"));
-    }
-    this.pendingRequests.clear();
     this.pendingPermissions.clear();
     this.pendingElicitations.clear();
     this.workerAutoReview.clear();
@@ -2005,9 +1358,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this.clearFollowUpTimer();
     this.stopSwarmWatch();
     this.stopSubagentWatch();
-    const transport = this.transport;
-    this.transport = null;
-    transport?.stop();
+    const rpc = this.rpc;
+    this.rpc = null;
+    rpc?.stop();
   }
 
   private clearFollowUpTimer(): void {
@@ -2034,7 +1387,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     // A swarm worker's request belongs to its own turn, which goes on.
     for (const pending of this.pendingPermissions.values()) {
       if (pending.worker) continue;
-      this.respond(pending.requestId, { outcome: { outcome: "cancelled" } });
+      this.rpc?.respond(pending.requestId, { outcome: { outcome: "cancelled" } });
       const call = this.toolCalls.get(pending.toolUseId);
       if (call) call.rejected = true;
       this.emitToolResult(
@@ -2046,13 +1399,13 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     }
     this.clearOwnPendingPermissions();
     for (const pending of this.pendingElicitations.values()) {
-      this.respond(pending.requestId, { action: "cancel" });
+      this.rpc?.respond(pending.requestId, { action: "cancel" });
       this.emitToolResult(pending.toolUseId, "Cancelled", "rejected");
       const call = this.toolCalls.get(pending.toolUseId);
       if (call) call.rejected = true;
     }
     this.pendingElicitations.clear();
-    this.notify("session/cancel", { sessionId: this._sessionId });
+    this.rpc?.notify("session/cancel", { sessionId: this._sessionId });
     // No prompt is open to answer `cancelled`, so the turn ends here.
     if (selfTurn) this.endSelfTurn("interrupted");
   }
@@ -2063,7 +1416,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     images?: Array<{ base64: string; mimeType: string }>,
     attachments?: MediaAttachmentInput[],
   ): boolean {
-    if (this.stopped || !this.transport) return false;
+    if (this.stopped || !this.rpc) return false;
     if (!this.ready) {
       this.queuedInputs.push({
         text,
@@ -2406,7 +1759,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     const elicitation = this.findPendingElicitation(toolUseId);
     if (elicitation && (toolUseId || this.pendingPermissions.size === 0)) {
       this.pendingElicitations.delete(elicitation.toolUseId);
-      this.respond(elicitation.requestId, { action: "decline" });
+      this.rpc?.respond(elicitation.requestId, { action: "decline" });
       const call = this.toolCalls.get(elicitation.toolUseId);
       if (call) call.rejected = true;
       this.emitToolResult(elicitation.toolUseId, "Rejected", "rejected");
@@ -2434,7 +1787,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     const pending = this.findPendingElicitation(toolUseId);
     if (!pending) return false;
     this.pendingElicitations.delete(pending.toolUseId);
-    this.respond(pending.requestId, {
+    this.rpc?.respond(pending.requestId, {
       action: "accept",
       content: elicitationContentFromAnswer(pending.fields, result),
     });
@@ -2808,7 +2161,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
    * initial ACP state immediately without replaying history.
    */
   async forkSession(): Promise<AntigravityForkResult> {
-    if (this.stopped || !this.transport || !this.ready || !this._sessionId) {
+    if (this.stopped || !this.rpc || !this.ready || !this._sessionId) {
       throw new Error("Antigravity session is not ready");
     }
     if (!this._supportsFork) {
@@ -3152,7 +2505,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       if (pending.worker !== name) continue;
       this.pendingPermissions.delete(pending.toolUseId);
     this.workerAutoReview.delete(pending.toolUseId);
-      this.respond(pending.requestId, { outcome: { outcome: "cancelled" } });
+      this.rpc?.respond(pending.requestId, { outcome: { outcome: "cancelled" } });
       this.emitToolResult(pending.toolUseId, "Cancelled", "rejected");
     }
     this.resumeRunningIfSettled();
@@ -3309,76 +2662,28 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   // ---- incoming -----------------------------------------------------------
 
-  private handleIncoming(message: Record<string, unknown>): void {
-    if (this.stopped) return;
-    const { id, method } = message;
-    if (typeof method !== "string") {
-      if (typeof id !== "number") return;
-      const pending = this.pendingRequests.get(id);
-      if (!pending) return;
-      this.pendingRequests.delete(id);
-      clearTimeout(pending.timer);
-      if (isRecord(message.error)) {
-        pending.reject(
-          new AcpError(
-            stringOr(message.error.message, "Antigravity request failed"),
-            typeof message.error.code === "number"
-              ? message.error.code
-              : undefined,
-          ),
-        );
-      } else {
-        pending.resolve(isRecord(message.result) ? message.result : {});
-      }
-      return;
-    }
-
-    const params = isRecord(message.params) ? message.params : {};
-    // Swarm workers are conversations of their own, opened on this
-    // connection. What they do is not this session's turn.
+  /** Swarm workers are conversations of their own on the same connection. */
+  private workerSessionId(params: Record<string, unknown>): string | undefined {
     const from = stringOr(params.sessionId);
-    const foreign = !!from && !!this._sessionId && from !== this._sessionId;
-    if (method === "session/update") {
-      if (foreign) {
-        if (isRecord(params.update)) this.noteSwarmWorkerUpdate(from, params.update);
-      } else if (isRecord(params.update)) {
-        this.handleUpdate(params.update);
-      }
-      return;
-    }
-    if (typeof id !== "number" && typeof id !== "string") return;
-    if (method === "session/request_permission") {
-      if (foreign) {
-        const worker = this.swarmWorkers.get(from);
-        if (worker) {
-          const now = Date.now();
-          worker.lastActivityAt = now;
-          worker.lastLiveActivityAt = now;
-          if (!worker.killed) worker.working = true;
-          this.emitBackgroundTasks();
-        }
-        this.handlePermissionRequest(id, params, worker?.name ?? "worker");
-      } else {
-        this.noteAgentActivity();
-        this.handlePermissionRequest(id, params);
-      }
-      return;
-    }
-    if (method === "elicitation/create") {
-      if (foreign) {
-        // Workers answer to the coordinator, which is who asks the user.
-        this.respond(id, { action: "decline" });
-        return;
-      }
+    return from && this._sessionId && from !== this._sessionId ? from : undefined;
+  }
+
+  private routePermissionRequest(id: number | string, params: Record<string, unknown>): void {
+    const from = this.workerSessionId(params);
+    if (!from) {
       this.noteAgentActivity();
-      this.handleElicitation(id, params);
+      this.handlePermissionRequest(id, params);
       return;
     }
-    this.transport?.write({
-      jsonrpc: "2.0",
-      id,
-      error: { code: -32601, message: "Method not found" },
-    });
+    const worker = this.swarmWorkers.get(from);
+    if (worker) {
+      const now = Date.now();
+      worker.lastActivityAt = now;
+      worker.lastLiveActivityAt = now;
+      if (!worker.killed) worker.working = true;
+      this.emitBackgroundTasks();
+    }
+    this.handlePermissionRequest(id, params, worker?.name ?? "worker");
   }
 
   private handleUpdate(update: Record<string, unknown>): void {
@@ -3549,32 +2854,10 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       const kind = stringOr(update.kind, "other");
       const title = stringOr(update.title);
       const rawInput = isRecord(update.rawInput) ? update.rawInput : {};
-      const known = describeAcpTool(update, this.cwd);
-      const mcp = mcpToolFromAcp(update);
-      let toolName: string;
-      let input: Record<string, unknown>;
-      if (mcp) {
-        ({ toolName, input } = mcp);
-      } else if (kind === "execute") {
-        toolName = "Bash";
-        const summary = stringOr(rawInput.toolSummary);
-        input = {
-          command: stringOr(rawInput.CommandLine, title),
-          ...(summary ? { description: summary } : {}),
-        };
-      } else if (kind === "edit") {
-        toolName = "FileChange";
-        const changes = fileChangesFromContent(update.content, this.cwd);
-        input = {
-          changes: changes.length > 0 ? changes : this.changesFromLocations(update),
-        };
-        if (!this.replaying) this.turnFileEdits++;
-      } else if (known) {
-        ({ toolName, input } = known);
-      } else {
-        toolName = stringOr(update.name) || title || kind;
-        input = { ...rawInput };
-      }
+      const known = describeStandardTool(update, this.cwd, ANTIGRAVITY_TOOL_OPTIONS);
+      const toolName = known?.toolName || stringOr(update.name) || title || kind;
+      let input = known?.input ?? { ...rawInput };
+      if (kind === "edit" && toolName === "FileChange" && !this.replaying) this.turnFileEdits++;
       const forwardedFrom = this.forwardedWorkerName(toolUseId);
       if (forwardedFrom) input = { ...input, swarmWorker: forwardedFrom };
       if (!this.replaying) this.turnToolCalls++;
@@ -3733,7 +3016,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   ): void {
     const fields = elicitationFieldsFromSchema(params.requestedSchema);
     if (params.mode !== "form" || fields.length === 0) {
-      this.respond(requestId, { action: "decline" });
+      this.rpc?.respond(requestId, { action: "decline" });
       return;
     }
     const toolUseId = stringOr(params.toolCallId) || `elicitation-${requestId}`;
@@ -3763,21 +3046,6 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     });
   }
 
-  private changesFromLocations(update: Record<string, unknown>): FileChange[] {
-    const locations = Array.isArray(update.locations) ? update.locations : [];
-    const seen = new Set<string>();
-    const changes: FileChange[] = [];
-    for (const location of locations) {
-      const path = isRecord(location) ? stringOr(location.path) : "";
-      if (!path) continue;
-      const shown = displayPath(path, this.cwd);
-      if (seen.has(shown)) continue;
-      seen.add(shown);
-      changes.push({ path: shown, kind: "update", diff: "" });
-    }
-    return changes;
-  }
-
   private handlePermissionRequest(
     requestId: number | string,
     params: Record<string, unknown>,
@@ -3798,7 +3066,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         options.find((o) => o.kind === "allow_once") ??
         options.find((o) => o.kind.startsWith("allow"));
       if (allow) {
-        this.respond(requestId, {
+        this.rpc?.respond(requestId, {
           outcome: { outcome: "selected", optionId: allow.optionId },
         });
         return;
@@ -3821,7 +3089,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       mcp?.sessionServer &&
       this.sessionToolKeys.has(mcp.key)
     ) {
-      this.respond(requestId, {
+      this.rpc?.respond(requestId, {
         outcome: { outcome: "selected", optionId: allowOnce.optionId },
       });
       return;
@@ -3838,7 +3106,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
             ? { kind: "execute", commandKey }
             : undefined;
     if (allowOnce && this.isGrantedForSession(sessionGrant)) {
-      this.respond(requestId, {
+      this.rpc?.respond(requestId, {
         outcome: { outcome: "selected", optionId: allowOnce.optionId },
       });
       return;
@@ -3860,9 +3128,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       input = { command, availableDecisions };
     } else if (kind === "edit") {
       toolName = "FileChange";
-      const changes = fileChangesFromContent(toolCall.content, this.cwd);
       input = {
-        changes: changes.length > 0 ? changes : this.changesFromLocations(toolCall),
+        changes: fileChangesFromTool(toolCall, this.cwd, normalizeArtifactPath),
         availableDecisions,
       };
     } else {
@@ -3927,7 +3194,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         if (this.stopped) return;
         // The mode or a grant may have changed while this waited.
         if (allowOnce && (this.bypass || this.isGrantedForSession(sessionGrant))) {
-          this.respond(requestId, {
+          this.rpc?.respond(requestId, {
             outcome: { outcome: "selected", optionId: allowOnce.optionId },
           });
           return;
@@ -4012,7 +3279,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (!option && outcome !== "rejected") return false;
     this.pendingPermissions.delete(pending.toolUseId);
     this.workerAutoReview.delete(pending.toolUseId);
-    this.respond(
+    this.rpc?.respond(
       pending.requestId,
       option
         ? { outcome: { outcome: "selected", optionId: option.optionId } }
@@ -4059,29 +3326,10 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private request(
     method: string,
     params: Record<string, unknown>,
-    timeoutMs = REQUEST_TIMEOUT_MS,
+    timeoutMs?: number,
   ): Promise<Record<string, unknown>> {
-    return new Promise((resolve, reject) => {
-      if (!this.transport) {
-        reject(new Error("Antigravity is not running"));
-        return;
-      }
-      const id = ++this.nextRequestId;
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              this.pendingRequests.delete(id);
-              reject(new Error(`Antigravity did not answer ${method}`));
-            }, timeoutMs)
-          : undefined;
-      timer?.unref?.();
-      this.pendingRequests.set(id, { resolve, reject, ...(timer ? { timer } : {}) });
-      this.transport.write({ jsonrpc: "2.0", id, method, params });
-    });
-  }
-
-  private notify(method: string, params: Record<string, unknown>): void {
-    this.transport?.write({ jsonrpc: "2.0", method, params });
+    if (!this.rpc) return Promise.reject(new Error("Antigravity is not running"));
+    return this.rpc.request(method, params, timeoutMs);
   }
 
   /** `mcpServers` for the main conversation. Swarm workers get none. */
@@ -4109,10 +3357,6 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     return server
       ? { _meta: { antigravity: { eagerMcpServers: [server.name] } } }
       : {};
-  }
-
-  private respond(id: number | string, result: Record<string, unknown>): void {
-    this.transport?.write({ jsonrpc: "2.0", id, result });
   }
 
   // ---- emit helpers -------------------------------------------------------
@@ -4603,7 +3847,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       this.failStart(`Antigravity exited before the session was ready (code ${code})`);
       return;
     }
-    this.transport = null;
+    this.rpc = null;
     this.stopSwarmWatch();
     this.stopSubagentWatch();
     this.pendingPermissions.clear();
@@ -4611,11 +3855,6 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     this.workerAutoReview.clear();
     this.pendingPlan = null;
     this.queuedInputs = [];
-    for (const pending of this.pendingRequests.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error("Antigravity exited"));
-    }
-    this.pendingRequests.clear();
     this.stopped = true;
     this.ready = false;
     const turnWasActive = this.isTurnActive;
