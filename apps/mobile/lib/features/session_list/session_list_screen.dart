@@ -1737,6 +1737,7 @@ class _SessionListScreenState extends State<SessionListScreen>
         useWorktree: hasExistingWorktree,
         worktreeBranch: session.gitBranch.isNotEmpty ? session.gitBranch : null,
         existingWorktreePath: hasExistingWorktree ? existingWorktreePath : null,
+        additionalWritableRoots: session.workspaceRootPaths.skip(1).toList(),
       );
     }
 
@@ -2170,6 +2171,7 @@ class _SessionListScreenState extends State<SessionListScreen>
             : null,
         model: acpResumeModel(bridge, edited),
         provider: edited.provider.value,
+        additionalWritableRoots: edited.additionalWritableRoots,
         projectId: edited.projectId,
         projectName: workspace?.projectName,
         workspaceKind: edited.workspaceKind,
