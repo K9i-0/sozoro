@@ -9,12 +9,14 @@ class AcpStartSelection {
   AcpStartSelection(
     this.provider,
     this.enabledModels,
-    NewSessionParams? saved,
-  ) {
+    NewSessionParams? saved, {
+    bool keepsModel = false,
+  }) {
     if (saved?.provider == provider) {
       _chosenMode = saved!.permissionMode;
       _model = saved.acpModel;
       thoughtLevel = saved.acpThoughtLevel;
+      if (keepsModel) _keptModel = _model;
     }
   }
 
@@ -26,6 +28,9 @@ class AcpStartSelection {
 
   PermissionMode? _chosenMode;
   String? _model;
+
+  /// The model of the session being resumed, offered even if settings hide it.
+  String? _keptModel;
   String? thoughtLevel;
 
   List<PermissionMode> get permissionModes {
@@ -59,6 +64,7 @@ class AcpStartSelection {
     models: _catalog?.selectableModels ?? const [],
     enabledIds: enabledModels,
     idOf: (option) => option.id,
+    currentId: _keptModel,
   );
 
   AcpModelOption? get modelOption {
@@ -90,6 +96,15 @@ class AcpStartSelection {
   void applyCatalog(AcpSettings catalog) {
     requiresBridgeUpdate = false;
     _catalog = catalog;
+    // A stored session names its model and level in one id.
+    if (_model case final model?) {
+      final split = catalog.splitModelId(model);
+      if (split.thoughtLevel != null) {
+        if (_keptModel == model) _keptModel = split.model;
+        _model = split.model;
+        thoughtLevel = split.thoughtLevel;
+      }
+    }
     if (_chosenMode != null && !permissionModes.contains(_chosenMode)) {
       _chosenMode = PermissionMode.defaultMode;
     }

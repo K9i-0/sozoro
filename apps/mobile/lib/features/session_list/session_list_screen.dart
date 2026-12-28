@@ -150,6 +150,17 @@ String shortenPath(String path) {
 bool autoRenameForProvider(SettingsState settings, Provider provider) =>
     provider == Provider.codex && settings.autoRenameCodexSessions;
 
+/// The model to resume a stored session on after its settings were edited.
+/// The thinking level goes in the id, which every Bridge applies on resume.
+/// Null for Copilot: the sheet does not offer its model, so it must stay.
+@visibleForTesting
+String? acpResumeModel(BridgeService bridge, NewSessionParams edited) {
+  final model = edited.acpModel;
+  if (model == null || edited.provider == Provider.copilot) return null;
+  final catalog = bridge.providerCatalog(edited.provider);
+  return catalog?.fullModelId(model, edited.acpThoughtLevel) ?? model;
+}
+
 /// Only use a mode the optional provider and its account support.
 PermissionMode? _acpStartMode(
   NewSessionParams params,
@@ -1703,6 +1714,10 @@ class _SessionListScreenState extends State<SessionListScreen>
         existingWorktreePath != null && existingWorktreePath.isNotEmpty;
     if (provider.isOptional) {
       // Optional CLI rows carry no Claude or Codex start settings.
+      final lastModel = session.acpModel;
+      final split = lastModel == null
+          ? null
+          : bridge.providerCatalog(provider)?.splitModelId(lastModel);
       return NewSessionParams(
         projectPath: session.projectPath,
         projectId: session.workspace?.projectId,
@@ -1714,6 +1729,8 @@ class _SessionListScreenState extends State<SessionListScreen>
         permissionMode:
             permissionModeFromRaw(session.rawPermissionMode) ??
             PermissionMode.defaultMode,
+        acpModel: split?.model ?? lastModel,
+        acpThoughtLevel: split?.thoughtLevel,
         useWorktree: hasExistingWorktree,
         worktreeBranch: session.gitBranch.isNotEmpty ? session.gitBranch : null,
         existingWorktreePath: hasExistingWorktree ? existingWorktreePath : null,
@@ -2148,6 +2165,7 @@ class _SessionListScreenState extends State<SessionListScreen>
         permissionMode: edited.provider.supportsPermissionMode
             ? edited.permissionMode.value
             : null,
+        model: acpResumeModel(bridge, edited),
         provider: edited.provider.value,
         projectId: edited.projectId,
         projectName: workspace?.projectName,

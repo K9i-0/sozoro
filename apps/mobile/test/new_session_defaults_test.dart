@@ -10,6 +10,7 @@ import 'package:ccpocket/models/new_session_tab.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/new_session_sheet.dart';
+import 'package:ccpocket/widgets/new_session_sheet/acp_start_selection.dart';
 import 'package:ccpocket/widgets/preview_badge.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -523,6 +524,85 @@ void main() {
       );
       await _start(tester);
       expect(result?.provider, Provider.antigravity);
+    });
+
+    testWidgets('editing a recent session starts from its own model', (
+      tester,
+    ) async {
+      final bridge = _AntigravityCatalogBridge()
+        ..connected = true
+        ..catalog = _antigravityCatalog;
+      addTearDown(bridge.dispose);
+      final session = RecentSession.fromJson({
+        'sessionId': 'agy-1',
+        'provider': 'antigravity',
+        'projectPath': '/workspace/app',
+        'model': 'gemini-3.1-pro-low',
+      });
+      NewSessionParams? result;
+      await _pumpSheet(
+        tester,
+        bridge: bridge,
+        initialParams: NewSessionParams(
+          projectPath: '/workspace/app',
+          provider: Provider.antigravity,
+          acpModel: session.acpModel,
+        ),
+        lockProvider: true,
+        onResult: (value) => result = value,
+      );
+      await _start(tester);
+
+      expect(result?.acpModel, 'gemini-3.1-pro');
+      expect(result?.acpThoughtLevel, 'low');
+      // Only the mode may have been edited: the model must not change then.
+      expect(acpResumeModel(bridge, result!), 'gemini-3.1-pro-low');
+    });
+
+    test('a resumed session gets the edited model', () {
+      final bridge = _AntigravityCatalogBridge()..catalog = _antigravityCatalog;
+      addTearDown(bridge.dispose);
+      String? model(Provider provider, String? model, [String? level]) =>
+          acpResumeModel(
+            bridge,
+            NewSessionParams(
+              projectPath: '/workspace/app',
+              provider: provider,
+              acpModel: model,
+              acpThoughtLevel: level,
+            ),
+          );
+
+      expect(
+        model(Provider.antigravity, 'gemini-3.8-flash', 'medium'),
+        'gemini-3.8-flash-medium',
+      );
+      // A level the model does not have keeps the model's default.
+      expect(
+        model(Provider.antigravity, 'gemini-3.1-pro', 'medium'),
+        'gemini-3.1-pro',
+      );
+      expect(model(Provider.antigravity, 'other-model'), 'other-model');
+      expect(model(Provider.antigravity, null), isNull);
+      expect(model(Provider.copilot, 'gpt', 'low'), isNull);
+    });
+
+    test('a session keeps its model when settings hide it', () {
+      final saved = NewSessionParams(
+        projectPath: '/workspace/app',
+        provider: Provider.antigravity,
+        acpModel: 'gemini-3.1-pro-low',
+      );
+      AcpStartSelection select({required bool keepsModel}) => AcpStartSelection(
+        Provider.antigravity,
+        const {'gemini-3.8-flash'},
+        saved,
+        keepsModel: keepsModel,
+      )..applyCatalog(_antigravityCatalog);
+
+      expect(select(keepsModel: true).model, 'gemini-3.1-pro');
+      expect(select(keepsModel: true).effectiveThoughtLevel, 'low');
+      expect(select(keepsModel: false).model, 'gemini-3.8-flash');
     });
 
     testWidgets('an unavailable locked CLI never falls back to another agent', (

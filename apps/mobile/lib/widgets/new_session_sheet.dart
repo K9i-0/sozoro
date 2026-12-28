@@ -183,6 +183,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
         initial == null
             ? widget.providerDefaults[provider]
             : _sourceFor(provider, initial),
+        keepsModel: widget.lockProvider,
       );
       _acpSelections[provider] = selection;
       if (bridge == null) continue;

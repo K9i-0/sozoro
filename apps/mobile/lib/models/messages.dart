@@ -509,6 +509,25 @@ class AcpSettings {
             AcpModelOption(id: model.id, name: model.name),
         ];
 
+  /// The family and level of a full model id (`gemini-3.8-flash-high`), or
+  /// the id itself when no family lists it.
+  ({String model, String? thoughtLevel}) splitModelId(String id) {
+    for (final option in modelOptions) {
+      for (final level in option.thoughtLevels) {
+        if ('${option.id}-$level' == id) {
+          return (model: option.id, thoughtLevel: level);
+        }
+      }
+    }
+    return (model: id, thoughtLevel: null);
+  }
+
+  /// The reverse of [splitModelId]. A level [model] does not have is dropped.
+  String fullModelId(String model, String? thoughtLevel) {
+    final id = '$model-$thoughtLevel';
+    return thoughtLevel != null && splitModelId(id).model == model ? id : model;
+  }
+
   /// The current model family, when the Bridge reports families.
   AcpModelOption? get currentModelOption {
     final current = baseModel ?? model;
@@ -6406,6 +6425,10 @@ class RecentSession {
   final String? provider;
   final String? rawPermissionMode;
 
+  /// Model the session last ran on, for CLIs whose Bridge adapter reports it.
+  /// Antigravity's id includes the thinking level (`gemini-3.8-flash-high`).
+  final String? acpModel;
+
   /// User-assigned session name (customTitle for Claude, thread_name for Codex).
   final String? name;
   final String? agentNickname;
@@ -6444,6 +6467,7 @@ class RecentSession {
     this.workerOrigin,
     this.provider,
     this.rawPermissionMode,
+    this.acpModel,
     this.name,
     this.agentNickname,
     this.agentRole,
@@ -6498,6 +6522,14 @@ class RecentSession {
       sessionId: json['sessionId'] as String,
       provider: json['provider'] as String?,
       rawPermissionMode: json['permissionMode'] as String?,
+      acpModel: switch (json['model']) {
+        final String model
+            when model.isNotEmpty &&
+                (Provider.fromValue(json['provider'] as String?)?.isOptional ??
+                    false) =>
+          model,
+        _ => null,
+      },
       name: json['name'] as String?,
       agentNickname: json['agentNickname'] as String?,
       agentRole: json['agentRole'] as String?,
@@ -6586,6 +6618,7 @@ class RecentSession {
       sessionId: sessionId,
       provider: provider,
       rawPermissionMode: rawPermissionMode,
+      acpModel: acpModel,
       name: clearName ? null : (name ?? this.name),
       botOrigin: botOrigin,
       workerOrigin: workerOrigin,
@@ -6628,6 +6661,7 @@ class RecentSession {
       workerOrigin: workerOrigin,
       provider: provider,
       rawPermissionMode: rawPermissionMode,
+      acpModel: acpModel,
       name: name,
       agentNickname: agentNickname,
       agentRole: agentRole,
