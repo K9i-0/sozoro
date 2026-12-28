@@ -208,6 +208,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get filePreviewShowPreview => '미리 보기 표시';
 
   @override
+  String get mermaidDiagram => 'Mermaid 다이어그램';
+
+  @override
   String get filePreviewRenderedHtml => '렌더링된 HTML 미리 보기';
 
   @override

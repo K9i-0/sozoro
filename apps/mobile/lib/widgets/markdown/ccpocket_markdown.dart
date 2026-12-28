@@ -17,6 +17,7 @@ import '../../theme/markdown_style.dart';
 import '../../utils/platform_helper.dart';
 import '../bubbles/markdown_image_chip.dart';
 import 'markdown_math.dart';
+import 'markdown_mermaid.dart';
 
 /// Resolves Sozoro's Material selection highlight color (with alpha) from
 /// [ThemeData], preserving high contrast on both light/dark surfaces and
@@ -942,7 +943,7 @@ class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
 
     _builders = MarkdownBuilders(
       codeHighlighter: highlightCcpocketCodeBlock,
-      codeBlockBuilder: buildCcpocketCodeBlock,
+      codeBlockBuilder: buildCcpocketCodeBlockWithMermaid,
       inlineLatexBuilder: buildCcpocketInlineLatex,
       blockLatexBuilder: buildCcpocketBlockLatex,
       inlineCodeBuilder: (ctx, code, style, codeStyle) =>
@@ -1124,7 +1125,7 @@ class _CcpocketSliverMarkdownState extends State<CcpocketSliverMarkdown> {
 
     _builders = MarkdownBuilders(
       codeHighlighter: highlightCcpocketCodeBlock,
-      codeBlockBuilder: buildCcpocketCodeBlock,
+      codeBlockBuilder: buildCcpocketCodeBlockWithMermaid,
       inlineLatexBuilder: buildCcpocketInlineLatex,
       blockLatexBuilder: buildCcpocketBlockLatex,
       inlineCodeBuilder: (ctx, code, style, codeStyle) =>

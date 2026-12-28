@@ -99,6 +99,7 @@
   "markdownFileUnavailable": "This file cannot be previewed here.",
   "filePreviewShowSource": "View source",
   "filePreviewShowPreview": "Show preview",
+  "mermaidDiagram": "Mermaid diagram",
   "filePreviewRenderedHtml": "Rendered HTML preview",
   "filePreviewMediaUnavailable": "This media file cannot be played here.",
   "filePreviewMediaLoadFailed": "The media file could not be loaded.",

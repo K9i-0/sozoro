@@ -78,6 +78,7 @@
   "markdownFileUnavailable": "无法在此处预览此文件。",
   "filePreviewShowSource": "查看源代码",
   "filePreviewShowPreview": "显示预览",
+  "mermaidDiagram": "Mermaid 图表",
   "filePreviewRenderedHtml": "HTML 渲染预览",
   "filePreviewMediaUnavailable": "无法在此处播放此媒体文件。",
   "filePreviewMediaLoadFailed": "无法加载媒体文件。",

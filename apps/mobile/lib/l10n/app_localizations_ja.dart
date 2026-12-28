@@ -209,6 +209,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get filePreviewShowPreview => 'プレビューを表示';
 
   @override
+  String get mermaidDiagram => 'Mermaid 図';
+
+  @override
   String get filePreviewRenderedHtml => 'HTMLレンダリングプレビュー';
 
   @override

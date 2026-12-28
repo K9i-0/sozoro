@@ -213,6 +213,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filePreviewShowPreview => 'Show preview';
 
   @override
+  String get mermaidDiagram => 'Mermaid diagram';
+
+  @override
   String get filePreviewRenderedHtml => 'Rendered HTML preview';
 
   @override

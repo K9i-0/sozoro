@@ -456,44 +456,99 @@ Widget buildCcpocketCodeBlock(
   BuildContext context,
   CodeBlock block,
   Widget codeContent,
-  MarkdownThemeData markdownTheme,
-) {
+  MarkdownThemeData markdownTheme, {
+  List<Widget> actions = const [],
+}) {
   final source = block.code.trimRight();
   if (source.isEmpty) return const SizedBox.shrink();
 
-  final language = normalizeCodeLanguage(block.language);
-  final displayLanguage = language ?? 'text';
-  final hasExplicitLanguage = language != null;
-
-  final appColors = Theme.of(context).extension<AppColors>()!;
-  final baseStyle = _ccpocketCodeBaseStyle(context);
-
-  return Container(
-    key: ValueKey('code_block_container_${displayLanguage}_frame'),
-    width: double.infinity,
-    decoration: BoxDecoration(
-      color: appColors.codeBackground,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: appColors.codeBorder),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _CodeBlockToolbar(
-          displayLanguage: displayLanguage,
-          hasExplicitLanguage: hasExplicitLanguage,
-          baseStyle: baseStyle,
-          source: source,
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: codeContent,
-        ),
-      ],
+  return CcpocketCodeBlockFrame(
+    language: normalizeCodeLanguage(block.language),
+    source: source,
+    actions: actions,
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: codeContent,
     ),
   );
+}
+
+/// The bordered frame of a code block: a header with the language, [actions]
+/// and a button that copies [source], above [child].
+class CcpocketCodeBlockFrame extends StatelessWidget {
+  const CcpocketCodeBlockFrame({
+    super.key,
+    required this.language,
+    required this.source,
+    required this.child,
+    this.actions = const [],
+  });
+
+  final String? language;
+  final String source;
+  final Widget child;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final displayLanguage = language ?? 'text';
+    final appColors = Theme.of(context).extension<AppColors>()!;
+    return Container(
+      key: ValueKey('code_block_container_${displayLanguage}_frame'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: appColors.codeBackground,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: appColors.codeBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _CodeBlockToolbar(
+            displayLanguage: displayLanguage,
+            hasExplicitLanguage: language != null,
+            baseStyle: _ccpocketCodeBaseStyle(context),
+            source: source,
+            actions: actions,
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// A compact icon button for the header of a [CcpocketCodeBlockFrame].
+class CodeBlockToolbarButton extends StatelessWidget {
+  const CodeBlockToolbarButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.color,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      visualDensity: VisualDensity.compact,
+      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      padding: EdgeInsets.zero,
+      iconSize: 15,
+      color: color ?? Theme.of(context).extension<AppColors>()!.subtleText,
+      icon: Icon(icon),
+    );
+  }
 }
 
 class _CodeBlockToolbar extends StatefulWidget {
@@ -502,12 +557,14 @@ class _CodeBlockToolbar extends StatefulWidget {
     required this.hasExplicitLanguage,
     required this.baseStyle,
     required this.source,
+    required this.actions,
   });
 
   final String displayLanguage;
   final bool hasExplicitLanguage;
   final TextStyle baseStyle;
   final String source;
+  final List<Widget> actions;
 
   @override
   State<_CodeBlockToolbar> createState() => _CodeBlockToolbarState();
@@ -524,7 +581,7 @@ class _CodeBlockToolbarState extends State<_CodeBlockToolbar> {
   }
 
   void _handleCopy() {
-    _copyCodeBlock(context, widget.source);
+    copyCodeBlock(context, widget.source);
     _resetTimer?.cancel();
     setState(() => _copied = true);
     _resetTimer = Timer(const Duration(milliseconds: 1500), () {
@@ -565,19 +622,13 @@ class _CodeBlockToolbarState extends State<_CodeBlockToolbar> {
               ),
             ),
           const Spacer(),
-          IconButton(
+          ...widget.actions,
+          CodeBlockToolbarButton(
             key: ValueKey('code_block_copy_button_${widget.displayLanguage}'),
             tooltip: _copied ? (l?.copied ?? 'Copied') : (l?.copy ?? 'Copy'),
             onPressed: _handleCopy,
-            visualDensity: VisualDensity.compact,
-            style: const ButtonStyle(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            padding: EdgeInsets.zero,
-            iconSize: 15,
-            color: _copied ? colorScheme.primary : appColors.subtleText,
-            icon: Icon(_copied ? Icons.check : Icons.content_copy_rounded),
+            color: _copied ? colorScheme.primary : null,
+            icon: _copied ? Icons.check : Icons.content_copy_rounded,
           ),
         ],
       ),
@@ -585,7 +636,8 @@ class _CodeBlockToolbarState extends State<_CodeBlockToolbar> {
   }
 }
 
-void _copyCodeBlock(BuildContext context, String source) {
+/// Copies [source] and confirms it with haptics and a toast.
+void copyCodeBlock(BuildContext context, String source) {
   Clipboard.setData(ClipboardData(text: source));
   HapticFeedback.lightImpact();
   final messenger = AppToast.maybeOf(context);

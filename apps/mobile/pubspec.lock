@@ -1444,6 +1444,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.10.7"
+  pele_dart:
+    dependency: "direct main"
+    description:
+      name: pele_dart
+      sha256: "1c6d46d55129b0ea9260c5783ac3ae911352447b90595b2c3c8a453a02573a83"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.13.0+1"
   petitparser:
     dependency: transitive
     description:

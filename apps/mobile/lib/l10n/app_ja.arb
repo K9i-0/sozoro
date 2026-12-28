@@ -76,6 +76,7 @@
   "markdownFileUnavailable": "このファイルはここではプレビューできません。",
   "filePreviewShowSource": "ソースを表示",
   "filePreviewShowPreview": "プレビューを表示",
+  "mermaidDiagram": "Mermaid 図",
   "filePreviewRenderedHtml": "HTMLレンダリングプレビュー",
   "filePreviewMediaUnavailable": "このメディアファイルはここでは再生できません。",
   "filePreviewMediaLoadFailed": "メディアファイルを読み込めませんでした。",

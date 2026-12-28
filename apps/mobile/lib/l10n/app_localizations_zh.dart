@@ -208,6 +208,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filePreviewShowPreview => '显示预览';
 
   @override
+  String get mermaidDiagram => 'Mermaid 图表';
+
+  @override
   String get filePreviewRenderedHtml => 'HTML 渲染预览';
 
   @override

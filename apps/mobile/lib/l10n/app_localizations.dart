@@ -464,6 +464,12 @@ abstract class AppLocalizations {
   /// **'プレビューを表示'**
   String get filePreviewShowPreview;
 
+  /// No description provided for @mermaidDiagram.
+  ///
+  /// In ja, this message translates to:
+  /// **'Mermaid 図'**
+  String get mermaidDiagram;
+
   /// No description provided for @filePreviewRenderedHtml.
   ///
   /// In ja, this message translates to:
