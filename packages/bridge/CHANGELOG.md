@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.162.1] - 2026-12-28
+
+### Fixed
+
+- Allow bots to start non-worktree workers concurrently on different `rootPath` directories within the same multi-root project, instead of rejecting them with `workspace_busy`. Conflicting starts on the same `rootPath` or whole-project starts still return `workspace_busy`.
+
 ## [1.162.0] - 2026-12-24
 
 ### Added
