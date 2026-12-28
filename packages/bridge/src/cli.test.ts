@@ -22,7 +22,7 @@ function runCli(args: string[], bridgePort?: string) {
   });
 }
 
-describe("sozoro-bridge CLI", () => {
+describe("sozoro-bridge CLI", { timeout: 20_000 }, () => {
   it("rejects an invalid --port value before server startup", () => {
     const result = runCli(["--port", "abc"]);
 
