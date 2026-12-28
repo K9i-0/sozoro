@@ -7357,10 +7357,13 @@ class ClientMessage {
     });
   }
 
-  /// The agent this message asks the Bridge to start or resume, if any.
+  /// The agent whose CLI the Bridge starts for this message, if any: for a
+  /// session, or to read its models or stored sessions.
   Provider? get providerToStart => switch (type) {
     'start' ||
-    'resume_session' => Provider.fromValue(_json['provider'] as String?),
+    'resume_session' ||
+    'get_provider_catalog' ||
+    'resolve_session_link' => Provider.fromValue(_json['provider'] as String?),
     'handoff_session' => Provider.fromValue(_json['targetProvider'] as String?),
     _ => null,
   };

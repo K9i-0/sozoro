@@ -52,7 +52,10 @@ List<PopupMenuItem<String>> handoffSessionMenuItems(
     current: current,
     supportsHandoff: bridge.supportsSessionHandoff,
     visibleTabs: settings.visibleSessionTabs(bridge.availableOptionalProviders),
-    spansFolders: (session?.workspaceRootPaths.length ?? 1) > 1,
+    spansFolders:
+        session != null &&
+        (session.workspaceRootPaths.length > 1 ||
+            session.codexAdditionalWritableRoots.isNotEmpty),
   );
   return [
     for (final target in targets)

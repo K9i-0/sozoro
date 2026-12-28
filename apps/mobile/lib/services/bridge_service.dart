@@ -4060,6 +4060,14 @@ class BridgeService implements BridgeServiceBase {
     if (remaining <= Duration.zero) {
       return const SessionLinkResolveResult.unavailable();
     }
+    // It may have been turned off while the connection was away.
+    if (linkedProvider != null && !_isTurnedOn(linkedProvider)) {
+      return _resolveSessionLinkOfTurnedOffProvider(
+        sessionId,
+        linkedProvider,
+        deadline,
+      );
+    }
     final retryResult = await _requestSessionLinkResolution(
       sessionId,
       provider: provider,

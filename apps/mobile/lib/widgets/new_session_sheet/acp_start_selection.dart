@@ -33,11 +33,9 @@ class AcpStartSelection {
       provider,
     );
     final chosen = _chosenMode;
-    // Preserve a saved Antigravity mode until the account answers.
-    if (_catalog == null &&
-        provider == Provider.antigravity &&
-        chosen != null &&
-        !modes.contains(chosen)) {
+    // Preserve a saved mode until the account answers. Falling back to the
+    // default could allow more than was chosen.
+    if (_catalog == null && chosen != null && !modes.contains(chosen)) {
       return [...modes, chosen];
     }
     return modes;

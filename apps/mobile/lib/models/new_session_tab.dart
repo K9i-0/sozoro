@@ -34,14 +34,18 @@ List<NewSessionTab> listedAgents({
 ];
 
 /// The agents turned on in settings, without opt-in CLIs that the Bridge does
-/// not detect. Only their switch stays, in [listedAgents].
+/// not detect. Only their switch stays, in [listedAgents]. When no other agent
+/// is on, they are kept, so that settings never name an agent that is off.
 List<NewSessionTab> detectedAgents(
   List<NewSessionTab> enabled, {
   required bool Function(NewSessionTab agent) isDetected,
-}) => [
-  for (final agent in enabled)
-    if (!agent.optIn || isDetected(agent)) agent,
-];
+}) {
+  final detected = [
+    for (final agent in enabled)
+      if (!agent.optIn || isDetected(agent)) agent,
+  ];
+  return detected.isEmpty ? enabled : detected;
+}
 
 /// Optional tabs in the saved list are position markers. Their switches, and
 /// the capabilities of the connected Bridge, are independent of that list.

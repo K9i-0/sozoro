@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:ccpocket/features/chat_session/session_handoff.dart';
 import 'package:ccpocket/features/chat_session/state/chat_session_cubit.dart';
 import 'package:ccpocket/features/chat_session/state/streaming_state_cubit.dart';
 import 'package:ccpocket/features/git/state/commit_cubit.dart';
@@ -104,6 +105,31 @@ class _DetectingBridge extends BridgeService {
     _lists.close();
     super.dispose();
   }
+}
+
+class _HandoffBridge extends BridgeService {
+  @override
+  bool get supportsSessionHandoff => true;
+
+  @override
+  bool supportsProvider(Provider provider) => true;
+
+  @override
+  List<SessionInfo> get sessions => [
+    for (final (id, roots) in [
+      ('one-folder', <String>[]),
+      ('extra-folder', ['/api']),
+    ])
+      SessionInfo.fromJson({
+        'id': id,
+        'provider': 'codex',
+        'projectPath': '/repo',
+        'status': 'idle',
+        'createdAt': '2026-12-01T00:00:00Z',
+        'lastActivityAt': '2026-12-01T00:00:00Z',
+        'codexSettings': {'additionalWritableRoots': roots},
+      }),
+  ];
 }
 
 Future<SettingsCubit> _settings(
@@ -279,14 +305,53 @@ void main() {
       expect(queued(), ['claude']);
     });
 
-    test('a handover to it is a start of it', () {
+    test('turning it off withdraws all that would launch it', () async {
+      final settings = await _settings({
+        'settings_show_copilot_tab': true,
+      }, bridge);
+      for (final message in [
+        ClientMessage.handoffSession('s1', target: Provider.copilot),
+        ClientMessage.getProviderCatalog(Provider.copilot, requestId: 'c1'),
+        ClientMessage.resolveSessionLink(
+          requestId: 'l1',
+          sessionId: 'stored-1',
+          provider: 'copilot',
+        ),
+        ClientMessage.handoffSession('s2', target: Provider.codex),
+      ]) {
+        bridge.send(message);
+      }
       expect(
-        ClientMessage.handoffSession(
-          's1',
-          target: Provider.copilot,
-        ).providerToStart,
-        Provider.copilot,
+        bridge.debugQueuedMessageTypes,
+        containsAll(['get_provider_catalog', 'resolve_session_link']),
       );
+
+      settings.setAgentEnabled(Provider.copilot, false);
+      await pumpEventQueue();
+      expect(
+        bridge.debugQueuedMessageTypes.where((type) => type != 'get_pins'),
+        ['handoff_session'],
+      );
+    });
+
+    test('a link is not looked up again after it was turned off', () async {
+      final settings = await _settings({
+        'settings_show_copilot_tab': true,
+      }, bridge);
+      await peer.announce(_copilotBridge);
+      final result = bridge.resolveSessionLink('stored-1', provider: 'copilot');
+      await pumpEventQueue();
+      expect(peer.of('resolve_session_link'), hasLength(1));
+
+      settings.setAgentEnabled(Provider.copilot, false);
+      await peer.drop();
+      await pumpEventQueue();
+      await peer.announce(_copilotBridge);
+      expect(
+        (await result).resolution?.status,
+        SessionLinkResolutionStatus.unavailable,
+      );
+      expect(peer.of('resolve_session_link'), hasLength(1));
     });
 
     test('a start that was on its way is not repeated once off', () async {
@@ -437,6 +502,9 @@ void main() {
       expect(named(detected: true), contains(Provider.copilot));
       expect(named(detected: false), isNot(contains(Provider.copilot)));
       expect(named(detected: false), contains(Provider.antigravity));
+      expect(detectedAgents([Provider.copilot], isDetected: (_) => false), [
+        Provider.copilot,
+      ]);
 
       // Reordering the others keeps its place.
       settings.setNewSessionTabs([
@@ -509,6 +577,39 @@ void main() {
       expect(named, findsNothing);
       expect(copilot, findsOneWidget);
     });
+  });
+
+  testWidgets('a session with extra folders is not handed over to it', (
+    tester,
+  ) async {
+    final fake = _HandoffBridge();
+    addTearDown(fake.dispose);
+    final settings = await _settings({'settings_show_copilot_tab': true}, fake);
+    late BuildContext context;
+    await tester.pumpWidget(
+      RepositoryProvider<BridgeService>.value(
+        value: fake,
+        child: BlocProvider.value(
+          value: settings,
+          child: _app(
+            Builder(
+              builder: (inner) {
+                context = inner;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    List<String?> targets(String id) => handoffSessionMenuItems(
+      context,
+      sessionId: id,
+      current: Provider.codex,
+    ).map((item) => item.value).toList();
+    expect(targets('one-folder'), contains('handoff:copilot'));
+    expect(targets('extra-folder'), isNot(contains('handoff:copilot')));
+    expect(targets('extra-folder'), contains('handoff:claude'));
   });
 
   group('a chat', () {

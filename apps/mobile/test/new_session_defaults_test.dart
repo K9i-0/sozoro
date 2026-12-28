@@ -80,6 +80,11 @@ class _AcpCatalogBridge extends _CatalogBridge {
   void requestProviderCatalog(Provider provider) => requests.add(provider);
 }
 
+class _PendingCatalogBridge extends _AcpCatalogBridge {
+  @override
+  AcpSettings? providerCatalog(Provider provider) => null;
+}
+
 class _MultiProjectBridge extends _AcpCatalogBridge {
   _MultiProjectBridge([this.rootPaths = const ['/repo', '/api']]);
 
@@ -317,6 +322,7 @@ void main() {
   ) async {
     final bridge = _MultiProjectBridge(const ['/repo']);
     addTearDown(bridge.dispose);
+    NewSessionParams? result;
     await _pumpSheet(
       tester,
       bridge: bridge,
@@ -327,16 +333,38 @@ void main() {
         provider: Provider.copilot,
       ),
       visibleTabs: [Provider.claude, Provider.copilot],
-      onResult: (_) {},
+      onResult: (params) => result = params,
     );
     expect(
       find.byKey(const ValueKey('single_folder_note_copilot')),
       findsNothing,
     );
-    final start = tester.widget<FilledButton>(
-      find.byKey(const ValueKey('dialog_start_button')),
+    await tester.tap(find.byKey(const ValueKey('dialog_start_button')));
+    await tester.pumpAndSettle();
+    expect(result?.provider, Provider.copilot);
+    expect(result?.projectId, 'p1');
+  });
+
+  testWidgets('Copilot starts in the saved mode before its modes are known', (
+    tester,
+  ) async {
+    final bridge = _PendingCatalogBridge();
+    addTearDown(bridge.dispose);
+    NewSessionParams? result;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        provider: Provider.copilot,
+        acpPermissionMode: PermissionMode.plan,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (params) => result = params,
     );
-    expect(start.onPressed, isNotNull);
+    await tester.tap(find.byKey(const ValueKey('dialog_start_button')));
+    await tester.pumpAndSettle();
+    expect(result?.acpPermissionMode, PermissionMode.plan);
   });
 
   for (final provider in Provider.optional) {
