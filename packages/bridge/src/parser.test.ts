@@ -339,6 +339,50 @@ describe("parseClientMessage", () => {
     ).toMatchObject({ provider: "antigravity", includeAntigravity: true });
   });
 
+  it("validates provider catalog IDs and optional request IDs", () => {
+    const parse = (fields: object) => parseClientMessage(JSON.stringify({
+      type: "get_provider_catalog", ...fields,
+    }));
+    expect(parse({ provider: "antigravity", requestId: "r" })).toMatchObject({ requestId: "r" });
+    expect(parse({ provider: "codex" })).not.toBeNull();
+    for (const fields of [{}, { provider: "constructor" }, { provider: 1 },
+      { provider: "antigravity", requestId: 1 }]) {
+      expect(parse(fields)).toBeNull();
+    }
+  });
+
+  it("requires at least one non-empty ACP setting and validates an optional session ID", () => {
+    const parse = (fields: object) => parseClientMessage(JSON.stringify({
+      type: "set_provider_settings", ...fields,
+    }));
+    expect(parse({ model: "family" })).toMatchObject({ model: "family" });
+    expect(parse({ thoughtLevel: "deep", sessionId: "s" })).toMatchObject({ thoughtLevel: "deep" });
+    for (const fields of [{}, { model: "" }, { thoughtLevel: " " },
+      { model: "m", sessionId: "" }, { model: "m", thoughtLevel: 1 }, { model: null }]) {
+      expect(parse(fields)).toBeNull();
+    }
+  });
+
+  it("keeps ACP thought levels independent of fixed Claude effort values", () => {
+    const parse = (fields: object) => parseClientMessage(JSON.stringify({
+      type: "start", provider: "antigravity", projectPath: "/p", ...fields,
+    }));
+    expect(parse({ thoughtLevel: "minimal" })).toMatchObject({ thoughtLevel: "minimal" });
+    expect(parse({ effort: "high" })).toMatchObject({ effort: "high" });
+    expect(parse({ effort: "minimal" })).toBeNull();
+    expect(parse({ thoughtLevel: " " })).toBeNull();
+    expect(parse({ thoughtLevel: false })).toBeNull();
+  });
+
+  it("limits opt-in mixed history to known providers", () => {
+    const parse = (includeProviders: unknown) => parseClientMessage(JSON.stringify({
+      type: "list_recent_sessions", includeProviders,
+    }));
+    expect(parse(["antigravity"])).not.toBeNull();
+    expect(parse(["unknown"])).toBeNull();
+    expect(parse("antigravity")).toBeNull();
+  });
+
   it("accepts archiving an Antigravity session", () => {
     expect(
       parseClientMessage(

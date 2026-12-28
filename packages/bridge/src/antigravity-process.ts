@@ -1281,6 +1281,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     }
 
     this.ready = true;
+    const settings = this.settings;
     this.emitMessage({
       type: "system",
       subtype: "init",
@@ -1290,7 +1291,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       ...(this._permissionMode ? { permissionMode: this._permissionMode } : {}),
       slashCommands: [...this._slashCommands],
       slashCommandDescriptions: { ...this._slashCommandDescriptions },
-      antigravity: this.settings,
+      antigravity: settings,
+      acpSettings: settings,
     });
     this.setStatus("idle");
     this.resolveReady?.();
@@ -3689,13 +3691,15 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   private emitSettings(): void {
     this.contextUsageDirty = false;
+    const settings = this.settings;
     this.emitMessage({
       type: "system",
       subtype: "antigravity_settings",
       provider: "antigravity",
       ...(this._model ? { model: this._model } : {}),
       ...(this._permissionMode ? { permissionMode: this._permissionMode } : {}),
-      antigravity: this.settings,
+      antigravity: settings,
+      acpSettings: settings,
     });
   }
 

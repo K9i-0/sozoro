@@ -1091,6 +1091,10 @@ describe("AntigravityProcess settings", () => {
       (m) => m.subtype === "antigravity_settings",
     );
     expect(afterSettings.length).toBe(beforeCount + 1);
+    const init = ofType(messages, "system").find((message) => message.subtype === "init");
+    expect(init?.acpSettings).toBeDefined();
+    expect(init?.acpSettings).toEqual(init?.antigravity);
+    expect(afterSettings.at(-1)?.acpSettings).toEqual(afterSettings.at(-1)?.antigravity);
     expect(afterSettings.at(-1)?.antigravity?.contextUsage).toEqual({
       used: 4200,
       size: 1000000,

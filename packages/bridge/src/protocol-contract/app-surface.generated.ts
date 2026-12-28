@@ -185,6 +185,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "get_provider_catalog";
+      from: "ClientMessage.getProviderCatalog";
+      always: "provider" | "type";
+      sometimes: "requestId";
+    }
+  | {
       type: "get_recording";
       from: "ClientMessage.getRecording";
       always: "sessionId" | "type";
@@ -404,7 +410,7 @@ export type AppSent =
       type: "list_recent_sessions";
       from: "ClientMessage.listRecentSessions";
       always: "type";
-      sometimes: "dateField" | "excludeHiddenProjects" | "includeAntigravity" | "limit" | "modifiedAfter" | "modifiedBefore" | "namedOnly" | "offset" | "originBotId" | "pinnedOnly" | "pinnedProjects" | "pinnedSessions" | "projectFilters" | "projectId" | "projectPath" | "provider" | "requestId" | "requestScope" | "searchContent" | "searchQuery" | "sessionOrigin" | "workspaceKind";
+      sometimes: "dateField" | "excludeHiddenProjects" | "includeAntigravity" | "includeProviders" | "limit" | "modifiedAfter" | "modifiedBefore" | "namedOnly" | "offset" | "originBotId" | "pinnedOnly" | "pinnedProjects" | "pinnedSessions" | "projectFilters" | "projectId" | "projectPath" | "provider" | "requestId" | "requestScope" | "searchContent" | "searchQuery" | "sessionOrigin" | "workspaceKind";
     }
   | {
       type: "list_recordings";
@@ -641,6 +647,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "set_provider_settings";
+      from: "ClientMessage.setProviderSettings";
+      always: "type";
+      sometimes: "model" | "sessionId" | "thoughtLevel";
+    }
+  | {
       type: "set_sandbox_mode";
       from: "ClientMessage.setSandboxMode";
       always: "sandboxMode" | "type";
@@ -662,7 +674,7 @@ export type AppSent =
       type: "start";
       from: "ClientMessage.start";
       always: "projectPath" | "type";
-      sometimes: "additionalWritableRoots" | "approvalPolicy" | "approvalsReviewer" | "autoRename" | "claudeFastMode" | "claudeUltracode" | "codexPermissionsMode" | "continue" | "effort" | "executionMode" | "existingWorktreePath" | "fallbackModel" | "forkSession" | "initialPrompt" | "maxBudgetUsd" | "maxTurns" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "persistSession" | "planMode" | "profile" | "projectId" | "projectName" | "provider" | "requestId" | "sandboxMode" | "serviceTier" | "sessionId" | "useWorktree" | "webSearchMode" | "workspaceKind" | "workspaceNetworkOptIn" | "worktreeBranch";
+      sometimes: "additionalWritableRoots" | "approvalPolicy" | "approvalsReviewer" | "autoRename" | "claudeFastMode" | "claudeUltracode" | "codexPermissionsMode" | "continue" | "effort" | "executionMode" | "existingWorktreePath" | "fallbackModel" | "forkSession" | "initialPrompt" | "maxBudgetUsd" | "maxTurns" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "persistSession" | "planMode" | "profile" | "projectId" | "projectName" | "provider" | "requestId" | "sandboxMode" | "serviceTier" | "sessionId" | "thoughtLevel" | "useWorktree" | "webSearchMode" | "workspaceKind" | "workspaceNetworkOptIn" | "worktreeBranch";
     }
   | {
       type: "steer_queued_input";
@@ -1137,6 +1149,11 @@ export type AppRead =
       optional: "bridgeInstanceId" | "entries" | "error" | "fullSnapshot" | "revision" | "success" | "syncedAt";
     }
   | {
+      type: "provider_catalog";
+      required: never;
+      optional: "catalog" | "error" | "provider" | "requestId";
+    }
+  | {
       type: "push_registration_result";
       required: "requestId" | "success" | "token";
       optional: "error";
@@ -1204,7 +1221,7 @@ export type AppRead =
   | {
       type: "session_list";
       required: "sessions";
-      optional: "allowedDirs" | "bridgeInstanceId" | "bridgeVersion" | "claudeModelEfforts" | "claudeModelOptions" | "claudeModels" | "codexAutoReviewDisabled" | "codexFallbackEffortModels" | "codexModelReasoningEfforts" | "codexModelServiceTierMetadata" | "codexModelServiceTiers" | "codexModels" | "codexProfiles" | "defaultCodexProfile" | "minimumProtocolVersion" | "protocolCapabilities" | "protocolVersion";
+      optional: "allowedDirs" | "antigravityCatalog" | "bridgeInstanceId" | "bridgeVersion" | "claudeModelEfforts" | "claudeModelOptions" | "claudeModels" | "codexAutoReviewDisabled" | "codexFallbackEffortModels" | "codexModelReasoningEfforts" | "codexModelServiceTierMetadata" | "codexModelServiceTiers" | "codexModels" | "codexProfiles" | "defaultCodexProfile" | "minimumProtocolVersion" | "protocolCapabilities" | "protocolVersion" | "providerCatalogs";
     }
   | {
       type: "session_recap";
@@ -1244,7 +1261,7 @@ export type AppRead =
   | {
       type: "system";
       required: never;
-      optional: "antigravity" | "appMetadata" | "approvalPolicy" | "approvalsReviewer" | "apps" | "claudeSessionId" | "clearContext" | "codexCliJoin" | "codexPermissionsMode" | "effort" | "executionMode" | "fastMode" | "forked" | "handoff" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "planMode" | "pluginMetadata" | "plugins" | "projectPath" | "provider" | "requestId" | "resumeRequestId" | "sandboxMode" | "serviceTier" | "sessionId" | "skillMetadata" | "skills" | "slashCommandDescriptions" | "slashCommands" | "sourceSessionId" | "subtype" | "tipCode" | "ultracode" | "webSearchMode" | "workspace" | "worktreeBranch" | "worktreePath";
+      optional: "acpSettings" | "antigravity" | "appMetadata" | "approvalPolicy" | "approvalsReviewer" | "apps" | "claudeSessionId" | "clearContext" | "codexCliJoin" | "codexPermissionsMode" | "effort" | "executionMode" | "fastMode" | "forked" | "handoff" | "model" | "modelReasoningEffort" | "networkAccessEnabled" | "permissionMode" | "planMode" | "pluginMetadata" | "plugins" | "projectPath" | "provider" | "requestId" | "resumeRequestId" | "sandboxMode" | "serviceTier" | "sessionId" | "skillMetadata" | "skills" | "slashCommandDescriptions" | "slashCommands" | "sourceSessionId" | "subtype" | "tipCode" | "ultracode" | "webSearchMode" | "workspace" | "worktreeBranch" | "worktreePath";
     }
   | {
       type: "terminal_attach_result";

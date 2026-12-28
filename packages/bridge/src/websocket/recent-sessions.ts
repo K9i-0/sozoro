@@ -137,6 +137,7 @@ export function recentSessionsCoalescingKey(
     requestScope: msg.requestScope ?? null,
     provider: msg.provider ?? null,
     includeAntigravity: msg.includeAntigravity ?? null,
+    includeProviders: msg.includeProviders ? [...msg.includeProviders].sort() : null,
     namedOnly: msg.namedOnly ?? null,
     searchQuery: msg.searchQuery ?? null,
     searchContent: msg.searchContent ?? null,

@@ -14,7 +14,7 @@ import {
 import {
   sendCodexCurrentSettings,
   sendClaudeCurrentSettings,
-  sendAntigravityCurrentSettings,
+  sendAcpCurrentSettings,
   sendBackgroundTasksState,
   sendCodexGoalState,
 } from "../session-state.js";
@@ -64,7 +64,7 @@ export async function handleGetHistory(
       sendCodexCurrentSettings(server, ws, msg.sessionId, session);
     } else {
       sendClaudeCurrentSettings(server, ws, msg.sessionId, session);
-      sendAntigravityCurrentSettings(server, ws, msg.sessionId, session);
+      sendAcpCurrentSettings(server, ws, msg.sessionId, session);
     }
     server.send(ws, {
       type: "status",
@@ -259,7 +259,7 @@ export async function handleGetHistoryDelta(
         : {}),
     } as ServerMessage);
     sendClaudeCurrentSettings(server, ws, msg.sessionId, session);
-    sendAntigravityCurrentSettings(server, ws, msg.sessionId, session);
+    sendAcpCurrentSettings(server, ws, msg.sessionId, session);
     server.sendQueueState(ws, msg.sessionId, session);
     sendBackgroundTasksState(server, ws, msg.sessionId, session);
     // The client rebuilds completion from the history it holds, and the

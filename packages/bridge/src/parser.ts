@@ -1,3 +1,4 @@
+import type { AcpCatalog, AcpSettings } from "./acp-provider.js";
 import type {
   AntigravityCatalog,
   AntigravitySettings,
@@ -281,6 +282,8 @@ export type ClientMessage =
       planMode?: boolean;
       sandboxMode?: string;
       model?: string;
+      /** An agent-defined ACP thought level. Legacy Antigravity clients use effort. */
+      thoughtLevel?: string;
       effort?: "low" | "medium" | "high" | "xhigh" | "max";
       /** Claude Code fast mode (supported models only). */
       claudeFastMode?: boolean;
@@ -375,6 +378,13 @@ export type ClientMessage =
       type: "set_codex_speed";
       serviceTier: string;
       sessionId?: string;
+    }
+  | { type: "get_provider_catalog"; provider: Provider; requestId?: string }
+  | {
+      type: "set_provider_settings";
+      sessionId?: string;
+      model?: string;
+      thoughtLevel?: string;
     }
   | { type: "set_antigravity_model"; sessionId: string; model: string }
   | {
@@ -486,6 +496,8 @@ export type ClientMessage =
        * Clients that can open them send it (capability `antigravity_v1`).
        */
       includeAntigravity?: boolean;
+      /** Optional providers the client can open in a mixed listing. */
+      includeProviders?: Provider[];
       namedOnly?: boolean;
       searchQuery?: string;
       /**
@@ -1208,6 +1220,7 @@ export type ServerMessage =
       codexCliJoin?: CodexCliJoinTarget;
       /** Antigravity session settings: current and selectable models/modes. */
       antigravity?: AntigravitySettings;
+      acpSettings?: AcpSettings;
     }
   | {
       type: "assistant";
@@ -1369,6 +1382,8 @@ export type ServerMessage =
       protocolVersion: number;
       minimumProtocolVersion: number;
       protocolCapabilities: string[];
+      providerCatalogs?: Partial<Record<Provider, AcpCatalog>>;
+      antigravityCatalog?: AcpCatalog;
     }
   | { type: "status"; status: ProcessStatus }
   | {
@@ -1722,6 +1737,13 @@ export type ServerMessage =
       savedBundlePath?: string;
     }
   | { type: "usage_result"; providers: UsageInfoPayload[] }
+  | {
+      type: "provider_catalog";
+      provider: Provider;
+      requestId?: string;
+      catalog?: AcpCatalog;
+      error?: string;
+    }
   | {
       type: "antigravity_catalog";
       requestId?: string;
@@ -2217,6 +2239,7 @@ function hasValidSessionOptions(msg: Record<string, unknown>): boolean {
 function hasValidStartOptions(msg: Record<string, unknown>): boolean {
   return (
     hasValidSessionOptions(msg) &&
+    isOptionalNonEmptyString(msg.thoughtLevel) &&
     isOptionalString(msg.sessionId) &&
     isOptionalBoolean(msg.continue) &&
     isOptionalBoolean(msg.useWorktree) &&
@@ -2594,13 +2617,18 @@ export function parseClientMessage(data: string): ClientMessage | null {
         if (typeof msg.model !== "string" || msg.model.trim() === "")
           return null;
         break;
+      case "set_provider_settings":
       case "set_antigravity_settings":
-        if (typeof msg.sessionId !== "string" || !msg.sessionId) return null;
+        if (msg.type === "set_provider_settings") {
+          if (!isOptionalNonEmptyString(msg.sessionId)) return null;
+        } else if (typeof msg.sessionId !== "string" || !msg.sessionId) return null;
         if (!isOptionalNonEmptyString(msg.model)) return null;
         if (!isOptionalNonEmptyString(msg.thoughtLevel)) return null;
         if (msg.model === undefined && msg.thoughtLevel === undefined) return null;
         break;
+      case "get_provider_catalog":
       case "get_antigravity_catalog":
+        if (msg.type === "get_provider_catalog" && !isProvider(msg.provider)) return null;
         if (msg.requestId !== undefined && typeof msg.requestId !== "string")
           return null;
         break;
@@ -2784,6 +2812,8 @@ export function parseClientMessage(data: string): ClientMessage | null {
         )
           return null;
         if (!isOptionalEnum(msg.provider, PROVIDERS)) return null;
+        if (msg.includeProviders !== undefined &&
+          (!Array.isArray(msg.includeProviders) || !msg.includeProviders.every(isProvider))) return null;
         if (
           msg.namedOnly !== undefined &&
           typeof msg.namedOnly !== "boolean"

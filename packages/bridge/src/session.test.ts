@@ -3363,6 +3363,23 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
     expect(session.antigravityTranscript).toHaveLength(3);
   });
 
+  it("passes ACP load options in the existing slot and exposes both summary keys", () => {
+    const start = vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
+    const manager = new SessionManager(() => {});
+    const options = {
+      model: "family", thoughtLevel: "deep", sessionId: "conversation",
+      additionalDirectories: ["/extra"], modeBeforePlan: "acceptEdits" as const,
+    };
+    const id = manager.create("/workspace", {}, undefined, undefined, "antigravity", undefined, undefined, options);
+    expect(start).toHaveBeenCalledWith("/workspace", expect.objectContaining(options));
+    expect(manager.get(id)?.additionalRoots).toEqual(["/extra"]);
+    const summary = manager.summary(id);
+    expect(summary?.claudeSessionId).toBe("conversation");
+    expect(summary?.acpSettings).toBeDefined();
+    expect(summary?.acpSettings).toEqual(summary?.antigravitySettings);
+    manager.destroy(id);
+  });
+
   it("exposes only metadata for attachment-only Antigravity queue items", () => {
     vi.spyOn(AntigravityProcess.prototype, "start").mockImplementation(() => {});
     const manager = new SessionManager(() => {});

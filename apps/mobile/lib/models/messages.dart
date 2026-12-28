@@ -243,56 +243,62 @@ class CodexGoal {
   );
 }
 
-// ---- Antigravity session settings ----
+// ---- ACP provider catalogs and session settings ----
 
-/// A model Antigravity offers for the current account.
-class AntigravityModel {
+// Public names used by protocol 1's Antigravity UI and saved fixtures.
+typedef AntigravityModel = AcpModel;
+typedef AntigravityModelOption = AcpModelOption;
+typedef AntigravityContextUsage = AcpContextUsage;
+typedef AntigravitySettings = AcpSettings;
+
+List<dynamic> _acpList(Object? value) => value is List ? value : const [];
+
+/// A model offered by an ACP agent.
+class AcpModel {
   final String id;
   final String name;
 
-  const AntigravityModel({required this.id, required this.name});
+  const AcpModel({required this.id, required this.name});
 
-  factory AntigravityModel.fromJson(Map<String, dynamic> json) {
+  factory AcpModel.fromJson(Map<String, dynamic> json) {
     final id = json['id'] as String? ?? '';
-    final name = json['name'] as String?;
-    return AntigravityModel(
+    final name = json['name'];
+    return AcpModel(
       id: id,
-      name: name == null || name.trim().isEmpty ? id : name,
+      name: name is! String || name.trim().isEmpty ? id : name,
     );
   }
 
   @override
   bool operator ==(Object other) =>
-      other is AntigravityModel && other.id == id && other.name == name;
+      other is AcpModel && other.id == id && other.name == name;
 
   @override
   int get hashCode => Object.hash(id, name);
 }
 
-/// A model family Antigravity offers (`gemini-3.8-flash`) with the thinking
-/// levels it can run at. Family and level together make an [AntigravityModel]
-/// id (`gemini-3.8-flash-high`).
-class AntigravityModelOption {
+/// A model family and its agent-defined thinking levels.
+class AcpModelOption {
   final String id;
   final String name;
   final List<String> thoughtLevels;
 
-  const AntigravityModelOption({
+  const AcpModelOption({
     required this.id,
     required this.name,
     this.thoughtLevels = const [],
   });
 
-  static AntigravityModelOption? fromJsonOrNull(Object? json) {
+  static AcpModelOption? fromJsonOrNull(Object? json) {
     if (json is! Map) return null;
     final id = json['id'];
     if (id is! String || id.isEmpty) return null;
     final name = json['name'];
-    return AntigravityModelOption(
+    return AcpModelOption(
       id: id,
       name: name is String && name.trim().isNotEmpty ? name : id,
       thoughtLevels: [
-        for (final level in json['thoughtLevels'] as List? ?? const [])
+        for (final level in _acpList(json['thoughtLevels']))
           if (level is String && level.isNotEmpty) level,
       ],
     );
@@ -300,7 +306,7 @@ class AntigravityModelOption {
 
   @override
   bool operator ==(Object other) =>
-      other is AntigravityModelOption &&
+      other is AcpModelOption &&
       other.id == id &&
       other.name == name &&
       _listEquals(other.thoughtLevels, thoughtLevels);
@@ -309,19 +315,19 @@ class AntigravityModelOption {
   int get hashCode => Object.hash(id, name, Object.hashAll(thoughtLevels));
 }
 
-/// Tokens in an Antigravity session's context window.
-class AntigravityContextUsage {
+/// Tokens in an ACP session's context window.
+class AcpContextUsage {
   final int used;
   final int size;
 
-  const AntigravityContextUsage({required this.used, required this.size});
+  const AcpContextUsage({required this.used, required this.size});
 
-  static AntigravityContextUsage? fromJsonOrNull(Object? json) {
+  static AcpContextUsage? fromJsonOrNull(Object? json) {
     if (json is! Map) return null;
     final used = json['used'];
     final size = json['size'];
     if (used is! num || size is! num || size <= 0) return null;
-    return AntigravityContextUsage(used: used.toInt(), size: size.toInt());
+    return AcpContextUsage(used: used.toInt(), size: size.toInt());
   }
 
   /// Share of the window in use, 0 to 1.
@@ -332,9 +338,7 @@ class AntigravityContextUsage {
 
   @override
   bool operator ==(Object other) =>
-      other is AntigravityContextUsage &&
-      other.used == used &&
-      other.size == size;
+      other is AcpContextUsage && other.used == used && other.size == size;
 
   @override
   int get hashCode => Object.hash(used, size);
@@ -380,19 +384,17 @@ String antigravityThoughtLevelLabel(String level) => switch (level) {
   _ => level,
 };
 
-/// Current and selectable model / permission mode of an Antigravity session
-/// (`antigravity` on system messages, `antigravitySettings` on summaries),
-/// and what a new session offers (`antigravity_catalog`).
-/// The Bridge always sends the whole object, so it replaces the previous one.
-class AntigravitySettings {
-  /// Model id: family and thinking level in one (`gemini-3.8-flash-high`).
+/// A provider catalog or a live session's complete settings snapshot.
+/// Older v1 Bridges use `antigravity` and `antigravitySettings` for the same data.
+class AcpSettings {
+  /// Opaque model id, sometimes including the thinking level.
   final String? model;
-  final List<AntigravityModel> models;
+  final List<AcpModel> models;
 
   /// Current model family (`gemini-3.8-flash`). Bridges before
   /// `antigravity_v2` do not report it.
   final String? baseModel;
-  final List<AntigravityModelOption> modelOptions;
+  final List<AcpModelOption> modelOptions;
   final String? thoughtLevel;
 
   /// Thinking levels the current model offers.
@@ -407,9 +409,9 @@ class AntigravitySettings {
 
   /// Name of the plan the account is on (`Google AI Ultra`).
   final String? tierName;
-  final AntigravityContextUsage? contextUsage;
+  final AcpContextUsage? contextUsage;
 
-  /// Version of the `agy` CLI on the Bridge machine.
+  /// Version of the provider CLI on the Bridge machine.
   final String? agentVersion;
 
   /// Whether the `agy` CLI for this session advertises `sessionCapabilities.fork`.
@@ -420,7 +422,7 @@ class AntigravitySettings {
   /// (PDF, audio, and video prompt input in `agy` 1.5.27+).
   final bool? supportsMediaAttachments;
 
-  const AntigravitySettings({
+  const AcpSettings({
     this.model,
     this.models = const [],
     this.baseModel,
@@ -437,37 +439,35 @@ class AntigravitySettings {
     this.supportsMediaAttachments,
   });
 
-  static AntigravitySettings? fromJsonOrNull(Object? json) {
+  static AcpSettings? fromJsonOrNull(Object? json) {
     if (json is! Map) return null;
     String? text(Object? raw) => raw is String && raw.isNotEmpty ? raw : null;
     final tier = json['tier'];
-    return AntigravitySettings(
+    return AcpSettings(
       model: text(json['model']),
       models: [
-        for (final entry in json['models'] as List? ?? const [])
-          if (entry is Map && entry['id'] is String)
-            AntigravityModel.fromJson(Map<String, dynamic>.from(entry)),
+        for (final entry in _acpList(json['models']))
+          if (entry is Map && text(entry['id']) != null)
+            AcpModel.fromJson(Map<String, dynamic>.from(entry)),
       ],
       baseModel: text(json['baseModel']),
       modelOptions: [
-        for (final entry in json['modelOptions'] as List? ?? const [])
-          ?AntigravityModelOption.fromJsonOrNull(entry),
+        for (final entry in _acpList(json['modelOptions']))
+          ?AcpModelOption.fromJsonOrNull(entry),
       ],
       thoughtLevel: text(json['thoughtLevel']),
       thoughtLevels: [
-        for (final level in json['thoughtLevels'] as List? ?? const [])
+        for (final level in _acpList(json['thoughtLevels']))
           if (level is String && level.isNotEmpty) level,
       ],
       permissionMode: _antigravityPermissionMode(json['permissionMode']),
       permissionModes: [
-        for (final entry in json['permissionModes'] as List? ?? const [])
+        for (final entry in _acpList(json['permissionModes']))
           ?_antigravityPermissionMode(entry),
       ],
-      authMode: json['authMode'] as String?,
+      authMode: text(json['authMode']),
       tierName: tier is Map ? text(tier['name']) : null,
-      contextUsage: AntigravityContextUsage.fromJsonOrNull(
-        json['contextUsage'],
-      ),
+      contextUsage: AcpContextUsage.fromJsonOrNull(json['contextUsage']),
       agentVersion: text(json['agentVersion']),
       supportsFork: json['supportsFork'] is bool
           ? json['supportsFork'] as bool
@@ -486,9 +486,17 @@ class AntigravitySettings {
   /// Whether the Bridge reports model families and thinking levels apart.
   bool get hasModelOptions => modelOptions.isNotEmpty;
 
+  /// The new-session picker also handles agents with a flat list of IDs.
+  List<AcpModelOption> get selectableModels => hasModelOptions
+      ? modelOptions
+      : [
+          for (final model in models)
+            AcpModelOption(id: model.id, name: model.name),
+        ];
+
   /// The current model family, when the Bridge reports families.
-  AntigravityModelOption? get currentModelOption {
-    final current = baseModel;
+  AcpModelOption? get currentModelOption {
+    final current = baseModel ?? model;
     if (current == null) return null;
     for (final option in modelOptions) {
       if (option.id == current) return option;
@@ -523,16 +531,23 @@ class AntigravitySettings {
   /// What a session just asked for shows until the agent reports its own
   /// settings: this catalog with the chosen family, level and mode. A
   /// [model] or [thoughtLevel] the catalog does not list keeps its default.
-  AntigravitySettings forNewSession({
+  AcpSettings forNewSession({
     String? model,
     String? thoughtLevel,
     PermissionMode? permissionMode,
   }) {
-    AntigravityModelOption? family;
+    AcpModelOption? family;
     for (final option in modelOptions) {
       if (option.id == (model ?? baseModel)) family = option;
     }
-    if (family == null) return copyWith(permissionMode: permissionMode);
+    if (family == null) {
+      return copyWith(
+        model: !hasModelOptions && models.any((m) => m.id == model)
+            ? model
+            : null,
+        permissionMode: permissionMode,
+      );
+    }
     final levels = family.thoughtLevels;
     final level =
         thoughtLevel ?? (family.id == baseModel ? this.thoughtLevel : null);
@@ -546,14 +561,14 @@ class AntigravitySettings {
 
   static const _unset = Object();
 
-  AntigravitySettings copyWith({
+  AcpSettings copyWith({
     String? model,
     String? baseModel,
     Object? thoughtLevel = _unset,
     List<String>? thoughtLevels,
     PermissionMode? permissionMode,
     Object? supportsFork = _unset,
-  }) => AntigravitySettings(
+  }) => AcpSettings(
     model: model ?? this.model,
     models: models,
     baseModel: baseModel ?? this.baseModel,
@@ -568,6 +583,7 @@ class AntigravitySettings {
     tierName: tierName,
     contextUsage: contextUsage,
     agentVersion: agentVersion,
+    supportsMediaAttachments: supportsMediaAttachments,
     supportsFork: identical(supportsFork, _unset)
         ? this.supportsFork
         : supportsFork as bool?,
@@ -575,7 +591,7 @@ class AntigravitySettings {
 
   @override
   bool operator ==(Object other) =>
-      other is AntigravitySettings &&
+      other is AcpSettings &&
       other.model == model &&
       other.baseModel == baseModel &&
       other.thoughtLevel == thoughtLevel &&
@@ -585,6 +601,7 @@ class AntigravitySettings {
       other.contextUsage == contextUsage &&
       other.agentVersion == agentVersion &&
       other.supportsFork == supportsFork &&
+      other.supportsMediaAttachments == supportsMediaAttachments &&
       _listEquals(other.models, models) &&
       _listEquals(other.modelOptions, modelOptions) &&
       _listEquals(other.thoughtLevels, thoughtLevels) &&
@@ -601,6 +618,7 @@ class AntigravitySettings {
     contextUsage,
     agentVersion,
     supportsFork,
+    supportsMediaAttachments,
     Object.hashAll(models),
     Object.hashAll(modelOptions),
     Object.hashAll(thoughtLevels),
@@ -1385,6 +1403,7 @@ sealed class ServerMessage {
                 json['codexCliJoin'] as Map<String, dynamic>,
               )
             : null,
+        acpSettings: AcpSettings.fromJsonOrNull(json['acpSettings']),
         antigravity: AntigravitySettings.fromJsonOrNull(json['antigravity']),
       ),
       'assistant' => AssistantServerMessage(
@@ -1565,6 +1584,10 @@ sealed class ServerMessage {
       'stream_delta' => StreamDeltaMessage(text: json['text'] as String),
       'thinking_delta' => ThinkingDeltaMessage(text: json['text'] as String),
       'session_list' => SessionListMessage(
+        providerCatalogs: _providerCatalogs(
+          json['providerCatalogs'],
+          json['antigravityCatalog'],
+        ),
         sessions: (json['sessions'] as List)
             .map((s) => SessionInfo.fromJson(s as Map<String, dynamic>))
             .toList(),
@@ -2056,6 +2079,12 @@ sealed class ServerMessage {
         clientMessageId: json['clientMessageId'] as String?,
         reason: json['reason'] as String?,
       ),
+      'provider_catalog' => ProviderCatalogMessage(
+        provider: Provider.fromValue(json['provider'] as String?),
+        requestId: json['requestId'] as String?,
+        catalog: AcpSettings.fromJsonOrNull(json['catalog']),
+        error: json['error'] as String?,
+      ),
       'antigravity_catalog' => AntigravityCatalogMessage(
         requestId: json['requestId'] as String?,
         catalog: AntigravitySettings.fromJsonOrNull(json['catalog']),
@@ -2536,7 +2565,9 @@ class SystemMessage implements ServerMessage {
   final String? tipCode;
   final CodexCliJoinTarget? codexCliJoin;
 
-  /// Antigravity session settings (`init`, `antigravity_settings`).
+  final AcpSettings? acpSettings;
+
+  /// Protocol 1 Antigravity key, retained for old Bridges.
   final AntigravitySettings? antigravity;
   const SystemMessage({
     required this.subtype,
@@ -2579,7 +2610,8 @@ class SystemMessage implements ServerMessage {
     this.tipCode,
     this.codexCliJoin,
     this.antigravity,
-  });
+    AcpSettings? acpSettings,
+  }) : acpSettings = acpSettings ?? antigravity;
 }
 
 class CodexCliJoinTarget {
@@ -3840,7 +3872,23 @@ class ClaudeModelOption {
   }
 }
 
+Map<Provider, AcpSettings> _providerCatalogs(Object? raw, Object? legacy) {
+  final results = <Provider, AcpSettings>{};
+  for (final provider in Provider.optional) {
+    final catalog =
+        AcpSettings.fromJsonOrNull(raw is Map ? raw[provider.value] : null) ??
+        (provider == Provider.antigravity
+            ? AcpSettings.fromJsonOrNull(legacy)
+            : null);
+    if (catalog != null) results[provider] = catalog;
+  }
+  return results;
+}
+
 class SessionListMessage implements ServerMessage {
+  final Map<Provider, AcpSettings> providerCatalogs;
+  AntigravitySettings? get antigravityCatalog =>
+      providerCatalogs[Provider.antigravity];
   final List<SessionInfo> sessions;
   final List<String> allowedDirs;
   final List<String> claudeModels;
@@ -3860,6 +3908,7 @@ class SessionListMessage implements ServerMessage {
   final int? minimumProtocolVersion;
   final Set<String> protocolCapabilities;
   const SessionListMessage({
+    this.providerCatalogs = const {},
     required this.sessions,
     this.allowedDirs = const [],
     this.claudeModels = const [],
@@ -5315,12 +5364,23 @@ class UsageResultMessage implements ServerMessage {
   const UsageResultMessage({required this.providers});
 }
 
-/// What a new Antigravity session offers, or why it could not be read.
-class AntigravityCatalogMessage implements ServerMessage {
+/// A null provider denotes an ID unknown to this app. Never map it to Claude.
+class ProviderCatalogMessage implements ServerMessage {
+  final Provider? provider;
   final String? requestId;
-  final AntigravitySettings? catalog;
+  final AcpSettings? catalog;
   final String? error;
-  const AntigravityCatalogMessage({this.requestId, this.catalog, this.error});
+  const ProviderCatalogMessage({
+    required this.provider,
+    this.requestId,
+    this.catalog,
+    this.error,
+  });
+}
+
+class AntigravityCatalogMessage extends ProviderCatalogMessage {
+  const AntigravityCatalogMessage({super.requestId, super.catalog, super.error})
+    : super(provider: Provider.antigravity);
 }
 
 /// Permission list buckets inside `~/.gemini/config/config.json`.
@@ -6762,8 +6822,8 @@ class SessionInfo {
   final String? codexWebSearchMode;
   final List<String> codexAdditionalWritableRoots;
 
-  /// Model and permission modes of an Antigravity session.
-  final AntigravitySettings? antigravitySettings;
+  final AcpSettings? acpSettings;
+  AntigravitySettings? get antigravitySettings => acpSettings;
 
   /// Oldest unresolved user prompt, including permissions and questions.
   final PermissionRequestMessage? pendingPermission;
@@ -6820,7 +6880,8 @@ class SessionInfo {
     this.codexNetworkAccessEnabled,
     this.codexWebSearchMode,
     this.codexAdditionalWritableRoots = const [],
-    this.antigravitySettings,
+    AcpSettings? acpSettings,
+    AntigravitySettings? antigravitySettings,
     this.pendingPermission,
     this.queuedInput,
     this.sessionInbox,
@@ -6831,7 +6892,7 @@ class SessionInfo {
     this.botOrigin,
     this.workerOrigin,
     this.workspace,
-  });
+  }) : acpSettings = acpSettings ?? antigravitySettings;
 
   bool get isWorker => workerOrigin != null || botOrigin != null;
 
@@ -6890,6 +6951,7 @@ class SessionInfo {
     bool? codexNetworkAccessEnabled,
     String? codexWebSearchMode,
     List<String>? codexAdditionalWritableRoots,
+    AcpSettings? acpSettings,
     AntigravitySettings? antigravitySettings,
     PermissionRequestMessage? pendingPermission,
     bool clearPermission = false,
@@ -6938,7 +7000,7 @@ class SessionInfo {
       codexWebSearchMode: codexWebSearchMode ?? this.codexWebSearchMode,
       codexAdditionalWritableRoots:
           codexAdditionalWritableRoots ?? this.codexAdditionalWritableRoots,
-      antigravitySettings: antigravitySettings ?? this.antigravitySettings,
+      acpSettings: acpSettings ?? antigravitySettings ?? this.acpSettings,
       pendingPermission: clearPermission
           ? null
           : (pendingPermission ?? this.pendingPermission),
@@ -7009,9 +7071,9 @@ class SessionInfo {
       codexAdditionalWritableRoots: _stringList(
         codexSettings?['additionalWritableRoots'],
       ),
-      antigravitySettings: AntigravitySettings.fromJsonOrNull(
-        json['antigravitySettings'],
-      ),
+      acpSettings:
+          AcpSettings.fromJsonOrNull(json['acpSettings']) ??
+          AcpSettings.fromJsonOrNull(json['antigravitySettings']),
       pendingPermission: permJson != null
           ? PermissionRequestMessage(
               toolUseId: permJson['toolUseId'] as String,
@@ -7140,6 +7202,7 @@ class ClientMessage {
     String? codexPermissionsMode,
     bool? planMode,
     String? effort,
+    String? thoughtLevel,
     bool? claudeFastMode,
     bool? claudeUltracode,
     int? maxTurns,
@@ -7178,6 +7241,7 @@ class ClientMessage {
       'codexPermissionsMode': ?codexPermissionsMode,
       'planMode': ?planMode,
       'effort': ?effort,
+      'thoughtLevel': ?thoughtLevel,
       'claudeFastMode': ?claudeFastMode,
       'claudeUltracode': ?claudeUltracode,
       'maxTurns': ?maxTurns,
@@ -7673,6 +7737,7 @@ class ClientMessage {
     bool? searchContent,
     bool? excludeHiddenProjects,
     bool includeAntigravity = false,
+    List<String> includeProviders = const [],
   }) {
     return ClientMessage._(<String, dynamic>{
       'type': 'list_recent_sessions',
@@ -7706,8 +7771,30 @@ class ClientMessage {
       'excludeHiddenProjects': ?excludeHiddenProjects,
       // Antigravity rows join the unfiltered listing only on request.
       if (includeAntigravity && provider == null) 'includeAntigravity': true,
+      if (includeProviders.isNotEmpty && provider == null)
+        'includeProviders': includeProviders,
     });
   }
+
+  factory ClientMessage.getProviderCatalog(
+    Provider provider, {
+    String? requestId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'get_provider_catalog',
+    'provider': provider.value,
+    'requestId': ?requestId,
+  });
+
+  factory ClientMessage.setProviderSettings({
+    String? sessionId,
+    String? model,
+    String? thoughtLevel,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'set_provider_settings',
+    'sessionId': ?sessionId,
+    'model': ?model,
+    'thoughtLevel': ?thoughtLevel,
+  });
 
   /// Switch the model of a running Antigravity session.
   factory ClientMessage.setAntigravityModel(

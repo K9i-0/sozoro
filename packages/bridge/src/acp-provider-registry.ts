@@ -66,6 +66,15 @@ export function isAcpProcess(process: unknown): process is AcpProcess {
   return acpProviderIds.some((id) => process instanceof providers[id].Process);
 }
 
+/** Protocol 1 clients predating acp_providers_v1 read the Antigravity key. */
+export function acpSettingsSnapshot(process: AcpSessionProcess) {
+  if (process instanceof AntigravityProcess) {
+    const settings = process.settings;
+    return { acpSettings: settings, antigravity: settings };
+  }
+  return { acpSettings: process.settings };
+}
+
 /** Changing the model can change which thinking levels are valid. */
 export async function applyAcpSettings(
   process: AcpSessionProcess,

@@ -312,7 +312,7 @@ function createFromStart(
                   ...internal.acpResume,
                   sessionId: msg.sessionId,
                   model: msg.model,
-                  thoughtLevel: internal.acpThoughtLevel ?? msg.effort,
+                  thoughtLevel: internal.acpThoughtLevel ?? msg.thoughtLevel ?? msg.effort,
                   permissionMode: acpPermissionMode,
                   additionalDirectories: additionalWritableRoots.roots,
                 },

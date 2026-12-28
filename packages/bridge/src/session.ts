@@ -33,12 +33,14 @@ import {
 } from "./antigravity-process.js";
 import {
   acpProvider,
+  acpSettingsSnapshot,
   isAcpProcess,
   isAcpProvider,
   providerLabel,
   type AcpLaunchOptions,
   type AcpProcess,
 } from "./acp-provider-registry.js";
+import type { AcpSettings } from "./acp-provider.js";
 import { trimAntigravityTranscript } from "./antigravity-transcript.js";
 import { generatedImageResultPaths } from "./antigravity-images.js";
 import type {
@@ -297,8 +299,9 @@ export interface SessionSummary {
     webSearchMode?: string;
     additionalWritableRoots?: string[];
   };
-  /** User-selected Claude model, effort and fast mode. */
+  acpSettings?: AcpSettings;
   antigravitySettings?: AntigravitySettings;
+  /** User-selected Claude model, effort and fast mode. */
   claudeSettings?: {
     model?: string;
     effort?: string;
@@ -2246,6 +2249,7 @@ export class SessionManager {
   }
 
   private buildSessionSummary(session: SessionInfo): SessionSummary {
+    const acp = isAcpProcess(session.process) ? acpSettingsSnapshot(session.process) : undefined;
     const codexSettings = session.process instanceof CodexProcess
       ? withDerivedCodexPermissionsMode(
           session.codexSettings ??
@@ -2342,9 +2346,8 @@ export class SessionManager {
           ? undefined
           : session.process.model,
       codexSettings,
-      ...(session.process instanceof AntigravityProcess
-        ? { antigravitySettings: session.process.settings }
-        : {}),
+      ...(acp ? { acpSettings: acp.acpSettings } : {}),
+      ...(acp?.antigravity ? { antigravitySettings: acp.antigravity } : {}),
       ...(session.process instanceof SdkProcess
         ? { claudeSettings: session.process.settings }
         : {}),

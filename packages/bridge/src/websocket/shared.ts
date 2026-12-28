@@ -156,6 +156,7 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "codex_service_tiers_v1",
   "input_delivery_v1",
   "claude_session_settings_v1",
+  "acp_providers_v1",
   "claude_fork_v1",
   "message_edit_v1",
   "recent_sessions_filters_v1",

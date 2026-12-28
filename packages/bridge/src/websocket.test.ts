@@ -1566,6 +1566,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         expect(ids(await list({}))).toEqual(["c1"]);
         const merged = await list({ includeAntigravity: true });
         expect(ids(merged)).toEqual(["a2", "c1", "a1"]);
+        expect(await list({ includeProviders: ["antigravity"] })).toEqual(merged);
+        expect(await list({ includeProviders: ["antigravity"], includeAntigravity: true })).toEqual(merged);
         expect(merged.hasMore).toBe(true);
         // Later pages and filtered listings page Claude/Codex rows only.
         expect(ids(await list({ includeAntigravity: true, offset: 20 }))).toEqual(["c1"]);
@@ -1584,6 +1586,109 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           ids(await list({ provider: "antigravity", limit: 1, offset: 1 })),
         ).toEqual(["a1"]);
         bridge.close();
+      });
+
+      it("advertises the ACP wire independently, then shares the cached catalog with both v1 paths", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "sozoro-acp-catalog-"));
+        const catalog = {
+          models: [{ id: "one", name: "One" }], modelOptions: [],
+          authMode: "login" as const, permissionModes: ["default" as const],
+        };
+        const fetchCatalog = vi.fn(async () => catalog);
+        const detect = vi.fn(async (id: string) => id === "antigravity");
+        const bridge = new BridgeWebSocketServer({
+          server: httpServer, detectAcpProvider: detect,
+          antigravityStore: new AntigravityStore(dir),
+          fetchAntigravityCatalog: fetchCatalog,
+        });
+        const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        const reply = () => JSON.parse(ws.send.mock.calls.at(-1)[0]);
+        try {
+          expect(catalogOf(bridge).protocolCapabilities).toContain("acp_providers_v1");
+          expect(catalogOf(bridge)).not.toHaveProperty("providerCatalogs");
+          const request = { type: "get_provider_catalog", provider: "antigravity", requestId: "r1" } as const;
+          await bridge.handleClientMessage(request, ws);
+          expect(reply()).toEqual({ ...request, type: "provider_catalog", error: expect.any(String) });
+          await (bridge as any).refreshAcpAvailability();
+          expect(detect).toHaveBeenCalledWith("antigravity");
+          expect(catalogOf(bridge)).not.toHaveProperty("antigravityCatalog");
+          expect(fetchCatalog).not.toHaveBeenCalled();
+          await bridge.handleClientMessage(request, ws);
+          expect(reply()).toEqual({ ...request, type: "provider_catalog", catalog });
+          expect(catalogOf(bridge)).toMatchObject({
+            providerCatalogs: { antigravity: catalog }, antigravityCatalog: catalog,
+          });
+          await bridge.handleClientMessage({ type: "get_antigravity_catalog", requestId: "old" }, ws);
+          expect(reply()).toEqual({ type: "antigravity_catalog", requestId: "old", catalog });
+          expect(fetchCatalog).toHaveBeenCalledTimes(1);
+          detect.mockRejectedValue(new Error("uninstalled"));
+          await (bridge as any).refreshAcpAvailability();
+          expect(catalogOf(bridge)).not.toHaveProperty("providerCatalogs");
+          expect(catalogOf(bridge).protocolCapabilities).not.toContain("antigravity_v1");
+        } finally {
+          bridge.close();
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+
+      it("returns provider-scoped catalog failures without substituting another provider", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "sozoro-acp-missing-"));
+        const fetchCatalog = vi.fn().mockRejectedValue(new Error("sign in"));
+        const bridge = new BridgeWebSocketServer({
+          server: httpServer, detectAntigravity: async () => true,
+          antigravityStore: new AntigravityStore(dir), fetchAntigravityCatalog: fetchCatalog,
+        });
+        try {
+          await (bridge as any).refreshAcpAvailability();
+          const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+          for (const provider of ["claude", "codex", "antigravity"] as const) {
+            await bridge.handleClientMessage({ type: "get_provider_catalog", provider, requestId: provider }, ws);
+            expect(JSON.parse(ws.send.mock.calls.at(-1)[0])).toEqual({
+              type: "provider_catalog", provider, requestId: provider,
+              error: provider === "antigravity" ? "sign in" : expect.any(String),
+            });
+          }
+          expect(fetchCatalog).toHaveBeenCalledTimes(1);
+        } finally {
+          bridge.close();
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+
+      it("applies ACP settings to the resolved session and resends the actual settings after partial rejection", async () => {
+        const bridge = new BridgeWebSocketServer({ server: httpServer });
+        const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        const id = bridge.sessionManager.create("/tmp", {}, undefined, undefined, "antigravity");
+        const proc = new AntigravityProcess();
+        const session = bridge.sessionManager.get(id)!;
+        session.process = proc;
+        const setModel = vi.spyOn(proc, "setModel").mockResolvedValue();
+        const setLevel = vi.spyOn(proc, "setThoughtLevel").mockRejectedValue(new Error("bad level"));
+        const broadcast = vi.spyOn(bridge, "broadcastSessionList");
+        try {
+          await bridge.handleClientMessage({ type: "set_provider_settings", model: " family " }, ws);
+          expect(setModel).toHaveBeenCalledWith("family");
+          expect(broadcast).toHaveBeenCalledOnce();
+          await bridge.handleClientMessage({
+            type: "set_provider_settings", sessionId: id, model: "next", thoughtLevel: "bad",
+          }, ws);
+          expect(setModel).toHaveBeenCalledWith("next");
+          expect(setLevel).toHaveBeenCalledWith("bad");
+          const replies = ws.send.mock.calls.map(([body]: string[]) => JSON.parse(body));
+          expect(replies).toMatchObject([
+            { type: "error", errorCode: "set_provider_settings_rejected", sessionId: id },
+            { type: "system", subtype: "antigravity_settings", sessionId: id,
+              provider: "antigravity", acpSettings: proc.settings, antigravity: proc.settings },
+          ]);
+          ws.send.mockClear();
+          await bridge.handleClientMessage({ type: "set_antigravity_settings", sessionId: id, thoughtLevel: "bad" }, ws);
+          expect(JSON.parse(ws.send.mock.calls[0][0]).errorCode).toBe("set_antigravity_settings_rejected");
+          const claude = bridge.sessionManager.create("/tmp");
+          await bridge.handleClientMessage({ type: "set_provider_settings", sessionId: claude, model: "m" }, ws);
+          expect(JSON.parse(ws.send.mock.calls.at(-1)[0]).errorCode).toBe("set_provider_settings_unsupported");
+        } finally {
+          bridge.close();
+        }
       });
 
       it("advertises antigravity_v2 and serves the catalog without a session", async () => {
