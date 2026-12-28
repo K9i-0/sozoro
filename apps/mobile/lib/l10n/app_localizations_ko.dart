@@ -1217,6 +1217,11 @@ class AppLocalizationsKo extends AppLocalizations {
       'Antigravity가 승인이 필요한 작업을 자동으로 판단합니다';
 
   @override
+  String permissionAutoDescriptionProvider(String provider) {
+    return '$provider이(가) 승인이 필요한 작업을 자동으로 판단합니다';
+  }
+
+  @override
   String get antigravityModelAfterStartNote => '모델은 세션 시작 후에 전환할 수 있습니다.';
 
   @override
@@ -1437,6 +1442,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get antigravityMessagePlaceholder => 'Antigravity에게 메시지...';
+
+  @override
+  String providerMessagePlaceholder(String provider) {
+    return '$provider에게 메시지...';
+  }
 
   @override
   String get queuedInputForReconnect => '재연결 대기열에 추가됨';
@@ -3775,6 +3785,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get multiProjectHint =>
       'Work with multiple projects, such as an app and its API, in one AI session. Folders and Git repositories remain separate.';
+
+  @override
+  String providerSingleFolderOnly(String provider) {
+    return '$provider은(는) 하나의 폴더에서만 작동합니다. 이 멀티 프로젝트에는 다른 에이전트를 선택하세요.';
+  }
 
   @override
   String get newProjectName => 'Folder name';

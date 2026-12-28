@@ -1182,8 +1182,13 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   }
 
   bool _takesExtraRoots(Provider provider) =>
-      provider != Provider.antigravity ||
-      (widget.bridge?.supportsProviderCatalog(provider) ?? false);
+      provider.takesExtraDirectories &&
+      (provider != Provider.antigravity ||
+          (widget.bridge?.supportsProviderCatalog(provider) ?? false));
+
+  /// The CLI would work in the first folder of a multi-project only.
+  bool _isProjectTooWideFor(Provider provider) =>
+      _selectedProjectId != null && !provider.takesExtraDirectories;
 
   NewSessionParams _buildParams() {
     final path = _pathController.text.trim();
@@ -1350,7 +1355,10 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                     widget.lockProject
                 ? null
                 : _createProject,
-            onMulti: widget.bridge == null || widget.lockProject
+            onMulti:
+                widget.bridge == null ||
+                    widget.lockProject ||
+                    !pageProvider.takesExtraDirectories
                 ? null
                 : _openProjectManager,
           ),
@@ -1382,6 +1390,16 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                   () => _isProjectListExpanded = !_isProjectListExpanded,
                 );
               },
+            ),
+          if (_isProjectTooWideFor(pageProvider))
+            Padding(
+              key: ValueKey('single_folder_note_${pageProvider.value}'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                AppLocalizations.of(context)
+                    .providerSingleFolderOnly(pageProvider.label),
+                style: TextStyle(fontSize: 12, color: appColors.subtleText),
+              ),
             ),
           const Divider(indent: 16, endIndent: 16, height: 24),
           if (_selectedProjectId == null && _takesExtraRoots(pageProvider)) ...[
@@ -1660,6 +1678,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                     _hasPath &&
                     (_provider != Provider.codex || _isCodexSpeedAvailable) &&
                     (!widget.multiProjectOnly || _selectedProjectId != null) &&
+                    !_isProjectTooWideFor(_provider) &&
                     !_pendingInitialWorkspaceSelection &&
                     (!_useWorktree ||
                         _worktreeMode == NewSessionWorktreeMode.createNew ||

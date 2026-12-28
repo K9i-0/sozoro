@@ -1209,6 +1209,11 @@ class AppLocalizationsZh extends AppLocalizations {
       '让 Antigravity 自动判断哪些操作需要审批';
 
   @override
+  String permissionAutoDescriptionProvider(String provider) {
+    return '让 $provider 自动判断哪些操作需要审批';
+  }
+
+  @override
   String get antigravityModelAfterStartNote => '会话开始后可以切换模型。';
 
   @override
@@ -1423,6 +1428,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get antigravityMessagePlaceholder => '给 Antigravity 发消息...';
+
+  @override
+  String providerMessagePlaceholder(String provider) {
+    return '给 $provider 发消息...';
+  }
 
   @override
   String get queuedInputForReconnect => '已加入重连队列';
@@ -3698,6 +3708,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get multiProjectHint =>
       'Work with multiple projects, such as an app and its API, in one AI session. Folders and Git repositories remain separate.';
+
+  @override
+  String providerSingleFolderOnly(String provider) {
+    return '$provider 只能在一个文件夹中工作。请为此多项目选择其他智能体。';
+  }
 
   @override
   String get newProjectName => 'Folder name';

@@ -375,6 +375,7 @@ PermissionMode? _acpPermissionMode(Object? raw) => switch (raw) {
 
 /// Short label for a thinking level id (`xhigh` -> `XHigh`).
 String acpThoughtLevelLabel(String level) => switch (level) {
+  'none' => 'None',
   'minimal' => 'Minimal',
   'low' => 'Low',
   'medium' => 'Medium',

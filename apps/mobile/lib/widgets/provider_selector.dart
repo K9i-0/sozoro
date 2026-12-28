@@ -46,7 +46,13 @@ class ProviderSelector extends StatelessWidget {
               children: [
                 for (final option in options)
                   Flexible(
-                    flex: stacked ? 0 : 1,
+                    // Four equal shares are too narrow for the longest name
+                    // on a phone. The icon and gap take about four letters.
+                    flex: stacked
+                        ? 0
+                        : options.length > 3
+                        ? option.label.length + 4
+                        : 1,
                     fit: stacked ? FlexFit.loose : FlexFit.tight,
                     child: _ProviderChoice(
                       key: ValueKey('${keyPrefix}_${option.value}'),

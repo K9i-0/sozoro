@@ -126,7 +126,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   /// Whether another session can be named in a prompt for the agent to
   /// message (docs/session-messaging.md).
-  bool get supportsSessionMessaging => _bridge.supportsSessionMessaging;
+  bool get supportsSessionMessaging =>
+      effectiveProvider.hasSozoroTools && _bridge.supportsSessionMessaging;
 
   /// Whether the sessions of other projects can be named too.
   bool get supportsSessionMessagingAnyProject =>
@@ -135,20 +136,20 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Whether the user chooses between steering and queueing a message sent
   /// while a turn runs.
   bool get supportsInputDeliveryChoice =>
-      supportsInputDelivery &&
-      (!effectiveProvider.isOptional || _antigravityQueues);
+      supportsInputDelivery && (!effectiveProvider.isOptional || _acpQueues);
 
   /// Bridges with `antigravity_v2` hold a queued message until the turn ends;
-  /// older ones hand every message to Antigravity at once.
-  bool get _antigravityQueues =>
-      isAntigravity && _bridge.supportsAntigravityCatalog;
+  /// older ones hand every message to Antigravity at once. Every Bridge that
+  /// runs another ACP CLI holds them.
+  bool get _acpQueues =>
+      isAcp && (!isAntigravity || _bridge.supportsAntigravityCatalog);
 
   /// Whether input sent during a turn is held in the Bridge's single queue
   /// slot (shown in the queue panel) instead of being added to the
-  /// transcript immediately. Claude and Antigravity use it once the Bridge
+  /// transcript immediately. Claude and the ACP CLIs use it once the Bridge
   /// supports it.
   bool get usesInputQueue =>
-      isCodex || ((isClaude || _antigravityQueues) && supportsInputDelivery);
+      isCodex || ((isClaude || _acpQueues) && supportsInputDelivery);
 
   /// Rewinding code or conversation to an earlier message.
   bool get supportsRewind => !effectiveProvider.isOptional;
@@ -1296,7 +1297,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     final allowAcklessDeliveryFallback =
         !supportsInputDelivery &&
-        !isAntigravity &&
+        !isAcp &&
         current.status == ProcessStatus.idle;
     if (allowAcklessDeliveryFallback &&
         originalMsg is! InputAckMessage &&
@@ -2207,7 +2208,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         status: isOffline ? MessageStatus.queued : MessageStatus.sending,
         messageUuid: expectedUuid,
       );
-      if (!isOffline && isAntigravity) {
+      if (!isOffline && isAcp) {
         _unackedLocalUserMessageIds.add(clientMessageId);
       }
       emit(state.copyWith(entries: [...state.entries, entry]));

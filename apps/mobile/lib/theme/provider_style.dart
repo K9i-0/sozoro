@@ -18,6 +18,10 @@ const codexAccentDark = Color(0xFF34D399);
 const antigravityAccentLight = Color(0xFF2563EB);
 const antigravityAccentDark = Color(0xFF60A5FA);
 
+/// Copilot accent (Violet 600 / Violet 400).
+const copilotAccentLight = Color(0xFF7C3AED);
+const copilotAccentDark = Color(0xFFA78BFA);
+
 /// Asset path of the monochrome SVG mark for [provider].
 String providerIconAsset(Provider provider) =>
     'assets/icons/provider_${provider.value}.svg';
@@ -32,6 +36,9 @@ Color _providerAccent(ColorScheme scheme, Provider provider) {
   }
   if (provider == Provider.antigravity) {
     return dark ? antigravityAccentDark : antigravityAccentLight;
+  }
+  if (provider == Provider.copilot) {
+    return dark ? copilotAccentDark : copilotAccentLight;
   }
   // Space unbranded CLIs around the colour wheel. Keep their badges dark
   // on light surfaces and light on dark surfaces regardless of the hue.

@@ -289,12 +289,12 @@ class ChatInputWithOverlays extends HookWidget {
     // streaming/tool/entry updates do not rebuild the composer subtree).
     final chatCubit = context.read<ChatSessionCubit>();
     final isCodex = chatCubit.isCodex;
-    final isAntigravity = chatCubit.isAntigravity;
+    final isAcp = chatCubit.isAcp;
     final canAttachMedia = context.select<ChatSessionCubit, bool>(
       (cubit) => cubit.supportsMediaAttachments,
     );
     // Steer/queue choice is only meaningful while a turn is running and the
-    // Bridge understands per-message delivery. Antigravity steers by itself.
+    // Bridge understands per-message delivery.
     final busyDelivery =
         chatCubit.supportsInputDeliveryChoice &&
             status != ProcessStatus.idle &&
@@ -309,10 +309,10 @@ class ChatInputWithOverlays extends HookWidget {
       final sessionSlashCommands = completionItems
           .where((c) => c.command.startsWith('/'))
           .toList();
-      // Antigravity reports its own commands; the Claude built-ins do not apply.
+      // ACP CLIs report their own commands; the Claude built-ins do not apply.
       final fallbackCommands = isCodex
           ? fallbackCodexSlashCommands
-          : isAntigravity
+          : isAcp
           ? const <SlashCommand>[]
           : fallbackSlashCommands;
       return List<SlashCommand>.unmodifiable([
@@ -323,14 +323,13 @@ class ChatInputWithOverlays extends HookWidget {
           ),
         ),
       ]);
-    }, [completionItems, isCodex, isAntigravity]);
+    }, [completionItems, isCodex, isAcp]);
     final provider = chatCubit.effectiveProvider;
     final skillTriggerStyle = composerSettings.skillTriggerStyle;
     // Codex always needs `$` for apps; Claude only when skills may be typed
-    // with `$` (converted back to `/` on send). Antigravity has no `$` form.
+    // with `$` (converted back to `/` on send). ACP CLIs have no `$` form.
     final dollarEnabled =
-        isCodex ||
-        (!isAntigravity && skillTriggerStyle != SkillTriggerStyle.slash);
+        isCodex || (!isAcp && skillTriggerStyle != SkillTriggerStyle.slash);
     final dollarEntities = useMemoized(() {
       if (isCodex) {
         return List<SlashCommand>.unmodifiable(
@@ -737,13 +736,13 @@ class ChatInputWithOverlays extends HookWidget {
     }
 
     // Codex completes skills and apps with `$`. Claude follows the trigger
-    // chosen in settings, and Antigravity only has `/`.
+    // chosen in settings, and ACP CLIs only have `/`.
     final skillButton = isCodex
         ? const ComposerSkillButton(
             trigger: r'$',
             target: ComposerSkillButtonTarget.skillOrApp,
           )
-        : isAntigravity
+        : isAcp
         ? const ComposerSkillButton(
             trigger: '/',
             target: ComposerSkillButtonTarget.commandOrSkill,
@@ -754,8 +753,8 @@ class ChatInputWithOverlays extends HookWidget {
           );
 
     void insertSkillTrigger() {
-      // Antigravity reports commands and skills as one untyped list.
-      skillOnlySlashRef.value = skillButton.trigger == '/' && !isAntigravity;
+      // ACP CLIs report commands and skills as one untyped list.
+      skillOnlySlashRef.value = skillButton.trigger == '/' && !isAcp;
       _insertTrigger(inputController, skillButton.trigger);
     }
 
@@ -763,8 +762,8 @@ class ChatInputWithOverlays extends HookWidget {
     /// Skills are inserted with the trigger the user chose in settings; the
     /// cubit converts them to the agent's native form when sending.
     String? skillInsertText(SlashCommand command) {
-      // Antigravity commands are inserted exactly as reported.
-      if (isAntigravity) return null;
+      // Commands of ACP CLIs are inserted exactly as reported.
+      if (isAcp) return null;
       final isSkill = isCodex
           ? command.skillInfo != null
           : command.command.startsWith(r'$') || isClaudeSkillCommand(command);

@@ -11,6 +11,7 @@ import '../../../models/messages.dart';
 import '../../../models/model_picker_style.dart';
 import '../../../services/bridge_service.dart';
 import '../../../utils/model_filter.dart';
+import '../../../utils/acp_strings.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../widgets/desktop_option_palette.dart';
 import '../../../widgets/acp_model_options_panel.dart';
@@ -1583,9 +1584,9 @@ void showPermissionModeMenu(
         ),
         PermissionMode.auto: (
           icon: Icons.auto_mode_outlined,
-          description: chatCubit.isAntigravity
-              ? l.permissionAutoDescriptionAntigravity
-              : l.permissionAutoDescription,
+          description:
+              acpAutoModeDescription(l, chatCubit.effectiveProvider) ??
+              l.permissionAutoDescription,
           color: autoModeColor,
         ),
         PermissionMode.acceptEdits: (

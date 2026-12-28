@@ -1253,6 +1253,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Let Antigravity decide which actions need your approval';
 
   @override
+  String permissionAutoDescriptionProvider(String provider) {
+    return 'Let $provider decide which actions need your approval';
+  }
+
+  @override
   String get antigravityModelAfterStartNote =>
       'You can switch the model after the session starts.';
 
@@ -1493,6 +1498,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get antigravityMessagePlaceholder => 'Message Antigravity...';
+
+  @override
+  String providerMessagePlaceholder(String provider) {
+    return 'Message $provider...';
+  }
 
   @override
   String get queuedInputForReconnect => 'Queued for reconnect';
@@ -3897,6 +3907,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get multiProjectHint =>
       'Work with multiple projects, such as an app and its API, in one AI session. Folders and Git repositories remain separate.';
+
+  @override
+  String providerSingleFolderOnly(String provider) {
+    return '$provider works in one folder. Choose another agent for this multi-project.';
+  }
 
   @override
   String get newProjectName => 'Folder name';

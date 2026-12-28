@@ -132,6 +132,7 @@ class SettingsCubit extends Cubit<SettingsState> {
       _lastCustomDisplayFilter = state.chatDisplayFilter;
     }
     _syncPerformanceMode();
+    _syncOptInProviders();
     final bridge = _bridge;
     if (bridge != null) {
       _bridgeMessagesSub = bridge.messages.listen((message) {
@@ -323,7 +324,8 @@ class SettingsCubit extends Cubit<SettingsState> {
         newSessionTabs.where((tab) => !tab.isOptional).length != 1;
     final hiddenOptionalProviders = {
       for (final provider in Provider.optional)
-        if (!(prefs.getBool(_keyShowTab(provider)) ?? showOptionalByDefault))
+        if (!(prefs.getBool(_keyShowTab(provider)) ??
+            (showOptionalByDefault && !provider.optIn)))
           provider,
     };
 
@@ -423,6 +425,11 @@ class SettingsCubit extends Cubit<SettingsState> {
   ChatDisplayFilter? _lastCustomDisplayFilter;
 
   ChatDisplayFilter? get lastCustomDisplayFilter => _lastCustomDisplayFilter;
+
+  void _syncOptInProviders() => _bridge?.setEnabledOptInProviders({
+    for (final provider in state.enabledOptionalTabs)
+      if (provider.optIn) provider,
+  });
 
   void _syncPerformanceMode() {
     _bridge?.configureDisplayFilters(state.chatDisplayFilter, {
@@ -737,6 +744,7 @@ class SettingsCubit extends Cubit<SettingsState> {
       hidden.add(agent);
     }
     emit(state.copyWith(hiddenOptionalProviders: hidden));
+    _syncOptInProviders();
   }
 
   void setUsageDisplayMode(UsageDisplayMode mode) {

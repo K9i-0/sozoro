@@ -1,0 +1,467 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:ccpocket/features/chat_session/state/chat_session_cubit.dart';
+import 'package:ccpocket/features/chat_session/state/streaming_state_cubit.dart';
+import 'package:ccpocket/features/git/state/commit_cubit.dart';
+import 'package:ccpocket/features/git/widgets/commit_bottom_sheet.dart';
+import 'package:ccpocket/features/session_list/session_list_screen.dart';
+import 'package:ccpocket/features/settings/models/settings_catalog.dart';
+import 'package:ccpocket/features/settings/sections/agents_settings_section.dart';
+import 'package:ccpocket/features/settings/state/settings_cubit.dart';
+import 'package:ccpocket/features/settings/state/settings_state.dart';
+import 'package:ccpocket/l10n/app_localizations.dart';
+import 'package:ccpocket/l10n/app_localizations_delegates.dart';
+import 'package:ccpocket/models/messages.dart';
+import 'package:ccpocket/models/new_session_tab.dart';
+import 'package:ccpocket/services/bridge_service.dart';
+import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/utils/acp_strings.dart';
+import 'package:ccpocket/widgets/acp_model_options_panel.dart';
+import 'package:ccpocket/widgets/bubbles/error_bubble.dart';
+import 'package:ccpocket/widgets/fitting_segments.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket/testing.dart';
+import 'package:web_socket/web_socket.dart';
+import 'package:web_socket_channel/adapter_web_socket_channel.dart';
+
+const _copilotBridge = [
+  'acp_providers_v1',
+  'copilot_v1',
+  'input_delivery_v1',
+  'session_messaging_v1',
+];
+
+/// The app side of a connection whose Bridge side the test plays.
+class _Peer {
+  _Peer() {
+    bridge = BridgeService(
+      channelFactory: (_) {
+        final (client, server) = fakes();
+        _socket = server;
+        server.events.listen((event) {
+          if (event is TextDataReceived) {
+            sent.add(jsonDecode(event.text) as Map<String, dynamic>);
+          }
+        });
+        return AdapterWebSocketChannel(client);
+      },
+    )..connect('ws://127.0.0.1:8766');
+  }
+
+  late final BridgeService bridge;
+  late WebSocket _socket;
+  final sent = <Map<String, dynamic>>[];
+
+  List<Map<String, dynamic>> of(String type) =>
+      sent.where((m) => m['type'] == type).toList();
+
+  Future<void> announce(
+    List<String> capabilities, {
+    List<Map<String, Object?>> sessions = const [],
+  }) async {
+    _socket.sendText(
+      jsonEncode({
+        'type': 'session_list',
+        'sessions': sessions,
+        'protocolVersion': 1,
+        'minimumProtocolVersion': 1,
+        'protocolCapabilities': capabilities,
+      }),
+    );
+    await pumpEventQueue();
+  }
+}
+
+/// Finds the Copilot CLI while the settings are open.
+class _DetectingBridge extends BridgeService {
+  final _lists = StreamController<List<SessionInfo>>.broadcast();
+  bool detected = false;
+
+  @override
+  Stream<List<SessionInfo>> get sessionList => _lists.stream;
+
+  @override
+  bool supportsProvider(Provider provider) =>
+      provider == Provider.copilot ? detected : !provider.isOptional;
+
+  void publishSessionList() => _lists.add(const []);
+
+  @override
+  void dispose() {
+    _lists.close();
+    super.dispose();
+  }
+}
+
+Future<SettingsCubit> _settings(
+  Map<String, Object> saved, [
+  BridgeService? bridge,
+]) async {
+  SharedPreferences.setMockInitialValues(saved);
+  final cubit = SettingsCubit(
+    await SharedPreferences.getInstance(),
+    bridgeService: bridge,
+  );
+  addTearDown(cubit.close);
+  return cubit;
+}
+
+Widget _app(Widget child) => MaterialApp(
+  theme: AppTheme.lightTheme,
+  localizationsDelegates: appLocalizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: const Locale('en'),
+  home: Scaffold(body: child),
+);
+
+void main() {
+  late _Peer peer;
+  late BridgeService bridge;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    peer = _Peer();
+    bridge = peer.bridge;
+    await pumpEventQueue();
+  });
+  tearDown(() => bridge.dispose());
+
+  group('the switch in settings', () {
+    test('is off until turned on, and then stays on', () async {
+      final fresh = await _settings({});
+      expect(fresh.state.isProviderEnabled(Provider.copilot), isFalse);
+      expect(fresh.state.isProviderEnabled(Provider.antigravity), isTrue);
+
+      // Changing another agent must not turn it on.
+      fresh.setAgentEnabled(Provider.antigravity, false);
+      expect(fresh.state.isProviderEnabled(Provider.copilot), isFalse);
+
+      final prefs = await SharedPreferences.getInstance();
+      final second = SettingsCubit(prefs);
+      addTearDown(second.close);
+      expect(second.state.isProviderEnabled(Provider.copilot), isFalse);
+      second.setAgentEnabled(Provider.copilot, true);
+
+      final third = SettingsCubit(prefs);
+      addTearDown(third.close);
+      expect(third.state.isProviderEnabled(Provider.copilot), isTrue);
+    });
+
+    test('the settings list it only when it is detected or on', () {
+      List<Provider> listed({
+        required bool detected,
+        List<Provider> enabled = const [Provider.claude],
+      }) => listedAgents(
+        enabled: enabled,
+        isDetected: (agent) => agent == Provider.copilot && detected,
+      );
+
+      expect(listed(detected: false), isNot(contains(Provider.copilot)));
+      expect(listed(detected: false), contains(Provider.antigravity));
+      expect(listed(detected: true), contains(Provider.copilot));
+      expect(
+        listed(detected: false, enabled: [Provider.copilot]),
+        contains(Provider.copilot),
+      );
+    });
+
+    test('decides whether the Bridge is asked about Copilot at all', () async {
+      final settings = await _settings({}, bridge);
+      bridge.setPinnedRecentSessions([
+        (provider: 'copilot', sessionId: 'pinned-copilot'),
+        (provider: 'claude', sessionId: 'pinned-claude'),
+      ]);
+      final changes = <Provider>[];
+      final sub = bridge.providerAvailabilityChanged.listen(changes.add);
+      addTearDown(sub.cancel);
+
+      Future<Map<String, dynamic>> listRequest() async {
+        bridge.switchFilter();
+        await pumpEventQueue();
+        return peer.of('list_recent_sessions').last;
+      }
+
+      await peer.announce(_copilotBridge);
+      expect(bridge.supportsProvider(Provider.copilot), isTrue);
+      expect(bridge.offersProvider(Provider.copilot), isFalse);
+      expect(
+        settings.state.visibleSessionTabs(bridge.availableOptionalProviders),
+        isNot(contains(Provider.copilot)),
+      );
+      expect(peer.of('get_provider_catalog'), isEmpty);
+      expect(changes, isEmpty);
+      var request = await listRequest();
+      expect(request['includeProviders'], anyOf(isNull, isEmpty));
+      expect(jsonEncode(request), isNot(contains('pinned-copilot')));
+      expect(jsonEncode(request), contains('pinned-claude'));
+
+      settings.setAgentEnabled(Provider.copilot, true);
+      await pumpEventQueue();
+      expect(changes, [Provider.copilot]);
+      expect(bridge.offersProvider(Provider.copilot), isTrue);
+      expect(
+        settings.state.visibleSessionTabs(bridge.availableOptionalProviders),
+        contains(Provider.copilot),
+      );
+      expect(peer.of('get_provider_catalog').single['provider'], 'copilot');
+      request = await listRequest();
+      expect(request['includeProviders'], ['copilot']);
+      expect(jsonEncode(request), contains('pinned-copilot'));
+
+      settings.setAgentEnabled(Provider.copilot, false);
+      await pumpEventQueue();
+      expect(changes, [Provider.copilot, Provider.copilot]);
+      request = await listRequest();
+      expect(request['includeProviders'], anyOf(isNull, isEmpty));
+    });
+
+    test('a saved choice reaches the Bridge service on start', () async {
+      await _settings({'settings_show_copilot_tab': true}, bridge);
+      await peer.announce(_copilotBridge);
+      expect(bridge.offersProvider(Provider.copilot), isTrue);
+      expect(peer.of('get_provider_catalog'), hasLength(1));
+
+      await peer.announce(['acp_providers_v1']);
+      expect(bridge.offersProvider(Provider.copilot), isFalse);
+    });
+
+    testWidgets('appears on a narrow phone when the CLI is detected', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fake = _DetectingBridge();
+      addTearDown(fake.dispose);
+      final settings = await _settings({}, fake);
+      await tester.pumpWidget(
+        RepositoryProvider<BridgeService>.value(
+          value: fake,
+          child: BlocProvider.value(
+            value: settings,
+            child: _app(
+              SingleChildScrollView(
+                child: BlocBuilder<SettingsCubit, SettingsState>(
+                  builder: (context, state) => AgentsSettingsSection(
+                    state: state,
+                    visibility: const SettingsVisibility(hasBridgeUrl: true),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final copilot = find.byKey(const ValueKey('enabled_agent_copilot'));
+      expect(copilot, findsNothing);
+      expect(find.textContaining('Copilot'), findsNothing);
+
+      fake.detected = true;
+      fake.publishSessionList();
+      await tester.pumpAndSettle();
+      expect(copilot, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(copilot);
+      await tester.pumpAndSettle();
+      expect(settings.state.isProviderEnabled(Provider.copilot), isTrue);
+      expect(settings.state.isProviderEnabled(Provider.claude), isTrue);
+    });
+  });
+
+  group('a chat', () {
+    Future<ChatSessionCubit> chat() async {
+      await peer.announce(
+        _copilotBridge,
+        sessions: [
+          {
+            'id': 's1',
+            'provider': 'copilot',
+            'status': 'running',
+            'projectPath': '/repo',
+          },
+        ],
+      );
+      final streaming = StreamingStateCubit();
+      addTearDown(streaming.close);
+      final cubit = ChatSessionCubit(
+        sessionId: 's1',
+        provider: Provider.copilot,
+        bridge: bridge,
+        streamingCubit: streaming,
+      );
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      return cubit;
+    }
+
+    test('offers what the Bridge can do with Copilot', () async {
+      final cubit = await chat();
+      expect(cubit.supportsAcpSettings, isTrue);
+      expect(cubit.usesInputQueue, isTrue);
+      expect(cubit.supportsInputDeliveryChoice, isTrue);
+      expect(cubit.supportsRewind, isFalse);
+      expect(cubit.supportsFork, isFalse);
+      expect(cubit.supportsTailFork, isFalse);
+      expect(cubit.supportsMediaAttachments, isFalse);
+      expect(cubit.supportsSandboxToggle, isFalse);
+      // Its agent has no tool to message another session with.
+      expect(bridge.supportsSessionMessaging, isTrue);
+      expect(cubit.supportsSessionMessaging, isFalse);
+    });
+
+    test('texts name Copilot and leave the other agents alone', () async {
+      final l = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(acpMessagePlaceholder(l, Provider.copilot), 'Message Copilot...');
+      expect(acpAutoModeDescription(l, Provider.copilot), contains('Copilot'));
+      expect(
+        acpMessagePlaceholder(l, Provider.antigravity),
+        l.antigravityMessagePlaceholder,
+      );
+      for (final provider in [Provider.claude, Provider.codex]) {
+        expect(acpMessagePlaceholder(l, provider), isNull);
+        expect(acpAutoModeDescription(l, provider), isNull);
+      }
+    });
+
+    test('effort starts at none', () {
+      expect(sortAcpThoughtLevels(['high', 'low', 'none', 'xhigh']), [
+        'none',
+        'low',
+        'high',
+        'xhigh',
+      ]);
+      expect(acpThoughtLevelLabel('none'), 'None');
+    });
+
+    testWidgets('errors say how to sign in or install the CLI', (tester) async {
+      for (final (code, title, hint) in [
+        ('copilot_auth_required', 'Copilot Sign-In Required', 'copilot login'),
+        ('copilot_cli_not_found', 'Copilot CLI Not Installed', 'Install the'),
+      ]) {
+        await tester.pumpWidget(
+          _app(
+            ErrorBubble(
+              message: ErrorMessage(message: 'It failed', errorCode: code),
+            ),
+          ),
+        );
+        expect(find.text(title), findsOneWidget);
+        expect(find.textContaining(hint), findsOneWidget);
+      }
+    });
+  });
+
+  testWidgets('the commit sheet asks for a message', (tester) async {
+    final cubit = CommitCubit(
+      bridge: bridge,
+      projectPath: '/repo',
+      sessionId: 's1',
+      canAutoGenerate: Provider.copilot.writesCommitMessages,
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      _app(
+        BlocProvider.value(
+          value: cubit,
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showCommitBottomSheet(context),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('auto_generate_switch')), findsNothing);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('commit_message_field')),
+    );
+    expect(field.enabled, isTrue);
+    cubit.reset();
+    expect(cubit.state.autoGenerate, isFalse);
+  });
+
+  test('a session can be continued in a terminal', () {
+    final session = RecentSession.fromJson({
+      'sessionId': 'abc-123',
+      'provider': 'copilot',
+      'projectPath': '/repo',
+    });
+    expect(
+      buildResumeCommand(session),
+      "cd '/repo' && copilot --resume 'abc-123'",
+    );
+  });
+
+  group('FittingSegments', () {
+    Widget segments({
+      required double width,
+      required Set<int> selected,
+      required ValueChanged<Set<int>> onChanged,
+      bool multi = true,
+    }) => _app(
+      Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: FittingSegments<int>(
+            multiSelectionEnabled: multi,
+            options: [
+              for (var i = 0; i < 4; i++)
+                (value: i, label: 'Agent $i', labelKey: ValueKey('agent_$i')),
+            ],
+            selected: selected,
+            onSelectionChanged: onChanged,
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('one row when it fits, chips when it does not', (tester) async {
+      await tester.pumpWidget(
+        segments(width: 700, selected: {0}, onChanged: (_) {}),
+      );
+      expect(find.byType(SegmentedButton<int>), findsOneWidget);
+      await tester.pumpWidget(
+        segments(width: 280, selected: {0}, onChanged: (_) {}),
+      );
+      expect(find.byType(SegmentedButton<int>), findsNothing);
+      expect(find.byType(FilterChip), findsNWidgets(4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('chips select like segments do', (tester) async {
+      Set<int>? changed;
+      Future<Set<int>?> tap(
+        int i,
+        Set<int> selected, {
+        bool multi = true,
+      }) async {
+        changed = null;
+        await tester.pumpWidget(
+          segments(
+            width: 280,
+            selected: selected,
+            multi: multi,
+            onChanged: (value) => changed = value,
+          ),
+        );
+        await tester.tap(find.byKey(ValueKey('agent_$i')));
+        return changed;
+      }
+
+      expect(await tap(1, {0}), {0, 1});
+      expect(await tap(0, {0, 1}), {1});
+      expect(await tap(0, {0}), isNull); // the last one stays
+      expect(await tap(2, {0}, multi: false), {2});
+      expect(await tap(0, {0}, multi: false), isNull);
+    });
+  });
+}

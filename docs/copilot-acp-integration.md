@@ -6,7 +6,10 @@ Experimental, best effort. The Bridge runs the user's own GitHub Copilot CLI as
 `@github/copilot-sdk`. The behavior below was checked against Copilot CLI 1.0.129
 on macOS.
 
-The app does not offer Copilot yet; that is a separate change.
+In the app, Copilot is off until it is turned on in Settings > Agents > Enabled agents. It
+is listed there only while the connected Bridge detects the CLI. While it is off, the app
+does not list Copilot sessions and does not ask the Bridge for its models. A Copilot
+session that is already running stays in the list of running sessions.
 
 ## Setup
 
@@ -101,6 +104,7 @@ response, not part of ACP. Recheck this table when the CLI changes.
 
 ## Code
 
+- `apps/mobile/lib/models/provider_descriptor.dart`: what the app offers for Copilot
 - `packages/bridge/src/copilot-cli.ts`: executable, detection and environment
 - `packages/bridge/src/copilot-config.ts`: settings and permission modes
 - `packages/bridge/src/copilot-process.ts`: one session

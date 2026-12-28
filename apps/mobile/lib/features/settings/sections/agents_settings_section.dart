@@ -1,3 +1,4 @@
+import '../../../widgets/fitting_segments.dart';
 import '../../../widgets/preview_badge.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +7,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/model_picker_style.dart';
 import '../../../models/new_session_tab.dart';
-import '../../../models/provider_descriptor.dart';
 import '../../../services/bridge_service.dart';
 import '../../ai_settings/ai_settings_files_screen.dart';
 import '../../antigravity_permissions/antigravity_permissions_screen.dart';
@@ -37,6 +37,7 @@ class AgentsSettingsSection extends StatelessWidget {
     final agents = state.enabledSessionTabs;
     final sessions = context.watch<SessionListCubit?>();
     final hasSessionOptions = visibility.codexEnabled;
+    final bridge = _maybeBridge(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -44,35 +45,47 @@ class AgentsSettingsSection extends StatelessWidget {
           children: [
             SettingsItem(
               id: SettingsEntryIds.enabledAgents,
-              child: SettingsControlTile(
-                icon: Icons.smart_toy_rounded,
-                title: l.settingsEnabledAgents,
-                description: l.optionalCliTabsSubtitle(
-                  Provider.optional.map((p) => p.cliLabel).join(' / '),
-                ),
-                control: SegmentedButton<NewSessionTab>(
-                  key: const ValueKey('enabled_agents_selector'),
-                  multiSelectionEnabled: true,
-                  segments: [
-                    for (final agent in selectableNewSessionTabs)
-                      ButtonSegment(
-                        value: agent,
-                        label: Text(
-                          agent.label,
-                          key: ValueKey('enabled_agent_${agent.value}'),
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
-                      ),
-                  ],
-                  selected: agents.toSet(),
-                  showSelectedIcon: false,
-                  onSelectionChanged: (selection) {
-                    for (final agent in selectableNewSessionTabs) {
-                      cubit.setAgentEnabled(agent, selection.contains(agent));
-                    }
-                  },
-                ),
+              // The Bridge can detect a CLI while this screen is open.
+              child: StreamBuilder(
+                stream: bridge?.sessionList,
+                builder: (context, _) {
+                  final listed = listedAgents(
+                    enabled: agents,
+                    isDetected: (agent) =>
+                        bridge?.supportsProvider(agent) ?? false,
+                  );
+                  return SettingsControlTile(
+                    icon: Icons.smart_toy_rounded,
+                    title: l.settingsEnabledAgents,
+                    description: l.optionalCliTabsSubtitle(
+                      listed
+                          .where((p) => p.isOptional)
+                          .map((p) => p.cliLabel)
+                          .join(' / '),
+                    ),
+                    control: FittingSegments<NewSessionTab>(
+                      key: const ValueKey('enabled_agents_selector'),
+                      multiSelectionEnabled: true,
+                      options: [
+                        for (final agent in listed)
+                          (
+                            value: agent,
+                            label: agent.label,
+                            labelKey: ValueKey('enabled_agent_${agent.value}'),
+                          ),
+                      ],
+                      selected: agents.toSet(),
+                      onSelectionChanged: (selection) {
+                        for (final agent in listed) {
+                          cubit.setAgentEnabled(
+                            agent,
+                            selection.contains(agent),
+                          );
+                        }
+                      },
+                    ),
+                  );
+                },
               ),
             ),
             if (visibility.multipleAgents)

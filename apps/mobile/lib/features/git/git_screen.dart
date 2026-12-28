@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/git_diff_interaction_mode.dart';
+import '../../models/provider_descriptor.dart';
 import '../../services/bridge_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/diff_parser.dart'
@@ -159,6 +160,7 @@ class _GitScreenState extends State<GitScreen> {
               bridge: bridge,
               projectPath: widget.projectPath!,
               sessionId: widget.sessionId,
+              canAutoGenerate: _writesCommitMessages(bridge, widget.sessionId),
             ),
           ),
       ],
@@ -1276,4 +1278,10 @@ class _ActionButton extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// The Bridge asks the agent of the session to write the commit message.
+bool _writesCommitMessages(BridgeService bridge, String? sessionId) {
+  final session = bridge.sessions.where((s) => s.id == sessionId).firstOrNull;
+  return Provider.fromValue(session?.provider)?.writesCommitMessages ?? true;
 }

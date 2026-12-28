@@ -23,6 +23,16 @@ final selectableNewSessionTabs = List<NewSessionTab>.unmodifiable([
   ...Provider.optional,
 ]);
 
+/// The agents to list in settings. An opt-in CLI is left out while the Bridge
+/// does not detect it, unless it is on and may have to be turned off.
+List<NewSessionTab> listedAgents({
+  required List<NewSessionTab> enabled,
+  required bool Function(NewSessionTab agent) isDetected,
+}) => [
+  for (final agent in selectableNewSessionTabs)
+    if (!agent.optIn || enabled.contains(agent) || isDetected(agent)) agent,
+];
+
 /// Optional tabs in the saved list are position markers. Their switches, and
 /// the capabilities of the connected Bridge, are independent of that list.
 class SessionTabOrder<T> {

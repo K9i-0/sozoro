@@ -50,6 +50,6 @@ Sozoro は App と Bridge の間で [WebSocket Protocol v1](protocol-versioning.
 
 ### 2. App
 
-1. [provider_descriptor.dart](../apps/mobile/lib/models/provider_descriptor.dart) の `Provider` に、例えば `example('example', 'Example', requiredBridgeCapability: 'example_v1')` を追加する。共通の承認モードに対応する場合だけ `supportsPermissionMode: true` を指定する。
+1. [provider_descriptor.dart](../apps/mobile/lib/models/provider_descriptor.dart) の `Provider` に、例えば `example('example', 'Example', requiredBridgeCapability: 'example_v1')` を追加する。共通の承認モードに対応する場合だけ `supportsPermissionMode: true` を指定する。試験的な CLI は `optIn: true` で既定をオフにする。オフの間はタブ・フィルター・最近のセッションに出さず、カタログも要求しない。Bridge が検出するまで設定にも表示しない。Sozoro のツール、コミットメッセージの生成、追加ディレクトリに対応しない CLI は、それぞれのフラグを `false` にする。
 2. `Provider.isOptional` を通じて [BridgeService](../apps/mobile/lib/services/bridge_service.dart)、新規作成、表示モデル設定、チャットの選択画面を共用する。タブ間の選択の分離、再接続、非対応の Bridge、実行中の設定反映を `Provider.optional` のテストで確認する。
 3. メッセージを変更した場合は [契約チェック](protocol-contract-check.md) に従い、`apps/mobile` で `dart run tool/protocol_surface.dart` を実行して生成差分をコミットする。`flutter test test/protocol_surface_test.dart` とリポジトリ直下の `npx tsc --noEmit -p packages/bridge/tsconfig.json` の両方を通す。

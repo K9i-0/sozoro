@@ -75,6 +75,21 @@ class _AcpCatalogBridge extends _CatalogBridge {
   void requestProviderCatalog(Provider provider) => requests.add(provider);
 }
 
+class _MultiProjectBridge extends _AcpCatalogBridge {
+  @override
+  ProjectsMessage get projectsState => const ProjectsMessage(
+    projects: [
+      WorkspaceProject(
+        id: 'p1',
+        name: 'App and API',
+        rootPaths: ['/repo', '/api'],
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      ),
+    ],
+  );
+}
+
 /// Bridge that knows what a new Antigravity session offers (`antigravity_v2`).
 class _AntigravityCatalogBridge extends _CatalogBridge {
   _AntigravityCatalogBridge() : super(const ['gpt-6-astra']);
@@ -201,6 +216,39 @@ SystemMessage _created({
 void main() {
   // Seed preferences before BridgeService starts restoring pending messages.
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('Copilot does not start in a multi-project', (tester) async {
+    final bridge = _MultiProjectBridge();
+    addTearDown(bridge.dispose);
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        projectId: 'p1',
+        workspaceKind: 'project',
+        provider: Provider.claude,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (_) {},
+    );
+    FilledButton start() => tester.widget<FilledButton>(
+      find.byKey(const ValueKey('dialog_start_button')),
+    );
+    TextButton multi() => tester.widget<TextButton>(
+      find.byKey(const ValueKey('manage_projects_button')),
+    );
+    const note = ValueKey('single_folder_note_copilot');
+    expect(start().onPressed, isNotNull);
+    expect(multi().onPressed, isNotNull);
+    expect(find.byKey(note), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('new_session_tab_copilot')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(note), findsOneWidget);
+    expect(start().onPressed, isNull);
+    expect(multi().onPressed, isNull);
+  });
 
   for (final provider in Provider.optional) {
     testWidgets(

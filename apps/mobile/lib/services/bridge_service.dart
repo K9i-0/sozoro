@@ -245,8 +245,29 @@ class BridgeService implements BridgeServiceBase {
   bool canStartOrQueueSession(Provider provider) =>
       !isConnected || supportsProvider(provider);
 
+  /// The optional CLIs to offer: detected by the Bridge and, for opt-in ones,
+  /// turned on in settings. A running session needs only [supportsProvider].
   Set<Provider> get availableOptionalProviders =>
-      Provider.optional.where(supportsProvider).toSet();
+      Provider.optional.where(offersProvider).toSet();
+
+  /// Whether new sessions and lists of [provider] can be offered now.
+  bool offersProvider(Provider provider) =>
+      supportsProvider(provider) && _isTurnedOn(provider);
+
+  Set<Provider> _enabledOptInProviders = const {};
+
+  bool _isTurnedOn(Provider provider) =>
+      !provider.optIn || _enabledOptInProviders.contains(provider);
+
+  /// The opt-in CLIs turned on in settings. While one is off, its sessions
+  /// are not listed and the Bridge is not asked to start it for its models.
+  void setEnabledOptInProviders(Set<Provider> providers) {
+    if (setEquals(providers, _enabledOptInProviders)) return;
+    _enabledOptInProviders = Set.unmodifiable(providers);
+    if (!isConnected) return;
+    _updateProviderCatalogs(const {});
+    _publishProviderAvailability();
+  }
 
   /// A CLI was added/removed, or the first page was requested before the
   /// Bridge announced it. Read [supportsProvider] for the current value.
@@ -395,7 +416,8 @@ class BridgeService implements BridgeServiceBase {
         );
       }
       // Avoid starting another process on every session list broadcast.
-      if (cached == null &&
+      if (_isTurnedOn(provider) &&
+          cached == null &&
           !_providerCatalogs.containsKey(provider) &&
           _prefetchedCatalogs.add(provider)) {
         requestProviderCatalog(provider);
@@ -4198,7 +4220,13 @@ class BridgeService implements BridgeServiceBase {
     // unless they define the result set (pinned only).
     final pinnedSessions =
         extra.pinnedOnly || (requestScope != 'project' && (offset ?? 0) == 0)
-        ? _pinnedRecentSessionRefs
+        ? [
+            for (final pin in _pinnedRecentSessionRefs)
+              if (_isTurnedOn(
+                Provider.fromValue(pin.provider) ?? Provider.claude,
+              ))
+                pin,
+          ]
         : const <RecentSessionRef>[];
     final projectFilters = requestScope != 'project' && projectPath == null
         ? extra.projectKeys.take(recentProjectFilterLimit).toList()

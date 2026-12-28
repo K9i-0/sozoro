@@ -14,6 +14,17 @@ enum Provider {
     supportsPermissionMode: true,
     executable: 'agy',
     resumeArgument: '--conversation',
+  ),
+  copilot(
+    'copilot',
+    'Copilot',
+    requiredBridgeCapability: 'copilot_v1',
+    supportsPermissionMode: true,
+    resumeArgument: '--resume',
+    optIn: true,
+    hasSozoroTools: false,
+    writesCommitMessages: false,
+    takesExtraDirectories: false,
   );
 
   final String value;
@@ -31,6 +42,20 @@ enum Provider {
   /// For CLIs resumed with one argument followed by a quoted session ID.
   final String? resumeArgument;
 
+  /// Off until the user turns it on in settings, where it is listed only
+  /// while the connected Bridge detects the CLI. For experimental CLIs.
+  final bool optIn;
+
+  /// Whether the Bridge gives the CLI its own tools, such as the one that
+  /// messages other sessions.
+  final bool hasSozoroTools;
+
+  /// Whether the Bridge can have the CLI write a commit message.
+  final bool writesCommitMessages;
+
+  /// Whether a session can use directories outside its project.
+  final bool takesExtraDirectories;
+
   const Provider(
     this.value,
     this.label, {
@@ -39,6 +64,10 @@ enum Provider {
     this.supportsPermissionMode = false,
     String? executable,
     this.resumeArgument,
+    this.optIn = false,
+    this.hasSozoroTools = true,
+    this.writesCommitMessages = true,
+    this.takesExtraDirectories = true,
   }) : executable = executable ?? value;
 
   bool get isOptional => requiredBridgeCapability != null;

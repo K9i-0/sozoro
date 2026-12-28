@@ -7,6 +7,7 @@ import 'codex_effort_slider.dart';
 import 'model_picker.dart';
 
 const _acpThoughtLevelOrder = <String>[
+  'none',
   'minimal',
   'low',
   'medium',
