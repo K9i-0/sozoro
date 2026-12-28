@@ -3,10 +3,10 @@ import { open, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isRecord } from "./acp-protocol.js";
+import { AcpRpcClient, type AcpTransport, buildAcpInitializeParams } from "./acp-transport.js";
 import {
-  ACP_CLIENT_INFO,
   ANTIGRAVITY_API_KEY_PROFILE,
-  AcpTransport,
   StdioAcpTransport,
   buildModelOptions,
   getAntigravityConfig,
@@ -35,10 +35,6 @@ export interface AntigravitySessionEntry {
 
 const LIST_TIMEOUT_MS = 15_000;
 const MAX_PAGES = 20;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * Normalizes a `cwd` returned by `agy acp` `session/list`.
@@ -101,17 +97,13 @@ function withShortLivedAcp<T>(
   )(config);
 
   return new Promise<T>((resolve, reject) => {
-    let nextId = 0;
+    const rpc = new AcpRpcClient(transport, { agentName: "Antigravity" });
     let settled = false;
-    const pending = new Map<
-      number,
-      { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }
-    >();
     const finish = (err: Error | null, value?: T) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      transport.stop();
+      rpc.stop();
       if (err) reject(err);
       else resolve(value as T);
     };
@@ -121,47 +113,14 @@ function withShortLivedAcp<T>(
     );
     timer.unref?.();
 
-    const request: AcpRequest = (method, params) =>
-      new Promise<Record<string, unknown>>((res, rej) => {
-        const id = ++nextId;
-        pending.set(id, { resolve: res, reject: rej });
-        transport.write({ jsonrpc: "2.0", id, method, params });
-      });
-
-    transport.on("message", (message) => {
-      if (typeof message.method === "string") {
-        // Nothing may be asked of this client.
-        if (message.id !== undefined) {
-          transport.write({
-            jsonrpc: "2.0",
-            id: message.id,
-            error: { code: -32601, message: "Method not found" },
-          });
-        }
-        return;
-      }
-      const waiter = typeof message.id === "number" ? pending.get(message.id) : undefined;
-      if (!waiter) return;
-      pending.delete(message.id as number);
-      if (isRecord(message.error)) {
-        waiter.reject(new Error(String(message.error.message ?? "request failed")));
-      } else {
-        waiter.resolve(isRecord(message.result) ? message.result : {});
-      }
-    });
+    // The timeout above bounds the whole task, including all pages and session/close.
+    const request: AcpRequest = (method, params) => rpc.request(method, params, 0);
     transport.on("error", (err) => finish(err));
     transport.on("exit", () => finish(new Error("Antigravity exited")));
 
     void (async () => {
       transport.start(options?.cwd ?? process.cwd());
-      const initialized = await request("initialize", {
-        protocolVersion: 1,
-        clientInfo: ACP_CLIENT_INFO,
-        clientCapabilities: {
-          fs: { readTextFile: false, writeTextFile: false },
-          terminal: false,
-        },
-      });
+      const initialized = await request("initialize", buildAcpInitializeParams());
       if (config.apiKey) {
         await request("authenticate", {
           methodId: "gemini-api-key",
