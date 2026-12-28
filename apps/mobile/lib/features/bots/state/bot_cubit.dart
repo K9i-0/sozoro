@@ -188,6 +188,7 @@ class BotCubit extends Cubit<BotState> {
         canResume: keepSupport && state.canResume,
         canConfigurePermissions: keepSupport && state.canConfigurePermissions,
         canUseClaudeWorkers: keepSupport && state.canUseClaudeWorkers,
+        canUseCopilot: keepSupport && state.canUseCopilot,
       ),
     );
   }
@@ -199,6 +200,10 @@ class BotCubit extends Cubit<BotState> {
     if (_snapshotBridgeId != null && _snapshotBridgeId != _reportedBridgeId) {
       _reset();
     }
+    final canUseCopilot = Provider.copilot.supportsFeature(
+      ProviderFeature.sozoroTools,
+      flags,
+    );
     if (!flags.contains('bots_v1')) {
       if (state.supported || state.checkingSupport) {
         _reset(checkingSupport: false);
@@ -206,6 +211,7 @@ class BotCubit extends Cubit<BotState> {
       emit(
         state.copyWith(
           canUseClaudeWorkers: flags.contains('bot_claude_workers_v1'),
+          canUseCopilot: canUseCopilot,
         ),
       );
       return;
@@ -228,6 +234,7 @@ class BotCubit extends Cubit<BotState> {
         canResume: flags.contains('bot_resume_v1'),
         canConfigurePermissions: flags.contains('bot_permissions_v1'),
         canUseClaudeWorkers: flags.contains('bot_claude_workers_v1'),
+        canUseCopilot: canUseCopilot,
         workerDefaults: flags.contains('bot_worker_defaults_v1')
             ? state.workerDefaults
             : null,
@@ -382,11 +389,10 @@ class BotCubit extends Cubit<BotState> {
       throw const BotException('version_conflict');
     }
     try {
-      final claude = state.canUseClaudeWorkers;
       final args = <String, dynamic>{
         'workerDefaults': {
-          ...settings.toDefaultsJson(version, claude: claude),
-          if (claude) 'autoCloseWorkers': ?autoCloseWorkers,
+          ...settings.toDefaultsJson(version, state.workerProviders),
+          if (state.canUseClaudeWorkers) 'autoCloseWorkers': ?autoCloseWorkers,
         },
         if (confirmFullAccess) 'confirmFullAccess': true,
       };

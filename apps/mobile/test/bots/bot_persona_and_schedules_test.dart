@@ -519,7 +519,7 @@ void main() {
           },
         };
         final thread = BotThread({
-          'bot': _bot,
+          'bot': {..._bot, 'provider': 'antigravity'},
           'operations': [
             {
               'id': 'op-sched',

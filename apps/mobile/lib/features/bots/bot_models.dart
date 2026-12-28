@@ -121,6 +121,7 @@ class BotWorkerSettings {
     this.codex = BotWorkerProviderSettings.empty,
     this.antigravity = BotWorkerProviderSettings.empty,
     this.claude = BotWorkerProviderSettings.empty,
+    this.copilot = BotWorkerProviderSettings.empty,
   });
 
   factory BotWorkerSettings.fromJson(Object? value) {
@@ -129,6 +130,7 @@ class BotWorkerSettings {
       codex: BotWorkerProviderSettings.fromJson(value['codex']),
       antigravity: BotWorkerProviderSettings.fromJson(value['antigravity']),
       claude: BotWorkerProviderSettings.fromJson(value['claude']),
+      copilot: BotWorkerProviderSettings.fromJson(value['copilot']),
     );
   }
 
@@ -137,25 +139,20 @@ class BotWorkerSettings {
   final BotWorkerProviderSettings codex;
   final BotWorkerProviderSettings antigravity;
   final BotWorkerProviderSettings claude;
+  final BotWorkerProviderSettings copilot;
 
-  /// The agents a worker can run on, in the order the settings show them.
-  static List<Provider> providers({required bool claude}) => [
-    Provider.codex,
-    Provider.antigravity,
-    if (claude) Provider.claude,
-  ];
+  /// The agents every Bridge with bots can run a worker on.
+  static const baseProviders = [Provider.codex, Provider.antigravity];
 
-  bool get isDefault =>
-      codex.isDefault && antigravity.isDefault && claude.isDefault;
+  bool get isDefault => Provider.values.every((p) => this[p].isDefault);
 
-  // Installing an optional CLI does not add it to the worker-settings wire
-  // format. Only the providers in that format can have worker defaults.
-  BotWorkerProviderSettings operator [](Provider provider) {
-    if (provider == Provider.codex) return codex;
-    if (provider == Provider.antigravity) return antigravity;
-    if (provider == Provider.claude) return claude;
-    return BotWorkerProviderSettings.empty;
-  }
+  BotWorkerProviderSettings operator [](Provider provider) =>
+      switch (provider) {
+        Provider.codex => codex,
+        Provider.antigravity => antigravity,
+        Provider.claude => claude,
+        Provider.copilot => copilot,
+      };
 
   BotWorkerSettings replace(
     Provider provider,
@@ -164,19 +161,18 @@ class BotWorkerSettings {
     codex: provider == Provider.codex ? value : codex,
     antigravity: provider == Provider.antigravity ? value : antigravity,
     claude: provider == Provider.claude ? value : claude,
+    copilot: provider == Provider.copilot ? value : copilot,
   );
 
-  /// An older Bridge rejects a request that contains [claude].
-  BotJson toJson({bool claude = false}) => {
-    'codex': codex.toJson(),
-    'antigravity': antigravity.toJson(),
-    if (claude) 'claude': this.claude.toJson(),
+  /// A Bridge rejects a request with a provider it runs no workers on.
+  BotJson toJson([List<Provider> providers = baseProviders]) => {
+    for (final provider in providers) provider.value: this[provider].toJson(),
   };
 
-  BotJson toDefaultsJson(int version, {bool claude = false}) => {
-    'version': version,
-    ...toJson(claude: claude),
-  };
+  BotJson toDefaultsJson(
+    int version, [
+    List<Provider> providers = baseProviders,
+  ]) => {'version': version, ...toJson(providers)};
 
   @override
   bool operator ==(Object other) =>
@@ -184,10 +180,11 @@ class BotWorkerSettings {
       other is BotWorkerSettings &&
           other.codex == codex &&
           other.antigravity == antigravity &&
-          other.claude == claude;
+          other.claude == claude &&
+          other.copilot == copilot;
 
   @override
-  int get hashCode => Object.hash(codex, antigravity, claude);
+  int get hashCode => Object.hash(codex, antigravity, claude, copilot);
 }
 
 class BotProfile {
@@ -273,12 +270,8 @@ class BotProfile {
       .trim();
 }
 
-String botProviderName(String provider) => switch (provider) {
-  'antigravity' => 'Antigravity',
-  'codex' => 'Codex',
-  'claude' => 'Claude',
-  _ => provider,
-};
+String botProviderName(String provider) =>
+    Provider.fromValue(provider)?.label ?? provider;
 
 class BotSource {
   BotSource(BotJson json)

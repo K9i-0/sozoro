@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../models/messages.dart' show Provider;
 import '../bot_models.dart';
 
 part 'bot_state.freezed.dart';
@@ -31,6 +32,9 @@ abstract class BotState with _$BotState {
     /// The Bridge runs Claude workers. It also offers the shared worker
     /// settings while its bots are off or hidden on this device.
     @Default(false) bool canUseClaudeWorkers,
+
+    /// The Bridge runs Copilot as a worker and as the bot itself.
+    @Default(false) bool canUseCopilot,
     BotWorkerDefaults? workerDefaults,
     @Default(false) bool loaded,
     @Default(<BotProfile>[]) List<BotProfile> bots,
@@ -47,6 +51,19 @@ abstract class BotState with _$BotState {
   bool get canEditWorkerDefaults =>
       !restoring &&
       (canUseClaudeWorkers || (ready && loaded && workerDefaults != null));
+
+  /// The agents the Bridge runs workers on, in the order settings show them.
+  List<Provider> get workerProviders => [
+    ...BotWorkerSettings.baseProviders,
+    if (canUseClaudeWorkers) Provider.claude,
+    if (canUseCopilot) Provider.copilot,
+  ];
+
+  /// The agents a bot itself can run on.
+  List<Provider> get botProviders => [
+    ...BotWorkerSettings.baseProviders,
+    if (canUseCopilot) Provider.copilot,
+  ];
   bool get canManageSchedules => canSchedule || canWatch;
   // The first list after a reconnect or a display change is a snapshot.
   // Only newly arrived reports are eligible for local notifications.

@@ -146,10 +146,10 @@ Future<void> _chooseBot(BuildContext context, List<String> selected) async {
   await botAction(context, () => cubit.call(bot.id, selected));
 }
 
-/// An older Bridge needs a confirmation, no longer in this app, before a call
-/// may include a Claude session.
-bool _canDiscuss(BotState state, SessionInfo session) =>
-    state.canUseClaudeWorkers || providerFromSession(session) != 'claude';
+/// A call takes the sessions of the agents that the Bridge runs workers on. An
+/// older one leaves out Copilot, and Claude, which it wants confirmed first.
+bool _canDiscuss(BotState state, SessionInfo session) => state.workerProviders
+    .contains(Provider.fromValue(providerFromSession(session)));
 
 String providerFromSession(SessionInfo session) => session.provider ?? 'claude';
 String _sessionTitle(SessionInfo session) => [

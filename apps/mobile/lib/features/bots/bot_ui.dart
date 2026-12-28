@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/messages.dart' show Provider;
 import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
 import '../../services/bridge_service.dart';
@@ -518,25 +519,47 @@ class BotScreenUnavailable extends StatelessWidget {
   }
 }
 
+/// Leaves out an opt-in agent that is turned off in settings, unless [inUse].
+List<Provider> offeredBotProviders(
+  BuildContext context,
+  Iterable<Provider> providers, {
+  required bool Function(Provider) inUse,
+}) {
+  final settings = context.watch<SettingsCubit?>()?.state;
+  return [
+    for (final provider in providers)
+      if (!provider.optIn ||
+          (settings?.isProviderEnabled(provider) ?? false) ||
+          inUse(provider))
+        provider,
+  ];
+}
+
 class BotProviderSelector extends StatelessWidget {
   const BotProviderSelector({
     super.key,
     required this.value,
+    required this.providers,
     required this.onChanged,
-    this.claude = false,
   });
 
   final String value;
-  final ValueChanged<String> onChanged;
 
-  /// A worker can run on Claude, but a bot itself cannot.
-  final bool claude;
+  /// Those of [BotState.botProviders] for a bot, which cannot run on Claude,
+  /// and of [BotState.workerProviders] for a worker.
+  final List<Provider> providers;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) => ProviderSelector(
     keyPrefix: 'bot_provider',
     allowStacking: true,
-    options: BotWorkerSettings.providers(claude: claude),
+    options: offeredBotProviders(
+      context,
+      // The one in use stays, also when this Bridge does not list it.
+      {...providers, providerFromRaw(value)},
+      inUse: (provider) => provider.value == value,
+    ),
     selected: providerFromRaw(value),
     onChanged: (provider) {
       if (provider.value != value) onChanged(provider.value);

@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../services/bridge_service.dart';
 import '../../theme/provider_style.dart';
+import '../../utils/acp_strings.dart';
 import '../../widgets/model_picker.dart';
 import 'bot_model_picker.dart';
 import 'bot_models.dart';
@@ -109,7 +110,8 @@ String _permissionDescription(
     PermissionMode.defaultMode => l.permissionDefaultDescription,
     PermissionMode.acceptEdits => l.permissionAcceptEditsDescription,
     PermissionMode.plan => l.permissionPlanDescription,
-    PermissionMode.auto => l.permissionAutoDescription,
+    PermissionMode.auto =>
+      acpAutoModeDescription(l, provider) ?? l.permissionAutoDescription,
     PermissionMode.bypassPermissions => l.permissionBypassDescription,
   };
 }
@@ -123,7 +125,7 @@ class BotAdvancedSettings extends StatelessWidget {
     this.workerDefaults,
     this.savedWorkerSettings,
     required this.canSetEffort,
-    this.canUseClaude = false,
+    this.workerProviders = BotWorkerSettings.baseProviders,
     required this.enabled,
     required this.onBotPermissionChanged,
     required this.onWorkerSettingsChanged,
@@ -135,7 +137,7 @@ class BotAdvancedSettings extends StatelessWidget {
   final BotWorkerSettings? workerDefaults;
   final BotWorkerSettings? savedWorkerSettings;
   final bool canSetEffort;
-  final bool canUseClaude;
+  final List<Provider> workerProviders;
   final bool enabled;
   final ValueChanged<String> onBotPermissionChanged;
   final ValueChanged<BotWorkerSettings> onWorkerSettingsChanged;
@@ -157,7 +159,13 @@ class BotAdvancedSettings extends StatelessWidget {
       effectiveBotPerm,
     );
     final workers = [
-      for (final provider in BotWorkerSettings.providers(claude: canUseClaude))
+      for (final provider in offeredBotProviders(
+        context,
+        workerProviders,
+        inUse: (provider) =>
+            !workerSettings[provider].isDefault ||
+            workerDefaults?[provider].isDefault == false,
+      ))
         (
           provider,
           workerSettings[provider],
@@ -449,7 +457,8 @@ class BotWorkerProviderSection extends StatelessWidget {
           ]
         : [
             PermissionMode.defaultMode.value,
-            PermissionMode.acceptEdits.value,
+            // Copilot has no mode that accepts edits only.
+            if (provider != Provider.copilot) PermissionMode.acceptEdits.value,
             PermissionMode.auto.value,
             PermissionMode.bypassPermissions.value,
           ];
