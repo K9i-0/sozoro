@@ -1263,8 +1263,14 @@ describe("stored sessions", () => {
     expect(ids({ projectPath: "/p" })).toEqual(["new", "old"]);
     expect(ids({ archivedSessionIds: new Set(["new"]) })).toEqual(["other", "old"]);
     expect(copilotRecentSessions(entries, { searchQuery: "LOGIN" })).toEqual([
-      expect.objectContaining({ sessionId: "old", provider: "copilot", searchMatch: { field: "summary" } }),
+      expect.objectContaining({ sessionId: "old", provider: "copilot", searchMatch: { field: "name" } }),
     ]);
+    expect(ids({ searchQuery: "Q" })).toEqual(["other"]);
+    expect(ids({ searchQuery: "nothing" })).toEqual([]);
+    // Only the folder's own name counts, like for the other agents.
+    const nested = [{ sessionId: "a", projectPath: "/work/app" }];
+    expect(copilotRecentSessions(nested, { searchQuery: "work" })).toEqual([]);
+    expect(copilotRecentSessions(nested, { searchQuery: "app" })).toHaveLength(1);
   });
 
   it("lists a worktree session under its project", () => {

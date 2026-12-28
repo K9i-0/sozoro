@@ -15,6 +15,10 @@ import {
   isCopilotAuthError,
 } from "./copilot-process.js";
 import type { ClientMessage } from "./parser.js";
+import {
+  withRecentSessionMetadataSearchMatch,
+  type RecentSessionSearchMatch,
+} from "./recent-session-search.js";
 import type { BridgeWebSocketServer } from "./websocket.js";
 import { normalizeWorktreePath } from "./sessions-index.js";
 
@@ -161,7 +165,7 @@ export interface CopilotRecentSession extends AcpRecentSession {
   gitBranch: string;
   resumeCwd?: string;
   isSidechain: false;
-  searchMatch?: { field: "summary" | "project" };
+  searchMatch?: RecentSessionSearchMatch;
 }
 
 function realPath(path: string): string {
@@ -181,7 +185,7 @@ export function copilotRecentSessions(
     worktrees?: ReadonlyMap<string, { projectPath: string; worktreeBranch: string }>;
   } = {},
 ): CopilotRecentSession[] {
-  const query = filter.searchQuery?.trim().toLowerCase();
+  const query = filter.searchQuery?.trim();
   // A terminal session records the resolved folder, the app may use a symlink.
   const requested = filter.projectPath;
   const resolved = new Map<string, string>();
@@ -201,14 +205,8 @@ export function copilotRecentSessions(
       if (resolve(projectPath) !== requestedReal) continue;
       projectPath = requested;
     }
-    let searchMatch: CopilotRecentSession["searchMatch"];
-    if (query) {
-      if (entry.title?.toLowerCase().includes(query)) searchMatch = { field: "summary" };
-      else if (projectPath.toLowerCase().includes(query)) searchMatch = { field: "project" };
-      else continue;
-    }
     const modified = entry.updatedAt ?? new Date(0).toISOString();
-    rows.push({
+    const row = withRecentSessionMetadataSearchMatch<CopilotRecentSession>({
       provider: "copilot",
       sessionId: entry.sessionId,
       projectPath,
@@ -219,8 +217,8 @@ export function copilotRecentSessions(
       gitBranch: worktree?.worktreeBranch ?? "",
       ...(isWorktree && existsSync(entry.projectPath) ? { resumeCwd: entry.projectPath } : {}),
       isSidechain: false,
-      ...(searchMatch ? { searchMatch } : {}),
-    });
+    }, query);
+    if (!query || row.searchMatch) rows.push(row);
   }
   return rows.sort((a, b) => b.modified.localeCompare(a.modified));
 }
