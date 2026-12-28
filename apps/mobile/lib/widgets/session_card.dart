@@ -576,8 +576,7 @@ class _RunningSessionCardMetaRow extends StatelessWidget {
             session.resolvedPlanMode
         ? 'Planning'
         : null;
-    final claudeOrAgModel =
-        session.antigravitySettings?.modelSummary ?? session.model;
+    final claudeOrAgModel = session.acpSettings?.modelSummary ?? session.model;
     final hasSettings = isCodexSession
         ? CodexEnvironmentSummary.hasCompactContent(
             leadingLabel: codexLeadingLabel,

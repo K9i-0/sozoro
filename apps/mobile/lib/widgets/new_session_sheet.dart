@@ -20,7 +20,7 @@ import '../theme/provider_style.dart';
 import '../utils/model_filter.dart';
 import '../utils/platform_helper.dart';
 import '../utils/project_usage.dart';
-import 'antigravity_model_options_panel.dart';
+import 'new_session_sheet/acp_start_selection.dart';
 import 'workspace_pane_chrome.dart';
 import 'claude_settings_panel.dart';
 import 'codex_effort_slider.dart';
@@ -170,84 +170,35 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   var _provider = Provider.codex;
   var _claudePermissionMode = PermissionMode.auto;
 
-  /// Antigravity keeps its own mode: sharing the Claude one would leak
-  /// `auto` / `bypassPermissions`, which a new Antigravity session cannot use.
-  var _antigravityPermissionMode = PermissionMode.defaultMode;
+  final _acpSelections = <Provider, AcpStartSelection>{};
+  final _catalogSubscriptions = <StreamSubscription<ProviderCatalogMessage>>[];
 
-  /// What a new Antigravity session offers; null until the Bridge answers
-  /// (and with Bridges that cannot tell before a session starts).
-  AntigravitySettings? _antigravityCatalog;
-  StreamSubscription<AntigravityCatalogMessage>? _antigravityCatalogSub;
-
-  /// Model family to start on; null keeps the account default.
-  String? _antigravityModel;
-  String? _antigravityThoughtLevel;
-
-  List<PermissionMode> get _antigravityPermissionModes {
-    final modes =
-        _antigravityCatalog?.selectablePermissionModes ??
-        defaultAntigravityPermissionModes;
-    // A saved mode stays selectable until the catalog says otherwise.
-    return modes.contains(_antigravityPermissionMode) ||
-            _antigravityCatalog != null
-        ? modes
-        : [...modes, _antigravityPermissionMode];
-  }
-
-  /// Filtered Antigravity model families available in this sheet.
-  List<AntigravityModelOption> get _antigravityModelOptions =>
-      filterEnabledModels<AntigravityModelOption>(
-        models: _antigravityCatalog?.modelOptions ?? const [],
-        enabledIds:
-            widget.enabledModelsByProvider[Provider.antigravity] ?? const {},
-        idOf: (option) => option.id,
+  void _initAcpTabs() {
+    final bridge = widget.bridge;
+    final initial = widget.initialParams;
+    for (final provider in widget.visibleTabs.where((p) => p.isOptional)) {
+      final selection = AcpStartSelection(
+        provider,
+        widget.enabledModelsByProvider[provider] ?? const {},
+        initial == null
+            ? widget.providerDefaults[provider]
+            : _sourceFor(provider, initial),
       );
-
-  /// The family the session will start on: the chosen one, or the default.
-  AntigravityModelOption? get _antigravityModelOption {
-    final catalog = _antigravityCatalog;
-    if (catalog == null) return null;
-    final options = _antigravityModelOptions;
-    for (final option in options) {
-      if (option.id == _antigravityModel) return option;
-    }
-    final defaultOption = catalog.currentModelOption;
-    if (defaultOption != null && options.any((o) => o.id == defaultOption.id)) {
-      return defaultOption;
-    }
-    return options.firstOrNull;
-  }
-
-  /// The level the session will start at, if the family has levels.
-  String? get _antigravityEffectiveThoughtLevel {
-    final option = _antigravityModelOption;
-    if (option == null || option.thoughtLevels.isEmpty) return null;
-    final chosen = _antigravityThoughtLevel;
-    if (chosen != null && option.thoughtLevels.contains(chosen)) return chosen;
-    final fallback = _antigravityCatalog?.thoughtLevel;
-    if (fallback != null && option.thoughtLevels.contains(fallback)) {
-      return fallback;
-    }
-    return preferredAntigravityThoughtLevel(option.thoughtLevels);
-  }
-
-  /// The mode was saved earlier or picked in this sheet; otherwise the sheet
-  /// follows the `agy` CLI, which starts in auto where the account has it.
-  bool _antigravityModeChosen = false;
-
-  void _applyAntigravityCatalog(AntigravitySettings catalog) {
-    _antigravityCatalog = catalog;
-    final modes = catalog.selectablePermissionModes;
-    if (!_antigravityModeChosen && modes.contains(PermissionMode.auto)) {
-      _antigravityPermissionMode = PermissionMode.auto;
-    } else if (!modes.contains(_antigravityPermissionMode)) {
-      _antigravityPermissionMode = PermissionMode.defaultMode;
-    }
-    final filteredOptions = _antigravityModelOptions;
-    if (filteredOptions.isNotEmpty &&
-        _antigravityModel != null &&
-        !filteredOptions.any((o) => o.id == _antigravityModel)) {
-      _antigravityModel = null;
+      _acpSelections[provider] = selection;
+      if (bridge == null) continue;
+      final cached = bridge.providerCatalog(provider);
+      if (cached != null) selection.applyCatalog(cached);
+      _catalogSubscriptions.add(
+        bridge.providerCatalogResultsFor(provider).listen((msg) {
+          final catalog = msg.catalog;
+          if (!mounted || catalog == null) return;
+          setState(() => selection.applyCatalog(catalog));
+        }),
+      );
+      // Legacy Bridges only refresh the account when explicitly asked.
+      if (cached == null || !bridge.supportsAcpProviders) {
+        bridge.requestProviderCatalog(provider);
+      }
     }
   }
 
@@ -544,19 +495,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
         .clamp(0, widget.visibleTabs.length - 1);
     _pageController = PageController(initialPage: initialPage);
     _provider = initialProvider;
-    final bridge = widget.bridge;
-    if (bridge != null &&
-        bridge.supportsAntigravityCatalog &&
-        widget.visibleTabs.contains(Provider.antigravity)) {
-      _antigravityCatalog = bridge.antigravityCatalog;
-      _antigravityCatalogSub = bridge.antigravityCatalogResults.listen((msg) {
-        final catalog = msg.catalog;
-        if (catalog == null || !mounted) return;
-        setState(() => _applyAntigravityCatalog(catalog));
-      });
-      // Ask every time: the plan and the model list change with the account.
-      bridge.requestAntigravityCatalog();
-    }
+    _initAcpTabs();
     // Use the latest cached recent sessions from BridgeService if available,
     // because the broadcast stream may have already fired before this listener
     // was registered.
@@ -651,7 +590,9 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     _codexAutoReviewPolicySub?.cancel();
     _codexCatalogSub?.cancel();
     _codexConnectionSub?.cancel();
-    _antigravityCatalogSub?.cancel();
+    for (final sub in _catalogSubscriptions) {
+      sub.cancel();
+    }
     _pageController.dispose();
     _pathController.dispose();
     _branchController.dispose();
@@ -826,24 +767,11 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     _claudeSource = claude;
     _applyCodexParams(codex);
     _applyClaudeParams(claude);
-    final antigravity = _sourceFor(Provider.antigravity, p);
-    if (antigravity.provider == Provider.antigravity) {
-      _antigravityPermissionMode = antigravity.permissionMode;
-      _antigravityModeChosen = true;
-      _antigravityModel = antigravity.antigravityModel;
-      _antigravityThoughtLevel = antigravity.antigravityThoughtLevel;
-    }
-    // Also without saved choices: the catalog decides the defaults then.
-    final antigravityCatalog = _antigravityCatalog;
-    if (antigravityCatalog != null) {
-      _applyAntigravityCatalog(antigravityCatalog);
-    }
-
     // Options shared by both tabs follow the initial provider. Apply them last
     // because Codex permissions also derive the shared execution mode.
     if (p.provider == Provider.claude) _executionMode = p.executionMode;
-    if (p.provider == Provider.antigravity) {
-      // Antigravity's mode lives in its own field; it must not seed the
+    if (p.provider.isOptional) {
+      // ACP modes are per-provider and must not seed the
       // plan mode of the Claude and Codex tabs. The execution mode keeps the
       // value derived from the saved Codex defaults above.
       _planMode = false;
@@ -1250,15 +1178,16 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     return true;
   }
 
-  bool get _antigravityTakesExtraRoots =>
-      widget.bridge?.supportsAntigravityCatalog ?? false;
+  bool _takesExtraRoots(Provider provider) =>
+      provider != Provider.antigravity ||
+      (widget.bridge?.supportsProviderCatalog(provider) ?? false);
 
   NewSessionParams _buildParams() {
     final path = _pathController.text.trim();
     final branch = _branchController.text.trim();
     final isCodex = _provider == Provider.codex;
     final isClaude = _provider == Provider.claude;
-    final isAntigravity = _provider == Provider.antigravity;
+    final acp = _acpSelections[_provider];
     final claudeMaxTurns = int.tryParse(_claudeMaxTurnsController.text.trim());
     final claudeMaxBudgetUsd = double.tryParse(
       _claudeMaxBudgetController.text.trim(),
@@ -1278,13 +1207,11 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       workspaceKind: _workspaceKind,
       provider: _provider,
       claudePermissionMode: isClaude ? _claudePermissionMode : null,
-      // Antigravity only has a permission mode (default / acceptEdits / plan),
-      // carried as the matching execution + plan mode.
-      executionMode: isAntigravity
-          ? (_antigravityPermissionMode == PermissionMode.acceptEdits
+      executionMode: acp != null
+          ? (acp.permissionMode == PermissionMode.acceptEdits
                 ? ExecutionMode.acceptEdits
                 : ExecutionMode.defaultMode)
-          : (_provider.isOptional ? ExecutionMode.defaultMode : _executionMode),
+          : _executionMode,
       codexPermissionsMode: _codexPermissionsMode,
       codexApprovalPolicy: _codexApprovalPolicy,
       codexAutoReviewEnabled:
@@ -1299,8 +1226,8 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       codexReasoningEffortOverridden: isCodex && _codexReasoningEffortTouched,
       codexNetworkAccessOverridden: isCodex && _codexNetworkAccessTouched,
       codexWebSearchModeOverridden: isCodex && _codexWebSearchTouched,
-      planMode: isAntigravity
-          ? _antigravityPermissionMode == PermissionMode.plan
+      planMode: acp != null
+          ? acp.permissionMode == PermissionMode.plan
           : (isClaude && _planMode),
       useWorktree: useExisting ? false : _useWorktree,
       worktreeBranch: useExisting
@@ -1316,24 +1243,12 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       networkAccessEnabled: isCodex ? _networkAccessEnabled : null,
       webSearchMode: isCodex ? _webSearchMode : null,
       // Bridges before `antigravity_v2` ignore extra roots for Antigravity.
-      additionalWritableRoots: isAntigravity && !_antigravityTakesExtraRoots
-          ? const []
-          : _additionalWritableRoots,
-      antigravityPermissionMode: isAntigravity
-          ? _antigravityPermissionMode
-          : null,
-      antigravityModel: isAntigravity
-          ? (_antigravityCatalog != null &&
-                    _antigravityCatalog!.modelOptions.isNotEmpty
-                ? _antigravityModelOption?.id
-                : _antigravityModel)
-          : null,
-      antigravityThoughtLevel: isAntigravity
-          ? (_antigravityCatalog != null &&
-                    _antigravityCatalog!.modelOptions.isNotEmpty
-                ? _antigravityEffectiveThoughtLevel
-                : _antigravityThoughtLevel)
-          : null,
+      additionalWritableRoots: _takesExtraRoots(_provider)
+          ? _additionalWritableRoots
+          : const [],
+      acpPermissionMode: acp?.permissionMode,
+      acpModel: acp?.model,
+      acpThoughtLevel: acp?.effectiveThoughtLevel,
       claudeModel: isClaude ? _selectedClaudeModel : null,
       claudeEffort: isClaude ? _claudeEffort : null,
       claudeFastMode: isClaude ? _claudeFastMode : null,
@@ -1398,6 +1313,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   }
 
   Widget _buildPage(Provider pageProvider) {
+    final acp = _acpSelections[pageProvider];
     final appColors = Theme.of(context).extension<AppColors>()!;
     final accent = providerStyleFor(context, pageProvider).foreground;
     return SingleChildScrollView(
@@ -1465,9 +1381,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
               },
             ),
           const Divider(indent: 16, endIndent: 16, height: 24),
-          if (_selectedProjectId == null &&
-              (pageProvider != Provider.antigravity ||
-                  _antigravityTakesExtraRoots)) ...[
+          if (_selectedProjectId == null && _takesExtraRoots(pageProvider)) ...[
             const SizedBox(height: 12),
             NewSessionAdditionalWritableRootsSection(
               roots: _additionalWritableRoots,
@@ -1486,35 +1400,13 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
             onClaudePermissionModeChanged: (value) {
               setState(() => _claudePermissionMode = value);
             },
-            antigravityPermissionMode: _antigravityPermissionMode,
-            antigravityPermissionModes: _antigravityPermissionModes,
-            onAntigravityPermissionModeChanged: (value) {
-              setState(() {
-                _antigravityPermissionMode = value;
-                _antigravityModeChosen = true;
-              });
-            },
-            antigravityModelOptions: _antigravityModelOptions,
-            antigravityModelOption: _antigravityModelOption,
-            antigravityThoughtLevel: _antigravityEffectiveThoughtLevel,
-            antigravityTierName: _antigravityCatalog?.tierName,
-            onAntigravityModelChanged: (option) {
-              setState(() {
-                _antigravityModel = option.id;
-                if (option.thoughtLevels.isEmpty) {
-                  _antigravityThoughtLevel = null;
-                } else if (_antigravityThoughtLevel != null &&
-                    !option.thoughtLevels.contains(_antigravityThoughtLevel)) {
-                  _antigravityThoughtLevel = preferredAntigravityThoughtLevel(
-                    option.thoughtLevels,
-                    current: _antigravityCatalog?.thoughtLevel,
-                  );
-                }
-              });
-            },
-            onAntigravityThoughtLevelChanged: (value) {
-              setState(() => _antigravityThoughtLevel = value);
-            },
+            acp: acp,
+            onAcpPermissionModeChanged: (value) =>
+                setState(() => acp?.selectPermissionMode(value)),
+            onAcpModelChanged: (option) =>
+                setState(() => acp?.selectModel(option)),
+            onAcpThoughtLevelChanged: (value) =>
+                setState(() => acp?.thoughtLevel = value),
             onExecutionModeChanged: (value) {
               setState(() => _executionMode = value);
             },

@@ -47,6 +47,34 @@ class _CatalogBridge extends BridgeService {
   }
 }
 
+class _AcpCatalogBridge extends _CatalogBridge {
+  _AcpCatalogBridge() : super(const []);
+
+  @override
+  bool get supportsAcpProviders => true;
+
+  @override
+  bool supportsProvider(Provider provider) => true;
+
+  @override
+  AcpSettings? providerCatalog(Provider provider) => AcpSettings(
+    baseModel: '${provider.value}-small',
+    modelOptions: [
+      AcpModelOption(id: '${provider.value}-small', name: 'Small'),
+      AcpModelOption(
+        id: '${provider.value}-large',
+        name: 'Large',
+        thoughtLevels: const ['minimal', 'normal', 'intensive'],
+      ),
+    ],
+    permissionModes: const [PermissionMode.defaultMode, PermissionMode.plan],
+  );
+
+  @override
+  void requestProviderCatalog(Provider provider) =>
+      fail('Catalog already cached');
+}
+
 /// Bridge that knows what a new Antigravity session offers (`antigravity_v2`).
 class _AntigravityCatalogBridge extends _CatalogBridge {
   _AntigravityCatalogBridge() : super(const ['gpt-6-astra']);
@@ -173,6 +201,80 @@ SystemMessage _created({
 void main() {
   // Seed preferences before BridgeService starts restoring pending messages.
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final provider in Provider.optional) {
+    testWidgets(
+      '${provider.value} keeps its own ACP choices across tabs and start defaults',
+      (tester) async {
+        final bridge = _AcpCatalogBridge();
+        addTearDown(bridge.dispose);
+        NewSessionParams? result;
+        final id = provider.value;
+        await _pumpSheet(
+          tester,
+          bridge: bridge,
+          initialParams: NewSessionParams(
+            projectPath: '/repo',
+            provider: provider,
+          ),
+          visibleTabs: [Provider.claude, ...Provider.optional],
+          onResult: (value) => result = value,
+        );
+        expect(
+          find.byKey(ValueKey('dialog_${id}_permission_mode')),
+          provider.supportsPermissionMode ? findsOneWidget : findsNothing,
+        );
+        await tester.tap(
+          find.byKey(ValueKey('dialog_${id}_model_label_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('${id}_model_option_$id-large')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('dialog_${id}_effort_slider')));
+        await tester.pumpAndSettle();
+        final other =
+            Provider.optional.where((p) => p != provider).firstOrNull ??
+            Provider.claude;
+        await tester.tap(
+          find.byKey(ValueKey('new_session_tab_${other.value}')),
+        );
+        await tester.pumpAndSettle();
+        if (other.isOptional) {
+          expect(
+            find.byKey(ValueKey('dialog_${other.value}_effort_slider')),
+            findsNothing,
+          );
+        }
+        await tester.tap(find.byKey(ValueKey('new_session_tab_$id')));
+        await tester.pumpAndSettle();
+        await _start(tester);
+
+        final restored = sessionStartDefaultsFromJson(
+          sessionStartDefaultsToJson(result!),
+        )!;
+        expect(restored.acpModel, '$id-large');
+        expect(restored.acpThoughtLevel, 'normal');
+        expect(restored.copyWith(provider: other).acpModel, isNull);
+        final start = jsonDecode(
+          sessionStartMessage(
+            restored,
+            autoRename: false,
+            supportsAcpProviders: true,
+            acpPermissionModes: acpStartPermissionModes(bridge, provider),
+            requestId: 'r1',
+          ).toJson(),
+        ) as Map<String, dynamic>;
+        expect(start['provider'], id);
+        expect(start['model'], '$id-large');
+        expect(start['thoughtLevel'], 'normal');
+        expect(start.containsKey('effort'), isFalse);
+        expect(
+          start.containsKey('permissionMode'),
+          provider.supportsPermissionMode,
+        );
+      },
+    );
+  }
 
   group('new session sheet Antigravity tab', () {
     final withAntigravity = visibleNewSessionTabs(

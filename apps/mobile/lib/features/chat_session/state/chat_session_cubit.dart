@@ -99,8 +99,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   bool? _pendingPlanRollback;
   SandboxMode? _pendingSandboxRollback;
 
-  /// Model to restore when the Bridge rejects an Antigravity model switch.
-  String? _pendingAntigravityModelRollback;
+  /// Last confirmed settings before an optimistic model or level change.
+  AcpSettings? _pendingAcpSettingsRollback;
 
   /// Whether this session is a Codex session.
   bool get isCodex => provider == Provider.codex;
@@ -108,6 +108,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Whether this session is an Antigravity session. It shares the
   /// Claude-style screen; the capability flags below say what differs.
   bool get isAntigravity => provider == Provider.antigravity;
+
+  bool get isAcp => effectiveProvider.isOptional;
+
+  bool get supportsAcpSettings =>
+      isAcp && (isAntigravity || _bridge.supportsAcpProviders);
 
   /// Whether this session is a Claude session (the default when the provider
   /// is unknown).
@@ -155,7 +160,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   bool get supportsTailFork =>
       isAntigravity &&
       _bridge.supportsAntigravityFork &&
-      state.antigravitySettings?.supportsFork != false;
+      state.acpSettings?.supportsFork != false;
 
   /// Whether a tail-fork can be started right now (idle with no queued turn).
   bool get canTailFork =>
@@ -167,7 +172,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   bool get supportsMediaAttachments =>
       isAntigravity &&
       _bridge.supportsAntigravityMedia &&
-      state.antigravitySettings?.supportsMediaAttachments != false;
+      state.acpSettings?.supportsMediaAttachments != false;
 
   /// The sandbox chip (Claude restarts the session to toggle it).
   bool get supportsSandboxToggle => isClaude;
@@ -185,20 +190,21 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   /// Changing the permission mode applies to the live session, without the
   /// restart confirmation Claude and Codex show.
-  bool get appliesPermissionModeLive => isAntigravity;
+  bool get appliesPermissionModeLive =>
+      isAcp && effectiveProvider.supportsPermissionMode;
 
-  /// Whether the Antigravity settings are still the ones the session was
-  /// asked to start with: the agent has not reported its own, and cannot
-  /// take a model change yet.
-  bool get antigravitySettingsProvisional => _antigravitySettingsProvisional;
-  bool _antigravitySettingsProvisional = false;
+  /// The session cannot take changes until the agent reports its own settings.
+  bool get acpSettingsProvisional => _acpSettingsProvisional;
+  bool get antigravitySettingsProvisional => acpSettingsProvisional;
+  bool _acpSettingsProvisional = false;
 
   /// Permission modes to offer in the mode bar.
   List<PermissionMode> get selectablePermissionModes {
     if (!effectiveProvider.supportsPermissionMode) return const [];
-    if (isAntigravity) {
-      return state.antigravitySettings?.selectablePermissionModes ??
-          defaultAntigravityPermissionModes;
+    if (isAcp) {
+      return (state.acpSettings ?? const AcpSettings()).permissionModesFor(
+        effectiveProvider,
+      );
     }
     return PermissionMode.values;
   }
@@ -290,6 +296,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     List<String> initialRecentPeekedFiles = const [],
     PermissionMode? initialPermissionMode,
     SandboxMode? initialSandboxMode,
+    AcpSettings? initialAcpSettings,
+    bool? initialAcpSettingsProvisional,
     AntigravitySettings? initialAntigravitySettings,
     bool initialAntigravitySettingsProvisional = true,
     CodexApprovalPolicy? initialCodexApprovalPolicy,
@@ -337,8 +345,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
                            )
                          : CodexPermissionsMode.defaultPermissions))
                : CodexPermissionsMode.defaultPermissions,
-           antigravitySettings: provider == Provider.antigravity
-               ? initialAntigravitySettings
+           acpSettings: provider?.isOptional == true
+               ? initialAcpSettings ??
+                     (provider == Provider.antigravity
+                         ? initialAntigravitySettings
+                         : null)
                : null,
            planMode: initialPermissionMode == PermissionMode.plan,
            sandboxMode:
@@ -369,10 +380,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
                initialCodexPermissionsMode != null,
          ),
        ) {
-    _antigravitySettingsProvisional =
-        provider == Provider.antigravity &&
-        initialAntigravitySettings != null &&
-        initialAntigravitySettingsProvisional;
+    _acpSettingsProvisional =
+        state.acpSettings != null &&
+        (initialAcpSettingsProvisional ??
+            initialAntigravitySettingsProvisional);
     _respondedToolUseIds.addAll(_bridge.respondedToolUseIds(sessionId));
     final cachedContext = _bridge.cachedSessionContext(sessionId);
     if (cachedContext != null) {
@@ -798,7 +809,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   }
 
   /// [fresh] is false when an earlier context is re-applied after a history
-  /// load. Antigravity's model and mode then keep the values its settings
+  /// load. The ACP agent's model and mode then keep the values its settings
   /// messages delivered since, which are newer than that snapshot.
   void _applySessionContext(SessionInfo context, {bool fresh = true}) {
     if (context.id != sessionId) return;
@@ -819,14 +830,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             false => SandboxMode.off,
             null => null,
           };
-    // A starting Antigravity session has no model or mode of its own yet:
+    // A starting ACP session has no model or mode of its own yet:
     // its summary would put Default over what the session was asked for.
-    final antigravityStarting =
-        isAntigravity && context.status == ProcessStatus.starting.name;
-    final keepAntigravityModes =
-        isAntigravity &&
-        (antigravityStarting || (!fresh && state.antigravitySettings != null));
-    if (!antigravityStarting) _antigravitySettingsProvisional = false;
+    final acpStarting = isAcp && context.status == ProcessStatus.starting.name;
+    final keepAcpModes =
+        isAcp && (acpStarting || (!fresh && state.acpSettings != null));
+    if (!acpStarting) _acpSettingsProvisional = false;
     final pendingPermission = context.pendingPermission;
     _handler.pendingInputs.apply(
       StatusMessage(status: ProcessStatus.fromString(context.status)),
@@ -866,7 +875,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         projectPath: projectPath.isNotEmpty ? projectPath : null,
         worktreePath: worktreePath?.isNotEmpty == true ? worktreePath : null,
         gitBranch: branch.isNotEmpty ? branch : null,
-        permissionMode: keepAntigravityModes
+        permissionMode: keepAcpModes
             ? state.permissionMode
             : (permissionMode ?? state.permissionMode),
         executionMode: context.resolvedExecutionMode,
@@ -886,15 +895,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         codexSpeed: context.codexServiceTier == null
             ? state.codexSpeed
             : codexSpeedFromRaw(context.codexServiceTier),
-        antigravitySettings: keepAntigravityModes
-            ? state.antigravitySettings
-            : _antigravitySettingsFromContext(context.antigravitySettings),
-        planMode: keepAntigravityModes
-            ? state.planMode
-            : context.resolvedPlanMode,
-        inPlanMode: keepAntigravityModes
-            ? state.inPlanMode
-            : context.resolvedPlanMode,
+        acpSettings: keepAcpModes
+            ? state.acpSettings
+            : _acpSettingsFromContext(context.acpSettings),
+        planMode: keepAcpModes ? state.planMode : context.resolvedPlanMode,
+        inPlanMode: keepAcpModes ? state.inPlanMode : context.resolvedPlanMode,
         sandboxMode: sandboxMode ?? state.sandboxMode,
         queuedInput: context.queuedInput ?? _localQueueItem(state.queuedInput),
         sessionUnavailable: false,
@@ -1320,22 +1325,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       );
     }
     final usage = calculateUsageTotals(nextEntries);
-    // Antigravity sends its whole settings object; the Bridge's value wins
-    // over any optimistic model or mode.
-    // Before the agent answers the Bridge may send settings with no models;
-    // those must not blank what a starting session was asked for.
-    final incomingAntigravity = isAntigravity
-        ? update.antigravitySettings
-        : null;
-    final antigravity =
-        _antigravitySettingsProvisional &&
-            incomingAntigravity?.models.isEmpty == true
+    // Empty startup snapshots must not overwrite the provisional choice.
+    // A complete response supersedes any optimistic model or level.
+    final incoming = isAcp ? update.acpSettings : null;
+    final acp = _acpSettingsProvisional && incoming?.hasModels == false
         ? null
-        : incomingAntigravity;
-    final antigravityMode = antigravity?.permissionMode;
-    if (antigravity != null) {
-      _pendingAntigravityModelRollback = null;
-      _antigravitySettingsProvisional = false;
+        : incoming;
+    final acpMode = acp?.permissionMode;
+    if (acp != null) {
+      _pendingAcpSettingsRollback = null;
+      _acpSettingsProvisional = false;
     }
     emit(
       current.copyWith(
@@ -1349,12 +1348,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         totalDuration: usage.totalDuration,
         inPlanMode:
             update.inPlanMode ??
-            (antigravityMode == null
+            (acpMode == null
                 ? current.inPlanMode
-                : antigravityMode == PermissionMode.plan),
+                : acpMode == PermissionMode.plan),
         permissionMode:
-            antigravityMode ?? update.permissionMode ?? current.permissionMode,
-        antigravitySettings: antigravity ?? current.antigravitySettings,
+            acpMode ?? update.permissionMode ?? current.permissionMode,
+        acpSettings: acp ?? current.acpSettings,
         executionMode: update.executionMode ?? current.executionMode,
         codexApprovalPolicy:
             update.codexApprovalPolicy ?? current.codexApprovalPolicy,
@@ -1383,9 +1382,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             : (update.claudeUltracode ?? current.claudeUltracode),
         planMode:
             update.planMode ??
-            (antigravityMode == null
+            (acpMode == null
                 ? current.planMode
-                : antigravityMode == PermissionMode.plan),
+                : acpMode == PermissionMode.plan),
         slashCommands: update.slashCommands ?? current.slashCommands,
         queuedInput: nextQueuedInput,
         backgroundTasks: update.backgroundTasks ?? current.backgroundTasks,
@@ -2673,7 +2672,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     unawaited(_SessionSettingsHelper.save(id, settings));
   }
 
-  /// Change permission mode for Claude and Antigravity sessions.
+  /// Change the permission mode on providers that support it.
   void setPermissionMode(PermissionMode mode) {
     if (!selectablePermissionModes.contains(mode)) return;
     logger.info('[session:$sessionId] setPermissionMode=${mode.value}');
@@ -2695,80 +2694,91 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   /// Settings from a session summary. While a model switch is unconfirmed,
   /// summaries still carry the old model and must not flip the chip back.
-  AntigravitySettings? _antigravitySettingsFromContext(
-    AntigravitySettings? incoming,
-  ) {
-    final current = state.antigravitySettings;
+  AcpSettings? _acpSettingsFromContext(AcpSettings? incoming) {
+    if (!isAcp) return null;
+    final current = state.acpSettings;
     if (incoming == null) return current;
-    if (_pendingAntigravityModelRollback == null || current == null) {
+    if (_pendingAcpSettingsRollback == null || current == null) return incoming;
+    final confirmed = current.hasModelOptions
+        ? incoming.baseModel == current.baseModel &&
+              incoming.thoughtLevel == current.thoughtLevel
+        : incoming.model == current.model;
+    if (confirmed) {
+      _pendingAcpSettingsRollback = null;
       return incoming;
     }
-    if (incoming.model == current.model) {
-      _pendingAntigravityModelRollback = null;
-      return incoming;
-    }
-    return incoming.copyWith(model: current.model);
+    return incoming.copyWith(
+      model: current.model,
+      baseModel: current.baseModel,
+      thoughtLevel: current.thoughtLevel,
+      thoughtLevels: current.thoughtLevels,
+    );
   }
 
-  /// Switch the model of an Antigravity session. [modelId] is an id from
-  /// `antigravitySettings.models`.
-  void setAntigravityModel(String modelId) {
-    final settings = state.antigravitySettings;
-    if (!isAntigravity || settings == null || settings.model == modelId) {
+  /// Flat model IDs use the original model-only request on a v1 Bridge.
+  void setProviderModel(String modelId) {
+    final settings = state.acpSettings;
+    if (!supportsAcpSettings ||
+        settings == null ||
+        settings.model == modelId ||
+        !settings.models.any((model) => model.id == modelId)) {
       return;
     }
-    if (!settings.models.any((model) => model.id == modelId)) return;
-    logger.info('[session:$sessionId] setAntigravityModel=$modelId');
-    // Keep the first known value so repeated taps roll back to it.
-    _pendingAntigravityModelRollback ??= settings.model;
-    emit(
-      state.copyWith(antigravitySettings: settings.copyWith(model: modelId)),
-    );
+    _pendingAcpSettingsRollback ??= settings;
+    emit(state.copyWith(acpSettings: settings.copyWith(model: modelId)));
     _bridge.send(
-      ClientMessage.setAntigravityModel(modelId, sessionId: sessionId),
+      _bridge.supportsAcpProviders
+          ? ClientMessage.setProviderSettings(
+              sessionId: sessionId,
+              model: modelId,
+            )
+          : ClientMessage.setAntigravityModel(modelId, sessionId: sessionId),
     );
   }
 
-  /// Switch the model family and/or thinking level of an Antigravity session.
-  /// [model] is an id from `antigravitySettings.modelOptions`.
-  void setAntigravitySettings({String? model, String? thoughtLevel}) {
-    final settings = state.antigravitySettings;
-    if (!isAntigravity || settings == null) return;
-    final nextModel = model == settings.baseModel ? null : model;
-    final nextLevel = thoughtLevel == settings.thoughtLevel
+  /// Model families and levels are IDs supplied by this session's agent.
+  void setProviderSettings({String? model, String? thoughtLevel}) {
+    final settings = state.acpSettings;
+    if (!supportsAcpSettings || settings == null) return;
+    if (!settings.hasModelOptions && model != null && thoughtLevel == null) {
+      setProviderModel(model);
+      return;
+    }
+    final currentModel = settings.baseModel ?? settings.model;
+    final nextModel = model == currentModel ? null : model;
+    final nextLevel = nextModel == null && thoughtLevel == settings.thoughtLevel
         ? null
         : thoughtLevel;
     if (nextModel == null && nextLevel == null) return;
-    AntigravityModelOption? family;
-    for (final option in settings.modelOptions) {
-      if (option.id == (nextModel ?? settings.baseModel)) family = option;
-    }
+    final family = settings.modelOptions
+        .where((option) => option.id == (nextModel ?? currentModel))
+        .firstOrNull;
     if (nextModel != null && family == null) return;
-    logger.info(
-      '[session:$sessionId] setAntigravitySettings model=$nextModel '
-      'thoughtLevel=$nextLevel',
-    );
-    // The Bridge answers with the whole settings object; until then show the
-    // choice, and the levels of the chosen family.
     final levels = family?.thoughtLevels ?? settings.thoughtLevels;
+    if (nextLevel != null && !levels.contains(nextLevel)) return;
     final level = nextLevel ?? settings.thoughtLevel;
+    _pendingAcpSettingsRollback ??= settings;
     emit(
       state.copyWith(
-        antigravitySettings: settings.copyWith(
+        acpSettings: settings.copyWith(
           baseModel: nextModel,
           thoughtLevel: level != null && levels.contains(level) ? level : null,
           thoughtLevels: levels,
         ),
       ),
     );
+    final request = _bridge.supportsAcpProviders
+        ? ClientMessage.setProviderSettings
+        : ClientMessage.setAntigravitySettings;
     _bridge.send(
-      ClientMessage.setAntigravitySettings(
-        sessionId: sessionId,
-        model: nextModel,
-        thoughtLevel: nextLevel,
-      ),
+      request(sessionId: sessionId, model: nextModel, thoughtLevel: nextLevel),
     );
   }
+
+  void setAntigravityModel(String modelId) => setProviderModel(modelId);
+
+  void setAntigravitySettings({String? model, String? thoughtLevel}) =>
+      setProviderSettings(model: model, thoughtLevel: thoughtLevel);
 
   void setSessionModes({ExecutionMode? executionMode, bool? planMode}) {
     final nextExecution = executionMode ?? state.executionMode;
@@ -3113,17 +3123,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   }
 
   void _rollbackFailedModeChange(ErrorMessage msg) {
-    if (isAntigravityModelFailure(msg)) {
-      final previous = _pendingAntigravityModelRollback;
-      _pendingAntigravityModelRollback = null;
-      final settings = state.antigravitySettings;
-      if (previous != null && settings != null) {
-        emit(
-          state.copyWith(
-            antigravitySettings: settings.copyWith(model: previous),
-          ),
-        );
-      }
+    if (isAcpSettingsFailure(msg)) {
+      final previous = _pendingAcpSettingsRollback;
+      _pendingAcpSettingsRollback = null;
+      if (previous != null) emit(state.copyWith(acpSettings: previous));
     }
     if (isPermissionModeFailure(msg)) {
       final previous = _pendingPermissionRollback;

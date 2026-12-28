@@ -34,6 +34,8 @@ class _MockBridgeService extends BridgeService {
   Map<String, List<CodexSpeed>> availableCodexServiceTierMetadata = const {};
   bool supportsExtendedTiers = false;
   bool claudeSessionSettings = false;
+  @override
+  bool supportsAcpProviders = false;
   List<ClaudeModelOption> availableClaudeModelOptions = const [];
   Map<String, List<String>> availableClaudeModelEfforts = const {};
 
@@ -431,6 +433,79 @@ void main() {
       lessThan(tester.getCenter(find.byType(SandboxModeChip)).dx),
     );
   });
+
+  for (final provider in Provider.optional) {
+    testWidgets(
+      '${provider.value} handles a family-only ACP snapshot and a custom level',
+      (tester) async {
+        bridge.supportsAcpProviders = true;
+        final chat = ChatSessionCubit(
+          sessionId: 'acp',
+          provider: provider,
+          bridge: bridge,
+          streamingCubit: streamingCubit,
+          initialAcpSettings: const AcpSettings(model: 'starting'),
+        );
+        addTearDown(chat.close);
+        bridge.emitMessage(
+          ServerMessage.fromJson({
+            'type': 'system',
+            'subtype': 'acp_settings',
+            'sessionId': 'acp',
+            'provider': provider.value,
+            'acpSettings': {
+              'baseModel': 'eco',
+              'modelOptions': [
+                {
+                  'id': 'eco',
+                  'name': 'Economy',
+                  'thoughtLevels': ['brief', 'regular', 'intensive'],
+                },
+              ],
+              'thoughtLevel': 'brief',
+              'thoughtLevels': ['brief', 'regular', 'intensive'],
+              'permissionModes': ['default', 'plan'],
+            },
+          }),
+          sessionId: 'acp',
+        );
+        await tester.pumpWidget(_wrap(chat));
+        await tester.pump(const Duration(milliseconds: 100));
+        bridge.sentMessages.clear();
+        expect(chat.acpSettingsProvisional, isFalse);
+        expect(
+          find.byType(PermissionModeChip),
+          provider.supportsPermissionMode ? findsOneWidget : findsNothing,
+        );
+        expect(find.byType(ClaudeModelChip), findsNothing);
+        await tester.tap(find.byKey(ValueKey('${provider.value}_model_chip')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('session_settings_permission_row')),
+          provider.supportsPermissionMode ? findsOneWidget : findsNothing,
+        );
+        await tester.tap(
+          find.byKey(ValueKey('${provider.value}_settings_effort_slider')),
+        );
+        await tester.pumpAndSettle();
+        expect(_decode(bridge.sentMessages.single), {
+          'type': 'set_provider_settings',
+          'sessionId': 'acp',
+          'thoughtLevel': 'regular',
+        });
+        expect(chat.state.acpSettings?.thoughtLevel, 'regular');
+        bridge.emitMessage(
+          const ErrorMessage(
+            errorCode: 'unsupported_message',
+            message: 'set_provider_settings',
+          ),
+          sessionId: 'acp',
+        );
+        await tester.pumpAndSettle();
+        expect(chat.state.acpSettings?.thoughtLevel, 'brief');
+      },
+    );
+  }
 
   group('antigravity mode bar', () {
     late ChatSessionCubit antigravityCubit;

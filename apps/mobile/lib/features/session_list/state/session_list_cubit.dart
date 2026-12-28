@@ -924,7 +924,7 @@ class SessionListCubit extends Cubit<SessionListState> {
           (session) =>
               session.workspaceGroupKey == projectPath &&
               !_bridge.isPinnedRecentExtra(session) &&
-              !_bridge.isMergedAntigravityRecent(session),
+              !_bridge.isMergedOptionalRecent(session),
         )
         .length;
     final currentLimit =

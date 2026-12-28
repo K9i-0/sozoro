@@ -364,7 +364,7 @@ PermissionMode antigravityStartPermissionMode(
   return modes.contains(mode) ? mode! : PermissionMode.defaultMode;
 }
 
-PermissionMode? _antigravityPermissionMode(Object? raw) => switch (raw) {
+PermissionMode? _acpPermissionMode(Object? raw) => switch (raw) {
   'default' => PermissionMode.defaultMode,
   'acceptEdits' => PermissionMode.acceptEdits,
   'auto' => PermissionMode.auto,
@@ -374,7 +374,7 @@ PermissionMode? _antigravityPermissionMode(Object? raw) => switch (raw) {
 };
 
 /// Short label for a thinking level id (`xhigh` -> `XHigh`).
-String antigravityThoughtLevelLabel(String level) => switch (level) {
+String acpThoughtLevelLabel(String level) => switch (level) {
   'minimal' => 'Minimal',
   'low' => 'Low',
   'medium' => 'Medium',
@@ -383,6 +383,9 @@ String antigravityThoughtLevelLabel(String level) => switch (level) {
   'max' => 'Max',
   _ => level,
 };
+
+String antigravityThoughtLevelLabel(String level) =>
+    acpThoughtLevelLabel(level);
 
 /// A provider catalog or a live session's complete settings snapshot.
 /// Older v1 Bridges use `antigravity` and `antigravitySettings` for the same data.
@@ -460,10 +463,10 @@ class AcpSettings {
         for (final level in _acpList(json['thoughtLevels']))
           if (level is String && level.isNotEmpty) level,
       ],
-      permissionMode: _antigravityPermissionMode(json['permissionMode']),
+      permissionMode: _acpPermissionMode(json['permissionMode']),
       permissionModes: [
         for (final entry in _acpList(json['permissionModes']))
-          ?_antigravityPermissionMode(entry),
+          ?_acpPermissionMode(entry),
       ],
       authMode: text(json['authMode']),
       tierName: tier is Map ? text(tier['name']) : null,
@@ -482,6 +485,16 @@ class AcpSettings {
   List<PermissionMode> get selectablePermissionModes => permissionModes.isEmpty
       ? defaultAntigravityPermissionModes
       : permissionModes;
+
+  List<PermissionMode> permissionModesFor(Provider provider) {
+    if (!provider.isOptional || !provider.supportsPermissionMode)
+      return const [];
+    return provider == Provider.antigravity
+        ? selectablePermissionModes
+        : permissionModes;
+  }
+
+  bool get hasModels => models.isNotEmpty || hasModelOptions;
 
   /// Whether the Bridge reports model families and thinking levels apart.
   bool get hasModelOptions => modelOptions.isNotEmpty;
@@ -525,7 +538,7 @@ class AcpSettings {
     final level = thoughtLevel;
     return level == null || !thoughtLevels.contains(level)
         ? family
-        : '$family · ${antigravityThoughtLevelLabel(level)}';
+        : '$family · ${acpThoughtLevelLabel(level)}';
   }
 
   /// What a session just asked for shows until the agent reports its own
@@ -538,7 +551,7 @@ class AcpSettings {
   }) {
     AcpModelOption? family;
     for (final option in modelOptions) {
-      if (option.id == (model ?? baseModel)) family = option;
+      if (option.id == (model ?? baseModel ?? this.model)) family = option;
     }
     if (family == null) {
       return copyWith(

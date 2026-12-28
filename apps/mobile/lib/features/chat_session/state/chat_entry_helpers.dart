@@ -324,11 +324,19 @@ bool isPermissionModeFailure(ErrorMessage msg) {
       );
 }
 
-bool isAntigravityModelFailure(ErrorMessage msg) {
-  return msg.errorCode == 'set_antigravity_model_rejected' ||
-      msg.errorCode == 'set_antigravity_model_unsupported';
-  // A rejected `set_antigravity_settings` needs no rollback here: the
-  // Bridge sends the session's real settings right after the error.
+bool isAcpSettingsFailure(ErrorMessage msg) {
+  const actions = {
+    'set_provider_settings',
+    'set_antigravity_model',
+    'set_antigravity_settings',
+  };
+  if (msg.errorCode == 'unsupported_message')
+    return actions.contains(msg.message);
+  return actions.any(
+    (action) =>
+        msg.errorCode == '${action}_rejected' ||
+        msg.errorCode == '${action}_unsupported',
+  );
 }
 
 bool isSandboxModeFailure(ErrorMessage msg) {

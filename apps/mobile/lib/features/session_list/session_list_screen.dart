@@ -150,30 +150,43 @@ String shortenPath(String path) {
 bool autoRenameForProvider(SettingsState settings, Provider provider) =>
     provider == Provider.codex && settings.autoRenameCodexSessions;
 
-/// Optional CLIs start with shared project and worktree fields only. Agent
-/// options are opt-in, so a new CLI never inherits Claude or Codex settings.
+/// Only use a mode the optional provider and its account support.
+PermissionMode? _acpStartMode(
+  NewSessionParams params,
+  List<PermissionMode>? available,
+) {
+  if (!params.provider.supportsPermissionMode) return null;
+  if (params.provider == Provider.antigravity) {
+    return antigravityStartPermissionMode(
+      params.permissionMode,
+      available: available,
+    );
+  }
+  return available?.contains(params.permissionMode) == true
+      ? params.permissionMode
+      : null;
+}
+
 ClientMessage _optionalCliStartMessage(
   NewSessionParams params, {
   String? initialPrompt,
   String? projectName,
-  List<PermissionMode>? antigravityPermissionModes,
+  List<PermissionMode>? permissionModes,
+  required bool supportsAcpProviders,
   required String requestId,
 }) {
-  final antigravity = params.provider == Provider.antigravity;
+  final legacy =
+      params.provider == Provider.antigravity && !supportsAcpProviders;
   return ClientMessage.start(
     params.projectPath,
     initialPrompt: initialPrompt?.isNotEmpty == true ? initialPrompt : null,
     projectId: params.projectId,
     projectName: projectName,
     workspaceKind: params.workspaceKind,
-    permissionMode: antigravity
-        ? antigravityStartPermissionMode(
-            params.permissionMode,
-            available: antigravityPermissionModes,
-          ).value
-        : null,
-    model: antigravity ? params.antigravityModel : null,
-    effort: antigravity ? params.antigravityThoughtLevel : null,
+    permissionMode: _acpStartMode(params, permissionModes)?.value,
+    model: params.acpModel,
+    thoughtLevel: legacy ? null : params.acpThoughtLevel,
+    effort: legacy ? params.acpThoughtLevel : null,
     additionalWritableRoots: params.additionalWritableRoots.isEmpty
         ? null
         : params.additionalWritableRoots,
@@ -187,13 +200,15 @@ ClientMessage _optionalCliStartMessage(
 
 /// `start` for a new session with [result], for any provider.
 ///
-/// [antigravityPermissionModes] is the account's list from the Bridge, when
-/// known. A mode outside that list falls back to the default.
+/// [acpPermissionModes] is the current account's list from the Bridge.
+/// Older callers may still pass [antigravityPermissionModes].
 ClientMessage sessionStartMessage(
   NewSessionParams result, {
   String? initialPrompt,
   String? projectName,
   required bool autoRename,
+  bool supportsAcpProviders = false,
+  List<PermissionMode>? acpPermissionModes,
   List<PermissionMode>? antigravityPermissionModes,
   required String requestId,
 }) {
@@ -209,9 +224,12 @@ ClientMessage sessionStartMessage(
           result,
           initialPrompt: initialPrompt,
           projectName: projectName,
-          // Without the catalog a newer Bridge still checks the mode
-          // itself and falls back to default.
-          antigravityPermissionModes: antigravityPermissionModes,
+          supportsAcpProviders: supportsAcpProviders,
+          permissionModes:
+              acpPermissionModes ??
+              (result.provider == Provider.antigravity
+                  ? antigravityPermissionModes
+                  : null),
           requestId: requestId,
         )
       : ClientMessage.start(
@@ -308,12 +326,20 @@ ClientMessage sessionStartMessage(
         );
 }
 
-/// The Antigravity permission modes `start` may ask for: the account's list
-/// when the Bridge has reported it, every mode when it will, and null for a
-/// Bridge that does not report it at all.
-List<PermissionMode>? antigravityStartPermissionModes(BridgeService bridge) =>
-    bridge.antigravityCatalog?.selectablePermissionModes ??
-    (bridge.supportsAntigravityCatalog ? PermissionMode.values : null);
+List<PermissionMode>? acpStartPermissionModes(
+  BridgeService bridge,
+  Provider provider,
+) {
+  if (!provider.isOptional || !provider.supportsPermissionMode) return null;
+  final catalog = bridge.providerCatalog(provider);
+  if (catalog != null) return catalog.permissionModesFor(provider);
+  // Antigravity validates the requested mode at startup on catalog-capable
+  // Bridges. Older Bridges only support the safe fixed set.
+  return provider == Provider.antigravity &&
+          bridge.supportsProviderCatalog(provider)
+      ? PermissionMode.values
+      : null;
+}
 
 /// Route of the chat screen for a session of [provider].
 ///
@@ -1451,29 +1477,27 @@ class _SessionListScreenState extends State<SessionListScreen>
     _pendingResumeWorkspace = workspace;
     _pendingResumeSessionId = null;
     _pendingResumeRequestId = null;
+    final permissionModes = acpStartPermissionModes(bridge, result.provider);
     bridge.send(
       sessionStartMessage(
         result,
         initialPrompt: initialPrompt,
         projectName: workspace?.projectName,
         autoRename: autoRenameForProvider(settings, result.provider),
-        antigravityPermissionModes: antigravityStartPermissionModes(bridge),
+        supportsAcpProviders: bridge.supportsAcpProviders,
+        acpPermissionModes: permissionModes,
         requestId: pendingId,
       ),
     );
-    final antigravityCatalog = bridge.antigravityCatalog;
-    if (!isOffline &&
-        result.provider == Provider.antigravity &&
-        antigravityCatalog != null) {
-      bridge.rememberAntigravityStartSettings(
+    final catalog = bridge.providerCatalog(result.provider);
+    if (!isOffline && result.provider.isOptional && catalog != null) {
+      bridge.rememberAcpStartSettings(
+        result.provider,
         pendingId,
-        antigravityCatalog.forNewSession(
-          model: result.antigravityModel,
-          thoughtLevel: result.antigravityThoughtLevel,
-          permissionMode: antigravityStartPermissionMode(
-            result.permissionMode,
-            available: antigravityStartPermissionModes(bridge),
-          ),
+        catalog.forNewSession(
+          model: result.acpModel,
+          thoughtLevel: result.acpThoughtLevel,
+          permissionMode: _acpStartMode(result, permissionModes),
         ),
       );
     }

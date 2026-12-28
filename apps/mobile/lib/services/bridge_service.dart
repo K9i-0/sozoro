@@ -307,22 +307,115 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsAntigravityPermissions =>
       _protocolCapabilities.contains('antigravity_permissions_v1');
 
-  /// What a new Antigravity session offers, as last reported by the Bridge.
-  AntigravitySettings? get antigravityCatalog => _antigravityCatalog;
-  AntigravitySettings? _antigravityCatalog;
-  bool _antigravityCatalogRequested = false;
+  /// The generic ACP wire format and each CLI's availability are advertised
+  /// separately. Older Bridges can still report Antigravity's v2 catalog.
+  bool get supportsAcpProviders =>
+      _protocolCapabilities.contains('acp_providers_v1');
 
-  /// Emits whenever [antigravityCatalog] is answered (also with an error).
+  bool supportsProviderCatalog(Provider provider) =>
+      provider.isOptional &&
+      (supportsAcpProviders
+          ? supportsProvider(provider)
+          : provider == Provider.antigravity && supportsAntigravityCatalog);
+
+  final _providerCatalogs = <Provider, AcpSettings>{};
+  final _prefetchedCatalogs = <Provider>{};
+  final _pendingCatalogs = <Provider, String>{};
+  int _nextCatalogRequestId = 0;
+  final _providerCatalogController =
+      StreamController<ProviderCatalogMessage>.broadcast();
+
+  AcpSettings? providerCatalog(Provider provider) =>
+      provider == Provider.antigravity
+      ? antigravityCatalog
+      : _providerCatalogs[provider];
+
+  Stream<ProviderCatalogMessage> providerCatalogResultsFor(Provider provider) =>
+      provider == Provider.antigravity && !supportsAcpProviders
+      ? antigravityCatalogResults
+      : _providerCatalogController.stream.where(
+          (msg) => msg.provider == provider,
+        );
+
+  void requestProviderCatalog(Provider provider) {
+    if (!supportsProviderCatalog(provider)) return;
+    if (!supportsAcpProviders) {
+      requestAntigravityCatalog();
+      return;
+    }
+    // An open picker and the background prefetch can await the same answer.
+    if (_pendingCatalogs.containsKey(provider)) return;
+    final requestId = 'catalog-${++_nextCatalogRequestId}';
+    _pendingCatalogs[provider] = requestId;
+    send(ClientMessage.getProviderCatalog(provider, requestId: requestId));
+  }
+
+  // Compatibility API for Antigravity-specific features such as bot settings.
+  AntigravitySettings? get antigravityCatalog =>
+      _providerCatalogs[Provider.antigravity];
+
   Stream<AntigravityCatalogMessage> get antigravityCatalogResults =>
-      _antigravityCatalogController.stream;
-  final _antigravityCatalogController =
-      StreamController<AntigravityCatalogMessage>.broadcast();
+      _providerCatalogController.stream
+          .where((msg) => msg.provider == Provider.antigravity)
+          .map(
+            (msg) => AntigravityCatalogMessage(
+              requestId: msg.requestId,
+              catalog: msg.catalog,
+              error: msg.error,
+            ),
+          );
 
-  /// Asks the Bridge for the Antigravity catalog. It reads it without sending
-  /// a prompt, and answers on [antigravityCatalogResults].
   void requestAntigravityCatalog() {
-    if (!supportsAntigravityCatalog) return;
-    send(ClientMessage.getAntigravityCatalog());
+    if (supportsAcpProviders) {
+      requestProviderCatalog(Provider.antigravity);
+    } else if (supportsAntigravityCatalog) {
+      send(ClientMessage.getAntigravityCatalog());
+    }
+  }
+
+  void _updateProviderCatalogs(Map<Provider, AcpSettings> catalogs) {
+    for (final provider in Provider.optional) {
+      if (!supportsProviderCatalog(provider)) {
+        _providerCatalogs.remove(provider);
+        _prefetchedCatalogs.remove(provider);
+        _pendingCatalogs.remove(provider);
+        continue;
+      }
+      final cached = catalogs[provider];
+      if (cached != null && cached != _providerCatalogs[provider]) {
+        _providerCatalogs[provider] = cached;
+        _providerCatalogController.add(
+          ProviderCatalogMessage(provider: provider, catalog: cached),
+        );
+      }
+      // Avoid starting another process on every session list broadcast.
+      if (cached == null &&
+          !_providerCatalogs.containsKey(provider) &&
+          _prefetchedCatalogs.add(provider)) {
+        requestProviderCatalog(provider);
+      }
+    }
+  }
+
+  void _receiveProviderCatalog(ProviderCatalogMessage msg) {
+    final provider = msg.provider;
+    if (provider == null || !supportsProviderCatalog(provider)) return;
+    final pending = _pendingCatalogs[provider];
+    if (msg.requestId != null &&
+        msg.requestId!.startsWith('catalog-') &&
+        pending != msg.requestId) {
+      return;
+    }
+    _pendingCatalogs.remove(provider);
+    final catalog = msg.catalog;
+    if (catalog != null) _providerCatalogs[provider] = catalog;
+    _providerCatalogController.add(msg);
+  }
+
+  void _clearProviderCatalogs() {
+    _providerCatalogs.clear();
+    _prefetchedCatalogs.clear();
+    _pendingCatalogs.clear();
   }
 
   void retainSessionHistory(String sessionId) {
@@ -1210,8 +1303,7 @@ class BridgeService implements BridgeServiceBase {
     _channel?.sink.close();
     _channel = null;
     _lastUsageResult = null;
-    _antigravityCatalog = null;
-    _antigravityCatalogRequested = false;
+    _clearProviderCatalogs();
     _promptHistoryBridgeId = null;
     if (isBridgeSwitch) {
       _hasConnectedToCurrentBridge = false;
@@ -1367,6 +1459,7 @@ class BridgeService implements BridgeServiceBase {
                 _codexAutoReviewDisabled = codexAutoReviewDisabled;
                 _bridgeVersion = bridgeVersion;
                 _protocolCapabilities = protocolCapabilities;
+                _updateProviderCatalogs(msg.providerCatalogs);
                 _sessions = _applyLocalDeliveryPendingInputs(sessions);
                 _clearPendingSessionActionsForSessions(_sessions);
                 // Publish after capabilities and model catalogs are updated so
@@ -1385,14 +1478,6 @@ class BridgeService implements BridgeServiceBase {
                 }
                 if (_publishProviderAvailability()) {
                   recentCapabilitiesChanged = true;
-                }
-                // Ask ahead of the new-session sheet: the Bridge needs a few
-                // seconds to read the catalog the first time.
-                if (_antigravityCatalog == null &&
-                    !_antigravityCatalogRequested &&
-                    supportsAntigravityCatalog) {
-                  _antigravityCatalogRequested = true;
-                  requestAntigravityCatalog();
                 }
                 if (!supportsPerformanceMode) {
                   _applyDeliveryMode(supported: false);
@@ -1531,9 +1616,8 @@ class BridgeService implements BridgeServiceBase {
               case UsageResultMessage():
                 _lastUsageResult = msg;
                 _usageController.add(msg);
-              case AntigravityCatalogMessage(:final catalog):
-                if (catalog != null) _antigravityCatalog = catalog;
-                _antigravityCatalogController.add(msg);
+              case ProviderCatalogMessage():
+                _receiveProviderCatalog(msg);
               case RecordingListMessage():
                 _recordingListController.add(msg);
               case RecordingContentMessage():
@@ -1732,6 +1816,22 @@ class BridgeService implements BridgeServiceBase {
                     _fallbackPendingHistoryDeltaRequests();
                   }
                   if (msg.errorCode == 'unsupported_message' &&
+                      message == 'get_provider_catalog') {
+                    // A Bridge that lost the capability mid-request may not
+                    // echo a requestId. Release all matching picker waiters.
+                    for (final request in _pendingCatalogs.entries.toList()) {
+                      if (msg.requestId == null ||
+                          msg.requestId == request.value) {
+                        _receiveProviderCatalog(
+                          ProviderCatalogMessage(
+                            provider: request.key,
+                            requestId: request.value,
+                            error: msg.errorCode,
+                          ),
+                        );
+                      }
+                    }
+                  } else if (msg.errorCode == 'unsupported_message' &&
                       message == 'resolve_session_link') {
                     _completePendingSessionLinkResolutionsAsUnsupported();
                   } else if (msg.errorCode == 'unsupported_message' &&
@@ -1911,21 +2011,32 @@ class BridgeService implements BridgeServiceBase {
     }
   }
 
-  /// Settings a new Antigravity session was asked to start with, by the
-  /// request id of its `start`. The chat shows them while the agent starts.
-  final _antigravityStartSettings = <String, AntigravitySettings>{};
+  /// Selection shown until the new process reports its actual settings.
+  final _acpStartSettings = <(Provider, String), AcpSettings>{};
+
+  void rememberAcpStartSettings(
+    Provider provider,
+    String requestId,
+    AcpSettings settings,
+  ) {
+    if (!provider.isOptional) return;
+    _acpStartSettings[(provider, requestId)] = settings;
+    // Abandoned starts may never open a chat.
+    if (_acpStartSettings.length > 16) {
+      _acpStartSettings.remove(_acpStartSettings.keys.first);
+    }
+  }
+
+  AcpSettings? takeAcpStartSettings(Provider provider, String requestId) =>
+      _acpStartSettings.remove((provider, requestId));
 
   void rememberAntigravityStartSettings(
     String requestId,
     AntigravitySettings settings,
-  ) {
-    _antigravityStartSettings
-      ..clear()
-      ..[requestId] = settings;
-  }
+  ) => rememberAcpStartSettings(Provider.antigravity, requestId, settings);
 
   AntigravitySettings? takeAntigravityStartSettings(String requestId) =>
-      _antigravityStartSettings.remove(requestId);
+      takeAcpStartSettings(Provider.antigravity, requestId);
 
   /// Returns and forgets an error that already answered [requestId].
   ErrorMessage? takeRequestError(String requestId) =>
@@ -2242,8 +2353,8 @@ class BridgeService implements BridgeServiceBase {
     _protocolCapabilities = const {};
     _promptHistoryBridgeId = null;
     _lastUsageResult = null;
-    _antigravityCatalog = null;
-    _antigravityCatalogRequested = false;
+    _clearProviderCatalogs();
+    _acpStartSettings.clear();
     _pendingHistoryDeltaSinceSeq.clear();
     _inFlightNonReplayableToolActions.clear();
     _pendingLiveToolResponses.clear();
@@ -4061,9 +4172,13 @@ class BridgeService implements BridgeServiceBase {
       // reconnecting): the filters were dropped, so ask again once known.
       _recentFiltersPendingCapabilities = true;
     }
-    // Antigravity conversations join the unfiltered listing only when asked
-    // for; the Bridge advertises them when the CLI is installed.
+    // Keep the legacy opt-in for Antigravity on both generations of Bridge.
     final includeAntigravity = provider == null && supportsAntigravity;
+    final includeProviders = [
+      if (provider == null && supportsAcpProviders)
+        for (final cli in availableOptionalProviders)
+          if (cli != Provider.antigravity) cli.value,
+    ];
     final excludeHiddenProjects =
         supportsHiddenProjects &&
         !showHiddenProjects &&
@@ -4078,6 +4193,7 @@ class BridgeService implements BridgeServiceBase {
       requestScope,
       provider,
       includeAntigravity,
+      includeProviders,
       namedOnly,
       searchQuery,
       [for (final pin in pinnedSessions) '${pin.provider}:${pin.sessionId}'],
@@ -4122,6 +4238,7 @@ class BridgeService implements BridgeServiceBase {
         requestId: requestId,
         provider: provider,
         includeAntigravity: includeAntigravity,
+        includeProviders: includeProviders,
         namedOnly: namedOnly,
         searchQuery: searchQuery,
         pinnedSessions: pinnedSessions,
@@ -4383,7 +4500,7 @@ class BridgeService implements BridgeServiceBase {
     );
   }
 
-  /// Offset of the next list page. Antigravity rows are merged into the
+  /// Offset of the next list page. Optional CLI rows are merged into the
   /// first unfiltered page only and are not part of the Claude/Codex paging,
   /// so they must not shift it.
   bool get _pagingByOrigin =>
@@ -4392,14 +4509,14 @@ class BridgeService implements BridgeServiceBase {
   int get recentSessionsPagingOffset => _pagingByOrigin
       ? _originListOffset
       : _currentProvider == null
-      ? _recentSessions.where((s) => !isMergedAntigravityRecent(s)).length
+      ? _recentSessions.where((s) => !isMergedOptionalRecent(s)).length
       : _recentSessions.length;
 
-  /// Whether [session] is an Antigravity row merged into an unfiltered list.
-  bool isMergedAntigravityRecent(RecentSession session) =>
+  /// Whether [session] is an optional CLI row merged into an unfiltered list.
+  bool isMergedOptionalRecent(RecentSession session) =>
       !_pagingByOrigin &&
       _currentProvider == null &&
-      session.provider == Provider.antigravity.value;
+      Provider.fromValue(session.provider)?.isOptional == true;
 
   /// Load the next page of recent sessions (append mode).
   void loadMoreRecentSessions({
@@ -5902,18 +6019,18 @@ class BridgeService implements BridgeServiceBase {
     if (idx < 0) return;
     final current = _sessions[idx];
     final codexModel = sanitizeCodexModelName(message.model);
-    final antigravityMode = message.antigravity?.permissionMode;
+    final acpMode = message.acpSettings?.permissionMode;
     _sessions = List.of(_sessions)
       ..[idx] = current.copyWith(
         permissionMode:
-            antigravityMode?.value ??
-            message.permissionMode ??
-            current.permissionMode,
+            acpMode?.value ?? message.permissionMode ?? current.permissionMode,
         executionMode: message.executionMode ?? current.executionMode,
-        planMode: antigravityMode != null
-            ? antigravityMode == PermissionMode.plan
+        planMode: acpMode != null
+            ? acpMode == PermissionMode.plan
             : (message.planMode ?? current.planMode),
-        model: message.provider == Provider.claude.value ? message.model : null,
+        model: message.provider == Provider.claude.value
+            ? message.model
+            : message.acpSettings?.model,
         codexApprovalPolicy: resolveCodexApprovalPolicy(
           approvalPolicy: message.approvalPolicy ?? current.codexApprovalPolicy,
           executionMode: message.executionMode ?? current.executionMode,
@@ -5938,7 +6055,7 @@ class BridgeService implements BridgeServiceBase {
         codexNetworkAccessEnabled:
             message.networkAccessEnabled ?? current.codexNetworkAccessEnabled,
         codexWebSearchMode: message.webSearchMode ?? current.codexWebSearchMode,
-        antigravitySettings: message.antigravity,
+        acpSettings: message.acpSettings,
       );
     _publishSessionList();
   }
@@ -6439,7 +6556,7 @@ class BridgeService implements BridgeServiceBase {
     _offlinePendingActionsController.close();
     _debugBundleController.close();
     _usageController.close();
-    _antigravityCatalogController.close();
+    _providerCatalogController.close();
     _backupResultController.close();
     _restoreResultController.close();
     _backupInfoController.close();

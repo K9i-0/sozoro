@@ -13,7 +13,7 @@ import '../../../services/bridge_service.dart';
 import '../../../utils/model_filter.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../widgets/desktop_option_palette.dart';
-import '../../../widgets/antigravity_model_options_panel.dart';
+import '../../../widgets/acp_model_options_panel.dart';
 import '../../../widgets/frosted_composer.dart';
 import '../../../theme/app_theme.dart';
 import '../../../theme/provider_style.dart';
@@ -84,7 +84,7 @@ class SessionModeBar extends StatelessWidget {
         s.sandboxMode,
         s.permissionMode,
         cubit.isCodex,
-        cubit.isAntigravity,
+        cubit.supportsAcpSettings,
         cubit.effectiveProvider,
         cubit.supportsClaudeSessionSettings,
         cubit.supportsSandboxToggle,
@@ -98,7 +98,7 @@ class SessionModeBar extends StatelessWidget {
         s.claudeEffort,
         s.claudeFastMode,
         s.claudeUltracode,
-        s.antigravitySettings,
+        s.acpSettings,
         cubit.codexModels.length,
         cubit.claudeModels.length,
         cubit.claudeModelOptions.length,
@@ -109,8 +109,16 @@ class SessionModeBar extends StatelessWidget {
     assert(modeBarSlice.hashCode >= 0 || modeBarSlice.hashCode < 0);
 
     final provider = chatCubit.effectiveProvider;
-    if (!chatCubit.isCodex && !provider.supportsPermissionMode) {
-      return _ModeBarModelLabel(provider: provider, label: provider.label);
+    final hasPermissionMode = chatCubit.selectablePermissionModes.isNotEmpty;
+    final acpSettings = chatCubit.supportsAcpSettings
+        ? chatCubit.state.acpSettings
+        : null;
+    final hasAcpModelChip = acpSettings != null && acpSettings.hasModels;
+    if (!chatCubit.isCodex && !hasPermissionMode && !hasAcpModelChip) {
+      return _ModeBarModelLabel(
+        provider: provider,
+        label: acpSettings?.modelSummary ?? provider.label,
+      );
     }
     final settingsSlice = modelPickerStyle != null && enabledModels != null
         ? null
@@ -132,9 +140,6 @@ class SessionModeBar extends StatelessWidget {
     final sandboxMode = chatCubit.state.sandboxMode;
     final permissionMode = chatCubit.state.permissionMode;
     final isCodex = chatCubit.isCodex;
-    final antigravitySettings = chatCubit.isAntigravity
-        ? chatCubit.state.antigravitySettings
-        : null;
     final codexModel = isCodex ? _currentCodexModel(chatCubit) : null;
     final codexReasoningEffort = codexModel == null
         ? null
@@ -142,8 +147,6 @@ class SessionModeBar extends StatelessWidget {
             chatCubit.state.codexModelReasoningEffort,
             _codexReasoningEffortsForModel(context, codexModel),
           );
-    final hasAntigravityModelChip =
-        antigravitySettings != null && antigravitySettings.models.isNotEmpty;
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final useBlur = shouldUseLiveBackdropBlur(context);
@@ -159,8 +162,8 @@ class SessionModeBar extends StatelessWidget {
           enabledModels: effectiveModels,
           onBeforeRestart: onBeforeRestart,
         );
-      } else if (chatCubit.isAntigravity) {
-        showAntigravityModelMenu(
+      } else if (provider.isOptional) {
+        showAcpModelMenu(
           context,
           chatCubit,
           modelPickerStyle: effectivePickerStyle,
@@ -218,7 +221,9 @@ class SessionModeBar extends StatelessWidget {
         // hit one by one, so every setting is changed in the sheet.
         child: InkWell(
           key: const ValueKey('session_mode_bar_button'),
-          onTap: openSettings,
+          onTap: !hasPermissionMode && chatCubit.acpSettingsProvisional
+              ? null
+              : openSettings,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
             child: Row(
@@ -246,11 +251,12 @@ class SessionModeBar extends StatelessWidget {
                     fastMode: chatCubit.state.claudeFastMode,
                     ultracode: chatCubit.state.claudeUltracode,
                   )
-                else if (hasAntigravityModelChip)
-                  AntigravityModelChip(
-                    key: const ValueKey('antigravity_model_chip'),
+                else if (hasAcpModelChip)
+                  AcpModelChip(
+                    provider: provider,
+                    key: ValueKey('${provider.value}_model_chip'),
                     label:
-                        antigravitySettings.modelSummary ??
+                        acpSettings.modelSummary ??
                         AppLocalizations.of(context).model,
                   )
                 else
@@ -261,19 +267,20 @@ class SessionModeBar extends StatelessWidget {
                       child: _ModeBarProviderMark(chatCubit.effectiveProvider),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 2,
-                    vertical: 4,
-                  ),
-                  child: SizedBox(
-                    width: 1,
-                    height: 14,
-                    child: ColoredBox(
-                      color: cs.outlineVariant.withValues(alpha: 0.4),
+                if (isCodex || hasPermissionMode)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 4,
+                    ),
+                    child: SizedBox(
+                      width: 1,
+                      height: 14,
+                      child: ColoredBox(
+                        color: cs.outlineVariant.withValues(alpha: 0.4),
+                      ),
                     ),
                   ),
-                ),
                 if (isCodex) ...[
                   PlanModeChip(enabled: planMode),
                   ExecutionModeChip(
@@ -284,7 +291,7 @@ class SessionModeBar extends StatelessWidget {
                     codexPermissionsMode: chatCubit.state.codexPermissionsMode,
                     provider: chatCubit.provider,
                   ),
-                ] else
+                ] else if (hasPermissionMode)
                   PermissionModeChip(
                     key: const ValueKey('permission_mode_chip'),
                     currentMode: permissionMode,
@@ -761,11 +768,11 @@ void showClaudeSettingsMenu(
   );
 }
 
-/// Settings sheet of an Antigravity session. Lists the models the Bridge
+/// Settings sheet of an ACP session. Lists the models the Bridge
 /// reported for this account and follows the Bridge's confirmed value, so a
 /// rejected switch shows the model that is really in use. While the session
 /// starts, or when no model is known, only the run settings are offered.
-void showAntigravityModelMenu(
+void showAcpModelMenu(
   BuildContext context,
   ChatSessionCubit chatCubit, {
   ModelPickerStyle modelPickerStyle = ModelPickerStyle.bottomSheet,
@@ -780,8 +787,7 @@ void showAntigravityModelMenu(
       // The status is watched too: a starting session takes no model change,
       // and that ends without the settings themselves changing.
       buildWhen: (prev, next) =>
-          prev.antigravitySettings != next.antigravitySettings ||
-          prev.status != next.status,
+          prev.acpSettings != next.acpSettings || prev.status != next.status,
       builder: (sheetContext, state) {
         final runSettings = SessionRunSettingsSection(
           chatCubit: chatCubit,
@@ -789,35 +795,38 @@ void showAntigravityModelMenu(
           onBeforeRestart: onBeforeRestart,
           showDivider: false,
         );
-        final settings = state.antigravitySettings;
-        if (chatCubit.antigravitySettingsProvisional ||
+        final settings = state.acpSettings;
+        if (chatCubit.acpSettingsProvisional ||
             settings == null ||
-            settings.models.isEmpty) {
+            !settings.hasModels) {
           return _RunSettingsOnlySheetBody(child: runSettings);
         }
-        return AntigravityModelSheet(
+        return AcpModelSheet(
+          provider: chatCubit.effectiveProvider,
           settings: settings,
           modelPickerStyle: modelPickerStyle,
           enabledModels: enabledModels,
-          footer: SessionRunSettingsSection(
-            chatCubit: chatCubit,
-            menuContext: context,
-            onBeforeRestart: onBeforeRestart,
-          ),
+          footer: chatCubit.selectablePermissionModes.isEmpty
+              ? null
+              : SessionRunSettingsSection(
+                  chatCubit: chatCubit,
+                  menuContext: context,
+                  onBeforeRestart: onBeforeRestart,
+                ),
           onSelected: (model) {
             Navigator.pop(sheetContext);
-            if (model.id == state.antigravitySettings?.model) return;
+            if (model.id == state.acpSettings?.model) return;
             HapticFeedback.lightImpact();
-            chatCubit.setAntigravityModel(model.id);
+            chatCubit.setProviderModel(model.id);
           },
           // The sheet stays open after these, so the level can follow the model.
           onFamilySelected: (family) {
             HapticFeedback.lightImpact();
-            chatCubit.setAntigravitySettings(model: family.id);
+            chatCubit.setProviderSettings(model: family.id);
           },
           onThoughtLevelSelected: (level) {
             HapticFeedback.lightImpact();
-            chatCubit.setAntigravitySettings(thoughtLevel: level);
+            chatCubit.setProviderSettings(thoughtLevel: level);
           },
         );
       },
@@ -825,22 +834,26 @@ void showAntigravityModelMenu(
   );
 }
 
-class AntigravityModelSheet extends StatelessWidget {
-  final AntigravitySettings? settings;
-  final ValueChanged<AntigravityModel> onSelected;
+typedef AntigravityModelSheet = AcpModelSheet;
+
+class AcpModelSheet extends StatelessWidget {
+  final Provider provider;
+  final AcpSettings? settings;
+  final ValueChanged<AcpModel> onSelected;
   final ModelPickerStyle modelPickerStyle;
   final Set<String> enabledModels;
 
   /// Picking a model family or a thinking level. Used instead of [onSelected]
   /// when the Bridge reports families (`antigravity_v2`).
-  final ValueChanged<AntigravityModelOption>? onFamilySelected;
+  final ValueChanged<AcpModelOption>? onFamilySelected;
   final ValueChanged<String>? onThoughtLevelSelected;
 
   /// Shown below the model controls, e.g. the session's run settings.
   final Widget? footer;
 
-  const AntigravityModelSheet({
+  const AcpModelSheet({
     super.key,
+    this.provider = Provider.antigravity,
     required this.settings,
     required this.onSelected,
     this.modelPickerStyle = ModelPickerStyle.bottomSheet,
@@ -859,11 +872,11 @@ class AntigravityModelSheet extends StatelessWidget {
         settings.hasModelOptions &&
         onFamilySelected != null &&
         onThoughtLevelSelected != null) {
-      final filteredOptions = filterEnabledModels<AntigravityModelOption>(
+      final filteredOptions = filterEnabledModels<AcpModelOption>(
         models: settings.modelOptions,
         enabledIds: enabledModels,
         idOf: (option) => option.id,
-        currentId: settings.baseModel,
+        currentId: settings.baseModel ?? settings.model,
       );
       return SafeArea(
         child: SingleChildScrollView(
@@ -871,11 +884,15 @@ class AntigravityModelSheet extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AntigravityModelOptionsPanel(
+              AcpModelOptionsPanel(
+                provider: provider,
+                keyPrefix: '${provider.value}_settings',
                 modelOptions: filteredOptions,
-                model: settings.baseModel,
+                model: settings.baseModel ?? settings.model,
                 thoughtLevel: settings.thoughtLevel,
-                thoughtLevels: settings.thoughtLevels,
+                thoughtLevels:
+                    settings.currentModelOption?.thoughtLevels ??
+                    settings.thoughtLevels,
                 modelPickerStyle: modelPickerStyle,
                 onModelSelected: onFamilySelected!,
                 onThoughtLevelSelected: onThoughtLevelSelected!,
@@ -886,8 +903,8 @@ class AntigravityModelSheet extends StatelessWidget {
         ),
       );
     }
-    final models = filterEnabledModels<AntigravityModel>(
-      models: settings?.models ?? const <AntigravityModel>[],
+    final models = filterEnabledModels<AcpModel>(
+      models: settings?.models ?? const <AcpModel>[],
       enabledIds: enabledModels,
       idOf: (model) => model.id,
       currentId: settings?.model,
@@ -917,14 +934,14 @@ class AntigravityModelSheet extends StatelessWidget {
             ),
             Flexible(
               child: ListView.builder(
-                key: const ValueKey('antigravity_model_list'),
+                key: ValueKey('${provider.value}_model_list'),
                 shrinkWrap: true,
                 itemCount: models.length,
                 itemBuilder: (context, index) {
                   final model = models[index];
                   final selected = model.id == current;
                   return ListTile(
-                    key: ValueKey('antigravity_model_option_${model.id}'),
+                    key: ValueKey('${provider.value}_model_option_${model.id}'),
                     title: Text(model.name),
                     trailing: selected
                         ? Icon(Icons.check, color: cs.tertiary, size: 20)
@@ -2066,17 +2083,21 @@ String _codexPermissionsSubtitle(
   ),
 };
 
-class AntigravityModelChip extends StatelessWidget {
+typedef AntigravityModelChip = AcpModelChip;
+
+class AcpModelChip extends StatelessWidget {
+  final Provider provider;
   final String label;
 
-  const AntigravityModelChip({super.key, required this.label});
+  const AcpModelChip({
+    super.key,
+    this.provider = Provider.antigravity,
+    required this.label,
+  });
 
   @override
-  Widget build(BuildContext context) => _ModeBarModelLabel(
-    provider: Provider.antigravity,
-    label: label,
-    maxWidth: 170,
-  );
+  Widget build(BuildContext context) =>
+      _ModeBarModelLabel(provider: provider, label: label, maxWidth: 170);
 }
 
 class ClaudeModelChip extends StatelessWidget {
