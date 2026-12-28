@@ -618,7 +618,7 @@ void main() {
       final cubit = SettingsCubit(prefs);
       addTearDown(cubit.close);
       List<NewSessionTab> agents(SettingsCubit c) => c.state.enabledSessionTabs;
-      expect(agents(cubit), selectableNewSessionTabs);
+      expect(agents(cubit), selectableNewSessionTabs.where((a) => !a.optIn));
 
       for (final agent in selectableNewSessionTabs) {
         if (agent != Provider.antigravity) {

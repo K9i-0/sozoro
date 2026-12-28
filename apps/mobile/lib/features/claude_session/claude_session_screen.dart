@@ -26,6 +26,7 @@ import '../../router/session_stack_navigation.dart';
 import '../../services/bridge_service.dart';
 import '../../services/draft_service.dart';
 import '../../utils/composer_tokens.dart';
+import '../../utils/acp_strings.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/diff_parser.dart';
@@ -1408,6 +1409,7 @@ class _ChatScreenBody extends HookWidget {
                             ),
                           ...handoffSessionMenuItems(
                             context,
+                            sessionId: sessionId,
                             current:
                                 chatSessionCubit.provider ?? Provider.claude,
                           ),
@@ -1673,13 +1675,12 @@ class _ChatScreenBody extends HookWidget {
                                 sessionId: sessionId,
                                 workspace: workspace,
                                 status: status,
-                                hintText:
-                                    context
-                                        .read<ChatSessionCubit>()
-                                        .isAntigravity
-                                    ? AppLocalizations.of(context)
-                                          .antigravityMessagePlaceholder
-                                    : null,
+                                hintText: acpMessagePlaceholder(
+                                  AppLocalizations.of(context),
+                                  context
+                                      .read<ChatSessionCubit>()
+                                      .effectiveProvider,
+                                ),
                                 onGoToLatest: goToLatest,
                                 inputController: chatInputController,
                                 inputBlocked: queuedInput != null,

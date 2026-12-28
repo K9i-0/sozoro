@@ -9,6 +9,7 @@ import '../../../models/new_session_tab.dart';
 import '../../../services/bridge_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/workspace_pane_chrome.dart';
+import '../../../widgets/fitting_segments.dart';
 import '../models/provider_model_catalog.dart';
 
 /// Shows a bottom sheet to choose which models appear in model pickers,
@@ -263,28 +264,20 @@ class _EnabledModelsBottomSheetContentState
           if (widget.agents.length > 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<Provider>(
-                  key: const ValueKey('enabled_models_provider_selector'),
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final agent in widget.agents)
-                      ButtonSegment(
-                        value: agent,
-                        label: Text(
-                          agent.label,
-                          key: ValueKey('enabled_models_tab_${agent.value}'),
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
-                      ),
-                  ],
-                  selected: {_selectedProvider},
-                  onSelectionChanged: (selection) {
-                    setState(() => _selectedProvider = selection.first);
-                  },
-                ),
+              child: FittingSegments<Provider>(
+                key: const ValueKey('enabled_models_provider_selector'),
+                options: [
+                  for (final agent in widget.agents)
+                    (
+                      value: agent,
+                      label: agent.label,
+                      labelKey: ValueKey('enabled_models_tab_${agent.value}'),
+                    ),
+                ],
+                selected: {_selectedProvider},
+                onSelectionChanged: (selection) {
+                  setState(() => _selectedProvider = selection.first);
+                },
               ),
             ),
           if (items.isNotEmpty)

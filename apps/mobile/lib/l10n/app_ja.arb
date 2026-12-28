@@ -472,6 +472,14 @@
   "permissionDefaultDescription": "標準の承認フローです",
   "permissionAutoDescription": "Claude が安全チェック付きで承認を自動処理します",
   "permissionAutoDescriptionAntigravity": "Antigravity が承認の要否を自動で判断します",
+  "permissionAutoDescriptionProvider": "{provider} が承認の要否を自動で判断します",
+  "@permissionAutoDescriptionProvider": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
   "antigravityModelAfterStartNote": "モデルはセッション開始後に切り替えられます。",
   "antigravityUsagePlanNote": "プランの残量は Antigravity 側で確認してください。コンテキスト使用量は各セッションに表示されます。",
   "antigravityUsageRefreshHint": "更新ボタンを押すと、プランの残量（5時間・週）を取得します。",
@@ -587,6 +595,14 @@
   "messagePlaceholder": "Claude にメッセージ...",
   "codexMessagePlaceholder": "Codex にメッセージ...",
   "antigravityMessagePlaceholder": "Antigravity にメッセージ...",
+  "providerMessagePlaceholder": "{provider} にメッセージ...",
+  "@providerMessagePlaceholder": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
   "queuedInputForReconnect": "再接続待ちキュー",
   "queuedInputPendingDelivery": "送信確認中",
   "queuedInputWaitingForUsageLimit": "利用上限の解除待ち · 解除時刻を確認中",
@@ -1618,6 +1634,14 @@
   "existingProject": "既存のプロジェクトで始める",
   "multiProjectStart": "マルチプロジェクトで始める",
   "multiProjectHint": "アプリとAPIなど、複数のプロジェクトをまとめてAIに扱わせます。フォルダやGitリポジトリは別々のまま、同じセッションで作業できます。",
+  "providerSingleFolderOnly": "{provider} は 1 つのフォルダで動作します。このマルチプロジェクトには別のエージェントを選んでください。",
+  "@providerSingleFolderOnly": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
   "newProjectName": "フォルダ名",
   "newProjectParent": "保存先フォルダ",
   "newProjectDescription": "作りたいもの（任意）",

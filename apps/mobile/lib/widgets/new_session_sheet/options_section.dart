@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../models/model_picker_style.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/acp_strings.dart';
 import '../acp_model_options_panel.dart';
 import '../model_picker.dart';
 import '../claude_settings_panel.dart';
@@ -22,6 +23,9 @@ class NewSessionOptionsSection extends StatelessWidget {
   final PermissionMode claudePermissionMode;
   final ValueChanged<PermissionMode> onClaudePermissionModeChanged;
   final AcpStartSelection? acp;
+
+  /// Off where a chosen model would have no effect.
+  final bool showAcpModel;
   final ValueChanged<PermissionMode> onAcpPermissionModeChanged;
   final ValueChanged<AcpModelOption> onAcpModelChanged;
   final ValueChanged<String> onAcpThoughtLevelChanged;
@@ -101,6 +105,7 @@ class NewSessionOptionsSection extends StatelessWidget {
     required this.claudePermissionMode,
     required this.onClaudePermissionModeChanged,
     required this.acp,
+    this.showAcpModel = true,
     required this.onAcpPermissionModeChanged,
     required this.onAcpModelChanged,
     required this.onAcpThoughtLevelChanged,
@@ -291,9 +296,10 @@ class NewSessionOptionsSection extends StatelessWidget {
     // -- BottomSheet helpers --
 
     String acpPermissionDescription(PermissionMode mode) =>
-        provider == Provider.antigravity && mode == PermissionMode.auto
-        ? l.permissionAutoDescriptionAntigravity
-        : permissionDescription(mode);
+        (mode == PermissionMode.auto
+            ? acpAutoModeDescription(l, provider)
+            : null) ??
+        permissionDescription(mode);
 
     void showModeSheet<T>({
       required String title,
@@ -586,7 +592,7 @@ class NewSessionOptionsSection extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          if (acp != null)
+          if (acp != null && showAcpModel)
             if (acp.modelOption case final option?) ...[
               AcpModelOptionsPanel(
                 provider: provider,

@@ -1220,6 +1220,11 @@ class AppLocalizationsJa extends AppLocalizations {
       'Antigravity が承認の要否を自動で判断します';
 
   @override
+  String permissionAutoDescriptionProvider(String provider) {
+    return '$provider が承認の要否を自動で判断します';
+  }
+
+  @override
   String get antigravityModelAfterStartNote => 'モデルはセッション開始後に切り替えられます。';
 
   @override
@@ -1441,6 +1446,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get antigravityMessagePlaceholder => 'Antigravity にメッセージ...';
+
+  @override
+  String providerMessagePlaceholder(String provider) {
+    return '$provider にメッセージ...';
+  }
 
   @override
   String get queuedInputForReconnect => '再接続待ちキュー';
@@ -3746,6 +3756,11 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get multiProjectHint =>
       'アプリとAPIなど、複数のプロジェクトをまとめてAIに扱わせます。フォルダやGitリポジトリは別々のまま、同じセッションで作業できます。';
+
+  @override
+  String providerSingleFolderOnly(String provider) {
+    return '$provider は 1 つのフォルダで動作します。このマルチプロジェクトには別のエージェントを選んでください。';
+  }
 
   @override
   String get newProjectName => 'フォルダ名';

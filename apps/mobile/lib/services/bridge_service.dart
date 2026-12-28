@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -243,10 +244,73 @@ class BridgeService implements BridgeServiceBase {
   /// Revalidate a provider already selected in a sheet or recent session.
   /// Disconnection clears capabilities, but starts and resumes can be queued.
   bool canStartOrQueueSession(Provider provider) =>
-      !isConnected || supportsProvider(provider);
+      _isTurnedOn(provider) && (!isConnected || supportsProvider(provider));
 
+  /// The optional CLIs to offer: detected by the Bridge and, for opt-in ones,
+  /// turned on in settings. A running session needs only [supportsProvider].
   Set<Provider> get availableOptionalProviders =>
-      Provider.optional.where(supportsProvider).toSet();
+      Provider.optional.where(offersProvider).toSet();
+
+  /// Whether new sessions and lists of [provider] can be offered now.
+  bool offersProvider(Provider provider) =>
+      supportsProvider(provider) && _isTurnedOn(provider);
+
+  /// A Bridge that predates an opt-in CLI rejects a whole list request that
+  /// names one of its sessions.
+  bool _canListPinsOf(String value) {
+    final provider = Provider.fromValue(value);
+    return provider == null || !provider.optIn || offersProvider(provider);
+  }
+
+  Set<Provider> _enabledOptInProviders = const {};
+
+  bool _isTurnedOn(Provider provider) =>
+      !provider.optIn || _enabledOptInProviders.contains(provider);
+
+  /// The opt-in CLIs turned on in settings. While one is off, its sessions
+  /// are not listed and the Bridge is not asked to start it for its models.
+  void setEnabledOptInProviders(Set<Provider> providers) {
+    if (setEquals(providers, _enabledOptInProviders)) return;
+    final turnedOff = _enabledOptInProviders.difference(providers);
+    _enabledOptInProviders = Set.unmodifiable(providers);
+    if (turnedOff.isNotEmpty) {
+      turnedOff.forEach(_cancelProviderCatalog);
+      _prefetchedCatalogs.removeAll(turnedOff);
+      _hideStoredSessionsOf(turnedOff);
+      unawaited(_dropQueuedStartsOfTurnedOffProviders());
+    }
+    if (!isConnected) return;
+    _updateProviderCatalogs(const {});
+    _publishProviderAvailability();
+  }
+
+  /// Without waiting for a new list, which needs a connection.
+  void _hideStoredSessionsOf(Set<Provider> providers) {
+    bool isHidden(RecentSession session) =>
+        providers.contains(Provider.fromValue(session.provider));
+    if (!_visibleRecentSessions.any(isHidden)) return;
+    _recentSessions = _recentSessions.whereNot(isHidden).toList();
+    _pinnedRecentExtras = _pinnedRecentExtras.whereNot(isHidden).toList();
+    _publishRecentSessions();
+  }
+
+  Future<void> _dropQueuedStartsOfTurnedOffProviders() async {
+    await _ensureOfflineQueueRestored();
+    if (_disposed) return;
+    if (!_messageQueue.any(_startsTurnedOffProvider) &&
+        !_flushingMessageQueue.any(_startsTurnedOffProvider)) {
+      return;
+    }
+    _messageQueue.removeWhere(_startsTurnedOffProvider);
+    _flushingMessageQueue.removeWhere(_startsTurnedOffProvider);
+    _publishOfflinePendingActions();
+    await _persistOfflinePendingMessages();
+  }
+
+  bool _startsTurnedOffProvider(ClientMessage message) {
+    final provider = message.providerToStart;
+    return provider != null && !_isTurnedOn(provider);
+  }
 
   /// A CLI was added/removed, or the first page was requested before the
   /// Bridge announced it. Read [supportsProvider] for the current value.
@@ -395,7 +459,8 @@ class BridgeService implements BridgeServiceBase {
         );
       }
       // Avoid starting another process on every session list broadcast.
-      if (cached == null &&
+      if (_isTurnedOn(provider) &&
+          cached == null &&
           !_providerCatalogs.containsKey(provider) &&
           _prefetchedCatalogs.add(provider)) {
         requestProviderCatalog(provider);
@@ -2702,6 +2767,13 @@ class BridgeService implements BridgeServiceBase {
         (_protocolCompatibility?.isCompatible ?? false)) {
       message = message.forLegacyAntigravityStart();
     }
+    if (message.type == 'get_pins' &&
+        (_protocolCompatibility?.isCompatible ?? false)) {
+      message = message.withoutPinSeedsOf({
+        for (final provider in Provider.optional)
+          if (provider.optIn && !supportsProvider(provider)) provider,
+      });
+    }
     if (message.type == 'input' &&
         (_inputBridgeIdentity == null ||
             message.originBridgeInstanceId != _inputBridgeIdentity)) {
@@ -3167,11 +3239,17 @@ class BridgeService implements BridgeServiceBase {
     }
     _inFlightPendingMessages.clear();
     var didAdd = false;
+    var didDrop = false;
     for (final message in messages) {
+      // Sent while its agent was on. Do not repeat it now that it is off.
+      if (_startsTurnedOffProvider(message)) {
+        didDrop = true;
+        continue;
+      }
       didAdd = _addQueuedMessageIfAbsent(message) || didAdd;
     }
     _publishOfflinePendingActions();
-    if (didAdd) {
+    if (didAdd || didDrop) {
       unawaited(_persistOfflinePendingMessages());
     }
   }
@@ -3194,7 +3272,9 @@ class BridgeService implements BridgeServiceBase {
   }
 
   Future<void> _flushMessageQueueAsync() async {
-    await _ensureOfflineQueueRestored();
+    // A queue saved by an earlier run can hold starts of an agent that has
+    // been turned off since.
+    await _dropQueuedStartsOfTurnedOffProviders();
     if (_disposed ||
         _messageQueue.isEmpty ||
         !isConnected ||
@@ -3223,8 +3303,9 @@ class BridgeService implements BridgeServiceBase {
       _publishOfflinePendingActions();
       for (final msg in readyToSend) {
         if (generation != _offlineQueueGeneration) return;
+        // Withdrawn while an earlier message was being sent.
+        if (!_flushingMessageQueue.contains(msg)) continue;
         if (msg.type == 'input') {
-          if (!_flushingMessageQueue.contains(msg)) continue;
           final inputKey = offlineMessageDedupeKey(msg);
           if (inputKey != null) {
             _trackInFlightInputMessage(msg);
@@ -3865,6 +3946,14 @@ class BridgeService implements BridgeServiceBase {
     if (!await _waitForConnection(deadline)) {
       return const SessionLinkResolveResult.unavailable();
     }
+    final linkedProvider = Provider.fromValue(provider);
+    if (linkedProvider != null && !_isTurnedOn(linkedProvider)) {
+      return _resolveSessionLinkOfTurnedOffProvider(
+        sessionId,
+        linkedProvider,
+        deadline,
+      );
+    }
     final initialUrl = _lastUrl;
     final initialEpoch = _connectionEpoch;
 
@@ -3973,12 +4062,56 @@ class BridgeService implements BridgeServiceBase {
     if (remaining <= Duration.zero) {
       return const SessionLinkResolveResult.unavailable();
     }
+    // It may have been turned off while the connection was away.
+    if (linkedProvider != null && !_isTurnedOn(linkedProvider)) {
+      return _resolveSessionLinkOfTurnedOffProvider(
+        sessionId,
+        linkedProvider,
+        deadline,
+      );
+    }
     final retryResult = await _requestSessionLinkResolution(
       sessionId,
       provider: provider,
       timeout: remaining,
     );
     return retryResult ?? const SessionLinkResolveResult.unavailable();
+  }
+
+  /// To look up a session that is not running, the Bridge would start the CLI.
+  /// While the CLI is turned off, only its running sessions are looked at.
+  Future<SessionLinkResolveResult> _resolveSessionLinkOfTurnedOffProvider(
+    String sessionId,
+    Provider provider,
+    DateTime deadline,
+  ) async {
+    // The first list of a connection sets this just before it is published.
+    if (_protocolCompatibility == null) {
+      final remaining = deadline.difference(DateTime.now());
+      try {
+        await sessionList.first.timeout(remaining);
+      } on TimeoutException {
+        return const SessionLinkResolveResult.unavailable();
+      } on StateError {
+        return const SessionLinkResolveResult.unavailable();
+      }
+    }
+    final running = _sessions.firstWhereOrNull(
+      (session) =>
+          session.provider == provider.value &&
+          (session.id == sessionId || session.claudeSessionId == sessionId),
+    );
+    return SessionLinkResolveResult.resolved(
+      SessionLinkResolutionMessage(
+        requestId: 'session-link-${++_nextSessionLinkRequestId}',
+        sourceSessionId: sessionId,
+        status: running == null
+            ? SessionLinkResolutionStatus.unavailable
+            : SessionLinkResolutionStatus.live,
+        bridgeSessionId: running?.id,
+        provider: provider.value,
+      ),
+    );
   }
 
   bool _prepareSessionLinkConnection() {
@@ -4198,7 +4331,10 @@ class BridgeService implements BridgeServiceBase {
     // unless they define the result set (pinned only).
     final pinnedSessions =
         extra.pinnedOnly || (requestScope != 'project' && (offset ?? 0) == 0)
-        ? _pinnedRecentSessionRefs
+        ? [
+            for (final pin in _pinnedRecentSessionRefs)
+              if (_canListPinsOf(pin.provider)) pin,
+          ]
         : const <RecentSessionRef>[];
     final projectFilters = requestScope != 'project' && projectPath == null
         ? extra.projectKeys.take(recentProjectFilterLimit).toList()

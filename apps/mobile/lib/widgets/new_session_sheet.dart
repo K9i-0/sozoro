@@ -1182,8 +1182,20 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   }
 
   bool _takesExtraRoots(Provider provider) =>
-      provider != Provider.antigravity ||
-      (widget.bridge?.supportsProviderCatalog(provider) ?? false);
+      provider.takesExtraDirectories &&
+      (provider != Provider.antigravity ||
+          (widget.bridge?.supportsProviderCatalog(provider) ?? false));
+
+  /// The CLI would work in the first folder of a multi-project only.
+  bool _isProjectTooWideFor(Provider provider) {
+    if (_selectedProjectId == null || provider.takesExtraDirectories) {
+      return false;
+    }
+    final project = _workspaceProjectsState.projects
+        .where((p) => p.id == _selectedProjectId)
+        .firstOrNull;
+    return project == null || project.secondaryPaths.isNotEmpty;
+  }
 
   NewSessionParams _buildParams() {
     final path = _pathController.text.trim();
@@ -1265,7 +1277,10 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   }
 
   void _start() {
+    // Also reached from the keyboard, past the disabled button.
     if (widget.multiProjectOnly && _selectedProjectId == null) return;
+    if (_pendingInitialWorkspaceSelection) return;
+    if (_isProjectTooWideFor(_provider)) return;
     if (!checkSessionProviderAvailability(context, widget.bridge, _provider)) {
       return;
     }
@@ -1350,7 +1365,10 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                     widget.lockProject
                 ? null
                 : _createProject,
-            onMulti: widget.bridge == null || widget.lockProject
+            onMulti:
+                widget.bridge == null ||
+                    widget.lockProject ||
+                    !pageProvider.takesExtraDirectories
                 ? null
                 : _openProjectManager,
           ),
@@ -1383,6 +1401,16 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                 );
               },
             ),
+          if (_isProjectTooWideFor(pageProvider))
+            Padding(
+              key: ValueKey('single_folder_note_${pageProvider.value}'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                AppLocalizations.of(context)
+                    .providerSingleFolderOnly(pageProvider.label),
+                style: TextStyle(fontSize: 12, color: appColors.subtleText),
+              ),
+            ),
           const Divider(indent: 16, endIndent: 16, height: 24),
           if (_selectedProjectId == null && _takesExtraRoots(pageProvider)) ...[
             const SizedBox(height: 12),
@@ -1404,6 +1432,10 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
               setState(() => _claudePermissionMode = value);
             },
             acp: acp,
+            // A stored Copilot session keeps its model when it is resumed.
+            // It can be changed in the chat.
+            showAcpModel:
+                !(widget.lockProvider && pageProvider == Provider.copilot),
             onAcpPermissionModeChanged: (value) =>
                 setState(() => acp?.selectPermissionMode(value)),
             onAcpModelChanged: (option) =>
@@ -1660,6 +1692,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                     _hasPath &&
                     (_provider != Provider.codex || _isCodexSpeedAvailable) &&
                     (!widget.multiProjectOnly || _selectedProjectId != null) &&
+                    !_isProjectTooWideFor(_provider) &&
                     !_pendingInitialWorkspaceSelection &&
                     (!_useWorktree ||
                         _worktreeMode == NewSessionWorktreeMode.createNew ||

@@ -162,7 +162,9 @@ PermissionMode? _acpStartMode(
       available: available,
     );
   }
-  return available?.contains(params.permissionMode) == true
+  // The modes are unknown while disconnected. Send the chosen one then, so
+  // that a queued start does not run in a looser mode; the Bridge checks it.
+  return available == null || available.contains(params.permissionMode)
       ? params.permissionMode
       : null;
 }
@@ -1465,8 +1467,17 @@ class _SessionListScreenState extends State<SessionListScreen>
     if (!checkSessionProviderAvailability(context, bridge, result.provider)) {
       return;
     }
-    final settings = context.read<SettingsCubit>().state;
     final workspace = _workspaceForNewSession(result);
+    // The project of a recent session can have got more folders since.
+    if (!result.provider.takesExtraDirectories &&
+        (workspace?.rootPaths.length ?? 0) > 1) {
+      AppToast.of(context).show(
+        AppLocalizations.of(context)
+            .providerSingleFolderOnly(result.provider.label),
+      );
+      return;
+    }
+    final settings = context.read<SettingsCubit>().state;
     final isOffline = !bridge.isConnected;
     final pendingId = 'pending_${DateTime.now().millisecondsSinceEpoch}';
     _clearFailedResumeCorrelation();
@@ -1884,11 +1895,12 @@ class _SessionListScreenState extends State<SessionListScreen>
       context: context,
       position: position,
       items: [
-        AdaptiveActionMenuItem(
-          value: 'rename',
-          icon: Icons.label_outline,
-          label: l.rename,
-        ),
+        if (session.canRename)
+          AdaptiveActionMenuItem(
+            value: 'rename',
+            icon: Icons.label_outline,
+            label: l.rename,
+          ),
         if (canStart)
           AdaptiveActionMenuItem(
             value: 'start_same',
@@ -1972,7 +1984,10 @@ class _SessionListScreenState extends State<SessionListScreen>
         lockProvider: true,
       );
       if (edited == null || !mounted) return;
-      await _sessionStartDefaultsStore.save(edited);
+      // The sheet does not offer Copilot's model here, so it has none to save.
+      if (edited.provider != Provider.copilot) {
+        await _sessionStartDefaultsStore.save(edited);
+      }
       _trackPendingClaudeDefaultsCorrection(edited);
       await _saveProjectCodexProfileFromParams(edited);
       if (!mounted) return;

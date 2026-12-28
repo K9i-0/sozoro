@@ -7,6 +7,7 @@ import '../../../models/messages.dart' show SessionDisplayMode;
 import '../state/recent_session_filters.dart';
 import '../state/session_list_state.dart';
 import '../../../widgets/app_toast.dart';
+import '../../../widgets/fitting_segments.dart';
 
 /// A selectable project in the recent session filters.
 typedef RecentProjectOption = ({String key, String name});
@@ -766,13 +767,15 @@ class _RecentAdvancedSearchSheetState extends State<RecentAdvancedSearchSheet> {
                   ),
                   if (widget.providerOptions.length > 1) ...[
                     label(l.recentAiTool),
-                    SegmentedButton<ProviderFilter>(
+                    FittingSegments<ProviderFilter>(
                       key: const ValueKey('advanced_search_provider'),
-                      segments: [
+                      showSelectedIcon: true,
+                      options: [
                         for (final option in widget.providerOptions)
-                          ButtonSegment(
+                          (
                             value: option,
-                            label: Text(option.provider?.label ?? l.all),
+                            label: option.provider?.label ?? l.all,
+                            labelKey: null,
                           ),
                       ],
                       selected: {_provider},

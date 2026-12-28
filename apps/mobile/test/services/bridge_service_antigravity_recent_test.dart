@@ -114,7 +114,8 @@ void main() {
   test('providers require only their own advertised capability', () async {
     final harness = await _Harness.start();
     addTearDown(harness.close);
-    final bridge = harness.bridge;
+    final bridge = harness.bridge
+      ..setEnabledOptInProviders(Provider.optional.toSet());
     expect(bridge.supportsProvider(Provider.codex), isTrue);
     expect(bridge.supportsProvider(Provider.claude), isTrue);
     expect(bridge.availableOptionalProviders, isEmpty);

@@ -15,6 +15,9 @@ class CommitCubit extends Cubit<CommitState> {
   final BridgeService _bridge;
   final String _projectPath;
   final String? _sessionId;
+
+  /// Whether the session's agent can write the commit message.
+  final bool canAutoGenerate;
   final String _consumerId = 'commit-${++_nextConsumerId}';
   String? _commitRequestId;
   String? _pushRequestId;
@@ -29,10 +32,11 @@ class CommitCubit extends Cubit<CommitState> {
     required BridgeService bridge,
     required String projectPath,
     String? sessionId,
+    this.canAutoGenerate = true,
   }) : _bridge = bridge,
        _projectPath = projectPath,
        _sessionId = sessionId,
-       super(const CommitState()) {
+       super(CommitState(autoGenerate: canAutoGenerate)) {
     _commitSub = _bridge.gitCommitResults.listen(_onCommitResult);
     _pushSub = _bridge.gitPushResults.listen(_onPushResult);
   }
@@ -72,7 +76,7 @@ class CommitCubit extends Cubit<CommitState> {
   }
 
   /// Reset to idle state (e.g. after dismissing success/error).
-  void reset() => emit(const CommitState());
+  void reset() => emit(CommitState(autoGenerate: canAutoGenerate));
 
   // ---- Internal ----
 

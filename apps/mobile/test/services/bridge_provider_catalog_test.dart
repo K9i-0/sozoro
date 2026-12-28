@@ -171,6 +171,8 @@ void main() {
       if (provider == Provider.antigravity) 'antigravity_v2',
     ];
     group(provider.value, () {
+      setUp(() => bridge.setEnabledOptInProviders({provider}));
+
       test('prefetch and an open picker share a correlated request', () async {
         await peer.announce(capabilities);
         final picker = ProviderModelCatalog(bridge);

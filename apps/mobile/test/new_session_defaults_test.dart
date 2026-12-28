@@ -11,6 +11,7 @@ import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/new_session_sheet.dart';
 import 'package:ccpocket/widgets/preview_badge.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,7 +49,11 @@ class _CatalogBridge extends BridgeService {
 }
 
 class _AcpCatalogBridge extends _CatalogBridge {
-  _AcpCatalogBridge() : super(const []);
+  _AcpCatalogBridge() : super(const []) {
+    setEnabledOptInProviders(
+      Provider.optional.where((provider) => provider.optIn).toSet(),
+    );
+  }
 
   @override
   bool get supportsAcpProviders => true;
@@ -73,6 +78,30 @@ class _AcpCatalogBridge extends _CatalogBridge {
   final requests = <Provider>[];
   @override
   void requestProviderCatalog(Provider provider) => requests.add(provider);
+}
+
+class _PendingCatalogBridge extends _AcpCatalogBridge {
+  @override
+  AcpSettings? providerCatalog(Provider provider) => null;
+}
+
+class _MultiProjectBridge extends _AcpCatalogBridge {
+  _MultiProjectBridge([this.rootPaths = const ['/repo', '/api']]);
+
+  final List<String> rootPaths;
+
+  @override
+  ProjectsMessage get projectsState => ProjectsMessage(
+    projects: [
+      WorkspaceProject(
+        id: 'p1',
+        name: 'App and API',
+        rootPaths: rootPaths,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      ),
+    ],
+  );
 }
 
 /// Bridge that knows what a new Antigravity session offers (`antigravity_v2`).
@@ -186,6 +215,21 @@ Future<void> _start(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _pressStart(WidgetTester tester) async {
+  Focus.of(tester.element(find.byType(PageView))).requestFocus();
+  await tester.pump();
+  // Which one counts depends on the machine that runs the test.
+  for (final modifier in [
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.metaLeft,
+  ]) {
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(modifier);
+  }
+  await tester.pumpAndSettle();
+}
+
 SystemMessage _created({
   String provider = 'claude',
   String projectPath = '/workspace/app',
@@ -201,6 +245,147 @@ SystemMessage _created({
 void main() {
   // Seed preferences before BridgeService starts restoring pending messages.
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('Copilot does not start in a multi-project', (tester) async {
+    final bridge = _MultiProjectBridge();
+    addTearDown(bridge.dispose);
+    var closed = false;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        projectId: 'p1',
+        workspaceKind: 'project',
+        provider: Provider.claude,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (_) => closed = true,
+    );
+    FilledButton start() => tester.widget<FilledButton>(
+      find.byKey(const ValueKey('dialog_start_button')),
+    );
+    TextButton multi() => tester.widget<TextButton>(
+      find.byKey(const ValueKey('manage_projects_button')),
+    );
+    const note = ValueKey('single_folder_note_copilot');
+    expect(start().onPressed, isNotNull);
+    expect(multi().onPressed, isNotNull);
+    expect(find.byKey(note), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('new_session_tab_copilot')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(note), findsOneWidget);
+    expect(start().onPressed, isNull);
+    expect(multi().onPressed, isNull);
+
+    // The keyboard shortcut does not get around it.
+    await _pressStart(tester);
+    expect(closed, isFalse);
+    await tester.tap(find.byKey(const ValueKey('new_session_tab_claude')));
+    await tester.pumpAndSettle();
+    await _pressStart(tester);
+    expect(closed, isTrue);
+  });
+
+  testWidgets('no start while the saved project is not known', (tester) async {
+    final bridge = _AcpCatalogBridge();
+    addTearDown(bridge.dispose);
+    var closed = false;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        projectId: 'p1',
+        workspaceKind: 'project',
+        provider: Provider.copilot,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (_) => closed = true,
+    );
+    await _pressStart(tester);
+    expect(closed, isFalse);
+  });
+
+  for (final provider in Provider.optional) {
+    testWidgets('resuming a ${provider.value} session offers what it applies', (
+      tester,
+    ) async {
+      final bridge = _AcpCatalogBridge();
+      addTearDown(bridge.dispose);
+      await _pumpSheet(
+        tester,
+        bridge: bridge,
+        initialParams: NewSessionParams(
+          projectPath: '/repo',
+          provider: provider,
+        ),
+        visibleTabs: [provider],
+        lockProvider: true,
+        onResult: (_) {},
+      );
+      final id = provider.value;
+      expect(
+        find.byKey(ValueKey('dialog_${id}_permission_mode')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('dialog_${id}_settings')),
+        provider == Provider.copilot ? findsNothing : findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('Copilot starts in a multi-project of one folder', (
+    tester,
+  ) async {
+    final bridge = _MultiProjectBridge(const ['/repo']);
+    addTearDown(bridge.dispose);
+    NewSessionParams? result;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        projectId: 'p1',
+        workspaceKind: 'project',
+        provider: Provider.copilot,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (params) => result = params,
+    );
+    expect(
+      find.byKey(const ValueKey('single_folder_note_copilot')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('dialog_start_button')));
+    await tester.pumpAndSettle();
+    expect(result?.provider, Provider.copilot);
+    expect(result?.projectId, 'p1');
+  });
+
+  testWidgets('Copilot starts in the saved mode before its modes are known', (
+    tester,
+  ) async {
+    final bridge = _PendingCatalogBridge();
+    addTearDown(bridge.dispose);
+    NewSessionParams? result;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        provider: Provider.copilot,
+        acpPermissionMode: PermissionMode.plan,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (params) => result = params,
+    );
+    await tester.tap(find.byKey(const ValueKey('dialog_start_button')));
+    await tester.pumpAndSettle();
+    expect(result?.acpPermissionMode, PermissionMode.plan);
+  });
 
   for (final provider in Provider.optional) {
     testWidgets(

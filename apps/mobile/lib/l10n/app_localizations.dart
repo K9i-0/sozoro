@@ -2360,6 +2360,12 @@ abstract class AppLocalizations {
   /// **'Antigravity が承認の要否を自動で判断します'**
   String get permissionAutoDescriptionAntigravity;
 
+  /// No description provided for @permissionAutoDescriptionProvider.
+  ///
+  /// In ja, this message translates to:
+  /// **'{provider} が承認の要否を自動で判断します'**
+  String permissionAutoDescriptionProvider(String provider);
+
   /// No description provided for @antigravityModelAfterStartNote.
   ///
   /// In ja, this message translates to:
@@ -2761,6 +2767,12 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'Antigravity にメッセージ...'**
   String get antigravityMessagePlaceholder;
+
+  /// No description provided for @providerMessagePlaceholder.
+  ///
+  /// In ja, this message translates to:
+  /// **'{provider} にメッセージ...'**
+  String providerMessagePlaceholder(String provider);
 
   /// No description provided for @queuedInputForReconnect.
   ///
@@ -6985,6 +6997,12 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'アプリとAPIなど、複数のプロジェクトをまとめてAIに扱わせます。フォルダやGitリポジトリは別々のまま、同じセッションで作業できます。'**
   String get multiProjectHint;
+
+  /// No description provided for @providerSingleFolderOnly.
+  ///
+  /// In ja, this message translates to:
+  /// **'{provider} は 1 つのフォルダで動作します。このマルチプロジェクトには別のエージェントを選んでください。'**
+  String providerSingleFolderOnly(String provider);
 
   /// No description provided for @newProjectName.
   ///

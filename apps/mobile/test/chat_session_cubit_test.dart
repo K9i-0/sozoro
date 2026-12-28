@@ -6097,6 +6097,112 @@ void main() {
       );
     });
 
+    for (final provider in Provider.optional) {
+      group('repeating a prompt of the ${provider.value} history', () {
+        final history = HistoryMessage(
+          messages: [
+            UserInputMessage(
+              text: 'continue',
+              userMessageUuid: '${provider.value}:replay:1',
+            ),
+            AssistantServerMessage(
+              message: AssistantMessage(
+                id: 'a1',
+                role: 'assistant',
+                content: const [TextContent(text: 'Done')],
+                model: 'm',
+              ),
+            ),
+            const StatusMessage(status: ProcessStatus.idle),
+          ],
+        );
+        late ChatSessionCubit cubit;
+
+        Future<void> load() async {
+          mockBridge.emitMessage(history, sessionId: 'repeat');
+          await pumpEventQueue();
+        }
+
+        Future<void> sendAgain() async {
+          expect(await cubit.sendMessage('continue'), isTrue);
+          final sent = jsonDecode(mockBridge.sentMessages.last.toJson()) as Map;
+          mockBridge.emitMessage(
+            InputAckMessage(
+              sessionId: 'repeat',
+              clientMessageId: sent['clientMessageId'] as String,
+              queued: false,
+            ),
+            sessionId: 'repeat',
+          );
+          await pumpEventQueue();
+        }
+
+        void expectBelowTheReply() {
+          expect(cubit.state.entries, hasLength(3));
+          expect(cubit.state.entries[1], isA<ServerChatEntry>());
+          expect(
+            cubit.state.entries.last,
+            isA<UserChatEntry>()
+                .having((e) => e.text, 'text', 'continue')
+                .having((e) => e.messageUuid, 'messageUuid', isNull),
+          );
+        }
+
+        setUp(() async {
+          cubit = createCubit('repeat', provider: provider);
+          addTearDown(cubit.close);
+          await pumpEventQueue();
+        });
+
+        test('survives a snapshot from before it', () async {
+          await load();
+          await sendAgain();
+          await load();
+          expectBelowTheReply();
+        });
+
+        test('stays apart when the history arrives after it', () async {
+          await sendAgain();
+          await load();
+          expectBelowTheReply();
+        });
+      });
+
+      test('a ${provider.value} reply does not confirm a message', () async {
+        final cubit = createCubit('s1', provider: provider);
+        addTearDown(cubit.close);
+        await pumpEventQueue();
+        await cubit.sendMessage('hello');
+        final id =
+            (jsonDecode(mockBridge.sentMessages.last.toJson())
+                    as Map)['clientMessageId']
+                as String;
+        MessageStatus status() =>
+            cubit.state.entries.whereType<UserChatEntry>().single.status;
+
+        mockBridge.emitMessage(
+          AssistantServerMessage(
+            message: AssistantMessage(
+              id: 'late',
+              role: 'assistant',
+              content: const [TextContent(text: 'Late reply')],
+              model: 'm',
+            ),
+          ),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        expect(status(), MessageStatus.sending);
+
+        mockBridge.emitMessage(
+          InputAckMessage(sessionId: 's1', clientMessageId: id, queued: false),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        expect(status(), MessageStatus.sent);
+      });
+    }
+
     test('reconciling codex snapshot matches live assistant with same id even when thinking was injected live', () async {
       final cubit = createCubit('codex-stable-key', provider: Provider.codex);
       addTearDown(cubit.close);

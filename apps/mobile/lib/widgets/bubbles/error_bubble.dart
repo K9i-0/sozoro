@@ -28,6 +28,8 @@ String? _errorTitle(String? errorCode, AppLocalizations l) {
     'codex_cli_not_found' => 'Codex CLI Not Installed',
     'antigravity_auth_required' => 'Antigravity Sign-In Required',
     'antigravity_cli_not_found' => 'Antigravity CLI Not Installed',
+    'copilot_auth_required' => 'Copilot Sign-In Required',
+    'copilot_cli_not_found' => 'Copilot CLI Not Installed',
     'path_not_allowed' => 'Path Not Allowed',
     'git_not_available' => l.gitUnavailableTitle,
     'bridge_update_required' => 'Bridge Update Required',
@@ -55,6 +57,10 @@ String? _errorHint(
       'Install Codex CLI on your Mac or PC, then restart Bridge',
     'antigravity_auth_required' => 'Run "agy" on your Mac or PC and sign in, or set SOZORO_ANTIGRAVITY_API_KEY (CCPOCKET_ANTIGRAVITY_API_KEY for Bridge 1.125.0 and older)',
     'antigravity_cli_not_found' => 'Install the Antigravity CLI (agy) on your Mac or PC, then start the session again',
+    'copilot_auth_required' =>
+      'Run "copilot login" on your Mac or PC, then start the session again',
+    'copilot_cli_not_found' =>
+      'Install the GitHub Copilot CLI on your Mac or PC, then restart Bridge',
     'path_not_allowed' => 'Update BRIDGE_ALLOWED_DIRS on the Bridge server',
     'git_not_available' => l.gitUnavailableHint,
     'bridge_update_required' => 'npm install -g sozoro-bridge@latest',

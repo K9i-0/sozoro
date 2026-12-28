@@ -1097,7 +1097,7 @@ class SessionListCubit extends Cubit<SessionListState> {
   /// for both the query and deciding which capability changes affect it.
   Provider? get _effectiveProvider {
     final provider = state.providerFilter.provider;
-    return provider != null && _bridge.supportsProvider(provider)
+    return provider != null && _bridge.offersProvider(provider)
         ? provider
         : null;
   }

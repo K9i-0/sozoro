@@ -106,6 +106,65 @@ void main() {
     );
   });
 
+  test('does not resume an agent that was turned off', () async {
+    SessionLinkResolveResult found(SessionLinkResolutionStatus status) =>
+        SessionLinkResolveResult.resolved(
+          SessionLinkResolutionMessage(
+            requestId: 'request-1',
+            sourceSessionId: 'copilot-1',
+            status: status,
+            bridgeSessionId: status == SessionLinkResolutionStatus.live
+                ? 'bridge-1'
+                : null,
+            provider: 'copilot',
+            recentSession: status == SessionLinkResolutionStatus.recent
+                ? const RecentSession(
+                    sessionId: 'copilot-1',
+                    provider: 'copilot',
+                    firstPrompt: 'Continue',
+                    created: '2026-12-01T00:00:00Z',
+                    modified: '2026-12-01T00:00:00Z',
+                    gitBranch: 'main',
+                    projectPath: '/workspace/app',
+                    isSidechain: false,
+                  )
+                : null,
+          ),
+        );
+    Future<(SessionLinkState, RecentSession?)> open(
+      SessionLinkResolutionStatus status,
+    ) async {
+      bridge.result = found(status);
+      final coordinator = _ResumeCoordinator(bridge: bridge);
+      final cubit = SessionLinkCubit(
+        bridge: bridge,
+        sourceSessionId: 'copilot-1',
+        provider: 'copilot',
+        resumeCoordinator: coordinator,
+      );
+      addTearDown(cubit.close);
+      await cubit.resolve();
+      return (cubit.state, coordinator.resumedSession);
+    }
+
+    expect(await open(SessionLinkResolutionStatus.recent), (
+      const SessionLinkState.unavailable(),
+      null,
+    ));
+    // A running session stays reachable.
+    expect(
+      (await open(SessionLinkResolutionStatus.live)).$1,
+      const SessionLinkState.openLive(
+        bridgeSessionId: 'bridge-1',
+        provider: 'copilot',
+      ),
+    );
+    bridge.setEnabledOptInProviders({Provider.copilot});
+    final (state, resumed) = await open(SessionLinkResolutionStatus.recent);
+    expect(state, const SessionLinkState.resuming());
+    expect(resumed?.sessionId, 'copilot-1');
+  });
+
   test(
     'finds a session the Bridge no longer runs by its provider id',
     () async {

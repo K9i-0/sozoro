@@ -126,25 +126,26 @@ class _CommitBottomSheetContentState extends State<_CommitBottomSheetContent> {
                   const SizedBox(height: 8),
 
                   // Auto-generate toggle
-                  Row(
-                    children: [
-                      Switch(
-                        key: const ValueKey('auto_generate_switch'),
-                        value: state.autoGenerate,
-                        onChanged: isIdle
-                            ? (_) => cubit.toggleAutoGenerate()
-                            : null,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Auto-generate message',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: cs.onSurfaceVariant,
+                  if (cubit.canAutoGenerate)
+                    Row(
+                      children: [
+                        Switch(
+                          key: const ValueKey('auto_generate_switch'),
+                          value: state.autoGenerate,
+                          onChanged: isIdle
+                              ? (_) => cubit.toggleAutoGenerate()
+                              : null,
                         ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Auto-generate message',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 12),
 
                   // Progress indicator

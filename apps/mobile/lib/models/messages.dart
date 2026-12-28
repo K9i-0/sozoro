@@ -375,6 +375,7 @@ PermissionMode? _acpPermissionMode(Object? raw) => switch (raw) {
 
 /// Short label for a thinking level id (`xhigh` -> `XHigh`).
 String acpThoughtLevelLabel(String level) => switch (level) {
+  'none' => 'None',
   'minimal' => 'Minimal',
   'low' => 'Low',
   'medium' => 'Medium',
@@ -6552,6 +6553,9 @@ class RecentSession {
 
   bool get isWorker => workerOrigin != null || botOrigin != null;
 
+  bool get canRename =>
+      Provider.fromValue(provider)?.renamesStoredSessions ?? true;
+
   /// Extract project name from path (last segment)
   String get projectName {
     return workspace?.projectName ?? pathBasename(projectPath);
@@ -7350,6 +7354,35 @@ class ClientMessage {
       if (skills != null && skills.isNotEmpty) 'skills': skills,
       if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
       'delivery': ?delivery?.value,
+    });
+  }
+
+  /// The agent whose CLI the Bridge starts for this message, if any: for a
+  /// session, or to read its models or stored sessions.
+  Provider? get providerToStart => switch (type) {
+    'start' ||
+    'resume_session' ||
+    'get_provider_catalog' ||
+    'resolve_session_link' => Provider.fromValue(_json['provider'] as String?),
+    'handoff_session' => Provider.fromValue(_json['targetProvider'] as String?),
+    _ => null,
+  };
+
+  /// For a Bridge that does not know [providers] and would reject the whole
+  /// request because of their pins.
+  ClientMessage withoutPinSeedsOf(Set<Provider> providers) {
+    final seed = _json['seed'];
+    if (providers.isEmpty || seed is! Map) return this;
+    final names = {for (final provider in providers) provider.value};
+    final sessions = seed['sessions'] as List;
+    final kept = [
+      for (final pin in sessions)
+        if (!names.contains((pin as Map)['provider'])) pin,
+    ];
+    if (kept.length == sessions.length) return this;
+    return ClientMessage._({
+      ..._json,
+      'seed': {...seed, 'sessions': kept},
     });
   }
 

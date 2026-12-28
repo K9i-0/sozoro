@@ -13,6 +13,7 @@ import '../session_list/session_list_screen.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../settings/state/settings_cubit.dart';
 import '../../widgets/app_toast.dart';
+import '../../widgets/new_session_sheet.dart';
 
 /// Session handoff: stop a session and continue its task in another agent.
 /// The Bridge does the work (`handoff_session`); see docs/session-handoff.md.
@@ -23,27 +24,39 @@ const _handoffMenuValuePrefix = 'handoff:';
 ///
 /// They are the agents of the new session sheet ([visibleTabs]) other than
 /// [current]. Empty when the Bridge predates handoff ([supportsHandoff]).
+/// An agent that works in one folder cannot take over a session that spans
+/// several ([spansFolders]).
 List<Provider> handoffTargets({
   required Provider current,
   required bool supportsHandoff,
   required List<NewSessionTab> visibleTabs,
+  bool spansFolders = false,
 }) {
   if (!supportsHandoff) return const [];
-  return visibleTabs.where((provider) => provider != current).toList();
+  return visibleTabs
+      .where((provider) => provider != current)
+      .where((provider) => !spansFolders || provider.takesExtraDirectories)
+      .toList();
 }
 
 /// "Hand off to …" entries of a chat's overflow menu, one per other agent.
 List<PopupMenuItem<String>> handoffSessionMenuItems(
   BuildContext context, {
+  required String sessionId,
   required Provider current,
 }) {
   final l = AppLocalizations.of(context);
   final bridge = context.read<BridgeService>();
   final settings = context.read<SettingsCubit>().state;
+  final session = bridge.sessions.where((s) => s.id == sessionId).firstOrNull;
   final targets = handoffTargets(
     current: current,
     supportsHandoff: bridge.supportsSessionHandoff,
     visibleTabs: settings.visibleSessionTabs(bridge.availableOptionalProviders),
+    spansFolders:
+        session != null &&
+        (session.workspaceRootPaths.length > 1 ||
+            session.codexAdditionalWritableRoots.isNotEmpty),
   );
   return [
     for (final target in targets)
@@ -89,6 +102,8 @@ Future<void> handoffSessionFromScreen(
     supportsAcpProviders: bridge.supportsAcpProviders,
   );
   if (!context.mounted) return;
+  // The agent can be turned off, or its CLI removed, while the dialog is open.
+  if (!checkSessionProviderAvailability(context, bridge, target)) return;
   bridge.send(
     ClientMessage.handoffSession(
       sessionId,
