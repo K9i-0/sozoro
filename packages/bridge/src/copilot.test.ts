@@ -704,6 +704,46 @@ describe("turns", () => {
     expect(proc.status).toBe("idle");
   });
 
+  it("reports the tokens of one turn from Copilot's running totals", async () => {
+    const { agent, proc, of } = await started();
+    const totals = [
+      { stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, cachedReadTokens: 0 } },
+      { stopReason: "end_turn", usage: { inputTokens: 250, outputTokens: 10, cachedReadTokens: 90 } },
+      { stopReason: "end_turn", usage: { inputTokens: 40, outputTokens: 12 } },
+    ];
+    for (const result of totals) {
+      proc.sendInput("go");
+      agent.endTurn(result);
+      await flush();
+    }
+    expect(of("result").map((m) => [m.inputTokens, m.outputTokens, m.cachedInputTokens])).toEqual([
+      [100, 10, 0], [150, 0, 90],
+      // A total that went down was started over.
+      [40, 2, undefined],
+    ]);
+  });
+
+  it("does not count a turn that was stopped too late for the next one", async () => {
+    const { agent, proc, of } = await started();
+    const turn = async (total: number, stop = false) => {
+      proc.sendInput("go");
+      if (stop) proc.interrupt();
+      agent.endTurn({
+        stopReason: "end_turn",
+        usage: { inputTokens: total, outputTokens: total, cachedReadTokens: total, thoughtTokens: total },
+      });
+      await flush();
+    };
+    await turn(100);
+    await turn(180, true);
+    await turn(215);
+    expect(of("result").map((m) => [m.subtype, m.inputTokens, m.outputTokens, m.cachedInputTokens, m.thoughtTokens])).toEqual([
+      ["success", 100, 100, 100, 100],
+      ["interrupted", undefined, undefined, undefined, undefined],
+      ["success", 35, 35, 35, 35],
+    ]);
+  });
+
   it("hides status lines that repeat what the chat shows, and keeps the others", async () => {
     const { agent, proc, of } = await started();
     proc.sendInput("go");

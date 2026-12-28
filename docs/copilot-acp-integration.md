@@ -90,7 +90,7 @@ until the session ends.
 | Denying one of several parallel calls ends them all, without closing their requests | The Bridge closes the remaining approvals |
 | Effort levels are reported for the current model only | An empty session is switched through all models once, and again when a client asks more than 10 minutes later. This does not change the user's defaults |
 | A new session reports the user's default model, and moves to `auto` on the first prompt unless a model was set | A model the client asks for is always set, even when it is the one reported. Without one, Copilot's choice stands |
-| A cancelled turn repeats the token counts of the turn before | They are left out |
+| Token counts are totals since the CLI process started, and a cancelled turn repeats the last ones | The Bridge reports the difference for each turn, and none for a cancelled one. Tokens that Copilot adds to its totals only later count for the turn that reports them |
 | `Info: …` status lines arrive as agent messages | The two that repeat what the chat already shows are dropped |
 | The `cwd` filter of `session/list` compares strings, so symlinked folders are missed | The Bridge lists everything and compares resolved paths |
 

@@ -213,6 +213,7 @@ export class CopilotProcess
   private _supportsImages = false;
   private supportsSteering = false;
   private ready = false;
+  private readonly tokenTotals = new Map<string, number>();
   private resumed = false;
   private stopped = false;
   private exited = false;
@@ -687,6 +688,13 @@ export class CopilotProcess
     this.outbox.unshift(...this.unread);
     this.clearTurn();
     if (this.contextUsageDirty) this.emitSettings();
+    // Also for a turn that is reported as interrupted: when the stop came too
+    // late, its tokens would otherwise be counted for the next one.
+    const usage = isRecord(result.usage) ? result.usage : {};
+    const inputTokens = this.tokensOfTurn(usage, "inputTokens");
+    const cachedInputTokens = this.tokensOfTurn(usage, "cachedReadTokens");
+    const outputTokens = this.tokensOfTurn(usage, "outputTokens");
+    const thoughtTokens = this.tokensOfTurn(usage, "thoughtTokens");
     if (err && !cancelled) {
       this.emitMessage({
         type: "result",
@@ -697,14 +705,9 @@ export class CopilotProcess
         sessionId,
       });
     } else if (cancelled) {
-      // Copilot repeats the previous turn's token counts here; leave them out.
+      // Copilot usually repeats the totals from before this turn.
       this.emitMessage({ type: "result", subtype: "interrupted", sessionId });
     } else {
-      const usage = isRecord(result.usage) ? result.usage : {};
-      const inputTokens = numberOr(usage.inputTokens);
-      const cachedInputTokens = numberOr(usage.cachedReadTokens);
-      const outputTokens = numberOr(usage.outputTokens);
-      const thoughtTokens = numberOr(usage.thoughtTokens);
       const stopReason = stringOr(result.stopReason);
       this.emitMessage({
         type: "result",
@@ -725,6 +728,15 @@ export class CopilotProcess
     if (this.turnActive) return;
     this.setStatus("idle");
     this.emit("input_ready");
+  }
+
+  /** Copilot counts from the start of its process; clients show one turn. */
+  private tokensOfTurn(usage: Record<string, unknown>, name: string): number | undefined {
+    const total = numberOr(usage[name]);
+    if (total === undefined) return undefined;
+    const before = this.tokenTotals.get(name) ?? 0;
+    this.tokenTotals.set(name, total);
+    return total < before ? total : total - before;
   }
 
   interrupt(): void {
