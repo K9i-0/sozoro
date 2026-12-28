@@ -20,6 +20,7 @@ class AcpStartSelection {
 
   final Provider provider;
   final Set<String> enabledModels;
+  bool requiresBridgeUpdate = false;
   AcpSettings? _catalog;
   AcpSettings? get catalog => _catalog;
 
@@ -89,6 +90,7 @@ class AcpStartSelection {
   }
 
   void applyCatalog(AcpSettings catalog) {
+    requiresBridgeUpdate = false;
     _catalog = catalog;
     if (_chosenMode != null && !permissionModes.contains(_chosenMode)) {
       _chosenMode = PermissionMode.defaultMode;

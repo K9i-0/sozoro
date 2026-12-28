@@ -320,7 +320,12 @@ class BridgeService implements BridgeServiceBase {
 
   final _providerCatalogs = <Provider, AcpSettings>{};
   final _prefetchedCatalogs = <Provider>{};
-  final _pendingCatalogs = <Provider, String>{};
+  // The legacy request has no requestId. Its presence still represents a
+  // waiter that must be released if the CLI or connection disappears.
+  final _pendingCatalogs = <Provider, String?>{};
+  // Older Bridges reject an unknown command with only its type, even when
+  // the request included a sessionId. Track the chats awaiting that action.
+  final _pendingAcpEdits = <String, String>{};
   int _nextCatalogRequestId = 0;
   final _providerCatalogController =
       StreamController<ProviderCatalogMessage>.broadcast();
@@ -369,6 +374,7 @@ class BridgeService implements BridgeServiceBase {
     if (supportsAcpProviders) {
       requestProviderCatalog(Provider.antigravity);
     } else if (supportsAntigravityCatalog) {
+      _pendingCatalogs[Provider.antigravity] = null;
       send(ClientMessage.getAntigravityCatalog());
     }
   }
@@ -378,7 +384,7 @@ class BridgeService implements BridgeServiceBase {
       if (!supportsProviderCatalog(provider)) {
         _providerCatalogs.remove(provider);
         _prefetchedCatalogs.remove(provider);
-        _pendingCatalogs.remove(provider);
+        _cancelProviderCatalog(provider);
         continue;
       }
       final cached = catalogs[provider];
@@ -412,10 +418,25 @@ class BridgeService implements BridgeServiceBase {
     _providerCatalogController.add(msg);
   }
 
+  void _cancelProviderCatalog(Provider provider) {
+    if (!_pendingCatalogs.containsKey(provider)) return;
+    final requestId = _pendingCatalogs.remove(provider);
+    _providerCatalogController.add(
+      ProviderCatalogMessage(
+        provider: provider,
+        requestId: requestId,
+        error: 'provider_unavailable',
+      ),
+    );
+  }
+
   void _clearProviderCatalogs() {
+    _pendingAcpEdits.clear();
     _providerCatalogs.clear();
     _prefetchedCatalogs.clear();
-    _pendingCatalogs.clear();
+    for (final provider in _pendingCatalogs.keys.toList()) {
+      _cancelProviderCatalog(provider);
+    }
   }
 
   void retainSessionHistory(String sessionId) {
@@ -1751,6 +1772,7 @@ class BridgeService implements BridgeServiceBase {
                 _taggedMessageController.add((msg, sessionId));
                 _messageController.add(msg);
               case SystemMessage(:final permissionMode):
+                if (msg.acpSettings != null) _pendingAcpEdits.remove(sessionId);
                 if (msg.subtype == 'session_created') {
                   _clearPendingSessionActionFor(msg);
                 } else if (msg.subtype == 'session_resume_started') {
@@ -1785,6 +1807,7 @@ class BridgeService implements BridgeServiceBase {
                 _messageController.add(msg);
               case ResultMessage(:final subtype) when subtype == 'stopped':
                 if (sessionId != null) {
+                  _pendingAcpEdits.remove(sessionId);
                   clearExplorerHistory(sessionId);
                   _sessions = _sessions
                       .where((session) => session.id != sessionId)
@@ -1797,6 +1820,18 @@ class BridgeService implements BridgeServiceBase {
                 _taggedMessageController.add((msg, sessionId));
                 _messageController.add(msg);
               case ErrorMessage(:final message):
+                final action = msg.failedAcpSettingsAction;
+                if (action != null) {
+                  if (sessionId != null) {
+                    _pendingAcpEdits.remove(sessionId);
+                  } else if (msg.errorCode == 'unsupported_message') {
+                    for (final entry in _pendingAcpEdits.entries.toList()) {
+                      if (entry.value != action) continue;
+                      _pendingAcpEdits.remove(entry.key);
+                      _taggedMessageController.add((msg, entry.key));
+                    }
+                  }
+                }
                 _routeProjectRequestError(msg);
                 _rememberRequestError(msg);
                 _clearPendingStartRejectedBy(msg);
@@ -1831,6 +1866,11 @@ class BridgeService implements BridgeServiceBase {
                         );
                       }
                     }
+                  } else if (msg.errorCode == 'unsupported_message' &&
+                      message == 'get_antigravity_catalog') {
+                    _receiveProviderCatalog(
+                      AntigravityCatalogMessage(error: msg.errorCode),
+                    );
                   } else if (msg.errorCode == 'unsupported_message' &&
                       message == 'resolve_session_link') {
                     _completePendingSessionLinkResolutionsAsUnsupported();
@@ -2657,6 +2697,11 @@ class BridgeService implements BridgeServiceBase {
       return;
     }
     message = _scopeInputToBridge(message);
+    if (message.type == 'start' &&
+        !supportsAcpProviders &&
+        (_protocolCompatibility?.isCompatible ?? false)) {
+      message = message.forLegacyAntigravityStart();
+    }
     if (message.type == 'input' &&
         (_inputBridgeIdentity == null ||
             message.originBridgeInstanceId != _inputBridgeIdentity)) {
@@ -4339,6 +4384,11 @@ class BridgeService implements BridgeServiceBase {
   }
 
   void _markScopedRequestSent(ClientMessage message) {
+    if (acpSettingsActions.contains(message.type)) {
+      final id = message.sessionId;
+      if (id != null) _pendingAcpEdits[id] = message.type;
+      return;
+    }
     if (message.type == 'remove_worktree') {
       final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
       final wireRequestId = json['requestId'];
@@ -4379,6 +4429,7 @@ class BridgeService implements BridgeServiceBase {
   }
 
   void _clearTransportScopedRequestState() {
+    _clearProviderCatalogs();
     for (final timer in _worktreeRemoveTimeoutTimers.values) {
       timer.cancel();
     }

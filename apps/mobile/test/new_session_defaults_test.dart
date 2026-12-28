@@ -70,9 +70,9 @@ class _AcpCatalogBridge extends _CatalogBridge {
     permissionModes: const [PermissionMode.defaultMode, PermissionMode.plan],
   );
 
+  final requests = <Provider>[];
   @override
-  void requestProviderCatalog(Provider provider) =>
-      fail('Catalog already cached');
+  void requestProviderCatalog(Provider provider) => requests.add(provider);
 }
 
 /// Bridge that knows what a new Antigravity session offers (`antigravity_v2`).
@@ -220,6 +220,7 @@ void main() {
           visibleTabs: [Provider.claude, ...Provider.optional],
           onResult: (value) => result = value,
         );
+        expect(bridge.requests, Provider.optional);
         expect(
           find.byKey(ValueKey('dialog_${id}_permission_mode')),
           provider.supportsPermissionMode ? findsOneWidget : findsNothing,
@@ -509,8 +510,21 @@ void main() {
         findsNothing,
       );
 
+      bridge._results.add(
+        const AntigravityCatalogMessage(error: 'unsupported_message'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('dialog_antigravity_bridge_update')),
+        findsOneWidget,
+      );
+
       bridge.publish(_antigravityCatalog);
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('dialog_antigravity_bridge_update')),
+        findsNothing,
+      );
       expect(
         find.byKey(const ValueKey('dialog_antigravity_settings')),
         findsOne,

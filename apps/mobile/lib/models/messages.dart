@@ -487,8 +487,9 @@ class AcpSettings {
       : permissionModes;
 
   List<PermissionMode> permissionModesFor(Provider provider) {
-    if (!provider.isOptional || !provider.supportsPermissionMode)
+    if (!provider.isOptional || !provider.supportsPermissionMode) {
       return const [];
+    }
     return provider == Provider.antigravity
         ? selectablePermissionModes
         : permissionModes;
@@ -517,6 +518,11 @@ class AcpSettings {
     return null;
   }
 
+  /// A live config can advertise levels absent from the catalog's model IDs.
+  List<String> get currentThoughtLevels => thoughtLevels.isNotEmpty
+      ? thoughtLevels
+      : currentModelOption?.thoughtLevels ?? const [];
+
   /// Display name of [model], falling back to its id.
   String? get modelLabel {
     final current = model;
@@ -536,7 +542,7 @@ class AcpSettings {
     final family = currentModelOption?.name;
     if (family == null) return modelLabel;
     final level = thoughtLevel;
-    return level == null || !thoughtLevels.contains(level)
+    return level == null || !currentThoughtLevels.contains(level)
         ? family
         : '$family · ${acpThoughtLevelLabel(level)}';
   }
@@ -2707,6 +2713,12 @@ class ResultMessage implements ServerMessage {
   });
 }
 
+const acpSettingsActions = {
+  'set_provider_settings',
+  'set_antigravity_model',
+  'set_antigravity_settings',
+};
+
 class ErrorMessage implements ServerMessage {
   final String message;
   final String? errorCode;
@@ -2720,6 +2732,17 @@ class ErrorMessage implements ServerMessage {
   final String? requestId;
   final String? requestScope;
   final int? offset;
+
+  String? get failedAcpSettingsAction {
+    for (final action in acpSettingsActions) {
+      if ((errorCode == 'unsupported_message' && message == action) ||
+          errorCode == '${action}_rejected' ||
+          errorCode == '${action}_unsupported') {
+        return action;
+      }
+    }
+    return null;
+  }
 
   const ErrorMessage({
     required this.message,
@@ -5383,6 +5406,8 @@ class ProviderCatalogMessage implements ServerMessage {
   final String? requestId;
   final AcpSettings? catalog;
   final String? error;
+  bool get requiresBridgeUpdate => error == 'unsupported_message';
+
   const ProviderCatalogMessage({
     required this.provider,
     this.requestId,
@@ -7151,6 +7176,21 @@ class ClientMessage {
       );
 
   String get type => _json['type'] as String;
+  String? get sessionId => _json['sessionId'] as String?;
+
+  /// Pre-ACP Bridges validate the optional effort against Claude's five
+  /// values. Preserve the model and allow the agent's default level otherwise.
+  ClientMessage forLegacyAntigravityStart() {
+    if (type != 'start' ||
+        _json['provider'] != Provider.antigravity.value ||
+        _json['thoughtLevel'] is! String) {
+      return this;
+    }
+    final data = Map<String, dynamic>.of(_json);
+    final level = claudeEffortByValue(data.remove('thoughtLevel') as String);
+    if (level != null) data['effort'] = level.value;
+    return ClientMessage._(data);
+  }
 
   factory ClientMessage.clientCapabilities({
     int? deliveryRevision,

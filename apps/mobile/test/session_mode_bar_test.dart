@@ -456,11 +456,7 @@ void main() {
             'acpSettings': {
               'baseModel': 'eco',
               'modelOptions': [
-                {
-                  'id': 'eco',
-                  'name': 'Economy',
-                  'thoughtLevels': ['brief', 'regular', 'intensive'],
-                },
+                {'id': 'eco', 'name': 'Economy', 'thoughtLevels': <String>[]},
               ],
               'thoughtLevel': 'brief',
               'thoughtLevels': ['brief', 'regular', 'intensive'],

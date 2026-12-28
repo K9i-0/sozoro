@@ -175,9 +175,7 @@ ClientMessage _optionalCliStartMessage(
   required bool supportsAcpProviders,
   required String requestId,
 }) {
-  final legacy =
-      params.provider == Provider.antigravity && !supportsAcpProviders;
-  return ClientMessage.start(
+  final message = ClientMessage.start(
     params.projectPath,
     initialPrompt: initialPrompt?.isNotEmpty == true ? initialPrompt : null,
     projectId: params.projectId,
@@ -185,8 +183,7 @@ ClientMessage _optionalCliStartMessage(
     workspaceKind: params.workspaceKind,
     permissionMode: _acpStartMode(params, permissionModes)?.value,
     model: params.acpModel,
-    thoughtLevel: legacy ? null : params.acpThoughtLevel,
-    effort: legacy ? params.acpThoughtLevel : null,
+    thoughtLevel: params.acpThoughtLevel,
     additionalWritableRoots: params.additionalWritableRoots.isEmpty
         ? null
         : params.additionalWritableRoots,
@@ -196,6 +193,7 @@ ClientMessage _optionalCliStartMessage(
     provider: params.provider.value,
     requestId: requestId,
   );
+  return supportsAcpProviders ? message : message.forLegacyAntigravityStart();
 }
 
 /// `start` for a new session with [result], for any provider.
@@ -1484,7 +1482,8 @@ class _SessionListScreenState extends State<SessionListScreen>
         initialPrompt: initialPrompt,
         projectName: workspace?.projectName,
         autoRename: autoRenameForProvider(settings, result.provider),
-        supportsAcpProviders: bridge.supportsAcpProviders,
+        // Queued starts are adapted to the peer on reconnect.
+        supportsAcpProviders: isOffline || bridge.supportsAcpProviders,
         acpPermissionModes: permissionModes,
         requestId: pendingId,
       ),

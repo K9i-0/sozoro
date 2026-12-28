@@ -890,9 +890,7 @@ class AcpModelSheet extends StatelessWidget {
                 modelOptions: filteredOptions,
                 model: settings.baseModel ?? settings.model,
                 thoughtLevel: settings.thoughtLevel,
-                thoughtLevels:
-                    settings.currentModelOption?.thoughtLevels ??
-                    settings.thoughtLevels,
+                thoughtLevels: settings.currentThoughtLevels,
                 modelPickerStyle: modelPickerStyle,
                 onModelSelected: onFamilySelected!,
                 onThoughtLevelSelected: onThoughtLevelSelected!,

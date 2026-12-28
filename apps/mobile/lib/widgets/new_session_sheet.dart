@@ -191,14 +191,17 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       _catalogSubscriptions.add(
         bridge.providerCatalogResultsFor(provider).listen((msg) {
           final catalog = msg.catalog;
-          if (!mounted || catalog == null) return;
-          setState(() => selection.applyCatalog(catalog));
+          if (!mounted) return;
+          if (msg.requiresBridgeUpdate) {
+            setState(() => selection.requiresBridgeUpdate = true);
+          } else if (catalog != null) {
+            setState(() => selection.applyCatalog(catalog));
+          }
         }),
       );
-      // Legacy Bridges only refresh the account when explicitly asked.
-      if (cached == null || !bridge.supportsAcpProviders) {
-        bridge.requestProviderCatalog(provider);
-      }
+      // Render immediately, then let the Bridge check the cache lifetime
+      // and the current account. An in-flight prefetch is shared.
+      bridge.requestProviderCatalog(provider);
     }
   }
 

@@ -603,7 +603,13 @@ class NewSessionOptionsSection extends StatelessWidget {
               ),
               const SizedBox(height: 4),
             ],
-          if (provider == Provider.antigravity && acp?.modelOption == null)
+          if (acp?.requiresBridgeUpdate == true)
+            Padding(
+              key: ValueKey('dialog_${provider.value}_bridge_update'),
+              padding: const EdgeInsets.all(4),
+              child: Text(l.directoryBrowserBridgeUpdateRequired),
+            )
+          else if (provider == Provider.antigravity && acp?.modelOption == null)
             Padding(
               key: const ValueKey('dialog_antigravity_model_note'),
               padding: const EdgeInsets.symmetric(horizontal: 4),

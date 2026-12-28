@@ -97,6 +97,26 @@ void main() {
     );
   });
 
+  test(
+    'legacy catalog waiters finish on removal and unsupported_message',
+    () async {
+      const capabilities = ['antigravity_v1', 'antigravity_v2'];
+      await peer.announce(capabilities);
+      final cancelled = bridge.antigravityCatalogResults.first;
+      await peer.announce(['antigravity_v1']);
+      expect((await cancelled).error, 'provider_unavailable');
+      await peer.announce(capabilities);
+      final rejected = bridge.antigravityCatalogResults.first;
+      await peer.send({
+        'type': 'error',
+        'errorCode': 'unsupported_message',
+        'message': 'get_antigravity_catalog',
+      });
+      expect((await rejected).requiresBridgeUpdate, isTrue);
+      expect(peer.requests, hasLength(2));
+    },
+  );
+
   test('a generic Bridge without a detected CLI starts no probes', () async {
     await peer.announce(
       ['acp_providers_v1'],
@@ -110,6 +130,39 @@ void main() {
     expect(bridge.supportsAcpProviders, isTrue);
     expect(peer.requests, isEmpty);
   });
+
+  for (final generic in [false, true]) {
+    test(
+      'queued starts use the negotiated thought level format (generic=$generic)',
+      () async {
+        for (final level in ['minimal', 'high']) {
+          bridge.send(
+            ClientMessage.start(
+              '/repo',
+              provider: 'antigravity',
+              model: 'family',
+              thoughtLevel: level,
+              requestId: level,
+            ),
+          );
+        }
+        await peer.announce([
+          'antigravity_v1',
+          'antigravity_v2',
+          if (generic) 'acp_providers_v1',
+        ]);
+        final starts = peer.sent.where((m) => m['type'] == 'start');
+        expect(starts, hasLength(2));
+        final minimal = starts.firstWhere((m) => m['requestId'] == 'minimal');
+        final high = starts.firstWhere((m) => m['requestId'] == 'high');
+        expect(minimal['model'], 'family');
+        expect(minimal['effort'], isNull);
+        expect(minimal['thoughtLevel'], generic ? 'minimal' : null);
+        expect(high['effort'], generic ? null : 'high');
+        expect(high['thoughtLevel'], generic ? 'high' : null);
+      },
+    );
+  }
 
   for (final provider in Provider.optional) {
     final capabilities = [
@@ -146,7 +199,7 @@ void main() {
           'requestId': request['requestId'],
           'catalog': _catalog,
         });
-        expect((await answer)!.map((m) => m.id), ['fast', 'deep']);
+        expect((await answer).items!.map((m) => m.id), ['fast', 'deep']);
         if (legacy != null) expect((await legacy).catalog?.model, 'fast');
         expect(picker.pendingFor(provider), isNull);
         await peer.announce(capabilities);
@@ -160,7 +213,9 @@ void main() {
         bridge.requestProviderCatalog(provider);
         await pumpEventQueue();
         final stale = peer.requests.single;
+        final waiter = bridge.providerCatalogResultsFor(provider).first;
         await peer.announce(['acp_providers_v1']);
+        expect((await waiter).error, 'provider_unavailable');
         expect(bridge.providerCatalog(provider), isNull);
         await peer.announce(capabilities);
         expect(peer.requests, hasLength(2));
@@ -247,6 +302,23 @@ void main() {
           'message': 'Model unavailable',
         });
         expect(cubit.state.acpSettings?.model, 'fast');
+        final unrelated = <ServerMessage>[];
+        final sub = bridge.messagesForSession('other').listen(unrelated.add);
+        addTearDown(sub.cancel);
+        cubit.setProviderModel('deep');
+        await pumpEventQueue();
+        await peer.send({
+          'type': 'error',
+          'errorCode': 'unsupported_message',
+          'message': 'set_provider_settings',
+        });
+        expect(cubit.state.acpSettings?.model, 'fast');
+        final hint = cubit.state.entries
+            .whereType<ServerChatEntry>()
+            .last
+            .message;
+        expect((hint as ErrorMessage).errorCode, 'bridge_update_required');
+        expect(unrelated, isEmpty);
         await peer.send({
           'type': 'system',
           'provider': provider.value,

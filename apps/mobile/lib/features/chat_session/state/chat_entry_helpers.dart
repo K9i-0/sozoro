@@ -324,21 +324,6 @@ bool isPermissionModeFailure(ErrorMessage msg) {
       );
 }
 
-bool isAcpSettingsFailure(ErrorMessage msg) {
-  const actions = {
-    'set_provider_settings',
-    'set_antigravity_model',
-    'set_antigravity_settings',
-  };
-  if (msg.errorCode == 'unsupported_message')
-    return actions.contains(msg.message);
-  return actions.any(
-    (action) =>
-        msg.errorCode == '${action}_rejected' ||
-        msg.errorCode == '${action}_unsupported',
-  );
-}
-
 bool isSandboxModeFailure(ErrorMessage msg) {
   return msg.errorCode == 'set_sandbox_mode_rejected' ||
       msg.message.startsWith('Failed to set sandbox mode:') ||

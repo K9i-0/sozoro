@@ -16,8 +16,13 @@ class SelectableModelItem {
   });
 }
 
+typedef ModelCatalogResult = ({
+  List<SelectableModelItem>? items,
+  bool requiresBridgeUpdate,
+});
+
 typedef PendingModelCatalog = ({
-  Stream<List<SelectableModelItem>?> results,
+  Stream<ModelCatalogResult> results,
   void Function() request,
 });
 
@@ -60,7 +65,7 @@ class ProviderModelCatalog {
     return const [];
   }
 
-  /// Subscribe before requesting an uncached catalog. A null result means a
+  /// Subscribe before requesting an uncached catalog. A null list means a
   /// failed request and must not erase saved IDs.
   PendingModelCatalog? pendingFor(Provider provider) {
     final bridge = _bridge;
@@ -71,7 +76,10 @@ class ProviderModelCatalog {
       return (
         results: bridge.providerCatalogResultsFor(provider).map((msg) {
           final catalog = msg.catalog;
-          return catalog == null ? null : _acpItems(catalog);
+          return (
+            items: catalog == null ? null : _acpItems(catalog),
+            requiresBridgeUpdate: msg.requiresBridgeUpdate,
+          );
         }),
         request: () => bridge.requestProviderCatalog(provider),
       );

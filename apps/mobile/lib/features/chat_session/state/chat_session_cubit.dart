@@ -2754,7 +2754,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         .where((option) => option.id == (nextModel ?? currentModel))
         .firstOrNull;
     if (nextModel != null && family == null) return;
-    final levels = family?.thoughtLevels ?? settings.thoughtLevels;
+    final levels = nextModel == null
+        ? settings.currentThoughtLevels
+        : family!.thoughtLevels;
     if (nextLevel != null && !levels.contains(nextLevel)) return;
     final level = nextLevel ?? settings.thoughtLevel;
     _pendingAcpSettingsRollback ??= settings;
@@ -3123,7 +3125,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   }
 
   void _rollbackFailedModeChange(ErrorMessage msg) {
-    if (isAcpSettingsFailure(msg)) {
+    if (msg.failedAcpSettingsAction != null) {
       final previous = _pendingAcpSettingsRollback;
       _pendingAcpSettingsRollback = null;
       if (previous != null) emit(state.copyWith(acpSettings: previous));
