@@ -496,7 +496,7 @@ final List<SettingsEntry> settingsEntries = [
     id: SettingsEntryIds.hideRunningWorkers,
     category: SettingsCategory.agents,
     title: (l) => l.hideRunningWorkers,
-    keywords: 'bot worker running manual filter フィルタ 手動のみ 起動元 ワーカー',
+    keywords: 'bot worker running manual filter フィルタ 手動のみ セッション種別 起動元 ワーカー',
   ),
   SettingsEntry(
     id: SettingsEntryIds.prioritizePinnedRunningSessions,

@@ -43,7 +43,7 @@ class SessionFilterBar extends StatelessWidget {
   const SessionFilterBar({
     super.key,
     required this.filters,
-    this.origin = RecentOrigin.all,
+    this.origin = RecentOrigin.defaultOrigin,
     this.bots = const {},
     this.onOriginSelected,
     this.supportsOrigin = false,
@@ -179,11 +179,9 @@ class SessionFilterBar extends StatelessWidget {
           _DropdownChip<RecentOrigin>(
             anchorKey: const ValueKey('recent_origin_filter'),
             icon: Icons.account_tree_outlined,
-            label: origin == RecentOrigin.all
-                ? l.sessionOrigin
-                : origins[origin] ?? 'Bot · ${origin.botId?.split('-').first}',
+            label: origins[origin] ?? 'Bot · ${origin.botId?.split('-').first}',
             tooltip: l.sessionOrigin,
-            isActive: origin != RecentOrigin.all,
+            isActive: origin != RecentOrigin.defaultOrigin,
             items: [
               for (final entry in origins.entries)
                 (
@@ -261,7 +259,7 @@ class SessionFilterBar extends StatelessWidget {
     ];
     if (supportsOrigin &&
         onOriginSelected != null &&
-        origin != RecentOrigin.all) {
+        origin != RecentOrigin.defaultOrigin) {
       final index = chips.indexWhere(
         (chip) => chip is _DropdownChip<RecentOrigin>,
       );

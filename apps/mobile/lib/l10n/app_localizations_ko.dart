@@ -6332,7 +6332,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botUnreadShort => '안 읽음';
 
   @override
-  String get sessionOrigin => '시작 방식';
+  String get sessionOrigin => '세션 유형';
 
   @override
   String get sessionManualOnly => '수동만';

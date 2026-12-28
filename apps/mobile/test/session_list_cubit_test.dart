@@ -327,7 +327,7 @@ void main() {
       mockBridge.emitConnected();
       await Future<void>.delayed(Duration.zero);
       expect(cubit.state.runningManualOnly, isFalse);
-      expect(cubit.state.recentOrigin, RecentOrigin.all);
+      expect(cubit.state.recentOrigin, RecentOrigin.manual);
       cubit.setRunningManualOnly(true);
       cubit.setProjectFilters({'project:a', 'project:b'});
       cubit.togglePinnedOnly();
@@ -344,8 +344,9 @@ void main() {
       mockBridge.emitConnected();
       await Future<void>.delayed(Duration.zero);
       expect(cubit.state.runningManualOnly, isFalse);
-      expect(cubit.state.recentOrigin, RecentOrigin.all);
-      cubit.selectRecentOrigin(RecentOrigin.manual);
+      expect(cubit.state.recentOrigin, RecentOrigin.manual);
+      cubit.selectRecentOrigin(RecentOrigin.all);
+      expect(mockBridge.lastExtraFilters.sessionOrigin, isNull);
       expect(mockBridge.lastExtraFilters.originBotId, isNull);
       await Future<void>.delayed(Duration.zero);
       await cubit.close();
@@ -355,11 +356,11 @@ void main() {
       expect(cubit.state.runningManualOnly, isTrue);
       expect(cubit.state.recentOrigin, const RecentOrigin.bot('abc'));
       cubit.clearFilters();
-      expect(cubit.state.recentOrigin, RecentOrigin.all);
+      expect(cubit.state.recentOrigin, RecentOrigin.manual);
       expect(cubit.state.runningManualOnly, isTrue);
       mockBridge.mockLastUrl = 'ws://two:8766';
       cubit.refresh();
-      expect(mockBridge.lastExtraFilters.sessionOrigin, 'manual');
+      expect(mockBridge.lastExtraFilters.sessionOrigin, isNull);
     });
 
     test('prioritizePinned keeps stable priority buckets', () {

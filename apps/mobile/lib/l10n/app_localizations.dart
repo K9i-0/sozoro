@@ -11618,7 +11618,7 @@ abstract class AppLocalizations {
   /// No description provided for @sessionOrigin.
   ///
   /// In ja, this message translates to:
-  /// **'起動元'**
+  /// **'セッション種別'**
   String get sessionOrigin;
 
   /// No description provided for @sessionManualOnly.

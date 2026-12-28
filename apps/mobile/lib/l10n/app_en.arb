@@ -2377,7 +2377,7 @@
   "botError": "Error",
   "botUnread": "Unread report",
   "botUnreadShort": "Unread",
-  "sessionOrigin": "Origin",
+  "sessionOrigin": "Session type",
   "sessionManualOnly": "Manual only",
   "sessionWorkersOnly": "Workers only",
   "botWorkerHistory": "History for this bot",

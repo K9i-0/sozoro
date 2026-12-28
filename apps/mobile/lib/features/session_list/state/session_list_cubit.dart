@@ -252,7 +252,7 @@ class SessionListCubit extends Cubit<SessionListState> {
               state.filters.hasEffectiveFilters(
                 hasSearchQuery: state.searchQuery.isNotEmpty,
               ))) {
-        if (state.recentOrigin != RecentOrigin.all &&
+        if (state.recentOrigin.botId != null &&
             _bridge.supportsRecentSessionOrigin) {
           emit(
             _forOrigin(
@@ -584,7 +584,7 @@ class SessionListCubit extends Cubit<SessionListState> {
           exhaustedProjectPaths: const {},
           projectSessionDisplayLimits: const {},
           filters: state.filters.copyWith(projectKeys: const {}),
-          recentOrigin: RecentOrigin.all,
+          recentOrigin: RecentOrigin.defaultOrigin,
           runningManualOnly: false,
         ),
       );
@@ -770,13 +770,13 @@ class SessionListCubit extends Cubit<SessionListState> {
     _namedOnlyTouched = true;
     _commonFiltersTouched = true;
     _projectFiltersTouched = true;
-    _saveOrigin(RecentOrigin.all);
+    _saveOrigin(RecentOrigin.defaultOrigin);
     const cleared = RecentSessionFilters();
     emit(
-      _forOrigin(RecentOrigin.all).copyWith(
+      _forOrigin(RecentOrigin.defaultOrigin).copyWith(
         searchQuery: '',
         filters: cleared,
-        recentOrigin: RecentOrigin.all,
+        recentOrigin: RecentOrigin.defaultOrigin,
         namedOnly: false,
         isInitialLoading: true,
       ),
@@ -1072,7 +1072,7 @@ class SessionListCubit extends Cubit<SessionListState> {
         isLoadingMore: false,
         isInitialLoading: true,
         filters: state.filters.copyWith(projectKeys: const {}),
-        recentOrigin: RecentOrigin.all,
+        recentOrigin: RecentOrigin.defaultOrigin,
         runningManualOnly: false,
       ),
     );

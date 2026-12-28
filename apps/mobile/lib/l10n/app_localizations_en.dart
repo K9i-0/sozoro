@@ -6545,7 +6545,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get botUnreadShort => 'Unread';
 
   @override
-  String get sessionOrigin => 'Origin';
+  String get sessionOrigin => 'Session type';
 
   @override
   String get sessionManualOnly => 'Manual only';

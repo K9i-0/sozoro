@@ -227,6 +227,7 @@ class RecentOrigin {
   static const all = RecentOrigin._(null);
   static const manual = RecentOrigin._('manual');
   static const workers = RecentOrigin._('worker');
+  static const defaultOrigin = manual;
 
   const RecentOrigin._(this.kind) : botId = null;
   const RecentOrigin.bot(String id) : kind = 'worker', botId = id;
@@ -237,13 +238,14 @@ class RecentOrigin {
   String get preference => botId == null ? kind ?? 'all' : 'bot:$botId';
 
   static RecentOrigin restore(String? value) {
+    if (value == 'all') return all;
     if (value == 'manual') return manual;
     if (value == 'worker') return workers;
     if (value != null && value.startsWith('bot:')) {
       final id = value.substring(4);
       if (id.trim().isNotEmpty && id.length <= 128) return RecentOrigin.bot(id);
     }
-    return all;
+    return defaultOrigin;
   }
 
   @override

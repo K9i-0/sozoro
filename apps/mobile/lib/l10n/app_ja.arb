@@ -2660,7 +2660,7 @@
   "botError": "エラー",
   "botUnread": "未読の報告",
   "botUnreadShort": "未読",
-  "sessionOrigin": "起動元",
+  "sessionOrigin": "セッション種別",
   "sessionManualOnly": "手動のみ",
   "sessionWorkersOnly": "ワーカーのみ",
   "botWorkerHistory": "このBotの履歴",

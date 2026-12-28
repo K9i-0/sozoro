@@ -87,7 +87,7 @@ abstract class SessionListState with _$SessionListState {
 
     /// Worker groups in Running that show every card, by group key.
     @Default({}) Set<String> expandedWorkerGroups,
-    @Default(RecentOrigin.all) RecentOrigin recentOrigin,
+    @Default(RecentOrigin.defaultOrigin) RecentOrigin recentOrigin,
 
     /// Projects (multi-select), period, pinned only and content search.
     /// Applied server-side; see docs/recent-sessions-filters.md.

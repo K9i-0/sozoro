@@ -6289,7 +6289,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botUnreadShort => '未読';
 
   @override
-  String get sessionOrigin => '起動元';
+  String get sessionOrigin => 'セッション種別';
 
   @override
   String get sessionManualOnly => '手動のみ';

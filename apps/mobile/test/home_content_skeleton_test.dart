@@ -314,7 +314,7 @@ void main() {
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(cubit.state.runningManualOnly, isTrue);
-    expect(cubit.state.recentOrigin, RecentOrigin.all);
+    expect(cubit.state.recentOrigin, RecentOrigin.manual);
   });
 
   testWidgets('history shortcut scrolls past a long Running list', (
@@ -2250,6 +2250,61 @@ void main() {
       );
       expect(hidden, 1);
     });
+
+    testWidgets(
+      'session type filter defaults to Manual only without active clear state',
+      (tester) async {
+        RecentOrigin? selected;
+        Widget buildBar(RecentOrigin origin, {VoidCallback? onClear}) =>
+            MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('ja'),
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: SessionFilterBar(
+                  origin: origin,
+                  supportsOrigin: true,
+                  onOriginSelected: (value) => selected = value,
+                  filters: const RecentSessionFilters(),
+                  supportsAdvancedFilters: true,
+                  providerFilter: ProviderFilter.all,
+                  onProviderSelected: (_) {},
+                  projects: const [],
+                  onOpenProjectPicker: () {},
+                  prioritizePinned: true,
+                  onPinModeSelected: (_) {},
+                  onDateFilterChanged: (_) {},
+                  onPickCustomDateRange: () {},
+                  advancedCount: 0,
+                  onOpenAdvancedSearch: () {},
+                  onClearFilters: onClear,
+                ),
+              ),
+            );
+
+        await tester.pumpWidget(buildBar(RecentOrigin.manual));
+        expect(find.text('手動のみ'), findsOneWidget);
+        expect(find.byTooltip('セッション種別'), findsOneWidget);
+        expect(find.byKey(const ValueKey('clear_filters_chip')), findsNothing);
+        double x(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dx;
+        expect(x('project_filter_chip'), lessThan(x('recent_origin_filter')));
+
+        await tester.tap(find.byKey(const ValueKey('recent_origin_filter')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('すべて'));
+        await tester.pumpAndSettle();
+        expect(selected, RecentOrigin.all);
+
+        await tester.pumpWidget(buildBar(RecentOrigin.all, onClear: () {}));
+        expect(find.text('すべて'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('clear_filters_chip')),
+          findsOneWidget,
+        );
+        expect(x('recent_origin_filter'), lessThan(x('project_filter_chip')));
+      },
+    );
 
     testWidgets('pinned, project, AI tool and period come in that order with '
         'short labels; search and display settings live in the header', (

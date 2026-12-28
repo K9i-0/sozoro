@@ -2384,7 +2384,7 @@
   "botError": "出错",
   "botUnread": "未读报告",
   "botUnreadShort": "未读",
-  "sessionOrigin": "启动来源",
+  "sessionOrigin": "会话类型",
   "sessionManualOnly": "仅手动",
   "sessionWorkersOnly": "仅工作会话",
   "botWorkerHistory": "此 Bot 的历史记录",

@@ -843,8 +843,11 @@ class HomeContentState extends State<HomeContent> {
     final selectedProjectKeys = widget.filters.projectKeys.isNotEmpty
         ? widget.filters.projectKeys
         : {?widget.currentProjectFilter};
+    final defaultOrigin = supportsOrigin
+        ? RecentOrigin.defaultOrigin
+        : RecentOrigin.all;
     final hasEffectiveFilters =
-        origin != RecentOrigin.all ||
+        origin != defaultOrigin ||
         widget.filters.hasEffectiveFilters(
           hasSearchQuery: widget.searchQuery.isNotEmpty,
         );

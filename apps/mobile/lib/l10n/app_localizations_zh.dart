@@ -6207,7 +6207,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botUnreadShort => '未读';
 
   @override
-  String get sessionOrigin => '启动来源';
+  String get sessionOrigin => '会话类型';
 
   @override
   String get sessionManualOnly => '仅手动';

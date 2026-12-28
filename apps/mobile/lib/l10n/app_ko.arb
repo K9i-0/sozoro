@@ -2244,7 +2244,7 @@
   "botError": "오류",
   "botUnread": "읽지 않은 보고",
   "botUnreadShort": "안 읽음",
-  "sessionOrigin": "시작 방식",
+  "sessionOrigin": "세션 유형",
   "sessionManualOnly": "수동만",
   "sessionWorkersOnly": "워커만",
   "botWorkerHistory": "이 Bot의 기록",
