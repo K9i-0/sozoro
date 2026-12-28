@@ -430,6 +430,27 @@ class _StaticMachineManagerService implements MachineManagerService {
   }
 }
 
+class _ProjectBridge extends _MockBridgeService {
+  _ProjectBridge(this.rootPaths);
+  final List<String> rootPaths;
+
+  @override
+  bool supportsProvider(Provider provider) => true;
+
+  @override
+  ProjectsMessage get projectsState => ProjectsMessage(
+    projects: [
+      WorkspaceProject(
+        id: 'p1',
+        name: 'App',
+        rootPaths: rootPaths,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      ),
+    ],
+  );
+}
+
 class _WorkerBridge extends _MockBridgeService {
   _WorkerBridge({required this.proposed});
   final bool proposed;
@@ -803,6 +824,69 @@ void main() {
       findsNothing,
     );
   });
+
+  for (final folders in [1, 2]) {
+    testWidgets('Copilot repeats a session of a project with $folders folders '
+        '${folders == 1 ? 'normally' : 'not at all'}', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bridge = _ProjectBridge(['/repo', '/api'].take(folders).toList());
+      final settingsCubit = await _createSettingsCubit(bridge);
+      settingsCubit.setAgentEnabled(Provider.copilot, true);
+      const session = RecentSession(
+        sessionId: 'one',
+        provider: 'copilot',
+        firstPrompt: 'Prompt one',
+        created: '2025-01-01T00:00:00Z',
+        modified: '2025-01-01T00:00:00Z',
+        gitBranch: 'main',
+        projectPath: '/repo',
+        isSidechain: false,
+        // What the project was when the session ran.
+        workspace: SessionWorkspaceInfo(
+          kind: 'project',
+          projectId: 'p1',
+          rootPaths: ['/repo'],
+        ),
+      );
+      await tester.pumpWidget(
+        _buildWorkspaceApp(
+          bridge: bridge,
+          settingsCubit: settingsCubit,
+          draftService: DraftService(await SharedPreferences.getInstance()),
+          revenueCatService: _FakeRevenueCatService(),
+          supportBannerService: await _createSupportBannerService(),
+          debugRecentSessions: [session],
+          sessionListOnly: true,
+          platform: TargetPlatform.android,
+          onSelectWorkspaceSession: (_) {},
+        ),
+      );
+      bridge.emitRecentSessions([session]);
+      await _pumpUi(tester);
+      final card = find.byKey(const ValueKey('recent_session_one'));
+      await tester.scrollUntilVisible(
+        card,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.longPress(card);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Start New with Same Settings'));
+      await tester.pump(const Duration(seconds: 1));
+      await _pumpUi(tester);
+
+      final starts = bridge.sentMessages
+          .map((m) => jsonDecode(m.toJson()) as Map<String, dynamic>)
+          .where((m) => m['type'] == 'start');
+      expect(starts.map((m) => m['projectId']), folders == 1 ? ['p1'] : []);
+      expect(
+        find.textContaining('Copilot works in one folder'),
+        folders == 1 ? findsNothing : findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
 
   testWidgets('rejected resume explains why the tap did nothing', (
     tester,

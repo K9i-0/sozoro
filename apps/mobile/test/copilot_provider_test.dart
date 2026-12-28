@@ -108,6 +108,13 @@ class _DetectingBridge extends BridgeService {
 }
 
 class _HandoffBridge extends BridgeService {
+  final handedOver = <ClientMessage>[];
+
+  @override
+  void send(ClientMessage message) {
+    if (message.type == 'handoff_session') handedOver.add(message);
+  }
+
   @override
   bool get supportsSessionHandoff => true;
 
@@ -332,6 +339,28 @@ void main() {
         bridge.debugQueuedMessageTypes.where((type) => type != 'get_pins'),
         ['handoff_session'],
       );
+    });
+
+    test('turning it off ends the wait for its models', () async {
+      final settings = await _settings({
+        'settings_show_copilot_tab': true,
+      }, bridge);
+      await peer.announce(_copilotBridge);
+      final requestId = peer.of('get_provider_catalog').single['requestId'];
+      final results = <ProviderCatalogMessage>[];
+      final sub = bridge
+          .providerCatalogResultsFor(Provider.copilot)
+          .listen(results.add);
+      addTearDown(sub.cancel);
+
+      settings.setAgentEnabled(Provider.copilot, false);
+      await pumpEventQueue();
+      expect(results.single.requestId, requestId);
+      expect(results.single.error, 'provider_unavailable');
+
+      settings.setAgentEnabled(Provider.copilot, true);
+      await pumpEventQueue();
+      expect(peer.of('get_provider_catalog'), hasLength(2));
     });
 
     test('a link is not looked up again after it was turned off', () async {
@@ -610,6 +639,44 @@ void main() {
     expect(targets('one-folder'), contains('handoff:copilot'));
     expect(targets('extra-folder'), isNot(contains('handoff:copilot')));
     expect(targets('extra-folder'), contains('handoff:claude'));
+  });
+
+  testWidgets('is not handed a session once it was turned off', (tester) async {
+    final fake = _HandoffBridge();
+    addTearDown(fake.dispose);
+    final settings = await _settings({'settings_show_copilot_tab': true}, fake);
+    await tester.pumpWidget(
+      RepositoryProvider<BridgeService>.value(
+        value: fake,
+        child: _app(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => handoffSessionFromScreen(
+                context,
+                sessionId: 'one-folder',
+                source: Provider.codex,
+                target: Provider.copilot,
+              ),
+              child: const Text('Hand over'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> handOver({required bool turnOff}) async {
+      await tester.tap(find.text('Hand over'));
+      await tester.pumpAndSettle();
+      if (turnOff) settings.setAgentEnabled(Provider.copilot, false);
+      await tester.tap(find.byKey(const ValueKey('handoff_confirm_button')));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await handOver(turnOff: false);
+    expect(fake.handedOver, hasLength(1));
+    await tester.pump(const Duration(seconds: 10));
+    await handOver(turnOff: true);
+    expect(fake.handedOver, hasLength(1));
+    await tester.pump(const Duration(seconds: 10));
   });
 
   group('a chat', () {

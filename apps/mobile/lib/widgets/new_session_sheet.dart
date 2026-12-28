@@ -1277,8 +1277,9 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   }
 
   void _start() {
-    if (widget.multiProjectOnly && _selectedProjectId == null) return;
     // Also reached from the keyboard, past the disabled button.
+    if (widget.multiProjectOnly && _selectedProjectId == null) return;
+    if (_pendingInitialWorkspaceSelection) return;
     if (_isProjectTooWideFor(_provider)) return;
     if (!checkSessionProviderAvailability(context, widget.bridge, _provider)) {
       return;

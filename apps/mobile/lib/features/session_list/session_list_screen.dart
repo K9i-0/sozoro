@@ -1467,8 +1467,17 @@ class _SessionListScreenState extends State<SessionListScreen>
     if (!checkSessionProviderAvailability(context, bridge, result.provider)) {
       return;
     }
-    final settings = context.read<SettingsCubit>().state;
     final workspace = _workspaceForNewSession(result);
+    // The project of a recent session can have got more folders since.
+    if (!result.provider.takesExtraDirectories &&
+        (workspace?.rootPaths.length ?? 0) > 1) {
+      AppToast.of(context).show(
+        AppLocalizations.of(context)
+            .providerSingleFolderOnly(result.provider.label),
+      );
+      return;
+    }
+    final settings = context.read<SettingsCubit>().state;
     final isOffline = !bridge.isConnected;
     final pendingId = 'pending_${DateTime.now().millisecondsSinceEpoch}';
     _clearFailedResumeCorrelation();

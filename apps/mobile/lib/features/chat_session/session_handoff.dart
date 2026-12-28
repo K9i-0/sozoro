@@ -13,6 +13,7 @@ import '../session_list/session_list_screen.dart';
 import '../session_list/workspace_shell_screen.dart';
 import '../settings/state/settings_cubit.dart';
 import '../../widgets/app_toast.dart';
+import '../../widgets/new_session_sheet.dart';
 
 /// Session handoff: stop a session and continue its task in another agent.
 /// The Bridge does the work (`handoff_session`); see docs/session-handoff.md.
@@ -101,6 +102,8 @@ Future<void> handoffSessionFromScreen(
     supportsAcpProviders: bridge.supportsAcpProviders,
   );
   if (!context.mounted) return;
+  // The agent can be turned off, or its CLI removed, while the dialog is open.
+  if (!checkSessionProviderAvailability(context, bridge, target)) return;
   bridge.send(
     ClientMessage.handoffSession(
       sessionId,

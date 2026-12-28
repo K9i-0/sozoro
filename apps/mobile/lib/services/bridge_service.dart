@@ -274,6 +274,8 @@ class BridgeService implements BridgeServiceBase {
     final turnedOff = _enabledOptInProviders.difference(providers);
     _enabledOptInProviders = Set.unmodifiable(providers);
     if (turnedOff.isNotEmpty) {
+      turnedOff.forEach(_cancelProviderCatalog);
+      _prefetchedCatalogs.removeAll(turnedOff);
       _hideStoredSessionsOf(turnedOff);
       unawaited(_dropQueuedStartsOfTurnedOffProviders());
     }

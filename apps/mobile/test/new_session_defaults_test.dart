@@ -215,6 +215,21 @@ Future<void> _start(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _pressStart(WidgetTester tester) async {
+  Focus.of(tester.element(find.byType(PageView))).requestFocus();
+  await tester.pump();
+  // Which one counts depends on the machine that runs the test.
+  for (final modifier in [
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.metaLeft,
+  ]) {
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(modifier);
+  }
+  await tester.pumpAndSettle();
+}
+
 SystemMessage _created({
   String provider = 'claude',
   String projectPath = '/workspace/app',
@@ -265,27 +280,32 @@ void main() {
     expect(multi().onPressed, isNull);
 
     // The keyboard shortcut does not get around it.
-    Future<void> pressStart() async {
-      Focus.of(tester.element(find.byType(PageView))).requestFocus();
-      await tester.pump();
-      // Which one counts depends on the machine that runs the test.
-      for (final modifier in [
-        LogicalKeyboardKey.controlLeft,
-        LogicalKeyboardKey.metaLeft,
-      ]) {
-        await tester.sendKeyDownEvent(modifier);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.sendKeyUpEvent(modifier);
-      }
-      await tester.pumpAndSettle();
-    }
-
-    await pressStart();
+    await _pressStart(tester);
     expect(closed, isFalse);
     await tester.tap(find.byKey(const ValueKey('new_session_tab_claude')));
     await tester.pumpAndSettle();
-    await pressStart();
+    await _pressStart(tester);
     expect(closed, isTrue);
+  });
+
+  testWidgets('no start while the saved project is not known', (tester) async {
+    final bridge = _AcpCatalogBridge();
+    addTearDown(bridge.dispose);
+    var closed = false;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        projectId: 'p1',
+        workspaceKind: 'project',
+        provider: Provider.copilot,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (_) => closed = true,
+    );
+    await _pressStart(tester);
+    expect(closed, isFalse);
   });
 
   for (final provider in Provider.optional) {
