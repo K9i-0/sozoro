@@ -77,7 +77,7 @@ class NewSessionSheetTitle extends StatelessWidget {
             const SizedBox(height: 12),
             ProviderSelector(
               keyPrefix: 'new_session_tab',
-              options: [for (final tab in visibleTabs) tab.toProvider()],
+              options: visibleTabs,
               selected: provider,
               onChanged: onProviderChanged,
             ),

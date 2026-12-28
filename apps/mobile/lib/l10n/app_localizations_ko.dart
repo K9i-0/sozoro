@@ -1231,8 +1231,14 @@ class AppLocalizationsKo extends AppLocalizations {
       'API 키 사용에는 플랜 한도가 없습니다. 컨텍스트 사용량은 각 세션에 표시됩니다.';
 
   @override
-  String get showAntigravityTabSubtitle =>
-      '연결된 Mac 또는 PC에 Antigravity CLI(agy)가 있을 때만 표시됩니다';
+  String optionalCliTabsSubtitle(String agents) {
+    return '$agents 탭은 연결된 Mac 또는 PC에서 해당 CLI가 감지된 경우에만 표시됩니다.';
+  }
+
+  @override
+  String sessionProviderUnavailable(String provider) {
+    return '현재 연결된 Bridge에서는 $provider을(를) 사용할 수 없습니다.';
+  }
 
   @override
   String get permissionAcceptEditsDescription => '파일 편집 자동 승인';

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../models/messages.dart' show Provider, pathBasename;
+import '../../../models/messages.dart' show pathBasename;
 import '../../../theme/app_theme.dart';
 import '../../../theme/provider_style.dart';
 import '../state/recent_session_filters.dart';
@@ -150,20 +150,18 @@ class SessionFilterBar extends StatelessWidget {
         _DropdownChip<ProviderFilter>(
           anchorKey: const ValueKey('provider_filter_chip'),
           icon: Icons.smart_toy_outlined,
-          iconWidget: switch (_providerForFilter(providerFilter)) {
+          iconWidget: switch (providerFilter.provider) {
             final provider? => ProviderIcon(provider),
             null => null,
           },
-          label: providerFilter == ProviderFilter.all
-              ? l.recentAiTool
-              : _providerLabel(l, providerFilter),
+          label: providerFilter.provider?.label ?? l.recentAiTool,
           tooltip: l.tooltipProviderFilter,
           items: [
             for (final option in providerOptions)
               (
                 value: option,
-                label: _providerLabel(l, option),
-                leading: switch (_providerForFilter(option)) {
+                label: option.provider?.label ?? l.allAiTools,
+                leading: switch (option.provider) {
                   final provider? => ProviderIcon(
                     provider,
                     size: 16,
@@ -296,22 +294,6 @@ class SessionFilterBar extends StatelessWidget {
         ? first
         : l.recentFilterProjectsSummary(first, keys.length - 1);
   }
-
-  static Provider? _providerForFilter(ProviderFilter filter) =>
-      switch (filter) {
-        ProviderFilter.all => null,
-        ProviderFilter.claude => Provider.claude,
-        ProviderFilter.codex => Provider.codex,
-        ProviderFilter.antigravity => Provider.antigravity,
-      };
-
-  static String _providerLabel(AppLocalizations l, ProviderFilter filter) =>
-      switch (filter) {
-        ProviderFilter.all => l.allAiTools,
-        ProviderFilter.claude => 'Claude',
-        ProviderFilter.codex => 'Codex',
-        ProviderFilter.antigravity => 'Antigravity',
-      };
 }
 
 class _ActionChip extends StatelessWidget {

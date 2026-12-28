@@ -111,7 +111,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
 
   /// Whether this session is a Claude session (the default when the provider
   /// is unknown).
-  bool get isClaude => !isCodex && !isAntigravity;
+  bool get isClaude => effectiveProvider == Provider.claude;
 
   /// Provider used for provider-specific rendering and skill triggers.
   Provider get effectiveProvider => provider ?? Provider.claude;
@@ -130,7 +130,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Whether the user chooses between steering and queueing a message sent
   /// while a turn runs.
   bool get supportsInputDeliveryChoice =>
-      supportsInputDelivery && (!isAntigravity || _antigravityQueues);
+      supportsInputDelivery &&
+      (!effectiveProvider.isOptional || _antigravityQueues);
 
   /// Bridges with `antigravity_v2` hold a queued message until the turn ends;
   /// older ones hand every message to Antigravity at once.
@@ -145,7 +146,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       isCodex || ((isClaude || _antigravityQueues) && supportsInputDelivery);
 
   /// Rewinding code or conversation to an earlier message.
-  bool get supportsRewind => !isAntigravity;
+  bool get supportsRewind => !effectiveProvider.isOptional;
 
   /// Forking the conversation from an earlier message.
   bool get supportsFork => isClaude && _bridge.supportsClaudeFork;
@@ -193,10 +194,14 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   bool _antigravitySettingsProvisional = false;
 
   /// Permission modes to offer in the mode bar.
-  List<PermissionMode> get selectablePermissionModes => isAntigravity
-      ? (state.antigravitySettings?.selectablePermissionModes ??
-            defaultAntigravityPermissionModes)
-      : PermissionMode.values;
+  List<PermissionMode> get selectablePermissionModes {
+    if (!effectiveProvider.supportsPermissionMode) return const [];
+    if (isAntigravity) {
+      return state.antigravitySettings?.selectablePermissionModes ??
+          defaultAntigravityPermissionModes;
+    }
+    return PermissionMode.values;
+  }
 
   List<String> get codexModels => _bridge.codexModels;
 
@@ -2617,7 +2622,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   String? _pendingEditClientMessageId;
 
   /// Whether sent messages can be edited and resent (Codex App style).
-  bool get supportsMessageEdit => _bridge.supportsMessageEdit && !isAntigravity;
+  bool get supportsMessageEdit =>
+      _bridge.supportsMessageEdit && !effectiveProvider.isOptional;
 
   /// Edit a sent message and resend it: the Bridge removes [entry] and every
   /// later turn, then sends [text] as a new prompt in the same session.
@@ -2660,10 +2666,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     _bridge.interrupt(sessionId, retract: retract, target: target);
   }
 
+  /// Optional CLIs restore modes on the Bridge, without a local settings row.
+  void _saveModeSettings(Map<String, dynamic> settings) {
+    final id = state.claudeSessionId;
+    if (effectiveProvider.isOptional || id == null || id.isEmpty) return;
+    unawaited(_SessionSettingsHelper.save(id, settings));
+  }
+
   /// Change permission mode for Claude and Antigravity sessions.
   void setPermissionMode(PermissionMode mode) {
-    // Antigravity only accepts the modes its account offers.
-    if (isAntigravity && !selectablePermissionModes.contains(mode)) return;
+    if (!selectablePermissionModes.contains(mode)) return;
     logger.info('[session:$sessionId] setPermissionMode=${mode.value}');
     _pendingPermissionRollback = state.permissionMode;
     emit(
@@ -2678,10 +2690,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     );
 
     // Persist per-session so that future resumes use this mode.
-    final claudeSid = state.claudeSessionId;
-    if (!isAntigravity && claudeSid != null && claudeSid.isNotEmpty) {
-      _SessionSettingsHelper.save(claudeSid, {'permissionMode': mode.value});
-    }
+    _saveModeSettings({'permissionMode': mode.value});
   }
 
   /// Settings from a session summary. While a model switch is unconfirmed,
@@ -2818,14 +2827,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       ),
     );
 
-    final claudeSid = state.claudeSessionId;
-    if (!isAntigravity && claudeSid != null && claudeSid.isNotEmpty) {
-      _SessionSettingsHelper.save(claudeSid, {
-        'permissionMode': legacyMode.value,
-        'executionMode': nextExecution.value,
-        'planMode': nextPlanMode,
-      });
-    }
+    _saveModeSettings({
+      'permissionMode': legacyMode.value,
+      'executionMode': nextExecution.value,
+      'planMode': nextPlanMode,
+    });
   }
 
   void setCodexApprovalPolicy(
@@ -3103,10 +3109,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       ClientMessage.setSandboxMode(mode.value, sessionId: sessionId),
     );
     // Persist per-session so that future resumes use this mode.
-    final claudeSid = state.claudeSessionId;
-    if (!isAntigravity && claudeSid != null && claudeSid.isNotEmpty) {
-      _SessionSettingsHelper.save(claudeSid, {'sandboxMode': mode.value});
-    }
+    _saveModeSettings({'sandboxMode': mode.value});
   }
 
   void _rollbackFailedModeChange(ErrorMessage msg) {
@@ -3161,16 +3164,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
                       state.codexPermissionsMode)
                   .value,
         );
-        final claudeSid = state.claudeSessionId;
-        if (!isAntigravity && claudeSid != null && claudeSid.isNotEmpty) {
-          _SessionSettingsHelper.save(claudeSid, {
-            'permissionMode': previous.value,
-            'executionMode':
-                (_pendingExecutionRollback ?? state.executionMode).value,
-            'planMode':
-                _pendingPlanRollback ?? (previous == PermissionMode.plan),
-          });
-        }
+        _saveModeSettings({
+          'permissionMode': previous.value,
+          'executionMode':
+              (_pendingExecutionRollback ?? state.executionMode).value,
+          'planMode': _pendingPlanRollback ?? (previous == PermissionMode.plan),
+        });
       }
       _pendingExecutionRollback = null;
       _pendingCodexApprovalRollback = null;
@@ -3186,12 +3185,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         if (isCodex) {
           _bridge.patchSessionSandboxMode(sessionId, previous.value);
         }
-        final claudeSid = state.claudeSessionId;
-        if (!isAntigravity && claudeSid != null && claudeSid.isNotEmpty) {
-          _SessionSettingsHelper.save(claudeSid, {
-            'sandboxMode': previous.value,
-          });
-        }
+        _saveModeSettings({'sandboxMode': previous.value});
       }
     }
   }
@@ -3342,12 +3336,13 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Rewrite skills typed with the other agent's trigger (`/` vs `$`) into
   /// this session's native form. Unknown names are left untouched.
   String toNativeSkillTriggers(String text) {
-    // Antigravity has no `$` skill mentions; its commands are sent as typed.
-    if (isAntigravity) return text;
+    // Only Claude and Codex share the trigger conversion. Optional CLIs
+    // receive commands as typed.
+    if (effectiveProvider.isOptional) return text;
     return convertSkillTriggers(
       text,
       SkillTriggerCatalog.fromCompletionItems(
-        isCodex ? Provider.codex : Provider.claude,
+        effectiveProvider,
         state.slashCommands,
       ),
     );

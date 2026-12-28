@@ -601,24 +601,27 @@ void main() {
 
     test('tools follow the new session sheet, then the rest', () {
       expect(
-        usageProviderOrder(const [
-          NewSessionTab.codex,
-          NewSessionTab.claude,
-        ], antigravity: true),
-        [Provider.codex, Provider.claude, Provider.antigravity],
+        usageProviderOrder(selectableNewSessionTabs),
+        selectableNewSessionTabs,
       );
       expect(
         usageProviderOrder(const [
           NewSessionTab.antigravity,
           NewSessionTab.claude,
-        ], antigravity: true),
-        [Provider.antigravity, Provider.claude, Provider.codex],
+        ]),
+        [
+          Provider.antigravity,
+          Provider.claude,
+          for (final provider in Provider.values)
+            if (provider != Provider.antigravity && provider != Provider.claude)
+              provider,
+        ],
       );
       // Disabled tools still report usage; they come last.
-      expect(
-        usageProviderOrder(const [NewSessionTab.codex], antigravity: false),
-        [Provider.codex, Provider.claude, Provider.antigravity],
-      );
+      expect(usageProviderOrder(const [NewSessionTab.codex]), [
+        Provider.codex,
+        ...Provider.values.where((provider) => provider != Provider.codex),
+      ]);
     });
 
     test('offers every reported window and keeps saved ones that are gone', () {

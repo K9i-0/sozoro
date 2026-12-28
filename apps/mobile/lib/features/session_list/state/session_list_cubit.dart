@@ -50,10 +50,7 @@ RecentSessionRef? recentSessionRefFromPinKey(String key) {
   if (parts.length < 3) return null;
   final provider = parts.first;
   final sessionId = parts.last;
-  if (sessionId.isEmpty ||
-      (provider != Provider.claude.value &&
-          provider != Provider.codex.value &&
-          provider != Provider.antigravity.value)) {
+  if (sessionId.isEmpty || Provider.fromValue(provider) == null) {
     return null;
   }
   return (provider: provider, sessionId: sessionId);
@@ -140,7 +137,7 @@ class SessionListCubit extends Cubit<SessionListState> {
   StreamSubscription<List<String>>? _projectHistorySub;
   StreamSubscription<ServerMessage>? _messageSub;
   StreamSubscription<void>? _filtersAvailableSub;
-  StreamSubscription<bool>? _antigravitySub;
+  StreamSubscription<Provider>? _providerAvailabilitySub;
   StreamSubscription<PinsMessage>? _pinsSub;
   StreamSubscription<ServerMessage>? _hiddenProjectsSub;
   StreamSubscription<BridgeConnectionState>? _connectionSub;
@@ -269,19 +266,18 @@ class SessionListCubit extends Cubit<SessionListState> {
         _requestWithCurrentFilters();
       }
     });
-    // Antigravity rows and the Antigravity filter depend on a capability
-    // that arrives after the first request and can change while connected.
-    _antigravitySub = _bridge.antigravityAvailabilityChanged.listen((_) {
+    // A capability can arrive after the first request, or change in place.
+    // Refresh only lists that can include the affected provider.
+    _providerAvailabilitySub = _bridge.providerAvailabilityChanged.listen((
+      changed,
+    ) {
       if (isClosed || !_hasRequestedList) return;
-      switch (state.providerFilter) {
-        case ProviderFilter.all || ProviderFilter.antigravity:
-          if (!state.isInitialLoading && state.sessions.isEmpty) {
-            emit(state.copyWith(isInitialLoading: true));
-          }
-          _requestWithCurrentFilters();
-        case ProviderFilter.claude || ProviderFilter.codex:
-          break;
+      final selected = _effectiveProvider;
+      if (selected != null && selected != changed) return;
+      if (!state.isInitialLoading && state.sessions.isEmpty) {
+        emit(state.copyWith(isInitialLoading: true));
       }
+      _requestWithCurrentFilters();
     });
     // Pins live on the Bridge and are shared by its clients; the copy in
     // preferences is what this device last saw (docs/pin-sync.md).
@@ -423,10 +419,7 @@ class SessionListCubit extends Cubit<SessionListState> {
         prefs.getStringList(_pinnedProjectPathsKey)?.toSet() ??
         const <String>{};
 
-    final provider = ProviderFilter.values.firstWhere(
-      (filter) => filter.name == providerStr,
-      orElse: () => ProviderFilter.all,
-    );
+    final provider = ProviderFilter(Provider.fromValue(providerStr));
 
     if (isClosed) return;
 
@@ -862,15 +855,17 @@ class SessionListCubit extends Cubit<SessionListState> {
     });
   }
 
-  /// Toggle provider filter: All → Codex → Claude → (Antigravity) → All.
+  /// Cycle through the filters currently offered by the Bridge.
   void toggleProviderFilter({List<ProviderFilter>? allowedFilters}) {
     final options = allowedFilters == null || allowedFilters.isEmpty
         ? providerFiltersForEnabledTabs(
-            defaultNewSessionTabs,
-            supportsAntigravity: _bridge.supportsAntigravity,
+            visibleNewSessionTabs(
+              defaultNewSessionTabs,
+              availableOptionalTabs: _bridge.availableOptionalProviders,
+            ),
           )
         : allowedFilters;
-    // An Antigravity filter without the capability is shown as All.
+    // A stored filter may be temporarily unavailable on this Bridge.
     final currentIndex = options.indexOf(
       coerceProviderFilter(state.providerFilter, options),
     );
@@ -891,19 +886,11 @@ class SessionListCubit extends Cubit<SessionListState> {
 
   /// Drop a filter the enabled agents setting no longer allows.
   ///
-  /// The Antigravity capability is deliberately not considered here: it
-  /// arrives after connecting and can come and go, so a saved Antigravity
-  /// filter is kept and only treated as All while the capability is missing.
-  void applyEnabledAgents(
-    List<NewSessionTab> enabledTabs, {
-    required bool antigravity,
-  }) {
-    final allowed = providerFiltersForEnabledTabs(
-      enabledTabs,
-      supportsAntigravity: antigravity,
-    );
-    final next = coerceProviderFilter(state.providerFilter, allowed);
-    setProviderFilter(next);
+  /// Pass settings alone here so temporary capability loss never overwrites
+  /// the saved filter.
+  void applyEnabledAgents(List<NewSessionTab> enabledTabs) {
+    final allowed = providerFiltersForEnabledTabs(enabledTabs);
+    setProviderFilter(coerceProviderFilter(state.providerFilter, allowed));
   }
 
   /// Toggle named-only filter on/off.
@@ -1106,6 +1093,15 @@ class SessionListCubit extends Cubit<SessionListState> {
 
   // ---- Private helpers ----
 
+  /// An unavailable saved provider temporarily lists all providers. Use this
+  /// for both the query and deciding which capability changes affect it.
+  Provider? get _effectiveProvider {
+    final provider = state.providerFilter.provider;
+    return provider != null && _bridge.supportsProvider(provider)
+        ? provider
+        : null;
+  }
+
   /// Send a re-fetch request with all current filters applied.
   void _requestWithCurrentFilters() {
     _hasRequestedList = true;
@@ -1119,10 +1115,7 @@ class SessionListCubit extends Cubit<SessionListState> {
     final dateFilter = filters.dateFilter;
     _bridge.switchFilter(
       projectPath: singleProject,
-      provider: _providerToString(
-        state.providerFilter,
-        supportsAntigravity: _bridge.supportsAntigravity,
-      ),
+      provider: _effectiveProvider?.value,
       namedOnly: state.namedOnly ? true : null,
       searchQuery: state.searchQuery.isNotEmpty ? state.searchQuery : null,
       extraFilters: RecentSessionsExtraFilters(
@@ -1153,19 +1146,6 @@ class SessionListCubit extends Cubit<SessionListState> {
     );
   }
 
-  /// Convert [ProviderFilter] enum to the wire-format string (or null for all).
-  static String? _providerToString(
-    ProviderFilter f, {
-    required bool supportsAntigravity,
-  }) => switch (f) {
-    ProviderFilter.all => null,
-    ProviderFilter.claude => Provider.claude.value,
-    ProviderFilter.codex => Provider.codex.value,
-    // Without the capability the Bridge has no Antigravity rows; list all.
-    ProviderFilter.antigravity =>
-      supportsAntigravity ? Provider.antigravity.value : null,
-  };
-
   @override
   Future<void> close() {
     _searchDebounce?.cancel();
@@ -1173,7 +1153,7 @@ class SessionListCubit extends Cubit<SessionListState> {
     _projectHistorySub?.cancel();
     _messageSub?.cancel();
     _filtersAvailableSub?.cancel();
-    _antigravitySub?.cancel();
+    _providerAvailabilitySub?.cancel();
     _pinsSub?.cancel();
     _hiddenProjectsSub?.cancel();
     _connectionSub?.cancel();
@@ -1181,18 +1161,14 @@ class SessionListCubit extends Cubit<SessionListState> {
   }
 }
 
-/// Provider filters to offer: one per enabled agent, and All when there is
-/// more than one. [supportsAntigravity] is true when Antigravity is enabled
-/// in settings and the Bridge advertises `antigravity_v1`.
+/// [enabledTabs] is the resolved list of agents, without position markers.
+/// Filter order is fixed even when the user reorders the new-session tabs.
 List<ProviderFilter> providerFiltersForEnabledTabs(
-  List<NewSessionTab> enabledTabs, {
-  required bool supportsAntigravity,
-}) {
-  final agents = enabledAgents(enabledTabs, antigravity: supportsAntigravity);
+  List<NewSessionTab> enabledTabs,
+) {
   final filters = [
-    if (agents.contains(NewSessionTab.codex)) ProviderFilter.codex,
-    if (agents.contains(NewSessionTab.claude)) ProviderFilter.claude,
-    if (agents.contains(NewSessionTab.antigravity)) ProviderFilter.antigravity,
+    for (final provider in selectableNewSessionTabs)
+      if (enabledTabs.contains(provider)) ProviderFilter(provider),
   ];
   return filters.length == 1 ? filters : [ProviderFilter.all, ...filters];
 }

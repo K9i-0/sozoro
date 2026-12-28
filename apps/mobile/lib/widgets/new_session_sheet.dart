@@ -33,18 +33,29 @@ import 'new_session_sheet/sheet_chrome.dart';
 import 'app_toast.dart';
 export 'new_session_sheet/new_session_params.dart';
 
-/// Shows a modal bottom sheet for creating a new Claude Code session.
+/// A CLI can disappear while a menu or sheet is open. Keep the selection
+/// intact when disconnected so it can still enter the offline queue.
+bool checkSessionProviderAvailability(
+  BuildContext context,
+  BridgeService? bridge,
+  Provider provider,
+) {
+  if (bridge == null || bridge.canStartOrQueueSession(provider)) return true;
+  AppToast.of(context).show(
+    AppLocalizations.of(context).sessionProviderUnavailable(provider.label),
+  );
+  return false;
+}
+
+/// Shows a modal bottom sheet for creating a new session.
 ///
 /// Returns [NewSessionParams] if the user starts a session, or null on cancel.
 /// [projectHistory] is the Bridge-managed project history (preferred).
 /// [recentProjects] is the fallback from session-based history.
-/// [bridge] is required for fetching existing worktree list.
-/// Shows a modal bottom sheet for creating a new session.
+/// [bridge] is required for fetching the list of existing worktrees.
 ///
-/// When [lockProvider] is true the provider toggle is disabled so the user
-/// cannot switch between Claude Code and Codex. This is used when starting a
-/// new session from a recent session's long-press menu, where the provider
-/// should remain the same as the original session.
+/// [lockProvider] keeps a recent session on its original provider, even when
+/// the user has hidden its tab for new sessions.
 Future<NewSessionParams?> showNewSessionSheet({
   required BuildContext context,
   required List<({String path, String name})> recentProjects,
@@ -60,10 +71,13 @@ Future<NewSessionParams?> showNewSessionSheet({
   bool showCodexPersistent = false,
   bool showHiddenDirectories = false,
   ModelPickerStyle modelPickerStyle = ModelPickerStyle.bottomSheet,
-  Set<String> enabledClaudeModels = const {},
-  Set<String> enabledCodexModels = const {},
-  Set<String> enabledAntigravityModels = const {},
+  Map<Provider, Set<String>> enabledModelsByProvider = const {},
 }) {
+  final locked = lockProvider ? initialParams?.provider : null;
+  if (locked != null &&
+      !checkSessionProviderAvailability(context, bridge, locked)) {
+    return Future.value();
+  }
   return showModalBottomSheet<NewSessionParams>(
     context: context,
     isScrollControlled: true,
@@ -81,14 +95,12 @@ Future<NewSessionParams?> showNewSessionSheet({
       lockProvider: lockProvider,
       lockProject: lockProject,
       multiProjectOnly: multiProjectOnly,
-      visibleTabs: visibleTabs,
+      visibleTabs: locked == null ? visibleTabs : [locked],
       showExtendedCodexEfforts: showExtendedCodexEfforts,
       showCodexPersistent: showCodexPersistent,
       showHiddenDirectories: showHiddenDirectories,
       modelPickerStyle: modelPickerStyle,
-      enabledClaudeModels: enabledClaudeModels,
-      enabledCodexModels: enabledCodexModels,
-      enabledAntigravityModels: enabledAntigravityModels,
+      enabledModelsByProvider: enabledModelsByProvider,
     ),
   );
 }
@@ -124,9 +136,7 @@ class _NewSessionSheetContent extends StatefulWidget {
   final bool showCodexPersistent;
   final bool showHiddenDirectories;
   final ModelPickerStyle modelPickerStyle;
-  final Set<String> enabledClaudeModels;
-  final Set<String> enabledCodexModels;
-  final Set<String> enabledAntigravityModels;
+  final Map<Provider, Set<String>> enabledModelsByProvider;
 
   const _NewSessionSheetContent({
     required this.recentProjects,
@@ -142,9 +152,7 @@ class _NewSessionSheetContent extends StatefulWidget {
     this.showCodexPersistent = false,
     this.showHiddenDirectories = false,
     this.modelPickerStyle = ModelPickerStyle.bottomSheet,
-    this.enabledClaudeModels = const {},
-    this.enabledCodexModels = const {},
-    this.enabledAntigravityModels = const {},
+    this.enabledModelsByProvider = const {},
   });
 
   @override
@@ -190,7 +198,8 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   List<AntigravityModelOption> get _antigravityModelOptions =>
       filterEnabledModels<AntigravityModelOption>(
         models: _antigravityCatalog?.modelOptions ?? const [],
-        enabledIds: widget.enabledAntigravityModels,
+        enabledIds:
+            widget.enabledModelsByProvider[Provider.antigravity] ?? const {},
         idOf: (option) => option.id,
       );
 
@@ -529,16 +538,16 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   void initState() {
     super.initState();
     final initialProvider =
-        widget.initialParams?.provider ?? widget.visibleTabs.first.toProvider();
+        widget.initialParams?.provider ?? widget.visibleTabs.first;
     final initialPage = widget.visibleTabs
-        .indexWhere((t) => t.toProvider() == initialProvider)
+        .indexOf(initialProvider)
         .clamp(0, widget.visibleTabs.length - 1);
     _pageController = PageController(initialPage: initialPage);
     _provider = initialProvider;
     final bridge = widget.bridge;
     if (bridge != null &&
         bridge.supportsAntigravityCatalog &&
-        widget.visibleTabs.any((t) => t.toProvider() == Provider.antigravity)) {
+        widget.visibleTabs.contains(Provider.antigravity)) {
       _antigravityCatalog = bridge.antigravityCatalog;
       _antigravityCatalogSub = bridge.antigravityCatalogResults.listen((msg) {
         final catalog = msg.catalog;
@@ -712,7 +721,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
         : defaultClaudeModelOptions;
     final claudeOptions = filterEnabledModels<ClaudeModelOption>(
       models: allClaudeOptions,
-      enabledIds: widget.enabledClaudeModels,
+      enabledIds: widget.enabledModelsByProvider[Provider.claude] ?? const {},
       idOf: (option) => option.value,
     );
     _claudeModelList = [for (final option in claudeOptions) option.value];
@@ -728,7 +737,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
         : defaultNewSessionCodexModels;
     _codexModelList = filterEnabledModels<String>(
       models: allCodexModels,
-      enabledIds: widget.enabledCodexModels,
+      enabledIds: widget.enabledModelsByProvider[Provider.codex] ?? const {},
       idOf: (model) => model,
     );
     _codexModelReasoningEfforts = normalizeCodexModelReasoningEfforts(
@@ -808,10 +817,8 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     _pendingInitialWorkspaceSelection = p.projectId != null;
     _resolveInitialWorkspaceSelection();
     // Validate provider is in visibleTabs; fall back to first tab if hidden.
-    final isVisible = widget.visibleTabs.any(
-      (t) => t.toProvider() == p.provider,
-    );
-    _provider = isVisible ? p.provider : widget.visibleTabs.first.toProvider();
+    final isVisible = widget.visibleTabs.contains(p.provider);
+    _provider = isVisible ? p.provider : widget.visibleTabs.first;
 
     final codex = _sourceFor(Provider.codex, p);
     final claude = _sourceFor(Provider.claude, p);
@@ -1277,7 +1284,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
           ? (_antigravityPermissionMode == PermissionMode.acceptEdits
                 ? ExecutionMode.acceptEdits
                 : ExecutionMode.defaultMode)
-          : _executionMode,
+          : (_provider.isOptional ? ExecutionMode.defaultMode : _executionMode),
       codexPermissionsMode: _codexPermissionsMode,
       codexApprovalPolicy: _codexApprovalPolicy,
       codexAutoReviewEnabled:
@@ -1294,7 +1301,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       codexWebSearchModeOverridden: isCodex && _codexWebSearchTouched,
       planMode: isAntigravity
           ? _antigravityPermissionMode == PermissionMode.plan
-          : (isCodex ? false : _planMode),
+          : (isClaude && _planMode),
       useWorktree: useExisting ? false : _useWorktree,
       worktreeBranch: useExisting
           ? _selectedWorktree?.branch
@@ -1303,7 +1310,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
           ? _selectedWorktree?.worktreePath
           : null,
       model: isCodex ? _codexSpeedModel : null,
-      sandboxMode: isAntigravity ? null : _sandboxMode,
+      sandboxMode: _provider.isOptional ? null : _sandboxMode,
       modelReasoningEffort: isCodex ? _modelReasoningEffort : null,
       codexSpeed: isCodex ? _codexSpeed : CodexSpeed.standard,
       networkAccessEnabled: isCodex ? _networkAccessEnabled : null,
@@ -1341,6 +1348,9 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
 
   void _start() {
     if (widget.multiProjectOnly && _selectedProjectId == null) return;
+    if (!checkSessionProviderAvailability(context, widget.bridge, _provider)) {
+      return;
+    }
     if (_provider == Provider.codex && !_isCodexSpeedAvailable) {
       AppToast.of(context).show(codexSpeedUnavailableMessage(_codexSpeed));
       return;
@@ -1505,7 +1515,6 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
             onAntigravityThoughtLevelChanged: (value) {
               setState(() => _antigravityThoughtLevel = value);
             },
-            executionMode: _executionMode,
             onExecutionModeChanged: (value) {
               setState(() => _executionMode = value);
             },
@@ -1521,7 +1530,6 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                 _selectedCodexProfile = value;
               });
             },
-            planMode: _planMode,
             onPlanModeChanged: (value) {
               setState(() => _planMode = value);
             },
@@ -1664,7 +1672,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
   void _onProviderChanged(Provider p) {
     setState(() => _provider = p);
     final page = widget.visibleTabs
-        .indexWhere((t) => t.toProvider() == p)
+        .indexOf(p)
         .clamp(0, widget.visibleTabs.length - 1);
     _pageController.animateToPage(
       page,
@@ -1687,11 +1695,9 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
       final focus = FocusManager.instance.primaryFocus;
       final isInTextField = focus?.context?.widget is EditableText;
       if (!isInTextField) {
-        final currentIndex = widget.visibleTabs.indexWhere(
-          (t) => t.toProvider() == _provider,
-        );
+        final currentIndex = widget.visibleTabs.indexOf(_provider);
         final nextIndex = (currentIndex + 1) % widget.visibleTabs.length;
-        _onProviderChanged(widget.visibleTabs[nextIndex].toProvider());
+        _onProviderChanged(widget.visibleTabs[nextIndex]);
         return KeyEventResult.handled;
       }
     }
@@ -1744,12 +1750,11 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
                       : null,
                   onPageChanged: (index) {
                     setState(() {
-                      _provider = widget.visibleTabs[index].toProvider();
+                      _provider = widget.visibleTabs[index];
                     });
                   },
                   children: [
-                    for (final tab in widget.visibleTabs)
-                      _buildPage(tab.toProvider()),
+                    for (final tab in widget.visibleTabs) _buildPage(tab),
                   ],
                 ),
               ),

@@ -132,7 +132,9 @@ Future<void> _startControlServer() async {
         );
         req.response
           ..statusCode = HttpStatus.ok
-          ..write('scene=$screen theme=$themeMode gen=${_promoState.generation}');
+          ..write(
+            'scene=$screen theme=$themeMode gen=${_promoState.generation}',
+          );
       } else if (path == '/play') {
         _promoState.triggerPlay();
         req.response
@@ -195,24 +197,37 @@ Future<String> _recordBoundaryToMp4({
   final w = firstImg.width;
   final h = firstImg.height;
   firstImg.dispose();
-  debugPrint('[promo] starting Metal boundary capture ${w}x$h @ ${fps}fps -> $outPath');
+  debugPrint(
+    '[promo] starting Metal boundary capture ${w}x$h @ ${fps}fps -> $outPath',
+  );
 
   final ffmpegBin = File('/opt/homebrew/bin/ffmpeg').existsSync()
       ? '/opt/homebrew/bin/ffmpeg'
       : 'ffmpeg';
   final proc = await Process.start(ffmpegBin, [
     '-y',
-    '-f', 'rawvideo',
-    '-pix_fmt', 'rgba',
-    '-s', '${w}x$h',
-    '-r', '$fps',
-    '-i', 'pipe:0',
-    '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=accurate_rnd+full_chroma_int',
-    '-c:v', 'libx264',
-    '-pix_fmt', 'yuv420p',
-    '-crf', '14',
-    '-preset', 'medium',
-    '-movflags', '+faststart',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgba',
+    '-s',
+    '${w}x$h',
+    '-r',
+    '$fps',
+    '-i',
+    'pipe:0',
+    '-vf',
+    'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=accurate_rnd+full_chroma_int',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-crf',
+    '14',
+    '-preset',
+    'medium',
+    '-movflags',
+    '+faststart',
     outPath,
   ]);
   final stderrBuf = StringBuffer();
@@ -249,7 +264,8 @@ Future<String> _recordBoundaryToMp4({
     throw StateError('ffmpeg exited with $code: $stderrBuf');
   }
   final elapsedSec = (sw.elapsedMilliseconds / 1000).toStringAsFixed(2);
-  final summary = 'encoded ${w}x$h $totalFrames frames @ ${fps}fps in ${elapsedSec}s -> $outPath';
+  final summary =
+      'encoded ${w}x$h $totalFrames frames @ ${fps}fps in ${elapsedSec}s -> $outPath';
   debugPrint('[promo] $summary');
   return summary;
 }
@@ -334,17 +350,11 @@ class _PromoPointer {
       final e = t < 0.5 ? 2 * t * t : 1 - ((2 - 2 * t) * (2 - 2 * t)) / 2;
       final cur = Offset.lerp(from, to, e)!;
       binding.handlePointerEvent(
-        PointerMoveEvent(
-          pointer: pointer,
-          position: cur,
-          delta: cur - prev,
-        ),
+        PointerMoveEvent(pointer: pointer, position: cur, delta: cur - prev),
       );
       prev = cur;
     }
-    binding.handlePointerEvent(
-      PointerUpEvent(pointer: pointer, position: to),
-    );
+    binding.handlePointerEvent(PointerUpEvent(pointer: pointer, position: to));
   }
 
   static Future<void> smoothWheel(
@@ -362,10 +372,7 @@ class _PromoPointer {
       final dy = totalDy * (e - prevE);
       prevE = e;
       binding.handlePointerEvent(
-        PointerScrollEvent(
-          position: at,
-          scrollDelta: Offset(0, dy),
-        ),
+        PointerScrollEvent(position: at, scrollDelta: Offset(0, dy)),
       );
     }
   }
@@ -509,7 +516,8 @@ SystemMessage _antigravityInit(String sessionId) => SystemMessage(
   slashCommands: const ['swarm', 'plan', 'compact', 'goal'],
 );
 
-const _promoDiff = r'''diff --git a/lib/services/ws_client.dart b/lib/services/ws_client.dart
+const _promoDiff =
+    r'''diff --git a/lib/services/ws_client.dart b/lib/services/ws_client.dart
 index 4a1b9c2..9e8f1d4 100644
 --- a/lib/services/ws_client.dart
 +++ b/lib/services/ws_client.dart
@@ -648,9 +656,7 @@ List<RecentSession> _promoRecentSessions() => [
     name: 'Release Workflow CI',
     summary: 'Automated macOS notarization and Homebrew cask updates',
     firstPrompt: 'Add macOS build & notarization step to GitHub Actions',
-    created: DateTime.now()
-        .subtract(const Duration(days: 1))
-        .toIso8601String(),
+    created: DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
     modified: DateTime.now()
         .subtract(const Duration(hours: 18))
         .toIso8601String(),
@@ -751,8 +757,7 @@ class _MobileAcpPromoScreenState extends State<_MobileAcpPromoScreen> {
       _bridge.loadHistory([
         _antigravityInit(_sid),
         const UserInputMessage(
-          text:
-              'Add exponential backoff with jitter to WsClient and run the reconnect tests.',
+          text: 'Add exponential backoff with jitter to WsClient and run the reconnect tests.',
         ),
         const StatusMessage(status: ProcessStatus.running),
       ]);
@@ -787,15 +792,13 @@ class _MobileAcpPromoScreenState extends State<_MobileAcpPromoScreen> {
         const MockStep(
           delay: Duration(milliseconds: 120),
           message: ThinkingDeltaMessage(
-            text:
-                'Inspecting lib/services/ws_client.dart via agy acp and checking reconnect state.',
+            text: 'Inspecting lib/services/ws_client.dart via agy acp and checking reconnect state.',
           ),
         ),
         const MockStep(
           delay: Duration(milliseconds: 700),
           message: StreamDeltaMessage(
-            text:
-                "I'll update `lib/services/ws_client.dart` with capped exponential backoff ",
+            text: "I'll update `lib/services/ws_client.dart` with capped exponential backoff ",
           ),
         ),
         const MockStep(
@@ -829,8 +832,7 @@ class _MobileAcpPromoScreenState extends State<_MobileAcpPromoScreen> {
                   name: 'Edit',
                   input: {
                     'file_path': 'lib/services/ws_client.dart',
-                    'old_string':
-                        'await Future<void>.delayed(const Duration(seconds: 3));\nawait connect();',
+                    'old_string': 'await Future<void>.delayed(const Duration(seconds: 3));\nawait connect();',
                     'new_string':
                         'final backoffMs = min(30000, 500 * (1 << _retryAttempt));\n'
                         'final jitterMs = _random.nextInt(300);\n'
@@ -985,8 +987,7 @@ class _MobileSwarmPromoScreenState extends State<_MobileSwarmPromoScreen> {
       _bridge.loadHistory([
         _antigravityInit(_sid),
         const UserInputMessage(
-          text:
-              '/swarm Refactor checkout UI, wire idempotent Stripe intents, and verify all widget tests.',
+          text: '/swarm Refactor checkout UI, wire idempotent Stripe intents, and verify all widget tests.',
         ),
         const StatusMessage(status: ProcessStatus.running),
       ]);
@@ -1033,8 +1034,7 @@ class _MobileSwarmPromoScreenState extends State<_MobileSwarmPromoScreen> {
             agent: 'coordinator',
             targetIndex: 0,
             time: '09:41',
-            text:
-                '@ui-builder Rebuild `CheckoutSheet` with adaptive SafeArea padding and Material 3 dark surface tokens.',
+            text: '@ui-builder Rebuild `CheckoutSheet` with adaptive SafeArea padding and Material 3 dark surface tokens.',
           ),
         ),
         MockStep(
@@ -1045,8 +1045,7 @@ class _MobileSwarmPromoScreenState extends State<_MobileSwarmPromoScreen> {
             agent: 'coordinator',
             targetIndex: 1,
             time: '09:41',
-            text:
-                '@api-worker Add idempotency keys and retry guards to `PaymentIntentService`.',
+            text: '@api-worker Add idempotency keys and retry guards to `PaymentIntentService`.',
           ),
         ),
         MockStep(
@@ -1056,8 +1055,7 @@ class _MobileSwarmPromoScreenState extends State<_MobileSwarmPromoScreen> {
             seq: 3,
             agent: 'ui-builder',
             agentIndex: 0,
-            text:
-                '@coordinator `CheckoutSheet` & `OrderSummaryCard` updated in `lib/features/checkout/checkout_sheet.dart`. Analyzer is clean — ready for @qa-verifier.',
+            text: '@coordinator `CheckoutSheet` & `OrderSummaryCard` updated in `lib/features/checkout/checkout_sheet.dart`. Analyzer is clean — ready for @qa-verifier.',
             time: '09:41',
           ),
         ),
@@ -1069,8 +1067,7 @@ class _MobileSwarmPromoScreenState extends State<_MobileSwarmPromoScreen> {
             agent: 'api-worker',
             agentIndex: 1,
             time: '09:41',
-            text:
-                '@coordinator Wired idempotency header + exponential backoff. All 18 service unit tests pass.',
+            text: '@coordinator Wired idempotency header + exponential backoff. All 18 service unit tests pass.',
           ),
         ),
         MockStep(
@@ -1081,8 +1078,7 @@ class _MobileSwarmPromoScreenState extends State<_MobileSwarmPromoScreen> {
             agent: 'qa-verifier',
             agentIndex: 2,
             time: '09:41',
-            text:
-                '@all Verified full `flutter test` suite & light/dark golden snapshots — **42/42 passed** with zero regressions.',
+            text: '@all Verified full `flutter test` suite & light/dark golden snapshots — **42/42 passed** with zero regressions.',
           ),
         ),
         const MockStep(
@@ -1094,8 +1090,7 @@ class _MobileSwarmPromoScreenState extends State<_MobileSwarmPromoScreen> {
               model: 'gemini-3.8-flash-high',
               content: [
                 TextContent(
-                  text:
-                      'Swarm finished across 3 parallel workers. Ready for Git diff review.',
+                  text: 'Swarm finished across 3 parallel workers. Ready for Git diff review.',
                 ),
               ],
             ),
@@ -1195,8 +1190,7 @@ class _DesktopWorkspacePromoScreenState
       _bridge.loadHistory([
         _antigravityInit(_sid),
         const UserInputMessage(
-          text:
-              '/swarm Refactor checkout UI, wire idempotent Stripe intents, and verify all widget tests.',
+          text: '/swarm Refactor checkout UI, wire idempotent Stripe intents, and verify all widget tests.',
         ),
         BackgroundTasksMessage(
           sessionId: _sid,
@@ -1208,8 +1202,7 @@ class _DesktopWorkspacePromoScreenState
           agent: 'coordinator',
           targetIndex: 0,
           time: '09:41',
-          text:
-              '@ui-builder Rebuild `CheckoutSheet` with adaptive SafeArea padding and Material 3 dark surface tokens.',
+          text: '@ui-builder Rebuild `CheckoutSheet` with adaptive SafeArea padding and Material 3 dark surface tokens.',
         ),
         _swarmPostMessage(
           id: 'd-sw-2',
@@ -1217,8 +1210,7 @@ class _DesktopWorkspacePromoScreenState
           agent: 'coordinator',
           targetIndex: 1,
           time: '09:41',
-          text:
-              '@api-worker Add idempotency keys and retry guards to `PaymentIntentService`.',
+          text: '@api-worker Add idempotency keys and retry guards to `PaymentIntentService`.',
         ),
         _swarmPostMessage(
           id: 'd-sw-3',
@@ -1226,8 +1218,7 @@ class _DesktopWorkspacePromoScreenState
           agent: 'ui-builder',
           agentIndex: 0,
           time: '09:41',
-          text:
-              '@coordinator `CheckoutSheet` & `OrderSummaryCard` updated cleanly. Ready for @qa-verifier.',
+          text: '@coordinator `CheckoutSheet` & `OrderSummaryCard` updated cleanly. Ready for @qa-verifier.',
         ),
         _swarmPostMessage(
           id: 'd-sw-4',
@@ -1235,8 +1226,7 @@ class _DesktopWorkspacePromoScreenState
           agent: 'api-worker',
           agentIndex: 1,
           time: '09:41',
-          text:
-              '@coordinator Wired idempotency header + exponential backoff. 18/18 service tests pass.',
+          text: '@coordinator Wired idempotency header + exponential backoff. 18/18 service tests pass.',
         ),
         _swarmPostMessage(
           id: 'd-sw-5',
@@ -1244,8 +1234,7 @@ class _DesktopWorkspacePromoScreenState
           agent: 'qa-verifier',
           agentIndex: 2,
           time: '09:41',
-          text:
-              '@all Verified full `flutter test` suite across light/dark themes — **42/42 passed**.',
+          text: '@all Verified full `flutter test` suite across light/dark themes — **42/42 passed**.',
         ),
       ]);
     });
@@ -1356,9 +1345,8 @@ class _DesktopWorkspacePromoScreenState
                     ),
                     Container(
                       width: 1,
-                      color: Theme.of(
-                        context,
-                      ).dividerColor.withValues(alpha: 0.18),
+                      color: Theme.of(context).dividerColor
+                          .withValues(alpha: 0.18),
                     ),
                     const Expanded(
                       child: ClaudeSessionScreen(
@@ -1371,9 +1359,8 @@ class _DesktopWorkspacePromoScreenState
                     ),
                     Container(
                       width: 1,
-                      color: Theme.of(
-                        context,
-                      ).dividerColor.withValues(alpha: 0.18),
+                      color: Theme.of(context).dividerColor
+                          .withValues(alpha: 0.18),
                     ),
                     const SizedBox(
                       width: 380,

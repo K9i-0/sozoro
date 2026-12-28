@@ -66,7 +66,7 @@ class _BotModelPickerState extends State<BotModelPicker> {
     if (_codex || _claude) {
       // The first session list can be replaced by the live model/list result.
       _catalog = _bridge.sessionList.listen((_) => setState(() {}));
-    } else {
+    } else if (widget.provider == Provider.antigravity) {
       _catalog = _bridge.antigravityCatalogResults.listen((_) {
         _timeout?.cancel();
         setState(() => _loading = false);
@@ -101,12 +101,14 @@ class _BotModelPickerState extends State<BotModelPicker> {
       ];
     }
     if (model.isEmpty) return const [];
-    if (!_codex) {
+    if (widget.provider == Provider.antigravity) {
       final families = _bridge.antigravityCatalog?.modelOptions ?? const [];
       final family = families.where((o) => o.id == model).firstOrNull;
       return sortAntigravityThoughtLevels(family?.thoughtLevels ?? const []);
     }
-    if (_bridge.codexFallbackEffortModels.contains(model)) return const [];
+    if (!_codex || _bridge.codexFallbackEffortModels.contains(model)) {
+      return const [];
+    }
     final levels = _bridge.codexModelReasoningEfforts[model] ?? const [];
     return [
       for (final effort in levels.map(reasoningEffortByValue).nonNulls)
@@ -140,7 +142,9 @@ class _BotModelPickerState extends State<BotModelPicker> {
     final l = AppLocalizations.of(context);
     final settings =
         context.watch<SettingsCubit?>()?.state ?? const SettingsState();
-    final agy = _bridge.antigravityCatalog;
+    final agy = widget.provider == Provider.antigravity
+        ? _bridge.antigravityCatalog
+        : null;
     final families = agy?.modelOptions ?? const [];
     final names = <String, String>{
       if (_codex)
@@ -191,11 +195,13 @@ class _BotModelPickerState extends State<BotModelPicker> {
         : widget.effort.isEmpty && inheritedEffort.isEmpty
         ? sharedEffort
         : '';
-    String effortLabel(String id) => switch (widget.provider) {
-      Provider.codex => ReasoningEffort.fromValue(id).label,
-      Provider.claude => claudeEffortByValue(id)?.label ?? id,
-      Provider.antigravity => antigravityThoughtLevelLabel(id),
-    };
+    String effortLabel(String id) {
+      if (_codex) return ReasoningEffort.fromValue(id).label;
+      if (_claude) return claudeEffortByValue(id)?.label ?? id;
+      return widget.provider == Provider.antigravity
+          ? antigravityThoughtLevelLabel(id)
+          : id;
+    }
 
     Widget row(
       String key,
@@ -242,15 +248,16 @@ class _BotModelPickerState extends State<BotModelPicker> {
       );
     }
 
+    final canRequestCatalog =
+        widget.provider == Provider.antigravity &&
+        _bridge.supportsAntigravityCatalog;
     final String? hint;
     if (models.isNotEmpty) {
       hint = widget.canSetEffort ? null : l.botEffortUpdate;
     } else if (_loading) {
       hint = l.settingsEnabledModelsLoading;
     } else {
-      hint = _claude || _bridge.supportsAntigravityCatalog
-          ? l.botModelsFailed
-          : l.botUpdate;
+      hint = _claude || canRequestCatalog ? l.botModelsFailed : l.botUpdate;
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -311,10 +318,7 @@ class _BotModelPickerState extends State<BotModelPicker> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-                if (!_claude &&
-                    models.isEmpty &&
-                    !_loading &&
-                    _bridge.supportsAntigravityCatalog)
+                if (models.isEmpty && !_loading && canRequestCatalog)
                   TextButton(
                     onPressed: () => setState(_requestCatalog),
                     child: Text(l.retry),

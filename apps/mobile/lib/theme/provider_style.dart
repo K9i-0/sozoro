@@ -19,11 +19,25 @@ const antigravityAccentLight = Color(0xFF2563EB);
 const antigravityAccentDark = Color(0xFF60A5FA);
 
 /// Asset path of the monochrome SVG mark for [provider].
-String providerIconAsset(Provider provider) => switch (provider) {
-  Provider.claude => 'assets/icons/provider_claude.svg',
-  Provider.codex => 'assets/icons/provider_codex.svg',
-  Provider.antigravity => 'assets/icons/provider_antigravity.svg',
-};
+String providerIconAsset(Provider provider) =>
+    'assets/icons/provider_${provider.value}.svg';
+
+Color _providerAccent(ColorScheme scheme, Provider provider) {
+  final dark = scheme.brightness == Brightness.dark;
+  if (provider == Provider.claude) {
+    return dark ? scheme.primary : claudeAccentLight;
+  }
+  if (provider == Provider.codex) {
+    return dark ? codexAccentDark : codexAccentLight;
+  }
+  if (provider == Provider.antigravity) {
+    return dark ? antigravityAccentDark : antigravityAccentLight;
+  }
+  // Space unbranded CLIs around the colour wheel. Keep their badges dark
+  // on light surfaces and light on dark surfaces regardless of the hue.
+  final hue = (provider.index * 137) % 360.0;
+  return HSLColor.fromAHSL(1, hue, 0.65, dark ? 0.76 : 0.23).toColor();
+}
 
 /// Visual tokens for rendering provider-specific labels and badges.
 class ProviderStyle {
@@ -46,16 +60,10 @@ ProviderStyle providerStyleFor(BuildContext context, Provider provider) =>
 /// [providerStyleFor] for code that has a theme but no context.
 ProviderStyle providerStyleOf(ColorScheme colorScheme, Provider provider) {
   final isDark = colorScheme.brightness == Brightness.dark;
-  final accent = switch (provider) {
-    Provider.claude => isDark ? colorScheme.primary : claudeAccentLight,
-    Provider.codex => isDark ? codexAccentDark : codexAccentLight,
-    // Its own blue: the theme's tertiary is an amber too close to Claude.
-    Provider.antigravity =>
-      isDark ? antigravityAccentDark : antigravityAccentLight,
-  };
+  final accent = _providerAccent(colorScheme, provider);
 
   // Tune badge tint and border per brightness (and hue where needed) so all
-  // three providers share balanced perceived weight and WCAG AA text contrast
+  // providers share balanced perceived weight and WCAG AA text contrast
   // (>= 4.5:1) on both light and dark surfaces.
   final (bgAlpha, borderAlpha) = switch ((isDark, provider)) {
     (true, Provider.codex) => (0.14, 0.28),
@@ -95,6 +103,7 @@ class ProviderIcon extends StatelessWidget {
       height: size,
       colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
       excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => Icon(Icons.terminal, size: size, color: color),
     );
   }
 }

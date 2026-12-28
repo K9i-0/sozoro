@@ -82,17 +82,16 @@ class SettingsCubit extends Cubit<SettingsState> {
   static const _keyUsageSummaryItems = 'settings_usage_summary_items';
   static const _keyUsageSummarySmart = 'settings_usage_summary_smart';
   static const _keyAutoRenameCodexSessions = 'autoRenameCodexSessions';
-  static const _keyShowAntigravityTab = 'settings_show_antigravity_tab';
+  static String _keyShowTab(Provider provider) =>
+      'settings_show_${provider.value}_tab';
   static const _keyShowExtendedCodexEfforts =
       'settings_show_extended_codex_efforts';
   static const _keyShowCodexPersistent = 'settings_show_codex_persistent';
   static const _keyDefaultInputDelivery = 'settings_default_input_delivery';
   static const _keySkillTriggerStyle = 'settings_skill_trigger_style';
   static const _keyModelPickerStyle = 'settings_model_picker_style';
-  static const _keyEnabledClaudeModels = 'settings_enabled_claude_models';
-  static const _keyEnabledCodexModels = 'settings_enabled_codex_models';
-  static const _keyEnabledAntigravityModels =
-      'settings_enabled_antigravity_models';
+  static String _keyEnabledModels(Provider provider) =>
+      'settings_enabled_${provider.value}_models';
   static const _keyTextScale = 'settings_text_scale';
   static const _keyMultiPaneBreakpoint = 'settings_multi_pane_breakpoint';
   static const _keyCodeFontSize = 'settings_code_font_size';
@@ -291,12 +290,11 @@ class SettingsCubit extends Cubit<SettingsState> {
     final modelPickerStyle =
         ModelPickerStyle.fromValue(prefs.getString(_keyModelPickerStyle)) ??
         ModelPickerStyle.bottomSheet;
-    final enabledClaudeModels = _loadStringSet(prefs, _keyEnabledClaudeModels);
-    final enabledCodexModels = _loadStringSet(prefs, _keyEnabledCodexModels);
-    final enabledAntigravityModels = _loadStringSet(
-      prefs,
-      _keyEnabledAntigravityModels,
-    );
+    final enabledModels = <Provider, Set<String>>{};
+    for (final provider in Provider.values) {
+      final ids = _loadStringSet(prefs, _keyEnabledModels(provider));
+      if (ids.isNotEmpty) enabledModels[provider] = Set.unmodifiable(ids);
+    }
     final showHiddenDirectories =
         prefs.getBool(_keyShowHiddenDirectories) ?? false;
 
@@ -318,6 +316,16 @@ class SettingsCubit extends Cubit<SettingsState> {
     if (tabsJson != null) {
       newSessionTabs = tabsFromJson(tabsJson) ?? defaultNewSessionTabs;
     }
+
+    // Before optional switches existed, a single built-in meant "only this
+    // agent". Preserve that choice until the user changes the selection.
+    final showOptionalByDefault =
+        newSessionTabs.where((tab) => !tab.isOptional).length != 1;
+    final hiddenOptionalProviders = {
+      for (final provider in Provider.optional)
+        if (!(prefs.getBool(_keyShowTab(provider)) ?? showOptionalByDefault))
+          provider,
+    };
 
     final savedDisplayFilter = ChatDisplayFilter.fromJsonString(
       prefs.getString(_keyChatDisplayFilter),
@@ -387,17 +395,11 @@ class SettingsCubit extends Cubit<SettingsState> {
       autoRenameCodexSessions: autoRenameCodexSessions,
       showExtendedCodexEfforts: showExtendedCodexEfforts,
       showCodexPersistent: showCodexPersistent,
-      // Antigravity used to be offered only next to both other agents. A
-      // setting saved with a single agent keeps it off unless it was chosen.
-      showAntigravityTab:
-          prefs.getBool(_keyShowAntigravityTab) ??
-          newSessionTabs.where(configurableNewSessionTabs.contains).length != 1,
+      hiddenOptionalProviders: hiddenOptionalProviders,
       defaultInputDelivery: defaultInputDelivery,
       skillTriggerStyle: skillTriggerStyle,
       modelPickerStyle: modelPickerStyle,
-      enabledClaudeModels: enabledClaudeModels,
-      enabledCodexModels: enabledCodexModels,
-      enabledAntigravityModels: enabledAntigravityModels,
+      enabledModelsByProvider: enabledModels,
     );
   }
 
@@ -694,8 +696,16 @@ class SettingsCubit extends Cubit<SettingsState> {
   }
 
   void setNewSessionTabs(List<NewSessionTab> tabs) {
-    _prefs.setString(_keyNewSessionTabs, tabsToJson(tabs));
-    emit(state.copyWith(newSessionTabs: tabs));
+    // The reorder sheet only lists enabled agents. Restore hidden position
+    // markers at their saved indices before persisting the new order.
+    final order = tabs.toList();
+    for (final (index, tab) in state.newSessionTabs.indexed) {
+      if (state.hiddenOptionalProviders.contains(tab) && !order.contains(tab)) {
+        order.insert(index.clamp(0, order.length), tab);
+      }
+    }
+    _prefs.setString(_keyNewSessionTabs, tabsToJson(order));
+    emit(state.copyWith(newSessionTabs: order));
   }
 
   void setShowHiddenDirectories(bool show) {
@@ -704,22 +714,29 @@ class SettingsCubit extends Cubit<SettingsState> {
   }
 
   /// Switches one agent on or off. The last enabled agent stays on.
-  void setAgentEnabled(NewSessionTab agent, bool enabled) {
-    final current = enabledAgents(
-      state.newSessionTabs,
-      antigravity: state.showAntigravityTab,
-    );
+  void setAgentEnabled(Provider agent, bool enabled) {
+    final current = state.enabledSessionTabs;
     if (current.contains(agent) == enabled) return;
     if (!enabled && current.length == 1) return;
-    // From here on the Antigravity choice is the user's, not a default.
-    if (!_prefs.containsKey(_keyShowAntigravityTab)) {
-      _prefs.setBool(_keyShowAntigravityTab, state.showAntigravityTab);
+    // Freeze the implicit choices before changing the number of built-ins.
+    for (final provider in Provider.optional) {
+      final key = _keyShowTab(provider);
+      if (!_prefs.containsKey(key) && provider != agent) {
+        _prefs.setBool(key, current.contains(provider));
+      }
     }
-    if (agent == NewSessionTab.antigravity) {
-      setShowAntigravityTab(enabled);
-    } else {
+    if (!agent.isOptional) {
       setNewSessionTabs(tabsWithAgent(state.newSessionTabs, agent, enabled));
+      return;
     }
+    _prefs.setBool(_keyShowTab(agent), enabled);
+    final hidden = {...state.hiddenOptionalProviders};
+    if (enabled) {
+      hidden.remove(agent);
+    } else {
+      hidden.add(agent);
+    }
+    emit(state.copyWith(hiddenOptionalProviders: hidden));
   }
 
   void setUsageDisplayMode(UsageDisplayMode mode) {
@@ -795,34 +812,26 @@ class SettingsCubit extends Cubit<SettingsState> {
     emit(state.copyWith(modelPickerStyle: style));
   }
 
-  void setEnabledClaudeModels(Set<String> models) {
-    final normalized = Set<String>.unmodifiable(models);
-    _saveStringSet(_keyEnabledClaudeModels, normalized);
-    emit(state.copyWith(enabledClaudeModels: normalized));
-  }
-
-  void setEnabledCodexModels(Set<String> models) {
-    final normalized = Set<String>.unmodifiable(models);
-    _saveStringSet(_keyEnabledCodexModels, normalized);
-    emit(state.copyWith(enabledCodexModels: normalized));
-  }
-
-  void setEnabledAntigravityModels(Set<String> models) {
-    final normalized = Set<String>.unmodifiable(models);
-    _saveStringSet(_keyEnabledAntigravityModels, normalized);
-    emit(state.copyWith(enabledAntigravityModels: normalized));
-  }
-
   void setEnabledModelsForProvider(Provider provider, Set<String> models) {
-    switch (provider) {
-      case Provider.claude:
-        setEnabledClaudeModels(models);
-      case Provider.codex:
-        setEnabledCodexModels(models);
-      case Provider.antigravity:
-        setEnabledAntigravityModels(models);
+    final normalized = Set<String>.unmodifiable(models);
+    _saveStringSet(_keyEnabledModels(provider), normalized);
+    final updated = {...state.enabledModelsByProvider};
+    if (normalized.isEmpty) {
+      updated.remove(provider);
+    } else {
+      updated[provider] = normalized;
     }
+    emit(state.copyWith(enabledModelsByProvider: updated));
   }
+
+  void setEnabledClaudeModels(Set<String> models) =>
+      setEnabledModelsForProvider(Provider.claude, models);
+
+  void setEnabledCodexModels(Set<String> models) =>
+      setEnabledModelsForProvider(Provider.codex, models);
+
+  void setEnabledAntigravityModels(Set<String> models) =>
+      setEnabledModelsForProvider(Provider.antigravity, models);
 
   void _saveStringSet(String key, Set<String> values) {
     if (values.isEmpty) {
@@ -832,10 +841,8 @@ class SettingsCubit extends Cubit<SettingsState> {
     }
   }
 
-  void setShowAntigravityTab(bool enabled) {
-    _prefs.setBool(_keyShowAntigravityTab, enabled);
-    emit(state.copyWith(showAntigravityTab: enabled));
-  }
+  void setShowAntigravityTab(bool enabled) =>
+      setAgentEnabled(Provider.antigravity, enabled);
 
   void setShowExtendedCodexEfforts(bool enabled) {
     _prefs.setBool(_keyShowExtendedCodexEfforts, enabled);

@@ -8,22 +8,8 @@ import '../../../models/messages.dart';
 import '../../../models/new_session_tab.dart';
 import '../../../services/bridge_service.dart';
 import '../../../theme/app_theme.dart';
-import '../../../widgets/claude_settings_panel.dart';
-import '../../../widgets/codex_effort_slider.dart';
 import '../../../widgets/workspace_pane_chrome.dart';
-
-/// A single model choice displayed in the enabled-models selector.
-class SelectableModelItem {
-  final String id;
-  final String label;
-  final String? subtitle;
-
-  const SelectableModelItem({
-    required this.id,
-    required this.label,
-    this.subtitle,
-  });
-}
+import '../models/provider_model_catalog.dart';
 
 /// Shows a bottom sheet to choose which models appear in model pickers,
 /// grouped by enabled agent.
@@ -77,92 +63,51 @@ class _EnabledModelsBottomSheetContentState
   late Provider _selectedProvider;
   final Map<Provider, Set<String>> _draftSelected = {};
   final Set<Provider> _touchedProviders = {};
-  AntigravitySettings? _antigravityCatalog;
-  bool _loadingAntigravity = false;
-  StreamSubscription<AntigravityCatalogMessage>? _antigravitySub;
-
-  List<Provider> get _providers => [
-    for (final agent in widget.agents) agent.toProvider(),
-  ];
+  late final _catalog = ProviderModelCatalog(widget.bridge);
+  final _loadedItems = <Provider, List<SelectableModelItem>>{};
+  final _loading = <Provider>{};
+  final _subscriptions = <StreamSubscription<List<SelectableModelItem>?>>[];
 
   @override
   void initState() {
     super.initState();
-    _selectedProvider = _providers.firstOrNull ?? Provider.claude;
-    final bridge = widget.bridge;
-    if (bridge != null && _providers.contains(Provider.antigravity)) {
-      _antigravityCatalog = bridge.antigravityCatalog;
-      if (_antigravityCatalog == null && bridge.supportsAntigravityCatalog) {
-        _loadingAntigravity = true;
-        _antigravitySub = bridge.antigravityCatalogResults.listen((msg) {
+    _selectedProvider = widget.agents.firstOrNull ?? Provider.claude;
+    for (final provider in widget.agents) {
+      _initializeDraftIfNeeded(provider);
+      final pending = _catalog.pendingFor(provider);
+      if (pending == null) continue;
+      _loading.add(provider);
+      _subscriptions.add(
+        pending.results.listen((items) {
           if (!mounted) return;
           setState(() {
-            _loadingAntigravity = false;
-            if (msg.catalog != null) {
-              _antigravityCatalog = msg.catalog;
-              _initializeDraftIfNeeded(Provider.antigravity);
+            _loading.remove(provider);
+            if (items != null) {
+              _loadedItems[provider] = items;
+              _initializeDraftIfNeeded(provider);
             }
           });
-        });
-        bridge.requestAntigravityCatalog();
-      }
-    }
-    for (final provider in _providers) {
-      _initializeDraftIfNeeded(provider);
+        }),
+      );
+      pending.request();
     }
   }
 
   @override
   void dispose() {
-    _antigravitySub?.cancel();
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
     super.dispose();
   }
 
   List<SelectableModelItem> _catalogFor(Provider provider) {
-    final bridge = widget.bridge;
     final saved = widget.initialEnabledByProvider[provider] ?? const <String>{};
-    final items = <SelectableModelItem>[];
     final seen = <String>{};
-
-    switch (provider) {
-      case Provider.claude:
-        final options = (bridge != null && bridge.claudeModelOptions.isNotEmpty)
-            ? bridge.claudeModelOptions
-            : defaultClaudeModelOptions;
-        for (final option in options) {
-          if (!seen.add(option.value)) continue;
-          items.add(
-            SelectableModelItem(
-              id: option.value,
-              label: option.label,
-              subtitle: option.description,
-            ),
-          );
-        }
-      case Provider.codex:
-        final models = (bridge != null && bridge.codexModels.isNotEmpty)
-            ? bridge.codexModels
-            : defaultCodexModels;
-        for (final model in models) {
-          if (!seen.add(model)) continue;
-          items.add(
-            SelectableModelItem(id: model, label: codexModelDisplayName(model)),
-          );
-        }
-      case Provider.antigravity:
-        final catalog = _antigravityCatalog;
-        if (catalog != null && catalog.hasModelOptions) {
-          for (final option in catalog.modelOptions) {
-            if (!seen.add(option.id)) continue;
-            items.add(SelectableModelItem(id: option.id, label: option.name));
-          }
-        } else if (catalog != null && catalog.models.isNotEmpty) {
-          for (final model in catalog.models) {
-            if (!seen.add(model.id)) continue;
-            items.add(SelectableModelItem(id: model.id, label: model.name));
-          }
-        }
-    }
+    final items = [
+      for (final item in _loadedItems[provider] ?? _catalog.itemsFor(provider))
+        if (seen.add(item.id)) item,
+    ];
 
     // Preserve any saved IDs not present in the current catalog so the user can
     // still inspect or uncheck them.
@@ -231,7 +176,7 @@ class _EnabledModelsBottomSheetContentState
   void _save() {
     if (_hasEmptyTouchedSelection()) return;
     final result = <Provider, Set<String>>{};
-    for (final provider in _providers) {
+    for (final provider in widget.agents) {
       if (!_touchedProviders.contains(provider)) {
         result[provider] =
             widget.initialEnabledByProvider[provider] ?? const <String>{};
@@ -308,7 +253,7 @@ class _EnabledModelsBottomSheetContentState
               ),
             ),
           ),
-          if (_providers.length > 1)
+          if (widget.agents.length > 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: SizedBox(
@@ -319,7 +264,7 @@ class _EnabledModelsBottomSheetContentState
                   segments: [
                     for (final agent in widget.agents)
                       ButtonSegment(
-                        value: agent.toProvider(),
+                        value: agent,
                         label: Text(
                           agent.label,
                           key: ValueKey('enabled_models_tab_${agent.value}'),
@@ -371,10 +316,7 @@ class _EnabledModelsBottomSheetContentState
               provider: _selectedProvider,
               items: items,
               selected: selected,
-              loading:
-                  _selectedProvider == Provider.antigravity &&
-                  _loadingAntigravity &&
-                  items.isEmpty,
+              loading: _loading.contains(_selectedProvider) && items.isEmpty,
               onToggle: (id) => _toggleModel(_selectedProvider, id),
             ),
           ),

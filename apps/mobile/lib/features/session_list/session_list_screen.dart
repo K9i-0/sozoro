@@ -21,7 +21,6 @@ import '../../utils/platform_helper.dart';
 
 import '../../models/messages.dart';
 import '../../models/machine.dart';
-import '../../models/new_session_tab.dart';
 import '../../models/offline_pending_action.dart';
 import '../../models/protocol_version.dart';
 import '../../models/usage_summary_items.dart';
@@ -147,55 +146,49 @@ String shortenPath(String path) {
   return path;
 }
 
-/// Provider-specific auto rename setting for new sessions.
-bool autoRenameForProvider(SettingsState settings, Provider provider) {
-  return switch (provider) {
-    Provider.codex => settings.autoRenameCodexSessions,
-    // Claude and Antigravity title their own sessions, and the Bridge shows
-    // that title. Auto rename would also have the Bridge send a prompt the
-    // user did not write.
-    Provider.claude || Provider.antigravity => false,
-  };
-}
+/// Only Codex opts into the extra auto-rename prompt.
+bool autoRenameForProvider(SettingsState settings, Provider provider) =>
+    provider == Provider.codex && settings.autoRenameCodexSessions;
 
-/// `start` for a new Antigravity session.
-///
-/// Antigravity takes a permission mode, a model family with its thinking
-/// level, and the shared project / worktree options. Claude and Codex options
-/// and auto rename are left out. [permissionModes] is the account's list from
-/// the Bridge, when known; a mode outside it starts in default.
-ClientMessage antigravityStartMessage(
+/// Optional CLIs start with shared project and worktree fields only. Agent
+/// options are opt-in, so a new CLI never inherits Claude or Codex settings.
+ClientMessage _optionalCliStartMessage(
   NewSessionParams params, {
   String? initialPrompt,
   String? projectName,
-  List<PermissionMode>? permissionModes,
+  List<PermissionMode>? antigravityPermissionModes,
   required String requestId,
-}) => ClientMessage.start(
-  params.projectPath,
-  initialPrompt: initialPrompt?.isNotEmpty == true ? initialPrompt : null,
-  projectId: params.projectId,
-  projectName: projectName,
-  workspaceKind: params.workspaceKind,
-  permissionMode: antigravityStartPermissionMode(
-    params.permissionMode,
-    available: permissionModes,
-  ).value,
-  model: params.antigravityModel,
-  effort: params.antigravityThoughtLevel,
-  additionalWritableRoots: params.additionalWritableRoots.isEmpty
-      ? null
-      : params.additionalWritableRoots,
-  useWorktree: params.useWorktree ? true : null,
-  worktreeBranch: params.worktreeBranch,
-  existingWorktreePath: params.existingWorktreePath,
-  provider: Provider.antigravity.value,
-  requestId: requestId,
-);
+}) {
+  final antigravity = params.provider == Provider.antigravity;
+  return ClientMessage.start(
+    params.projectPath,
+    initialPrompt: initialPrompt?.isNotEmpty == true ? initialPrompt : null,
+    projectId: params.projectId,
+    projectName: projectName,
+    workspaceKind: params.workspaceKind,
+    permissionMode: antigravity
+        ? antigravityStartPermissionMode(
+            params.permissionMode,
+            available: antigravityPermissionModes,
+          ).value
+        : null,
+    model: antigravity ? params.antigravityModel : null,
+    effort: antigravity ? params.antigravityThoughtLevel : null,
+    additionalWritableRoots: params.additionalWritableRoots.isEmpty
+        ? null
+        : params.additionalWritableRoots,
+    useWorktree: params.useWorktree ? true : null,
+    worktreeBranch: params.worktreeBranch,
+    existingWorktreePath: params.existingWorktreePath,
+    provider: params.provider.value,
+    requestId: requestId,
+  );
+}
 
 /// `start` for a new session with [result], for any provider.
 ///
 /// [antigravityPermissionModes] is the account's list from the Bridge, when
-/// known; see [antigravityStartMessage].
+/// known. A mode outside that list falls back to the default.
 ClientMessage sessionStartMessage(
   NewSessionParams result, {
   String? initialPrompt,
@@ -211,14 +204,14 @@ ClientMessage sessionStartMessage(
       result.provider == Provider.codex &&
       (useCodexProfile ||
           result.codexPermissionsMode == CodexPermissionsMode.custom);
-  return result.provider == Provider.antigravity
-      ? antigravityStartMessage(
+  return result.provider.isOptional
+      ? _optionalCliStartMessage(
           result,
           initialPrompt: initialPrompt,
           projectName: projectName,
           // Without the catalog a newer Bridge still checks the mode
           // itself and falls back to default.
-          permissionModes: antigravityPermissionModes,
+          antigravityPermissionModes: antigravityPermissionModes,
           requestId: requestId,
         )
       : ClientMessage.start(
@@ -324,9 +317,8 @@ List<PermissionMode>? antigravityStartPermissionModes(BridgeService bridge) =>
 
 /// Route of the chat screen for a session of [provider].
 ///
-/// Antigravity shares the Claude-style screen (its permission modes map onto
-/// the Claude chip); the route carries the provider so the screen knows which
-/// one it hosts.
+/// Older Bridges only ran Claude. Keep that fallback for a missing provider,
+/// and carry the actual provider through the shared chat route.
 PageRouteInfo<dynamic> chatRouteForProvider(
   Provider? provider, {
   required String sessionId,
@@ -340,11 +332,9 @@ PageRouteInfo<dynamic> chatRouteForProvider(
   String? approvalPolicy,
   String? approvalsReviewer,
   ValueNotifier<SystemMessage?>? pendingSessionCreated,
-}) => switch (provider) {
-  // Unknown provider: Bridges that predate the field only ran Claude.
-  Provider.claude || Provider.antigravity || null => ClaudeSessionRoute(
+}) => switch ((provider ?? Provider.claude).sessionScreen) {
+  ProviderSessionScreen.generic => ClaudeSessionRoute(
     sessionId: sessionId,
-    // Antigravity shares the Claude-style screen.
     provider: provider ?? Provider.claude,
     projectPath: projectPath,
     workspace: workspace,
@@ -355,7 +345,7 @@ PageRouteInfo<dynamic> chatRouteForProvider(
     initialSandboxMode: sandboxMode,
     pendingSessionCreated: pendingSessionCreated,
   ),
-  Provider.codex => CodexSessionRoute(
+  ProviderSessionScreen.codex => CodexSessionRoute(
     sessionId: sessionId,
     projectPath: projectPath,
     workspace: workspace,
@@ -375,22 +365,28 @@ String shellQuote(String value) {
   return "'${value.replaceAll("'", r"'\''")}'";
 }
 
+/// Only legacy sessions with no provider field implicitly belong to Claude.
+Provider? _recentProvider(RecentSession session) => session.provider == null
+    ? Provider.claude
+    : Provider.fromValue(session.provider);
+
 /// Build a provider-specific CLI resume command for handoff to another machine.
 /// Uses resumeCwd (worktree path) when available so the CLI finds the session
 /// in the correct project slug directory.
-String buildResumeCommand(RecentSession session) {
+String? buildResumeCommand(RecentSession session) {
   final cwd = (session.resumeCwd?.isNotEmpty ?? false)
       ? session.resumeCwd!
       : session.projectPath;
-  final provider = providerFromRaw(session.provider);
+  final provider = _recentProvider(session);
 
   String resumeCommand;
   final additionalRoots = (session.workspace?.rootPaths ?? const <String>[])
       .skip(1)
       .where((root) => root.isNotEmpty && root != cwd)
       .toList();
-  if (provider == Provider.antigravity) {
-    resumeCommand = 'agy --conversation ${shellQuote(session.sessionId)}';
+  if (provider != null && provider.resumeArgument != null) {
+    resumeCommand =
+        '${provider.executable} ${provider.resumeArgument} ${shellQuote(session.sessionId)}';
   } else if (provider == Provider.codex) {
     final addDirs = additionalRoots
         .map((root) => '--add-dir ${shellQuote(root)}')
@@ -400,7 +396,7 @@ String buildResumeCommand(RecentSession session) {
       if (addDirs.isNotEmpty) addDirs,
       'resume ${shellQuote(session.sessionId)}',
     ].join(' ');
-  } else {
+  } else if (provider == Provider.claude) {
     final buf = StringBuffer(
       'claude --resume ${shellQuote(session.sessionId)}',
     );
@@ -418,6 +414,8 @@ String buildResumeCommand(RecentSession session) {
       buf.write(' --permission-mode plan');
     }
     resumeCommand = buf.toString();
+  } else {
+    return null;
   }
 
   return 'cd ${shellQuote(cwd)} && $resumeCommand';
@@ -565,7 +563,7 @@ class _SessionListScreenState extends State<SessionListScreen>
   // Unseen session tracking
   final _unseenCubit = UnseenSessionsCubit();
   StreamSubscription<List<SessionInfo>>? _activeSessionsSub;
-  StreamSubscription<bool>? _antigravitySub;
+  StreamSubscription<Provider>? _providerAvailabilitySub;
 
   // Last built list content, reused while [SessionListScreen.obscured] so
   // data changes behind a covering chat do not rebuild the whole list.
@@ -605,9 +603,8 @@ class _SessionListScreenState extends State<SessionListScreen>
       final currentBridge = context.read<BridgeService>();
       if (currentBridge.isConnected) currentBridge.requestUsage();
     });
-    // The Antigravity filter option follows a capability that arrives after
-    // connecting and can change while connected.
-    _antigravitySub = bridge.antigravityAvailabilityChanged.listen((_) {
+    // Optional CLI filters can change after the initial connection.
+    _providerAvailabilitySub = bridge.providerAvailabilityChanged.listen((_) {
       if (mounted) setState(() {});
     });
     _messageSub = bridge.messages.listen((msg) {
@@ -1134,7 +1131,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     _deepLinkNotifier?.removeListener(_onDeepLink);
     _messageSub?.cancel();
     _activeSessionsSub?.cancel();
-    _antigravitySub?.cancel();
+    _providerAvailabilitySub?.cancel();
     _unseenCubit.close();
     super.dispose();
   }
@@ -1336,7 +1333,7 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   void _showNewSessionDialog() async {
     final defaults = await _loadInitialNewSessionDefaults();
-    final providerDefaults = await _loadProviderSessionDefaults();
+    final providerDefaults = await _sessionStartDefaultsStore.loadAll();
     if (!mounted) return;
     final result = await _openNewSessionSheet(
       initialParams: defaults,
@@ -1374,18 +1371,14 @@ class _SessionListScreenState extends State<SessionListScreen>
       lockProvider: lockProvider,
       lockProject: lockProject,
       multiProjectOnly: multiProjectOnly,
-      visibleTabs: visibleNewSessionTabs(
-        settings.newSessionTabs,
-        supportsAntigravity:
-            bridge.supportsAntigravity && settings.showAntigravityTab,
+      visibleTabs: settings.visibleSessionTabs(
+        bridge.availableOptionalProviders,
       ),
       showExtendedCodexEfforts: settings.showExtendedCodexEfforts,
       showCodexPersistent: settings.showCodexPersistent,
       showHiddenDirectories: settings.showHiddenDirectories,
       modelPickerStyle: settings.modelPickerStyle,
-      enabledClaudeModels: settings.enabledClaudeModels,
-      enabledCodexModels: settings.enabledCodexModels,
-      enabledAntigravityModels: settings.enabledAntigravityModels,
+      enabledModelsByProvider: settings.enabledModelsByProvider,
     );
   }
 
@@ -1398,7 +1391,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     final projectPath = session.workspaceRootPaths.first;
     if (!mounted) return;
     final defaults = await _loadInitialNewSessionDefaults();
-    final providerDefaults = await _loadProviderSessionDefaults();
+    final providerDefaults = await _sessionStartDefaultsStore.loadAll();
     final projectId = session.workspaceKind == 'project'
         ? session.workspace?.projectId
         : null;
@@ -1444,6 +1437,10 @@ class _SessionListScreenState extends State<SessionListScreen>
   }) {
     initialPrompt ??= result.initialPrompt;
     final bridge = context.read<BridgeService>();
+    // A start can follow an asynchronous save, or come straight from history.
+    if (!checkSessionProviderAvailability(context, bridge, result.provider)) {
+      return;
+    }
     final settings = context.read<SettingsCubit>().state;
     final workspace = _workspaceForNewSession(result);
     final isOffline = !bridge.isConnected;
@@ -1502,8 +1499,11 @@ class _SessionListScreenState extends State<SessionListScreen>
       worktreePath: result.existingWorktreePath,
       isPending: true,
       provider: result.provider,
-      permissionMode: result.permissionMode.value,
-      sandboxMode: result.provider == Provider.antigravity
+      permissionMode:
+          result.provider.isOptional && !result.provider.supportsPermissionMode
+          ? null
+          : result.permissionMode.value,
+      sandboxMode: result.provider.isOptional
           ? null
           : result.sandboxMode?.value,
       approvalPolicy: result.provider == Provider.codex
@@ -1551,21 +1551,6 @@ class _SessionListScreenState extends State<SessionListScreen>
     final corrected = decision.corrected;
     if (corrected == null) return;
     await _sessionStartDefaultsStore.save(corrected);
-  }
-
-  /// Saved defaults of each provider, so the tab the sheet does not open on
-  /// still shows that provider's own choices (model, approval mode, ...).
-  Future<Map<Provider, NewSessionParams>> _loadProviderSessionDefaults() async {
-    final claude = await _sessionStartDefaultsStore.loadFor(Provider.claude);
-    final codex = await _sessionStartDefaultsStore.loadFor(Provider.codex);
-    final antigravity = await _sessionStartDefaultsStore.loadFor(
-      Provider.antigravity,
-    );
-    return {
-      Provider.claude: ?claude,
-      Provider.codex: ?codex,
-      Provider.antigravity: ?antigravity,
-    };
   }
 
   Future<NewSessionParams?> _loadInitialNewSessionDefaults() async {
@@ -1682,8 +1667,8 @@ class _SessionListScreenState extends State<SessionListScreen>
     final existingWorktreePath = session.resumeCwd;
     final hasExistingWorktree =
         existingWorktreePath != null && existingWorktreePath.isNotEmpty;
-    if (provider == Provider.antigravity) {
-      // Antigravity rows carry no start settings; only the place is reused.
+    if (provider.isOptional) {
+      // Optional CLI rows carry no Claude or Codex start settings.
       return NewSessionParams(
         projectPath: session.projectPath,
         projectId: session.workspace?.projectId,
@@ -1864,10 +1849,14 @@ class _SessionListScreenState extends State<SessionListScreen>
     Offset? position,
   ]) async {
     final l = AppLocalizations.of(context);
+    final bridge = context.read<BridgeService>();
+    final provider = _recentProvider(session);
+    final canStart =
+        provider != null && bridge.canStartOrQueueSession(provider);
+    final resumeCommand = buildResumeCommand(session);
     final hiddenProjects = HiddenProjectsStore.instance;
     final canHideProject =
-        hiddenProjects != null &&
-        context.read<BridgeService>().supportsHiddenProjects;
+        hiddenProjects != null && bridge.supportsHiddenProjects;
     final action = await showAdaptiveActionMenu<String>(
       context: context,
       position: position,
@@ -1877,22 +1866,25 @@ class _SessionListScreenState extends State<SessionListScreen>
           icon: Icons.label_outline,
           label: l.rename,
         ),
-        AdaptiveActionMenuItem(
-          value: 'start_same',
-          icon: Icons.play_arrow,
-          label: l.startNewWithSameSettings,
-        ),
-        AdaptiveActionMenuItem(
-          value: 'copy_resume_command',
-          icon: Icons.terminal,
-          label: l.copyResumeCommand,
-          subtitle: l.copyResumeCommandSubtitle,
-        ),
-        AdaptiveActionMenuItem(
-          value: 'start_edit',
-          icon: Icons.tune,
-          label: l.editSettingsThenStart,
-        ),
+        if (canStart)
+          AdaptiveActionMenuItem(
+            value: 'start_same',
+            icon: Icons.play_arrow,
+            label: l.startNewWithSameSettings,
+          ),
+        if (resumeCommand != null)
+          AdaptiveActionMenuItem(
+            value: 'copy_resume_command',
+            icon: Icons.terminal,
+            label: l.copyResumeCommand,
+            subtitle: l.copyResumeCommandSubtitle,
+          ),
+        if (canStart)
+          AdaptiveActionMenuItem(
+            value: 'start_edit',
+            icon: Icons.tune,
+            label: l.editSettingsThenStart,
+          ),
         AdaptiveActionMenuItem(
           key: const ValueKey('recent_session_github_action'),
           value: 'github',
@@ -1942,8 +1934,8 @@ class _SessionListScreenState extends State<SessionListScreen>
       return;
     }
 
-    if (action == 'copy_resume_command') {
-      await Clipboard.setData(ClipboardData(text: buildResumeCommand(session)));
+    if (action == 'copy_resume_command' && resumeCommand != null) {
+      await Clipboard.setData(ClipboardData(text: resumeCommand));
       if (!mounted) return;
       AppToast.of(context).show(l.resumeCommandCopied);
       return;
@@ -2057,6 +2049,11 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   void _resumeSession(RecentSession session) async {
     final bridge = context.read<BridgeService>();
+    final provider = _recentProvider(session);
+    if (provider != null &&
+        !checkSessionProviderAvailability(context, bridge, provider)) {
+      return;
+    }
     final projectPath = session.resumeCwd ?? session.projectPath;
     final resumeRequestId = _beginPendingResume(
       sessionId: session.sessionId,
@@ -2087,6 +2084,9 @@ class _SessionListScreenState extends State<SessionListScreen>
     NewSessionParams edited,
   ) {
     final bridge = context.read<BridgeService>();
+    if (!checkSessionProviderAvailability(context, bridge, edited.provider)) {
+      return;
+    }
     if (_isResumePending(bridge, session)) {
       AppToast.of(context)
           .show(AppLocalizations.of(context).resumeAlreadyQueued);
@@ -2101,13 +2101,16 @@ class _SessionListScreenState extends State<SessionListScreen>
       workspace: workspace,
     );
 
-    if (edited.provider == Provider.antigravity) {
-      // Only the permission mode applies; the Bridge restores the rest.
+    if (edited.provider.isOptional) {
+      // The Bridge restores the conversation. Only send an edited mode if
+      // this CLI supports changing it.
       bridge.resumeSession(
         session.sessionId,
         resumeProjectPath,
-        permissionMode: edited.permissionMode.value,
-        provider: Provider.antigravity.value,
+        permissionMode: edited.provider.supportsPermissionMode
+            ? edited.permissionMode.value
+            : null,
+        provider: edited.provider.value,
         projectId: edited.projectId,
         projectName: workspace?.projectName,
         workspaceKind: edited.workspaceKind,
@@ -2678,10 +2681,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       hiddenUsageKeys: settings.hiddenUsageKeys,
       items: settings.usageSummaryItems,
       smart: settings.usageSummarySmart,
-      providerOrder: usageProviderOrder(
-        settings.newSessionTabs,
-        antigravity: settings.showAntigravityTab,
-      ),
+      providerOrder: usageProviderOrder(settings.enabledSessionTabs),
       onTap: _openUsageSettings,
     );
     final content = _buildBodyContent(
@@ -2899,27 +2899,22 @@ class _SessionListScreenState extends State<SessionListScreen>
       final bridge = context.read<BridgeService>();
       final settingsState = context.watch<SettingsCubit>().state;
       final allowedProviderFilters = providerFiltersForEnabledTabs(
-        settingsState.newSessionTabs,
-        supportsAntigravity:
-            bridge.supportsAntigravity && settingsState.showAntigravityTab,
+        settingsState.visibleSessionTabs(bridge.availableOptionalProviders),
       );
       final effectiveProviderFilter = coerceProviderFilter(
         slState.providerFilter,
         allowedProviderFilters,
       );
-      // Only the agents setting rewrites the saved filter. A saved
-      // Antigravity filter survives a missing capability (it arrives after
-      // connecting) and is shown as All meanwhile.
+      // Only settings can invalidate a saved filter. A missing capability
+      // may still arrive after connecting.
       final settingsAllowedFilters = providerFiltersForEnabledTabs(
-        settingsState.newSessionTabs,
-        supportsAntigravity: settingsState.showAntigravityTab,
+        settingsState.enabledSessionTabs,
       );
       if (!settingsAllowedFilters.contains(slState.providerFilter)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           context.read<SessionListCubit>().applyEnabledAgents(
-            settingsState.newSessionTabs,
-            antigravity: settingsState.showAntigravityTab,
+            context.read<SettingsCubit>().state.enabledSessionTabs,
           );
         });
       }

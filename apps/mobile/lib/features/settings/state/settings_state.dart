@@ -173,8 +173,9 @@ abstract class SettingsState with _$SettingsState {
     @Default(true) bool showExtendedCodexEfforts,
     @Default(true) bool showCodexPersistent,
 
-    /// Offer Antigravity in the new-session sheet when the Bridge has it.
-    @Default(true) bool showAntigravityTab,
+    /// Optional CLI switches are independent of saved tab positions and of
+    /// the capabilities of the Bridge that happens to be connected.
+    @Default({}) Set<Provider> hiddenOptionalProviders,
 
     /// Default delivery for messages sent while the agent is working.
     /// Long-pressing the send button uses the other delivery.
@@ -186,21 +187,39 @@ abstract class SettingsState with _$SettingsState {
     /// How the model selector opens when tapping a model name in a panel.
     @Default(ModelPickerStyle.bottomSheet) ModelPickerStyle modelPickerStyle,
 
-    /// Enabled Claude model IDs (empty means all available models are shown).
-    @Default({}) Set<String> enabledClaudeModels,
-
-    /// Enabled Codex model IDs (empty means all available models are shown).
-    @Default({}) Set<String> enabledCodexModels,
-
-    /// Enabled Antigravity model family IDs (empty means all models are shown).
-    @Default({}) Set<String> enabledAntigravityModels,
+    /// Missing or empty entries allow every model (family IDs for Antigravity).
+    @Default({}) Map<Provider, Set<String>> enabledModelsByProvider,
   }) = _SettingsState;
 
-  Set<String> enabledModelsForProvider(Provider provider) => switch (provider) {
-    Provider.claude => enabledClaudeModels,
-    Provider.codex => enabledCodexModels,
-    Provider.antigravity => enabledAntigravityModels,
-  };
+  Set<Provider> get enabledOptionalTabs => Provider.optional
+      .where((p) => !hiddenOptionalProviders.contains(p))
+      .toSet();
+
+  List<NewSessionTab> get enabledSessionTabs =>
+      enabledAgents(newSessionTabs, enabledOptionalTabs: enabledOptionalTabs);
+
+  List<NewSessionTab> visibleSessionTabs(Set<Provider> availableOptionalTabs) =>
+      visibleNewSessionTabs(
+        newSessionTabs,
+        availableOptionalTabs: enabledOptionalTabs.intersection(
+          availableOptionalTabs,
+        ),
+      );
+
+  bool isProviderEnabled(Provider provider) =>
+      enabledSessionTabs.contains(provider);
+
+  Set<String> enabledModelsForProvider(Provider provider) =>
+      enabledModelsByProvider[provider] ?? const {};
+
+  // Compatibility accessors for existing callers.
+  bool get showAntigravityTab => isProviderEnabled(Provider.antigravity);
+  Set<String> get enabledClaudeModels =>
+      enabledModelsForProvider(Provider.claude);
+  Set<String> get enabledCodexModels =>
+      enabledModelsForProvider(Provider.codex);
+  Set<String> get enabledAntigravityModels =>
+      enabledModelsForProvider(Provider.antigravity);
 
   ChatDisplayFilter displayFilterForSession(String sessionId) {
     final override = sessionLiteModes[sessionId];

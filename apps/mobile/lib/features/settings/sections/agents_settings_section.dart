@@ -4,9 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../models/messages.dart';
 import '../../../models/model_picker_style.dart';
 import '../../../models/new_session_tab.dart';
+import '../../../models/provider_descriptor.dart';
 import '../../../services/bridge_service.dart';
 import '../../ai_settings/ai_settings_files_screen.dart';
 import '../../antigravity_permissions/antigravity_permissions_screen.dart';
@@ -19,13 +19,6 @@ import '../widgets/enabled_models_bottom_sheet.dart';
 import '../widgets/new_session_tabs_bottom_sheet.dart';
 import '../widgets/settings_tiles.dart';
 import '../widgets/terminal_app_bottom_sheet.dart';
-
-/// Agents offered by the selector, in its fixed order.
-const _selectableAgents = [
-  NewSessionTab.codex,
-  NewSessionTab.claude,
-  NewSessionTab.antigravity,
-];
 
 class AgentsSettingsSection extends StatelessWidget {
   const AgentsSettingsSection({
@@ -41,10 +34,7 @@ class AgentsSettingsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final cubit = context.read<SettingsCubit>();
-    final agents = enabledAgents(
-      state.newSessionTabs,
-      antigravity: state.showAntigravityTab,
-    );
+    final agents = state.enabledSessionTabs;
     final sessions = context.watch<SessionListCubit?>();
     final hasSessionOptions = visibility.codexEnabled;
     return Column(
@@ -57,13 +47,14 @@ class AgentsSettingsSection extends StatelessWidget {
               child: SettingsControlTile(
                 icon: Icons.smart_toy_rounded,
                 title: l.settingsEnabledAgents,
-                // Antigravity is offered only by a Bridge that has its CLI.
-                description: l.showAntigravityTabSubtitle,
+                description: l.optionalCliTabsSubtitle(
+                  Provider.optional.map((p) => p.cliLabel).join(' / '),
+                ),
                 control: SegmentedButton<NewSessionTab>(
                   key: const ValueKey('enabled_agents_selector'),
                   multiSelectionEnabled: true,
                   segments: [
-                    for (final agent in _selectableAgents)
+                    for (final agent in selectableNewSessionTabs)
                       ButtonSegment(
                         value: agent,
                         label: Text(
@@ -77,7 +68,7 @@ class AgentsSettingsSection extends StatelessWidget {
                   selected: agents.toSet(),
                   showSelectedIcon: false,
                   onSelectionChanged: (selection) {
-                    for (final agent in _selectableAgents) {
+                    for (final agent in selectableNewSessionTabs) {
                       cubit.setAgentEnabled(agent, selection.contains(agent));
                     }
                   },
@@ -108,11 +99,7 @@ class AgentsSettingsSection extends StatelessWidget {
                 onTap: () => showEnabledModelsBottomSheet(
                   context: context,
                   agents: agents,
-                  initialEnabledByProvider: {
-                    Provider.claude: state.enabledClaudeModels,
-                    Provider.codex: state.enabledCodexModels,
-                    Provider.antigravity: state.enabledAntigravityModels,
-                  },
+                  initialEnabledByProvider: state.enabledModelsByProvider,
                   bridge: _maybeBridge(context),
                   onSaved: (updated) {
                     for (final entry in updated.entries) {
@@ -321,7 +308,7 @@ String _enabledModelsSummary(
 ) {
   final parts = <String>[];
   for (final agent in agents) {
-    final enabled = state.enabledModelsForProvider(agent.toProvider());
+    final enabled = state.enabledModelsForProvider(agent);
     if (enabled.isNotEmpty) {
       parts.add('${agent.label}: ${enabled.length}');
     }

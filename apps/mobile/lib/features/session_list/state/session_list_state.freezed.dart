@@ -30,7 +30,7 @@ mixin _$SessionListState {
  Set<String> get exhaustedProjectPaths;/// Per-project number of recent sessions currently visible in the list.
  Map<String, int> get projectSessionDisplayLimits;/// Stable keys for pinned sessions, shared through the Bridge.
  Set<String> get pinnedSessionKeys; bool get prioritizePinnedRecentSessions;/// Pinned project paths, shared through the Bridge.
- Set<String> get pinnedProjectPaths;/// Provider filter (All / Claude / Codex). Applied server-side.
+ Set<String> get pinnedProjectPaths;/// Provider filter applied server-side.
  ProviderFilter get providerFilter;/// Named-only filter toggle. Applied server-side.
  bool get namedOnly; bool get runningManualOnly;/// Worker groups in Running that show every card, by group key.
  Set<String> get expandedWorkerGroups; RecentOrigin get recentOrigin;/// Projects (multi-select), period, pinned only and content search.
@@ -342,7 +342,7 @@ class _SessionListState implements SessionListState {
   return EqualUnmodifiableSetView(_pinnedProjectPaths);
 }
 
-/// Provider filter (All / Claude / Codex). Applied server-side.
+/// Provider filter applied server-side.
 @override@JsonKey() final  ProviderFilter providerFilter;
 /// Named-only filter toggle. Applied server-side.
 @override@JsonKey() final  bool namedOnly;

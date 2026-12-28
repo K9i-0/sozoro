@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/session_list/services/session_start_defaults_store.dart';
+import '../models/provider_descriptor.dart';
 import 'bridge_service.dart';
 import 'shared_state_sync.dart';
 
@@ -36,7 +37,9 @@ abstract final class SharedStatePrefs {
       'new_session_additional_writable_root_history';
   static const sessionStartLastProvider =
       'session_start_defaults_last_provider_v1';
-  static const sessionStartProviders = ['claude', 'codex', 'antigravity'];
+  static final sessionStartProviders = List<String>.unmodifiable(
+    Provider.values.map((provider) => provider.value),
+  );
 
   static String sessionStartDefaults(String provider) =>
       'session_start_defaults_${provider}_v1';

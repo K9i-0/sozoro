@@ -272,13 +272,16 @@ void main() {
   group('new session tabs', () {
     test('Antigravity tab follows the Bridge capability', () {
       expect(
-        visibleNewSessionTabs(defaultNewSessionTabs, supportsAntigravity: true),
+        visibleNewSessionTabs(
+          defaultNewSessionTabs,
+          availableOptionalTabs: const {Provider.antigravity},
+        ),
         [NewSessionTab.codex, NewSessionTab.claude, NewSessionTab.antigravity],
       );
       expect(
         visibleNewSessionTabs(
           defaultNewSessionTabs,
-          supportsAntigravity: false,
+          availableOptionalTabs: const {},
         ),
         [NewSessionTab.codex, NewSessionTab.claude],
       );
@@ -288,13 +291,14 @@ void main() {
       expect(
         visibleNewSessionTabs(const [
           NewSessionTab.codex,
-        ], supportsAntigravity: false),
+        ], availableOptionalTabs: const {}),
         [NewSessionTab.codex],
       );
       expect(
-        visibleNewSessionTabs(const [
-          NewSessionTab.claude,
-        ], supportsAntigravity: true),
+        visibleNewSessionTabs(
+          const [NewSessionTab.claude],
+          availableOptionalTabs: const {Provider.antigravity},
+        ),
         [NewSessionTab.claude, NewSessionTab.antigravity],
       );
     });
@@ -306,20 +310,34 @@ void main() {
         NewSessionTab.codex,
       ]);
       const only = [NewSessionTab.antigravity];
+      final markers = tabsWithAgent(
+        const [NewSessionTab.claude],
+        NewSessionTab.claude,
+        false,
+      );
+      expect(markers, Provider.optional);
       expect(
-        tabsWithAgent(
-          const [NewSessionTab.claude],
-          NewSessionTab.claude,
-          false,
+        enabledAgents(
+          markers,
+          enabledOptionalTabs: const {Provider.antigravity},
         ),
         only,
       );
       expect(tabsFromJson(tabsToJson(only)), only);
-      expect(enabledAgents(only, antigravity: true), only);
-      expect(visibleNewSessionTabs(only, supportsAntigravity: true), only);
+      expect(
+        enabledAgents(only, enabledOptionalTabs: const {Provider.antigravity}),
+        only,
+      );
+      expect(
+        visibleNewSessionTabs(
+          only,
+          availableOptionalTabs: const {Provider.antigravity},
+        ),
+        only,
+      );
       // Without a Bridge that offers it, a session can still be started.
       expect(
-        visibleNewSessionTabs(only, supportsAntigravity: false),
+        visibleNewSessionTabs(only, availableOptionalTabs: const {}),
         defaultNewSessionTabs,
       );
       expect(tabsWithAgent(only, NewSessionTab.codex, true), [
@@ -329,33 +347,26 @@ void main() {
     });
 
     test('provider filters offer Antigravity only with the capability', () {
+      List<ProviderFilter> filters(
+        List<NewSessionTab> saved,
+        Set<Provider> available,
+      ) => providerFiltersForEnabledTabs(
+        visibleNewSessionTabs(saved, availableOptionalTabs: available),
+      );
+      const available = {Provider.antigravity};
       expect(
-        providerFiltersForEnabledTabs(
-          defaultNewSessionTabs,
-          supportsAntigravity: true,
-        ),
+        filters(defaultNewSessionTabs, available),
         contains(ProviderFilter.antigravity),
       );
       expect(
-        providerFiltersForEnabledTabs(
-          defaultNewSessionTabs,
-          supportsAntigravity: false,
-        ),
+        filters(defaultNewSessionTabs, {}),
         isNot(contains(ProviderFilter.antigravity)),
       );
-      expect(
-        providerFiltersForEnabledTabs(const [
-          NewSessionTab.codex,
-        ], supportsAntigravity: false),
-        [ProviderFilter.codex],
-      );
+      expect(filters(const [NewSessionTab.codex], {}), [ProviderFilter.codex]);
       // Antigravity alone needs no All either.
-      expect(
-        providerFiltersForEnabledTabs(const [
-          NewSessionTab.antigravity,
-        ], supportsAntigravity: true),
-        [ProviderFilter.antigravity],
-      );
+      expect(filters(const [NewSessionTab.antigravity], available), [
+        ProviderFilter.antigravity,
+      ]);
     });
   });
 
@@ -373,7 +384,9 @@ void main() {
         claudeEffort: ClaudeEffort.max,
       );
 
-      final json = _json(antigravityStartMessage(params, requestId: 'req-1'));
+      final json = _json(
+        sessionStartMessage(params, autoRename: true, requestId: 'req-1'),
+      );
 
       expect(json, {
         'type': 'start',
@@ -397,9 +410,10 @@ void main() {
       );
 
       final json = _json(
-        antigravityStartMessage(
+        sessionStartMessage(
           params,
-          permissionModes: const [
+          autoRename: false,
+          antigravityPermissionModes: const [
             PermissionMode.defaultMode,
             PermissionMode.auto,
           ],
@@ -430,15 +444,16 @@ void main() {
       // Unknown account (older Bridge): only the modes every account has.
       expect(
         _json(
-          antigravityStartMessage(auto, requestId: 'req-1'),
+          sessionStartMessage(auto, autoRename: false, requestId: 'req-1'),
         )['permissionMode'],
         'default',
       );
       expect(
         _json(
-          antigravityStartMessage(
+          sessionStartMessage(
             auto,
-            permissionModes: const [
+            autoRename: false,
+            antigravityPermissionModes: const [
               PermissionMode.defaultMode,
               PermissionMode.plan,
             ],
@@ -506,32 +521,41 @@ void main() {
     ];
 
     test('Antigravity keeps its saved position, else comes last', () {
-      expect(visibleNewSessionTabs(saved, supportsAntigravity: true), saved);
       expect(
-        visibleNewSessionTabs(const [
-          NewSessionTab.claude,
-          NewSessionTab.codex,
-        ], supportsAntigravity: true),
+        visibleNewSessionTabs(
+          saved,
+          availableOptionalTabs: const {Provider.antigravity},
+        ),
+        saved,
+      );
+      expect(
+        visibleNewSessionTabs(
+          const [NewSessionTab.claude, NewSessionTab.codex],
+          availableOptionalTabs: const {Provider.antigravity},
+        ),
         [NewSessionTab.claude, NewSessionTab.codex, NewSessionTab.antigravity],
       );
       // Not offered by the Bridge, or switched off: left out.
-      expect(visibleNewSessionTabs(saved, supportsAntigravity: false), [
+      expect(visibleNewSessionTabs(saved, availableOptionalTabs: const {}), [
         NewSessionTab.claude,
         NewSessionTab.codex,
       ]);
       // Next to a single agent it is offered like any other.
       expect(
-        visibleNewSessionTabs(const [
-          NewSessionTab.antigravity,
-          NewSessionTab.codex,
-        ], supportsAntigravity: true),
+        visibleNewSessionTabs(
+          const [NewSessionTab.antigravity, NewSessionTab.codex],
+          availableOptionalTabs: const {Provider.antigravity},
+        ),
         [NewSessionTab.antigravity, NewSessionTab.codex],
       );
     });
 
     test('the position survives saving and switching agents', () {
       expect(tabsFromJson(tabsToJson(saved)), saved);
-      expect(enabledAgents(saved, antigravity: true), saved);
+      expect(
+        enabledAgents(saved, enabledOptionalTabs: const {Provider.antigravity}),
+        saved,
+      );
       expect(tabsWithAgent(saved, NewSessionTab.codex, false), [
         NewSessionTab.antigravity,
         NewSessionTab.claude,
@@ -593,18 +617,14 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       final cubit = SettingsCubit(prefs);
       addTearDown(cubit.close);
-      List<NewSessionTab> agents(SettingsCubit c) => enabledAgents(
-        c.state.newSessionTabs,
-        antigravity: c.state.showAntigravityTab,
-      );
-      expect(agents(cubit), [
-        NewSessionTab.codex,
-        NewSessionTab.claude,
-        NewSessionTab.antigravity,
-      ]);
+      List<NewSessionTab> agents(SettingsCubit c) => c.state.enabledSessionTabs;
+      expect(agents(cubit), selectableNewSessionTabs);
 
-      cubit.setAgentEnabled(NewSessionTab.codex, false);
-      cubit.setAgentEnabled(NewSessionTab.claude, false);
+      for (final agent in selectableNewSessionTabs) {
+        if (agent != Provider.antigravity) {
+          cubit.setAgentEnabled(agent, false);
+        }
+      }
       expect(agents(cubit), [NewSessionTab.antigravity]);
       // The last one cannot be switched off.
       cubit.setAgentEnabled(NewSessionTab.antigravity, false);

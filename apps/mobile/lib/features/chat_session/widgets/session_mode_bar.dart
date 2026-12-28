@@ -26,33 +26,23 @@ import '../state/chat_session_state.dart';
 import '../state/chat_session_cubit.dart';
 import 'codex_settings_sheet.dart';
 
-({
+typedef _ModeBarSettings = ({
   ModelPickerStyle modelPickerStyle,
-  Set<String> enabledClaudeModels,
-  Set<String> enabledCodexModels,
-  Set<String> enabledAntigravityModels,
-})?
-_selectModeBarSettings(BuildContext context) {
-  try {
-    return context.select<
-      SettingsCubit,
-      ({
-        ModelPickerStyle modelPickerStyle,
-        Set<String> enabledClaudeModels,
-        Set<String> enabledCodexModels,
-        Set<String> enabledAntigravityModels,
-      })
-    >(
-      (cubit) => (
-        modelPickerStyle: cubit.state.modelPickerStyle,
-        enabledClaudeModels: cubit.state.enabledClaudeModels,
-        enabledCodexModels: cubit.state.enabledCodexModels,
-        enabledAntigravityModels: cubit.state.enabledAntigravityModels,
-      ),
-    );
-  } on ProviderNotFoundException {
-    return null;
-  }
+  Set<String> enabledModels,
+});
+
+_ModeBarSettings? _selectModeBarSettings(
+  BuildContext context,
+  Provider provider,
+) {
+  return context.select<SettingsCubit?, _ModeBarSettings?>(
+    (cubit) => cubit == null
+        ? null
+        : (
+            modelPickerStyle: cubit.state.modelPickerStyle,
+            enabledModels: cubit.state.enabledModelsForProvider(provider),
+          ),
+  );
 }
 
 /// Floating bar above a chat: the tool's mark with the model and effort in
@@ -63,9 +53,7 @@ class SessionModeBar extends StatelessWidget {
   final bool showExtendedCodexEfforts;
   final bool showCodexPersistent;
   final ModelPickerStyle? modelPickerStyle;
-  final Set<String>? enabledClaudeModels;
-  final Set<String>? enabledCodexModels;
-  final Set<String>? enabledAntigravityModels;
+  final Set<String>? enabledModels;
 
   const SessionModeBar({
     super.key,
@@ -73,9 +61,7 @@ class SessionModeBar extends StatelessWidget {
     this.showExtendedCodexEfforts = false,
     this.showCodexPersistent = false,
     this.modelPickerStyle,
-    this.enabledClaudeModels,
-    this.enabledCodexModels,
-    this.enabledAntigravityModels,
+    this.enabledModels,
   });
 
   @override
@@ -122,25 +108,19 @@ class SessionModeBar extends StatelessWidget {
     // Reference slice so lints/optimizers keep the subscription intact.
     assert(modeBarSlice.hashCode >= 0 || modeBarSlice.hashCode < 0);
 
-    final settingsSlice =
-        (modelPickerStyle != null &&
-            enabledClaudeModels != null &&
-            enabledCodexModels != null &&
-            enabledAntigravityModels != null)
+    final provider = chatCubit.effectiveProvider;
+    if (!chatCubit.isCodex && !provider.supportsPermissionMode) {
+      return _ModeBarModelLabel(provider: provider, label: provider.label);
+    }
+    final settingsSlice = modelPickerStyle != null && enabledModels != null
         ? null
-        : _selectModeBarSettings(context);
+        : _selectModeBarSettings(context, provider);
     final effectivePickerStyle =
         modelPickerStyle ??
         settingsSlice?.modelPickerStyle ??
         ModelPickerStyle.bottomSheet;
-    final effectiveClaudeModels =
-        enabledClaudeModels ?? settingsSlice?.enabledClaudeModels ?? const {};
-    final effectiveCodexModels =
-        enabledCodexModels ?? settingsSlice?.enabledCodexModels ?? const {};
-    final effectiveAntigravityModels =
-        enabledAntigravityModels ??
-        settingsSlice?.enabledAntigravityModels ??
-        const {};
+    final effectiveModels =
+        enabledModels ?? settingsSlice?.enabledModels ?? const <String>{};
     final executionMode = chatCubit.state.executionMode;
     final planMode = chatCubit.state.planMode;
     final inPlanMode = chatCubit.state.inPlanMode;
@@ -176,7 +156,7 @@ class SessionModeBar extends StatelessWidget {
           showExtendedEfforts: showExtendedCodexEfforts,
           showPersistent: showCodexPersistent,
           modelPickerStyle: effectivePickerStyle,
-          enabledModels: effectiveCodexModels,
+          enabledModels: effectiveModels,
           onBeforeRestart: onBeforeRestart,
         );
       } else if (chatCubit.isAntigravity) {
@@ -184,15 +164,21 @@ class SessionModeBar extends StatelessWidget {
           context,
           chatCubit,
           modelPickerStyle: effectivePickerStyle,
-          enabledModels: effectiveAntigravityModels,
+          enabledModels: effectiveModels,
           onBeforeRestart: onBeforeRestart,
         );
-      } else {
+      } else if (chatCubit.isClaude) {
         showClaudeSettingsMenu(
           context,
           chatCubit,
           modelPickerStyle: effectivePickerStyle,
-          enabledModels: effectiveClaudeModels,
+          enabledModels: effectiveModels,
+          onBeforeRestart: onBeforeRestart,
+        );
+      } else {
+        showPermissionModeMenu(
+          context,
+          chatCubit,
           onBeforeRestart: onBeforeRestart,
         );
       }
@@ -1564,6 +1550,7 @@ void showPermissionModeMenu(
   ChatSessionCubit chatCubit, {
   Future<void> Function()? onBeforeRestart,
 }) {
+  if (chatCubit.selectablePermissionModes.isEmpty) return;
   final currentMode = chatCubit.state.permissionMode;
   final l = AppLocalizations.of(context);
   const purple = Color(0xFFBB86FC);

@@ -94,6 +94,7 @@ SettingsVisibility resolveSettingsVisibility(
   final activeMachine = machines == null
       ? null
       : activeMachineWithStatus(machines, state.activeMachineId)?.machine;
+  final agents = state.enabledSessionTabs;
   return SettingsVisibility(
     remoteBridgeTarget: isRemoteBridgeTarget(
       url: bridge.lastUrl,
@@ -112,20 +113,9 @@ SettingsVisibility resolveSettingsVisibility(
     ),
     isMacOS: isMacOSPlatform,
     isMobile: isMobilePlatform,
-    multipleAgents:
-        enabledAgents(
-          state.newSessionTabs,
-          antigravity: state.showAntigravityTab,
-        ).length >
-        1,
-    codexEnabled: isNewSessionTabEnabled(
-      state.newSessionTabs,
-      NewSessionTab.codex,
-    ),
-    claudeEnabled: isNewSessionTabEnabled(
-      state.newSessionTabs,
-      NewSessionTab.claude,
-    ),
+    multipleAgents: agents.length > 1,
+    codexEnabled: agents.contains(NewSessionTab.codex),
+    claudeEnabled: agents.contains(NewSessionTab.claude),
     fcmEnabled: state.fcmEnabled,
     supportAvailable: catalog.isAvailable || catalog.errorMessage != null,
     isIOSAppOnMac: environment.isIOSAppOnMac,

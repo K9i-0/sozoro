@@ -111,6 +111,62 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('providers require only their own advertised capability', () async {
+    final harness = await _Harness.start();
+    addTearDown(harness.close);
+    final bridge = harness.bridge;
+    expect(bridge.supportsProvider(Provider.codex), isTrue);
+    expect(bridge.supportsProvider(Provider.claude), isTrue);
+    expect(bridge.availableOptionalProviders, isEmpty);
+    expect(Provider.antigravity.requiredBridgeCapability, 'antigravity_v1');
+
+    final changes = <Provider>[];
+    final flags = <bool>[];
+    final sub = bridge.providerAvailabilityChanged.listen(changes.add);
+    final legacy = bridge.antigravityAvailabilityChanged.listen(flags.add);
+    addTearDown(sub.cancel);
+    addTearDown(legacy.cancel);
+    legacy.pause();
+
+    Future<void> announce(List<String> capabilities) async {
+      final updated = bridge.sessionList.first;
+      await harness.announce(capabilities);
+      await updated.timeout(const Duration(seconds: 1));
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    await announce(['antigravity_usage_v1', 'unknown_v1']);
+    expect(changes, isEmpty);
+    expect(bridge.supportsProvider(Provider.antigravity), isFalse);
+    final capabilities = [
+      for (final provider in Provider.optional)
+        provider.requiredBridgeCapability!,
+    ];
+    await announce(capabilities);
+    expect(
+      bridge.availableOptionalProviders,
+      unorderedEquals(Provider.optional),
+    );
+    expect(bridge.supportsAntigravity, isTrue);
+    await announce([...capabilities.reversed, 'unknown_v1']);
+    expect(changes, Provider.optional);
+
+    final rest = Provider.optional.where((p) => p != Provider.antigravity);
+    await announce([
+      for (final provider in rest) provider.requiredBridgeCapability!,
+    ]);
+    expect(bridge.availableOptionalProviders, unorderedEquals(rest));
+    expect(changes, [...Provider.optional, Provider.antigravity]);
+    await announce([]);
+    expect(bridge.availableOptionalProviders, isEmpty);
+    expect(changes, [...Provider.optional, Provider.antigravity, ...rest]);
+    // Each event must retain the value at announcement time, even on a
+    // paused subscription that only receives it after the next change.
+    legacy.resume();
+    await Future<void>.delayed(Duration.zero);
+    expect(flags, [true, false]);
+  });
+
   test(
     'unfiltered requests ask for Antigravity rows with the capability',
     () async {

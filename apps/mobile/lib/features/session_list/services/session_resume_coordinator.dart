@@ -183,7 +183,7 @@ class SessionResumeCoordinator {
       );
     }
 
-    if (provider == Provider.antigravity.value) {
+    if (Provider.fromValue(provider)?.isOptional == true) {
       // The Bridge loads the conversation and restores its model and mode;
       // no Claude or Codex start options apply, and no Claude per-session
       // settings are read or written under this id.

@@ -29,10 +29,7 @@ List<Provider> handoffTargets({
   required List<NewSessionTab> visibleTabs,
 }) {
   if (!supportsHandoff) return const [];
-  return [
-    for (final tab in visibleTabs)
-      if (tab.toProvider() != current) tab.toProvider(),
-  ];
+  return visibleTabs.where((provider) => provider != current).toList();
 }
 
 /// "Hand off to …" entries of a chat's overflow menu, one per other agent.
@@ -46,11 +43,7 @@ List<PopupMenuItem<String>> handoffSessionMenuItems(
   final targets = handoffTargets(
     current: current,
     supportsHandoff: bridge.supportsSessionHandoff,
-    visibleTabs: visibleNewSessionTabs(
-      settings.newSessionTabs,
-      supportsAntigravity:
-          bridge.supportsAntigravity && settings.showAntigravityTab,
-    ),
+    visibleTabs: settings.visibleSessionTabs(bridge.availableOptionalProviders),
   );
   return [
     for (final target in targets)

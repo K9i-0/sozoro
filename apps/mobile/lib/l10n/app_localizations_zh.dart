@@ -1222,8 +1222,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get antigravityUsageApiKeyNote => '使用 API 密钥时没有套餐额度。上下文用量会显示在各会话中。';
 
   @override
-  String get showAntigravityTabSubtitle =>
-      '仅当已连接的 Mac 或 PC 上装有 Antigravity CLI（agy）时显示';
+  String optionalCliTabsSubtitle(String agents) {
+    return '仅当在已连接的 Mac 或 PC 上检测到相应的 CLI 时，才会显示 $agents 的标签页。';
+  }
+
+  @override
+  String sessionProviderUnavailable(String provider) {
+    return '当前连接的 Bridge 无法使用 $provider。';
+  }
 
   @override
   String get permissionAcceptEditsDescription => '自动批准文件编辑';

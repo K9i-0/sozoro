@@ -299,10 +299,10 @@ class _CategoryList extends StatelessWidget {
         if (!state.hideVoiceInput)
           getSpeechLocaleLabel(context, state.speechLocaleId),
       ].join(' · '),
-      SettingsCategory.agents => enabledAgents(
-        state.newSessionTabs,
-        antigravity: state.showAntigravityTab,
-      ).map((agent) => agent.localizedLabel(l)).join(', '),
+      SettingsCategory.agents =>
+        state.enabledSessionTabs
+            .map((agent) => agent.localizedLabel(l))
+            .join(', '),
       SettingsCategory.bot => l.settingsCategoryBotSummary,
       SettingsCategory.git => switch (state.gitDiffInteractionMode) {
         GitDiffInteractionMode.quickActions => l.gitDiffQuickActions,

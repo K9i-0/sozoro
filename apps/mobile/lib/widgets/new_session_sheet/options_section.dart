@@ -31,7 +31,6 @@ class NewSessionOptionsSection extends StatelessWidget {
   final String? antigravityTierName;
   final ValueChanged<AntigravityModelOption> onAntigravityModelChanged;
   final ValueChanged<String?> onAntigravityThoughtLevelChanged;
-  final ExecutionMode executionMode;
   final ValueChanged<ExecutionMode> onExecutionModeChanged;
   final CodexPermissionsMode codexPermissionsMode;
   final bool codexAutoReviewDisabled;
@@ -39,7 +38,6 @@ class NewSessionOptionsSection extends StatelessWidget {
   final List<String> codexProfiles;
   final String? selectedCodexProfile;
   final ValueChanged<String?> onCodexProfileChanged;
-  final bool planMode;
   final ValueChanged<bool> onPlanModeChanged;
   final bool useWorktree;
   final ValueChanged<bool> onWorktreeToggle;
@@ -117,7 +115,6 @@ class NewSessionOptionsSection extends StatelessWidget {
     required this.antigravityTierName,
     required this.onAntigravityModelChanged,
     required this.onAntigravityThoughtLevelChanged,
-    required this.executionMode,
     required this.onExecutionModeChanged,
     required this.codexPermissionsMode,
     required this.codexAutoReviewDisabled,
@@ -125,7 +122,6 @@ class NewSessionOptionsSection extends StatelessWidget {
     required this.codexProfiles,
     required this.selectedCodexProfile,
     required this.onCodexProfileChanged,
-    required this.planMode,
     required this.onPlanModeChanged,
     required this.useWorktree,
     required this.onWorktreeToggle,
@@ -179,15 +175,6 @@ class NewSessionOptionsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final selectedPermissionMode = switch (provider) {
-      Provider.claude => claudePermissionMode,
-      Provider.antigravity => antigravityPermissionMode,
-      Provider.codex => legacyPermissionModeFromModes(
-        provider,
-        executionMode: executionMode,
-        planMode: planMode,
-      ),
-    };
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final autoModeColor = isDark
         ? appColors.warningText
@@ -477,117 +464,118 @@ class NewSessionOptionsSection extends StatelessWidget {
             ),
             const SizedBox(height: 20),
           ],
-          provider == Provider.codex
-              ? modeSelectorField(
-                  key: const ValueKey('dialog_codex_permissions_mode'),
-                  label: 'Permissions',
-                  icon: codexPermissionsIcon(codexPermissionsMode),
-                  title: codexPermissionsMode.label,
-                  subtitle: codexPermissionsDescription(codexPermissionsMode),
-                  accentColor:
-                      codexPermissionsMode == CodexPermissionsMode.fullAccess
-                      ? Theme.of(context).colorScheme.error
-                      : null,
-                  onTap: () => showModeSheet<CodexPermissionsMode>(
-                    title: 'Permissions',
-                    subtitle: l.sheetSubtitleApproval,
-                    modes: CodexPermissionsMode.values,
-                    currentMode: codexPermissionsMode,
-                    iconFor: codexPermissionsIcon,
-                    labelFor: (mode) => mode.label,
-                    descriptionFor: codexPermissionsDescription,
-                    enabledFor: (mode) =>
-                        !codexAutoReviewDisabled ||
-                        mode != CodexPermissionsMode.autoReview,
-                    onSelected: onCodexPermissionsModeChanged,
-                    colorFor: (mode, cs) => switch (mode) {
-                      CodexPermissionsMode.fullAccess => cs.error,
-                      CodexPermissionsMode.autoReview => cs.primary,
-                      _ => cs.primary,
-                    },
-                  ),
-                )
-              : provider == Provider.antigravity
-              ? modeSelectorField(
-                  key: const ValueKey('dialog_antigravity_permission_mode'),
-                  label: l.approval,
-                  icon: permissionIcon(antigravityPermissionMode),
-                  title: antigravityPermissionMode.label,
-                  subtitle: antigravityPermissionDescription(
-                    antigravityPermissionMode,
-                  ),
-                  accentColor: switch (antigravityPermissionMode) {
-                    PermissionMode.auto => autoModeColor,
-                    PermissionMode.bypassPermissions => Theme.of(
-                      context,
-                    ).colorScheme.error,
-                    _ => null,
-                  },
-                  onTap: () => showModeSheet<PermissionMode>(
-                    title: l.approval,
-                    subtitle: l.sheetSubtitleApproval,
-                    // The account's own list once the Bridge reported it.
-                    modes: antigravityPermissionModes,
-                    currentMode: antigravityPermissionMode,
-                    iconFor: permissionIcon,
-                    labelFor: (m) => m.label,
-                    descriptionFor: antigravityPermissionDescription,
-                    onSelected: onAntigravityPermissionModeChanged,
-                    colorFor: (mode, cs) => switch (mode) {
-                      PermissionMode.auto => autoModeColor,
-                      PermissionMode.bypassPermissions => cs.error,
-                      _ => cs.tertiary,
-                    },
-                  ),
-                )
-              : modeSelectorField(
-                  key: const ValueKey('dialog_permission_mode'),
-                  label: l.approval,
-                  icon: permissionIcon(selectedPermissionMode),
-                  title: selectedPermissionMode.label,
-                  subtitle: permissionDescription(selectedPermissionMode),
-                  accentColor: switch (selectedPermissionMode) {
-                    PermissionMode.auto => autoModeColor,
-                    PermissionMode.bypassPermissions => Theme.of(
-                      context,
-                    ).colorScheme.error,
-                    _ => null,
-                  },
-                  onTap: () => showModeSheet<PermissionMode>(
-                    title: l.approval,
-                    subtitle: l.sheetSubtitleApproval,
-                    modes: PermissionMode.values,
-                    currentMode: selectedPermissionMode,
-                    iconFor: permissionIcon,
-                    labelFor: (m) => m.label,
-                    descriptionFor: permissionDescription,
-                    onSelected: (value) {
-                      onClaudePermissionModeChanged(value);
-                      switch (value) {
-                        case PermissionMode.defaultMode:
-                          onExecutionModeChanged(ExecutionMode.defaultMode);
-                          onPlanModeChanged(false);
-                        case PermissionMode.auto:
-                          onExecutionModeChanged(ExecutionMode.defaultMode);
-                          onPlanModeChanged(false);
-                        case PermissionMode.acceptEdits:
-                          onExecutionModeChanged(ExecutionMode.acceptEdits);
-                          onPlanModeChanged(false);
-                        case PermissionMode.plan:
-                          onExecutionModeChanged(ExecutionMode.defaultMode);
-                          onPlanModeChanged(true);
-                        case PermissionMode.bypassPermissions:
-                          onExecutionModeChanged(ExecutionMode.fullAccess);
-                          onPlanModeChanged(false);
-                      }
-                    },
-                    colorFor: (mode, cs) => switch (mode) {
-                      PermissionMode.auto => autoModeColor,
-                      PermissionMode.bypassPermissions => cs.error,
-                      _ => cs.primary,
-                    },
-                  ),
-                ),
+          if (provider == Provider.codex)
+            modeSelectorField(
+              key: const ValueKey('dialog_codex_permissions_mode'),
+              label: 'Permissions',
+              icon: codexPermissionsIcon(codexPermissionsMode),
+              title: codexPermissionsMode.label,
+              subtitle: codexPermissionsDescription(codexPermissionsMode),
+              accentColor:
+                  codexPermissionsMode == CodexPermissionsMode.fullAccess
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+              onTap: () => showModeSheet<CodexPermissionsMode>(
+                title: 'Permissions',
+                subtitle: l.sheetSubtitleApproval,
+                modes: CodexPermissionsMode.values,
+                currentMode: codexPermissionsMode,
+                iconFor: codexPermissionsIcon,
+                labelFor: (mode) => mode.label,
+                descriptionFor: codexPermissionsDescription,
+                enabledFor: (mode) =>
+                    !codexAutoReviewDisabled ||
+                    mode != CodexPermissionsMode.autoReview,
+                onSelected: onCodexPermissionsModeChanged,
+                colorFor: (mode, cs) => switch (mode) {
+                  CodexPermissionsMode.fullAccess => cs.error,
+                  CodexPermissionsMode.autoReview => cs.primary,
+                  _ => cs.primary,
+                },
+              ),
+            )
+          else if (provider == Provider.antigravity)
+            modeSelectorField(
+              key: const ValueKey('dialog_antigravity_permission_mode'),
+              label: l.approval,
+              icon: permissionIcon(antigravityPermissionMode),
+              title: antigravityPermissionMode.label,
+              subtitle: antigravityPermissionDescription(
+                antigravityPermissionMode,
+              ),
+              accentColor: switch (antigravityPermissionMode) {
+                PermissionMode.auto => autoModeColor,
+                PermissionMode.bypassPermissions => Theme.of(
+                  context,
+                ).colorScheme.error,
+                _ => null,
+              },
+              onTap: () => showModeSheet<PermissionMode>(
+                title: l.approval,
+                subtitle: l.sheetSubtitleApproval,
+                // The account's own list once the Bridge reported it.
+                modes: antigravityPermissionModes,
+                currentMode: antigravityPermissionMode,
+                iconFor: permissionIcon,
+                labelFor: (m) => m.label,
+                descriptionFor: antigravityPermissionDescription,
+                onSelected: onAntigravityPermissionModeChanged,
+                colorFor: (mode, cs) => switch (mode) {
+                  PermissionMode.auto => autoModeColor,
+                  PermissionMode.bypassPermissions => cs.error,
+                  _ => cs.tertiary,
+                },
+              ),
+            )
+          else if (isClaude)
+            modeSelectorField(
+              key: const ValueKey('dialog_permission_mode'),
+              label: l.approval,
+              icon: permissionIcon(claudePermissionMode),
+              title: claudePermissionMode.label,
+              subtitle: permissionDescription(claudePermissionMode),
+              accentColor: switch (claudePermissionMode) {
+                PermissionMode.auto => autoModeColor,
+                PermissionMode.bypassPermissions => Theme.of(
+                  context,
+                ).colorScheme.error,
+                _ => null,
+              },
+              onTap: () => showModeSheet<PermissionMode>(
+                title: l.approval,
+                subtitle: l.sheetSubtitleApproval,
+                modes: PermissionMode.values,
+                currentMode: claudePermissionMode,
+                iconFor: permissionIcon,
+                labelFor: (m) => m.label,
+                descriptionFor: permissionDescription,
+                onSelected: (value) {
+                  onClaudePermissionModeChanged(value);
+                  switch (value) {
+                    case PermissionMode.defaultMode:
+                      onExecutionModeChanged(ExecutionMode.defaultMode);
+                      onPlanModeChanged(false);
+                    case PermissionMode.auto:
+                      onExecutionModeChanged(ExecutionMode.defaultMode);
+                      onPlanModeChanged(false);
+                    case PermissionMode.acceptEdits:
+                      onExecutionModeChanged(ExecutionMode.acceptEdits);
+                      onPlanModeChanged(false);
+                    case PermissionMode.plan:
+                      onExecutionModeChanged(ExecutionMode.defaultMode);
+                      onPlanModeChanged(true);
+                    case PermissionMode.bypassPermissions:
+                      onExecutionModeChanged(ExecutionMode.fullAccess);
+                      onPlanModeChanged(false);
+                  }
+                },
+                colorFor: (mode, cs) => switch (mode) {
+                  PermissionMode.auto => autoModeColor,
+                  PermissionMode.bypassPermissions => cs.error,
+                  _ => cs.primary,
+                },
+              ),
+            ),
           if (isClaude) ...[
             const SizedBox(height: 8),
             modeSelectorField(
@@ -694,8 +682,7 @@ class NewSessionOptionsSection extends StatelessWidget {
                 : null,
           ),
           const SizedBox(height: 8),
-          // Antigravity has no Claude / Codex advanced options.
-          if (provider != Provider.antigravity)
+          if (!provider.isOptional)
             NewSessionAdvancedOptions(
               provider: provider,
               buildInputDecoration: buildInputDecoration,
