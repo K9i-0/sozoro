@@ -2,6 +2,20 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.163.0] - 2026-12-28
+
+### Added
+
+- Add `acp_providers_v1` to WebSocket Protocol v1. Clients can request a CLI's models, thinking levels and permission modes with `get_provider_catalog` / `provider_catalog`, change the model or thinking level during a session with `set_provider_settings`, and read the current settings in `acpSettings`. Older clients can keep using the Antigravity messages and fields.
+
+### Changed
+
+- Share the Agent Client Protocol (ACP) implementation across optional CLIs. The `acp-transport` and `acp-protocol` modules extracted in 1.162.2 handle JSON-RPC over stdio and convert settings, tool calls and attachments. The new `acp-provider-registry` ties CLI detection, catalogs, session startup, history and resume to a common process interface. Antigravity is the first registered adapter.
+
+### Fixed
+
+- Keep transcript lookups within the session's provider. Registering an ACP adapter grants neither worker access nor cross-session tools. During handoff, new adapters receive only permission modes they advertise.
+
 ## [1.162.2] - 2026-12-28
 
 ### Fixed
