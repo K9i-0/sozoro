@@ -1,4 +1,4 @@
-import { exec, execFileSync, execSync, spawnSync } from "node:child_process";
+import { exec, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import {
   constants as fsConstants,
@@ -9,16 +9,28 @@ import {
   lstatSync,
   readFileSync,
   mkdirSync,
-  cpSync,
   readdirSync,
+  readlinkSync,
+  renameSync,
   statSync,
+  symlinkSync,
   realpathSync,
+  writeFileSync,
+  type Dirent,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, basename, relative, resolve, sep } from "node:path";
+import { join, dirname, basename, isAbsolute, normalize, relative, resolve, sep } from "node:path";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
 import { assertBranchName } from "./git-operations.js";
 import { closeStdin, fillWorktreeByCloning, git, worktreeCloneEnabled } from "./worktree-clone.js";
+import {
+  bridgeDataPathError,
+  canonicalPath,
+  hookTrust,
+  hooksNotApprovedText,
+  isBridgeDataPath,
+  printableHook,
+} from "./worktree-hook-trust.js";
 
 const execAsync = promisify(exec);
 
@@ -30,11 +42,14 @@ export interface WorktreeInfo {
   projectPath: string;
   head?: string;
   /**
-   * Setup steps that failed after `git worktree add` succeeded (file copy,
-   * postCreate hooks). The worktree is still usable; the session shows these
-   * in its chat so the user does not miss a half-prepared checkout.
+   * Setup steps that failed or were skipped after `git worktree add`
+   * succeeded (file copy, postCreate hooks). The worktree is still usable; the
+   * session shows these in its chat so the user does not miss a half-prepared
+   * checkout.
    */
   setupErrors?: string[];
+  /** The postCreate hooks that ran. The session shows these in its chat too. */
+  setupNotices?: string[];
 }
 
 export interface GtrConfig {
@@ -48,6 +63,12 @@ export interface GtrConfig {
     postCreate: string[];
     preRemove: string[];
   };
+}
+
+/** Everything a project says about setting up its new worktrees. */
+export interface WorktreeConfig extends GtrConfig {
+  /** The patterns of `.worktreeinclude`, in file order. */
+  worktreeInclude: string[];
 }
 
 // ---- .gtrconfig Parser ----
@@ -176,13 +197,176 @@ function walkFiles(dir: string, baseDir?: string): string[] {
   return results;
 }
 
-/** Copy files from source to destination based on .gtrconfig patterns. */
+function lstatIfExists(path: string) {
+  try {
+    return lstatSync(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
+/**
+ * Copies files into a new worktree and nowhere else.
+ *
+ * A worktree is a checkout of repository content. A directory on the way to
+ * a file, or the file's own name, can be a symlink there, and a copy that
+ * followed it would write wherever the repository pointed: into the Bridge's
+ * data directory, for one. So every directory is looked at with lstat on the
+ * way down, a symlink is followed only to a directory that is still inside
+ * the worktree, and a file is never opened for writing: it is created under a
+ * name that does not exist, and an existing file is replaced by renaming over
+ * it. A symlink where the file should go is refused.
+ *
+ * Both copy steps run without yielding, so no other Bridge code runs between
+ * a check here and the write that follows it.
+ */
+class WorktreeWriter {
+  private readonly root: string;
+  /** The real directory of each relative directory seen; undefined when refused. */
+  private readonly directories = new Map<string, string | undefined>();
+
+  constructor(worktreePath: string) {
+    this.root = realpathSync.native(worktreePath);
+  }
+
+  /**
+   * The real directory in the worktree for [relDir], created when missing.
+   * Undefined when the path leaves the worktree or is not a directory.
+   */
+  private directory(relDir: string): string | undefined {
+    if (relDir === ".") return this.root;
+    if (this.directories.has(relDir)) return this.directories.get(relDir);
+    let real: string | undefined;
+    const parent = this.directory(dirname(relDir));
+    if (parent !== undefined) {
+      const path = join(parent, basename(relDir));
+      try {
+        const stat = lstatIfExists(path);
+        if (stat === undefined) {
+          mkdirSync(path);
+          real = path;
+        } else if (stat.isDirectory()) {
+          real = path;
+        } else if (stat.isSymbolicLink()) {
+          const target = realpathSync.native(path);
+          if (statSync(target).isDirectory() && isPathWithinAllowedDirectory(target, this.root)) {
+            real = target;
+          }
+        }
+      } catch { /* unusable; the caller reports it */ }
+    }
+    this.directories.set(relDir, real);
+    return real;
+  }
+
+  /** Why nothing goes into [relDir], naming the part of the path that is refused. */
+  private refusal(relDir: string): string {
+    let refused = relDir;
+    while (dirname(refused) !== "." && this.directory(dirname(refused)) === undefined) {
+      refused = dirname(refused);
+    }
+    return `Did not copy into ${refused}: in the new worktree that is a symlink out of the worktree, or not a directory.`;
+  }
+
+  /**
+   * Copies the file or symlink [src] to [relPath] in the worktree. An existing
+   * file is replaced when [replace] is set and kept otherwise. Returns why
+   * nothing was copied, when that needs reporting.
+   */
+  copy(src: string, relPath: string, replace: boolean): string | undefined {
+    const rel = normalize(relPath);
+    if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) {
+      return `Did not copy ${relPath}: it is not a path inside the worktree.`;
+    }
+    const dir = this.directory(dirname(rel));
+    if (dir === undefined) return this.refusal(dirname(rel));
+    const dest = join(dir, basename(rel));
+    try {
+      const source = lstatSync(src);
+      if (!source.isFile() && !source.isSymbolicLink()) return undefined;
+      const create = (path: string): void => {
+        if (source.isSymbolicLink()) {
+          // As cpSync does: a link to what the source link points at.
+          symlinkSync(resolve(dirname(src), readlinkSync(src)), path);
+        } else {
+          // Exclusive, so a link that appears at this name is never opened.
+          copyFileSync(src, path, fsConstants.COPYFILE_EXCL);
+        }
+      };
+      const existing = lstatIfExists(dest);
+      if (existing === undefined) {
+        create(dest);
+        return undefined;
+      }
+      if (!replace) return undefined;
+      if (existing.isSymbolicLink()) return `Did not copy ${relPath}: in the new worktree it is a symlink.`;
+      if (existing.isDirectory()) return `Did not copy ${relPath}: in the new worktree it is a directory.`;
+      // rename() replaces the name itself and follows nothing.
+      const temporary = `${dest}.sozoro-copy-${process.pid}`;
+      create(temporary);
+      try {
+        renameSync(temporary, dest);
+      } catch (err) {
+        rmSync(temporary, { force: true });
+        throw err;
+      }
+    } catch (err) {
+      // Something took the name meanwhile: an existing file, to be kept.
+      if (!replace && (err as NodeJS.ErrnoException).code === "EEXIST") return undefined;
+      return `Could not copy ${relPath}: ${errorText(err)}`;
+    }
+    return undefined;
+  }
+
+  /**
+   * Copies the directory [srcDir] to the top-level directory [name] of the
+   * worktree, merging into what is there. Returns what was not copied.
+   */
+  copyTree(srcDir: string, name: string): string[] {
+    if (lstatIfExists(join(this.root, name))?.isSymbolicLink()) {
+      return [`Did not copy the directory ${name}: in the new worktree it is a symlink.`];
+    }
+    const problems: string[] = [];
+    const walk = (dir: string, rel: string): void => {
+      if (this.directory(rel) === undefined) {
+        problems.push(this.refusal(rel));
+        return;
+      }
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch (err) {
+        problems.push(`Could not copy ${rel}: ${errorText(err)}`);
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          walk(join(dir, entry.name), join(rel, entry.name));
+        } else {
+          const problem = this.copy(join(dir, entry.name), join(rel, entry.name), true);
+          if (problem) problems.push(problem);
+        }
+      }
+    };
+    walk(srcDir, name);
+    return problems;
+  }
+}
+
+/**
+ * Copy files from the project into the new worktree at [destPath] based on
+ * .gtrconfig patterns. Returns a message for each file or directory that was
+ * not copied instead of throwing.
+ */
 export function copyConfiguredFiles(
   projectPath: string,
   destPath: string,
   config: GtrConfig,
-): void {
+): string[] {
   const { include, exclude, includeDirs, excludeDirs } = config.copy;
+  const problems: string[] = [];
+  const writer = new WorktreeWriter(destPath);
 
   // Copy individual files matching include/exclude patterns
   if (include.length > 0) {
@@ -191,10 +375,8 @@ export function copyConfiguredFiles(
       const included = include.some((pat) => matchGlob(pat, file));
       const excluded = exclude.some((pat) => matchGlob(pat, file));
       if (included && !excluded) {
-        const srcFile = join(projectPath, file);
-        const destFile = join(destPath, file);
-        mkdirSync(dirname(destFile), { recursive: true });
-        cpSync(srcFile, destFile, { force: true });
+        const problem = writer.copy(join(projectPath, file), file, true);
+        if (problem) problems.push(problem);
       }
     }
   }
@@ -208,13 +390,13 @@ export function copyConfiguredFiles(
         const included = includeDirs.some((pat) => matchGlob(pat, entry.name));
         const excluded = excludeDirs.some((pat) => matchGlob(pat, entry.name));
         if (included && !excluded) {
-          const srcDir = join(projectPath, entry.name);
-          const destDir = join(destPath, entry.name);
-          cpSync(srcDir, destDir, { recursive: true, force: true });
+          problems.push(...writer.copyTree(join(projectPath, entry.name), entry.name));
         }
       }
     } catch { /* skip if project directory can't be listed */ }
   }
+  // One refused directory answers for every file below it.
+  return [...new Set(problems)];
 }
 
 // ---- .worktreeinclude ----
@@ -283,8 +465,23 @@ function patternPrefixes(includeFile: string): string[] {
 const MAX_PRUNE_ARGS_LENGTH = 24_000;
 
 /**
- * Relative paths in [projectPath] that match an include file and are ignored
- * by git. Git does the matching, so negation, anchoring and `**` follow
+ * The patterns of the project's include files, in file order, without the
+ * blank lines and comments git skips. They are read once per worktree: the
+ * same list is matched, checked against the approval and shown for approval.
+ */
+export function readWorktreeInclude(projectPath: string): string[] {
+  return WORKTREE_INCLUDE_FILES.flatMap((name) => {
+    const file = join(projectPath, name);
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf-8")
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== "" && !line.startsWith("#"));
+  });
+}
+
+/**
+ * Relative paths in [projectPath] that match the include [patterns] and are
+ * ignored by git. Git does the matching, so negation, anchoring and `**` follow
  * gitignore rules, and tracked or merely untracked files are never listed,
  * matching Claude Code and Codex.
  *
@@ -294,12 +491,29 @@ const MAX_PRUNE_ARGS_LENGTH = 24_000;
  * An unanchored pattern such as `.env` therefore does not reach
  * `node_modules/x/.env`. Searching them all took seconds on large projects.
  */
-export function listWorktreeIncludeFiles(projectPath: string): string[] {
+export function listWorktreeIncludeFiles(
+  projectPath: string,
+  patterns = readWorktreeInclude(projectPath),
+): string[] {
   const paths = new Set<string>();
-  const includeFiles = WORKTREE_INCLUDE_FILES
-    .map((name) => join(projectPath, name))
-    .filter((file) => existsSync(file));
-  if (includeFiles.length === 0) return [];
+  if (patterns.length === 0) return [];
+  // Git reads the patterns from a private copy, not from the project again.
+  const snapshot = mkdtempSync(join(tmpdir(), "sozoro-worktreeinclude-"));
+  try {
+    const includeFile = join(snapshot, "patterns");
+    writeFileSync(includeFile, `${patterns.join("\n")}\n`);
+    collectWorktreeIncludeFiles(projectPath, includeFile, paths);
+  } finally {
+    rmSync(snapshot, { recursive: true, force: true });
+  }
+  return [...paths].sort();
+}
+
+function collectWorktreeIncludeFiles(
+  projectPath: string,
+  includeFile: string,
+  paths: Set<string>,
+): void {
 
   // `--directory` also folds an untracked folder that merely holds ignored
   // files; keep only folders an ignore rule matches themselves.
@@ -313,7 +527,7 @@ export function listWorktreeIncludeFiles(projectPath: string): string[] {
     collapsedDirs.join("\0") + "\0",
   );
 
-  for (const includeFile of includeFiles) {
+  {
     const wholeDirs = matchIncludePatterns(includeFile, ignoredDirs);
     const prefixes = patternPrefixes(includeFile);
     const pruned = ignoredDirs.filter(
@@ -344,38 +558,41 @@ export function listWorktreeIncludeFiles(projectPath: string): string[] {
       }
     }
   }
-  return [...paths].sort();
 }
 
 /**
- * Copy the files listed by [listWorktreeIncludeFiles] into [destPath].
- * Existing files are kept and source symlinks are skipped, as in Claude Code
- * and Codex. Returns a message for each failure instead of throwing.
+ * Copy the files listed by [listWorktreeIncludeFiles] into the new worktree
+ * at [destPath]. Existing files are kept and source symlinks are skipped, as
+ * in Claude Code and Codex. Returns a message for each failure instead of
+ * throwing.
  */
 export function copyWorktreeIncludeFiles(
   projectPath: string,
   destPath: string,
+  patterns?: string[],
 ): string[] {
   const errors: string[] = [];
   let files: string[];
   try {
-    files = listWorktreeIncludeFiles(projectPath);
+    files = listWorktreeIncludeFiles(projectPath, patterns ?? readWorktreeInclude(projectPath));
   } catch (err) {
     return [`Could not read .worktreeinclude: ${errorText(err)}`];
   }
+  let writer: WorktreeWriter | undefined;
   for (const file of files) {
     const srcFile = join(projectPath, file);
-    const destFile = join(destPath, file);
     try {
       if (!lstatSync(srcFile).isFile()) continue;
-      mkdirSync(dirname(destFile), { recursive: true });
-      copyFileSync(srcFile, destFile, fsConstants.COPYFILE_EXCL);
+      writer ??= new WorktreeWriter(destPath);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "EEXIST") continue;
       errors.push(`Could not copy ${file}: ${errorText(err)}`);
+      continue;
     }
+    const problem = writer.copy(srcFile, file, false);
+    if (problem) errors.push(problem);
   }
-  return errors;
+  // One refused directory answers for every file below it.
+  return [...new Set(errors)];
 }
 
 function errorText(err: unknown): string {
@@ -390,17 +607,37 @@ function hookFailureText(err: unknown): string {
   return detail.length > 1000 ? `…${detail.slice(-1000)}` : detail;
 }
 
+/** A preRemove hook that runs longer is stopped, so a removal always ends. */
+const PRE_REMOVE_HOOK_TIMEOUT_MS = 120_000;
+
+/** Runs an approved hook command in [cwd] without blocking the Bridge. */
+async function runHook(cmd: string, cwd: string, timeout?: number): Promise<void> {
+  const hook = execAsync(cmd, {
+    cwd,
+    encoding: "utf-8",
+    // SIGKILL, because a hook that ignores SIGTERM would never end.
+    ...(timeout ? { timeout, killSignal: "SIGKILL" as const } : {}),
+  });
+  closeStdin(hook.child);
+  await hook;
+}
+
+/** Whether two paths name the same file, whichever way each is spelled. */
+function isSamePath(a: string, b: string): boolean {
+  return relative(canonicalPath(a), canonicalPath(b)) === "";
+}
+
 // ---- Config Resolution ----
 
-/** Resolve worktree configuration from .gtrconfig. */
-export function getWorktreeConfig(projectPath: string): GtrConfig {
-  return parseGtrConfig(projectPath);
+/** Resolve worktree configuration from .gtrconfig and .worktreeinclude. */
+export function getWorktreeConfig(projectPath: string): WorktreeConfig {
+  return { ...parseGtrConfig(projectPath), worktreeInclude: readWorktreeInclude(projectPath) };
 }
 
 // ---- Core Worktree Operations ----
 
 /** Resolve a project path, following symlinks to get the real path. */
-function resolveProject(projectPath: string): string {
+export function resolveProject(projectPath: string): string {
   return realpathSync(resolve(projectPath));
 }
 
@@ -434,6 +671,7 @@ export async function createWorktree(
   // Every git call is asynchronous: checking out a large repository takes
   // minutes, and the Bridge must keep serving other sessions meanwhile.
   const resolvedProject = resolveProject(projectPath);
+  if (isBridgeDataPath(resolvedProject)) throw new Error(bridgeDataPathError(resolvedProject));
   const branchName = branch || defaultBranch(sessionId);
   assertBranchName(branchName);
   const wtRoot = worktreesRoot(resolvedProject);
@@ -476,28 +714,60 @@ export async function createWorktree(
   const setupErrors: string[] = [];
 
   // Copy files: .gtrconfig first (overwrites), then .worktreeinclude (keeps
-  // existing files), so .gtrconfig wins when both list the same file.
-  let config: GtrConfig = {
+  // existing files), so .gtrconfig wins when both list the same file. The
+  // project's setup is read once here; what is copied, what is checked
+  // against the approval and what runs all come from this one reading.
+  const config: WorktreeConfig = {
     copy: { include: [], exclude: [], includeDirs: [], excludeDirs: [] },
     hook: { postCreate: [], preRemove: [] },
+    worktreeInclude: [],
   };
   try {
-    config = getWorktreeConfig(resolvedProject);
-    copyConfiguredFiles(resolvedProject, wtPath, config);
+    Object.assign(config, parseGtrConfig(resolvedProject));
   } catch (err) {
     setupErrors.push(`Could not apply .gtrconfig: ${errorText(err)}`);
   }
-  setupErrors.push(...copyWorktreeIncludeFiles(resolvedProject, wtPath));
+  try {
+    config.worktreeInclude = readWorktreeInclude(resolvedProject);
+  } catch (err) {
+    setupErrors.push(`Could not read .worktreeinclude: ${errorText(err)}`);
+  }
 
-  // Run postCreate hooks
-  for (const cmd of config.hook.postCreate) {
-    try {
-      const hook = execAsync(cmd, { cwd: wtPath, encoding: "utf-8" });
-      closeStdin(hook.child);
-      await hook;
-    } catch (err) {
-      setupErrors.push(`postCreate hook failed: ${cmd}\n${hookFailureText(err)}`);
+  // The postCreate hooks come with the repository, so they run only while the
+  // whole setup, copy rules and include patterns with it, is the one approved
+  // on this machine; this path never approves any, whoever asked for the
+  // worktree. That is settled here, before anything is copied: no file the
+  // copy steps write can count as an approval for this worktree. Nothing
+  // from the reading above to the last copy below yields.
+  const { postCreate } = config.hook;
+  const trust = postCreate.length > 0 ? hookTrust(resolvedProject, config) : "approved";
+
+  try {
+    setupErrors.push(...copyConfiguredFiles(resolvedProject, wtPath, config));
+  } catch (err) {
+    setupErrors.push(`Could not apply .gtrconfig: ${errorText(err)}`);
+  }
+  setupErrors.push(...copyWorktreeIncludeFiles(resolvedProject, wtPath, config.worktreeInclude));
+
+  const setupNotices: string[] = [];
+  if (trust !== "approved") {
+    setupErrors.push(
+      `Skipped ${postCreate.length} postCreate hook(s). ` +
+        `${hooksNotApprovedText(trust, resolvedProject)}\nSkipped:\n` +
+        postCreate.map((cmd) => `  ${printableHook(cmd)}`).join("\n"),
+    );
+  } else {
+    for (const cmd of postCreate) {
+      try {
+        await runHook(cmd, wtPath);
+        setupNotices.push(`Ran postCreate hook: ${printableHook(cmd)}`);
+      } catch (err) {
+        setupErrors.push(`postCreate hook failed: ${cmd}\n${hookFailureText(err)}`);
+      }
     }
+  }
+  for (const notice of setupNotices) {
+    console.log(`[worktree] ${notice} (in ${wtPath})`);
   }
   for (const error of setupErrors) {
     console.error(`[worktree] ${error}`);
@@ -515,24 +785,56 @@ export async function createWorktree(
     projectPath: resolvedProject,
     head,
     ...(setupErrors.length > 0 ? { setupErrors } : {}),
+    ...(setupNotices.length > 0 ? { setupNotices } : {}),
   };
 }
 
-/** Remove a git worktree. */
-export function removeWorktree(projectPath: string, wtPath: string): void {
+/**
+ * Remove a git worktree of [projectPath]. Nothing runs and nothing is removed
+ * unless [wtPath] is one of the worktrees listWorktrees() reports, and the
+ * project's preRemove hooks, if any, are the ones approved on this machine.
+ */
+export async function removeWorktree(
+  projectPath: string,
+  wtPath: string,
+  hookTimeoutMs = PRE_REMOVE_HOOK_TIMEOUT_MS,
+): Promise<void> {
   const resolvedProject = resolveProject(projectPath);
 
-  // Run preRemove hooks
+  const worktree = listWorktrees(resolvedProject).find((wt) =>
+    isSamePath(wt.worktreePath, wtPath),
+  );
+  if (!worktree) {
+    throw new Error(`${wtPath} is not a worktree of ${resolvedProject}`);
+  }
+
+  // Run preRemove hooks. A hook cannot run once the worktree is gone, so the
+  // worktree stays until the person at this machine has approved the hooks.
   const config = getWorktreeConfig(resolvedProject);
-  for (const cmd of config.hook.preRemove) {
+  const { preRemove } = config.hook;
+  const trust = preRemove.length > 0 ? hookTrust(resolvedProject, config) : "approved";
+  if (trust !== "approved") {
+    const message =
+      `Worktree not removed: ${preRemove.length} preRemove hook(s) did not run. ` +
+      `${hooksNotApprovedText(trust, resolvedProject)}\nThen remove the worktree again.`;
+    console.error(`[worktree] ${message}`);
+    throw new Error(message);
+  }
+  for (const cmd of preRemove) {
     try {
-      execSync(cmd, { cwd: wtPath, encoding: "utf-8", stdio: "pipe" });
+      await runHook(cmd, worktree.worktreePath, hookTimeoutMs);
+      console.log(
+        `[worktree] Ran preRemove hook: ${printableHook(cmd)} (in ${worktree.worktreePath})`,
+      );
     } catch (err) {
-      console.error("[worktree] preRemove hook failed: " + cmd, err);
+      const reason = (err as { killed?: boolean }).killed
+        ? `stopped after ${hookTimeoutMs} ms`
+        : hookFailureText(err);
+      console.error(`[worktree] preRemove hook failed: ${cmd}\n${reason}`);
     }
   }
 
-  execFileSync("git", ["worktree", "remove", "--force", "--", wtPath], {
+  execFileSync("git", ["worktree", "remove", "--force", "--", worktree.worktreePath], {
     cwd: resolvedProject,
     encoding: "utf-8",
   });

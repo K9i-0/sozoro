@@ -1,4 +1,5 @@
 import { hasGitHead } from "../../git-project-state.js";
+import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { WebSocket } from "ws";
 import { SdkProcess } from "../../sdk-process.js";
@@ -37,7 +38,11 @@ import {
 } from "../../github-cli.js";
 import { projectRequestMetadata } from "../shared.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
-import { isPathAllowed, buildPathNotAllowedError } from "../file-access.js";
+import {
+  isPathAllowed,
+  isCanonicalPathAllowed,
+  buildPathNotAllowedError,
+} from "../file-access.js";
 import { collectImageChanges, loadDiffImageAsync } from "../git-diff.js";
 
 export async function handleGetDiff(
@@ -209,22 +214,46 @@ export async function handleListWorktrees(
   }
 }
 
+/**
+ * Whether a worktree is inside the allowed directories. list_worktrees
+ * reports worktrees as git stores them, with symlinks resolved, so the path
+ * is compared in that form with the resolved allowed directories.
+ */
+async function isWorktreePathAllowed(
+  server: BridgeWebSocketServer,
+  worktreePath: string,
+): Promise<boolean> {
+  let canonicalPath: string;
+  try {
+    canonicalPath = await realpath(worktreePath);
+  } catch {
+    // Already deleted from disk; git may still list it.
+    return isPathAllowed(server, worktreePath);
+  }
+  return isCanonicalPathAllowed(server, canonicalPath);
+}
+
 export async function handleRemoveWorktree(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "remove_worktree" }>,
   ws: WebSocket,
 ): Promise<void> {
-  if (!isPathAllowed(server, msg.projectPath)) {
+  const deniedPath = !isPathAllowed(server, msg.projectPath)
+    ? msg.projectPath
+    : !(await isWorktreePathAllowed(server, msg.worktreePath))
+      ? msg.worktreePath
+      : undefined;
+  if (deniedPath !== undefined) {
     server.send(ws, {
       type: "worktree_removed",
       ...projectRequestMetadata(msg),
       worktreePath: msg.worktreePath,
-      error: buildPathNotAllowedError(msg.projectPath, msg.requestId).message,
+      error: buildPathNotAllowedError(deniedPath, msg.requestId).message,
     });
     return;
   }
   try {
-    removeWorktree(msg.projectPath, msg.worktreePath);
+    await removeWorktree(msg.projectPath, msg.worktreePath);
     server.worktreeStore.deleteByWorktreePath(msg.worktreePath);
     server.send(ws, {
       type: "worktree_removed",

@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -27,6 +28,8 @@ import { resolvePlatformPath } from "./path-utils.js";
 import { MediaStore } from "./media-store.js";
 import { ImageStore } from "./image-store.js";
 import { UploadStore } from "./upload-store.js";
+import { getWorktreeConfig } from "./worktree.js";
+import { approveHooks, trustHooksCommand } from "./worktree-hook-trust.js";
 
 const {
   getSessionHistoryMock,
@@ -4533,6 +4536,167 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       }),
     );
     bridge.close();
+  });
+
+  // The hooks are POSIX shell commands.
+  describe.skipIf(process.platform === "win32")("remove_worktree", () => {
+    let root: string;
+    let project: string;
+    let worktree: string;
+
+    const git = (args: string[], cwd: string) =>
+      execFileSync("git", args, { cwd, encoding: "utf-8", stdio: "pipe" });
+    const remove = async (
+      bridge: BridgeWebSocketServer,
+      projectPath: string,
+      worktreePath: string,
+    ) => {
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      await (bridge as any).handleClientMessage(
+        { type: "remove_worktree", projectPath, worktreePath, requestId: "wt-remove-1" },
+        ws,
+      );
+      expect(ws.send).toHaveBeenCalledTimes(1);
+      return JSON.parse(ws.send.mock.calls[0][0] as string);
+    };
+    const bridgeFor = (allowedDirs: string[]) => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer, allowedDirs });
+      const deleteByWorktreePath = vi.fn();
+      (bridge as any).worktreeStore = { deleteByWorktreePath };
+      return { bridge, deleteByWorktreePath };
+    };
+
+    beforeEach(() => {
+      root = realpathSync(mkdtempSync(join(tmpdir(), "ws-remove-worktree-")));
+      // Hook approvals of each test go to their own file, never to ~/.ccpocket.
+      vi.stubEnv("SOZORO_WORKTREE_HOOK_TRUST_FILE", join(root, "hook-trust.json"));
+      project = join(root, "project");
+      worktree = join(root, "project-worktrees", "feature");
+      mkdirSync(project);
+      git(["init"], project);
+      git(["config", "user.email", "test@test.com"], project);
+      git(["config", "user.name", "Test"], project);
+      writeFileSync(join(project, "README.md"), "# Test");
+      git(["add", "."], project);
+      git(["commit", "-m", "initial"], project);
+      git(["worktree", "add", "-b", "feature", worktree], project);
+      // Left in the main checkout, as a cloned repository would bring it.
+      writeFileSync(
+        join(project, ".gtrconfig"),
+        ["[hooks]", "preRemove = touch ../preremove-ran.txt"].join("\n"),
+      );
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("refuses while the preRemove hooks are not approved and removes after approval", async () => {
+      const { bridge, deleteByWorktreePath } = bridgeFor([root]);
+      try {
+        const refused = await remove(bridge, project, worktree);
+        expect(refused).toMatchObject({
+          type: "worktree_removed",
+          worktreePath: worktree,
+          requestId: "wt-remove-1",
+          error: expect.stringContaining(trustHooksCommand(project)),
+        });
+        expect(refused.error).toContain("Worktree not removed");
+        expect(existsSync(join(root, "project-worktrees", "preremove-ran.txt"))).toBe(false);
+        expect(existsSync(worktree)).toBe(true);
+        expect(deleteByWorktreePath).not.toHaveBeenCalled();
+
+        approveHooks(project, getWorktreeConfig(project));
+        const removed = await remove(bridge, project, worktree);
+        expect(removed.error).toBeUndefined();
+        expect(existsSync(join(root, "project-worktrees", "preremove-ran.txt"))).toBe(true);
+        expect(existsSync(worktree)).toBe(false);
+        expect(deleteByWorktreePath).toHaveBeenCalledWith(worktree);
+      } finally {
+        bridge.close();
+      }
+    });
+
+    it("refuses a worktree path outside the allowed directories before any hook runs", async () => {
+      approveHooks(project, getWorktreeConfig(project));
+      // Only the project is allowed; its worktrees directory is a sibling.
+      const { bridge, deleteByWorktreePath } = bridgeFor([project]);
+      try {
+        const reply = await remove(bridge, project, worktree);
+        expect(reply.error).toContain(`"${worktree}" is not in the allowed directories`);
+        expect(existsSync(join(root, "project-worktrees", "preremove-ran.txt"))).toBe(false);
+        expect(existsSync(worktree)).toBe(true);
+        expect(deleteByWorktreePath).not.toHaveBeenCalled();
+      } finally {
+        bridge.close();
+      }
+    });
+
+    it("accepts the path list_worktrees reports when an allowed directory is a symlink", async () => {
+      approveHooks(project, getWorktreeConfig(project));
+      const link = join(tmpdir(), `ws-remove-worktree-link-${Date.now()}`);
+      symlinkSync(root, link);
+      const { bridge, deleteByWorktreePath } = bridgeFor([link]);
+      try {
+        // Git reports the worktree with the symlink resolved.
+        const reply = await remove(bridge, join(link, "project"), worktree);
+        expect(reply.error).toBeUndefined();
+        expect(existsSync(worktree)).toBe(false);
+        expect(deleteByWorktreePath).toHaveBeenCalledWith(worktree);
+      } finally {
+        bridge.close();
+        rmSync(link, { force: true });
+      }
+    });
+
+    it("refuses a symlink in the allowed directories that leads to a worktree outside them", async () => {
+      approveHooks(project, getWorktreeConfig(project));
+      const allowed = join(root, "allowed");
+      mkdirSync(allowed);
+      symlinkSync(project, join(allowed, "project"));
+      symlinkSync(worktree, join(allowed, "feature"));
+      const { bridge } = bridgeFor([allowed]);
+      try {
+        const reply = await remove(bridge, join(allowed, "project"), join(allowed, "feature"));
+        expect(reply.error).toContain("is not in the allowed directories");
+        expect(existsSync(join(root, "project-worktrees", "preremove-ran.txt"))).toBe(false);
+        expect(existsSync(worktree)).toBe(true);
+      } finally {
+        bridge.close();
+      }
+    });
+
+    it("runs no hook for a path that is not a worktree of the project", async () => {
+      approveHooks(project, getWorktreeConfig(project));
+      const notARepo = join(root, "not-a-repo");
+      mkdirSync(notARepo);
+      writeFileSync(
+        join(notARepo, ".gtrconfig"),
+        ["[hooks]", "preRemove = touch preremove-ran.txt"].join("\n"),
+      );
+      approveHooks(notARepo, getWorktreeConfig(notARepo));
+      const { bridge, deleteByWorktreePath } = bridgeFor([root]);
+      try {
+        for (const [projectPath, worktreePath] of [
+          [notARepo, notARepo],
+          [project, project],
+          [project, notARepo],
+          [project, root],
+        ]) {
+          const reply = await remove(bridge, projectPath, worktreePath);
+          expect(reply.error).toContain("is not a worktree of");
+        }
+        expect(existsSync(join(notARepo, "preremove-ran.txt"))).toBe(false);
+        expect(existsSync(join(root, "preremove-ran.txt"))).toBe(false);
+        expect(existsSync(join(root, "project-worktrees", "preremove-ran.txt"))).toBe(false);
+        expect(existsSync(join(project, "README.md"))).toBe(true);
+        expect(existsSync(worktree)).toBe(true);
+        expect(deleteByWorktreePath).not.toHaveBeenCalled();
+      } finally {
+        bridge.close();
+      }
+    });
   });
 
   describe("GitHub triage requests", () => {

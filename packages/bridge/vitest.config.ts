@@ -12,11 +12,17 @@ export default defineConfig({
     // suites run on the test process environment instead.
     // Only bot tests with an isolated store should resume scheduled checks.
     // The bot and worker registries never come from the developer's Bridge.
+    // Neither do .gtrconfig hook approvals: the suites that run hooks approve
+    // them in a file of their own.
     env: {
       BRIDGE_BOTS: "0",
       BRIDGE_SESSION_MESSAGING: "0",
       BRIDGE_SESSION_SHELL_ENV: "0",
       SOZORO_BOTS_DIR: join(tmpdir(), `sozoro-vitest-bots-${process.pid}`),
+      SOZORO_WORKTREE_HOOK_TRUST_FILE: join(
+        tmpdir(),
+        `sozoro-vitest-hook-trust-${process.pid}.json`,
+      ),
     },
     coverage: {
       provider: "v8",

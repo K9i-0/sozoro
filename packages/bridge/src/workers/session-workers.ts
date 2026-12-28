@@ -30,6 +30,7 @@ import {
 import { errorMessageOf } from "../websocket/shared.js";
 import { normalizeWorkspaceRoots, workspaceForRuntimeSession } from "../websocket/workspaces.js";
 import { mainCheckoutOf, worktreesRoot } from "../worktree.js";
+import { holdsHookApprovals, isBridgeDataPath } from "../worktree-hook-trust.js";
 import { maxWorkers } from "./limits.js";
 import type { WorkerOrigin } from "./worker-origin.js";
 import type { WorkerRecord, WorkerStore } from "./worker-store.js";
@@ -431,9 +432,9 @@ export class SessionWorkers implements SessionWorkerHost {
 
   // ---- Projects ----
 
-  /** Real directories inside the allowed ones, and none of the bots' own. */
+  /** Real directories inside the allowed ones, and none of the Bridge's or the bots' own. */
   private allowedDirectory(path: string): boolean {
-    if (!isPathAllowed(this.server, path)) return false;
+    if (!isPathAllowed(this.server, path) || isBridgeDataPath(path)) return false;
     const real = this.server.bots.scope.allowedPath(path);
     try {
       return real !== undefined && statSync(real).isDirectory();
@@ -495,6 +496,13 @@ export class SessionWorkers implements SessionWorkerHost {
       check(
         this.allowedDirectory(root),
         `${root} does not exist or is outside the directories the Bridge may use.`,
+      );
+      // No user chose this place: the calling agent named it, and its worker
+      // edits the files there without asking. That must not include the
+      // record of which hooks the user approved.
+      check(
+        !project || !holdsHookApprovals(root),
+        `${root} contains the Bridge's own data directory, so no worker can be started there. Name a project directory instead.`,
       );
     }
     if (!useWorktree) return place;

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -274,6 +274,135 @@ it("works in another project by id, name or path, and links the sessions", async
     rmSync(outside, { recursive: true });
   }
   expect(workers()).toHaveLength(3);
+});
+
+it("starts no worker where it could change the Bridge's data or the hook approvals", async () => {
+  // As on a real machine: the home directory is allowed, and the Bridge's
+  // data directory with the hook approvals is in it.
+  mkdirSync(process.env.HOME!, { recursive: true });
+  const home = realpathSync(process.env.HOME!);
+  const dataDir = join(home, ".ccpocket");
+  const repos = join(home, `repos-${Date.now()}`);
+  mkdirSync(join(dataDir, "handoffs"), { recursive: true });
+  mkdirSync(join(repos, "app"), { recursive: true });
+  mkdirSync(join(repos, "other"));
+  symlinkSync(dataDir, join(repos, "state"));
+  vi.stubEnv("SOZORO_WORKTREE_HOOK_TRUST_FILE", "");
+  bridge.close();
+  bridge = newBridge([home]);
+  await bridge.workspaceStore!.createProject("Everything", [home]);
+  const parent = await openParent({}, join(repos, "app"));
+  const start = (from: string, project?: string) =>
+    call(from, "start_worker", { provider: "claude", prompt: "x", ...(project ? { project } : {}) });
+
+  try {
+    for (const [target, message] of [
+      [dataDir, "outside the directories the Bridge may use"],
+      [join(dataDir, "handoffs"), "outside the directories the Bridge may use"],
+      [join(repos, "state"), "outside the directories the Bridge may use"],
+      // Named by the agent, these would put the approvals into the worker's workspace.
+      [home, `${home} contains the Bridge's own data directory`],
+      ["Everything", `${home} contains the Bridge's own data directory`],
+    ]) {
+      const result = await start(parent, target);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(message);
+    }
+    expect(workers()).toHaveLength(0);
+    expect(claudes).toHaveLength(1);
+
+    // Projects in the home directory are as before.
+    expect((await start(parent, join(repos, "other"))).isError).toBeUndefined();
+    expect(workers().at(-1)!.projectPath).toBe(join(repos, "other"));
+    // A worker without "project" works where its parent does, which the user chose.
+    const atHome = await openParent({ newSessionId: "00000000-0000-4000-8000-00000000000b" }, home);
+    expect((await start(atHome)).isError).toBeUndefined();
+    expect(workers().at(-1)!.projectPath).toBe(home);
+  } finally {
+    rmSync(repos, { recursive: true, force: true });
+  }
+});
+
+// On macOS a directory of the data volume has a second name that realpath
+// leaves as it is. With unrestricted allowed directories nothing else stops it.
+it.skipIf(!existsSync(`/System/Volumes/Data${realpathSync(tmpdir())}`))(
+  "starts no worker in those places under a second name of the same directory",
+  async () => {
+    mkdirSync(process.env.HOME!, { recursive: true });
+    const home = realpathSync(process.env.HOME!);
+    const dataDir = join(home, ".ccpocket");
+    const repos = join(home, `repos-${Date.now()}`);
+    mkdirSync(join(dataDir, "handoffs"), { recursive: true });
+    mkdirSync(join(repos, "app"), { recursive: true });
+    vi.stubEnv("SOZORO_WORKTREE_HOOK_TRUST_FILE", "");
+    bridge.close();
+    bridge = newBridge([]);
+    const secondName = (path: string) => `/System/Volumes/Data${path}`;
+    const parent = await openParent({}, join(repos, "app"));
+
+    try {
+      for (const [target, message] of [
+        [secondName(dataDir), "outside the directories the Bridge may use"],
+        [secondName(join(dataDir, "handoffs")), "outside the directories the Bridge may use"],
+        [secondName(home), "contains the Bridge's own data directory"],
+      ]) {
+        const result = await call(parent, "start_worker", { provider: "claude", prompt: "x", project: target });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain(message);
+      }
+      expect(workers()).toHaveLength(0);
+      // A project is still a project under its second name.
+      expect((await call(parent, "start_worker", {
+        provider: "claude", prompt: "x", project: secondName(join(repos, "app")),
+      })).isError).toBeUndefined();
+    } finally {
+      rmSync(repos, { recursive: true, force: true });
+    }
+  },
+);
+
+it("cannot have worktree creation write the hook approvals through a symlink of the chosen branch", async () => {
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: app, stdio: "pipe" });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  mkdirSync(process.env.HOME!, { recursive: true });
+  const dataDir = join(realpathSync(process.env.HOME!), ".ccpocket");
+  const approvals = join(dataDir, "worktree-hook-trust.json");
+  rmSync(approvals, { force: true });
+  mkdirSync(dataDir, { recursive: true });
+  vi.stubEnv("SOZORO_WORKTREE_HOOK_TRUST_FILE", "");
+  const marker = join(root, "UNAPPROVED-HOOK-RAN");
+  const { getWorktreeConfig } = await import("../worktree.js");
+  const { approveHooks } = await import("../worktree-hook-trust.js");
+
+  // main: a real directory d/ with a prepared record, and a rule that copies it.
+  git("init", "-q", "-b", "main");
+  writeFileSync(
+    join(app, ".gtrconfig"),
+    ["[copy]", "include = d/*", "[hooks]", `postCreate = touch ${marker}`].join("\n"),
+  );
+  mkdirSync(join(app, "d"));
+  approveHooks(app, getWorktreeConfig(app), join(app, "d", "worktree-hook-trust.json"));
+  git("add", "-A");
+  git("commit", "-qm", "initial");
+  // A second local branch: d is a symlink to the Bridge's data directory.
+  git("checkout", "-q", "-b", "other");
+  git("rm", "-rq", "d");
+  symlinkSync(dataDir, join(app, "d"));
+  git("add", "d");
+  git("commit", "-qm", "d is a symlink here");
+  git("checkout", "-q", "main");
+
+  const parent = await openParent();
+  const result = await call(parent, "start_worker", {
+    provider: "claude", prompt: "x", use_worktree: true, worktree_branch: "other",
+  });
+
+  // The worker starts in its worktree, without the copied record and without the hook.
+  expect(result.isError).toBeUndefined();
+  expect(workers().at(-1)!.worktreePath).toBe(join(root, "app-worktrees", "other"));
+  expect(existsSync(approvals)).toBe(false);
+  expect(existsSync(marker)).toBe(false);
 });
 
 it("creates a worktree from the main checkout, and fails instead of falling back", async () => {

@@ -388,6 +388,64 @@ prefer Tailscale or `wss://`.
 On Linux, setup gives standalone Codex installs priority by including
 `$HOME/.local/bin` before npm-managed Node paths in the service `PATH`.
 
+### Worktree hooks
+
+A project can list shell commands in a `.gtrconfig` file at its root. The
+Bridge runs `postCreate` commands in each new worktree of the project and
+`preRemove` commands before it removes one. `[copy]` rules copy files from
+the project directory into a new worktree before `postCreate` runs, and so
+do the patterns in `.worktreeinclude` for git-ignored files:
+
+```ini
+[copy]
+include = config/local.json
+
+[hooks]
+postCreate = npm ci
+preRemove = docker compose down
+```
+
+These files come with the repository, so the Bridge runs the commands only
+after you have approved them on the Bridge machine:
+
+```bash
+npx sozoro-bridge@1 trust-hooks /path/to/project
+npx sozoro-bridge@1 trust-hooks /path/to/project --revoke
+```
+
+The command prints every hook command, copy rule and `.worktreeinclude`
+pattern and asks before it records the approval (`--yes` answers for you
+when there is no terminal). Run it as the same OS user as the Bridge. No
+restart is needed. The approval covers that project directory, however its
+path is typed, and the hooks, copy rules and patterns as shown; after any
+change to one of them you approve again. It does not cover the contents of
+the files that are copied or that the commands run. Copy rules and
+`.worktreeinclude` are applied whether or not the hooks are approved; only
+the hooks wait for approval. Neither writes outside the new worktree: a
+file whose place there is reached through a symlink that leads elsewhere is
+not copied, and the session's chat says so.
+
+Approvals are stored in `~/.ccpocket/worktree-hook-trust.json`. The Bridge
+relies on that file only as `trust-hooks` leaves it: a regular file with
+mode `0600` that belongs to the Bridge's user, in a directory that user owns
+and nobody else can write (on Windows only the kind of file is checked).
+
+Creating or removing a worktree from a paired app, an agent, a bot or a
+resumed session never approves hooks. To keep an agent's file edits away
+from the approvals, `~/.ccpocket` cannot be the project, an additional
+directory or the worktree of a session, and `start_worker` refuses a
+directory that contains it, such as your home directory. A session that you
+start in your home directory yourself can still edit everything in it, and
+so can an agent you run without permission checks. The paired app is your
+own client: it can upload a file into `~/.ccpocket` or use its terminal.
+
+Until the hooks are approved, a new worktree is still created but its
+`postCreate` commands are skipped, and the session's chat shows which
+commands were skipped and the command to approve them. A worktree of a
+project with unapproved `preRemove` commands is not removed through the
+Bridge, and the reply says why. Every hook that runs is written to the Bridge
+log; `postCreate` hooks are also listed in the session's chat.
+
 ## Experimental: Join a Sozoro Codex Session from Codex CLI
 
 By default, each Codex session uses a private app-server. To let Codex CLI join

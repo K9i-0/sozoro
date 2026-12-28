@@ -16,6 +16,9 @@ const BOOLEAN_FLAGS = new Set([
   // commands and service definitions may still pass it.
   "no-mdns",
   "insecure-no-auth",
+  // trust-hooks
+  "yes",
+  "revoke",
 ]);
 
 function isKnownFlag(arg: string): boolean {
@@ -38,6 +41,8 @@ function isKnownFlag(arg: string): boolean {
 
 export interface ParsedCliArgs {
   command?: string;
+  /** Positional arguments after the command. */
+  args: string[];
   flags: Map<string, string | true>;
   helpRequested: boolean;
   versionRequested: boolean;
@@ -94,6 +99,7 @@ export function parseCliArgs(args: string[]): ParsedCliArgs {
 
   return {
     command,
+    args: positionals.slice(1),
     flags,
     helpRequested: flags.has("help") || command === "help",
     versionRequested: flags.has("version") || command === "version",

@@ -25,6 +25,11 @@ Commands:
   doctor [--json]       Check the local Bridge environment
   qr [--port <port>]    Show the pairing QR code of the Bridge running on this machine
   setup [options]       Register Bridge as a macOS launchd or Linux systemd service
+  trust-hooks [<project>] [--yes | --revoke]
+                        Show the .gtrconfig hooks and copy rules and the
+                        .worktreeinclude patterns of a project (default: current
+                        directory) and approve them for its worktrees. --yes
+                        approves without asking; --revoke removes the approval
 
 Options:
   -h, --help            Show this help
@@ -91,6 +96,22 @@ if (parsed.helpRequested) {
       const port = parseBridgePort(parseFlag(parsed, "port"));
       return runQrCommand(port);
     })
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`ERROR: ${startupErrorMessage(err)}`);
+      process.exit(1);
+    });
+} else if (parsed.command === "trust-hooks") {
+  // The only place a hook approval is recorded: here, by the person at this
+  // machine. The running Bridge never approves hooks.
+  import("./trust-hooks-command.js")
+    .then(({ runTrustHooksCommand }) =>
+      runTrustHooksCommand({
+        projectPath: parsed.args[0],
+        yes: hasFlag(parsed, "yes"),
+        revoke: hasFlag(parsed, "revoke"),
+      }),
+    )
     .then((code) => process.exit(code))
     .catch((err) => {
       console.error(`ERROR: ${startupErrorMessage(err)}`);

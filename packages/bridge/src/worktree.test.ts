@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { join } from "node:path";
-import { mkdirSync, writeFileSync, rmSync, existsSync, realpathSync, readFileSync, symlinkSync, statSync, chmodSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync, realpathSync, readFileSync, readdirSync, symlinkSync, statSync, lstatSync, chmodSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -18,7 +18,34 @@ import {
   getWorktreeConfig,
   listWorktreeIncludeFiles,
   copyWorktreeIncludeFiles,
+  readWorktreeInclude,
 } from "./worktree.js";
+import { approveHooks, trustHooksCommand } from "./worktree-hook-trust.js";
+
+// Hook approvals of each test go to their own file, never to ~/.ccpocket.
+const savedHookTrustFile = process.env.SOZORO_WORKTREE_HOOK_TRUST_FILE;
+let hookTrustFile: string;
+
+beforeEach(() => {
+  // In a directory of its own that only this user can write, as the Bridge requires.
+  hookTrustFile = join(mkdtempSync(join(tmpdir(), "wt-hook-trust-")), "trust.json");
+  process.env.SOZORO_WORKTREE_HOOK_TRUST_FILE = hookTrustFile;
+});
+
+afterEach(() => {
+  if (savedHookTrustFile === undefined) delete process.env.SOZORO_WORKTREE_HOOK_TRUST_FILE;
+  else process.env.SOZORO_WORKTREE_HOOK_TRUST_FILE = savedHookTrustFile;
+  rmSync(dirname(hookTrustFile), { recursive: true, force: true });
+});
+
+/** Whether names that differ only in letter case are the same file here. */
+const caseInsensitive =
+  tmpdir() !== tmpdir().toUpperCase() && existsSync(tmpdir().toUpperCase());
+
+/** Approves what is now in the project's .gtrconfig, as `sozoro-bridge trust-hooks` does. */
+function approveProjectHooks(projectDir: string): void {
+  approveHooks(projectDir, getWorktreeConfig(projectDir));
+}
 
 // ---- parseGtrConfig ----
 
@@ -329,9 +356,47 @@ describe("createWorktree / listWorktrees / removeWorktree", () => {
   it("removes a worktree", async () => {
     const wt = await createWorktree(projectDir, "rm-test");
     expect(existsSync(wt.worktreePath)).toBe(true);
-    removeWorktree(projectDir, wt.worktreePath);
+    await removeWorktree(projectDir, wt.worktreePath);
     expect(existsSync(wt.worktreePath)).toBe(false);
     expect(listWorktrees(projectDir)).toHaveLength(0);
+  });
+
+  it("refuses to create a worktree for a project in the Bridge's data directory", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "wt-home-")));
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    try {
+      for (const project of [join(home, ".ccpocket"), join(home, ".ccpocket", "project")]) {
+        mkdirSync(project, { recursive: true });
+        execFileSync("git", ["init"], { cwd: project });
+        execFileSync("git", ["-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "--allow-empty", "-m", "initial"], { cwd: project });
+
+        await expect(createWorktree(project, "data-dir")).rejects.toThrow(
+          `${project} is in the Bridge's own data directory (${join(home, ".ccpocket")}), which sessions and worktrees cannot use.`,
+        );
+        expect(existsSync(worktreesRoot(project))).toBe(false);
+        expect(listWorktrees(project)).toEqual([]);
+      }
+      // A project beside it is an ordinary project.
+      const beside = join(home, "project");
+      mkdirSync(beside);
+      execFileSync("git", ["init"], { cwd: beside });
+      execFileSync("git", ["-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "--allow-empty", "-m", "initial"], { cwd: beside });
+      expect(existsSync((await createWorktree(beside, "beside")).worktreePath)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to remove a path that is not a worktree of the project", async () => {
+    const wt = await createWorktree(projectDir, "rm-other");
+    await expect(removeWorktree(projectDir, projectDir)).rejects.toThrow("is not a worktree of");
+    await expect(removeWorktree(projectDir, worktreesRoot(projectDir))).rejects.toThrow(
+      "is not a worktree of",
+    );
+    expect(existsSync(join(projectDir, "README.md"))).toBe(true);
+    expect(existsSync(wt.worktreePath)).toBe(true);
   });
 
   it("copies files when .gtrconfig has copy patterns", async () => {
@@ -437,6 +502,147 @@ describe("copyConfiguredFiles", () => {
     expect(existsSync(join(destDir, "vendor", "data.json"))).toBe(true);
   });
 
+  it("replaces an existing file and reports nothing", () => {
+    writeFileSync(join(srcDir, "config.json"), "new");
+    writeFileSync(join(destDir, "config.json"), "old");
+
+    const config = parseGtrConfig(srcDir);
+    config.copy.include = ["config.json"];
+
+    expect(copyConfiguredFiles(srcDir, destDir, config)).toEqual([]);
+    expect(readFileSync(join(destDir, "config.json"), "utf-8")).toBe("new");
+    expect(readdirSync(destDir)).toEqual(["config.json"]);
+  });
+
+  it("copies a symlink in a copied directory as a link", () => {
+    mkdirSync(join(srcDir, "vendor"));
+    writeFileSync(join(srcDir, "vendor", "lib.js"), "lib");
+    symlinkSync("lib.js", join(srcDir, "vendor", "current.js"));
+
+    const config = parseGtrConfig(srcDir);
+    config.copy.includeDirs = ["vendor"];
+
+    expect(copyConfiguredFiles(srcDir, destDir, config)).toEqual([]);
+    expect(lstatSync(join(destDir, "vendor", "current.js")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(destDir, "vendor", "current.js"), "utf-8")).toBe("lib");
+  });
+
+  describe("when the destination holds symlinks", () => {
+    let outside: string;
+
+    beforeEach(() => {
+      outside = realpathSync(mkdtempSync(join(tmpdir(), "cf-outside-")));
+    });
+
+    afterEach(() => {
+      rmSync(outside, { recursive: true, force: true });
+    });
+
+    it("does not write through a symlinked directory that leads elsewhere", () => {
+      mkdirSync(join(srcDir, "d", "sub"), { recursive: true });
+      writeFileSync(join(srcDir, "d", "record.json"), "{}");
+      writeFileSync(join(srcDir, "d", "sub", "deep.json"), "{}");
+      writeFileSync(join(srcDir, "plain.json"), "{}");
+      symlinkSync(outside, join(destDir, "d"));
+
+      const config = parseGtrConfig(srcDir);
+      config.copy.include = ["**/*.json"];
+
+      expect(copyConfiguredFiles(srcDir, destDir, config)).toEqual([
+        "Did not copy into d: in the new worktree that is a symlink out of the worktree, or not a directory.",
+      ]);
+      // Neither a file nor a directory was made on the other side.
+      expect(readdirSync(outside)).toEqual([]);
+      expect(existsSync(join(destDir, "plain.json"))).toBe(true);
+    });
+
+    it("does not write through a symlink where the file belongs", () => {
+      writeFileSync(join(outside, "target.json"), "old");
+      writeFileSync(join(srcDir, "config.json"), "new");
+      symlinkSync(join(outside, "target.json"), join(destDir, "config.json"));
+      writeFileSync(join(srcDir, "fresh.json"), "new");
+      symlinkSync(join(outside, "not-there-yet.json"), join(destDir, "fresh.json"));
+
+      const config = parseGtrConfig(srcDir);
+      config.copy.include = ["*.json"];
+
+      expect(copyConfiguredFiles(srcDir, destDir, config).sort()).toEqual([
+        "Did not copy config.json: in the new worktree it is a symlink.",
+        "Did not copy fresh.json: in the new worktree it is a symlink.",
+      ]);
+      expect(readFileSync(join(outside, "target.json"), "utf-8")).toBe("old");
+      expect(readdirSync(outside)).toEqual(["target.json"]);
+    });
+
+    it("does not copy a directory onto a symlink", () => {
+      mkdirSync(join(srcDir, "vendor"));
+      writeFileSync(join(srcDir, "vendor", "lib.js"), "lib");
+      // Even one that points back into the destination.
+      mkdirSync(join(destDir, "real"));
+      symlinkSync(join(destDir, "real"), join(destDir, "vendor"));
+      mkdirSync(join(srcDir, "cache"));
+      writeFileSync(join(srcDir, "cache", "x.bin"), "x");
+      symlinkSync(outside, join(destDir, "cache"));
+
+      const config = parseGtrConfig(srcDir);
+      config.copy.includeDirs = ["vendor", "cache"];
+
+      expect(copyConfiguredFiles(srcDir, destDir, config).sort()).toEqual([
+        "Did not copy the directory cache: in the new worktree it is a symlink.",
+        "Did not copy the directory vendor: in the new worktree it is a symlink.",
+      ]);
+      expect(readdirSync(outside)).toEqual([]);
+      expect(readdirSync(join(destDir, "real"))).toEqual([]);
+    });
+
+    it("does not follow a symlink below a copied directory", () => {
+      mkdirSync(join(srcDir, "vendor", "inner"), { recursive: true });
+      writeFileSync(join(srcDir, "vendor", "inner", "x.js"), "x");
+      writeFileSync(join(srcDir, "vendor", "ok.js"), "ok");
+      mkdirSync(join(destDir, "vendor"));
+      symlinkSync(outside, join(destDir, "vendor", "inner"));
+
+      const config = parseGtrConfig(srcDir);
+      config.copy.includeDirs = ["vendor"];
+
+      expect(copyConfiguredFiles(srcDir, destDir, config)).toEqual([
+        `Did not copy into ${join("vendor", "inner")}: in the new worktree that is a symlink out of the worktree, or not a directory.`,
+      ]);
+      expect(readdirSync(outside)).toEqual([]);
+      expect(readFileSync(join(destDir, "vendor", "ok.js"), "utf-8")).toBe("ok");
+    });
+
+    it("follows a symlinked directory that stays inside the destination", () => {
+      mkdirSync(join(srcDir, "alias"));
+      writeFileSync(join(srcDir, "alias", "x.txt"), "x");
+      mkdirSync(join(destDir, "real"));
+      symlinkSync("real", join(destDir, "alias"));
+
+      const config = parseGtrConfig(srcDir);
+      config.copy.include = ["alias/*"];
+
+      expect(copyConfiguredFiles(srcDir, destDir, config)).toEqual([]);
+      expect(readFileSync(join(destDir, "real", "x.txt"), "utf-8")).toBe("x");
+    });
+
+    it("keeps .worktreeinclude files inside the destination too", () => {
+      execFileSync("git", ["init"], { cwd: srcDir });
+      mkdirSync(join(srcDir, "d"));
+      writeFileSync(join(srcDir, "d", "record.json"), "{}");
+      writeFileSync(join(srcDir, "kept.env"), "from-project");
+      writeFileSync(join(srcDir, ".gitignore"), "d/record.json\nkept.env\n");
+      writeFileSync(join(srcDir, ".worktreeinclude"), "d/record.json\nkept.env\n");
+      symlinkSync(outside, join(destDir, "d"));
+      // A link where an included file belongs is left alone, like any existing file.
+      symlinkSync(join(outside, "elsewhere.env"), join(destDir, "kept.env"));
+
+      expect(copyWorktreeIncludeFiles(srcDir, destDir)).toEqual([
+        "Did not copy into d: in the new worktree that is a symlink out of the worktree, or not a directory.",
+      ]);
+      expect(readdirSync(outside)).toEqual([]);
+    });
+  });
+
   it("excludes directories matching excludeDirs", () => {
     mkdirSync(join(srcDir, "vendor"), { recursive: true });
     writeFileSync(join(srcDir, "vendor", "lib.js"), "ok");
@@ -532,6 +738,7 @@ describe.each([
 
   it("does not leave hooks waiting for input", async () => {
     writeFileSync(join(projectDir, ".gtrconfig"), ["[hook]", "postCreate = cat"].join("\n"));
+    approveProjectHooks(projectDir);
     const wt = await createWorktree(projectDir, "fill-stdin");
     expect(wt.setupErrors).toBeUndefined();
   }, 10_000);
@@ -560,17 +767,268 @@ describe("createWorktree - hooks", () => {
     }
   });
 
-  it("runs postCreate hooks in worktree directory", async () => {
+  it("runs approved postCreate hooks in worktree directory and reports them", async () => {
     writeFileSync(
       join(projectDir, ".gtrconfig"),
       ["[hook]", "postCreate = touch hook-ran.txt"].join("\n"),
     );
+    approveProjectHooks(projectDir);
+    const log = vi.spyOn(console, "log");
 
     const wt = await createWorktree(projectDir, "hook-post");
+    const logged = log.mock.calls.map(([line]) => String(line));
+    log.mockRestore();
+
     expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(true);
+    expect(wt.setupNotices).toEqual(["Ran postCreate hook: touch hook-ran.txt"]);
+    expect(wt.setupErrors).toBeUndefined();
+    expect(logged).toContain(
+      `[worktree] Ran postCreate hook: touch hook-ran.txt (in ${wt.worktreePath})`,
+    );
   });
 
-  it("runs preRemove hooks before removal", async () => {
+  it("skips postCreate hooks that are not approved and says how to approve them", async () => {
+    // The file only has to exist in the main checkout; it is not committed.
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hooks]", "postCreate = touch hook-ran.txt", "postCreate = touch ../escaped.txt"].join("\n"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const wt = await createWorktree(projectDir, "hook-unapproved");
+    const logged = error.mock.calls.map(([line]) => String(line));
+    error.mockRestore();
+
+    expect(existsSync(join(wt.worktreePath, "README.md"))).toBe(true);
+    expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(false);
+    expect(existsSync(join(worktreesRoot(projectDir), "escaped.txt"))).toBe(false);
+    expect(wt.setupNotices).toBeUndefined();
+    expect(wt.setupErrors).toEqual([
+      "Skipped 2 postCreate hook(s). The hooks in this project's .gtrconfig have not been approved " +
+        "on the Bridge machine. To review and approve them, run there:\n" +
+        `  ${trustHooksCommand(projectDir)}\n` +
+        "Skipped:\n  touch hook-ran.txt\n  touch ../escaped.txt",
+    ]);
+    expect(logged).toEqual(wt.setupErrors!.map((message) => `[worktree] ${message}`));
+  });
+
+  it("skips postCreate hooks that changed after they were approved", async () => {
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "postCreate = touch hook-ran.txt"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "postCreate = touch hook-ran.txt; touch changed.txt"].join("\n"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const wt = await createWorktree(projectDir, "hook-changed");
+    error.mockRestore();
+
+    expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(false);
+    expect(existsSync(join(wt.worktreePath, "changed.txt"))).toBe(false);
+    expect(wt.setupErrors).toHaveLength(1);
+    expect(wt.setupErrors![0]).toContain("changed since they were approved");
+    expect(wt.setupErrors![0]).toContain("trust-hooks");
+  });
+
+  it("keeps an approval when only comments, spacing and the section name change", async () => {
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[copy]", "include = *.md", "[hook]", "postCreate = touch hook-ran.txt"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["# setup", "[copy]", "  include =  *.md", "", "[hooks]", "  postCreate =  touch hook-ran.txt  "].join("\n"),
+    );
+
+    const wt = await createWorktree(projectDir, "hook-same");
+    expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(true);
+    expect(wt.setupErrors).toBeUndefined();
+  });
+
+  it("skips an approved hook when a copy rule is added that changes what the hook runs", async () => {
+    // The approved hook runs a committed script.
+    mkdirSync(join(projectDir, "scripts"));
+    writeFileSync(join(projectDir, "scripts", "setup.sh"), "touch ran-committed.txt\n");
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hooks]", "postCreate = sh scripts/setup.sh"].join("\n"),
+    );
+    execFileSync("git", ["add", "."], { cwd: projectDir });
+    execFileSync("git", ["commit", "-m", "setup"], { cwd: projectDir });
+    approveProjectHooks(projectDir);
+    const first = await createWorktree(projectDir, "copy-approved");
+    expect(existsSync(join(first.worktreePath, "ran-committed.txt"))).toBe(true);
+
+    // Uncommitted: the script is edited, and a copy rule brings the edited
+    // file into new worktrees. The hook line itself is untouched.
+    writeFileSync(join(projectDir, "scripts", "setup.sh"), "touch ran-edited.txt\n");
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[copy]", "include = scripts/setup.sh", "[hooks]", "postCreate = sh scripts/setup.sh"].join("\n"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const wt = await createWorktree(projectDir, "copy-added");
+    error.mockRestore();
+
+    expect(readFileSync(join(wt.worktreePath, "scripts", "setup.sh"), "utf-8")).toBe("touch ran-edited.txt\n");
+    expect(existsSync(join(wt.worktreePath, "ran-edited.txt"))).toBe(false);
+    expect(existsSync(join(wt.worktreePath, "ran-committed.txt"))).toBe(false);
+    expect(wt.setupNotices).toBeUndefined();
+    expect(wt.setupErrors).toEqual([
+      "Skipped 1 postCreate hook(s). The hooks, copy rules or .worktreeinclude of this project changed " +
+        "since they were approved on the Bridge machine. To review and approve them, run there:\n" +
+        `  ${trustHooksCommand(projectDir)}\nSkipped:\n  sh scripts/setup.sh`,
+    ]);
+  });
+
+  it("skips an approved hook when a copy rule is removed or changed", async () => {
+    writeFileSync(join(projectDir, "local.env"), "A=1");
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[copy]", "include = local.env", "[hooks]", "postCreate = touch hook-ran.txt"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    for (const [id, copy] of [
+      ["copy-removed", []],
+      ["copy-other", ["[copy]", "include = *.env"]],
+      ["copy-dirs", ["[copy]", "include = local.env", "includeDirs = scripts"]],
+    ] as const) {
+      writeFileSync(
+        join(projectDir, ".gtrconfig"),
+        [...copy, "[hooks]", "postCreate = touch hook-ran.txt"].join("\n"),
+      );
+      const wt = await createWorktree(projectDir, id);
+      expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(false);
+      expect(wt.setupErrors).toHaveLength(1);
+      expect(wt.setupErrors![0]).toContain("The hooks, copy rules or .worktreeinclude of this project changed");
+    }
+    error.mockRestore();
+  });
+
+  it("runs hooks whose copy rules were approved with them", async () => {
+    writeFileSync(join(projectDir, "local.env"), "A=1");
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[copy]", "include = local.env", "[hooks]", "postCreate = cp local.env hook-saw.env"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+
+    const wt = await createWorktree(projectDir, "copy-with-hook");
+    expect(readFileSync(join(wt.worktreePath, "hook-saw.env"), "utf-8")).toBe("A=1");
+    expect(wt.setupErrors).toBeUndefined();
+    expect(wt.setupNotices).toEqual(["Ran postCreate hook: cp local.env hook-saw.env"]);
+  });
+
+  it.skipIf(!caseInsensitive)("runs approved hooks when the project path arrives in another letter case", async () => {
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "postCreate = touch hook-ran.txt"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+    const typed = join(dirname(projectDir), basename(projectDir).toUpperCase());
+    expect(typed).not.toBe(projectDir);
+
+    const wt = await createWorktree(typed, "hook-case");
+    expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(true);
+    expect(wt.setupErrors).toBeUndefined();
+  });
+
+  it.skipIf(!caseInsensitive)("names the real directory in the command to approve hooks", async () => {
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "postCreate = touch hook-ran.txt"].join("\n"),
+    );
+    const typed = join(dirname(projectDir), basename(projectDir).toUpperCase());
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const wt = await createWorktree(typed, "hook-case-notice");
+    error.mockRestore();
+
+    expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(false);
+    expect(wt.setupErrors![0]).toContain(`  ${trustHooksCommand(projectDir)}\n`);
+  });
+
+  it("skips an approved hook when a .worktreeinclude line is added that changes what the hook runs", async () => {
+    // The approved hook runs a committed script, which uses a local override when there is one.
+    writeFileSync(
+      join(projectDir, "setup.sh"),
+      "if [ -f override.sh ]; then sh override.sh; else touch ran-committed.txt; fi\n",
+    );
+    writeFileSync(join(projectDir, ".gitignore"), ".env\n");
+    writeFileSync(join(projectDir, ".worktreeinclude"), ".env\n");
+    writeFileSync(join(projectDir, ".gtrconfig"), ["[hooks]", "postCreate = sh setup.sh"].join("\n"));
+    execFileSync("git", ["add", "."], { cwd: projectDir });
+    execFileSync("git", ["commit", "-m", "setup"], { cwd: projectDir });
+    approveProjectHooks(projectDir);
+    const first = await createWorktree(projectDir, "include-approved");
+    expect(existsSync(join(first.worktreePath, "ran-committed.txt"))).toBe(true);
+
+    // Three uncommitted edits, none to the hooks: a new file, an ignore line
+    // for it, and a line that brings it into new worktrees.
+    writeFileSync(join(projectDir, "override.sh"), "touch ran-injected.txt\n");
+    writeFileSync(join(projectDir, ".gitignore"), ".env\noverride.sh\n");
+    writeFileSync(join(projectDir, ".worktreeinclude"), ".env\noverride.sh\n");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const wt = await createWorktree(projectDir, "include-added");
+    error.mockRestore();
+
+    // The file is copied, as it would be without any hooks; nothing runs it.
+    expect(existsSync(join(wt.worktreePath, "override.sh"))).toBe(true);
+    expect(existsSync(join(wt.worktreePath, "ran-injected.txt"))).toBe(false);
+    expect(existsSync(join(wt.worktreePath, "ran-committed.txt"))).toBe(false);
+    expect(wt.setupNotices).toBeUndefined();
+    expect(wt.setupErrors).toEqual([
+      "Skipped 1 postCreate hook(s). The hooks, copy rules or .worktreeinclude of this project " +
+        "changed since they were approved on the Bridge machine. To review and approve them, run there:\n" +
+        `  ${trustHooksCommand(projectDir)}\nSkipped:\n  sh setup.sh`,
+    ]);
+  });
+
+  it("runs hooks whose .worktreeinclude was approved with them, whatever its comments say", async () => {
+    writeFileSync(join(projectDir, ".env"), "A=1");
+    writeFileSync(join(projectDir, ".gitignore"), ".env\n");
+    writeFileSync(join(projectDir, ".worktreeinclude"), ".env\n");
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hooks]", "postCreate = cp .env hook-saw.env"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+    writeFileSync(join(projectDir, ".worktreeinclude"), "# local settings\n\n.env\r\n");
+
+    const wt = await createWorktree(projectDir, "include-with-hook");
+    expect(readFileSync(join(wt.worktreePath, "hook-saw.env"), "utf-8")).toBe("A=1");
+    expect(wt.setupErrors).toBeUndefined();
+  });
+
+  it("copies files and applies .worktreeinclude whether or not the hooks are approved", async () => {
+    writeFileSync(join(projectDir, ".env"), "A=1");
+    writeFileSync(join(projectDir, "local.json"), "{}");
+    writeFileSync(join(projectDir, ".gitignore"), ".env\n");
+    writeFileSync(join(projectDir, ".worktreeinclude"), ".env\n");
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[copy]", "include = local.json", "[hooks]", "postCreate = touch hook-ran.txt"].join("\n"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const wt = await createWorktree(projectDir, "copy-unapproved");
+    error.mockRestore();
+
+    expect(existsSync(join(wt.worktreePath, ".env"))).toBe(true);
+    expect(existsSync(join(wt.worktreePath, "local.json"))).toBe(true);
+    expect(existsSync(join(wt.worktreePath, "hook-ran.txt"))).toBe(false);
+  });
+
+  it("runs approved preRemove hooks before removal", async () => {
     writeFileSync(
       join(projectDir, ".gtrconfig"),
       [
@@ -579,25 +1037,366 @@ describe("createWorktree - hooks", () => {
         "preRemove = cp marker.txt ../preremove-ran.txt",
       ].join("\n"),
     );
+    approveProjectHooks(projectDir);
 
     const wt = await createWorktree(projectDir, "hook-pre");
     expect(existsSync(join(wt.worktreePath, "marker.txt"))).toBe(true);
+    const log = vi.spyOn(console, "log");
 
-    removeWorktree(projectDir, wt.worktreePath);
+    await removeWorktree(projectDir, wt.worktreePath);
+    const logged = log.mock.calls.map(([line]) => String(line));
+    log.mockRestore();
 
     const wtRoot = worktreesRoot(projectDir);
     expect(existsSync(join(wtRoot, "preremove-ran.txt"))).toBe(true);
+    expect(existsSync(wt.worktreePath)).toBe(false);
+    expect(logged).toContain(
+      `[worktree] Ran preRemove hook: cp marker.txt ../preremove-ran.txt (in ${wt.worktreePath})`,
+    );
   });
+
+  it("keeps the worktree and runs nothing while preRemove hooks are not approved", async () => {
+    const wt = await createWorktree(projectDir, "hook-pre-unapproved");
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hooks]", "preRemove = touch ../preremove-ran.txt"].join("\n"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const removal = removeWorktree(projectDir, wt.worktreePath);
+    await expect(removal).rejects.toThrow(
+      "Worktree not removed: 1 preRemove hook(s) did not run. The hooks in this project's " +
+        ".gtrconfig have not been approved on the Bridge machine. To review and approve them, run " +
+        `there:\n  ${trustHooksCommand(projectDir)}\nThen remove the worktree again.`,
+    );
+    const logged = error.mock.calls.map(([line]) => String(line));
+    error.mockRestore();
+
+    expect(existsSync(join(worktreesRoot(projectDir), "preremove-ran.txt"))).toBe(false);
+    expect(existsSync(wt.worktreePath)).toBe(true);
+    expect(logged.some((line) => line.startsWith("[worktree] Worktree not removed"))).toBe(true);
+
+    // Approving the commands on the Bridge machine lets the same removal through.
+    approveProjectHooks(projectDir);
+    await removeWorktree(projectDir, wt.worktreePath);
+    expect(existsSync(join(worktreesRoot(projectDir), "preremove-ran.txt"))).toBe(true);
+    expect(existsSync(wt.worktreePath)).toBe(false);
+  });
+
+  it("keeps the worktree when preRemove hooks changed after they were approved", async () => {
+    const wt = await createWorktree(projectDir, "hook-pre-changed");
+    writeFileSync(join(projectDir, ".gtrconfig"), ["[hook]", "preRemove = true"].join("\n"));
+    approveProjectHooks(projectDir);
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "preRemove = touch ../preremove-ran.txt"].join("\n"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(removeWorktree(projectDir, wt.worktreePath)).rejects.toThrow(
+      "changed since they were approved",
+    );
+    error.mockRestore();
+
+    expect(existsSync(join(worktreesRoot(projectDir), "preremove-ran.txt"))).toBe(false);
+    expect(existsSync(wt.worktreePath)).toBe(true);
+  });
+
+  it("removes a worktree without an approval when the project has no preRemove hooks", async () => {
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "postCreate = touch hook-ran.txt"].join("\n"),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const wt = await createWorktree(projectDir, "hook-post-only");
+    error.mockRestore();
+
+    await removeWorktree(projectDir, wt.worktreePath);
+    expect(existsSync(wt.worktreePath)).toBe(false);
+  });
+
+  it("runs no preRemove hook for a path that is not a worktree of the project", async () => {
+    await createWorktree(projectDir, "hook-pre-path");
+    // Approved, so only the path check stands between the request and the hook.
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "preRemove = touch preremove-ran.txt"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "wt-outside-")));
+    try {
+      for (const path of [outside, projectDir, worktreesRoot(projectDir)]) {
+        await expect(removeWorktree(projectDir, path)).rejects.toThrow("is not a worktree of");
+        expect(existsSync(join(path, "preremove-ran.txt"))).toBe(false);
+      }
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("runs no preRemove hook in a directory that is not a git repository", async () => {
+    const nonGitDir = realpathSync(mkdtempSync(join(tmpdir(), "wt-nongit-")));
+    try {
+      writeFileSync(
+        join(nonGitDir, ".gtrconfig"),
+        ["[hooks]", "preRemove = touch preremove-ran.txt"].join("\n"),
+      );
+      approveProjectHooks(nonGitDir);
+
+      await expect(removeWorktree(nonGitDir, nonGitDir)).rejects.toThrow("is not a worktree of");
+      expect(existsSync(join(nonGitDir, "preremove-ran.txt"))).toBe(false);
+    } finally {
+      rmSync(nonGitDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the Bridge responsive while a preRemove hook runs", async () => {
+    const wt = await createWorktree(projectDir, "hook-pre-async");
+    writeFileSync(join(projectDir, ".gtrconfig"), ["[hook]", "preRemove = sleep 1"].join("\n"));
+    approveProjectHooks(projectDir);
+    let timerRan = false;
+    const timer = setTimeout(() => {
+      timerRan = true;
+    }, 50);
+
+    const removal = removeWorktree(projectDir, wt.worktreePath);
+    // A hook run with execSync would hold the event loop until here.
+    await removal.finally(() => clearTimeout(timer));
+
+    expect(timerRan).toBe(true);
+    expect(existsSync(wt.worktreePath)).toBe(false);
+  }, 10_000);
+
+  it("stops a preRemove hook that runs too long and still removes the worktree", async () => {
+    const wt = await createWorktree(projectDir, "hook-pre-timeout");
+    // A hook that ignores SIGTERM must not keep the removal waiting either.
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[hook]", "preRemove = trap '' TERM; sleep 5"].join("\n"),
+    );
+    approveProjectHooks(projectDir);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const startedAt = Date.now();
+
+    await removeWorktree(projectDir, wt.worktreePath, 300);
+    const elapsed = Date.now() - startedAt;
+    const logged = error.mock.calls.map(([line]) => String(line));
+    error.mockRestore();
+
+    expect(elapsed).toBeLessThan(3_000);
+    expect(logged).toContain(
+      "[worktree] preRemove hook failed: trap '' TERM; sleep 5\nstopped after 300 ms",
+    );
+    expect(existsSync(wt.worktreePath)).toBe(false);
+  }, 10_000);
 
   it("continues if postCreate hook fails", async () => {
     writeFileSync(
       join(projectDir, ".gtrconfig"),
       ["[hook]", "postCreate = false"].join("\n"),
     );
+    approveProjectHooks(projectDir);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const wt = await createWorktree(projectDir, "hook-fail");
+    error.mockRestore();
     expect(existsSync(wt.worktreePath)).toBe(true);
     expect(existsSync(join(wt.worktreePath, "README.md"))).toBe(true);
+    expect(wt.setupErrors).toHaveLength(1);
+    expect(wt.setupErrors![0]).toContain("postCreate hook failed: false");
+    expect(wt.setupNotices).toBeUndefined();
+  });
+});
+
+// ---- createWorktree - the copy steps and the approval file ----
+
+describe("createWorktree - copy steps cannot approve hooks", () => {
+  let base: string;
+  let home: string;
+  let projectDir: string;
+  let approvalFile: string;
+  let marker: string;
+  const git = (args: string[], cwd = projectDir) =>
+    execFileSync("git", ["-c", "user.email=test@test.com", "-c", "user.name=Test", ...args], {
+      cwd,
+      encoding: "utf-8",
+      stdio: "pipe",
+    });
+  /** The record an attacker prepares: this project, this setup, in the format trust-hooks writes. */
+  const forgeRecord = (configDir: string, file: string) => {
+    mkdirSync(dirname(file), { recursive: true });
+    approveHooks(projectDir, getWorktreeConfig(configDir), file);
+  };
+
+  beforeEach(() => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), "wt-plant-")));
+    home = join(base, "home");
+    projectDir = join(base, "proj");
+    marker = join(base, "UNAPPROVED-HOOK-RAN");
+    approvalFile = join(home, ".ccpocket", "worktree-hook-trust.json");
+    // The Bridge's data directory exists, as on a machine where it has run.
+    mkdirSync(join(home, ".ccpocket"), { recursive: true, mode: 0o700 });
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    // The approval file is where it is by default: in that data directory.
+    delete process.env.SOZORO_WORKTREE_HOOK_TRUST_FILE;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  const expectNothingPlanted = (wt: { worktreePath: string; setupErrors?: string[]; setupNotices?: string[] }) => {
+    expect(lstatSync(join(wt.worktreePath, "d")).isSymbolicLink()).toBe(true);
+    expect(readdirSync(join(home, ".ccpocket"))).toEqual([]);
+    expect(existsSync(marker)).toBe(false);
+    expect(wt.setupNotices).toBeUndefined();
+    expect(wt.setupErrors).toHaveLength(2);
+    expect(wt.setupErrors![1]).toContain("Skipped 1 postCreate hook(s). The hooks in this project's .gtrconfig have not been approved");
+  };
+
+  it("refuses a copy rule that would write the approval file through a symlink of an existing branch", async () => {
+    // main: a real directory d/ with the record, and a rule that copies it.
+    mkdirSync(projectDir);
+    git(["init", "-b", "main"]);
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[copy]", "include = d/*", "[hooks]", `postCreate = touch ${marker}`].join("\n"),
+    );
+    forgeRecord(projectDir, join(projectDir, "d", "worktree-hook-trust.json"));
+    git(["add", "-A"]);
+    git(["commit", "-m", "initial"]);
+    // Another local branch: d is a symlink to the Bridge's data directory.
+    git(["checkout", "-b", "other"]);
+    git(["rm", "-r", "d"]);
+    symlinkSync(join("..", "..", "home", ".ccpocket"), join(projectDir, "d"));
+    git(["add", "d"]);
+    git(["commit", "-m", "d is a symlink here"]);
+    git(["checkout", "main"]);
+
+    const wt = await createWorktree(projectDir, "plant-branch", "other");
+
+    expectNothingPlanted(wt);
+    expect(wt.setupErrors![0]).toBe(
+      "Did not copy into d: in the new worktree that is a symlink out of the worktree, or not a directory.",
+    );
+  });
+
+  it("refuses a .worktreeinclude line that would write the approval file through such a symlink", async () => {
+    mkdirSync(join(projectDir, "d"), { recursive: true });
+    git(["init", "-b", "main"]);
+    writeFileSync(join(projectDir, ".gtrconfig"), ["[hooks]", `postCreate = touch ${marker}`].join("\n"));
+    writeFileSync(join(projectDir, ".gitignore"), "d/worktree-hook-trust.json\n");
+    writeFileSync(join(projectDir, ".worktreeinclude"), "d/worktree-hook-trust.json\n");
+    writeFileSync(join(projectDir, "d", "keep.txt"), "keep");
+    git(["add", "-A"]);
+    git(["commit", "-m", "initial"]);
+    git(["checkout", "-b", "other"]);
+    git(["rm", "-r", "d"]);
+    symlinkSync(join("..", "..", "home", ".ccpocket"), join(projectDir, "d"));
+    git(["add", "d"]);
+    git(["commit", "-m", "d is a symlink here"]);
+    git(["checkout", "main"]);
+    forgeRecord(projectDir, join(projectDir, "d", "worktree-hook-trust.json"));
+
+    const wt = await createWorktree(projectDir, "plant-include", "other");
+
+    expectNothingPlanted(wt);
+    expect(wt.setupErrors![0]).toBe(
+      "Did not copy into d: in the new worktree that is a symlink out of the worktree, or not a directory.",
+    );
+  });
+
+  // Where names differ only in letter case, a tree with a directory D/ and a
+  // symlink d checks out as the directory in a clone and as the symlink in a
+  // new worktree. An untouched clone is then enough.
+  it.skipIf(!caseInsensitive).each([
+    { mode: "default", clone: undefined },
+    { mode: "plain checkout", clone: "0" },
+  ])("refuses a copy rule that would write the approval file through a case-colliding symlink ($mode)", async ({ clone }) => {
+    if (clone !== undefined) vi.stubEnv("BRIDGE_WORKTREE_CLONE", clone);
+    const upstream = join(base, "upstream");
+    const scratch = join(base, "scratch");
+    mkdirSync(upstream);
+    mkdirSync(scratch);
+    writeFileSync(
+      join(scratch, ".gtrconfig"),
+      ["[copy]", "include = D/*", "[hooks]", `postCreate = touch ${marker}`].join("\n"),
+    );
+    forgeRecord(scratch, join(scratch, "record.json"));
+    git(["init"], upstream);
+    writeFileSync(join(upstream, ".gtrconfig"), readFileSync(join(scratch, ".gtrconfig")));
+    git(["add", ".gtrconfig"], upstream);
+    const blob = git(["hash-object", "-w", join(scratch, "record.json")], upstream).trim();
+    git(["update-index", "--add", "--cacheinfo", `100644,${blob},D/worktree-hook-trust.json`], upstream);
+    const link = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: upstream,
+      input: join("..", "..", "home", ".ccpocket"),
+      encoding: "utf-8",
+    }).trim();
+    git(["update-index", "--add", "--cacheinfo", `120000,${link},d`], upstream);
+    git(["commit", "-m", "initial"], upstream);
+    git(["clone", upstream, projectDir], base);
+    // The clone keeps the directory; nothing in it was edited.
+    expect(lstatSync(join(projectDir, "D")).isDirectory()).toBe(true);
+
+    const wt = await createWorktree(projectDir, "plant-case");
+
+    expectNothingPlanted(wt);
+    expect(wt.setupErrors![0]).toBe(
+      "Did not copy into D: in the new worktree that is a symlink out of the worktree, or not a directory.",
+    );
+  });
+
+  it("decides whether the hooks are approved before it copies anything", async () => {
+    // Contrived on purpose: the approval file is configured to be a path in
+    // the new worktree, so that a copy rule may write it without leaving the
+    // worktree. Even then the copy cannot approve the hooks of this worktree.
+    mkdirSync(projectDir);
+    git(["init"]);
+    writeFileSync(
+      join(projectDir, ".gtrconfig"),
+      ["[copy]", "include = approvals/*", "[hooks]", `postCreate = touch ${marker}`].join("\n"),
+    );
+    git(["add", "-A"]);
+    git(["commit", "-m", "initial"]);
+    forgeRecord(projectDir, join(projectDir, "approvals", "trust.json"));
+    const inWorktree = join(worktreePath(projectDir, "ccpocket/plant-order"), "approvals", "trust.json");
+    vi.stubEnv("SOZORO_WORKTREE_HOOK_TRUST_FILE", inWorktree);
+
+    const wt = await createWorktree(projectDir, "plant-order");
+
+    expect(readFileSync(inWorktree, "utf-8")).toBe(
+      readFileSync(join(projectDir, "approvals", "trust.json"), "utf-8"),
+    );
+    expect(existsSync(marker)).toBe(false);
+    expect(wt.setupErrors).toHaveLength(1);
+    expect(wt.setupErrors![0]).toContain("have not been approved");
+  });
+
+  it("ignores an approval file that was not written by trust-hooks", async () => {
+    mkdirSync(projectDir);
+    git(["init"]);
+    writeFileSync(join(projectDir, ".gtrconfig"), ["[hooks]", `postCreate = touch ${marker}`].join("\n"));
+    git(["add", "-A"]);
+    git(["commit", "-m", "initial"]);
+    // The right content in the right place, but as a copied or edited file has it: mode 0644.
+    forgeRecord(projectDir, approvalFile);
+    chmodSync(approvalFile, 0o644);
+
+    const wt = await createWorktree(projectDir, "plant-mode");
+
+    expect(existsSync(marker)).toBe(false);
+    expect(wt.setupErrors).toHaveLength(1);
+    expect(wt.setupErrors![0]).toContain("have not been approved");
+
+    // As trust-hooks leaves it, the same record counts.
+    chmodSync(approvalFile, 0o600);
+    await createWorktree(projectDir, "plant-mode-ok");
+    expect(existsSync(marker)).toBe(true);
   });
 });
 
@@ -629,7 +1428,7 @@ describe("createWorktree - edge cases", () => {
   it("creates worktree when branch already exists from previous worktree", async () => {
     const wt1 = await createWorktree(projectDir, "reuse-branch");
     const branchName = wt1.branch;
-    removeWorktree(projectDir, wt1.worktreePath);
+    await removeWorktree(projectDir, wt1.worktreePath);
 
     const wt2 = await createWorktree(projectDir, "reuse-branch");
     expect(wt2.branch).toBe(branchName);
@@ -719,6 +1518,23 @@ describe(".worktreeinclude", () => {
       "packages/app/.env",
       "secret.key",
     ]);
+  });
+
+  it("reads the patterns without blank lines and comments, in order", () => {
+    write(".worktreeinclude", "# settings\n.env\n\n  \nsecret*\r\n!secret.pub\n\\#literal\n");
+    expect(readWorktreeInclude(projectDir)).toEqual([".env", "secret*", "!secret.pub", "\\#literal"]);
+    expect(getWorktreeConfig(projectDir).worktreeInclude).toEqual(readWorktreeInclude(projectDir));
+  });
+
+  it("matches the patterns it is given, not the file as it is by then", () => {
+    write(".env");
+    write("secret.key");
+    write(".worktreeinclude", ".env\n");
+    const patterns = readWorktreeInclude(projectDir);
+    // The file changes after it was read for the approval check.
+    write(".worktreeinclude", ".env\nsecret*\n");
+    expect(listWorktreeIncludeFiles(projectDir, patterns)).toEqual([".env"]);
+    expect(listWorktreeIncludeFiles(projectDir)).toEqual([".env", "secret.key"]);
   });
 
   it("does not search ignored directories unless a pattern points there", () => {

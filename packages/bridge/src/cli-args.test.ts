@@ -164,4 +164,18 @@ describe("parseCliArgs", () => {
 
     expect(parseFlag(parsed, "public-ws-url")).toBe("wss://host/path?a=b");
   });
+
+  it("returns the positional arguments after the command", () => {
+    const parsed = parseCliArgs(["trust-hooks", "/repos/app", "--yes"]);
+
+    expect(parsed.command).toBe("trust-hooks");
+    expect(parsed.args).toEqual(["/repos/app"]);
+    expect(hasFlag(parsed, "yes")).toBe(true);
+    expect(hasFlag(parsed, "revoke")).toBe(false);
+  });
+
+  it("returns no positional arguments for a command alone", () => {
+    expect(parseCliArgs(["trust-hooks", "--revoke"]).args).toEqual([]);
+    expect(parseCliArgs([]).args).toEqual([]);
+  });
 });

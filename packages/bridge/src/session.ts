@@ -71,6 +71,7 @@ import type { GalleryStore, GalleryImageMeta } from "./gallery-store.js";
 import { withDerivedCodexPermissionsMode } from "./codex-permissions.js";
 import { GoalNotifications } from "./goal-notifications.js";
 import { createWorktree, worktreeExists } from "./worktree.js";
+import { bridgeDataPathError, isBridgeDataPath } from "./worktree-hook-trust.js";
 import {
   SESSION_MESSAGE_HEADER,
   SessionMessenger,
@@ -761,7 +762,12 @@ export class SessionManager {
       return {
         existingWorktreePath: wt.worktreePath,
         worktreeBranch: wt.branch,
-        prepared: { sessionId, setupErrors: wt.setupErrors ?? [] },
+        // Hooks that ran are shown with the failures: commands from the
+        // repository never run without a trace in the chat.
+        prepared: {
+          sessionId,
+          setupErrors: [...(wt.setupNotices ?? []), ...(wt.setupErrors ?? [])],
+        },
       };
     } catch (err) {
       console.error(`[session] Failed to create worktree:`, err);
@@ -792,6 +798,18 @@ export class SessionManager {
       // Creating a worktree can take minutes. Callers create it with
       // prepareWorktree() first, so the Bridge keeps running meanwhile.
       throw new Error("worktree_not_prepared");
+    }
+    // An agent edits the files of its working directories without asking.
+    // The Bridge's own data directory is never one of them: the hook
+    // approvals and keys in it are for the person at this machine to change.
+    for (const root of [
+      projectPath,
+      worktreeOpts?.existingWorktreePath,
+      ...(options?.additionalDirectories ?? []),
+      ...(codexOptions?.additionalWritableRoots ?? []),
+      ...(acpOptions?.additionalDirectories ?? []),
+    ]) {
+      if (root && isBridgeDataPath(root)) throw new Error(bridgeDataPathError(root));
     }
     const preparedId = worktreeOpts?.prepared?.sessionId;
     const id = preparedId && !this.sessions.has(preparedId) ? preparedId : randomUUID().slice(0, 8);
