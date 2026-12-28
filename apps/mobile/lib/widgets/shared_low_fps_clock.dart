@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 /// Test-only override for [useLowFpsStatusAnimations].
 ///
 /// When null, [useLowFpsStatusAnimations] follows
-/// `defaultTargetPlatform == TargetPlatform.android`.
+/// `defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.macOS`.
 @visibleForTesting
 bool? debugUseLowFpsStatusAnimationsOverride;
 
@@ -14,12 +14,17 @@ bool? debugUseLowFpsStatusAnimationsOverride;
 /// [SharedAnimationClock] (~15 Hz) instead of per-widget display-VSync
 /// `AnimationController`s.
 ///
-/// Enabled on Android, where Impeller/Vulkan currently has no partial repaint
-/// and no `RepaintBoundary` GPU raster cache, so any 90/120 Hz ticker forces
-/// full-viewport Vulkan re-rasterization on every VSync.
+/// Enabled on:
+/// - Android, where Impeller/Vulkan currently has no partial repaint and no
+///   `RepaintBoundary` GPU raster cache, so any 90/120 Hz ticker forces
+///   full-viewport Vulkan re-rasterization on every VSync.
+/// - macOS, where multi-pane layouts show multiple concurrent status indicators
+///   and 60/120 Hz Metal frame submissions contend with GPU-heavy desktop apps
+///   (such as Blender) and stall text/IME responsiveness.
 bool get useLowFpsStatusAnimations =>
     debugUseLowFpsStatusAnimationsOverride ??
-    defaultTargetPlatform == TargetPlatform.android;
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.macOS);
 
 /// Whether a status or spinner animation in [context] should currently animate.
 ///

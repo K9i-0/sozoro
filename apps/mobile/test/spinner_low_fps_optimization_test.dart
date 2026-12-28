@@ -221,7 +221,10 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         expect(SharedAnimationClock.instance.isRunning, isFalse);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+      }),
     );
 
     testWidgets('uses VSync AnimationController without shared clock on iOS', (
@@ -413,7 +416,10 @@ void main() {
         expect(SharedAnimationClock.instance.isRunning, isFalse);
         expect(SharedAnimationClock.instance.hasActiveListeners, isFalse);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+      }),
     );
 
     testWidgets(
@@ -500,7 +506,10 @@ void main() {
         await tester.pump(Duration.zero);
         expect(SharedAnimationClock.instance.isRunning, isFalse);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+      }),
     );
   });
 
