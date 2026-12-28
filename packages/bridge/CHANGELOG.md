@@ -2,6 +2,13 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.162.2] - 2026-12-28
+
+### Fixed
+
+- Require the Bridge API key for `GET /api/gallery` (default-deny HTTP authentication gate) and validate files ingested from agent tool output: reject symlinks, require regular files up to 32 MB with PNG/JPEG/GIF/WebP content signatures, keep project-relative paths inside the project, block reads from `~/.ccpocket`, and remove non-image copies created by older versions on startup (GHSA-ppj5-4q39-3q8h). If an untrusted repository may have been opened while the Bridge port was reachable by other peers, rotate the Bridge API key by deleting `~/.ccpocket/bridge-api-key`, restarting the Bridge, and pairing again.
+- Push the current branch by its full `refs/heads/<name>` ref in `git_push` and reject empty or `-`-prefixed branch names across `git_push`, `git_create_branch`, `git_checkout_branch`, and worktree creation, preventing git option and forced-refspec injection from repository-supplied branch names (GHSA-jgq5-84wg-hfv8).
+
 ## [1.162.1] - 2026-12-28
 
 ### Fixed
