@@ -2,6 +2,18 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.163.1] - 2026-12-28
+
+### Changed
+
+- **Action required for `.gtrconfig` worktree hooks**: `postCreate` and `preRemove` commands in a repository's `.gtrconfig` now run only after being reviewed and approved on the Bridge host with `npx sozoro-bridge@1 trust-hooks <project>` (re-run after editing hooks, `[copy]` rules, or `.worktreeinclude` patterns; `--revoke` removes approval). Until approved, new worktrees are still created and files are copied, while `postCreate` commands are skipped with the exact approval command shown in the chat (GHSA-j95c-pxvv-76jv).
+
+### Fixed
+
+- Reject malformed HTTP request targets (`400 Bad Request`), parse request URLs on a fixed base without trusting `Host`, and authenticate WebSocket upgrades before attaching clients to the main server—routing unauthenticated upgrades to a restricted `4001`-closing server with an immediate `error` listener, 125-byte payload cap, no compression, and 5-second timeout. Safe mode also defaults to `127.0.0.1` and preserves saved restrictive settings (`allowedDirs`, `disableTerminal`, disabled bots/session messaging) (GHSA-wrhg-95wh-q33r).
+- Protect `BRIDGE_CODEX_APP_SERVER_MODE=managed` with a per-process capability token (`--ws-auth capability-token --ws-token-sha256`, stored with mode `0600` in `~/.ccpocket/codex-app-server-token-<port>`), connect only after the Bridge's own `codex app-server` reports listening on a loopback `ws://` URL, and update the copied `codex resume` join command to pass the token via `CODEX_REMOTE_TOKEN` (requires Codex CLI 0.121.0 or later; copy the join command again after updating) (GHSA-c2v4-5hrw-cc5w).
+- Confine `.gtrconfig` `[copy]` rules and `.worktreeinclude` copies inside the new worktree (`WorktreeWriter`), validate and run `remove_worktree` asynchronously with a 120-second timeout, and prevent sessions or `start_worker` targets from operating in `~/.ccpocket` or directories containing the hook approval store (GHSA-j95c-pxvv-76jv).
+
 ## [1.163.0] - 2026-12-28
 
 ### Added
