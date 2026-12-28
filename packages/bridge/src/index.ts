@@ -26,6 +26,7 @@ import { fetchAllUsage } from "./usage.js";
 import { runDoctor } from "./doctor.js";
 import { getCachedToolsReport } from "./tools.js";
 import { handleAdminRequest, isSafeMode } from "./admin-api.js";
+import { guardRequestListener } from "./http-guard.js";
 import {
   applyBridgeConfig,
   applyLiveBridgeSettings,
@@ -239,7 +240,8 @@ export async function startServer() {
     }
   }
 
-  const httpServer = createServer((req, res) => {
+  // Nothing a peer sends may end the process: see guardRequestListener.
+  const httpServer = createServer(guardRequestListener((req, res) => {
     const defaultBodyDeadline = setTimeout(
       () => req.destroy(),
       5 * 60 * 1000,
@@ -420,7 +422,7 @@ export async function startServer() {
     // Default 404 for unknown HTTP requests
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("Not Found");
-  });
+  }));
   // UploadStore applies its own one-hour total and one-minute idle deadlines.
   // Other HTTP requests retain a five-minute total deadline above.
   httpServer.requestTimeout = 60 * 60 * 1000;

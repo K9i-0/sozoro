@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir, open, unlink, rename } from "node:fs/promis
 import { join, basename } from "node:path";
 import { homedir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { parseRequestUrl } from "./http-guard.js";
 import { readImageFile, sniffImageMimeType } from "./image-store.js";
 
 export interface GalleryImageMeta {
@@ -375,8 +376,9 @@ export class GalleryStore {
 
     // GET /api/gallery — list images (exact path or with query string)
     if ((url === "/api/gallery" || url.startsWith("/api/gallery?")) && req.method === "GET") {
-      const parsedUrl = new URL(url, `http://${req.headers.host ?? "localhost"}`);
-      const project = parsedUrl.searchParams.get("project") ?? undefined;
+      // Only the query is needed: never build the base from the Host header.
+      const project =
+        parseRequestUrl(url)?.searchParams.get("project") ?? undefined;
       const images = this.list({ projectPath: project });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ images }));

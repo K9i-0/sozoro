@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { parseRequestUrl } from "./http-guard.js";
 
 export interface MediaRef {
   url: string;
@@ -169,8 +170,8 @@ export class MediaStore {
   }
 
   handleRequest(req: IncomingMessage, res: ServerResponse): boolean {
-    const url = new URL(req.url ?? "", "http://localhost");
-    const match = MEDIA_PATH_PATTERN.exec(url.pathname);
+    const url = parseRequestUrl(req.url);
+    const match = url ? MEDIA_PATH_PATTERN.exec(url.pathname) : null;
     if (!match) return false;
 
     if (req.method !== "GET" && req.method !== "HEAD") {

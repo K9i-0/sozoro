@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, extname, join } from "node:path";
+import { parseRequestUrl } from "./http-guard.js";
 
 export type UploadConflictPolicy = "rename" | "overwrite" | "skip";
 
@@ -242,8 +243,8 @@ export class UploadStore {
     res: ServerResponse,
     onReceiveStarted?: () => void,
   ): boolean {
-    const url = new URL(req.url ?? "", "http://localhost");
-    const match = UPLOAD_PATH_PATTERN.exec(url.pathname);
+    const url = parseRequestUrl(req.url);
+    const match = url ? UPLOAD_PATH_PATTERN.exec(url.pathname) : null;
     if (!match) return false;
     if (this.disposed) {
       this.sendText(res, 503, "Bridge is shutting down.");

@@ -12,7 +12,8 @@ import {
   performanceMessage,
   type PerformanceFilter,
 } from "./performance-mode.js";
-import type { Server as HttpServer } from "node:http";
+import type { IncomingMessage, Server as HttpServer } from "node:http";
+import type { Duplex } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
 import { WebSocketServer, WebSocket } from "ws";
@@ -117,6 +118,7 @@ import type { PromptHistoryBackupStore } from "./prompt-history-backup.js";
 import type { PromptHistoryStore } from "./prompt-history-store.js";
 import { getPackageVersion } from "./version.js";
 import { tokensMatch } from "./bridge-auth.js";
+import { parseRequestUrl } from "./http-guard.js";
 import { BackgroundCompletionGate } from "./background-completion-gate.js";
 import {
   withDerivedCodexPermissionsMode,
@@ -462,7 +464,21 @@ export interface BridgeServerOptions {
   terminalBackendLoader?: PtyBackendLoader;
   /** Output batching window of the terminal, in ms (tests). */
   terminalOutputBatchMs?: number;
+  /** How long a client rejected for its API key may linger, in ms (tests). */
+  rejectedClientLingerMs?: number;
 }
+
+/**
+ * How long a client rejected for a missing or wrong API key stays connected.
+ * It only has to receive the 4001 close frame and answer it; `ws` would keep
+ * the socket for its 30 s close timeout otherwise.
+ */
+const REJECTED_CLIENT_LINGER_MS = 5_000;
+/**
+ * The largest frame read from a rejected client: the payload limit of a
+ * WebSocket control frame, which is all its close frame needs.
+ */
+const REJECTED_CLIENT_MAX_PAYLOAD = 125;
 
 /** A socket still holding this much after the stall window is not reading. */
 const TERMINAL_STALLED_CLIENT_BYTES = 256 * 1024;
@@ -486,6 +502,9 @@ interface DeltaTextChunk {
 export class BridgeWebSocketServer {
 
   private wss: WebSocketServer;
+  /** Completes the handshake of clients without the API key; see the constructor. */
+  private unauthorizedWss: WebSocketServer;
+  private detachFromServer: () => void;
   sessionManager: SessionManager;
   private apiKey: string | null;
   allowedDirs: string[];
@@ -882,8 +901,9 @@ export class BridgeWebSocketServer {
       console.log("[ws] Push relay enabled (Firebase Anonymous Auth)");
     }
 
+    // Upgrades are routed below, after the API key check.
     this.wss = new WebSocketServer({
-      server,
+      noServer: true,
       perMessageDeflate: {
         serverNoContextTakeover: true,
         clientNoContextTakeover: true,
@@ -964,25 +984,64 @@ export class BridgeWebSocketServer {
       },
     );
 
-    this.wss.on("connection", (ws, req) => {
-      // API key authentication
-      if (this.apiKey) {
-        const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-        const token = url.searchParams.get("token");
-        if (!tokensMatch(token, this.apiKey)) {
-          console.log("[ws] Client rejected: invalid token");
-          ws.close(4001, "Unauthorized");
-          return;
-        }
-      }
-
+    this.wss.on("connection", (ws) => {
+      // A socket without an 'error' listener turns a protocol violation by its
+      // peer into an uncaught exception, which ends the process. Every socket
+      // gets one before anything else; handleConnection adds the one that logs.
+      ws.on("error", () => {});
       console.log("[ws] Client connected");
       this.handleConnection(ws);
     });
 
-    this.wss.on("error", (err) => {
-      console.error("[ws] Server error:", err.message);
+    // A client without the API key still gets a WebSocket, because the app
+    // tells a rejected key from a dropped connection by close code 4001. It is
+    // a WebSocket that is good for nothing else: no compression, no frame
+    // larger than the close frame it is expected to answer with, and a few
+    // seconds to do so. The frame parser, message buffers and inflater of the
+    // real server are never exposed to a peer that has not authenticated.
+    const rejectedClientLingerMs =
+      options.rejectedClientLingerMs ?? REJECTED_CLIENT_LINGER_MS;
+    this.unauthorizedWss = new WebSocketServer({
+      noServer: true,
+      perMessageDeflate: false,
+      maxPayload: REJECTED_CLIENT_MAX_PAYLOAD,
     });
+    this.unauthorizedWss.on("connection", (ws) => {
+      ws.on("error", () => {});
+      console.log("[ws] Client rejected: invalid token");
+      ws.close(4001, "Unauthorized");
+      const linger = setTimeout(() => ws.terminate(), rejectedClientLingerMs);
+      linger.unref();
+      ws.once("close", () => clearTimeout(linger));
+    });
+
+    const onUpgrade = (
+      req: IncomingMessage,
+      socket: Duplex,
+      head: Buffer,
+    ): void => {
+      try {
+        const wss = this.isAuthorizedUpgrade(req.url)
+          ? this.wss
+          : this.unauthorizedWss;
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          wss.emit("connection", ws, req);
+        });
+      } catch (err) {
+        // A failure while setting up one connection must not end the process.
+        console.error("[ws] Upgrade failed:", err);
+        socket.destroy();
+      }
+    };
+    const onServerError = (err: Error): void => {
+      console.error("[ws] Server error:", err.message);
+    };
+    server.on("upgrade", onUpgrade);
+    server.on("error", onServerError);
+    this.detachFromServer = () => {
+      server.off("upgrade", onUpgrade);
+      server.off("error", onServerError);
+    };
 
     console.log(`[ws] WebSocket server attached to HTTP server`);
   }
@@ -1421,7 +1480,9 @@ export class BridgeWebSocketServer {
     this.completionGate.dispose();
     stopManagedCodexAppServers();
     this.debugEvents.clear();
+    this.detachFromServer();
     this.wss.close();
+    this.unauthorizedWss.close();
   }
 
   /** Return session count for /health endpoint. */
@@ -1437,6 +1498,17 @@ export class BridgeWebSocketServer {
 
   get clientCount(): number {
     return this.wss.clients.size;
+  }
+
+  /**
+   * Whether an upgrade request carries the API key. The token is read on a
+   * fixed base: the request target and the Host header both come from the
+   * peer, and anything that cannot be parsed counts as no token.
+   */
+  private isAuthorizedUpgrade(rawUrl: string | undefined): boolean {
+    if (!this.apiKey) return true;
+    const token = parseRequestUrl(rawUrl)?.searchParams.get("token");
+    return tokensMatch(token, this.apiKey);
   }
 
   private handleConnection(ws: WebSocket): void {
