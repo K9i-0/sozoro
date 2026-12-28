@@ -73,3 +73,32 @@ it("takes the settings an older Bridge saved later, and hands its own down other
   bots.save();
   expect(new BotStore(join(dir, "bots")).available).toBe(true);
 });
+
+it("keeps Copilot where an older Bridge does not look", () => {
+  const store = new WorkerStore(file);
+  const ofCopilot = { ...record, provider: "copilot" as const };
+  const byCopilot = { ...record, conversationId: "c2", parent: { provider: "copilot" as const, conversationId: "p2" } };
+  store.record(record);
+  store.record(ofCopilot);
+  store.record(byCopilot);
+  const copilot = { ...settings, model: "gpt", permissionMode: "default" as const };
+  store.saveDefaults({ ...store.defaults, copilot });
+
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  expect(saved.workerDefaults).not.toHaveProperty("copilot");
+  expect(saved.workers).toEqual([record]);
+  const again = new WorkerStore(file);
+  expect(again.defaults).toEqual(store.defaults);
+  expect(again.worker("copilot", "c1")).toEqual(ofCopilot);
+  expect(again.worker("claude", "c2")).toEqual(byCopilot);
+
+  // As that Bridge writes the file back.
+  delete saved.copilot;
+  writeFileSync(file, JSON.stringify(saved));
+  const older = new WorkerStore(file);
+  expect(older.available).toBe(true);
+  expect(older.defaults).toMatchObject({ version: 1, copilot: settings });
+  // An app without Copilot workers leaves their settings out.
+  again.saveDefaults({ version: 1, codex: settings, antigravity: settings, claude: settings });
+  expect(again.defaults.copilot).toEqual(copilot);
+});

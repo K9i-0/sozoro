@@ -499,13 +499,13 @@ export async function createBotWorker(
   }
   const permissions = workerPermissions(action.provider, workerSettings);
   const codexSettings = action.provider === "codex" ? workerSettings?.codex : undefined;
-  const agySettings = action.provider === "antigravity" ? workerSettings?.antigravity : undefined;
+  const acpSettings = isAcpProvider(action.provider) ? workerSettings?.[action.provider] : undefined;
   const msg: StartMessage = {
     type: "start", projectId: folder ? undefined : action.projectId, projectPath: folder ?? ".",
     provider: action.provider, ...permissions,
     ...(codexSettings?.model ? { model: codexSettings.model } : {}),
     ...(codexSettings?.effort ? { modelReasoningEffort: codexSettings.effort } : {}),
-    ...(agySettings?.model ? { model: agySettings.model } : {}),
+    ...(acpSettings?.model ? { model: acpSettings.model } : {}),
     ...claudeWorkerModel(action.provider, workerSettings),
     useWorktree: action.useWorktree,
     ...(permissions.codexPermissionsMode === "fullAccess" ? {} : { networkAccessEnabled: false }),
@@ -516,7 +516,7 @@ export async function createBotWorker(
     : undefined;
   const created = createFromStart(server, msg, () => {}, {
     botWorker: true,
-    acpThoughtLevel: agySettings?.effort,
+    acpThoughtLevel: acpSettings?.effort,
   }, resolved, worktree);
   if (!created?.createdSession) throw new Error("Worker could not start.");
   return created.createdSession;
@@ -622,7 +622,7 @@ export async function resumeBotWorker(
     worktreeBranch = wtMapping.worktreeBranch;
   } else if (savedWorktreePath && worktreeExists(savedWorktreePath) && isPathAllowed(server, savedWorktreePath)) {
     existingWorktreePath = savedWorktreePath;
-  } else if (wtMapping?.worktreeBranch && action.provider !== "antigravity") {
+  } else if (wtMapping?.worktreeBranch && !isAcpProvider(action.provider)) {
     useWorktree = true;
     worktreeBranch = wtMapping.worktreeBranch;
   }
@@ -632,16 +632,16 @@ export async function resumeBotWorker(
     : undefined;
   const permissions = workerPermissions(action.provider, workerSettings);
   const codexSettings = action.provider === "codex" ? workerSettings?.codex : undefined;
-  const agySettings = action.provider === "antigravity" ? workerSettings?.antigravity : undefined;
+  const acpSettings = isAcpProvider(action.provider) ? workerSettings?.[action.provider] : undefined;
   const msg: StartMessage = {
     type: "start",
     projectId: folder ? undefined : action.projectId,
     projectPath: folder ?? ".",
     provider: action.provider,
     sessionId: action.conversationId,
-    ...(action.provider === "antigravity"
+    ...(isAcpProvider(action.provider)
       ? {
-          model: agySettings?.model || remembered?.model,
+          model: acpSettings?.model || remembered?.model,
           permissionMode: permissions.permissionMode,
         }
       : {
@@ -686,7 +686,7 @@ export async function resumeBotWorker(
       botWorker: true,
       name: remembered?.name,
       pastMessages,
-      acpThoughtLevel: agySettings?.effort,
+      acpThoughtLevel: acpSettings?.effort,
       acpResume: remembered
         ? {
             modeBeforePlan: remembered.modeBeforePlan,

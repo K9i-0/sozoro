@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import { isAcpProvider } from "../acp-provider-registry.js";
 import { isCodexThreadWriterConflict } from "../codex-process.js";
 import { canStartClaudeSdk, SdkProcess } from "../sdk-process.js";
 import type { SessionInfo } from "../session.js";
@@ -30,7 +31,7 @@ import { computeNextAt, validateScheduleSpec } from "./schedule-time.js";
 import { BotScope, sameRoots, workerProjectName } from "./scope.js";
 import { type BotStore, waitingForReply } from "./store.js";
 import type { ImageSelection } from "./worker-images.js";
-import { settleClaudeAutoMode, verifyLaunchedWorker, workerLaunchSettings } from "./worker-settings.js";
+import { settleClaudeAutoMode, verifyLaunchedWorker, workerCatalog, workerLaunchSettings } from "./worker-settings.js";
 import { maxWorkers } from "../workers/limits.js";
 import { projectScopeKey } from "../workers/worker-policy.js";
 import { validateWatch } from "./watches.js";
@@ -552,9 +553,9 @@ export class BotOperations {
     const shared = this.workerDefaults[provider];
     const mixed = (!own?.model && own?.effort && shared?.model) ||
       (own?.model && !own.effort && shared?.effort && own.model !== shared.model);
-    if (provider === "antigravity") {
+    if (isAcpProvider(provider)) {
       return Promise.resolve(this.server.sessionManager.prepareWorkerRelay?.()).then(() =>
-        mixed ? this.server.antigravityCatalog().catch(() => undefined) : undefined,
+        mixed ? workerCatalog(this.server, provider) : undefined,
       );
     }
     const model = own?.model || shared?.model || "";

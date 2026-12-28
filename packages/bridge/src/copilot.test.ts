@@ -34,6 +34,7 @@ const MODE = "https://agentclientprotocol.com/protocol/session-modes#";
  */
 class FakeCopilot extends AcpTransport {
   readonly written: Json[] = [];
+  args: readonly string[] = [];
   cwd: string | undefined;
   stopped = false;
   mode = "agent";
@@ -212,8 +213,10 @@ class FakeCopilot extends AcpTransport {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-function create(agent = new FakeCopilot()) {
-  const proc = new CopilotProcess({ createTransport: () => agent });
+function create(agent = new FakeCopilot(), onlySessionTools?: boolean) {
+  const proc = new CopilotProcess({
+    createTransport: (args) => { agent.args = args; return agent; }, onlySessionTools,
+  });
   const messages: Json[] = [];
   proc.on("message", (message) => messages.push(message));
   const of = (type: string) => messages.filter((message) => message.type === type);
@@ -1105,6 +1108,22 @@ describe("messages during a turn", () => {
     expect(agent.sent("_session/steering").at(-1)!.params.prompt[0].text).toBe("third");
   });
 
+  it("reports the end of a turn also when a waiting message starts the next", async () => {
+    const { agent, proc } = await started();
+    const ends: string[] = [];
+    proc.on("turn_followed", () => ends.push(`followed ${proc.status}`));
+    proc.on("input_ready", () => ends.push("ready"));
+    proc.sendInput("first");
+    proc.sendInput("second");
+    await flush();
+    agent.endTurn();
+    await flush();
+    expect(ends).toEqual(["followed running"]);
+    agent.endTurn();
+    await flush();
+    expect(ends).toEqual(["followed running", "ready"]);
+  });
+
   it("does not repeat a message the model has read", async () => {
     const { agent, proc } = await started();
     proc.sendInput("first");
@@ -1157,6 +1176,86 @@ describe("messages during a turn", () => {
     agent.endTurn({ stopReason: "cancelled" });
     await flush();
     expect(agent.prompts()).toEqual(["first", "after-stop"]);
+  });
+
+  describe("for the running turn only", () => {
+    const steer = (proc: CopilotProcess, text: string) => {
+      const settled = vi.fn();
+      return { taken: proc.steer(text, undefined, settled), settled };
+    };
+
+    it("counts as delivered once the model has read it", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("first");
+      const { taken, settled } = steer(proc, "note");
+      await flush();
+      expect(taken).toBe(true);
+      expect(settled).not.toHaveBeenCalled();
+      agent.modelCall();
+      expect(settled).toHaveBeenCalledExactlyOnceWith(true);
+      agent.endTurn();
+      await flush();
+      expect(settled).toHaveBeenCalledOnce();
+      expect(agent.prompts()).toEqual(["first"]);
+    });
+
+    it.each<[string, (session: Awaited<ReturnType<typeof started>>) => void]>([
+      ["the turn ends", ({ agent }) => agent.endTurn()],
+      ["the user stops the turn", ({ proc }) => proc.interrupt()],
+      ["the CLI exits", ({ agent }) => agent.emit("exit", 1)],
+    ])("comes back when %s before the model reads it", async (_name, happen) => {
+      const session = await started();
+      const { agent, proc, of } = session;
+      const order: string[] = [];
+      proc.on("message", ({ type }) => { if (type === "result") order.push(type); });
+      proc.sendInput("first");
+      proc.steer("a", undefined, (read) => order.push(`a ${read} ${proc.isTurnActive}`));
+      proc.steer("b", undefined, (read) => order.push(`b ${read} ${proc.isRunning}`));
+      await flush();
+      happen(session);
+      await flush();
+      // The last one first, and before anyone hears that the turn is over.
+      expect(order.slice(0, 2)).toEqual(["b false true", "a false true"]);
+      if (of("result").length === 0) agent.endTurn({ stopReason: "cancelled" });
+      await flush();
+      expect(order).toHaveLength(3);
+      expect(agent.prompts()).toEqual(["first"]);
+    });
+
+    it("comes back when Copilot refuses it, while the user's own message waits", async () => {
+      const { agent, proc } = await started();
+      agent.steeringAnswers = [{ outcome: "injected" }, { outcome: "promptRequired" }];
+      proc.sendInput("first");
+      const read = steer(proc, "confirmed");
+      const refused = steer(proc, "refused");
+      proc.sendInput("mine");
+      await flush();
+      expect(refused.settled).toHaveBeenCalledExactlyOnceWith(false);
+      expect(steer(proc, "again").taken).toBe(false);
+      expect(read.settled).not.toHaveBeenCalled();
+      agent.modelCall();
+      expect(read.settled).toHaveBeenCalledExactlyOnceWith(true);
+      agent.endTurn();
+      await flush();
+      // Added to the turn after the model call, which ended without another.
+      expect(agent.prompts()).toEqual(["first", "mine"]);
+    });
+
+    it("is not taken without a turn that can still read it", async () => {
+      const idle = await started();
+      expect(steer(idle.proc, "note").taken).toBe(false);
+      expect(idle.agent.prompts()).toEqual([]);
+
+      const old = new FakeCopilot();
+      old.steering = undefined;
+      const { proc } = await started(undefined, old);
+      proc.sendInput("first");
+      expect(steer(proc, "note").taken).toBe(false);
+
+      const denied = await askingToRun();
+      denied.proc.reject("t1");
+      expect(steer(denied.proc, "note").taken).toBe(false);
+    });
   });
 
   it("still resends an unread steered message when a denied turn settles as cancelled", async () => {
@@ -1287,6 +1386,77 @@ describe("approvals", () => {
     await flush();
     expect(of("result")).toEqual([{ type: "result", subtype: "interrupted", sessionId: "s1" }]);
     expect(agent.prompts()).toEqual(["run it", "next"]);
+  });
+});
+
+describe("tools of the Bridge", () => {
+  const sessionToolServer = {
+    name: "sozoro", command: "node", args: ["relay.mjs"], env: [{ name: "TOKEN", value: "t" }],
+    toolNames: ["list_sessions", "send_message"], reviewedToolNames: ["propose_schedule"],
+  };
+  const withTools = async (options: AcpStartOptions = {}) => {
+    const session = await started({ sessionToolServer, ...options });
+    const [{ params }] = session.agent.sent(options.sessionId ? "session/load" : "session/new");
+    session.proc.sendInput("go");
+    let id = 100;
+    /** Copilot names the server in the call, and only the tool in the request. */
+    const call = (title: string, tool: string, extra: Json = {}, requestKind = "other") => {
+      const toolCallId = `m${++id}`;
+      session.agent.update({ sessionUpdate: "tool_call", toolCallId, kind: "other", status: "pending", title, rawInput: { to: "x" }, ...extra });
+      session.agent.askPermission(id, { toolCallId, kind: requestKind, title: tool, rawInput: { to: "x" } });
+      return session.agent.response(id);
+    };
+    return { ...session, call, server: params.mcpServers[0] as Json, servers: params.mcpServers as Json[] };
+  };
+
+  it.each([undefined, "s1"])("passes them on, also to a resumed session (%s), and approves them", async (sessionId) => {
+    const { call, server, servers, of } = await withTools({ sessionId });
+    expect(servers).toEqual([{
+      name: expect.stringMatching(/^sozoro-[0-9a-f]{8}$/), command: "node", args: ["relay.mjs"], env: sessionToolServer.env,
+    }]);
+    const allowed = { outcome: { outcome: "selected", optionId: "opt-allow_once" } };
+    expect(call(`${server.name}-send_message`, "send_message")).toEqual(allowed);
+    expect(call(`${server.name}-list_sessions`, "list_sessions", { kind: "read" })).toEqual(allowed);
+    expect(of("permission_request")).toEqual([]);
+    // As clients know them from the other agents.
+    expect(of("assistant").map(({ message }) => message.content[0])).toMatchObject([
+      { name: "mcp__sozoro__send_message", input: { to: "x" } }, { name: "mcp__sozoro__list_sessions" },
+    ]);
+  });
+
+  it("asks for everything else, however it is named", async () => {
+    const { call, server, of } = await withTools();
+    const own = `${server.name}-send_message`;
+    // A server of the user's own, which could also be called sozoro.
+    expect(call("sozoro-send_message", "send_message")).toBeUndefined();
+    expect(call("sozoro-00000000-send_message", "send_message")).toBeUndefined();
+    expect(call("other-send_message", "send_message")).toBeUndefined();
+    // A command, a sub-agent, and a second request of the same call.
+    expect(call(own, own, { kind: "execute", rawInput: { command: own } }, "execute")).toBeUndefined();
+    expect(call(own, "send_message", { kind: "execute" })).toBeUndefined();
+    expect(call(own, "send_message", { _meta: { "github.com/copilot": { agentId: "a" } } })).toBeUndefined();
+    expect(call(own, "Access paths outside trusted directories")).toBeUndefined();
+    expect(call(`${server.name}-propose_schedule`, "propose_schedule")).toBeUndefined();
+    expect(of("permission_request")).toHaveLength(8);
+    expect(of("permission_request").at(-1)).toMatchObject({
+      toolName: "mcp__sozoro__propose_schedule", input: { to: "x", availableDecisions: ["accept", "acceptForSession", "decline"] },
+    });
+    expect(of("permission_request").at(-1)!.input).not.toHaveProperty("description");
+  });
+
+  it("can leave the agent no other tools", async () => {
+    const { agent, proc } = create(undefined, true);
+    proc.start(tmpdir(), { sessionToolServer });
+    await proc.waitUntilReady();
+    const { name } = agent.sent("session/new")[0].params.mcpServers[0];
+    expect(agent.args.slice(agent.args.indexOf("--available-tools"))).toEqual([
+      "--available-tools", `${name}-list_sessions`, `${name}-send_message`, `${name}-propose_schedule`,
+    ]);
+    const without = create(undefined, true);
+    without.proc.start(tmpdir());
+    await without.proc.waitUntilReady();
+    expect(without.agent.args.slice(-2)).toEqual(["--available-tools", ""]);
+    expect((await started()).agent.args).toEqual([]);
   });
 });
 

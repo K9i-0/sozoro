@@ -30,6 +30,7 @@ import {
   AntigravityProcess,
   type AntigravitySettings,
 } from "./antigravity-process.js";
+import { CopilotProcess } from "./copilot-process.js";
 import {
   acpProvider,
   acpSettingsSnapshot,
@@ -85,6 +86,7 @@ import { nextCodexUserTurnUuid } from "./websocket/shared.js";
 import { SessionToolRelay } from "./session-tool-relay.js";
 import type { WorkerImages } from "./bots/worker-images.js";
 import { WorkerMailbox, type WorkerHost } from "./bots/worker-mailbox.js";
+import { isWorkerProvider } from "./bots/protocol.js";
 import { resolveSessionEnv } from "./session-shell-env.js";
 import type { WorkerOrigin } from "./workers/worker-origin.js";
 import type { WorktreeStore } from "./worktree-store.js";
@@ -627,7 +629,7 @@ export class SessionManager {
   private workerRelay?: SessionToolRelay;
   private workerRelayReady?: Promise<void>;
 
-  /** Worker-only MCP relay when ordinary Antigravity messaging is off. */
+  /** Worker-only MCP relay when an ACP agent takes no part in messaging. */
   async prepareWorkerRelay(): Promise<void> {
     if (this.sessionToolRelay?.isReady) return;
     this.workerRelay ??= new SessionToolRelay();
@@ -638,10 +640,13 @@ export class SessionManager {
     });
     await this.workerRelayReady;
   }
-  /** Hands the tools to Antigravity; null when it does not take part. */
+  /** Hands the tools to the ACP agents; null while session messaging is off. */
   private sessionToolRelay: SessionToolRelay | null = null;
+  private antigravityMessaging = false;
   private sessionToolTokens = new Map<string, string>();
   private userInputsInFlight = new Map<string, number>();
+  /** Sessions whose turn has ended while its output is still being recorded. */
+  private endingTurns = new Set<string>();
   private sessionProjectRoots: ((session: SessionInfo) => string[]) | null =
     null;
   private sessionDeliveryBlocked: ((sessionId: string) => boolean) | null =
@@ -1495,6 +1500,18 @@ export class SessionManager {
       this.scheduleUsageLimitQueue(session);
     });
 
+    const turnEnded = () => {
+      if (this.sessions.get(id) !== session || (!this.messenger && !this.workers.waiting(id))) return;
+      // The end that waits covers this one: a second would end the turn that
+      // the first one starts.
+      if (this.endingTurns.has(id)) return;
+      if (this.hasPendingMessages(id)) {
+        void this.notifySessionTurnEnd(session);
+      } else {
+        this.workers.turnEnded(id);
+        this.messenger?.onTurnEnd(id);
+      }
+    };
     // Drain only after a completed turn has published its idle status, so
     // the delivered prompt's "running" cannot be overtaken by that "idle",
     // and never on stop/exit.
@@ -1502,14 +1519,10 @@ export class SessionManager {
       // The user's queued input goes first; messages from other sessions
       // wait for the next free moment.
       this.drainQueuedInput(session);
-      if (this.sessions.get(id) !== session || (!this.messenger && !this.workers.waiting(id))) return;
-      if (this.hasPendingMessages(id)) {
-        void this.notifySessionTurnEnd(session);
-      } else {
-        this.workers.turnEnded(id);
-        this.messenger?.onTurnEnd(id);
-      }
+      turnEnded();
     });
+    // The answer is complete: a stop of the next turn must not take it back.
+    if (proc instanceof CopilotProcess) proc.on("turn_followed", turnEnded);
 
     proc.on("exit", () => {
       session.status = "idle";
@@ -1595,10 +1608,7 @@ export class SessionManager {
     try {
       // A session's worker always gets the tools to answer with, also where
       // Antigravity is left out of session messaging.
-      // The relay setting grants access only to Antigravity. Registering a
-      // new ACP adapter must not opt it into cross-session tools.
-      const excluded = isAcpProvider(effectiveProvider) &&
-        (effectiveProvider !== "antigravity" || !this.sessionToolRelay);
+      const excluded = !this.offersSessionTools(effectiveProvider);
       const normal = excluded && !creationOptions?.sessionWorker
         ? undefined
         : this.messenger?.toolsFor(id, {
@@ -1755,7 +1765,8 @@ export class SessionManager {
         if (this.sessions.has(sessionId)) this.onSessionUpdated?.(sessionId);
       },
     });
-    if (options?.antigravity !== false && !this.sessionToolRelay) {
+    this.antigravityMessaging ||= options?.antigravity !== false;
+    if (!this.sessionToolRelay) {
       const relay = new SessionToolRelay();
       this.sessionToolRelay = relay;
       relay.start().catch((err) => {
@@ -1774,7 +1785,17 @@ export class SessionManager {
 
   /** Antigravity sessions started from now on get the session tools. */
   get relaysSessionToolsToAntigravity(): boolean {
-    return this.sessionToolRelay !== null;
+    return this.offersSessionTools("antigravity");
+  }
+
+  /**
+   * Whether sessions of the agent started from now on get the session tools.
+   * Registering a new ACP agent must not opt it into cross-session tools.
+   */
+  private offersSessionTools(provider: Provider): boolean {
+    if (!isAcpProvider(provider)) return true;
+    return this.sessionToolRelay !== null && isWorkerProvider(provider) &&
+      (provider !== "antigravity" || this.antigravityMessaging);
   }
 
   get sessionMessenger(): SessionMessenger | null {
@@ -1886,8 +1907,13 @@ export class SessionManager {
   private async notifySessionTurnEnd(session: SessionInfo): Promise<void> {
     // Messages with images are recorded asynchronously; reading the reply
     // before they land would return an earlier text, or none.
-    while (this.hasPendingMessages(session.id)) {
-      await this.waitForPendingMessages(session.id);
+    this.endingTurns.add(session.id);
+    try {
+      while (this.hasPendingMessages(session.id)) {
+        await this.waitForPendingMessages(session.id);
+      }
+    } finally {
+      this.endingTurns.delete(session.id);
     }
     if (this.sessions.get(session.id) !== session) return;
     this.workers.turnEnded(session.id);
@@ -1918,6 +1944,8 @@ export class SessionManager {
 
   /** The user stopped the running turn. */
   noteUserInterrupt(sessionId: string): void {
+    // The turn that others wait for is over; the stop is for the next one.
+    if (this.endingTurns.has(sessionId)) return;
     this.workers.interrupt(sessionId);
     this.messenger?.onInterrupted(sessionId);
   }
@@ -2093,6 +2121,9 @@ export class SessionManager {
       // Without a running turn `steerInput` would start one.
       if (!session.process.isTurnActive) return false;
       session.process.steerInput(text);
+    } else if (session.process instanceof CopilotProcess) {
+      // Copilot drops what it has not read when the turn ends or is stopped.
+      return session.process.steer(text, undefined, (read) => (read ? record() : onRejected()));
     } else if (isAcpProcess(session.process)) {
       // A prompt sent during a turn joins it.
       if (!session.process.sendInput(text)) return false;
@@ -2143,13 +2174,20 @@ export class SessionManager {
         ) {
           return { ok: false, error: "Session is not running a turn." };
         }
-        if (images) {
-          const delivery = session.process.steerWorkerImages(text, images);
+        const { process } = session;
+        if (process instanceof CopilotProcess) {
+          const read = await new Promise<boolean>((resolve) => {
+            if (!process.steer(text, images, resolve)) resolve(false);
+          });
+          if (!read) {
+            return { ok: false, error: `${providerLabel(session.provider)} did not take the message.` };
+          }
+        } else if (images) {
+          const delivery = process.steerWorkerImages(text, images);
           if (!delivery) return { ok: false, error: "Image steer unavailable." };
           this.recordSteeredAgentInput(session, text);
           return await delivery ? { ok: true } : { ok: false, error: "Image steer rejected." };
-        }
-        if (!session.process.sendInput(text)) {
+        } else if (!process.sendInput(text)) {
           return { ok: false, error: `${providerLabel(session.provider)} session is not running.` };
         }
       } else {
@@ -3758,6 +3796,8 @@ export class SessionManager {
   destroy(id: string): boolean {
     const session = this.sessions.get(id);
     if (!session) return false;
+    // First of all: senders hear of the stop through the inbox of a listed session.
+    if (session.process instanceof CopilotProcess) session.process.refuseSteers();
     const delivery = this.processMessageDelivery.get(id);
     if (delivery) {
       delivery.discarded = true;

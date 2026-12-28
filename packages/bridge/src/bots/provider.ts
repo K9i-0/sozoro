@@ -4,7 +4,9 @@ import { join, relative } from "node:path";
 import {
   ANTIGRAVITY_API_KEY_PROFILE, AntigravityProcess, getAntigravityConfig, StdioAcpTransport,
 } from "../antigravity-process.js";
+import type { AcpSettings } from "../acp-provider.js";
 import { CodexProcess } from "../codex-process.js";
+import { CopilotProcess } from "../copilot-process.js";
 import type { ServerMessage } from "../parser.js";
 import { SESSION_TOOL_SERVER_NAME, type SessionToolHost } from "../session-messaging.js";
 import { SessionToolRelay, type SessionToolServerSpec } from "../session-tool-relay.js";
@@ -73,6 +75,14 @@ function restrictedAgy(folder: string): AntigravityProcess {
   });
 }
 
+type BotAcpProcess = AntigravityProcess | CopilotProcess;
+
+/** `isolated` leaves the agent no tools but those of the bot. */
+function botAcpProcess(bot: BotRecord, isolated: boolean, profileFolder: string): BotAcpProcess {
+  if (bot.provider === "copilot") return new CopilotProcess({ onlySessionTools: isolated });
+  return isolated ? restrictedAgy(profileFolder) : new AntigravityProcess();
+}
+
 export function botUsesFullAccess(bot: Pick<BotRecord, "provider" | "permissionMode">): boolean {
   return bot.provider === "codex"
     ? bot.permissionMode === "fullAccess"
@@ -110,7 +120,7 @@ export function startBotCodex(
 
 /** One live process per bot, outside SessionManager and ordinary mailboxes. */
 export class ProviderAgent implements BotAgent {
-  private process?: CodexProcess | AntigravityProcess;
+  private process?: CodexProcess | BotAcpProcess;
   private relay?: SessionToolRelay;
   private active?: SessionToolHost;
   private abort?: (err: Error) => void;
@@ -123,18 +133,19 @@ export class ProviderAgent implements BotAgent {
     return proc instanceof AntigravityProcess && proc.isReady ? proc.supportsMediaAttachments : undefined;
   }
 
-  /** Get the full ACP model id (family and default level) without a prompt or
-   * tools. A running session's catalog carries its own overrides. */
-  private async freshAgyModel(folder: string, model: string): Promise<string> {
-    const probe = restrictedAgy(folder);
+  /** Get the model and level a new conversation starts with, without a prompt
+   * or tools. A running session's catalog carries its own overrides. */
+  private async freshAcpSettings(bot: BotRecord, folder: string): Promise<AcpSettings & { model: string }> {
+    const { model } = bot;
+    const probe = botAcpProcess(bot, true, folder);
     this.process = probe;
     try {
       probe.start(folder, { permissionMode: "default", model: model || undefined });
       await probe.waitUntilReady();
       requireBot(this.process === probe, "interrupted");
-      const fresh = probe.settings;
+      const fresh: AcpSettings = probe.settings;
       requireBot(fresh.model && (!model || fresh.model === model || fresh.baseModel === model), "agent_failed");
-      return fresh.model;
+      return { ...fresh, model: fresh.model };
     } finally {
       if (this.process === probe) this.process = undefined;
       probe.stop();
@@ -151,12 +162,15 @@ export class ProviderAgent implements BotAgent {
       definitions: host.definitions,
       call: async (name, args) => this.active?.call(name, args) ?? { text: "Turn ended.", isError: true },
     };
-    const restored = bot.provider === "antigravity" && bot.toolVersion === TOOL_VERSION && bot.conversationId && bot.restoreModelDefaults
-      ? await this.freshAgyModel(profileFolder, bot.model) : undefined;
+    const fresh = bot.provider !== "codex" && bot.toolVersion === TOOL_VERSION && bot.conversationId && bot.restoreModelDefaults
+      ? await this.freshAcpSettings(bot, profileFolder) : undefined;
+    const restored = fresh?.model;
+    // The full model id of Antigravity includes the level.
+    const restoredLevel = bot.provider === "copilot" ? fresh?.thoughtLevel : undefined;
     const restricted = this.options.restricted ?? !!this.options.ephemeral;
     const fullAccess = !restricted && botUsesFullAccess(bot);
     const proc = bot.provider === "codex" ? new CodexProcess() :
-      this.options.ephemeral ? restrictedAgy(profileFolder) : new AntigravityProcess();
+      botAcpProcess(bot, !!this.options.ephemeral, profileFolder);
     this.process = proc;
     proc.on("usage_limit", (retryAt?: number) => {
       if (this.process === proc) this.options.limited(retryAt || Date.now() + 300_000);
@@ -194,24 +208,25 @@ export class ProviderAgent implements BotAgent {
       proc.start(folder, {
         sessionId: this.options.ephemeral || bot.toolVersion !== TOOL_VERSION ? undefined : bot.conversationId,
         permissionMode: restricted ? "default" : fullAccess ? "bypassPermissions" : "auto",
-        model: restored || bot.model || undefined, thoughtLevel: bot.effort || undefined,
+        model: restored || bot.model || undefined, thoughtLevel: bot.effort || restoredLevel,
         sessionToolServer: {
           ...connection.server,
           // Do not auto-answer ACP permission requests for schedule writes.
           toolNames: connection.server.toolNames.filter(name => !needsReview(name)),
+          reviewedToolNames: connection.server.toolNames.filter(needsReview),
         },
       });
     }
     await proc.waitUntilReady();
     requireBot(this.process === proc && proc.sessionId, "agent_failed");
-    if (proc instanceof AntigravityProcess) {
+    if (!(proc instanceof CodexProcess)) {
       if (!restricted) {
         requireBot(
           proc.permissionMode === (fullAccess ? "bypassPermissions" : "auto"),
           fullAccess ? "agent_failed" : "auto_unavailable",
         );
       }
-      const { model, baseModel, thoughtLevel } = proc.settings;
+      const { model, baseModel, thoughtLevel }: AcpSettings = proc.settings;
       // ACP startup can silently retain a different model. Accept both the
       // family from the picker and full model IDs saved by older clients.
       if (restored) requireBot(model === restored, "agent_failed");
@@ -224,7 +239,7 @@ export class ProviderAgent implements BotAgent {
 
   async run(text: string, host: BotToolHost, files?: BotFiles): Promise<string> {
     clearTimeout(this.idleTimer);
-    let proc: CodexProcess | AntigravityProcess;
+    let proc: CodexProcess | BotAcpProcess;
     try {
       proc = await this.open(host);
       requireBot(this.process === proc && proc.isWaitingForInput, "agent_failed");
@@ -253,9 +268,13 @@ export class ProviderAgent implements BotAgent {
           if (msg.type === "permission_request") {
             // The provider did not authorize execution. Preserve a validated
             // copy for manual review, without granting the ACP request.
-            if (!escalated && proc instanceof AntigravityProcess && host.onScheduleEscalation &&
-                msg.toolName === "mcp__" + SESSION_TOOL_SERVER_NAME + "__propose_schedule" &&
-                msg.autoReview?.decision === "escalated" && msg.autoReview.mode === "auto") {
+            // Copilot asks in its assisted mode only for what it did not
+            // approve itself.
+            const leftToUser = proc instanceof CopilotProcess
+              ? proc.permissionMode === "auto"
+              : msg.autoReview?.decision === "escalated" && msg.autoReview.mode === "auto";
+            if (!escalated && !(proc instanceof CodexProcess) && host.onScheduleEscalation && leftToUser &&
+                msg.toolName === "mcp__" + SESSION_TOOL_SERVER_NAME + "__propose_schedule") {
               try {
                 host.onScheduleEscalation(msg.input);
                 escalated = true;
@@ -276,7 +295,9 @@ export class ProviderAgent implements BotAgent {
               last = msg.result?.trim() || last;
               finish();
             } else {
-              finish(new BotError(msg.subtype === "interrupted" ? "interrupted" : "agent_failed"));
+              // A denial can end the turn of Copilot.
+              finish(new BotError(msg.subtype !== "interrupted" ? "agent_failed"
+                : denied ? "provider_review_required" : "interrupted"));
             }
           }
         };
@@ -287,7 +308,7 @@ export class ProviderAgent implements BotAgent {
           if (proc instanceof CodexProcess) {
             if (files?.images) proc.sendInputWithImages(text, files.images);
             else proc.sendInput(text);
-          } else if (files?.attachments && !proc.supportsMediaAttachments) {
+          } else if (files?.attachments && !(proc instanceof AntigravityProcess && proc.supportsMediaAttachments)) {
             finish(new BotError("unsupported_media"));
           } else if (!proc.sendInput(text, files?.images, files?.attachments)) {
             finish(new BotError("agent_failed"));

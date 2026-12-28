@@ -109,7 +109,7 @@ export const WORKER_CONTROL_TOOL_DEFINITIONS: readonly SessionToolDefinition[] =
     params: {
       provider: {
         type: "string",
-        description: 'The agent to run: "claude", "codex" or "antigravity".',
+        description: 'The agent to run: "claude", "codex", "antigravity" or "copilot".',
         required: true,
       },
       prompt: {

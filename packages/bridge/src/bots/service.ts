@@ -29,6 +29,7 @@ import {
   type BotFiles, type BotCommand, type BotConfig, type BotMessage, type BotOperation, type BotPermissionMode,
   type BotRecord, type BotSchedule, type BotWatch, type BotWorkerSettings, type WorkerDefaultsInput,
   BotError, requireBot, sourceOf, type BotAction, type BotSource, type ScheduleContext, type SchedulePauseDetail,
+  WORKER_PROVIDERS,
 } from "./protocol.js";
 import { type BotAgent, INSTRUCTIONS, ProviderAgent, TOOL_VERSION } from "./provider.js";
 import {
@@ -37,7 +38,7 @@ import {
 import { BotScope, sameRoots } from "./scope.js";
 import { appendBotMessage, atomicWrite, BotStore, waitingForReply } from "./store.js";
 import { TurnImages } from "./worker-images.js";
-import { botModelEfforts, modelForEffort } from "./worker-settings.js";
+import { botModelEfforts, modelForEffort, workerCatalog } from "./worker-settings.js";
 import { botTools } from "./tools.js";
 import { describeCheck, type runCheck, WatchRunner } from "./watches.js";
 
@@ -120,27 +121,21 @@ function normalizeWorkerSettings(
   const claude = merge(raw.claude, previous?.claude);
   const codex = merge(raw.codex, previous?.codex);
   const antigravity = merge(raw.antigravity, previous?.antigravity);
-  if (!claude && !codex && !antigravity) return undefined;
+  const copilot = merge(raw.copilot, previous?.copilot);
+  if (!claude && !codex && !antigravity && !copilot) return undefined;
   return {
     ...(claude ? { claude } : {}),
     ...(codex ? { codex } : {}),
     ...(antigravity ? { antigravity } : {}),
+    ...(copilot ? { copilot } : {}),
   };
 }
 
 function serializeWorkerSettings(settings?: BotWorkerSettings) {
-  return {
-    codex: {
-      model: settings?.codex?.model ?? "",
-      effort: settings?.codex?.effort ?? "",
-      permissionMode: settings?.codex?.permissionMode ?? "",
-    },
-    antigravity: {
-      model: settings?.antigravity?.model ?? "",
-      effort: settings?.antigravity?.effort ?? "",
-      permissionMode: settings?.antigravity?.permissionMode ?? "",
-    },
-  };
+  return Object.fromEntries(WORKER_PROVIDERS.map(provider => {
+    const { model = "", effort = "", permissionMode = "" } = settings?.[provider] ?? {};
+    return [provider, { model, effort, permissionMode }];
+  }));
 }
 
 const errorCode = (error: unknown) => error instanceof BotError ? error.message : "agent_failed";
@@ -570,8 +565,7 @@ export class BotService {
     if (scope === "worker" && !model && effort === previous?.effort) return;
     const effectiveModel = modelForEffort(provider, model || inheritedModel);
     requireBot(effectiveModel, "unsupported_effort");
-    const catalog = provider === "antigravity"
-      ? await this.server.antigravityCatalog().catch(() => undefined) : undefined;
+    const catalog = await workerCatalog(this.server, provider);
     if (provider === "claude" && !this.server.claudeModels.includes(effectiveModel)) {
       await this.server.refreshClaudeModels();
     }
@@ -591,10 +585,11 @@ export class BotService {
     requireBot(previous.version === next.version, "version_conflict");
     if ((next.codex.permissionMode === "fullAccess" && previous.codex.permissionMode !== "fullAccess") ||
         (next.antigravity.permissionMode === "bypassPermissions" && previous.antigravity.permissionMode !== "bypassPermissions") ||
-        (next.claude?.permissionMode === "bypassPermissions" && previous.claude?.permissionMode !== "bypassPermissions")) {
+        (next.claude?.permissionMode === "bypassPermissions" && previous.claude?.permissionMode !== "bypassPermissions") ||
+        (next.copilot?.permissionMode === "bypassPermissions" && previous.copilot?.permissionMode !== "bypassPermissions")) {
       requireBot(confirmFullAccess, "invalid_arguments");
     }
-    for (const provider of ["claude", "codex", "antigravity"] as const) {
+    for (const provider of WORKER_PROVIDERS) {
       if (next[provider]) await this.validateModel(provider, next[provider], previous[provider], "defaults");
     }
     requireBot(this.active || shared, "disabled");
@@ -628,7 +623,7 @@ export class BotService {
     const workerSettings = normalizeWorkerSettings(cmd.config.workerSettings, existing?.workerSettings);
     await this.validateModel(cmd.config.provider, cmd.config, existing, "bot");
     const defaults = this.workerDefaults;
-    for (const provider of ["claude", "codex", "antigravity"] as const) {
+    for (const provider of WORKER_PROVIDERS) {
       await this.validateModel(
         provider, workerSettings?.[provider], existing?.workerSettings?.[provider], "worker", defaults[provider]?.model,
       );
@@ -640,7 +635,7 @@ export class BotService {
     } else {
       // Older clients show "Auto" for empty modes. Require a client that
       // showed the live defaults before creating or resetting to elevated modes.
-      for (const provider of ["claude", "codex", "antigravity"] as const) {
+      for (const provider of WORKER_PROVIDERS) {
         const shared = this.workerDefaults[provider]?.permissionMode;
         const clearing = !workerSettings?.[provider]?.permissionMode &&
           (!existing || existing.workerSettings?.[provider]?.permissionMode);
@@ -651,7 +646,7 @@ export class BotService {
       }
     }
     if (defaults !== this.workerDefaults) {
-      for (const provider of ["claude", "codex", "antigravity"] as const) {
+      for (const provider of WORKER_PROVIDERS) {
         const own = workerSettings?.[provider];
         if (!own?.model && own?.effort && own.effort !== existing?.workerSettings?.[provider]?.effort) {
           requireBot(defaults[provider]?.model === this.workerDefaults[provider]?.model, "version_conflict");
@@ -678,7 +673,8 @@ export class BotService {
     if (bot.model !== cmd.config.model || (bot.effort || "") !== (effort || "")) {
       // A resumed thread remembers its model. ACP also remembers the level
       // even when switching model families. Keep the conversation in both cases.
-      const restore = bot.provider === "antigravity" ? !effort : !cmd.config.model;
+      const restore = bot.provider === "antigravity" ? !effort
+        : !cmd.config.model || (bot.provider === "copilot" && !effort);
       if (restore && (bot.conversationId || this.turns.has(bot))) bot.restoreModelDefaults = true;
       else delete bot.restoreModelDefaults;
       // Live turns and voice calls finish with their startup settings. Scope

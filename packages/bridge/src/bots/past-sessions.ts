@@ -1,5 +1,8 @@
 import { existsSync } from "node:fs";
+import { acpProvider, acpProviderIds, isAcpProvider } from "../acp-provider-registry.js";
+import type { AcpProviderId } from "../acp-provider.js";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
+import { readCopilotTranscript } from "../copilot-sessions.js";
 import type { Provider } from "../parser.js";
 import type { SessionTranscriptEntry } from "../session-messaging.js";
 import {
@@ -96,16 +99,24 @@ function historyToTranscript(messages: SessionHistoryMessage[], limit: number): 
   return entries.slice(-limit);
 }
 
+/** A conversation as its CLI has stored it. */
+async function storedHistory(
+  server: BridgeWebSocketServer, provider: Provider, conversationId: string, cwd: string,
+): Promise<SessionHistoryMessage[]> {
+  switch (provider) {
+    case "codex": return getCodexThreadHistory(server, conversationId, cwd);
+    case "claude": return getSessionHistory(conversationId);
+    case "antigravity": return readAntigravityTranscriptFile(conversationId, { cwd });
+    case "copilot": return readCopilotTranscript(conversationId, cwd);
+  }
+}
+
 /** Require a saved prompt and answer for this turn, even on resumed threads. */
 export async function hasSavedWorkerTurn(
   server: BridgeWebSocketServer, provider: Provider, conversationId: string, cwd: string, marker: string,
 ): Promise<boolean> {
   if (!existsSync(cwd)) return false;
-  const history = provider === "codex"
-    ? await getCodexThreadHistory(server, conversationId, cwd)
-    : provider === "claude"
-      ? await getSessionHistory(conversationId)
-      : await readAntigravityTranscriptFile(conversationId, { cwd });
+  const history = await storedHistory(server, provider, conversationId, cwd);
   let answered = false;
   for (let i = history.length - 1; i >= 0; i--) {
     const msg = history[i];
@@ -344,13 +355,12 @@ async function fetchProviderHistory(
     }
   };
 
-  const loadAntigravity = async () => {
-    if (providerFilter && providerFilter !== "antigravity") return;
-    if (typeof server.listRecentAntigravitySessions !== "function") return;
+  const loadAcp = async (provider: AcpProviderId) => {
+    if (providerFilter && providerFilter !== provider) return;
     try {
-      const entries = await server.listRecentAntigravitySessions({
+      const entries = await acpProvider(provider).listRecent(server, {
         type: "list_recent_sessions",
-        provider: "antigravity",
+        provider,
         limit: 60,
         offset: 0,
       });
@@ -358,7 +368,7 @@ async function fetchProviderHistory(
         if (!item || typeof item.sessionId !== "string" || typeof item.projectPath !== "string") continue;
         if (archivedSessionIds.has(item.sessionId)) continue;
         rows.push({
-          provider: "antigravity",
+          provider,
           conversationId: item.sessionId,
           projectPath: item.projectPath,
           worktreePath: item.resumeCwd && item.resumeCwd !== item.projectPath
@@ -368,7 +378,7 @@ async function fetchProviderHistory(
           summary: item.summary,
           firstPrompt: item.firstPrompt,
           lastPrompt: item.lastPrompt,
-          updatedAt: parseTimestamp(item.modified ?? item.created),
+          updatedAt: parseTimestamp(item.modified),
         });
       }
     } catch {
@@ -376,7 +386,7 @@ async function fetchProviderHistory(
     }
   };
 
-  await Promise.all([loadClaude(), loadCodex(), loadAntigravity()]);
+  await Promise.all([loadClaude(), loadCodex(), ...acpProviderIds.map(loadAcp)]);
   return rows;
 }
 
@@ -573,18 +583,10 @@ export async function readBotPastSession(
 
   if (!transcriptAvailable) {
     try {
-      let raw: SessionHistoryMessage[] = [];
-      if (provider === "codex") {
-        raw = typeof server.getActiveCodexProcess === "function"
-          ? await getCodexThreadHistory(server, conversationId, cwd)
-          : await getCodexSessionHistory(conversationId);
-      } else if (provider === "claude") {
-        raw = await getSessionHistory(conversationId);
-      } else {
-        raw = await readAntigravityTranscriptFile(conversationId, {
-          cwd: session.worktreePath ?? cwd,
-        });
-      }
+      const raw = provider === "codex" && typeof server.getActiveCodexProcess !== "function"
+        ? await getCodexSessionHistory(conversationId)
+        : await storedHistory(server, provider, conversationId,
+          isAcpProvider(provider) ? session.worktreePath ?? cwd : cwd);
       messages = historyToTranscript(raw, clampedLimit);
       transcriptAvailable = messages.length > 0;
     } catch {

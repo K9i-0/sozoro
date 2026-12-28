@@ -16,7 +16,7 @@ import { BotCall } from "./calls.js";
 import { BotService } from "./service.js";
 import { BotStore } from "./store.js";
 import { WorkerMailbox } from "./worker-mailbox.js";
-import { type BotConfig, type BotTarget, commandSchema } from "./protocol.js";
+import { type BotConfig, type BotRecord, type BotTarget, commandSchema } from "./protocol.js";
 
 // Never read the conversations of the person who runs the tests.
 vi.mock("../sessions-index.js", async (importOriginal) => ({
@@ -125,6 +125,62 @@ describe("shared bot order", () => {
     await expect(command("reorder", { beforeId: null })).rejects.toThrow("disk");
     expect(store.bots).toEqual(original);
     expect(server.broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe("saved Copilot bots", () => {
+  async function saved() {
+    const { request, config, store } = await fixture();
+    await request({ op: "create", config: { ...config, name: "Copilot" } });
+    await request({ op: "create", config: { ...config, name: "Bob" } });
+    store.bots[1].provider = "copilot";
+    store.save();
+    const file = join(store.root, "state.json");
+    return {
+      store,
+      registry: () => JSON.parse(readFileSync(file, "utf8")),
+      /** As a Bridge from before Copilot bots saves the registry. */
+      saveOld: (bots: BotRecord[]) => {
+        const { copilotBots: _, ...old } = JSON.parse(readFileSync(file, "utf8"));
+        writeFileSync(file, JSON.stringify({ ...old, bots }));
+      },
+      names: () => new BotStore(store.root).bots.map(({ name }) => name),
+    };
+  }
+
+  it("rest while an older Bridge runs, and come back in their place", async () => {
+    const { registry, saveOld, names } = await saved();
+    expect(names()).toEqual(["Alice", "Copilot", "Bob"]);
+    const { bots } = registry();
+    expect(bots.map(({ name }: BotRecord) => name)).toEqual(["Alice", "Bob"]);
+    saveOld(bots);
+    expect(names()).toEqual(["Alice", "Copilot", "Bob"]);
+    // What the user changed meanwhile stays.
+    saveOld(bots.toReversed());
+    expect(names()).toEqual(["Bob", "Copilot", "Alice"]);
+    saveOld([]);
+    expect(names()).toEqual(["Copilot"]);
+  });
+
+  it("follow the registry, which one write saves with its operations", async () => {
+    const { store, registry, saveOld, names } = await saved();
+    const copy = join(store.root, "copilot-bots.json");
+    // The Bridge stopped between the two files.
+    writeFileSync(copy, "[]");
+    expect(names()).toEqual(["Alice", "Copilot", "Bob"]);
+    store.save();
+    const [bot] = store.bots.splice(1, 1);
+    store.save();
+    saveOld(registry().bots);
+    expect(names()).toEqual(["Alice", "Bob"]);
+    // Or before there was a registry.
+    writeFileSync(copy, JSON.stringify([{ index: 0, bot }]));
+    rmSync(join(store.root, "state.json"));
+    expect(names()).toEqual(["Copilot"]);
+    // Damage must not look like a deletion.
+    writeFileSync(copy, "{");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(new BotStore(store.root).available).toBe(false);
   });
 });
 
@@ -881,7 +937,7 @@ describe("bot coordination", () => {
     // A CLI that is no worker provider can be read, but not written to.
     const claude = server.sessionManager.get("claude")!;
     claude.provider = "copilot";
-    expect(service.scope.targets(bot)[1]).toMatchObject({ provider: "copilot", canSend: false });
+    expect(service.scope.targets(bot)[1]).toMatchObject({ provider: "copilot", canSend: true });
     claude.provider = "claude";
     const detail = await command("get");
     expect((detail.targets as BotTarget[]).map(t => t.sessionId)).toEqual(["worker", "claude"]);

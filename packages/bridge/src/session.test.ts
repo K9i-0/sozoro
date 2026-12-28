@@ -155,6 +155,7 @@ vi.mock("./sdk-process.js", () => ({
 
 import { SessionManager } from "./session.js";
 import { AntigravityProcess } from "./antigravity-process.js";
+import { CopilotProcess } from "./copilot-process.js";
 import { nextCodexUserTurnUuid } from "./websocket/shared.js";
 
 describe("SessionManager codex path", () => {
@@ -1643,6 +1644,128 @@ describe("SessionManager codex path", () => {
       codex.emit("status", "idle");
       messenger.poke(codexId);
       expect(codex.sendInputStructured).toHaveBeenCalledTimes(1);
+    });
+
+    describe("with a Copilot session", () => {
+      /** Its process is driven by hand, `settle` tells whether the model read a message. */
+      function withCopilot() {
+        vi.spyOn(CopilotProcess.prototype, "start").mockImplementation(() => {});
+        const base = setup();
+        const id = base.manager.create("/tmp/shared", undefined, undefined, undefined, "copilot");
+        const proc = base.manager.get(id)!.process as CopilotProcess;
+        const state = { isRunning: true, isReplaying: false, isTurnActive: true, isWaitingForInput: false };
+        for (const name of Object.keys(state) as Array<keyof typeof state>) {
+          vi.spyOn(proc, name, "get").mockImplementation(() => state[name]);
+        }
+        const sendInput = vi.spyOn(proc, "sendInput").mockReturnValue(true);
+        const steer = vi.spyOn(proc, "steer").mockReturnValue(true);
+        const settle = (read: boolean) => steer.mock.lastCall![2](read);
+        const setTurn = (active: boolean) => {
+          Object.assign(state, { isTurnActive: active, isWaitingForInput: !active });
+          proc.emit("status", active ? "running" : "idle");
+        };
+        const answer = (text: string) => {
+          proc.emit("message", { type: "assistant", message: {
+            id: text, role: "assistant", model: "gpt", content: [{ type: "text", text }],
+          } });
+          proc.emit("message", { type: "result", subtype: "success" });
+        };
+        return { ...base, id, proc, sendInput, steer, settle, setTurn, answer };
+      }
+      afterEach(() => vi.restoreAllMocks());
+
+      it("keeps a message that its running turn does not read", async () => {
+        const { manager, messenger, claudeId, id, proc, sendInput, steer, settle, setTurn } = withCopilot();
+        const prompts = () => manager.get(id)!.history.filter(({ type }) => type === "user_input");
+        setTurn(true);
+
+        messenger.send(claudeId, id, "Look at the logs", true);
+        expect(steer).toHaveBeenCalledOnce();
+        expect(prompts()).toHaveLength(0);
+        settle(false);
+        expect(messenger.inbox(id)).toHaveLength(1);
+
+        // The user sends it at once, which must not start a turn either.
+        const refused = manager.steerSessionMessages(id);
+        settle(false);
+        expect(await refused).toMatchObject({ ok: false });
+        expect(messenger.inbox(id)).toHaveLength(1);
+        const taken = manager.steerSessionMessages(id);
+        settle(true);
+        expect(await taken).toEqual({ ok: true });
+        expect(messenger.inbox(id)).toHaveLength(0);
+        expect(prompts()).toHaveLength(1);
+        expect(sendInput).not.toHaveBeenCalled();
+
+        // What came back starts the next turn.
+        messenger.send(claudeId, id, "And the tests", true);
+        settle(false);
+        setTurn(false);
+        proc.emit("input_ready");
+        expect(sendInput).toHaveBeenCalledOnce();
+        expect(sendInput.mock.calls[0][0]).toContain("And the tests");
+        expect(messenger.inbox(id)).toHaveLength(0);
+        manager.destroyAll();
+      });
+
+      it("tells the sender once when it is closed before it read a message", () => {
+        const { manager, messenger, claudeId, forwarded, id, proc, settle, setTurn } = withCopilot();
+        vi.spyOn(proc, "refuseSteers").mockImplementationOnce(() => settle(false));
+        setTurn(true);
+        messenger.send(claudeId, id, "Look at the logs", true);
+        manager.destroy(id);
+        const told = forwarded.filter((item) => item.id === claudeId && item.message.type === "user_input");
+        expect(told.map(({ message }) => message)).toEqual([
+          expect.objectContaining({ text: expect.stringContaining("the session stopped before") }),
+        ]);
+        manager.destroyAll();
+      });
+
+      it("keeps an answer when the user stops the turn that followed", async () => {
+        const { manager, id, proc, setTurn, answer } = withCopilot();
+        setTurn(false);
+        const finish = vi.fn();
+        const from = { sessionId: "bot", name: "Bot", provider: "codex" as const };
+        manager.workers.enqueue(id, { from, operationId: "op", text: "assignment", finish, status: vi.fn(), allowed: () => true });
+        setTurn(true);
+        answer("all good");
+        proc.emit("turn_followed");
+        manager.noteUserInterrupt(id);
+        await vi.waitFor(() => expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: "text", text: "all good" }));
+        manager.destroyAll();
+      });
+
+      it("does so too while the image in that answer is still being read", async () => {
+        const { manager, messenger, claudeId, id, proc, sendInput, setTurn, answer } = withCopilot();
+        let resolveImages = () => {};
+        manager.setAssistantImageResolver(() => new Promise((resolve) => { resolveImages = () => resolve([]); }));
+        setTurn(false);
+        const finish = vi.fn();
+        const from = { sessionId: "bot", name: "Bot", provider: "codex" as const };
+        manager.workers.enqueue(id, { from, operationId: "op", text: "assignment", finish, status: vi.fn(), allowed: () => true });
+        setTurn(true);
+        answer("![chart](chart.png)");
+        proc.emit("turn_followed");
+        manager.noteUserInterrupt(id);
+        // The turn that followed ends as well, all before the image is there.
+        proc.emit("message", { type: "result", subtype: "interrupted" });
+        setTurn(false);
+        proc.emit("input_ready");
+        vi.spyOn(proc, "steer").mockReturnValue(false);
+        sendInput.mockClear();
+        sendInput.mockImplementation(() => { setTurn(true); return true; });
+        messenger.send(claudeId, id, "How is it going?", true);
+        expect(finish).not.toHaveBeenCalled();
+        const onTurnEnd = vi.spyOn(messenger, "onTurnEnd");
+        resolveImages();
+
+        await vi.waitFor(() => expect(sendInput).toHaveBeenCalledOnce());
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(finish).toHaveBeenCalledExactlyOnceWith({ kind: "text", text: "![chart](chart.png)" });
+        // Once: another would end the turn that the question has just started.
+        expect(onTurnEnd).toHaveBeenCalledOnce();
+        manager.destroyAll();
+      });
     });
 
     it("takes the reply from the turn it was asked in, steered input included", async () => {

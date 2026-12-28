@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -13,10 +13,17 @@ interface Registry {
   hasCreatedBot?: boolean;
   workerDefaults?: BotWorkerDefaults;
   bots: BotRecord[];
+  // Apart from `bots`: a Bridge from before Copilot bots would run them on
+  // Antigravity. It drops this key when it saves, so a copy is kept next to the
+  // registry, and is read only when the key is gone.
+  copilotBots?: PlacedBot[];
   operations: BotOperation[];
   // Keep old ids hidden even after resetting or deleting their bot.
   privateThreads: string[];
 }
+
+/** A bot and its place among all bots, because their order is the user's. */
+interface PlacedBot { index: number; bot: BotRecord }
 
 export function botDirectory(): string {
   return resolve(process.env.SOZORO_BOTS_DIR || join(homedir(), ".ccpocket", "bots"));
@@ -59,6 +66,7 @@ export class BotStore {
   readonly operations: BotOperation[];
   readonly privateThreads: Set<string>;
   private readonly file: string;
+  private readonly copilotFile: string;
   private readonly index: string;
   private indexed = -1;
   private workerIndex?: Map<string, { start: BotOperation; latest: BotOperation }>;
@@ -67,6 +75,7 @@ export class BotStore {
 
   constructor(readonly root = botDirectory()) {
     this.file = join(root, "state.json");
+    this.copilotFile = join(root, "copilot-bots.json");
     this.index = join(root, "private-threads.json");
     this.bots = [];
     this.operations = [];
@@ -91,15 +100,19 @@ export class BotStore {
         indexOK = true;
       }
       const data: Registry | undefined = read(this.file);
+      const copilotBots: PlacedBot[] = data?.copilotBots ?? read(this.copilotFile) ?? [];
+      const validBots = (bots: unknown): boolean => Array.isArray(bots) &&
+        bots.every(bot => bot && typeof bot.id === "string" && Array.isArray(bot.projectIds) &&
+          Array.isArray(bot.watches) && Array.isArray(bot.messages) &&
+          (bot.schedules === undefined || Array.isArray(bot.schedules)));
+      requireBot(Array.isArray(copilotBots) && validBots(copilotBots.map(item => item?.bot)), "invalid_store");
       let migrated = false;
       if (data !== undefined) {
-        requireBot(data.version === 1 && Array.isArray(data.bots) &&
-          data.bots.every(bot => bot && typeof bot.id === "string" && Array.isArray(bot.projectIds) &&
-            Array.isArray(bot.watches) && Array.isArray(bot.messages) &&
-            (bot.schedules === undefined || Array.isArray(bot.schedules))) &&
+        requireBot(data.version === 1 && validBots(data.bots) &&
           Array.isArray(data.operations) && data.operations.every(op => op?.action?.kind) &&
           Array.isArray(data.privateThreads), "invalid_store");
         this.bots = data.bots;
+        for (const { index, bot } of copilotBots) this.bots.splice(index, 0, bot);
         if (data.workerDefaults !== undefined) this.workerDefaults = workerDefaultsSchema.parse(data.workerDefaults);
         this.hasCreatedBot = !!data.hasCreatedBot || this.bots.length > 0;
         for (const bot of this.bots) {
@@ -119,7 +132,11 @@ export class BotStore {
         }
         this.operations = data.operations;
         for (const id of data.privateThreads) this.privateThreads.add(id);
-      } else requireBot(!indexOK || !this.privateThreads.size, "invalid_store");
+      } else {
+        requireBot(!indexOK || !this.privateThreads.size, "invalid_store");
+        // The Bridge stopped while it saved the first bot.
+        this.bots = copilotBots.map(({ bot }) => bot);
+      }
       this.available = true;
       if (migrated) this.save();
     } catch {
@@ -306,14 +323,21 @@ export class BotStore {
       atomicWrite(this.index, JSON.stringify([...this.privateThreads]));
       this.indexed = this.privateThreads.size;
     }
+    const bots = updated ? this.bots.map(bot => bot.id === updated.id ? updated : bot) : this.bots;
+    const copilotBots = bots.map((bot, index) => ({ index, bot })).filter(({ bot }) => bot.provider === "copilot");
     const snapshot: Registry = {
       version: 1,
       hasCreatedBot: this.hasCreatedBot,
       workerDefaults,
-      bots: updated ? this.bots.map(bot => bot.id === updated.id ? updated : bot) : this.bots,
+      bots: bots.filter(bot => bot.provider !== "copilot"),
+      copilotBots,
       operations: this.operations,
       privateThreads: [...this.privateThreads],
     };
+    // First, so that a failure leaves the registry as it was.
+    if (copilotBots.length || existsSync(this.copilotFile)) {
+      atomicWrite(this.copilotFile, JSON.stringify(copilotBots));
+    }
     atomicWrite(this.file, JSON.stringify(snapshot));
   }
 }

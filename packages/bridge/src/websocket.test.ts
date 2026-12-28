@@ -755,6 +755,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       // What this older app does not send keeps its value.
       const sharedDefaults = {
         ...workerDefaults, claude: { model: "", effort: "", permissionMode: "" }, autoCloseWorkers: true,
+        copilot: { model: "", effort: "", permissionMode: "" },
       };
       app.send({ type: "bot_request", requestId: "defaults", command: { op: "setWorkerDefaults", workerDefaults } });
       await vi.waitFor(() => expect(peer.messages).toContainEqual({
@@ -788,7 +789,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       await vi.waitFor(() => expect(app.messages.some(m => m.requestId === "confirmed")).toBe(true));
       app.send({ type: "bot_request", requestId: "read", command: { op: "workerDefaults" } });
       await vi.waitFor(() => expect(app.messages.find(m => m.requestId === "read")?.result.workerDefaults)
-        .toEqual({ ...workerDefaults, version: 2, claude, autoCloseWorkers: false }));
+        .toEqual({ ...sharedDefaults, version: 2, claude, autoCloseWorkers: false }));
       expect(app.messages.find(m => m.requestId === "unconfirmed").error).toBe("invalid_arguments");
       expect(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).workerDefaults)
         .toEqual({ ...workerDefaults, version: 2 });
