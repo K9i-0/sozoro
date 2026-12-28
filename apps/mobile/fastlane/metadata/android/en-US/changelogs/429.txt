@@ -1,0 +1,7 @@
+• Mermaid diagrams in replies and Markdown are drawn as pictures; tap to zoom
+• GitHub Copilot (experimental): turn it on in Settings › Agents (Bridge 1.164.0+)
+• Antigravity: pick from your account's models and thinking levels (Bridge 1.163.0+)
+• Stopping a session also stops its idle workers, or choose to keep them
+• History shows only sessions you started by default
+• Lighter message typing
+• Fix: resuming Antigravity uses the model you picked

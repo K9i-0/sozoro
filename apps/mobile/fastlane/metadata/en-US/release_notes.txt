@@ -1,10 +1,7 @@
-• Session workers and grouped cards (new): sessions can now start their own Claude, Codex, or Antigravity workers. Starting, stopping, and completing a worker appear as cards in the chat, and tapping a start card opens the worker (Bridge 1.162.0 or later).
-  - A running session or bot and its workers share a single card, with the worker list collapsed to one line. Workers that need attention stay visible, and the history shows which session started a worker.
-  - Choose which worker notifications each device receives: all, "Needs you", or "Off" (Bridge 1.162.0 or later).
-  - Shared worker defaults now cover Claude and automatic closing, and can be opened under Settings › Agents even while bots are off.
-• Bot improvements: bots can now start, resume, read, and message Claude sessions (Bridge 1.162.0 or later).
-  - When a recurring schedule pauses automatically because its project left the bot's scope or a folder is missing, the reason is posted to the chat and sent as a notification (Bridge 1.161.0 or later).
-  - Simpler bot headers in the session list.
-• Compose while starting: write your message while a session is starting and send it as soon as the session is ready. Session mentions now use each agent's color.
-• Image preview: 2:1 images now open in the standard flat view instead of entering 360° panorama mode automatically; tap the 360° button to switch.
-• Fixes: stopped sessions appear in the history right away without a manual refresh (Antigravity sessions also require Bridge 1.161.1 or later), and the new session sheet remembers Persistent as the last Codex reasoning effort.
+• Mermaid diagrams (new): flowcharts, sequence diagrams, Gantt charts, and other Mermaid diagrams in replies and Markdown previews are now drawn as pictures. Tap a diagram to open it full screen and zoom, or switch to its source from the header.
+• GitHub Copilot (experimental): with the Copilot CLI installed on the Bridge machine, turn it on under Settings › Agents to run Copilot sessions (Bridge 1.164.0 or later).
+• Antigravity: choose from the models and thinking levels the CLI offers for your account when starting a session or changing settings in chat (Bridge 1.163.0 or later).
+• Workers: stopping a session from the session list now also stops its idle workers and asks first if any worker is still active. "Stop (keep workers)" leaves them running. Worker icons and borders are colored by status.
+• Session history: only sessions you started yourself are shown by default. Use the "Session type" filter to include workers and bots.
+• Performance: smoother typing in the message composer, including during IME conversion.
+• Fixes: resuming an Antigravity session after editing its settings now uses the model you picked, and collapsed messages between sessions no longer scroll on their own.
