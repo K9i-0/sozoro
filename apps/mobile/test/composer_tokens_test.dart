@@ -382,5 +382,54 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'buildTextSpan fast-paths trigger-free Japanese IME text without scanning sets',
+      (tester) async {
+        final counting = _CountingSet<String>({'scene.blend'});
+        final controller = ComposerTextEditingController()
+          ..value = const TextEditingValue(
+            text: 'Blenderのレンダリング設定をへんかんちゅう',
+            selection: TextSelection.collapsed(offset: 24),
+            composing: TextRange(start: 17, end: 24),
+          );
+        addTearDown(controller.dispose);
+
+        TextSpan? span;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) {
+                controller.updateTokenState(
+                  config: ComposerTokenConfig(
+                    provider: Provider.claude,
+                    fileMentions: counting,
+                  ),
+                  palette: ComposerTokenPalette.fromTheme(Theme.of(context)),
+                );
+                counting.iteratorCalls = 0;
+                span = controller.buildTextSpan(
+                  context: context,
+                  style: const TextStyle(fontSize: 14),
+                  withComposing: true,
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+
+        expect(counting.iteratorCalls, 0);
+        final children = span!.children!.whereType<TextSpan>().toList();
+        expect(
+          children.any(
+            (child) =>
+                child.text == 'へんかんちゅう' &&
+                child.style?.decoration == TextDecoration.underline,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

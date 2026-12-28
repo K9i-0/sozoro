@@ -15,6 +15,7 @@ import '../../media_feedback/widgets/media_feedback_cards.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../utils/composer_tokens.dart';
 import '../../../utils/skill_invocation.dart';
+import '../../../models/image_paste_shortcut.dart';
 import '../../../models/skill_trigger_style.dart';
 import '../../../utils/command_completion_matcher.dart';
 import '../../../utils/file_mention_matcher.dart';
@@ -123,11 +124,31 @@ class ChatInputWithOverlays extends HookWidget {
     // Voice input
     final voice = useVoiceInput(inputController);
 
-    final settings = context.watch<SettingsCubit>().state;
+    final composerSettings = context
+        .select<
+          SettingsCubit,
+          ({
+            int indentSize,
+            InputDelivery defaultInputDelivery,
+            SkillTriggerStyle skillTriggerStyle,
+            bool hideVoiceInput,
+            bool openGalleryDirectly,
+            ImagePasteShortcut imagePasteShortcut,
+          })
+        >(
+          (cubit) => (
+            indentSize: cubit.state.indentSize,
+            defaultInputDelivery: cubit.state.defaultInputDelivery,
+            skillTriggerStyle: cubit.state.skillTriggerStyle,
+            hideVoiceInput: cubit.state.hideVoiceInput,
+            openGalleryDirectly: cubit.state.openGalleryDirectly,
+            imagePasteShortcut: cubit.state.imagePasteShortcut,
+          ),
+        );
 
     // Indent settings
-    final indentSize = settings.indentSize;
-    final canDedent = useState(false);
+    final indentSize = composerSettings.indentSize;
+    final canDedent = useState(_currentLineHasLeadingSpaces(inputController));
 
     // OverlayPortal controllers
     final slashPortalController = useMemoized(() => OverlayPortalController());
@@ -149,6 +170,7 @@ class ChatInputWithOverlays extends HookWidget {
     // not pop up completion overlays.
     final previousTextRef = useRef(inputController.text);
     final allowCompletionRef = useRef(false);
+    final hadImeComposingEditRef = useRef(false);
     // Set by the skill button so the `/` it inserts lists skills only.
     final skillOnlySlashRef = useRef(false);
 
@@ -250,8 +272,9 @@ class ChatInputWithOverlays extends HookWidget {
 
     // Project files for @-mention
     final projectFiles = context.watch<FileListCubit>().state;
-    final fileListTruncated =
-        context.watch<FileListMetaCubit?>()?.state.truncated ?? false;
+    final fileListTruncated = context.select<FileListMetaCubit?, bool>(
+      (cubit) => cubit?.state.truncated ?? false,
+    );
     final fileMentionSet = useMemoized(() => projectFiles.toSet(), [
       projectFiles,
     ]);
@@ -262,66 +285,70 @@ class ChatInputWithOverlays extends HookWidget {
       return null;
     }, [fileSearchRunner, projectFiles]);
 
-    // Slash commands from cubit
+    // Slash commands from cubit (select only slashCommands & media support so
+    // streaming/tool/entry updates do not rebuild the composer subtree).
     final chatCubit = context.read<ChatSessionCubit>();
     final isCodex = chatCubit.isCodex;
     final isAntigravity = chatCubit.isAntigravity;
+    final canAttachMedia = context.select<ChatSessionCubit, bool>(
+      (cubit) => cubit.supportsMediaAttachments,
+    );
     // Steer/queue choice is only meaningful while a turn is running and the
     // Bridge understands per-message delivery. Antigravity steers by itself.
     final busyDelivery =
         chatCubit.supportsInputDeliveryChoice &&
             status != ProcessStatus.idle &&
             status != ProcessStatus.starting
-        ? settings.defaultInputDelivery
+        ? composerSettings.defaultInputDelivery
         : null;
     final completionItems = context
-        .watch<ChatSessionCubit>()
-        .state
-        .slashCommands;
-    final sessionSlashCommands = completionItems
-        .where((c) => c.command.startsWith('/'))
-        .toList();
-    // Antigravity reports its own commands; the Claude built-ins do not apply.
-    final fallbackCommands = isCodex
-        ? fallbackCodexSlashCommands
-        : isAntigravity
-        ? const <SlashCommand>[]
-        : fallbackSlashCommands;
-    final commands = [
-      ...fallbackCommands,
-      ...sessionSlashCommands.where(
-        (item) => !fallbackCommands.any(
-          (fallback) => fallback.command == item.command,
+        .select<ChatSessionCubit, List<SlashCommand>>(
+          (cubit) => cubit.state.slashCommands,
+        );
+    final commands = useMemoized(() {
+      final sessionSlashCommands = completionItems
+          .where((c) => c.command.startsWith('/'))
+          .toList();
+      // Antigravity reports its own commands; the Claude built-ins do not apply.
+      final fallbackCommands = isCodex
+          ? fallbackCodexSlashCommands
+          : isAntigravity
+          ? const <SlashCommand>[]
+          : fallbackSlashCommands;
+      return List<SlashCommand>.unmodifiable([
+        ...fallbackCommands,
+        ...sessionSlashCommands.where(
+          (item) => !fallbackCommands.any(
+            (fallback) => fallback.command == item.command,
+          ),
         ),
-      ),
-    ];
+      ]);
+    }, [completionItems, isCodex, isAntigravity]);
     final provider = chatCubit.effectiveProvider;
-    final skillTriggerStyle = settings.skillTriggerStyle;
+    final skillTriggerStyle = composerSettings.skillTriggerStyle;
     // Codex always needs `$` for apps; Claude only when skills may be typed
     // with `$` (converted back to `/` on send). Antigravity has no `$` form.
     final dollarEnabled =
         isCodex ||
         (!isAntigravity && skillTriggerStyle != SkillTriggerStyle.slash);
-    final dollarEntities = isCodex
-        ? completionItems.where((c) => c.command.startsWith(r'$')).toList()
-        : dollarEnabled
-        ? [
-            for (final command in commands)
-              if (isClaudeSkillCommand(command)) _dollarAlias(command),
-          ]
-        : const <SlashCommand>[];
-    final skillTokens = dollarEntities
-        .where((c) => c.category == SlashCommandCategory.skill)
-        .map((c) => c.command)
-        .toSet();
-    final appTokens = dollarEntities
-        .where((c) => c.category == SlashCommandCategory.app)
-        .map((c) => c.command)
-        .toSet();
-    final pluginEntities = completionItems
-        .where((c) => c.category == SlashCommandCategory.plugin)
-        .toList();
-    final pluginTokens = pluginEntities.map((c) => c.command).toSet();
+    final dollarEntities = useMemoized(() {
+      if (isCodex) {
+        return List<SlashCommand>.unmodifiable(
+          completionItems.where((c) => c.command.startsWith(r'$')),
+        );
+      }
+      if (!dollarEnabled) return const <SlashCommand>[];
+      return List<SlashCommand>.unmodifiable([
+        for (final command in commands)
+          if (isClaudeSkillCommand(command)) _dollarAlias(command),
+      ]);
+    }, [completionItems, commands, isCodex, dollarEnabled]);
+    final pluginEntities = useMemoized(
+      () => List<SlashCommand>.unmodifiable(
+        completionItems.where((c) => c.category == SlashCommandCategory.plugin),
+      ),
+      [completionItems],
+    );
     // Other running sessions, when the Bridge lets agents message each
     // other (only those of this project on a Bridge that limits it to one).
     // Shown above plugins and files after `@`.
@@ -341,26 +368,54 @@ class ChatInputWithOverlays extends HookWidget {
                 .join('\u0001')
           : '',
     );
-    final sessionMentions = sessionMentionsKey.isEmpty
-        ? const <SlashCommand>[]
-        : sessionMentionCandidates(
-            sessions:
-                context.read<ActiveSessionsCubit?>()?.state ??
-                const <SessionInfo>[],
-            currentSessionId: sessionId,
-            currentProjectPath: historyProjectPath,
-            currentWorkspace: workspace,
-            anyProject: chatCubit.supportsSessionMessagingAnyProject,
-          );
-    final composerTokenConfig = ComposerTokenConfig(
-      provider: provider,
-      dollarTrigger: dollarEnabled,
-      slashCommands: commands.map((c) => c.command).toSet(),
-      skillTokens: skillTokens,
-      appTokens: appTokens,
-      pluginTokens: pluginTokens,
-      fileMentions: fileMentionSet,
-      sessionMentions: sessionMentionProviders(sessionMentions),
+    final sessionMentions = useMemoized(
+      () => sessionMentionsKey.isEmpty
+          ? const <SlashCommand>[]
+          : List<SlashCommand>.unmodifiable(
+              sessionMentionCandidates(
+                sessions:
+                    context.read<ActiveSessionsCubit?>()?.state ??
+                    const <SessionInfo>[],
+                currentSessionId: sessionId,
+                currentProjectPath: historyProjectPath,
+                currentWorkspace: workspace,
+                anyProject: chatCubit.supportsSessionMessagingAnyProject,
+              ),
+            ),
+      [
+        sessionMentionsKey,
+        sessionId,
+        historyProjectPath,
+        workspace,
+        chatCubit.supportsSessionMessagingAnyProject,
+      ],
+    );
+    final composerTokenConfig = useMemoized(
+      () => ComposerTokenConfig(
+        provider: provider,
+        dollarTrigger: dollarEnabled,
+        slashCommands: commands.map((c) => c.command).toSet(),
+        skillTokens: dollarEntities
+            .where((c) => c.category == SlashCommandCategory.skill)
+            .map((c) => c.command)
+            .toSet(),
+        appTokens: dollarEntities
+            .where((c) => c.category == SlashCommandCategory.app)
+            .map((c) => c.command)
+            .toSet(),
+        pluginTokens: pluginEntities.map((c) => c.command).toSet(),
+        fileMentions: fileMentionSet,
+        sessionMentions: sessionMentionProviders(sessionMentions),
+      ),
+      [
+        provider,
+        dollarEnabled,
+        commands,
+        dollarEntities,
+        pluginEntities,
+        fileMentionSet,
+        sessionMentions,
+      ],
     );
     final composerTokenPalette = ComposerTokenPalette.fromTheme(
       Theme.of(context),
@@ -418,9 +473,10 @@ class ChatInputWithOverlays extends HookWidget {
         var effectActive = true;
 
         void onChange() {
-          final text = inputController.text;
-          final selection = inputController.selection;
-          final textChanged = text != previousTextRef.value;
+          final value = inputController.value;
+          final text = value.text;
+          final selection = value.selection;
+          final rawTextChanged = text != previousTextRef.value;
           previousTextRef.value = text;
 
           final trimHasText = text.trim().isNotEmpty;
@@ -433,7 +489,36 @@ class ChatInputWithOverlays extends HookWidget {
           }
           // Sending clears the text without a selection, which returns early
           // below; drop the skill button's filter here so it cannot linger.
-          if (empty) skillOnlySlashRef.value = false;
+          if (empty) {
+            skillOnlySlashRef.value = false;
+            hadImeComposingEditRef.value = false;
+          }
+
+          final isImeComposing =
+              value.composing.isValid && !value.composing.isCollapsed;
+          if (!isImeComposing) {
+            final nextCanDedent = _currentLineHasLeadingSpaces(inputController);
+            if (nextCanDedent != canDedent.value) {
+              canDedent.value = nextCanDedent;
+            }
+          }
+
+          // Skip trigger scanning and fuzzy file search while an IME preedit
+          // session is active so Japanese conversion does not compete with
+          // completion matching on every keystroke. Remember edits so committing
+          // a composed `/cmd` or `@file` still evaluates once composition ends.
+          if (isImeComposing) {
+            if (rawTextChanged) {
+              hadImeComposingEditRef.value = true;
+            }
+            if (activeCompletion.value != null) {
+              hideAllCompletions();
+            }
+            return;
+          }
+
+          final textChanged = rawTextChanged || hadImeComposingEditRef.value;
+          hadImeComposingEditRef.value = false;
 
           // Never keep or open completions while the user has a range
           // selection (e.g. partial copy/paste across `/skill` or `@file`).
@@ -613,26 +698,18 @@ class ChatInputWithOverlays extends HookWidget {
         };
       },
       [
-        completionItems,
+        commands,
+        dollarEntities,
+        pluginEntities,
         isCodex,
         dollarEnabled,
         projectFiles,
         inputController,
-        sessionMentionsKey,
+        sessionMentions,
         fileSearchRunner,
         historyProjectPath,
       ],
     );
-
-    // Update canDedent on cursor/text changes
-    useEffect(() {
-      void onCursorChange() {
-        canDedent.value = _currentLineHasLeadingSpaces(inputController);
-      }
-
-      inputController.addListener(onCursorChange);
-      return () => inputController.removeListener(onCursorChange);
-    }, [inputController]);
 
     void indent() {
       final spaces = ' ' * indentSize;
@@ -876,7 +953,7 @@ class ChatInputWithOverlays extends HookWidget {
       hideAllCompletions: hideAllCompletions,
       saveAttachments: saveAttachments,
       isActive: () => activeSessionId.value == sessionId,
-      canAttachMedia: context.read<ChatSessionCubit>().supportsMediaAttachments,
+      canAttachMedia: canAttachMedia,
     );
 
     Future<void> sendMessage({InputDelivery? delivery}) async {
@@ -1269,7 +1346,8 @@ class ChatInputWithOverlays extends HookWidget {
                                 githubItems.isNotEmpty),
                         isInputEmpty: isInputEmpty.value,
                         isVoiceAvailable:
-                            !settings.hideVoiceInput && voice.isAvailable,
+                            !composerSettings.hideVoiceInput &&
+                            voice.isAvailable,
                         isRecording: voice.isRecording,
                         onSend: sendMessage,
                         busySendDelivery: busyDelivery,
@@ -1297,10 +1375,11 @@ class ChatInputWithOverlays extends HookWidget {
                         skillButton: skillButton,
                         isInMentionContext: isInMentionContext.value,
                         onShowPromptHistory: showPromptHistory,
-                        onAttachImage: settings.openGalleryDirectly
+                        onAttachImage: composerSettings.openGalleryDirectly
                             ? attachments.pickImageFromGallery
                             : attachments.showAttachOptions,
-                        onShowAttachmentOptions: settings.openGalleryDirectly
+                        onShowAttachmentOptions:
+                            composerSettings.openGalleryDirectly
                             ? attachments.showAttachOptions
                             : null,
                         attachedImages: attachedImages.value,
@@ -1327,7 +1406,7 @@ class ChatInputWithOverlays extends HookWidget {
                         onNativePasteImage: attachments.addNativePastedImage,
                         hasImageInClipboard:
                             attachments.hasContextMenuClipboardImage,
-                        imagePasteShortcut: settings.imagePasteShortcut,
+                        imagePasteShortcut: composerSettings.imagePasteShortcut,
                         focusRequests: composerFocusRequests,
                         onCompletionKeyEvent: (event) {
                           final result = handleCompletionKeyEvent(event);
@@ -1470,19 +1549,17 @@ void _replaceActiveTriggerQuery(
   controller.selection = TextSelection.collapsed(offset: nextOffset);
 }
 
-/// Check if the current cursor line has leading spaces.
+/// Check if the current cursor line has leading spaces without allocating substrings.
 bool _currentLineHasLeadingSpaces(TextEditingController controller) {
   final text = controller.text;
   if (text.isEmpty) return false;
   final cursorPos = controller.selection.baseOffset;
-  if (cursorPos < 0) return false;
+  if (cursorPos < 0 || cursorPos > text.length) return false;
 
-  // Find line start
-  final beforeCursor = text.substring(0, cursorPos);
-  final lineStart = beforeCursor.lastIndexOf('\n') + 1;
-  final lineEnd = text.indexOf('\n', lineStart);
-  final line = text.substring(lineStart, lineEnd < 0 ? text.length : lineEnd);
-  return line.startsWith(' ');
+  final lineStart = cursorPos == 0
+      ? 0
+      : text.lastIndexOf('\n', cursorPos - 1) + 1;
+  return lineStart < text.length && text.codeUnitAt(lineStart) == 0x20;
 }
 
 void _setPortalVisibility(

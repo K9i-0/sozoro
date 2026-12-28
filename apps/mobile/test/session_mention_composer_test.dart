@@ -13,7 +13,10 @@ import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/services/database_service.dart';
 import 'package:ccpocket/services/draft_service.dart';
 import 'package:ccpocket/services/prompt_history_service.dart';
+import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/utils/composer_tokens.dart';
+import 'package:ccpocket/widgets/chat_input_bar.dart';
+import 'package:ccpocket/widgets/slash_command_overlay.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,6 +102,7 @@ void main() {
     });
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.lightTheme,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('en'),
@@ -354,4 +358,83 @@ void main() {
 
     expect(observedSupport, isTrue);
   });
+
+  testWidgets(
+    'skips completion matching while IME is composing and opens after commit',
+    (tester) async {
+      final (:input, bridge: _, sessionListController: _) = await pumpComposer(
+        tester,
+        messaging: true,
+      );
+
+      // Simulate active IME composition over `/co`: overlay must stay closed.
+      input.value = const TextEditingValue(
+        text: '/co',
+        selection: TextSelection.collapsed(offset: 3),
+        composing: TextRange(start: 0, end: 3),
+      );
+      await tester.pump();
+      expect(find.byType(SlashCommandOverlay), findsNothing);
+
+      // Committing the IME text without changing characters evaluates `/co`.
+      input.value = const TextEditingValue(
+        text: '/co',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      await tester.pump();
+      expect(find.byType(SlashCommandOverlay), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'does not rebuild ChatInputBar on unrelated ChatSessionCubit message updates',
+    (tester) async {
+      final (input: _, :bridge, sessionListController: _) = await pumpComposer(
+        tester,
+        messaging: false,
+      );
+
+      final initialInputBar = tester.widget<ChatInputBar>(
+        find.byType(ChatInputBar),
+      );
+
+      bridge.emitMessage(
+        const AssistantServerMessage(
+          message: AssistantMessage(
+            id: 'msg-1',
+            role: 'assistant',
+            content: [TextContent(text: 'Blender render progress 10%')],
+            model: 'claude-sonnet-4-6',
+          ),
+        ),
+      );
+      bridge.emitMessage(
+        const ToolResultMessage(
+          toolUseId: 'tool-1',
+          content: 'Rendered frame 1',
+          toolName: 'Bash',
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        tester.widget<ChatInputBar>(find.byType(ChatInputBar)),
+        same(initialInputBar),
+      );
+
+      // Positive control: slashCommands update does rebuild the composer.
+      bridge.emitMessage(
+        const SystemMessage(
+          subtype: 'supported_commands',
+          slashCommands: ['review-pr'],
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        tester.widget<ChatInputBar>(find.byType(ChatInputBar)),
+        isNot(same(initialInputBar)),
+      );
+    },
+  );
 }

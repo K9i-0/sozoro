@@ -54,6 +54,9 @@ class ComposerTokenConfig {
   /// it when the user lets skills be typed as `$name`.
   final bool? dollarTrigger;
 
+  static final Expando<List<String>> _sortedSessionMentionsCache =
+      Expando<List<String>>('sortedSessionMentionKeys');
+
   const ComposerTokenConfig({
     required this.provider,
     this.dollarTrigger,
@@ -64,6 +67,13 @@ class ComposerTokenConfig {
     this.fileMentions = const {},
     this.sessionMentions = const {},
   });
+
+  List<String> get sortedSessionMentionKeys {
+    if (sessionMentions.isEmpty) return const [];
+    return _sortedSessionMentionsCache[this] ??= List<String>.unmodifiable(
+      _sortedSessionMentions(sessionMentions.keys),
+    );
+  }
 
   bool get allowsDollarTrigger => dollarTrigger ?? provider == Provider.codex;
 
@@ -234,16 +244,24 @@ class ComposerTokenPalette {
   );
 }
 
+final _whitespacePattern = RegExp(r'\s');
+final _quoteOrSpaceOrBackslashPattern = RegExp(r'[\s"\\]');
+final _sessionTokenEndPunctuationPattern = RegExp(r'[\)\]\}:;,!?、。」』）】]');
+final _tokenBoundaryPrefixPattern = RegExp(r'[\(\[\{:,;、。（「『【：]');
+
+bool _containsAnyTrigger(String text, ComposerTokenConfig config) =>
+    text.contains('/') ||
+    text.contains('@') ||
+    (config.allowsDollarTrigger && text.contains(r'$'));
+
 List<ComposerToken> parseComposerTokens(
   String text,
   ComposerTokenConfig config, {
   Set<String> extraFileMentions = const {},
 }) {
-  if (text.isEmpty) return const [];
+  if (text.isEmpty || !_containsAnyTrigger(text, config)) return const [];
 
-  final sortedSessionMentions = _sortedSessionMentions(
-    config.sessionMentions.keys,
-  );
+  final sortedSessionMentions = config.sortedSessionMentionKeys;
   final tokens = <ComposerToken>[];
   var index = 0;
   while (index < text.length) {
@@ -326,11 +344,11 @@ class ComposerTextEditingController extends TextEditingController {
   /// Insert an explicit reference while preserving the draft and selection.
   void insertFileReference(String path) {
     final token =
-        '@${RegExp(r'[\s"\\]').hasMatch(path) ? jsonEncode(path) : path}';
+        '@${_quoteOrSpaceOrBackslashPattern.hasMatch(path) ? jsonEncode(path) : path}';
     _browserReferences.add(token.substring(1));
     final start = selection.isValid ? selection.start : text.length;
     final end = selection.isValid ? selection.end : text.length;
-    final prefix = start > 0 && !RegExp(r'\s').hasMatch(text[start - 1])
+    final prefix = start > 0 && !_whitespacePattern.hasMatch(text[start - 1])
         ? ' '
         : '';
     final inserted = '$prefix$token ';
@@ -588,7 +606,7 @@ bool _isSessionTokenEndBoundary(String text, int end) {
   if (next == '.') {
     return end + 1 >= text.length || _isWhitespace(text[end + 1]);
   }
-  return RegExp(r'[\)\]\}:;,!?、。」』）】]').hasMatch(next);
+  return _sessionTokenEndPunctuationPattern.hasMatch(next);
 }
 
 bool _isValidWordAtToken(
@@ -633,10 +651,10 @@ bool _isTokenBoundary(String text, int index) {
   }
   final previous = text[index - 1];
   return _isWhitespace(previous) ||
-      RegExp(r'[\(\[\{:,;、。（「『【：]').hasMatch(previous);
+      _tokenBoundaryPrefixPattern.hasMatch(previous);
 }
 
-bool _isWhitespace(String value) => RegExp(r'\s').hasMatch(value);
+bool _isWhitespace(String value) => _whitespacePattern.hasMatch(value);
 
 ComposerTokenCategory? resolveDollarTokenCategory(
   String rawText,
