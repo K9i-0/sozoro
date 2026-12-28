@@ -1480,8 +1480,11 @@ class _SessionListScreenState extends State<SessionListScreen>
     }
     final workspace = _workspaceForNewSession(result);
     // The project of a recent session can have got more folders since.
-    if (!result.provider.takesExtraDirectories &&
-        (workspace?.rootPaths.length ?? 0) > 1) {
+    if ((workspace?.rootPaths.length ?? 0) > 1 &&
+        !bridge.providerSupports(
+          result.provider,
+          ProviderFeature.extraDirectories,
+        )) {
       AppToast.of(context).show(
         AppLocalizations.of(context)
             .providerSingleFolderOnly(result.provider.label),

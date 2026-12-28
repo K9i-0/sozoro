@@ -1436,7 +1436,7 @@
   "existingProject": "Start in an existing project",
   "multiProjectStart": "Start in a multi-project",
   "multiProjectHint": "Work with multiple projects, such as an app and its API, in one AI session. Folders and Git repositories remain separate.",
-  "providerSingleFolderOnly": "{provider}은(는) 하나의 폴더에서만 작동합니다. 이 멀티 프로젝트에는 다른 에이전트를 선택하세요.",
+  "providerSingleFolderOnly": "이 Bridge에서는 {provider}이(가) 하나의 폴더에서만 작동합니다. Bridge를 업데이트하거나 이 멀티 프로젝트에는 다른 에이전트를 선택하세요.",
   "newProjectName": "Folder name",
   "newProjectParent": "Parent folder",
   "newProjectDescription": "What would you like to build? (optional)",

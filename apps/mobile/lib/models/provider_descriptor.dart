@@ -1,6 +1,18 @@
 /// Which screen hosts a chat, both on the navigation stack and in a pane.
 enum ProviderSessionScreen { generic, codex }
 
+/// What the Bridge can do with an optional CLI only from a later version on.
+enum ProviderFeature {
+  /// Work in directories outside the project.
+  extraDirectories,
+
+  /// Use the Bridge's own tools, such as the one that messages other sessions.
+  sozoroTools,
+
+  /// Write a commit message.
+  commitMessages,
+}
+
 /// The provider ID is shared by the protocol, saved settings and session tabs.
 /// Register an optional CLI here with the capability advertised on detection.
 /// Built-in providers also work with Bridges that predate capabilities.
@@ -22,9 +34,11 @@ enum Provider {
     supportsPermissionMode: true,
     resumeArgument: '--resume',
     optIn: true,
-    hasSozoroTools: false,
-    writesCommitMessages: false,
-    takesExtraDirectories: false,
+    featureCapabilities: {
+      ProviderFeature.extraDirectories: 'copilot_folders_v1',
+      ProviderFeature.sozoroTools: 'copilot_sozoro_tools_v1',
+      ProviderFeature.commitMessages: 'copilot_commit_messages_v1',
+    },
     renamesStoredSessions: false,
   );
 
@@ -47,15 +61,9 @@ enum Provider {
   /// while the connected Bridge detects the CLI. For experimental CLIs.
   final bool optIn;
 
-  /// Whether the Bridge gives the CLI its own tools, such as the one that
-  /// messages other sessions.
-  final bool hasSozoroTools;
-
-  /// Whether the Bridge can have the CLI write a commit message.
-  final bool writesCommitMessages;
-
-  /// Whether a session can use directories outside its project.
-  final bool takesExtraDirectories;
+  /// The capabilities a Bridge advertises for features it did not have when
+  /// it started to support this CLI. A feature that is not listed needs none.
+  final Map<ProviderFeature, String> featureCapabilities;
 
   /// Whether a session can be renamed while it is not running.
   final bool renamesStoredSessions;
@@ -69,9 +77,7 @@ enum Provider {
     String? executable,
     this.resumeArgument,
     this.optIn = false,
-    this.hasSozoroTools = true,
-    this.writesCommitMessages = true,
-    this.takesExtraDirectories = true,
+    this.featureCapabilities = const {},
     this.renamesStoredSessions = true,
   }) : executable = executable ?? value;
 
@@ -81,6 +87,11 @@ enum Provider {
 
   bool supportedBy(Set<String> capabilities) =>
       !isOptional || capabilities.contains(requiredBridgeCapability);
+
+  bool supportsFeature(ProviderFeature feature, Set<String> capabilities) {
+    final required = featureCapabilities[feature];
+    return required == null || capabilities.contains(required);
+  }
 
   /// Declaration order breaks ties for CLIs with no saved tab position.
   static final optional = List<Provider>.unmodifiable(

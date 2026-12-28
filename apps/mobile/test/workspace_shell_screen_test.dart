@@ -431,8 +431,13 @@ class _StaticMachineManagerService implements MachineManagerService {
 }
 
 class _ProjectBridge extends _MockBridgeService {
-  _ProjectBridge(this.rootPaths);
+  _ProjectBridge(this.rootPaths, {required this.takesFolders});
   final List<String> rootPaths;
+  final bool takesFolders;
+
+  @override
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      takesFolders;
 
   @override
   bool supportsProvider(Provider provider) => true;
@@ -825,12 +830,17 @@ void main() {
     );
   });
 
-  for (final folders in [1, 2]) {
-    testWidgets('Copilot repeats a session of a project with $folders folders '
-        '${folders == 1 ? 'normally' : 'not at all'}', (tester) async {
+  for (final (folders, takesFolders) in [(1, false), (2, false), (2, true)]) {
+    final starts = folders == 1 || takesFolders;
+    testWidgets('Copilot ${starts ? 'repeats' : 'does not repeat'} a session '
+        'of a project with $folders folders on '
+        '${takesFolders ? 'a current' : 'an older'} Bridge', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final bridge = _ProjectBridge(['/repo', '/api'].take(folders).toList());
+      final bridge = _ProjectBridge(
+        ['/repo', '/api'].take(folders).toList(),
+        takesFolders: takesFolders,
+      );
       final settingsCubit = await _createSettingsCubit(bridge);
       settingsCubit.setAgentEnabled(Provider.copilot, true);
       const session = RecentSession(
@@ -876,13 +886,13 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await _pumpUi(tester);
 
-      final starts = bridge.sentMessages
+      final sent = bridge.sentMessages
           .map((m) => jsonDecode(m.toJson()) as Map<String, dynamic>)
           .where((m) => m['type'] == 'start');
-      expect(starts.map((m) => m['projectId']), folders == 1 ? ['p1'] : []);
+      expect(sent.map((m) => m['projectId']), starts ? ['p1'] : []);
       expect(
         find.textContaining('Copilot works in one folder'),
-        folders == 1 ? findsNothing : findsOneWidget,
+        starts ? findsNothing : findsOneWidget,
       );
       await tester.pump(const Duration(seconds: 10));
     });

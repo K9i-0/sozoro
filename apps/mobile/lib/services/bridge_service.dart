@@ -182,6 +182,10 @@ class BridgeService implements BridgeServiceBase {
   ProtocolCompatibility? _protocolCompatibility;
   Set<String> _protocolCapabilities = const {};
 
+  /// What this Bridge announced last. Kept while the connection is down, when
+  /// sessions can still be prepared.
+  Set<String> _lastProtocolCapabilities = const {};
+
   Set<String> get botCapabilities => {
     for (final flag in _protocolCapabilities)
       if (flag == 'bots_v1' || flag.startsWith('bot_')) flag,
@@ -244,6 +248,10 @@ class BridgeService implements BridgeServiceBase {
   /// Built-ins are always available, including before capability negotiation.
   bool supportsProvider(Provider provider) =>
       provider.supportedBy(_protocolCapabilities);
+
+  /// Whether the Bridge, also one that is disconnected now, has [feature].
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      provider.supportsFeature(feature, _lastProtocolCapabilities);
 
   /// Revalidate a provider already selected in a sheet or recent session.
   /// Disconnection clears capabilities, but starts and resumes can be queued.
@@ -1550,6 +1558,7 @@ class BridgeService implements BridgeServiceBase {
                 _codexAutoReviewDisabled = codexAutoReviewDisabled;
                 _bridgeVersion = bridgeVersion;
                 _protocolCapabilities = protocolCapabilities;
+                _lastProtocolCapabilities = protocolCapabilities;
                 _updateProviderCatalogs(msg.providerCatalogs);
                 _sessions = _applyLocalDeliveryPendingInputs(sessions);
                 _clearPendingSessionActionsForSessions(_sessions);
@@ -2466,6 +2475,7 @@ class BridgeService implements BridgeServiceBase {
     _bridgeVersion = null;
     _protocolCompatibility = null;
     _protocolCapabilities = const {};
+    _lastProtocolCapabilities = const {};
     _promptHistoryBridgeId = null;
     _lastUsageResult = null;
     _clearProviderCatalogs();

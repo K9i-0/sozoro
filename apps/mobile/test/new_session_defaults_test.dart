@@ -59,6 +59,12 @@ class _AcpCatalogBridge extends _CatalogBridge {
   @override
   bool get supportsAcpProviders => true;
 
+  bool copilotTakesFolders = false;
+
+  @override
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      copilotTakesFolders || super.providerSupports(provider, feature);
+
   @override
   bool supportsProvider(Provider provider) => true;
 
@@ -287,6 +293,53 @@ void main() {
     await tester.pumpAndSettle();
     await _pressStart(tester);
     expect(closed, isTrue);
+  });
+
+  testWidgets('Copilot starts in a multi-project with a Bridge that adds the '
+      'other folders', (tester) async {
+    final bridge = _MultiProjectBridge()..copilotTakesFolders = true;
+    addTearDown(bridge.dispose);
+    NewSessionParams? result;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        projectId: 'p1',
+        workspaceKind: 'project',
+        provider: Provider.copilot,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (value) => result = value,
+    );
+    expect(
+      find.byKey(const ValueKey('single_folder_note_copilot')),
+      findsNothing,
+    );
+    await _pressStart(tester);
+    expect(result?.provider, Provider.copilot);
+    expect(result?.projectId, 'p1');
+  });
+
+  testWidgets('Copilot takes extra folders with a Bridge that adds them', (
+    tester,
+  ) async {
+    final bridge = _AcpCatalogBridge()..copilotTakesFolders = true;
+    addTearDown(bridge.dispose);
+    NewSessionParams? result;
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        provider: Provider.copilot,
+        additionalWritableRoots: const ['/api'],
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (value) => result = value,
+    );
+    await _pressStart(tester);
+    expect(result?.additionalWritableRoots, ['/api']);
   });
 
   testWidgets('no start while the saved project is not known', (tester) async {

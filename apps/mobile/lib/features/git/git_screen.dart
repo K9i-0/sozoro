@@ -1288,5 +1288,7 @@ bool _writesCommitMessages(BridgeService bridge, String? sessionId) {
     // The list is empty while disconnected, which says nothing about it.
     return sessionId == null || !bridge.isConnected;
   }
-  return Provider.fromValue(session.provider)?.writesCommitMessages ?? true;
+  final provider = Provider.fromValue(session.provider);
+  return provider == null ||
+      bridge.providerSupports(provider, ProviderFeature.commitMessages);
 }

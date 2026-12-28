@@ -329,7 +329,7 @@ void main() {
 
     for (final provider in [Provider.claude, Provider.copilot]) {
       testWidgets(
-        'a commit in a ${provider.value} session offers what the agent can do',
+        'a commit in a ${provider.value} session offers what the Bridge can do',
         (tester) async {
           final bridge = _SessionMockBridgeService(provider)
             ..mockDiff = _multiFileDiff;
@@ -354,7 +354,7 @@ void main() {
           );
           expect(
             find.byKey(const ValueKey('auto_generate_switch')),
-            provider.writesCommitMessages ? findsOneWidget : findsNothing,
+            provider == Provider.claude ? findsOneWidget : findsNothing,
           );
         },
       );

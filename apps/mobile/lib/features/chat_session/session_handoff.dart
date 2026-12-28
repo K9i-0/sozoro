@@ -24,18 +24,18 @@ const _handoffMenuValuePrefix = 'handoff:';
 ///
 /// They are the agents of the new session sheet ([visibleTabs]) other than
 /// [current]. Empty when the Bridge predates handoff ([supportsHandoff]).
-/// An agent that works in one folder cannot take over a session that spans
-/// several ([spansFolders]).
+/// A session that spans several folders passes [takesExtraDirectories], and
+/// is offered only to agents for which it holds.
 List<Provider> handoffTargets({
   required Provider current,
   required bool supportsHandoff,
   required List<NewSessionTab> visibleTabs,
-  bool spansFolders = false,
+  bool Function(Provider provider)? takesExtraDirectories,
 }) {
   if (!supportsHandoff) return const [];
   return visibleTabs
       .where((provider) => provider != current)
-      .where((provider) => !spansFolders || provider.takesExtraDirectories)
+      .where((provider) => takesExtraDirectories?.call(provider) ?? true)
       .toList();
 }
 
@@ -49,14 +49,20 @@ List<PopupMenuItem<String>> handoffSessionMenuItems(
   final bridge = context.read<BridgeService>();
   final settings = context.read<SettingsCubit>().state;
   final session = bridge.sessions.where((s) => s.id == sessionId).firstOrNull;
+  final spansFolders =
+      session != null &&
+      (session.workspaceRootPaths.length > 1 ||
+          session.codexAdditionalWritableRoots.isNotEmpty);
   final targets = handoffTargets(
     current: current,
     supportsHandoff: bridge.supportsSessionHandoff,
     visibleTabs: settings.visibleSessionTabs(bridge.availableOptionalProviders),
-    spansFolders:
-        session != null &&
-        (session.workspaceRootPaths.length > 1 ||
-            session.codexAdditionalWritableRoots.isNotEmpty),
+    takesExtraDirectories: spansFolders
+        ? (provider) => bridge.providerSupports(
+            provider,
+            ProviderFeature.extraDirectories,
+          )
+        : null,
   );
   return [
     for (final target in targets)

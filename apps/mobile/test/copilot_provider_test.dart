@@ -109,6 +109,11 @@ class _DetectingBridge extends BridgeService {
 
 class _HandoffBridge extends BridgeService {
   final handedOver = <ClientMessage>[];
+  bool takesFolders = false;
+
+  @override
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      takesFolders || super.providerSupports(provider, feature);
 
   @override
   void send(ClientMessage message) {
@@ -608,9 +613,8 @@ void main() {
     });
   });
 
-  testWidgets('a session with extra folders is not handed over to it', (
-    tester,
-  ) async {
+  testWidgets('a session with extra folders is handed over to it only if the '
+      'Bridge adds them', (tester) async {
     final fake = _HandoffBridge();
     addTearDown(fake.dispose);
     final settings = await _settings({'settings_show_copilot_tab': true}, fake);
@@ -639,6 +643,8 @@ void main() {
     expect(targets('one-folder'), contains('handoff:copilot'));
     expect(targets('extra-folder'), isNot(contains('handoff:copilot')));
     expect(targets('extra-folder'), contains('handoff:claude'));
+    fake.takesFolders = true;
+    expect(targets('extra-folder'), contains('handoff:copilot'));
   });
 
   testWidgets('is not handed a session once it was turned off', (tester) async {
@@ -678,6 +684,33 @@ void main() {
     expect(fake.handedOver, hasLength(1));
     await tester.pump(const Duration(seconds: 10));
   });
+
+  test(
+    'remembers what the Bridge can do with Copilot while disconnected',
+    () async {
+      bool takesFolders() => bridge.providerSupports(
+        Provider.copilot,
+        ProviderFeature.extraDirectories,
+      );
+      await peer.announce(_copilotBridge);
+      expect(takesFolders(), isFalse);
+      expect(
+        bridge.providerSupports(
+          Provider.claude,
+          ProviderFeature.extraDirectories,
+        ),
+        isTrue,
+      );
+      await peer.announce([..._copilotBridge, 'copilot_folders_v1']);
+      expect(takesFolders(), isTrue);
+      await peer.drop();
+      expect(bridge.isConnected, isFalse);
+      expect(takesFolders(), isTrue);
+      // Nothing is known about another Bridge yet.
+      bridge.connect('ws://127.0.0.1:8767');
+      expect(takesFolders(), isFalse);
+    },
+  );
 
   group('a chat', () {
     Future<ChatSessionCubit> chat() async {
@@ -767,7 +800,7 @@ void main() {
       bridge: bridge,
       projectPath: '/repo',
       sessionId: 's1',
-      canAutoGenerate: Provider.copilot.writesCommitMessages,
+      canAutoGenerate: false,
     );
     addTearDown(cubit.close);
     await tester.pumpWidget(

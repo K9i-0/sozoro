@@ -127,7 +127,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Whether another session can be named in a prompt for the agent to
   /// message (docs/session-messaging.md).
   bool get supportsSessionMessaging =>
-      effectiveProvider.hasSozoroTools && _bridge.supportsSessionMessaging;
+      _bridge.supportsSessionMessaging &&
+      _bridge.providerSupports(effectiveProvider, ProviderFeature.sozoroTools);
 
   /// Whether the sessions of other projects can be named too.
   bool get supportsSessionMessagingAnyProject =>

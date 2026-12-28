@@ -1635,7 +1635,7 @@
   "existingProject": "既存のプロジェクトで始める",
   "multiProjectStart": "マルチプロジェクトで始める",
   "multiProjectHint": "アプリとAPIなど、複数のプロジェクトをまとめてAIに扱わせます。フォルダやGitリポジトリは別々のまま、同じセッションで作業できます。",
-  "providerSingleFolderOnly": "{provider} は 1 つのフォルダで動作します。このマルチプロジェクトには別のエージェントを選んでください。",
+  "providerSingleFolderOnly": "この Bridge では、{provider} は 1 つのフォルダで動作します。Bridge を更新するか、このマルチプロジェクトには別のエージェントを選んでください。",
   "@providerSingleFolderOnly": {
     "placeholders": {
       "provider": {

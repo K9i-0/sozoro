@@ -1204,14 +1204,21 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     return true;
   }
 
+  bool _takesExtraDirectories(Provider provider) =>
+      widget.bridge?.providerSupports(
+        provider,
+        ProviderFeature.extraDirectories,
+      ) ??
+      provider.supportsFeature(ProviderFeature.extraDirectories, const {});
+
   bool _takesExtraRoots(Provider provider) =>
-      provider.takesExtraDirectories &&
+      _takesExtraDirectories(provider) &&
       (provider != Provider.antigravity ||
           (widget.bridge?.supportsProviderCatalog(provider) ?? false));
 
   /// The CLI would work in the first folder of a multi-project only.
   bool _isProjectTooWideFor(Provider provider) {
-    if (_selectedProjectId == null || provider.takesExtraDirectories) {
+    if (_selectedProjectId == null || _takesExtraDirectories(provider)) {
       return false;
     }
     final project = _workspaceProjectsState.projects
@@ -1391,7 +1398,7 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
             onMulti:
                 widget.bridge == null ||
                     widget.lockProject ||
-                    !pageProvider.takesExtraDirectories
+                    !_takesExtraDirectories(pageProvider)
                 ? null
                 : _openProjectManager,
           ),

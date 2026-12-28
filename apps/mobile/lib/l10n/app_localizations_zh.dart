@@ -3714,7 +3714,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String providerSingleFolderOnly(String provider) {
-    return '$provider 只能在一个文件夹中工作。请为此多项目选择其他智能体。';
+    return '在此 Bridge 上，$provider 只能在一个文件夹中工作。请更新 Bridge，或为此多项目选择其他智能体。';
   }
 
   @override
