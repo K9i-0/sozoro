@@ -25,6 +25,7 @@ enum Provider {
     hasSozoroTools: false,
     writesCommitMessages: false,
     takesExtraDirectories: false,
+    renamesStoredSessions: false,
   );
 
   final String value;
@@ -56,6 +57,9 @@ enum Provider {
   /// Whether a session can use directories outside its project.
   final bool takesExtraDirectories;
 
+  /// Whether a session can be renamed while it is not running.
+  final bool renamesStoredSessions;
+
   const Provider(
     this.value,
     this.label, {
@@ -68,6 +72,7 @@ enum Provider {
     this.hasSozoroTools = true,
     this.writesCommitMessages = true,
     this.takesExtraDirectories = true,
+    this.renamesStoredSessions = true,
   }) : executable = executable ?? value;
 
   bool get isOptional => requiredBridgeCapability != null;

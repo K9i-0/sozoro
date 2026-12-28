@@ -1565,7 +1565,7 @@ class _RecentSessionSlidable extends StatelessWidget {
         draftText: context.read<DraftService>().getDraft(session.sessionId),
         isProcessing: archivingSessionIds.contains(session.sessionId),
         onTogglePinned: onTogglePinned,
-        onRename: onRename,
+        onRename: session.canRename ? onRename : null,
         onTap: () => onResumeSession(session),
         onLongPress: () => onLongPressRecentSession(session, null),
         onShowActions: (position) =>

@@ -1409,6 +1409,7 @@ class _ChatScreenBody extends HookWidget {
                             ),
                           ...handoffSessionMenuItems(
                             context,
+                            sessionId: sessionId,
                             current:
                                 chatSessionCubit.provider ?? Provider.claude,
                           ),

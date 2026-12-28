@@ -3759,7 +3759,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String providerSingleFolderOnly(String provider) {
-    return '$provider は 1 つのフォルダーで動作します。このマルチプロジェクトには別のエージェントを選んでください。';
+    return '$provider は 1 つのフォルダで動作します。このマルチプロジェクトには別のエージェントを選んでください。';
   }
 
   @override

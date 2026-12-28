@@ -388,12 +388,13 @@ void main() {
     expect(cubit.state.autoGenerate, isFalse);
   });
 
-  test('a session can be continued in a terminal', () {
+  test('a stored session can be continued in a terminal, not renamed', () {
     final session = RecentSession.fromJson({
       'sessionId': 'abc-123',
       'provider': 'copilot',
       'projectPath': '/repo',
     });
+    expect(session.canRename, isFalse);
     expect(
       buildResumeCommand(session),
       "cd '/repo' && copilot --resume 'abc-123'",
@@ -435,6 +436,25 @@ void main() {
       expect(find.byType(SegmentedButton<int>), findsNothing);
       expect(find.byType(FilterChip), findsNWidgets(4));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('chips are announced as one choice of a group', (tester) async {
+      final semantics = tester.ensureSemantics();
+      for (final multi in [true, false]) {
+        await tester.pumpWidget(
+          segments(width: 280, selected: {0}, multi: multi, onChanged: (_) {}),
+        );
+        expect(
+          tester.getSemantics(find.byKey(const ValueKey('agent_0'))),
+          isSemantics(
+            label: 'Agent 0',
+            isButton: true,
+            isSelected: true,
+            isInMutuallyExclusiveGroup: !multi,
+          ),
+        );
+      }
+      semantics.dispose();
     });
 
     testWidgets('chips select like segments do', (tester) async {

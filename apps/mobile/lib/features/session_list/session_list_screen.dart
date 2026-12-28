@@ -1884,11 +1884,12 @@ class _SessionListScreenState extends State<SessionListScreen>
       context: context,
       position: position,
       items: [
-        AdaptiveActionMenuItem(
-          value: 'rename',
-          icon: Icons.label_outline,
-          label: l.rename,
-        ),
+        if (session.canRename)
+          AdaptiveActionMenuItem(
+            value: 'rename',
+            icon: Icons.label_outline,
+            label: l.rename,
+          ),
         if (canStart)
           AdaptiveActionMenuItem(
             value: 'start_same',

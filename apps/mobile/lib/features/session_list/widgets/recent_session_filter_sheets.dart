@@ -769,6 +769,7 @@ class _RecentAdvancedSearchSheetState extends State<RecentAdvancedSearchSheet> {
                     label(l.recentAiTool),
                     FittingSegments<ProviderFilter>(
                       key: const ValueKey('advanced_search_provider'),
+                      showSelectedIcon: true,
                       options: [
                         for (final option in widget.providerOptions)
                           (

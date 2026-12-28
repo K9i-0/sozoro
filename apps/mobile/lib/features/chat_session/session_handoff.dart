@@ -23,27 +23,36 @@ const _handoffMenuValuePrefix = 'handoff:';
 ///
 /// They are the agents of the new session sheet ([visibleTabs]) other than
 /// [current]. Empty when the Bridge predates handoff ([supportsHandoff]).
+/// An agent that works in one folder cannot take over a session that spans
+/// several ([spansFolders]).
 List<Provider> handoffTargets({
   required Provider current,
   required bool supportsHandoff,
   required List<NewSessionTab> visibleTabs,
+  bool spansFolders = false,
 }) {
   if (!supportsHandoff) return const [];
-  return visibleTabs.where((provider) => provider != current).toList();
+  return visibleTabs
+      .where((provider) => provider != current)
+      .where((provider) => !spansFolders || provider.takesExtraDirectories)
+      .toList();
 }
 
 /// "Hand off to …" entries of a chat's overflow menu, one per other agent.
 List<PopupMenuItem<String>> handoffSessionMenuItems(
   BuildContext context, {
+  required String sessionId,
   required Provider current,
 }) {
   final l = AppLocalizations.of(context);
   final bridge = context.read<BridgeService>();
   final settings = context.read<SettingsCubit>().state;
+  final session = bridge.sessions.where((s) => s.id == sessionId).firstOrNull;
   final targets = handoffTargets(
     current: current,
     supportsHandoff: bridge.supportsSessionHandoff,
     visibleTabs: settings.visibleSessionTabs(bridge.availableOptionalProviders),
+    spansFolders: (session?.workspaceRootPaths.length ?? 1) > 1,
   );
   return [
     for (final target in targets)

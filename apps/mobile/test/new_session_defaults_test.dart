@@ -76,13 +76,17 @@ class _AcpCatalogBridge extends _CatalogBridge {
 }
 
 class _MultiProjectBridge extends _AcpCatalogBridge {
+  _MultiProjectBridge([this.rootPaths = const ['/repo', '/api']]);
+
+  final List<String> rootPaths;
+
   @override
-  ProjectsMessage get projectsState => const ProjectsMessage(
+  ProjectsMessage get projectsState => ProjectsMessage(
     projects: [
       WorkspaceProject(
         id: 'p1',
         name: 'App and API',
-        rootPaths: ['/repo', '/api'],
+        rootPaths: rootPaths,
         createdAt: '2026-01-01T00:00:00Z',
         updatedAt: '2026-01-01T00:00:00Z',
       ),
@@ -248,6 +252,33 @@ void main() {
     expect(find.byKey(note), findsOneWidget);
     expect(start().onPressed, isNull);
     expect(multi().onPressed, isNull);
+  });
+
+  testWidgets('Copilot starts in a multi-project of one folder', (
+    tester,
+  ) async {
+    final bridge = _MultiProjectBridge(const ['/repo']);
+    addTearDown(bridge.dispose);
+    await _pumpSheet(
+      tester,
+      bridge: bridge,
+      initialParams: NewSessionParams(
+        projectPath: '/repo',
+        projectId: 'p1',
+        workspaceKind: 'project',
+        provider: Provider.copilot,
+      ),
+      visibleTabs: [Provider.claude, Provider.copilot],
+      onResult: (_) {},
+    );
+    expect(
+      find.byKey(const ValueKey('single_folder_note_copilot')),
+      findsNothing,
+    );
+    final start = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('dialog_start_button')),
+    );
+    expect(start.onPressed, isNotNull);
   });
 
   for (final provider in Provider.optional) {

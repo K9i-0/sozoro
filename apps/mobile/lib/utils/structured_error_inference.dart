@@ -33,9 +33,16 @@ String? inferStructuredErrorCode({
     return 'git_not_available';
   }
 
-  // The auth hints below describe Claude sign-in. Antigravity reports its own
-  // explicit codes; its uncoded errors are shown as written.
-  if (normalized.contains('antigravity')) return null;
+  // The auth hints below describe Claude sign-in. Antigravity and Copilot
+  // report their own explicit codes; uncoded errors are shown as written.
+  if (_containsAny(normalized, const [
+    'antigravity',
+    'github copilot',
+    'copilot cli',
+    'copilot login',
+  ])) {
+    return null;
+  }
 
   if (_containsAny(normalized, const [
     'session expired',

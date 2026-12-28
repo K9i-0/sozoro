@@ -193,6 +193,23 @@ void main() {
       );
     });
 
+    test(
+      'offers a session of several folders only to agents that take them',
+      () {
+        List<Provider> targets({required bool spansFolders}) => handoffTargets(
+          current: Provider.claude,
+          supportsHandoff: true,
+          visibleTabs: const [...all, NewSessionTab.copilot],
+          spansFolders: spansFolders,
+        );
+        expect(targets(spansFolders: false), contains(Provider.copilot));
+        expect(targets(spansFolders: true), [
+          Provider.codex,
+          Provider.antigravity,
+        ]);
+      },
+    );
+
     test('is empty for a Bridge without handoff', () {
       expect(
         handoffTargets(

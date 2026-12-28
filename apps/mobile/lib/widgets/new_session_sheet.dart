@@ -1187,8 +1187,15 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
           (widget.bridge?.supportsProviderCatalog(provider) ?? false));
 
   /// The CLI would work in the first folder of a multi-project only.
-  bool _isProjectTooWideFor(Provider provider) =>
-      _selectedProjectId != null && !provider.takesExtraDirectories;
+  bool _isProjectTooWideFor(Provider provider) {
+    if (_selectedProjectId == null || provider.takesExtraDirectories) {
+      return false;
+    }
+    final project = _workspaceProjectsState.projects
+        .where((p) => p.id == _selectedProjectId)
+        .firstOrNull;
+    return project == null || project.secondaryPaths.isNotEmpty;
+  }
 
   NewSessionParams _buildParams() {
     final path = _pathController.text.trim();

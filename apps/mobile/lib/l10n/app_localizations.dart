@@ -7001,7 +7001,7 @@ abstract class AppLocalizations {
   /// No description provided for @providerSingleFolderOnly.
   ///
   /// In ja, this message translates to:
-  /// **'{provider} は 1 つのフォルダーで動作します。このマルチプロジェクトには別のエージェントを選んでください。'**
+  /// **'{provider} は 1 つのフォルダで動作します。このマルチプロジェクトには別のエージェントを選んでください。'**
   String providerSingleFolderOnly(String provider);
 
   /// No description provided for @newProjectName.

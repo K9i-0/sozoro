@@ -1447,6 +1447,7 @@ class _CodexChatBody extends HookWidget {
                             gitHubSessionMenuItem(context),
                           ...handoffSessionMenuItems(
                             context,
+                            sessionId: sessionId,
                             current: Provider.codex,
                           ),
                           PopupMenuItem(

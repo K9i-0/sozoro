@@ -69,6 +69,15 @@ void main() {
       expect(code, isNull);
     });
 
+    test('does not give Claude sign-in advice for Copilot errors', () {
+      for (final message in [
+        'GitHub Copilot: Authentication failed',
+        'Your token has expired. Run copilot login',
+      ]) {
+        expect(inferStructuredErrorCode(message: message), isNull);
+      }
+    });
+
     test('classifies Claude-specific login text as Claude auth', () {
       final code = inferStructuredErrorCode(
         message:

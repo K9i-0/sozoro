@@ -15,6 +15,7 @@ class FittingSegments<T> extends StatelessWidget {
     required this.selected,
     required this.onSelectionChanged,
     this.multiSelectionEnabled = false,
+    this.showSelectedIcon = false,
   });
 
   final List<SegmentOption<T>> options;
@@ -22,8 +23,14 @@ class FittingSegments<T> extends StatelessWidget {
   final ValueChanged<Set<T>> onSelectionChanged;
   final bool multiSelectionEnabled;
 
+  /// Whether a selected segment has a check mark. Chips show their color only.
+  final bool showSelectedIcon;
+
   /// Horizontal padding [SegmentedButton] puts around a label.
   static const _segmentPadding = 24.0;
+
+  /// The check mark and the gap after it.
+  static const _selectedIconWidth = 26.0;
 
   bool _fits(BuildContext context, double maxWidth) {
     final painter = TextPainter(
@@ -42,7 +49,8 @@ class FittingSegments<T> extends StatelessWidget {
       widest = math.max(widest, painter.width);
     }
     painter.dispose();
-    return (widest + _segmentPadding) * options.length <= maxWidth;
+    final extra = _segmentPadding + (showSelectedIcon ? _selectedIconWidth : 0);
+    return (widest + extra) * options.length <= maxWidth;
   }
 
   void _toggle(T value, bool isSelected) {
@@ -66,7 +74,7 @@ class FittingSegments<T> extends StatelessWidget {
             width: double.infinity,
             child: SegmentedButton<T>(
               multiSelectionEnabled: multiSelectionEnabled,
-              showSelectedIcon: false,
+              showSelectedIcon: showSelectedIcon,
               segments: [
                 for (final option in options)
                   ButtonSegment(
@@ -89,16 +97,22 @@ class FittingSegments<T> extends StatelessWidget {
           runSpacing: 4,
           children: [
             for (final option in options)
-              FilterChip(
-                label: Text(option.label, key: option.labelKey),
-                // The colors of the selected segments.
-                showCheckmark: false,
-                selectedColor: colors.primary,
-                labelStyle: selected.contains(option.value)
-                    ? TextStyle(color: colors.onPrimary)
-                    : null,
-                selected: selected.contains(option.value),
-                onSelected: (value) => _toggle(option.value, value),
+              // Announced like a segment: one of a group, unless several count.
+              MergeSemantics(
+                child: Semantics(
+                  inMutuallyExclusiveGroup: multiSelectionEnabled ? null : true,
+                  child: FilterChip(
+                    label: Text(option.label, key: option.labelKey),
+                    // The colors of the selected segments.
+                    showCheckmark: false,
+                    selectedColor: colors.primary,
+                    labelStyle: selected.contains(option.value)
+                        ? TextStyle(color: colors.onPrimary)
+                        : null,
+                    selected: selected.contains(option.value),
+                    onSelected: (value) => _toggle(option.value, value),
+                  ),
+                ),
               ),
           ],
         );

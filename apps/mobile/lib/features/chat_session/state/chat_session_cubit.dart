@@ -1788,9 +1788,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         return a.messageUuid == b.messageUuid;
       }
       // ACP's replay-only ids cannot identify later live sends.
-      if ((a.messageUuid?.startsWith('antigravity:replay:') == true &&
+      if ((_isAcpReplayId(a.messageUuid) &&
               bClientMessageId?.isNotEmpty == true) ||
-          (b.messageUuid?.startsWith('antigravity:replay:') == true &&
+          (_isAcpReplayId(b.messageUuid) &&
               aClientMessageId?.isNotEmpty == true)) {
         return false;
       }
@@ -3458,6 +3458,11 @@ List<String> updateRecentPeekedFiles(
   final next = [normalized, ...current.where((file) => file != normalized)];
   return next.take(limit).toList();
 }
+
+/// An id the Bridge numbers itself when it replays an ACP history.
+bool _isAcpReplayId(String? id) =>
+    id != null &&
+    Provider.optional.any((p) => id.startsWith('${p.value}:replay:'));
 
 bool _listEquals(List<String> a, List<String> b) {
   if (identical(a, b)) return true;
