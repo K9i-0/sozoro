@@ -82,6 +82,5 @@ After handoff, maintainers may finish bounded fixes themselves and merge with
 attribution, or decline if the integration cost outweighs the value.
 -->
 
-- [ ] I reviewed the complete diff and can explain and maintain this change.
-- [ ] This PR contains no unrelated changes.
+- [ ] The complete diff was checked (by me or an AI agent) and contains no unintended or unrelated changes.
 - [ ] User-facing or breaking changes are documented, or documentation is not applicable.
