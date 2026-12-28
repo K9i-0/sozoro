@@ -2,6 +2,21 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.164.0] - 2026-12-28
+
+### Added
+
+- Add an experimental GitHub Copilot provider, announced as `copilot_v1`. It runs the signed-in GitHub Copilot CLI on the Bridge machine as `copilot --acp`. It covers start, resume with history, streaming, images, approvals, questions, models, reasoning effort, permission modes, slash commands and recent sessions. The Sozoro app does not offer it yet. See `docs/copilot-acp-integration.md` for its scope and limitations (#405, #406).
+
+### Changed
+
+- A handoff to an ACP agent (Antigravity or GitHub Copilot) waits up to two minutes for that agent to be ready before it stops the original session and sends the prompt (#406).
+
+### Fixed
+
+- Keep the original session running when the target of a handoff cannot start, is not ready in time, or is a Copilot session that is stopped while it starts. A message sent to the original session while the target starts also calls the handoff off, for every agent, so that two agents do not work on the same project (#406).
+- Queue Antigravity input until the plan quota resets, instead of treating the quota notice as a normal reply.
+
 ## [1.163.1] - 2026-12-28
 
 ### Changed
