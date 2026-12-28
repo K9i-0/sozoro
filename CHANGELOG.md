@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.247.0] - 2026-12-29
+
+### Added
+
+- Mermaid diagrams in replies and Markdown previews are now drawn as pictures. Tap a diagram to open it full screen and zoom, or switch to its source from the header. Diagrams that cannot be drawn stay as code.
+- GitHub Copilot is available as an experimental agent. With the Copilot CLI installed on the Bridge machine, turn it on under Settings > Agents. Requires Bridge 1.164.0 or later.
+
+### Fixed
+
+- Resuming an Antigravity session after changing the model with "Edit Settings Then Start" now uses the model you picked.
+
 ## [1.246.0] - 2026-12-28
 
 ### Changed
