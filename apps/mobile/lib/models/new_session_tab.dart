@@ -33,6 +33,16 @@ List<NewSessionTab> listedAgents({
     if (!agent.optIn || enabled.contains(agent) || isDetected(agent)) agent,
 ];
 
+/// The agents turned on in settings, without opt-in CLIs that the Bridge does
+/// not detect. Only their switch stays, in [listedAgents].
+List<NewSessionTab> detectedAgents(
+  List<NewSessionTab> enabled, {
+  required bool Function(NewSessionTab agent) isDetected,
+}) => [
+  for (final agent in enabled)
+    if (!agent.optIn || isDetected(agent)) agent,
+];
+
 /// Optional tabs in the saved list are position markers. Their switches, and
 /// the capabilities of the connected Bridge, are independent of that list.
 class SessionTabOrder<T> {

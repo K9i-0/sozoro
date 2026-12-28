@@ -703,11 +703,13 @@ class SettingsCubit extends Cubit<SettingsState> {
   }
 
   void setNewSessionTabs(List<NewSessionTab> tabs) {
-    // The reorder sheet only lists enabled agents. Restore hidden position
-    // markers at their saved indices before persisting the new order.
+    // The reorder sheet only lists enabled agents, and opt-in ones only while
+    // they are detected. Restore hidden position markers at their saved
+    // indices before persisting the new order.
     final order = tabs.toList();
     for (final (index, tab) in state.newSessionTabs.indexed) {
-      if (state.hiddenOptionalProviders.contains(tab) && !order.contains(tab)) {
+      if ((tab.optIn || state.hiddenOptionalProviders.contains(tab)) &&
+          !order.contains(tab)) {
         order.insert(index.clamp(0, order.length), tab);
       }
     }

@@ -23,6 +23,9 @@ class NewSessionOptionsSection extends StatelessWidget {
   final PermissionMode claudePermissionMode;
   final ValueChanged<PermissionMode> onClaudePermissionModeChanged;
   final AcpStartSelection? acp;
+
+  /// Off where a chosen model would have no effect.
+  final bool showAcpModel;
   final ValueChanged<PermissionMode> onAcpPermissionModeChanged;
   final ValueChanged<AcpModelOption> onAcpModelChanged;
   final ValueChanged<String> onAcpThoughtLevelChanged;
@@ -102,6 +105,7 @@ class NewSessionOptionsSection extends StatelessWidget {
     required this.claudePermissionMode,
     required this.onClaudePermissionModeChanged,
     required this.acp,
+    this.showAcpModel = true,
     required this.onAcpPermissionModeChanged,
     required this.onAcpModelChanged,
     required this.onAcpThoughtLevelChanged,
@@ -588,7 +592,7 @@ class NewSessionOptionsSection extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          if (acp != null)
+          if (acp != null && showAcpModel)
             if (acp.modelOption case final option?) ...[
               AcpModelOptionsPanel(
                 provider: provider,

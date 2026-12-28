@@ -20,6 +20,7 @@ import 'package:ccpocket/utils/acp_strings.dart';
 import 'package:ccpocket/widgets/acp_model_options_panel.dart';
 import 'package:ccpocket/widgets/bubbles/error_bubble.dart';
 import 'package:ccpocket/widgets/fitting_segments.dart';
+import 'package:ccpocket/widgets/new_session_sheet.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,6 +59,14 @@ class _Peer {
 
   List<Map<String, dynamic>> of(String type) =>
       sent.where((m) => m['type'] == type).toList();
+
+  void push(Map<String, Object?> message) =>
+      _socket.sendText(jsonEncode(message));
+
+  Future<void> drop() async {
+    await _socket.close();
+    await pumpEventQueue();
+  }
 
   Future<void> announce(
     List<String> capabilities, {
@@ -217,6 +226,110 @@ void main() {
       expect(changes, [Provider.copilot, Provider.copilot]);
       request = await listRequest();
       expect(request['includeProviders'], anyOf(isNull, isEmpty));
+    });
+
+    test('turning it off leaves nothing to start or resume', () async {
+      final settings = await _settings({
+        'settings_show_copilot_tab': true,
+      }, bridge);
+      Map<String, Object?> row(String provider) => {
+        'sessionId': '$provider-1',
+        'provider': provider,
+        'firstPrompt': 'Hello',
+        'created': '2026-12-01T00:00:00Z',
+        'modified': '2026-12-01T00:00:00Z',
+        'gitBranch': 'main',
+        'projectPath': '/repo',
+        'isSidechain': false,
+      };
+      await peer.announce(_copilotBridge);
+      bridge.switchFilter();
+      await pumpEventQueue();
+      final request = peer.of('list_recent_sessions').last;
+      peer.push({
+        for (final key in ['requestId', 'requestScope'])
+          if (request[key] != null) key: request[key],
+        'type': 'recent_sessions',
+        'sessions': [row('copilot'), row('claude')],
+        'hasMore': false,
+      });
+      await pumpEventQueue();
+      List<String?> listed() =>
+          bridge.recentSessions.map((s) => s.provider).toList();
+      expect(listed(), ['copilot', 'claude']);
+
+      await peer.drop();
+      expect(bridge.isConnected, isFalse);
+      for (final provider in ['copilot', 'claude']) {
+        bridge.resumeSession('$provider-1', '/repo', provider: provider);
+      }
+      await pumpEventQueue();
+      List<String?> queued() =>
+          bridge.offlinePendingActions.map((a) => a.provider).toList();
+      expect(queued(), ['copilot', 'claude']);
+      expect(bridge.canStartOrQueueSession(Provider.copilot), isTrue);
+
+      settings.setAgentEnabled(Provider.copilot, false);
+      await pumpEventQueue();
+      expect(bridge.canStartOrQueueSession(Provider.copilot), isFalse);
+      expect(bridge.canStartOrQueueSession(Provider.claude), isTrue);
+      expect(listed(), isNot(contains('copilot')));
+      expect(queued(), ['claude']);
+    });
+
+    test('its pins are kept from a Bridge that predates it', () async {
+      await _settings({'settings_show_copilot_tab': true}, bridge);
+      bridge.setPinnedRecentSessions([
+        (provider: 'copilot', sessionId: 'pinned-copilot'),
+        (provider: 'claude', sessionId: 'pinned-claude'),
+      ]);
+      Future<String> pinRequests() async {
+        bridge.requestPins(
+          seedSessions: [
+            for (final provider in ['copilot', 'claude'])
+              (
+                provider: provider,
+                sessionId: 'pinned-$provider',
+                projectPath: '/repo',
+              ),
+          ],
+          seedProjects: ['/repo'],
+        );
+        bridge.switchFilter();
+        await pumpEventQueue();
+        return jsonEncode([
+          peer.of('get_pins').last,
+          peer.of('list_recent_sessions').last,
+        ]);
+      }
+
+      await peer.announce(['acp_providers_v1', 'pins_v1']);
+      final old = await pinRequests();
+      expect(old, isNot(contains('pinned-copilot')));
+      expect('pinned-claude'.allMatches(old), hasLength(2));
+
+      await peer.announce([..._copilotBridge, 'pins_v1']);
+      expect('pinned-copilot'.allMatches(await pinRequests()), hasLength(2));
+    });
+
+    test('settings name it only while the Bridge detects it', () async {
+      final settings = await _settings({'settings_show_copilot_tab': true});
+      List<Provider> named({required bool detected}) => detectedAgents(
+        settings.state.enabledSessionTabs,
+        isDetected: (agent) => agent != Provider.copilot || detected,
+      );
+      expect(named(detected: true), contains(Provider.copilot));
+      expect(named(detected: false), isNot(contains(Provider.copilot)));
+      expect(named(detected: false), contains(Provider.antigravity));
+
+      // Reordering the others keeps its place.
+      settings.setNewSessionTabs([
+        Provider.copilot,
+        Provider.claude,
+        Provider.codex,
+      ]);
+      settings.setNewSessionTabs([Provider.codex, Provider.claude]);
+      expect(settings.state.newSessionTabs.first, Provider.copilot);
     });
 
     test('a saved choice reaches the Bridge service on start', () async {
@@ -386,6 +499,25 @@ void main() {
     expect(field.enabled, isTrue);
     cubit.reset();
     expect(cubit.state.autoGenerate, isFalse);
+  });
+
+  test('a start keeps the chosen mode while the modes are unknown', () {
+    Object? modeOf(List<PermissionMode>? available) => (jsonDecode(
+      sessionStartMessage(
+        NewSessionParams(
+          projectPath: '/repo',
+          provider: Provider.copilot,
+          acpPermissionMode: PermissionMode.plan,
+        ),
+        autoRename: false,
+        supportsAcpProviders: true,
+        acpPermissionModes: available,
+        requestId: 'r1',
+      ).toJson(),
+    ) as Map)['permissionMode'];
+    expect(modeOf(null), 'plan');
+    expect(modeOf([PermissionMode.plan]), 'plan');
+    expect(modeOf([PermissionMode.defaultMode]), isNull);
   });
 
   test('a stored session can be continued in a terminal, not renamed', () {

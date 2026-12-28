@@ -1278,6 +1278,8 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
 
   void _start() {
     if (widget.multiProjectOnly && _selectedProjectId == null) return;
+    // Also reached from the keyboard, past the disabled button.
+    if (_isProjectTooWideFor(_provider)) return;
     if (!checkSessionProviderAvailability(context, widget.bridge, _provider)) {
       return;
     }
@@ -1429,6 +1431,10 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
               setState(() => _claudePermissionMode = value);
             },
             acp: acp,
+            // A stored Copilot session keeps its model when it is resumed.
+            // It can be changed in the chat.
+            showAcpModel:
+                !(widget.lockProvider && pageProvider == Provider.copilot),
             onAcpPermissionModeChanged: (value) =>
                 setState(() => acp?.selectPermissionMode(value)),
             onAcpModelChanged: (option) =>

@@ -11,6 +11,7 @@ import 'package:ccpocket/services/bridge_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/new_session_sheet.dart';
 import 'package:ccpocket/widgets/preview_badge.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,7 +49,11 @@ class _CatalogBridge extends BridgeService {
 }
 
 class _AcpCatalogBridge extends _CatalogBridge {
-  _AcpCatalogBridge() : super(const []);
+  _AcpCatalogBridge() : super(const []) {
+    setEnabledOptInProviders(
+      Provider.optional.where((provider) => provider.optIn).toSet(),
+    );
+  }
 
   @override
   bool get supportsAcpProviders => true;
@@ -224,6 +229,7 @@ void main() {
   testWidgets('Copilot does not start in a multi-project', (tester) async {
     final bridge = _MultiProjectBridge();
     addTearDown(bridge.dispose);
+    var closed = false;
     await _pumpSheet(
       tester,
       bridge: bridge,
@@ -234,7 +240,7 @@ void main() {
         provider: Provider.claude,
       ),
       visibleTabs: [Provider.claude, Provider.copilot],
-      onResult: (_) {},
+      onResult: (_) => closed = true,
     );
     FilledButton start() => tester.widget<FilledButton>(
       find.byKey(const ValueKey('dialog_start_button')),
@@ -252,7 +258,59 @@ void main() {
     expect(find.byKey(note), findsOneWidget);
     expect(start().onPressed, isNull);
     expect(multi().onPressed, isNull);
+
+    // The keyboard shortcut does not get around it.
+    Future<void> pressStart() async {
+      Focus.of(tester.element(find.byType(PageView))).requestFocus();
+      await tester.pump();
+      // Which one counts depends on the machine that runs the test.
+      for (final modifier in [
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.metaLeft,
+      ]) {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(modifier);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await pressStart();
+    expect(closed, isFalse);
+    await tester.tap(find.byKey(const ValueKey('new_session_tab_claude')));
+    await tester.pumpAndSettle();
+    await pressStart();
+    expect(closed, isTrue);
   });
+
+  for (final provider in Provider.optional) {
+    testWidgets('resuming a ${provider.value} session offers what it applies', (
+      tester,
+    ) async {
+      final bridge = _AcpCatalogBridge();
+      addTearDown(bridge.dispose);
+      await _pumpSheet(
+        tester,
+        bridge: bridge,
+        initialParams: NewSessionParams(
+          projectPath: '/repo',
+          provider: provider,
+        ),
+        visibleTabs: [provider],
+        lockProvider: true,
+        onResult: (_) {},
+      );
+      final id = provider.value;
+      expect(
+        find.byKey(ValueKey('dialog_${id}_permission_mode')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('dialog_${id}_settings')),
+        provider == Provider.copilot ? findsNothing : findsOneWidget,
+      );
+    });
+  }
 
   testWidgets('Copilot starts in a multi-project of one folder', (
     tester,

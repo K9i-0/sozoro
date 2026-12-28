@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -243,7 +244,7 @@ class BridgeService implements BridgeServiceBase {
   /// Revalidate a provider already selected in a sheet or recent session.
   /// Disconnection clears capabilities, but starts and resumes can be queued.
   bool canStartOrQueueSession(Provider provider) =>
-      !isConnected || supportsProvider(provider);
+      _isTurnedOn(provider) && (!isConnected || supportsProvider(provider));
 
   /// The optional CLIs to offer: detected by the Bridge and, for opt-in ones,
   /// turned on in settings. A running session needs only [supportsProvider].
@@ -254,6 +255,13 @@ class BridgeService implements BridgeServiceBase {
   bool offersProvider(Provider provider) =>
       supportsProvider(provider) && _isTurnedOn(provider);
 
+  /// A Bridge that predates an opt-in CLI rejects a whole list request that
+  /// names one of its sessions.
+  bool _canListPinsOf(String value) {
+    final provider = Provider.fromValue(value);
+    return provider == null || !provider.optIn || offersProvider(provider);
+  }
+
   Set<Provider> _enabledOptInProviders = const {};
 
   bool _isTurnedOn(Provider provider) =>
@@ -263,10 +271,42 @@ class BridgeService implements BridgeServiceBase {
   /// are not listed and the Bridge is not asked to start it for its models.
   void setEnabledOptInProviders(Set<Provider> providers) {
     if (setEquals(providers, _enabledOptInProviders)) return;
+    final turnedOff = _enabledOptInProviders.difference(providers);
     _enabledOptInProviders = Set.unmodifiable(providers);
+    if (turnedOff.isNotEmpty) {
+      _hideStoredSessionsOf(turnedOff);
+      unawaited(_dropQueuedStartsOfTurnedOffProviders());
+    }
     if (!isConnected) return;
     _updateProviderCatalogs(const {});
     _publishProviderAvailability();
+  }
+
+  /// Without waiting for a new list, which needs a connection.
+  void _hideStoredSessionsOf(Set<Provider> providers) {
+    bool isHidden(RecentSession session) =>
+        providers.contains(Provider.fromValue(session.provider));
+    if (!_visibleRecentSessions.any(isHidden)) return;
+    _recentSessions = _recentSessions.whereNot(isHidden).toList();
+    _pinnedRecentExtras = _pinnedRecentExtras.whereNot(isHidden).toList();
+    _publishRecentSessions();
+  }
+
+  Future<void> _dropQueuedStartsOfTurnedOffProviders() async {
+    await _ensureOfflineQueueRestored();
+    if (_disposed) return;
+    bool matches(ClientMessage message) {
+      final provider = message.providerToStart;
+      return provider != null && !_isTurnedOn(provider);
+    }
+
+    if (!_messageQueue.any(matches) && !_flushingMessageQueue.any(matches)) {
+      return;
+    }
+    _messageQueue.removeWhere(matches);
+    _flushingMessageQueue.removeWhere(matches);
+    _publishOfflinePendingActions();
+    await _persistOfflinePendingMessages();
   }
 
   /// A CLI was added/removed, or the first page was requested before the
@@ -2724,6 +2764,13 @@ class BridgeService implements BridgeServiceBase {
         (_protocolCompatibility?.isCompatible ?? false)) {
       message = message.forLegacyAntigravityStart();
     }
+    if (message.type == 'get_pins' &&
+        (_protocolCompatibility?.isCompatible ?? false)) {
+      message = message.withoutPinSeedsOf({
+        for (final provider in Provider.optional)
+          if (provider.optIn && !supportsProvider(provider)) provider,
+      });
+    }
     if (message.type == 'input' &&
         (_inputBridgeIdentity == null ||
             message.originBridgeInstanceId != _inputBridgeIdentity)) {
@@ -4222,10 +4269,7 @@ class BridgeService implements BridgeServiceBase {
         extra.pinnedOnly || (requestScope != 'project' && (offset ?? 0) == 0)
         ? [
             for (final pin in _pinnedRecentSessionRefs)
-              if (_isTurnedOn(
-                Provider.fromValue(pin.provider) ?? Provider.claude,
-              ))
-                pin,
+              if (_canListPinsOf(pin.provider)) pin,
           ]
         : const <RecentSessionRef>[];
     final projectFilters = requestScope != 'project' && projectPath == null

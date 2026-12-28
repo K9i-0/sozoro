@@ -7357,6 +7357,32 @@ class ClientMessage {
     });
   }
 
+  /// The agent this message asks the Bridge to start or resume, if any.
+  Provider? get providerToStart => switch (type) {
+    'start' ||
+    'resume_session' => Provider.fromValue(_json['provider'] as String?),
+    'handoff_session' => Provider.fromValue(_json['target'] as String?),
+    _ => null,
+  };
+
+  /// For a Bridge that does not know [providers] and would reject the whole
+  /// request because of their pins.
+  ClientMessage withoutPinSeedsOf(Set<Provider> providers) {
+    final seed = _json['seed'];
+    if (providers.isEmpty || seed is! Map) return this;
+    final names = {for (final provider in providers) provider.value};
+    final sessions = seed['sessions'] as List;
+    final kept = [
+      for (final pin in sessions)
+        if (!names.contains((pin as Map)['provider'])) pin,
+    ];
+    if (kept.length == sessions.length) return this;
+    return ClientMessage._({
+      ..._json,
+      'seed': {...seed, 'sessions': kept},
+    });
+  }
+
   /// Read outbox identity and previews without encoding large binary
   /// payloads to JSON again. These local fields add nothing to the wire.
   String? get inputClientId =>

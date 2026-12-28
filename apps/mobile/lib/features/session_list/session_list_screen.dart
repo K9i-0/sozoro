@@ -162,7 +162,9 @@ PermissionMode? _acpStartMode(
       available: available,
     );
   }
-  return available?.contains(params.permissionMode) == true
+  // The modes are unknown while disconnected. Send the chosen one then, so
+  // that a queued start does not run in a looser mode; the Bridge checks it.
+  return available == null || available.contains(params.permissionMode)
       ? params.permissionMode
       : null;
 }
@@ -1973,7 +1975,10 @@ class _SessionListScreenState extends State<SessionListScreen>
         lockProvider: true,
       );
       if (edited == null || !mounted) return;
-      await _sessionStartDefaultsStore.save(edited);
+      // The sheet does not offer Copilot's model here, so it has none to save.
+      if (edited.provider != Provider.copilot) {
+        await _sessionStartDefaultsStore.save(edited);
+      }
       _trackPendingClaudeDefaultsCorrection(edited);
       await _saveProjectCodexProfileFromParams(edited);
       if (!mounted) return;

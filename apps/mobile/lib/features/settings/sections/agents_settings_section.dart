@@ -38,6 +38,10 @@ class AgentsSettingsSection extends StatelessWidget {
     final sessions = context.watch<SessionListCubit?>();
     final hasSessionOptions = visibility.codexEnabled;
     final bridge = _maybeBridge(context);
+    final usable = detectedAgents(
+      agents,
+      isDetected: (agent) => bridge?.supportsProvider(agent) ?? false,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -94,10 +98,10 @@ class AgentsSettingsSection extends StatelessWidget {
                 child: SettingsNavTile(
                   icon: Icons.tab_rounded,
                   title: Text(l.settingsNewSessionTabs),
-                  subtitle: agents.map((t) => t.localizedLabel(l)).join(', '),
+                  subtitle: usable.map((t) => t.localizedLabel(l)).join(', '),
                   onTap: () => showNewSessionTabsBottomSheet(
                     context: context,
-                    current: agents,
+                    current: usable,
                     onChanged: cubit.setNewSessionTabs,
                   ),
                 ),
@@ -108,10 +112,10 @@ class AgentsSettingsSection extends StatelessWidget {
                 key: const ValueKey('enabled_models_tile'),
                 icon: Icons.checklist_rounded,
                 title: Text(l.settingsEnabledModels),
-                subtitle: _enabledModelsSummary(l, agents, state),
+                subtitle: _enabledModelsSummary(l, usable, state),
                 onTap: () => showEnabledModelsBottomSheet(
                   context: context,
-                  agents: agents,
+                  agents: usable,
                   initialEnabledByProvider: state.enabledModelsByProvider,
                   bridge: _maybeBridge(context),
                   onSaved: (updated) {

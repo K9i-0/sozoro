@@ -89,6 +89,12 @@ class SessionLinkCubit extends Cubit<SessionLinkState> {
       case SessionLinkResolutionStatus.recent:
         final recentSession = resolution.recentSession;
         if (recentSession == null) return false;
+        // Its agent may have been turned off since the link was made.
+        final provider = Provider.fromValue(recentSession.provider);
+        if (provider != null && !_bridge.canStartOrQueueSession(provider)) {
+          emit(const SessionLinkState.unavailable());
+          return true;
+        }
         await _resume(recentSession);
         return true;
       case SessionLinkResolutionStatus.unavailable:
