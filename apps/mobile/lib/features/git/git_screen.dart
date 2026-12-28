@@ -1280,8 +1280,13 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-/// The Bridge asks the agent of the session to write the commit message.
+/// The Bridge asks the agent of the session to write the commit message, and
+/// rejects the request once that session has stopped.
 bool _writesCommitMessages(BridgeService bridge, String? sessionId) {
   final session = bridge.sessions.where((s) => s.id == sessionId).firstOrNull;
-  return Provider.fromValue(session?.provider)?.writesCommitMessages ?? true;
+  if (session == null) {
+    // The list is empty while disconnected, which says nothing about it.
+    return sessionId == null || !bridge.isConnected;
+  }
+  return Provider.fromValue(session.provider)?.writesCommitMessages ?? true;
 }

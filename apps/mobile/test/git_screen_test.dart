@@ -360,6 +360,33 @@ void main() {
       );
     }
 
+    testWidgets('a commit asks for a message once the session has stopped', (
+      tester,
+    ) async {
+      final bridge = _SessionMockBridgeService(Provider.copilot)
+        ..mockDiff = _multiFileDiff;
+      bridge.send(
+        ClientMessage.gitStage('/tmp/project', files: ['file_a.dart']),
+      );
+      addTearDown(bridge.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          const GitScreen(projectPath: '/tmp/project', sessionId: 'stopped'),
+          bridge: bridge,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Staged'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('commit_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('commit_message_field')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('auto_generate_switch')), findsNothing);
+    });
+
     testWidgets('shows unstage all button in staged tab', (tester) async {
       final bridge = MockBridgeService()..mockDiff = _multiFileDiff;
       bridge.send(
