@@ -30,8 +30,15 @@ import {
 import {
   AntigravityProcess,
   type AntigravitySettings,
-  type AntigravityStartOptions,
 } from "./antigravity-process.js";
+import {
+  acpProvider,
+  isAcpProcess,
+  isAcpProvider,
+  providerLabel,
+  type AcpLaunchOptions,
+  type AcpProcess,
+} from "./acp-provider-registry.js";
 import { trimAntigravityTranscript } from "./antigravity-transcript.js";
 import { generatedImageResultPaths } from "./antigravity-images.js";
 import type {
@@ -115,7 +122,7 @@ export interface SessionInfo {
   launchedBy?: "bot" | "session";
   /** All provider roots, including ad-hoc roots outside a saved project. */
   additionalRoots?: string[];
-  process: SdkProcess | CodexProcess | AntigravityProcess;
+  process: SdkProcess | CodexProcess | AcpProcess;
   provider: Provider;
   history: ServerMessage[];
   historyEntries: HistoryEntry[];
@@ -246,13 +253,7 @@ export interface QueuedSessionInput extends QueuedInputItem {
   attachments?: MediaAttachmentInput[];
 }
 
-export function providerLabel(provider: Provider): string {
-  return provider === "codex"
-    ? "Codex"
-    : provider === "antigravity"
-      ? "Antigravity"
-      : "Claude";
-}
+export { providerLabel } from "./acp-provider-registry.js";
 
 export interface SessionSummary {
   id: string;
@@ -782,7 +783,7 @@ export class SessionManager {
     provider?: Provider,
     codexOptions?: CodexStartOptions,
     creationOptions?: SessionCreationOptions,
-    antigravityOptions?: AntigravityStartOptions,
+    acpOptions?: AcpLaunchOptions,
   ): string {
     if (worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath) {
       // Creating a worktree can take minutes. Callers create it with
@@ -804,9 +805,9 @@ export class SessionManager {
     const proc =
       effectiveProvider === "codex"
         ? new CodexProcess()
-        : effectiveProvider === "antigravity"
-          ? new AntigravityProcess()
-          : new SdkProcess();
+        : effectiveProvider === "claude"
+          ? new SdkProcess()
+          : new (acpProvider(effectiveProvider).Process)();
     // Probes build their own processes and stay on the Bridge environment.
     proc.sessionEnvResolver = resolveSessionEnv;
     const messageDelivery: ProcessMessageDeliveryState = {
@@ -850,7 +851,7 @@ export class SessionManager {
       process: proc,
       provider: effectiveProvider,
       additionalRoots: effectiveCodexOptions?.additionalWritableRoots ??
-        antigravityOptions?.additionalDirectories ?? options?.additionalDirectories,
+        acpOptions?.additionalDirectories ?? options?.additionalDirectories,
       history: [],
       historyEntries: [],
       historyRevision: 0,
@@ -876,8 +877,8 @@ export class SessionManager {
       // can return it immediately (before the SDK sends a system/result event).
       // A fork gets a new provider id from system/init instead.
       claudeSessionId:
-        effectiveProvider === "antigravity"
-          ? antigravityOptions?.sessionId
+        isAcpProvider(effectiveProvider)
+          ? acpOptions?.sessionId
           : options?.forkSession
             ? undefined
             : (options?.sessionId ??
@@ -1093,7 +1094,7 @@ export class SessionManager {
               msg = { ...msg, toolName: cachedName };
             }
           }
-        } else if (effectiveProvider === "antigravity") {
+        } else if (isAcpProvider(effectiveProvider)) {
           if (msg.type === "system" && "sessionId" in msg && msg.sessionId) {
             session.claudeSessionId = msg.sessionId;
             this.saveWorktreeMapping(session);
@@ -1361,7 +1362,7 @@ export class SessionManager {
     proc.on("message", (msg) => {
       const event = {
         message: msg,
-        replaying: proc instanceof AntigravityProcess && proc.isReplaying,
+        replaying: isAcpProcess(proc) && proc.isReplaying,
       };
       if (processingAsyncProcessMessage) {
         pendingProcessMessages.push(event);
@@ -1399,7 +1400,7 @@ export class SessionManager {
       }
     });
 
-    if (proc instanceof AntigravityProcess) {
+    if (isAcpProcess(proc)) {
       proc.on("background_wait_changed", () => {
         if (this.sessions.get(id) === session) this.onSessionUpdated?.(id);
       });
@@ -1408,6 +1409,8 @@ export class SessionManager {
         session.name = title;
         this.onSessionUpdated?.(session.id);
       });
+    }
+    if (proc instanceof AntigravityProcess) {
       proc.on("compaction", (record) => {
         if (this.sessions.get(id) !== session) return;
         const providerSessionId = session.claudeSessionId ?? proc.sessionId;
@@ -1575,7 +1578,7 @@ export class SessionManager {
             ? { ...effectiveCodexOptions, sessionTools }
             : effectiveCodexOptions,
         );
-      } else if (proc instanceof AntigravityProcess) {
+      } else if (isAcpProcess(proc)) {
         const relay = launchedWorker && !this.sessionToolRelay?.isReady
           ? this.workerRelay : this.sessionToolRelay;
         const relayed = sessionTools
@@ -1585,14 +1588,14 @@ export class SessionManager {
         if (relayed) this.sessionToolTokens.set(id, relayed.token);
         else if (sessionTools && this.sessionToolRelay) {
           console.warn(
-            `[session] Session tool relay is not ready; Antigravity session ${id} starts without the session tools`,
+            `[session] Session tool relay is not ready; ${providerLabel(effectiveProvider)} session ${id} starts without the session tools`,
           );
         }
         proc.start(
           effectiveCwd,
           relayed
-            ? { ...antigravityOptions, sessionToolServer: relayed.server }
-            : { ...antigravityOptions, sessionToolServer: questionOnlyServer() },
+            ? { ...acpOptions, sessionToolServer: relayed.server }
+            : { ...acpOptions, sessionToolServer: questionOnlyServer() },
         );
       } else {
         proc.start(
@@ -1950,7 +1953,7 @@ export class SessionManager {
         session.process.status === "idle"
       );
     }
-    if (session.process instanceof AntigravityProcess) {
+    if (isAcpProcess(session.process)) {
       // Also false while a plan waits for review.
       return (
         session.process.isRunning &&
@@ -1993,7 +1996,7 @@ export class SessionManager {
     if (session.process instanceof SdkProcess) {
       return session.process.isRunning !== false && session.process.isTurnActive;
     }
-    if (session.process instanceof AntigravityProcess) {
+    if (isAcpProcess(session.process)) {
       return (
         session.process.isRunning &&
         !session.process.isReplaying &&
@@ -2052,7 +2055,7 @@ export class SessionManager {
       // Without a running turn `steerInput` would start one.
       if (!session.process.isTurnActive) return false;
       session.process.steerInput(text);
-    } else if (session.process instanceof AntigravityProcess) {
+    } else if (isAcpProcess(session.process)) {
       // A prompt sent during a turn joins it.
       if (!session.process.sendInput(text)) return false;
     } else {
@@ -2094,7 +2097,7 @@ export class SessionManager {
           return { ok: false, error: "Session is not running a turn." };
         }
         session.process.steerInput(text, images);
-      } else if (session.process instanceof AntigravityProcess) {
+      } else if (isAcpProcess(session.process)) {
         if (
           !session.process.isRunning ||
           session.process.isReplaying ||
@@ -2109,7 +2112,7 @@ export class SessionManager {
           return await delivery ? { ok: true } : { ok: false, error: "Image steer rejected." };
         }
         if (!session.process.sendInput(text)) {
-          return { ok: false, error: "Antigravity session is not running." };
+          return { ok: false, error: `${providerLabel(session.provider)} session is not running.` };
         }
       } else {
         return { ok: false, error: "No active session process." };
@@ -2127,12 +2130,12 @@ export class SessionManager {
   private acceptsWorkerImages(session: SessionInfo): boolean {
     return session.process instanceof CodexProcess ||
       session.process instanceof SdkProcess ||
-      (session.process instanceof AntigravityProcess && session.process.supportsImages);
+      (isAcpProcess(session.process) && session.process.supportsImages);
   }
 
   /** Record `text` as a prompt and start a turn with it. */
   private startAgentTurn(session: SessionInfo, text: string, images?: WorkerImages): number | undefined {
-    if (session.process instanceof AntigravityProcess) {
+    if (isAcpProcess(session.process)) {
       session.process.flushPendingOutput();
     }
     const userMsg = {
@@ -2150,7 +2153,7 @@ export class SessionManager {
     if (session.process instanceof CodexProcess) {
       if (images && !session.process.isWaitingForInput) return;
       session.process.sendInputStructured(text, images ? { images } : {});
-    } else if (session.process instanceof AntigravityProcess) {
+    } else if (isAcpProcess(session.process)) {
       if (images) {
         if (!session.process.sendInput(text, images)) return;
       } else session.process.sendInput(text);
@@ -2316,7 +2319,7 @@ export class SessionManager {
       gitBranch: session.gitBranch,
       lastMessage: this.extractLastMessage(session),
       ...backgroundTaskCounts(session.backgroundTasks),
-      ...(session.process instanceof AntigravityProcess && session.process.waitingForBackground
+      ...(isAcpProcess(session.process) && session.process.waitingForBackground
         ? { waitingForBackground: true }
         : {}),
       worktreePath: session.worktreePath,
@@ -2621,7 +2624,7 @@ export class SessionManager {
 
     // ACP replays numbered turns. Live decisions carry separate client ids
     // and must never be consumed as text echoes of those earlier turns.
-    if (session.provider === "antigravity") return false;
+    if (isAcpProvider(session.provider)) return false;
 
     if (session.provider === "claude" && !existingUuid && incomingUuid) {
       return true;
@@ -3015,10 +3018,10 @@ export class SessionManager {
         });
       } else if (session.process instanceof SdkProcess) {
         session.process.steerInput(input.text, input.images);
-      } else if (session.process instanceof AntigravityProcess) {
+      } else if (isAcpProcess(session.process)) {
         // A prompt sent during a turn joins it.
         if (!session.process.sendInput(input.text, input.images, input.attachments)) {
-          return { ok: false, error: "Antigravity session is not running." };
+          return { ok: false, error: `${providerLabel(session.provider)} session is not running.` };
         }
       } else {
         return { ok: false, error: "No active session process." };
@@ -3101,7 +3104,7 @@ export class SessionManager {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       reset = await Promise.race([
-        session.process instanceof AntigravityProcess
+        isAcpProcess(session.process)
           ? Promise.resolve(undefined)
           : session.process.readUsageLimitResetAt(),
         new Promise<never>((_, reject) => {
@@ -3153,7 +3156,7 @@ export class SessionManager {
       if (session.process.isTurnActive || session.process.status !== "idle") {
         return;
       }
-    } else if (session.process instanceof AntigravityProcess) {
+    } else if (isAcpProcess(session.process)) {
       // Also false while a plan waits for review.
       if (!session.process.isWaitingForInput) return;
     } else {
@@ -3181,7 +3184,7 @@ export class SessionManager {
         skills: queued.skills,
         mentions: queued.mentions,
       });
-    } else if (session.process instanceof AntigravityProcess) {
+    } else if (isAcpProcess(session.process)) {
       session.process.sendInput(queued.text, queued.images, queued.attachments);
     } else if (queued.images && queued.images.length > 0) {
       session.process.dispatchInputWithImages(queued.text, queued.images);
@@ -3318,8 +3321,8 @@ export class SessionManager {
   ): Promise<{ text: string }> {
     const session = this.sessions.get(id);
     if (!session) throw new Error(`Session ${id} not found`);
-    if (session.process instanceof AntigravityProcess) {
-      throw new Error("Rewind is not supported for Antigravity sessions");
+    if (isAcpProcess(session.process)) {
+      throw new Error(`Rewind is not supported for ${providerLabel(session.provider)} sessions`);
     }
     if (session.status !== "idle") {
       throw new Error("Cannot rewind while the agent is running");

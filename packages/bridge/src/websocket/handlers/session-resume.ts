@@ -6,10 +6,8 @@ import {
   isCodexThreadWriterConflict,
   type CodexStartOptions,
 } from "../../codex-process.js";
-import {
-  AntigravityProcess,
-  AntigravityStartError,
-} from "../../antigravity-process.js";
+import { acpProvider, isAcpProcess, isAcpProvider } from "../../acp-provider-registry.js";
+import { AntigravityStartError } from "../../antigravity-process.js";
 import type { ClientMessage } from "../../parser.js";
 import {
   getSessionHistory,
@@ -174,21 +172,22 @@ export async function handleResumeSession(
       }
     });
   };
-  if (provider === "antigravity") {
+  if (isAcpProvider(provider)) {
+    const adapter = acpProvider(provider);
     const live = server.sessionManager
       .list()
       .find(
         (candidate) =>
-          candidate.provider === "antigravity" &&
+          candidate.provider === provider &&
           candidate.claudeSessionId === msg.sessionId,
       );
     const liveSession = live ? server.sessionManager.get(live.id) : undefined;
     const reusable =
-      liveSession?.process instanceof AntigravityProcess &&
+      isAcpProcess(liveSession?.process) &&
       liveSession.process.isRunning;
     // An exited process stays listed until eviction; replace it.
     if (liveSession && !reusable) server.sessionManager.destroy(liveSession.id);
-    const remembered = server.antigravityStore.get(msg.sessionId);
+    const { name, ...remembered } = adapter.resumeOptions(server, msg.sessionId) ?? {};
     const wtMapping = server.worktreeStore.get(msg.sessionId);
     let effectiveResumeProjectPath = resumeProjectPath;
     let worktreeOpts: WorktreeOptions | undefined;
@@ -221,18 +220,16 @@ export async function handleResumeSession(
         {},
         undefined,
         worktreeOpts,
-        "antigravity",
+        provider,
         undefined,
         undefined,
         {
+          ...remembered,
           sessionId: msg.sessionId,
           // `session/load` starts on the agent default, so put back the
           // model and mode the conversation last ran on.
-          model: msg.model ?? remembered?.model,
-          permissionMode: msg.permissionMode ?? remembered?.permissionMode,
-          modeBeforePlan: remembered?.modeBeforePlan,
-          compactions: remembered?.compactions,
-          permissionGrants: remembered?.permissionGrants,
+          model: msg.model ?? remembered.model,
+          permissionMode: msg.permissionMode ?? remembered.permissionMode,
           // Roots outside the allowed folders are left out.
           additionalDirectories: normalizeAdditionalWritableRoots(
             server,
@@ -241,14 +238,14 @@ export async function handleResumeSession(
           ).roots,
         },
       );
-    if (!reusable && remembered?.name) {
-      server.sessionManager.renameSession(sessionId, remembered.name);
+    if (!reusable && name) {
+      server.sessionManager.renameSession(sessionId, name);
     }
     const resumed = server.sessionManager.get(sessionId);
     try {
       // `session/load` replays the conversation into history before
       // the client asks for it.
-      if (resumed?.process instanceof AntigravityProcess) {
+      if (isAcpProcess(resumed?.process)) {
         await resumed.process.waitUntilReady();
         await server.sessionManager.waitForPendingMessages(sessionId);
       }
@@ -264,7 +261,7 @@ export async function handleResumeSession(
         type: "error",
         sessionId: msg.sessionId,
         requestId: msg.resumeRequestId,
-        message: `Failed to restore Antigravity session: ${errorMessageOf(err)}`,
+        message: `Failed to restore ${adapter.label} session: ${errorMessageOf(err)}`,
         ...(err instanceof AntigravityStartError && err.errorCode
           ? { errorCode: err.errorCode }
           : {}),
@@ -282,7 +279,7 @@ export async function handleResumeSession(
         provider,
         projectPath: resumeProjectPath,
         session: resumed,
-        permissionMode: resumed?.process instanceof AntigravityProcess
+        permissionMode: isAcpProcess(resumed?.process)
           ? resumed.process.permissionMode
           : msg.permissionMode,
         resumeRequestId: msg.resumeRequestId,

@@ -1,7 +1,7 @@
 import { WebSocket } from "ws";
 import { SdkProcess } from "../../sdk-process.js";
 import { CodexProcess } from "../../codex-process.js";
-import { AntigravityProcess } from "../../antigravity-process.js";
+import type { AcpProcess } from "../../acp-provider-registry.js";
 import type { ClientMessage } from "../../parser.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
 import { sendToolActionError } from "../file-access.js";
@@ -22,7 +22,7 @@ export async function handleApprove(
   }
   if (session.provider !== "claude") {
     const handled = (
-      session.process as CodexProcess | AntigravityProcess
+      session.process as CodexProcess | AcpProcess
     ).approve(msg.id);
     if (handled === false) {
       sendToolActionError(
@@ -126,7 +126,7 @@ export async function handleApproveAlways(
   }
   if (session.provider !== "claude") {
     const handled = (
-      session.process as CodexProcess | AntigravityProcess
+      session.process as CodexProcess | AcpProcess
     ).approveAlways(
       msg.id,
     );
@@ -163,7 +163,7 @@ export async function handleReject(
   }
   if (session.provider !== "claude") {
     const handled = (
-      session.process as CodexProcess | AntigravityProcess
+      session.process as CodexProcess | AcpProcess
     ).reject(
       msg.id,
       msg.message,
@@ -204,7 +204,7 @@ export async function handleAnswer(
   }
   if (session.provider !== "claude") {
     const handled = (
-      session.process as CodexProcess | AntigravityProcess
+      session.process as CodexProcess | AcpProcess
     ).answer(
       msg.toolUseId,
       msg.result,

@@ -3,6 +3,7 @@ import { WebSocket } from "ws";
 import type { QueuedSessionInput, SessionInfo } from "../../session.js";
 import { SdkProcess } from "../../sdk-process.js";
 import { CodexProcess } from "../../codex-process.js";
+import { isAcpProcess, providerLabel } from "../../acp-provider-registry.js";
 import { AntigravityProcess } from "../../antigravity-process.js";
 import { summarizeMediaAttachments } from "../../media-attachments.js";
 import type {
@@ -151,11 +152,7 @@ async function deliverUserInput(
     }
     return unavailable("No active session. Send 'start' first.");
   }
-  const provider = {
-    claude: "Claude",
-    codex: "Codex",
-    antigravity: "Antigravity",
-  }[session.provider];
+  const provider = providerLabel(session.provider);
   const stopped = `${provider} session is not running. Start it again.`;
   const text = msg.text;
   const baseSeq = msg.baseSeq;
@@ -179,7 +176,7 @@ async function deliverUserInput(
     if (!image) return unavailable("The selected gallery image is unavailable.");
     images = [image];
   }
-  if (session.process instanceof AntigravityProcess) {
+  if (isAcpProcess(session.process)) {
     if (session.process.isReplaying) {
       await session.process.waitUntilReady().catch(() => {});
     }
@@ -278,10 +275,10 @@ async function deliverUserInput(
       ? (session.process as Partial<Pick<SdkProcess, "isTurnActive">>)
           .isTurnActive
       : undefined;
-  // Antigravity steers the running turn when it gets a prompt, so a
+  // ACP steers the running turn when it gets a prompt, so a
   // message is held back only when the client asks for a delivery.
   const turnActive =
-    session.process instanceof AntigravityProcess
+    isAcpProcess(session.process)
       ? session.process.isTurnActive
       : session.provider === "codex"
       ? !session.process.isWaitingForInput
@@ -411,7 +408,7 @@ async function deliverUserInput(
     }
   }
 
-  if (session.process instanceof AntigravityProcess) {
+  if (isAcpProcess(session.process)) {
     const accepted = session.process.sendInput(
       text,
       images.length > 0 ? images : undefined,

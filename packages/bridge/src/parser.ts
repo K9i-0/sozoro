@@ -114,7 +114,12 @@ export interface AutoReviewMetadata {
   [key: string]: unknown;
 }
 
-export type Provider = "claude" | "codex" | "antigravity";
+const PROVIDERS = ["claude", "codex", "antigravity"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+export function isProvider(value: unknown): value is Provider {
+  return isEnum(value, PROVIDERS);
+}
 
 export type CodexGoalStatus =
   | "active"
@@ -489,7 +494,7 @@ export type ClientMessage =
        * Bridges ignore it.
        */
       pinnedSessions?: Array<{
-        provider: "claude" | "codex" | "antigravity";
+        provider: Provider;
         sessionId: string;
       }>;
       /**
@@ -2098,7 +2103,6 @@ export function normalizeToolResultContent(
   return typeof content === "string" ? content : String(content ?? "");
 }
 
-const PROVIDERS = ["claude", "codex", "antigravity"] as const;
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 const PERMISSION_MODES = [
   "default",
@@ -2296,12 +2300,7 @@ function isValidRecentPinnedSessions(value: unknown): boolean {
   return value.every((pin) => {
     if (!pin || typeof pin !== "object") return false;
     const { provider, sessionId } = pin as Record<string, unknown>;
-    return (
-      (provider === "claude" ||
-        provider === "codex" ||
-        provider === "antigravity") &&
-      isNonEmptyString(sessionId)
-    );
+    return isProvider(provider) && isNonEmptyString(sessionId);
   });
 }
 const GALLERY_MAX_PROJECT_PATH_LENGTH = 4096;
@@ -2734,13 +2733,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
           typeof msg.sessionId !== "string"
         )
           return null;
-        if (
-          msg.provider !== undefined &&
-          msg.provider !== "claude" &&
-          msg.provider !== "codex" &&
-          msg.provider !== "antigravity"
-        )
-          return null;
+        if (!isOptionalEnum(msg.provider, PROVIDERS)) return null;
         break;
       case "list_recent_sessions":
         if (
@@ -2790,13 +2783,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
             msg.requestId.length > RECENT_SESSIONS_MAX_REQUEST_ID_LENGTH)
         )
           return null;
-        if (
-          msg.provider !== undefined &&
-          msg.provider !== "claude" &&
-          msg.provider !== "codex" &&
-          msg.provider !== "antigravity"
-        )
-          return null;
+        if (!isOptionalEnum(msg.provider, PROVIDERS)) return null;
         if (
           msg.namedOnly !== undefined &&
           typeof msg.namedOnly !== "boolean"

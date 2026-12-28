@@ -1,7 +1,7 @@
 import { WebSocket } from "ws";
 import { SdkProcess } from "../../sdk-process.js";
 import { CodexProcess, type CodexStartOptions } from "../../codex-process.js";
-import { AntigravityProcess } from "../../antigravity-process.js";
+import { acpProvider, isAcpProcess, isAcpProvider } from "../../acp-provider-registry.js";
 import type { ClientMessage } from "../../parser.js";
 import { worktreeExists } from "../../worktree.js";
 import {
@@ -416,7 +416,7 @@ export async function handleSetPermissionMode(
       });
     return;
   }
-  if (session.process instanceof AntigravityProcess) {
+  if (isAcpProcess(session.process)) {
     session.process.setPermissionMode(msg.mode).catch((err) => {
       // Modes differ per account: auto needs the OS terminal sandbox.
       server.send(ws, {
@@ -490,11 +490,11 @@ export async function handleSetSandboxMode(
     });
     return;
   }
-  if (session.provider === "antigravity") {
+  if (isAcpProvider(session.provider)) {
     server.send(ws, {
       type: "error",
       sessionId: msg.sessionId,
-      message: "Sandbox mode cannot be changed for Antigravity sessions.",
+      message: `Sandbox mode cannot be changed for ${acpProvider(session.provider).label} sessions.`,
       errorCode: "set_sandbox_mode_rejected",
     });
     return;

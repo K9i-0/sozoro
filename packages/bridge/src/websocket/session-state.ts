@@ -6,6 +6,7 @@ import type {
 } from "../session.js";
 import { SdkProcess, type StartOptions } from "../sdk-process.js";
 import { CodexProcess } from "../codex-process.js";
+import { isAcpProvider } from "../acp-provider-registry.js";
 import { AntigravityProcess } from "../antigravity-process.js";
 import type { Provider, ServerMessage } from "../parser.js";
 import {
@@ -215,8 +216,8 @@ export async function prepareInitialPrompt(
   sessionId: string,
   text: string,
 ): Promise<{ text: string; skills: Array<{ name: string; path: string }> }> {
-  // Antigravity has no skill catalog to translate triggers against.
-  if (provider === "antigravity") return { text, skills: [] };
+  // ACP providers have no skill catalog to translate triggers against.
+  if (isAcpProvider(provider)) return { text, skills: [] };
   if (!hasForeignSkillTrigger(text, provider)) return { text, skills: [] };
   const deadline = Date.now() + INITIAL_PROMPT_SKILL_WAIT_MS;
   let catalog = catalogFromCachedCommands(

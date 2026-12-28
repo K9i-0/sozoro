@@ -1474,7 +1474,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       const bridge = new BridgeWebSocketServer({ server: httpServer, workspaceStore: workspaceStore as any });
       try {
         const internal = bridge as any;
-        internal.antigravityAvailable = true;
+        internal.availableAcpProviders.add("antigravity");
         const rows = fixtureSessions.map(row => ({ ...row, provider: "codex" }));
         getAllRecentSessionsMock.mockImplementation(async (options: any) => {
           const filtered = rows.filter(options.sessionFilter);
@@ -1516,7 +1516,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
 
       it("advertises antigravity_v1 only once the CLI is detected", async () => {
         const absent = new BridgeWebSocketServer({ server: httpServer });
-        await (absent as any).refreshAntigravityAvailability();
+        await (absent as any).refreshAcpAvailability();
         expect(catalogOf(absent).protocolCapabilities).not.toContain(
           "antigravity_v1",
         );
@@ -1529,7 +1529,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         expect(catalogOf(present).protocolCapabilities).not.toContain(
           "antigravity_v1",
         );
-        await (present as any).refreshAntigravityAvailability();
+        await (present as any).refreshAcpAvailability();
         expect(catalogOf(present).protocolCapabilities).toContain(
           "antigravity_v1",
         );
@@ -1542,7 +1542,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           detectAntigravity: async () => true,
         });
         const internal = bridge as any;
-        await internal.refreshAntigravityAvailability();
+        await internal.refreshAcpAvailability();
         const claude = {
           sessionId: "c1",
           provider: "claude",
@@ -1601,7 +1601,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           fetchAntigravityCatalog,
           antigravityStore: new AntigravityStore(dir),
         });
-        await (bridge as any).refreshAntigravityAvailability();
+        await (bridge as any).refreshAcpAvailability();
         expect(catalogOf(bridge).protocolCapabilities).toContain("antigravity_v2");
         const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
         const ask = () =>
@@ -1666,7 +1666,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           antigravityPermissionsStore: permissionsStore,
           antigravityApprovalHistoryStore: historyStore,
         });
-        await (bridge as any).refreshAntigravityAvailability();
+        await (bridge as any).refreshAcpAvailability();
         expect(catalogOf(bridge).protocolCapabilities).toContain(
           "antigravity_permissions_v1",
         );
@@ -1746,7 +1746,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           antigravityConfig: { bin: "agy", requireApiKey: false },
         });
         const internal = bridge as any;
-        await internal.refreshAntigravityAvailability();
+        await internal.refreshAcpAvailability();
 
         // Clients asking together share one read.
         const [first, second] = await Promise.all([
@@ -1777,7 +1777,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           antigravityStore: new AntigravityStore(dir),
         });
         const internal = bridge as any;
-        await internal.refreshAntigravityAvailability();
+        await internal.refreshAcpAvailability();
         internal.antigravitySessionsCache = {
           at: Date.now(),
           entries: Promise.resolve([
@@ -1832,7 +1832,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           antigravityStore: store,
         });
         const internal = bridge as any;
-        await internal.refreshAntigravityAvailability();
+        await internal.refreshAcpAvailability();
         internal.antigravitySessionsCache = {
           at: Date.now(),
           entries: Promise.resolve([
@@ -1923,7 +1923,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           antigravityStore: store,
         });
         const internal = bridge as any;
-        await internal.refreshAntigravityAvailability();
+        await internal.refreshAcpAvailability();
         vi.spyOn(internal.sessionManager, "getCachedCommands").mockReturnValue({
           slashCommands: ["compact", "plan"],
           slashCommandDescriptions: { compact: "Compact conversation" },
@@ -2343,7 +2343,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       // First page: base budget; next page of the same query: depth + budget;
       // a different query never inherits the depth.
       expect(maxFiles).toEqual([400, 800, 400]);
-      (bridge as any).antigravityAvailable = true;
+      (bridge as any).availableAcpProviders.add("antigravity");
       vi.spyOn(bridge, "listRecentAntigravitySessions").mockResolvedValue([]);
       const merged = { ...query, provider: undefined, includeAntigravity: true, sessionOrigin: "worker" };
       await list(bridge, merged);
@@ -13920,7 +13920,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         detectAntigravity: async () => options?.detectAntigravity ?? true,
         antigravityStore: store,
       });
-      await (bridge as any).refreshAntigravityAvailability();
+      await (bridge as any).refreshAcpAvailability();
       const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
 
       const sessionId = (bridge as any).sessionManager.create(
@@ -14046,7 +14046,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         server: httpServer,
         detectAntigravity: async () => true,
       });
-      await (availableBridge as any).refreshAntigravityAvailability();
+      await (availableBridge as any).refreshAcpAvailability();
       expect((availableBridge as any).protocolCapabilities()).toContain(
         "antigravity_fork_v1",
       );
@@ -14056,7 +14056,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         server: httpServer,
         detectAntigravity: async () => false,
       });
-      await (unavailableBridge as any).refreshAntigravityAvailability();
+      await (unavailableBridge as any).refreshAcpAvailability();
       expect((unavailableBridge as any).protocolCapabilities()).not.toContain(
         "antigravity_fork_v1",
       );

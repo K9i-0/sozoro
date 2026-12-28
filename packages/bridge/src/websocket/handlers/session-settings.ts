@@ -5,6 +5,7 @@ import {
   CodexProcess,
   type CodexStartOptions,
 } from "../../codex-process.js";
+import { acpProvider, applyAcpSettings } from "../../acp-provider-registry.js";
 import { AntigravityProcess } from "../../antigravity-process.js";
 import {
   normalizeCodexServiceTierForClient,
@@ -35,8 +36,7 @@ export async function handleSetAntigravityModel(
     });
     return;
   }
-  session.process
-    .setModel(msg.model.trim())
+  void applyAcpSettings(session.process, msg)
     .then(() => server.broadcastSessionList())
     .catch((err) => {
       server.send(ws, {
@@ -65,10 +65,7 @@ export async function handleSetAntigravitySettings(
     });
     return;
   }
-  void (async () => {
-    if (msg.model) await proc.setModel(msg.model.trim());
-    if (msg.thoughtLevel) await proc.setThoughtLevel(msg.thoughtLevel.trim());
-  })()
+  void applyAcpSettings(proc, msg)
     .then(() => server.broadcastSessionList())
     .catch((err) => {
       server.send(ws, {
@@ -86,7 +83,7 @@ export async function handleGetAntigravityCatalog(
   msg: Extract<ClientMessage, { type: "get_antigravity_catalog" }>,
   ws: WebSocket,
 ): Promise<void> {
-  server.antigravityCatalog()
+  void acpProvider("antigravity").catalog(server)
     .then((catalog) =>
       server.send(ws, {
         type: "antigravity_catalog",

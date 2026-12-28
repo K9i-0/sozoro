@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { WebSocket } from "ws";
-import type { AntigravityStartOptions } from "../../antigravity-process.js";
+import { isAcpProvider, type AcpLaunchOptions } from "../../acp-provider-registry.js";
 import type { BotWorkerSettings } from "../../bots/protocol.js";
 import type { SessionInfo, WorktreeOptions } from "../../session.js";
 import type { CodexStartOptions } from "../../codex-process.js";
@@ -148,11 +148,8 @@ function createFromStart(
     botWorker?: boolean;
     sessionWorker?: boolean;
     pastMessages?: unknown[];
-    antigravityThoughtLevel?: string;
-    antigravityResume?: Pick<
-      AntigravityStartOptions,
-      "modeBeforePlan" | "compactions" | "permissionGrants"
-    >;
+    acpThoughtLevel?: string;
+    acpResume?: AcpLaunchOptions;
   },
   { projectPath, resolvedWorkspace }: NonNullable<ReturnType<typeof resolveStart>>,
   preparedWorktree?: WorktreeOptions,
@@ -216,8 +213,8 @@ function createFromStart(
             | "plan"
             | undefined) ?? legacyPermissionMode)
         : legacyPermissionMode;
-    const antigravityPermissionMode =
-      provider === "antigravity" &&
+    const acpPermissionMode =
+      isAcpProvider(provider) &&
       msg.permissionMode === undefined &&
       msg.executionMode === undefined &&
       msg.planMode === undefined
@@ -301,7 +298,7 @@ function createFromStart(
                 }
               : {}),
           })
-        : provider === "antigravity"
+        : isAcpProvider(provider)
           ? {
               sessionId: server.sessionManager.create(
                 projectPath,
@@ -312,23 +309,17 @@ function createFromStart(
                 undefined,
                 workerOptions,
                 {
+                  ...internal.acpResume,
                   sessionId: msg.sessionId,
                   model: msg.model,
-                  thoughtLevel: internal.antigravityThoughtLevel ?? msg.effort,
-                  permissionMode: antigravityPermissionMode,
-                  ...(internal.antigravityResume
-                    ? {
-                        modeBeforePlan: internal.antigravityResume.modeBeforePlan,
-                        compactions: internal.antigravityResume.compactions,
-                        permissionGrants: internal.antigravityResume.permissionGrants,
-                      }
-                    : {}),
+                  thoughtLevel: internal.acpThoughtLevel ?? msg.effort,
+                  permissionMode: acpPermissionMode,
                   additionalDirectories: additionalWritableRoots.roots,
                 },
               ),
-              permissionMode: antigravityPermissionMode,
+              permissionMode: acpPermissionMode,
               executionMode:
-                antigravityPermissionMode === "bypassPermissions"
+                acpPermissionMode === "bypassPermissions"
                   ? "fullAccess"
                   : executionMode === "fullAccess"
                     ? "default"
@@ -491,7 +482,7 @@ export async function createBotWorker(
     : undefined;
   const created = createFromStart(server, msg, () => {}, {
     botWorker: true,
-    antigravityThoughtLevel: agySettings?.effort,
+    acpThoughtLevel: agySettings?.effort,
   }, resolved, worktree);
   if (!created?.createdSession) throw new Error("Worker could not start.");
   return created.createdSession;
@@ -661,8 +652,8 @@ export async function resumeBotWorker(
       botWorker: true,
       name: remembered?.name,
       pastMessages,
-      antigravityThoughtLevel: agySettings?.effort,
-      antigravityResume: remembered
+      acpThoughtLevel: agySettings?.effort,
+      acpResume: remembered
         ? {
             modeBeforePlan: remembered.modeBeforePlan,
             compactions: remembered.compactions,

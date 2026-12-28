@@ -1,0 +1,76 @@
+import type {
+  AcpCatalog,
+  AcpProviderId,
+  AcpRecentSession,
+  AcpSessionProcess,
+  AcpStartOptions,
+} from "./acp-provider.js";
+import { AntigravityProcess, isAntigravityCliAvailable } from "./antigravity-process.js";
+import type { ClientMessage, Provider } from "./parser.js";
+import type { BridgeWebSocketServer } from "./websocket.js";
+import { ANTIGRAVITY_EXTRA_CAPABILITIES } from "./websocket/shared.js";
+
+type RecentRequest = Extract<ClientMessage, { type: "list_recent_sessions" }>;
+
+/**
+ * Static registration only. A wire provider ID never selects an executable,
+ * module or shell command. Keep per-Bridge caches in the server/adapter store.
+ */
+interface AcpProviderAdapter {
+  label: string;
+  detect(): Promise<boolean>;
+  extraCapabilities: readonly string[];
+  Process: new () => AcpSessionProcess;
+  cachedCatalog(server: BridgeWebSocketServer): AcpCatalog | undefined;
+  catalog(server: BridgeWebSocketServer): Promise<AcpCatalog>;
+  listRecent(server: BridgeWebSocketServer, request: RecentRequest): Promise<AcpRecentSession[]>;
+  isNamed(server: BridgeWebSocketServer, session: AcpRecentSession): boolean;
+  resumeOptions(server: BridgeWebSocketServer, id: string): (AcpStartOptions & { name?: string }) | undefined;
+}
+
+const providers = {
+  antigravity: {
+    label: "Antigravity",
+    detect: () => isAntigravityCliAvailable(),
+    extraCapabilities: ANTIGRAVITY_EXTRA_CAPABILITIES,
+    Process: AntigravityProcess,
+    cachedCatalog: (server) => server.cachedAntigravityCatalog(),
+    catalog: (server) => server.antigravityCatalog(),
+    listRecent: (server, request) => server.listRecentAntigravitySessions(request),
+    isNamed: (server, row) => !!server.antigravityStore.get(row.sessionId)?.name?.trim(),
+    resumeOptions: (server, id) => server.antigravityStore.get(id),
+  },
+} satisfies Record<AcpProviderId, AcpProviderAdapter>;
+
+export const acpProviderIds = Object.keys(providers) as readonly AcpProviderId[];
+
+export function isAcpProvider(provider: unknown): provider is AcpProviderId {
+  return typeof provider === "string" && Object.hasOwn(providers, provider);
+}
+
+export function acpProvider(id: AcpProviderId) {
+  return providers[id];
+}
+
+export function providerLabel(provider: Provider): string {
+  if (isAcpProvider(provider)) return acpProvider(provider).label;
+  return provider === "codex" ? "Codex" : "Claude";
+}
+
+// The union grows with the registry, including any optional provider-local
+// resume fields. SessionManager.create always has a single ACP argument.
+export type AcpProcess = InstanceType<(typeof providers)[AcpProviderId]["Process"]>;
+export type AcpLaunchOptions = NonNullable<Parameters<AcpProcess["start"]>[1]>;
+
+export function isAcpProcess(process: unknown): process is AcpProcess {
+  return acpProviderIds.some((id) => process instanceof providers[id].Process);
+}
+
+/** Changing the model can change which thinking levels are valid. */
+export async function applyAcpSettings(
+  process: AcpSessionProcess,
+  settings: { model?: string; thoughtLevel?: string },
+): Promise<void> {
+  if (settings.model) await process.setModel(settings.model.trim());
+  if (settings.thoughtLevel) await process.setThoughtLevel(settings.thoughtLevel.trim());
+}

@@ -1,6 +1,7 @@
 import { currentGitBranch } from "../../git-project-state.js";
 import { WebSocket } from "ws";
 import { codexErrorMessage, CodexRpcError } from "../../codex-process.js";
+import { acpProvider, isAcpProvider } from "../../acp-provider-registry.js";
 import type { ClientMessage } from "../../parser.js";
 import { getAllRecentSessions } from "../../sessions-index.js";
 import { resolvePlatformPath } from "../../path-utils.js";
@@ -87,12 +88,12 @@ export async function handleResolveSessionLink(
 
   try {
     let recentSession: Record<string, unknown> | undefined;
-    if (provider === "antigravity") {
-      const antigravitySessions =
-        await server.listRecentAntigravitySessions({
-          type: "list_recent_sessions",
-        });
-      const found = antigravitySessions.find(
+    if (isAcpProvider(provider)) {
+      const recentSessions = await acpProvider(provider).listRecent(server, {
+        type: "list_recent_sessions",
+        provider,
+      });
+      const found = recentSessions.find(
         (session) => session.sessionId === msg.sessionId,
       );
       recentSession = found
