@@ -1,13 +1,36 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { resolvePlatformPath } from "./path-utils.js";
 import { resolveBridgeCommand } from "./session-shell-env.js";
 import {
+  codexAppServerTokenPath,
   readCodexAppServerMode,
   resolveCodexSharedAppServerUrl,
   type CodexAppServerMode,
 } from "./codex-app-server-config.js";
 import WebSocket from "ws";
+
+/** How long a session waits for the managed app-server to start listening. */
+const MANAGED_START_TIMEOUT_MS = 5000;
+/**
+ * Start-up line of `codex app-server --listen ws://...`, written to stderr
+ * once the port is bound ("  listening on: ws://127.0.0.1:8767").
+ */
+const MANAGED_LISTENING_PATTERN = /^\s*listening on:\s+ws:\/\/\S+\s*$/m;
+const ANSI_STYLE_PATTERN = /\u001b\[[0-9;]*m/g;
+
+/** One started process of the managed app-server, as its clients see it. */
+interface ManagedCodexEndpoint {
+  /** Bearer token this process requires from every client. */
+  readonly token: string;
+  /** Resolves once the process listens; rejects when it will not. */
+  readonly listening: Promise<void>;
+  /** False once the process is gone: its port may belong to someone else. */
+  isRunning(): boolean;
+}
 
 export interface CodexTransportEvents {
   data: [string];
@@ -140,24 +163,65 @@ class WebSocketCodexTransport extends CodexTransport {
   private stopped = false;
   private connected = false;
   private queue: string[] = [];
-  private retryTimer: NodeJS.Timeout | null = null;
-  private firstAttemptAt = 0;
+  /** Waiting for the managed app-server to listen. */
+  private startTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly url: string,
-    private readonly retryDurationMs = 0,
+    /**
+     * Set in managed mode. The transport connects only to the process the
+     * Bridge started, after it listens, and presents that process's token.
+     */
+    private readonly managed?: ManagedCodexEndpoint,
   ) {
     super();
   }
 
   get isRunning(): boolean {
-    return !this.stopped && (this.connected || this.ws !== null);
+    return (
+      !this.stopped &&
+      (this.connected || this.ws !== null || this.startTimer !== null)
+    );
   }
 
   start(_projectPath: string): void {
     this.stopped = false;
-    this.firstAttemptAt = Date.now();
-    this.connect();
+    if (!this.managed) {
+      this.connect();
+      return;
+    }
+
+    // Whatever answers on the port before the Bridge's own app-server listens
+    // there, or after it is gone, is another process. Connecting to it would
+    // hand it the token and the session.
+    const managed = this.managed;
+    const settle = (error?: Error): void => {
+      if (this.startTimer !== timer) return;
+      clearTimeout(timer);
+      this.startTimer = null;
+      if (error) {
+        this.emit("error", error);
+      } else if (!managed.isRunning()) {
+        this.emit("error", new Error("managed codex app-server exited"));
+      } else {
+        this.connect();
+      }
+    };
+    const timer = setTimeout(
+      () =>
+        settle(
+          new Error(
+            `managed codex app-server did not start listening on ${this.url} within ${MANAGED_START_TIMEOUT_MS} ms`,
+          ),
+        ),
+      MANAGED_START_TIMEOUT_MS,
+    );
+    this.startTimer = timer;
+    managed.listening.then(
+      () => settle(),
+      (err: unknown) =>
+        settle(err instanceof Error ? err : new Error(String(err))),
+    );
   }
 
   write(envelope: Record<string, unknown>): void {
@@ -175,9 +239,9 @@ class WebSocketCodexTransport extends CodexTransport {
   stop(): void {
     this.stopped = true;
     this.queue = [];
-    if (this.retryTimer) {
-      clearTimeout(this.retryTimer);
-      this.retryTimer = null;
+    if (this.startTimer) {
+      clearTimeout(this.startTimer);
+      this.startTimer = null;
     }
     if (this.ws) {
       this.ws.close();
@@ -188,7 +252,11 @@ class WebSocketCodexTransport extends CodexTransport {
   private connect(): void {
     if (this.stopped) return;
 
-    const ws = new WebSocket(this.url);
+    const ws = this.managed
+      ? new WebSocket(this.url, {
+          headers: { Authorization: `Bearer ${this.managed.token}` },
+        })
+      : new WebSocket(this.url);
     this.ws = ws;
 
     ws.on("open", () => {
@@ -205,7 +273,6 @@ class WebSocketCodexTransport extends CodexTransport {
     });
 
     ws.on("error", (err) => {
-      if (this.shouldRetry()) return;
       this.emit("error", err instanceof Error ? err : new Error(String(err)));
     });
 
@@ -213,48 +280,95 @@ class WebSocketCodexTransport extends CodexTransport {
       this.connected = false;
       this.ws = null;
       if (this.stopped) return;
-      if (this.shouldRetry()) {
-        this.retryTimer = setTimeout(() => this.connect(), 100);
-        return;
-      }
       this.emit("exit", 1);
     });
   }
+}
 
-  private shouldRetry(): boolean {
+/**
+ * Store the token of the managed app-server for Codex CLI on this machine
+ * (`codex resume ... --remote`), readable only by the Bridge's user.
+ */
+function writeManagedCodexToken(url: string, token: string): void {
+  const path = codexAppServerTokenPath(url);
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    // Writing into an existing file would keep its mode; create it anew.
+    rmSync(path, { force: true });
+    writeFileSync(path, `${token}\n`, { mode: 0o600, flag: "wx" });
+  } catch (err) {
+    // The Bridge holds the token itself; only Codex CLI cannot join.
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[codex-app-server] Could not write ${path}: ${message}`);
+  }
+}
+
+/** Whether [url] names this machine only. */
+function isLoopbackUrl(url: string): boolean {
+  try {
+    const { hostname } = new URL(url);
     return (
-      !this.stopped &&
-      this.retryDurationMs > 0 &&
-      Date.now() - this.firstAttemptAt < this.retryDurationMs
+      hostname === "localhost" ||
+      hostname === "[::1]" ||
+      /^127(\.\d+){3}$/.test(hostname)
     );
+  } catch {
+    return false;
   }
 }
 
 class ManagedCodexAppServer {
   private child: ChildProcessWithoutNullStreams | null = null;
+  private endpoint: ManagedCodexEndpoint | null = null;
 
   constructor(
     private readonly url: string,
     private readonly platform: NodeJS.Platform,
   ) {}
 
-  ensureStarted(projectPath: string): void {
-    if (this.child && !this.child.killed) return;
+  ensureStarted(projectPath: string): ManagedCodexEndpoint {
+    if (this.child && !this.child.killed && this.endpoint) {
+      return this.endpoint;
+    }
+    if (!isLoopbackUrl(this.url)) {
+      // Without a token Codex refuses to listen anywhere else. With one it
+      // would, and the token would cross the network unencrypted.
+      const listening = Promise.reject(
+        new Error(
+          `managed codex app-server must listen on a loopback address, not ${this.url}`,
+        ),
+      );
+      listening.catch(() => {});
+      return { token: "", listening, isRunning: () => false };
+    }
+
+    // The app-server listens on loopback TCP, which every local user can
+    // reach and which serves command execution, so it must require a secret
+    // (Codex CLI 0.121.0 or later). Each started process gets a new one; it
+    // is given to the process as a digest only, because arguments are
+    // visible to other users.
+    const token = randomBytes(32).toString("base64url");
+    writeManagedCodexToken(this.url, token);
+    const args = [
+      "app-server",
+      "--listen",
+      this.url,
+      "--ws-auth",
+      "capability-token",
+      "--ws-token-sha256",
+      createHash("sha256").update(token).digest("hex"),
+    ];
 
     const cwd = resolvePlatformPath(projectPath, this.platform);
     const child =
       this.platform === "win32"
-        ? spawn(
-            "cmd.exe",
-            ["/d", "/s", "/c", `codex app-server --listen ${this.url}`],
-            {
-              cwd,
-              stdio: "pipe",
-              env: process.env,
-              windowsVerbatimArguments: true,
-            },
-          )
-        : spawn("codex", ["app-server", "--listen", this.url], {
+        ? spawn("cmd.exe", ["/d", "/s", "/c", `codex ${args.join(" ")}`], {
+            cwd,
+            stdio: "pipe",
+            env: process.env,
+            windowsVerbatimArguments: true,
+          })
+        : spawn("codex", args, {
             cwd,
             stdio: "pipe",
             env: process.env,
@@ -263,6 +377,38 @@ class ManagedCodexAppServer {
     this.child = child;
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
+    const endpoint: ManagedCodexEndpoint = {
+      token,
+      listening: new Promise<void>((resolve, reject) => {
+        let startupOutput = "";
+        const watch = (chunk: string): void => {
+          startupOutput = `${startupOutput}${chunk}`.slice(-4096);
+          if (
+            MANAGED_LISTENING_PATTERN.test(
+              startupOutput.replace(ANSI_STYLE_PATTERN, ""),
+            )
+          ) {
+            child.stdout.off("data", watch);
+            child.stderr.off("data", watch);
+            resolve();
+          }
+        };
+        child.stdout.on("data", watch);
+        child.stderr.on("data", watch);
+        child.once("error", reject);
+        child.once("exit", (code) =>
+          reject(
+            new Error(
+              `managed codex app-server exited before listening on ${this.url} (code ${code ?? "none"}). Another process may be using the port, or Codex CLI is older than 0.121.0`,
+            ),
+          ),
+        );
+      }),
+      isRunning: () => this.child === child,
+    };
+    // Sessions that wait report the failure; without one nobody listens.
+    endpoint.listening.catch(() => {});
+    this.endpoint = endpoint;
     child.stdout.on("data", (chunk: string) => {
       const line = chunk.trim();
       if (line) console.log(`[codex-app-server] ${line}`);
@@ -279,16 +425,22 @@ class ManagedCodexAppServer {
       console.error(`[codex-app-server] Failed to start: ${message}`);
     });
     child.on("exit", () => {
-      this.child = null;
+      if (this.child === child) {
+        this.child = null;
+      }
     });
+    return endpoint;
   }
 
   createTransport(projectPath: string): CodexTransport {
-    this.ensureStarted(projectPath);
-    return new WebSocketCodexTransport(this.url, 5000);
+    return new WebSocketCodexTransport(
+      this.url,
+      this.ensureStarted(projectPath),
+    );
   }
 
   stop(): void {
+    this.endpoint = null;
     if (!this.child) return;
     this.child.kill("SIGTERM");
     this.child = null;

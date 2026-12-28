@@ -404,20 +404,30 @@ Then start or resume a Codex session from Sozoro. When the session is ready,
 the session screen can copy a session-specific command like:
 
 ```bash
-codex resume <thread-id> --remote ws://127.0.0.1:8767
+CODEX_REMOTE_TOKEN="$(cat '/Users/me/.ccpocket/codex-app-server-token-8767')" codex resume <thread-id> --remote ws://127.0.0.1:8767 --remote-auth-token-env CODEX_REMOTE_TOKEN
 ```
 
-Run that command in a terminal on the same machine as the Bridge. The
-`127.0.0.1` address is for the Mac/Linux machine running the Bridge and Codex
-CLI, not for the phone.
+Run that command in a terminal on the same machine as the Bridge, as the same
+user. The `127.0.0.1` address is for the Mac/Linux machine running the Bridge
+and Codex CLI, not for the phone.
+
+The app-server listens on a loopback port, which every user of the machine can
+reach, and it can run commands. In `managed` mode the Bridge therefore starts
+it with a token (this needs Codex CLI 0.121.0 or later). A new token is created
+each time the app-server is started and stored in
+`~/.ccpocket/codex-app-server-token-<port>` (mode `0600`); the copied command
+reads it from there. If something else already listens on the port, Codex
+sessions fail to start instead of connecting to it.
 
 Modes:
 
 - `private`: default behavior. No Codex CLI co-presence.
-- `managed`: Bridge starts one local WebSocket Codex app-server and shares it
-  with Codex CLI.
+- `managed`: Bridge starts one local WebSocket Codex app-server, protected by
+  a token, and shares it with Codex CLI.
 - `external`: Bridge connects to an already-running app-server. In this mode,
-  `BRIDGE_CODEX_SHARED_APP_SERVER_URL` is required.
+  `BRIDGE_CODEX_SHARED_APP_SERVER_URL` is required. The Bridge sends no token,
+  so that app-server has to accept connections without one, from any user of
+  the machine.
 
 This is experimental and currently targets Codex CLI co-presence only. Codex App
 compatibility is not guaranteed and may use a different integration model in the

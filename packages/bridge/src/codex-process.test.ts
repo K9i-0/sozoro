@@ -52,6 +52,8 @@ import {
 import { stopManagedCodexAppServers } from "./codex-transport.js";
 
 const originalCodexAppServerEnv = {
+  home: process.env.HOME,
+  userProfile: process.env.USERPROFILE,
   bridgePort: process.env.BRIDGE_PORT,
   mode: process.env.BRIDGE_CODEX_APP_SERVER_MODE,
   sharedUrl: process.env.BRIDGE_CODEX_SHARED_APP_SERVER_URL,
@@ -61,6 +63,8 @@ const originalCodexAppServerEnv = {
 const temporaryPaths: string[] = [];
 
 function restoreCodexAppServerEnv(): void {
+  restoreEnvVar("HOME", originalCodexAppServerEnv.home);
+  restoreEnvVar("USERPROFILE", originalCodexAppServerEnv.userProfile);
   restoreEnvVar("BRIDGE_PORT", originalCodexAppServerEnv.bridgePort);
   restoreEnvVar("BRIDGE_CODEX_APP_SERVER_MODE", originalCodexAppServerEnv.mode);
   restoreEnvVar(
@@ -78,6 +82,24 @@ function restoreEnvVar(key: string, value: string | undefined): void {
   }
   process.env[key] = value;
 }
+
+/** A managed app-server stores its token under the home directory. */
+async function useTemporaryHome(): Promise<void> {
+  const home = await mkdtemp(join(tmpdir(), "codex-managed-home-"));
+  temporaryPaths.push(home);
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+}
+
+const managedAppServerArgs = (url: string) => [
+  "app-server",
+  "--listen",
+  url,
+  "--ws-auth",
+  "capability-token",
+  "--ws-token-sha256",
+  expect.stringMatching(/^[0-9a-f]{64}$/),
+];
 
 describe("CodexProcess (app-server)", () => {
   beforeEach(() => {
@@ -1220,7 +1242,8 @@ describe("CodexProcess (app-server)", () => {
     ]);
   });
 
-  it("moves the default managed app-server port when Bridge uses 8767", () => {
+  it("moves the default managed app-server port when Bridge uses 8767", async () => {
+    await useTemporaryHome();
     process.env.BRIDGE_PORT = "8767";
     process.env.BRIDGE_CODEX_APP_SERVER_MODE = "managed";
     delete process.env.BRIDGE_CODEX_SHARED_APP_SERVER_URL;
@@ -1232,7 +1255,7 @@ describe("CodexProcess (app-server)", () => {
 
     expect(spawnMock).toHaveBeenCalledWith(
       "codex",
-      ["app-server", "--listen", "ws://127.0.0.1:8768"],
+      managedAppServerArgs("ws://127.0.0.1:8768"),
       expect.objectContaining({ cwd: "/tmp/project-managed-port" }),
     );
 
@@ -2002,7 +2025,8 @@ describe("CodexProcess (app-server)", () => {
     },
   );
 
-  it("handles managed app-server spawn errors without crashing", () => {
+  it("handles managed app-server spawn errors without crashing", async () => {
+    await useTemporaryHome();
     process.env.BRIDGE_CODEX_APP_SERVER_MODE = "managed";
     process.env.BRIDGE_CODEX_SHARED_APP_SERVER_URL = "ws://127.0.0.1:18767";
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -2013,7 +2037,7 @@ describe("CodexProcess (app-server)", () => {
 
       expect(spawnMock).toHaveBeenCalledWith(
         "codex",
-        ["app-server", "--listen", "ws://127.0.0.1:18767"],
+        managedAppServerArgs("ws://127.0.0.1:18767"),
         expect.objectContaining({ cwd: "/tmp/project-managed-error" }),
       );
 

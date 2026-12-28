@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  codexCliRemoteCommand,
   defaultCodexSharedAppServerUrl,
   readCodexSharedAppServerUrl,
 } from "./codex-app-server-config.js";
@@ -223,7 +224,12 @@ ${envBlock}
     }
     if (codexAppServerMode && codexAppServerUrl) {
       console.log(
-        `    Codex remote: codex resume --all --remote ${codexAppServerUrl}`,
+        `    Codex remote: ${codexCliRemoteCommand(
+          "resume --all",
+          codexAppServerMode === "managed" ? "managed" : "external",
+          codexAppServerUrl,
+          "darwin",
+        )}`,
       );
     }
   } catch {

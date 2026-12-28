@@ -256,6 +256,17 @@ describe("setup-systemd", () => {
       );
     });
 
+    it("prints a Codex CLI command that reads the managed app-server token", () => {
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      setupSystemd({ port: "8765", codexAppServerMode: "managed" });
+
+      expect(logSpy).toHaveBeenCalledWith(
+        "    Codex remote: CODEX_REMOTE_TOKEN=\"$(cat '/home/testuser/.ccpocket/codex-app-server-token-8767')\" codex resume --all --remote ws://127.0.0.1:8767 --remote-auth-token-env CODEX_REMOTE_TOKEN",
+      );
+      logSpy.mockRestore();
+    });
+
     it("moves the default shared app-server URL when Bridge uses 8767", () => {
       setupSystemd({ port: "8767", codexAppServerMode: "managed" });
 
