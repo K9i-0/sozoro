@@ -375,14 +375,20 @@ describe("ImageStore.registerImages", () => {
       await mkdir(project);
       await mkdir(outside);
       await writeFile(join(outside, "private.png"), Buffer.from("89504e470d0a1a0a", "hex"));
-      const paths = ["/../outside/private.png"];
+      const paths = ["/../outside/private.png", "../outside/private.png"];
       if (process.platform !== "win32") {
         // A repository can ship a symlinked directory.
         await symlink(outside, join(project, "pics"));
         paths.push("/pics/private.png", join(project, "pics", "private.png"));
       }
 
-      expect(await new ImageStore().registerImages(paths, project)).toEqual([]);
+      const prevCwd = process.cwd();
+      process.chdir(project);
+      try {
+        expect(await new ImageStore().registerImages(paths, project)).toEqual([]);
+      } finally {
+        process.chdir(prevCwd);
+      }
     } finally {
       warning.mockRestore();
       await rm(root, { recursive: true, force: true });

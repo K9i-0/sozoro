@@ -252,6 +252,11 @@ describe("HTTP auth", () => {
     );
     expect(httpRouteRequiresAuth("HEAD", "/api/gallery/abc")).toBe(true);
     expect(httpRouteRequiresAuth(undefined, "/health")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", undefined)).toBe(true);
+    // Scheme-relative or malformed targets must fail closed without throwing.
+    expect(httpRouteRequiresAuth("GET", "//localhost/health")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "//a:b")).toBe(true);
+    expect(httpRouteRequiresAuth("GET", "//[::1")).toBe(true);
   });
 
   it("keeps capability URLs loadable without headers", () => {

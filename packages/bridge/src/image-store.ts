@@ -49,7 +49,9 @@ const MIME_TYPES: Record<string, string> = {
 
 // The Bridge's own keys, tokens and settings. Only a project that lives in
 // this directory (a bot workspace) has images to show from it.
-const BRIDGE_STATE_DIR = join(homedir(), ".ccpocket");
+function bridgeStateDir(): string {
+  return join(homedir(), ".ccpocket");
+}
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 
@@ -93,7 +95,7 @@ function imagePathCandidates(filePath: string, projectPath?: string): string[] {
     : [];
   return isAbsolute(filePath)
     ? [resolve(filePath), ...projectRelative]
-    : [...projectRelative, resolve(filePath)];
+    : projectRelative;
 }
 
 /**
@@ -172,17 +174,20 @@ async function isAllowedImageLocation(
   const project = projectPath ? await directoryId(projectPath) : null;
   if (isInside(project)) return true;
   if (project && (await passesThrough(path, project))) return false;
-  return !isInside(await directoryId(BRIDGE_STATE_DIR));
+  return !isInside(await directoryId(bridgeStateDir()));
 }
 
 // macOS can refuse a symlink in any component of the path. The flag is not in
-// fs.constants and cannot be combined with O_NOFOLLOW. Other systems refuse a
-// symlink in the last component only.
+// fs.constants and cannot be combined with O_NOFOLLOW. Other POSIX systems
+// refuse a symlink in the last component only; Windows open() does not accept
+// O_NOFOLLOW/O_NONBLOCK bitflags and relies on lstat + post-open verification.
 const O_NOFOLLOW_ANY = 0x20000000;
 const IMAGE_OPEN_FLAGS =
-  constants.O_RDONLY |
-  constants.O_NONBLOCK |
-  (process.platform === "darwin" ? O_NOFOLLOW_ANY : constants.O_NOFOLLOW);
+  process.platform === "win32"
+    ? constants.O_RDONLY
+    : constants.O_RDONLY |
+      constants.O_NONBLOCK |
+      (process.platform === "darwin" ? O_NOFOLLOW_ANY : constants.O_NOFOLLOW);
 
 /**
  * Where the opened file is, as a path without symlinks, or null when that
@@ -441,7 +446,11 @@ export class ImageStore {
         if (!(await lstat(directory)).isDirectory()) continue;
         const before = await lstat(path);
         if (!before.isFile() || before.size > MAX_FILE_SIZE) continue;
-        const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const openFlags =
+          process.platform === "win32"
+            ? constants.O_RDONLY
+            : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+        const file = await open(path, openFlags);
         try {
           const current = await file.stat();
           if (!current.isFile() || current.size > MAX_FILE_SIZE ||
@@ -480,7 +489,13 @@ export class ImageStore {
    * Returns true if the request was handled, false otherwise.
    */
   handleRequest(req: IncomingMessage, res: ServerResponse): boolean {
-    const url = new URL(req.url ?? "", "http://localhost");
+    if (!req.url || req.url.startsWith("//")) return false;
+    let url: URL;
+    try {
+      url = new URL(req.url, "http://localhost");
+    } catch {
+      return false;
+    }
     const match = url.pathname.match(/^\/images\/([a-f0-9-]+)$/);
     if (!match) return false;
 

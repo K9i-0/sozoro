@@ -194,8 +194,16 @@ describe("GalleryStore.addImage", () => {
       await writeFile(join(root, "sibling.png"), PNG);
       const store = await newStore();
 
-      // `..` must not turn the project-relative reading into any other path.
-      expect(await store.addImage("/../sibling.png", project, "s")).toBeNull();
+      // `..` must not turn the project-relative reading into any other path,
+      // even when the Bridge's working directory happens to be the project.
+      const prevCwd = process.cwd();
+      process.chdir(project);
+      try {
+        expect(await store.addImage("/../sibling.png", project, "s")).toBeNull();
+        expect(await store.addImage("../sibling.png", project, "s")).toBeNull();
+      } finally {
+        process.chdir(prevCwd);
+      }
       if (process.platform !== "win32") {
         // A repository can ship a symlinked directory.
         await symlink(outside, join(project, "pics"));

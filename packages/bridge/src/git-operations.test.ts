@@ -1148,6 +1148,37 @@ describe("gitPush", () => {
     ).toBe("refs/heads/release/1.0");
   });
 
+  it("pushes a branch whose name begins with '+' without force-updating the stripped name", () => {
+    const baseBranch = gitCmd(["symbolic-ref", "--short", "HEAD"], repo);
+    gitPush(repo);
+
+    // Advance the base branch on the remote via another clone, then diverge locally.
+    const teammate = createTempRepo();
+    try {
+      gitCmd(["remote", "add", "origin", remote], teammate);
+      gitCmd(["fetch", "origin"], teammate);
+      gitCmd(["checkout", "-B", baseBranch, `origin/${baseBranch}`], teammate);
+      gitCmd(["commit", "--allow-empty", "-m", "upstream work"], teammate);
+      const upstreamSha = gitCmd(["rev-parse", "HEAD"], teammate);
+      gitCmd(["push", "origin", `refs/heads/${baseBranch}`], teammate);
+
+      gitCmd(["commit", "--allow-empty", "-m", "local divergent"], repo);
+      gitCmd(["checkout", "-b", `+${baseBranch}`], repo);
+      const plusSha = gitCmd(["rev-parse", "HEAD"], repo);
+
+      gitPush(repo);
+
+      expect(gitCmd(["rev-parse", `refs/heads/${baseBranch}`], remote)).toBe(
+        upstreamSha,
+      );
+      expect(gitCmd(["rev-parse", `refs/heads/+${baseBranch}`], remote)).toBe(
+        plusSha,
+      );
+    } finally {
+      rmSync(teammate, { recursive: true, force: true });
+    }
+  });
+
   // The ref name holds an absolute path, which is not a valid one on Windows.
   it.skipIf(process.platform === "win32")(
     "refuses a branch named like a push option instead of running its command",

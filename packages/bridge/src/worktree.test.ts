@@ -352,6 +352,15 @@ describe("createWorktree / listWorktrees / removeWorktree", () => {
     expect(listWorktrees(nonGitDir)).toEqual([]);
     rmSync(nonGitDir, { recursive: true, force: true });
   });
+
+  it("refuses option-like or directory-escaping branch names", async () => {
+    for (const bad of ["-f", "--detach", "--lock", ".", ".."]) {
+      await expect(createWorktree(projectDir, "sess-bad", bad)).rejects.toThrow(
+        /Invalid branch name/,
+      );
+    }
+    expect(listWorktrees(projectDir)).toEqual([]);
+  });
 });
 
 describe("worktreeExists", () => {

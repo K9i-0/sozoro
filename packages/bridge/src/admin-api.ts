@@ -106,7 +106,14 @@ export function handleAdminRequest(
   res: ServerResponse,
   ctx: AdminContext,
 ): boolean {
-  const url = new URL(req.url ?? "/", "http://localhost");
+  const rawUrl = req.url ?? "/";
+  if (!rawUrl.startsWith("/admin/")) return false;
+  let url: URL;
+  try {
+    url = new URL(rawUrl, "http://localhost");
+  } catch {
+    return false;
+  }
   if (!url.pathname.startsWith("/admin/")) return false;
 
   if (!isLocalPairingRequest(req, ctx.pairingSecret)) {

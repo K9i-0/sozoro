@@ -76,41 +76,54 @@ export class GalleryStore {
 
   async init(): Promise<void> {
     await mkdir(IMAGES_DIR, { recursive: true });
+    let loaded: GalleryImageMeta[] = [];
     try {
       const data = await readFile(INDEX_FILE, "utf-8");
-      this.index = JSON.parse(data) as GalleryImageMeta[];
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) loaded = parsed as GalleryImageMeta[];
     } catch {
       // File doesn't exist or is corrupt — start fresh
-      this.index = [];
+      loaded = [];
     }
-    await this.removeNonImageCopies();
+    const { kept, removedCount } = await this.filterNonImageCopies(loaded);
+    // Preserve any entries added concurrently while init() was scanning disk.
+    this.index = [...kept, ...this.index];
+    if (removedCount > 0) {
+      await this.saveIndex();
+      console.warn(
+        `[gallery] Removed ${removedCount} file(s) that an older version copied ` +
+          "from paths in tool output. If one was a credential, rotate it.",
+      );
+    }
   }
 
   /**
    * Older versions copied any file that tool output named like an image, so
    * an existing gallery can hold private files. Drop every copied entry whose
-   * stored file is not an image. Uploads are the only copy and are kept.
+   * stored file is not an image before exposing the loaded index. Uploads are
+   * the only copy and are kept.
    */
-  private async removeNonImageCopies(): Promise<void> {
-    if (!Array.isArray(this.index)) return;
-    const removed = new Set<GalleryImageMeta>();
-    for (const meta of [...this.index]) {
-      if (meta.contentHash || meta.sourcePath === BASE64_SOURCE) continue;
-      if (typeof meta.filename !== "string" || basename(meta.filename) !== meta.filename) continue;
-      const filePath = join(IMAGES_DIR, meta.filename);
-      if (await storedFileIsImage(filePath)) continue;
-      await unlink(filePath).catch(() => {});
-      removed.add(meta);
+  private async filterNonImageCopies(
+    entries: GalleryImageMeta[],
+  ): Promise<{ kept: GalleryImageMeta[]; removedCount: number }> {
+    const kept: GalleryImageMeta[] = [];
+    let removedCount = 0;
+    for (const meta of entries) {
+      if (
+        meta.contentHash ||
+        meta.sourcePath === BASE64_SOURCE ||
+        typeof meta.filename !== "string" ||
+        basename(meta.filename) !== meta.filename ||
+        (await storedFileIsImage(join(IMAGES_DIR, meta.filename)))
+      ) {
+        kept.push(meta);
+        continue;
+      }
+      await unlink(join(IMAGES_DIR, meta.filename)).catch(() => {});
+      removedCount += 1;
       console.warn(`[gallery] Removed the stored copy of ${meta.sourcePath}: not an image`);
     }
-    if (removed.size === 0) return;
-    // Filter the live index: images may have been added during the scan.
-    this.index = this.index.filter((meta) => !removed.has(meta));
-    await this.saveIndex();
-    console.warn(
-      `[gallery] Removed ${removed.size} file(s) that an older version copied ` +
-        "from paths in tool output. If one was a credential, rotate it.",
-    );
+    return { kept, removedCount };
   }
 
   /** The entry already holding these bytes for the same project and session. */
@@ -226,7 +239,7 @@ export class GalleryStore {
 
       // Decode base64 and write to file
       const buffer = Buffer.from(base64Data, "base64");
-      await writeFile(destPath, buffer);
+      await writeFile(destPath, buffer, { mode: 0o600 });
 
       const meta: GalleryImageMeta = {
         id,

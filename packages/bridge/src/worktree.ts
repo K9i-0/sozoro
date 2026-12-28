@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, dirname, basename, relative, resolve, sep } from "node:path";
 import { isPathWithinAllowedDirectory } from "./path-utils.js";
+import { assertBranchName } from "./git-operations.js";
 import { closeStdin, fillWorktreeByCloning, git, worktreeCloneEnabled } from "./worktree-clone.js";
 
 const execAsync = promisify(exec);
@@ -434,10 +435,15 @@ export async function createWorktree(
   // minutes, and the Bridge must keep serving other sessions meanwhile.
   const resolvedProject = resolveProject(projectPath);
   const branchName = branch || defaultBranch(sessionId);
+  assertBranchName(branchName);
+  const wtRoot = worktreesRoot(resolvedProject);
   const wtPath = worktreePath(resolvedProject, branchName);
+  if (!isUnderWorktreesRoot(wtPath, wtRoot)) {
+    throw new Error(`Invalid branch name: ${branchName}`);
+  }
 
   // Ensure the worktrees root directory exists
-  mkdirSync(worktreesRoot(resolvedProject), { recursive: true });
+  mkdirSync(wtRoot, { recursive: true });
 
   // Check if a local branch already exists. Only refs/heads counts: a tag,
   // SHA or remote ref with the same name would be checked out detached.
@@ -526,7 +532,7 @@ export function removeWorktree(projectPath: string, wtPath: string): void {
     }
   }
 
-  execFileSync("git", ["worktree", "remove", wtPath, "--force"], {
+  execFileSync("git", ["worktree", "remove", "--force", "--", wtPath], {
     cwd: resolvedProject,
     encoding: "utf-8",
   });

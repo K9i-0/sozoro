@@ -193,8 +193,13 @@ export function httpRouteRequiresAuth(
   method: string | undefined,
   rawUrl: string | undefined,
 ): boolean {
-  const pathname = new URL(rawUrl ?? "/", "http://localhost").pathname;
-  return !isPublicHttpRoute(method, pathname);
+  if (!rawUrl || rawUrl.startsWith("//")) return true;
+  try {
+    const pathname = new URL(rawUrl, "http://localhost").pathname;
+    return !isPublicHttpRoute(method, pathname);
+  } catch {
+    return true;
+  }
 }
 
 /** Whether an HTTP request may use a route protected by [apiKey]. */

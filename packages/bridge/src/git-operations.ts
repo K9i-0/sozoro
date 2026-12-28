@@ -813,7 +813,7 @@ export function toPosixRelativePath(path: string): string {
  * named like that. The name can therefore come from a repository, and as a
  * bare argument `--receive-pack=<command>` or `-f` is an option.
  */
-function assertBranchName(name: string): void {
+export function assertBranchName(name: string): void {
   if (name === "" || name.startsWith("-")) {
     throw new Error(`Invalid branch name: ${name}`);
   }
