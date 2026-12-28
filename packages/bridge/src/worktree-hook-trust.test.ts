@@ -456,6 +456,15 @@ describe("trustHooksCommand", () => {
       "npx --yes sozoro-bridge@1 trust-hooks '/Users/me/My Repos/it'\\''s $HOME'",
     );
   });
+
+  it("uses PowerShell single-quote escaping on Windows and escapes control characters", () => {
+    expect(trustHooksCommand("C:\\Users\\o'neil\\repo-$(calc)", "win32")).toBe(
+      "npx --yes sozoro-bridge@1 trust-hooks 'C:\\Users\\o''neil\\repo-$(calc)'",
+    );
+    expect(trustHooksCommand("/Users/me/repo\u202eevil", "linux")).toBe(
+      "npx --yes sozoro-bridge@1 trust-hooks '/Users/me/repo\\u{202e}evil'",
+    );
+  });
 });
 
 describe("hooksNotApprovedText", () => {

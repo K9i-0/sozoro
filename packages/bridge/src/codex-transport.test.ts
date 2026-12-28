@@ -325,14 +325,22 @@ describe("codex app-server transport", () => {
     expect(listener.requests).toHaveLength(0);
   });
 
-  it("does not start a managed app-server on a non-loopback address", async () => {
-    process.env.BRIDGE_CODEX_APP_SERVER_MODE = "managed";
-    process.env.BRIDGE_CODEX_SHARED_APP_SERVER_URL = "ws://0.0.0.0:18767";
+  it("does not start a managed app-server on a non-loopback or non-bare ws URL", async () => {
+    for (const badUrl of [
+      "ws://0.0.0.0:18767",
+      "https://127.0.0.1:18767",
+      "ws://127.0.0.1:18767/extra?a=1&calc",
+      "ws://127.0.0.1",
+    ]) {
+      stopManagedCodexAppServers();
+      process.env.BRIDGE_CODEX_APP_SERVER_MODE = "managed";
+      process.env.BRIDGE_CODEX_SHARED_APP_SERVER_URL = badUrl;
 
-    const { errors } = startTransport();
+      const { errors } = startTransport();
 
-    await vi.waitFor(() => expect(errors).toHaveLength(1));
-    expect(errors[0].message).toContain("must listen on a loopback address");
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      expect(errors[0].message).toContain("must listen on a loopback address");
+    }
     expect(spawnMock).not.toHaveBeenCalled();
   });
 

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { WebSocket } from "ws";
-import type { WorktreeOptions } from "../../session.js";
+import type { SessionInfo, WorktreeOptions } from "../../session.js";
 import {
   codexErrorMessage,
   isCodexThreadWriterConflict,
@@ -213,36 +213,38 @@ export async function handleResumeSession(
         effectiveResumeProjectPath = fallbackPath;
       }
     }
-    const sessionId =
-      (reusable ? liveSession?.id : undefined) ??
-      server.sessionManager.create(
-        effectiveResumeProjectPath,
-        {},
-        undefined,
-        worktreeOpts,
-        provider,
-        undefined,
-        undefined,
-        {
-          ...remembered,
-          sessionId: msg.sessionId,
-          // `session/load` starts on the agent default, so put back the
-          // model and mode the conversation last ran on.
-          model: msg.model ?? remembered.model,
-          permissionMode: msg.permissionMode ?? remembered.permissionMode,
-          // Roots outside the allowed folders are left out.
-          additionalDirectories: normalizeAdditionalWritableRoots(
-            server,
-            resumeAdditionalRoots,
-            effectiveResumeProjectPath,
-          ).roots,
-        },
-      );
-    if (!reusable && name) {
-      server.sessionManager.renameSession(sessionId, name);
-    }
-    const resumed = server.sessionManager.get(sessionId);
+    let sessionId: string | undefined;
+    let resumed: SessionInfo | undefined;
     try {
+      sessionId =
+        (reusable ? liveSession?.id : undefined) ??
+        server.sessionManager.create(
+          effectiveResumeProjectPath,
+          {},
+          undefined,
+          worktreeOpts,
+          provider,
+          undefined,
+          undefined,
+          {
+            ...remembered,
+            sessionId: msg.sessionId,
+            // `session/load` starts on the agent default, so put back the
+            // model and mode the conversation last ran on.
+            model: msg.model ?? remembered.model,
+            permissionMode: msg.permissionMode ?? remembered.permissionMode,
+            // Roots outside the allowed folders are left out.
+            additionalDirectories: normalizeAdditionalWritableRoots(
+              server,
+              resumeAdditionalRoots,
+              effectiveResumeProjectPath,
+            ).roots,
+          },
+        );
+      if (!reusable && name) {
+        server.sessionManager.renameSession(sessionId, name);
+      }
+      resumed = server.sessionManager.get(sessionId);
       // `session/load` replays the conversation into history before
       // the client asks for it.
       if (isAcpProcess(resumed?.process)) {
@@ -250,7 +252,7 @@ export async function handleResumeSession(
         await server.sessionManager.waitForPendingMessages(sessionId);
       }
     } catch (err) {
-      server.sessionManager.destroy(sessionId);
+      if (sessionId && !reusable) server.sessionManager.destroy(sessionId);
       server.sendResumeFailed(ws, {
         provider,
         sourceSessionId: msg.sessionId,
@@ -269,12 +271,12 @@ export async function handleResumeSession(
       return;
     }
     if (resolvedResumeWorkspace) {
-      server.pendingSessionWorkspaces.set(sessionId, resolvedResumeWorkspace);
+      server.pendingSessionWorkspaces.set(sessionId!, resolvedResumeWorkspace);
     }
     server.send(
       ws,
       server.buildSessionCreatedMessage({
-        sessionId,
+        sessionId: sessionId!,
         claudeSessionId: msg.sessionId,
         provider,
         projectPath: resumeProjectPath,

@@ -834,10 +834,10 @@ export async function removeWorktree(
     }
   }
 
-  execFileSync("git", ["worktree", "remove", "--force", "--", worktree.worktreePath], {
-    cwd: resolvedProject,
-    encoding: "utf-8",
-  });
+  await git(
+    ["worktree", "remove", "--force", "--", worktree.worktreePath],
+    resolvedProject,
+  );
 }
 
 /**

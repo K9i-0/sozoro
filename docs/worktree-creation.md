@@ -30,7 +30,7 @@ bot が worker を3つ続けて起動したときは、最後の1つを除いて
 - コピー規則と `.worktreeinclude` は、フックが未承認でも適用する。承認を待つのはフックだけ。
 - プロジェクトのディレクトリは、Bridge と `trust-hooks` の両方が同じ関数（`canonicalPath`）で正規化する。シンボリックリンクを解決し、大文字小文字を区別しないファイルシステムでは保存されている表記にそろえる。`trust-hooks` は記録のあとに Bridge と同じ照合を行い、一致しなければ記録を取り消してエラーで終わる。
 - 判定は実行箇所の `createWorktree()` と `removeWorktree()` で行い、呼び出し元をすべて覆う。
-- 未承認の `postCreate` は実行せず、worktree は作る。スキップしたコマンドと承認用のコマンドを、セッションのチャットの先頭（`worktree_setup_failed`）と Bridge のログに出す。実行したフックも同じ場所に出す。
+- 未承認の `postCreate` は実行せず、worktree は作る。スキップしたコマンドと承認用のコマンドを、セッションのチャットの先頭（`worktree_setup_failed`）と Bridge のログに出す。承認済みで正常終了したフックは Bridge のログに出し、失敗したフックだけチャットにも出す。
 - `removeWorktree()` は、対象がそのプロジェクトの worktree（`listWorktrees()` が返すもの）でなければ、何も実行せずに失敗する。`remove_worktree` は `worktreePath` も許可ディレクトリ内か確認する。
 - 未承認の `preRemove` があるときは、worktree を削除せずにエラーを返す。削除した後ではフックを実行できないため。`preRemove` は非同期で実行し、120 秒で打ち切る。
 

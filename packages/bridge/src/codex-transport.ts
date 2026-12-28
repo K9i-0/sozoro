@@ -273,6 +273,7 @@ class WebSocketCodexTransport extends CodexTransport {
     });
 
     ws.on("error", (err) => {
+      if (this.stopped) return;
       this.emit("error", err instanceof Error ? err : new Error(String(err)));
     });
 
@@ -303,10 +304,22 @@ function writeManagedCodexToken(url: string, token: string): void {
   }
 }
 
-/** Whether [url] names this machine only. */
+/** Whether [url] is a clean `ws://<loopback>:<port>` endpoint on this machine. */
 function isLoopbackUrl(url: string): boolean {
   try {
-    const { hostname } = new URL(url);
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== "ws:" ||
+      parsed.port === "" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      (parsed.pathname !== "/" && parsed.pathname !== "") ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
+    ) {
+      return false;
+    }
+    const { hostname } = parsed;
     return (
       hostname === "localhost" ||
       hostname === "[::1]" ||

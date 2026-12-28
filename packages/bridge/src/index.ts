@@ -31,6 +31,7 @@ import {
   applyBridgeConfig,
   applyLiveBridgeSettings,
   readBridgeConfigFile,
+  safeModeBridgeSettings,
   type BridgeSettings,
 } from "./bridge-config.js";
 import { applyLiveSetting } from "./live-settings.js";
@@ -74,15 +75,20 @@ export async function startServer() {
   const safeMode = isSafeMode();
   if (safeMode) {
     console.warn(
-      "[bridge] WARNING: safe mode: the saved settings are ignored because the Bridge failed to start repeatedly.",
+      "[bridge] WARNING: safe mode: startup settings are reset to loopback defaults while keeping saved restrictions.",
     );
   }
   const appliedConfig = applyBridgeConfig(
-    safeMode ? {} : loadedConfig.settings,
+    safeMode
+      ? safeModeBridgeSettings(loadedConfig.settings)
+      : loadedConfig.settings,
+    process.env,
+    homedir(),
+    { safeMode },
   );
 
   const PORT = parseBridgePort();
-  const HOST = process.env.BRIDGE_HOST ?? "0.0.0.0";
+  const HOST = process.env.BRIDGE_HOST ?? (safeMode ? "127.0.0.1" : "0.0.0.0");
   const insecureNoAuth = process.env.BRIDGE_INSECURE_NO_AUTH === "1";
 
   // Unrestricted access requires the exact value "*".

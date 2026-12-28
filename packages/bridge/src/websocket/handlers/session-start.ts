@@ -9,6 +9,7 @@ import type { ClientMessage, Provider } from "../../parser.js";
 import type { ResolvedWorkspace } from "../../workspace-store.js";
 import { resolvePlatformPath } from "../../path-utils.js";
 import { worktreeExists } from "../../worktree.js";
+import { isBridgeDataPath } from "../../worktree-hook-trust.js";
 import { normalizeCodexPermissionsMode } from "../../codex-permissions.js";
 import {
   normalizeCodexApprovalPolicy,
@@ -119,7 +120,16 @@ function needsNewWorktree(
     return false;
   }
   const additionalRoots = resolvedWorkspace?.rootPaths.slice(1) ?? msg.additionalWritableRoots;
-  return !normalizeAdditionalWritableRoots(server, additionalRoots, projectPath).deniedRoot;
+  const normalizedRoots = normalizeAdditionalWritableRoots(
+    server,
+    additionalRoots,
+    projectPath,
+  );
+  return (
+    !normalizedRoots.deniedRoot &&
+    !isBridgeDataPath(projectPath) &&
+    !(normalizedRoots.roots ?? []).some((root) => isBridgeDataPath(root))
+  );
 }
 
 /**

@@ -310,12 +310,13 @@ function fromEnvValue(
 function defaultValue(
   def: BridgeSettingDefinition,
   home: string,
+  safeMode = false,
 ): BridgeSettingValue | null {
   switch (def.key) {
     case "port":
       return DEFAULT_BRIDGE_PORT;
     case "host":
-      return "0.0.0.0";
+      return safeMode ? "127.0.0.1" : "0.0.0.0";
     case "allowedDirs":
       return [home];
     case "codexAppServerMode":
@@ -323,6 +324,32 @@ function defaultValue(
     default:
       return def.type === "boolean" ? def.defaultTrue === true : null;
   }
+}
+
+/**
+ * Subset of saved settings preserved in safe mode.
+ *
+ * Safe mode lets the local `/admin` client on `127.0.0.1` recover from saved
+ * settings that prevent startup (an unbindable `host` or `port`, or a broken
+ * app-server URL). Restrictive settings that cannot block HTTP startup are
+ * kept so a crash loop never widens `allowedDirs` or re-enables disabled
+ * surfaces.
+ */
+export function safeModeBridgeSettings(saved: BridgeSettings): BridgeSettings {
+  const kept: BridgeSettings = {};
+  if (
+    Array.isArray(saved.allowedDirs) &&
+    !saved.allowedDirs.includes("*")
+  ) {
+    kept.allowedDirs = saved.allowedDirs;
+  }
+  if (saved.disableTerminal === true) kept.disableTerminal = true;
+  if (saved.bots === false) kept.bots = false;
+  if (saved.sessionMessaging === false) kept.sessionMessaging = false;
+  if (saved.sessionMessagingExcludeAntigravity === true) {
+    kept.sessionMessagingExcludeAntigravity = true;
+  }
+  return kept;
 }
 
 export interface AppliedBridgeSetting {
@@ -336,6 +363,8 @@ export interface AppliedBridgeConfig {
   /** File settings as they were at startup. */
   fileSettings: BridgeSettings;
   settings: Record<string, AppliedBridgeSetting>;
+  /** True when the Bridge started in safe mode and still needs a normal restart. */
+  safeMode?: boolean;
 }
 
 /**
@@ -347,7 +376,9 @@ export function applyBridgeConfig(
   fileSettings: BridgeSettings,
   env: NodeJS.ProcessEnv = process.env,
   home = homedir(),
+  options?: { safeMode?: boolean },
 ): AppliedBridgeConfig {
+  const safeMode = options?.safeMode === true;
   const settings: Record<string, AppliedBridgeSetting> = {};
   for (const def of BRIDGE_SETTINGS) {
     const primaryEnv = env[def.env];
@@ -369,11 +400,15 @@ export function applyBridgeConfig(
       continue;
     }
     settings[def.key] = {
-      value: defaultValue(def, home),
+      value: defaultValue(def, home, safeMode),
       source: "default",
     };
   }
-  return { fileSettings: { ...fileSettings }, settings };
+  return {
+    fileSettings: { ...fileSettings },
+    settings,
+    ...(safeMode ? { safeMode: true } : {}),
+  };
 }
 
 export interface BridgeConfigSettingView {
@@ -418,7 +453,7 @@ export function describeBridgeConfig(
   path = bridgeConfigPath(),
   liveApply = true,
 ): BridgeConfigView {
-  let restartRequired = false;
+  let restartRequired = applied.safeMode === true;
   const settings = BRIDGE_SETTINGS.map((def): BridgeConfigSettingView => {
     const running = applied.settings[def.key];
     const saved = currentFileSettings[def.key];

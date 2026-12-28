@@ -10,6 +10,7 @@ import {
   envFlagDefaultOn,
   mergeBridgeSettings,
   readBridgeConfigFile,
+  safeModeBridgeSettings,
   validateBridgeSettings,
   writeBridgeConfigFile,
 } from "./bridge-config.js";
@@ -456,5 +457,68 @@ describe("applyLiveBridgeSettings", () => {
     const view = describeBridgeConfig(applied, saved, "/c.json");
     expect(view.restartRequired).toBe(false);
     expect(JSON.stringify(view)).not.toContain("fixture-key");
+  });
+});
+
+describe("safeModeBridgeSettings", () => {
+  it("resets startup settings to loopback while keeping restrictive saved settings", () => {
+    const saved = {
+      host: "192.0.2.99",
+      port: 9999,
+      allowedDirs: ["/Users/u/safe"],
+      disableTerminal: true,
+      bots: false,
+      sessionMessaging: false,
+      sessionMessagingExcludeAntigravity: true,
+      insecureNoAuth: true,
+      fileDownloadAllowAllPaths: true,
+      codexAppServerMode: "managed",
+    };
+    const env: NodeJS.ProcessEnv = {};
+    const applied = applyBridgeConfig(
+      safeModeBridgeSettings(saved),
+      env,
+      "/Users/u",
+      { safeMode: true },
+    );
+
+    expect(applied.settings.host).toEqual({
+      value: "127.0.0.1",
+      source: "default",
+    });
+    expect(applied.settings.port).toEqual({ value: 8765, source: "default" });
+    expect(applied.settings.allowedDirs).toEqual({
+      value: ["/Users/u/safe"],
+      source: "file",
+    });
+    expect(applied.settings.disableTerminal).toEqual({
+      value: true,
+      source: "file",
+    });
+    expect(applied.settings.bots).toEqual({ value: false, source: "file" });
+    expect(applied.settings.sessionMessaging).toEqual({
+      value: false,
+      source: "file",
+    });
+    expect(applied.settings.insecureNoAuth).toEqual({
+      value: false,
+      source: "default",
+    });
+    expect(applied.settings.fileDownloadAllowAllPaths).toEqual({
+      value: false,
+      source: "default",
+    });
+    expect(env.BRIDGE_ALLOWED_DIRS).toBe("/Users/u/safe");
+    expect(env.BRIDGE_DISABLE_TERMINAL).toBe("1");
+    expect(env.BRIDGE_INSECURE_NO_AUTH).toBeUndefined();
+    expect(describeBridgeConfig(applied, saved, "/c.json").restartRequired).toBe(
+      true,
+    );
+    // Even after clearing the broken saved settings back to defaults, safe mode
+    // still requires a restart to resume normal operation.
+    expect(describeBridgeConfig(applied, {}, "/c.json").restartRequired).toBe(
+      true,
+    );
+    expect(safeModeBridgeSettings({ allowedDirs: ["*"] })).toEqual({});
   });
 });

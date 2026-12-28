@@ -142,10 +142,13 @@ function readApprovals(file: string): Record<string, HookApproval> {
   try {
     // Never through a link: the checks below are made on the opened file.
     // Nor waiting for a writer, should the name be a pipe.
-    fd = openSync(
-      file,
-      fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0),
-    );
+    const openFlags =
+      process.platform === "win32"
+        ? fsConstants.O_RDONLY
+        : fsConstants.O_RDONLY |
+          (fsConstants.O_NOFOLLOW ?? 0) |
+          (fsConstants.O_NONBLOCK ?? 0);
+    fd = openSync(file, openFlags);
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
     if (code === "ENOENT") return {};
@@ -316,14 +319,25 @@ export function printableHook(command: string): string {
   );
 }
 
-function shellQuote(value: string): string {
-  if (process.platform === "win32") return `"${value}"`;
+function shellQuote(
+  value: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "win32") {
+    // PowerShell single-quoted string: prevents `$()` / `$env:` expansion.
+    return `'${value.replaceAll("'", "''")}'`;
+  }
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 /** The command that shows the hooks of [projectPath] and approves them. */
-export function trustHooksCommand(projectPath: string): string {
-  return `npx --yes ${BRIDGE_STABLE_PACKAGE_SPEC} trust-hooks ${shellQuote(projectPath)}`;
+export function trustHooksCommand(
+  projectPath: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return printableHook(
+    `npx --yes ${BRIDGE_STABLE_PACKAGE_SPEC} trust-hooks ${shellQuote(projectPath, platform)}`,
+  );
 }
 
 /** Why the hooks of [projectPath] did not run and how to approve them. */

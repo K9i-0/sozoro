@@ -103,7 +103,7 @@ describe("SessionManager worktree setup errors", () => {
     }
   });
 
-  it("records an approved postCreate hook that ran in the chat history", async () => {
+  it("does not emit a setup-failed chat banner when an approved postCreate hook succeeds", async () => {
     writeFileSync(
       join(projectDir, ".gtrconfig"),
       ["[hooks]", "postCreate = touch hook-ran.txt"].join("\n"),
@@ -116,12 +116,7 @@ describe("SessionManager worktree setup errors", () => {
     );
 
     expect(existsSync(join(manager.get(id)!.worktreePath!, "hook-ran.txt"))).toBe(true);
-    expect(setupNotices(manager, id)).toEqual([
-      expect.objectContaining({
-        errorCode: "worktree_setup_failed",
-        message: "Ran postCreate hook: touch hook-ran.txt",
-      }),
-    ]);
+    expect(setupNotices(manager, id)).toEqual([]);
   });
 
   it("records a failed worktree creation and runs in the project", async () => {

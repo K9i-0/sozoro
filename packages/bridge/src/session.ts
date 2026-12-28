@@ -762,11 +762,11 @@ export class SessionManager {
       return {
         existingWorktreePath: wt.worktreePath,
         worktreeBranch: wt.branch,
-        // Hooks that ran are shown with the failures: commands from the
-        // repository never run without a trace in the chat.
+        // Approved hooks that succeed are logged by createWorktree(); only
+        // skipped hooks, failed hooks and refused copies surface as error banners.
         prepared: {
           sessionId,
-          setupErrors: [...(wt.setupNotices ?? []), ...(wt.setupErrors ?? [])],
+          setupErrors: wt.setupErrors ?? [],
         },
       };
     } catch (err) {
