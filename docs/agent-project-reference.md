@@ -1,6 +1,6 @@
 # エージェント向けプロジェクト参照
 
-Claude Code / Codex 対応モバイルクライアント
+Claude Code / Codex / Antigravity 対応モバイルクライアント
 
 ## プロジェクト構成
 
@@ -12,6 +12,7 @@ ccpocket/
 │       ├── websocket.ts       # WebSocket接続管理・メッセージの振り分け
 │       ├── websocket/         # 振り分け先の処理（handlers/ がメッセージ種別ごとの入口）
 │       ├── session.ts         # セッション管理 (SessionManager)
+│       ├── acp-provider-registry.ts  # オプション CLI の検出・カタログ・履歴・プロセス登録
 │       ├── claude-process.ts  # Claude CLIプロセス管理 (SDK経由)
 │       ├── codex-process.ts   # Codex CLIプロセス管理 (SDK経由)
 │       └── parser.ts          # stream-json パース・型定義
@@ -124,6 +125,8 @@ Bridge起動時にFirebase Anonymous Authで自動認証される。環境変数
 Cloud Functions (relay) がFCMトークンの管理とプッシュ送信を担当する。
 
 ## WebSocket プロトコル
+
+ACP のカタログ取得、セッション設定、Protocol v1 の互換性と CLI の追加手順は [ACP プロバイダーの追加](acp-provider-foundation.md) を参照。
 
 ### Client → Server メッセージ
 - `start` - 新規セッション開始 (projectPath, sessionId?, continue?, permissionMode?)
