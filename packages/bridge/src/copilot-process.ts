@@ -164,7 +164,7 @@ const SESSION_TOOL_TITLE = new RegExp(`^${SESSION_TOOL_SERVER_NAME}-[0-9a-f]{8}-
 function describeCopilotTool(update: JsonObject, cwd: string): AcpToolDescription {
   const rawInput = isRecord(update.rawInput) ? update.rawInput : {};
   const title = stringOr(update.title);
-  const sessionTool = SESSION_TOOL_TITLE.exec(title)?.[1];
+  const sessionTool = update.kind !== "execute" && SESSION_TOOL_TITLE.exec(title)?.[1];
   if (sessionTool) {
     return {
       toolName: `mcp__${SESSION_TOOL_SERVER_NAME}__${sessionTool}`,

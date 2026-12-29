@@ -1646,6 +1646,26 @@ describe("SessionManager codex path", () => {
       expect(codex.sendInputStructured).toHaveBeenCalledTimes(1);
     });
 
+    it("ends a Codex turn only once while its reply image is pending", async () => {
+      const { manager, messenger, codex, codexId } = setup();
+      let resolveImages = () => {};
+      manager.setAssistantImageResolver(() => new Promise((resolve) => { resolveImages = () => resolve([]); }));
+      const ended = vi.spyOn(messenger, "onTurnEnd");
+      const interrupted = vi.spyOn(messenger, "onInterrupted");
+      codex.emit("message", {
+        type: "assistant",
+        message: { id: "m1", role: "assistant", model: "x", content: [{ type: "text", text: "![chart](chart.png)" }] },
+      });
+      codex.emit("input_ready");
+      manager.noteUserInterrupt(codexId);
+      codex.emit("input_ready");
+      expect(ended).not.toHaveBeenCalled();
+      expect(interrupted).not.toHaveBeenCalled();
+      resolveImages();
+      await vi.waitFor(() => expect(ended).toHaveBeenCalledExactlyOnceWith(codexId));
+      manager.destroyAll();
+    });
+
     describe("with a Copilot session", () => {
       /** Its process is driven by hand, `settle` tells whether the model read a message. */
       function withCopilot() {

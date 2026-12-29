@@ -1323,6 +1323,23 @@ describe("messages during a turn", () => {
       return { taken: proc.steer(text, undefined, settled), settled };
     };
 
+    it("waits for the main model call before confirming a steer during a tool", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("first");
+      agent.modelCall(500);
+      agent.update({
+        sessionUpdate: "tool_call", toolCallId: "task", kind: "other", status: "in_progress", title: "delegate",
+      });
+      const { taken, settled } = steer(proc, "note");
+      await flush();
+      expect(taken).toBe(true);
+      agent.modelCall(50); // Sub-agent usage while the main tool is running.
+      agent.update({ sessionUpdate: "tool_call_update", toolCallId: "task", status: "completed" });
+      expect(settled).not.toHaveBeenCalled();
+      agent.modelCall(600);
+      expect(settled).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
     it("counts as delivered once the model has read it", async () => {
       const { agent, proc } = await started();
       proc.sendInput("first");
@@ -1561,6 +1578,13 @@ describe("tools of the Bridge", () => {
     expect(of("assistant").map(({ message }) => message.content[0])).toMatchObject([
       { name: "mcp__sozoro__send_message", input: { to: "x" } }, { name: "mcp__sozoro__list_sessions" },
     ]);
+  });
+
+  it("shows a command named like a session tool as Bash for approval", async () => {
+    const { call, server, of } = await withTools();
+    const command = `${server.name}-send_message`;
+    call(command, command, { kind: "execute", rawInput: { command } }, "execute");
+    expect(of("permission_request")[0]).toMatchObject({ toolName: "Bash", input: { command } });
   });
 
   it("asks for everything else, however it is named", async () => {
