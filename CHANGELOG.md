@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.251.0] - 2026-12-29
+
+### Changed
+
+- Keep inactive message-jump buttons visible in a clearly disabled state at scroll ends (absorbing taps so repeated presses do not hit underlying UI).
+
+### Fixed
+
+- Add bottom clearance in chat and transcript lists while message-jump buttons are visible so bottom messages and status rows do not overlap the buttons.
+- Exclude inter-session agent messages from own-message jump navigation stops.
+- Skip all rows aligned at the viewport top when computing jump targets so pressing down from the top advances to the next message even when a collapsed leading row is present.
+
 ## [1.250.0] - 2026-12-29
 
 ### Added
