@@ -4,7 +4,7 @@
 // landscape) side by side with multi_device_preview.
 //
 //   cd apps/mobile_preview && flutter run -d macos   # keep the window visible
-//   node scripts/landing-preview/serve.mjs &           # media for LP Video/Audio
+//   node scripts/landing-preview/serve.mjs &           # LP Imagegen/Video/Audio after prepare.sh
 //   node scripts/store-preview/capture.mjs <vm-service-ws-uri> [--only iphone|ipad|site]
 //
 // `--only site` takes the website-only iPhone captures. Pass --out for
@@ -35,14 +35,16 @@ if (!uri || (args.includes('--only') && !['iphone', 'ipad', 'site'].includes(onl
 // [key, extension, scenario, extra wait in ms, tap key before capture]
 const phoneShots = [
   ['01_running_sessions', 'ccpocket.navigateToStoreScenario', 'Self-Hosted Agents'],
-  ['02_task_progress', 'ccpocket.navigateToStoreScenario', 'Task Progress'],
-  ['03_approval_list', 'ccpocket.navigateToStoreScenario', 'Approval List'],
-  ['04_git_review', 'ccpocket.navigateToStoreScenario', 'Git Actions'],
+  ['02_worker_messaging', 'ccpocket.mock.openScenario', 'LP Session Messaging'],
+  ['03_task_progress', 'ccpocket.navigateToStoreScenario', 'Task Progress'],
+  ['04_approval_list', 'ccpocket.navigateToStoreScenario', 'Approval List'],
   ['05_network_resilience', 'ccpocket.mock.openScenario', 'LP Network'],
-  ['06_imagegen', 'ccpocket.mock.openScenario', 'LP Imagegen', 1000],
+  ['06_imagegen', 'ccpocket.mock.openScenario', 'LP Imagegen', 1500],
+  ['07_personal_bots', 'ccpocket.mock.openScenario', 'LP Bot Chat'],
 ];
 // Website-only captures.
 const siteShots = [
+  ['git-review', 'ccpocket.navigateToStoreScenario', 'Git Actions'],
   ['bot-chat', 'ccpocket.mock.openScenario', 'LP Bot Chat'],
   ['session-messaging', 'ccpocket.mock.openScenario', 'LP Session Messaging'],
   ['video', 'ccpocket.mock.openScenario', 'LP Video', 2000, 'file_peek_video_viewport'],

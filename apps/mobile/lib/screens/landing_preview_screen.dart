@@ -3,14 +3,12 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../features/codex_session/codex_session_screen.dart';
 import '../features/file_peek/file_peek_sheet.dart';
-import '../mock/mock_image_data.dart';
 import '../models/messages.dart';
 import '../providers/bridge_cubits.dart';
 import '../services/bridge_service.dart';
@@ -26,7 +24,9 @@ class LandingPreviewScreen extends StatefulWidget {
 }
 
 class _LandingPreviewScreenState extends State<LandingPreviewScreen> {
-  static const _projectPath = '/projects/pocket-studio';
+  String get _projectPath => widget.scenario == 'LP Imagegen'
+      ? '/projects/kyoto-trip'
+      : '/projects/pocket-studio';
   static const _mediaBaseUrl = String.fromEnvironment(
     'LP_MEDIA_BASE_URL',
     defaultValue: 'http://127.0.0.1:8898',
@@ -40,7 +40,7 @@ class _LandingPreviewScreenState extends State<LandingPreviewScreen> {
     _bridge = MockBridgeService()..mockHttpBaseUrl = _mediaBaseUrl;
     _bridge.nameMockSession(
       _sessionId,
-      widget.scenario == 'LP Imagegen' ? 'Workflow Sketch' : 'Launch Media',
+      widget.scenario == 'LP Imagegen' ? 'UI Concepts' : 'Launch Media',
       projectPath: _projectPath,
     );
     _bridge.mockFileContents = {
@@ -72,14 +72,9 @@ class _LandingPreviewScreenState extends State<LandingPreviewScreen> {
       ),
     ];
     if (widget.scenario == 'LP Imagegen') {
-      final bytes = await generateMockGeneratedLandscapeImage(
-        title: 'AGENT WORKFLOW',
-        subtitle: 'From an idea to something you can share',
-      );
-      if (!mounted) return;
       history.addAll([
         const UserInputMessage(
-          text: 'Sketch a simple workflow for our coding agents.',
+          text: 'Show me 3 UI concepts for the home screen before we start building.',
         ),
         const AssistantServerMessage(
           message: AssistantMessage(
@@ -87,14 +82,16 @@ class _LandingPreviewScreenState extends State<LandingPreviewScreen> {
             role: 'assistant',
             model: 'gpt-6',
             content: [
-              TextContent(text: 'Here is a visual direction for the workflow.'),
+              TextContent(
+                text: 'Here are 3 directions — A (Minimal), B (Editorial Dark), and C (Bento Grid). Which direction should we build?',
+              ),
               ToolUseContent(
                 id: 'lp-imagegen',
                 name: 'ImageGeneration',
                 input: {
                   'status': 'completed',
                   'revisedPrompt':
-                      'A hand-drawn coding-agent workflow on paper.',
+                      'Three home screen concepts for a Kyoto trip app.',
                 },
               ),
             ],
@@ -105,13 +102,13 @@ class _LandingPreviewScreenState extends State<LandingPreviewScreen> {
           toolName: 'ImageGeneration',
           content:
               'status: completed\n'
-              'revisedPrompt: A hand-drawn coding-agent workflow on paper.\n'
-              'savedPath: /projects/pocket-studio/outputs/workflow.png',
-          images: [
+              'revisedPrompt: Three home screen concepts for a Kyoto trip app.\n'
+              'savedPath: $_projectPath/outputs/ui-concepts-abc.jpg',
+          images: const [
             ImageRef(
-              id: 'lp-workflow',
-              url: 'data:image/png;base64,${base64Encode(bytes)}',
-              mimeType: 'image/png',
+              id: 'lp-ui-concepts',
+              url: '/ui-concepts-abc.jpg',
+              mimeType: 'image/jpeg',
             ),
           ],
         ),

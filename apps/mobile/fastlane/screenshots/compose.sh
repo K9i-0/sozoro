@@ -63,12 +63,13 @@ FONT_KO_REG="$(resolve_font_candidates \
 # Screenshot definitions:
 # key | kicker | glow1 | glow2 | accent | kw1_en | kw2_en | tt_en | kw1_ja | kw2_ja | tt_ja | kw1_zh | kw2_zh | tt_zh | kw1_ko | kw2_ko | tt_ko
 SCREENSHOTS=(
-  "01_running_sessions|CODEX · CLAUDE · ANTIGRAVITY|#2BB38A|#4C8BF5|#9BDDC5|Three agents.|Running at once.|Codex, Claude, and Antigravity on your own machine.|3つのエージェントを、|同時に走らせる。|自分のMacで動くCodex・Claude・Antigravityを一覧で。|三大代理，|同时开工。|自己电脑上的 Codex、Claude 和 Antigravity，一览无余。|세 에이전트를|동시에 실행.|내 컴퓨터에서 도는 Codex, Claude, Antigravity를 한 목록에서."
-  "02_task_progress|LIVE PROGRESS|#2BB38A|#D96B2B|#9BDDC5|Prompts and progress.|From your pocket.|Watch tasks tick off, commands run, and files change.|指示も進捗も、|ポケットから。|タスクの進み具合もコマンド実行も、その場で見える。|指令与进度，|尽在口袋。|任务进度、命令执行与文件修改，实时可见。|지시도 진행 상황도|주머니에서.|작업 진행, 명령 실행, 파일 변경을 실시간으로."
-  "03_approval_list|ONE-TAP APPROVALS|#E07838|#2BB38A|#F5B380|Your next move.|One tap away.|Approve commands, edits, and plans from one list.|次の判断を、|ワンタップで。|コマンド実行もプラン承認も、ひとつの一覧から。|下一步操作，|轻点即批。|在一个列表中审批命令、文件编辑与实施计划。|다음 결정도|한 번의 탭으로.|명령 실행, 편집, 플랜 승인을 한 목록에서."
-  "04_git_review|DIFF REVIEW & GIT|#32B27C|#D96B2B|#9BDDC5|Review diffs.|Ship changes.|Comment on code, stage, commit, and push.|差分を見て、|そのまま反映。|行コメントからstage、commit、pushまで。|审查差异，|直接提交。|评论代码差异，完成暂存、提交与推送。|diff 검토부터|바로 반영까지.|코드 댓글, stage, commit, push를 한 번에."
+  "01_running_sessions|MULTI-AGENT WORKERS|#2BB38A|#4C8BF5|#9BDDC5|Mix the best models.|With parallel workers.|Run Codex, Claude, and Antigravity together from your phone.|複数社モデルを、|ワーカーでいいとこどり。|Codex・Claude・Antigravityを連携し、並列ワーカーで開発。|汇聚多家模型，|并行工作会话协同。|在手机上协同调度 Codex、Claude 与 Antigravity。|여러 AI 모델을|워커로 조합.|Codex, Claude, Antigravity를 병렬 워커로 함께 활용."
+  "02_worker_messaging|WORKERS · SESSION MESSAGING|#32B27C|#D96B2B|#9BDDC5|Spawn workers.|Link sessions.|Delegate to another agent in a worktree and message across projects.|エージェント同士で、|並列に連携。|別モデルのワーカーを並列起動し、セッション間で直接やり取り。|启动工作会话，|跨会话协同。|在独立 worktree 中委派其他模型，跨项目直接传信。|워커를 띄우고|세션을 연결.|다른 모델 워커를 병렬 실행하고 프로젝트 간 메시지를 주고받기."
+  "03_task_progress|LIVE PROGRESS|#2BB38A|#D96B2B|#9BDDC5|Prompts and progress.|From your pocket.|Watch tasks tick off, commands run, and files change.|指示も進捗も、|ポケットから。|タスクの進み具合もコマンド実行も、その場で見える。|指令与进度，|尽在口袋。|任务进度、命令执行与文件修改，实时可见。|지시도 진행 상황도|주머니에서.|작업 진행, 명령 실행, 파일 변경을 실시간으로."
+  "04_approval_list|ONE-TAP APPROVALS|#E07838|#2BB38A|#F5B380|Your next move.|One tap away.|Approve commands, edits, and plans from one list.|次の判断を、|ワンタップで。|コマンド実行もプラン承認も、ひとつの一覧から。|下一步操作，|轻点即批。|在一个列表中审批命令、文件编辑与实施计划。|다음 결정도|한 번의 탭으로.|명령 실행, 편집, 플랜 승인을 한 목록에서."
   "05_network_resilience|OFFLINE-FIRST QUEUE|#2FA89B|#D4883A|#9BDDC5|Weak signal.|Zero lost work.|Queued prompts send automatically on reconnect.|電波が途切れても、|止まらない。|送信待ちを保持し、再接続後に自動で送信。|弱网断连，|输入不丢。|消息自动排队，恢复连接后即刻发送。|신호가 끊겨도|작업은 그대로.|메시지를 보관하고 재연결되면 자동 전송."
-  "06_imagegen|IMAGES · VIDEO · AUDIO|#E07838|#2BB38A|#F5B380|Make it.|See it. Hear it.|View generated images and play video and audio in the app.|つくる、|見る、聴く。|生成した画像も、動画や音声も、アプリの中で確認。|创作，|即看即听。|生成的图片、视频和音频，都能在应用内查看播放。|만들고,|보고, 듣고.|생성한 이미지도 영상과 오디오도 앱 안에서 확인."
+  "06_imagegen|VISUALS · VIDEO · AUDIO|#E07838|#2BB38A|#F5B380|Align visually.|Review media in-app.|Compare UI concepts, images, video, and audio right in chat.|UI案も動画も、|その場で確認。|生成したUI案の比較も、動画や音声の再生もアプリの中で。|视觉对齐，|媒体即看即听。|在聊天中对比 UI 方案、预览图片并播放视频与音频。|UI 시안도 미디어도|바로 확인.|UI 시안 비교부터 이미지·영상·오디오 재생까지 앱 안에서."
+  "07_personal_bots|OPTIONAL BOTS · SCHEDULES|#2BB38A|#4C8BF5|#9BDDC5|Scheduled checks.|With optional Bots.|Run recurring tasks and cross-session summaries when you want them.|定期チェックは、|常駐Botにお任せ。|必要なときだけオンにして、定期実行や進捗要約を自動化。|定时巡检，|交给可选 Bot。|按需开启常驻 Bot，自动执行定时任务与跨会话汇总。|정기 점검은|선택형 Bot에게.|필요할 때만 켜서 반복 작업과 진행 요약을 자동화."
 )
 
 # iPad definitions:
@@ -492,7 +493,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
 README_IMG_DIR="${REPO_ROOT}/docs/images"
 mkdir -p "$README_IMG_DIR"
 
-README_KEYS=("01_running_sessions" "02_task_progress" "03_approval_list" "04_git_review")
+README_KEYS=("01_running_sessions" "02_worker_messaging" "03_task_progress" "04_approval_list")
 
 for lang_dir in en-US ja zh-CN ko; do
   README_INPUTS=()

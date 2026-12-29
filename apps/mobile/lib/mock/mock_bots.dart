@@ -13,7 +13,12 @@ class ScreenshotBotCubit extends BotCubit {
     MockBridgeService bridge,
     SharedPreferences prefs, {
     bool unread = false,
+    bool hidden = false,
   }) : super(bridge, prefs, () => null) {
+    if (hidden) {
+      emit(const BotState(display: BotDisplay.hidden));
+      return;
+    }
     final thread = _checkoutThread(unread: unread);
     emit(
       BotState(

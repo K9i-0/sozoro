@@ -668,7 +668,7 @@ class _StoreSessionListRouteState extends State<_StoreSessionListRoute> {
           providers: [
             BlocProvider<BotCubit>(
               create: (_) =>
-                  ScreenshotBotCubit(_mockBridge, prefs, unread: true),
+                  ScreenshotBotCubit(_mockBridge, prefs, hidden: true),
             ),
             BlocProvider(
               create: (_) =>
@@ -1557,7 +1557,7 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
             projectPath: widget.preset.projectPath,
             hideSessionBackButton: !widget.compact,
           );
-    final prefs = collaboration ? context.read<BotCubit>().prefs : null;
+    final prefs = context.read<BotCubit>().prefs;
     Widget content = center;
     if (widget.compact && messaging) {
       // Use compact text locally to fit the inbox below the full exchange.
@@ -1624,11 +1624,15 @@ class _StoreWorkspaceRouteState extends State<_StoreWorkspaceRoute> {
                 FileListCubit(storeMarkdownInputFileList, _mockBridge.fileList),
           ),
           BlocProvider.value(value: _sessionListCubit),
-          if (prefs != null) ...[
-            BlocProvider<BotCubit>(
-              create: (_) =>
-                  ScreenshotBotCubit(_mockBridge, prefs, unread: messaging),
+          BlocProvider<BotCubit>(
+            create: (_) => ScreenshotBotCubit(
+              _mockBridge,
+              prefs,
+              hidden:
+                  widget.preset.centerKind != _StoreWorkspaceCenterKind.botChat,
             ),
+          ),
+          if (collaboration) ...[
             BlocProvider.value(value: _gitStatusCubit),
             if (messaging)
               RepositoryProvider<DraftService>(

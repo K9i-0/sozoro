@@ -12,7 +12,7 @@ import 'mock_session_messaging.dart';
 final storeSelfHostedAgentsScenario = MockScenario(
   name: 'Self-Hosted Agents',
   icon: Icons.history,
-  description: '01: Bots, workers and all three agents running at once',
+  description: '01: Parallel workers across Codex, Claude and Antigravity',
   steps: [],
   section: MockScenarioSection.storeScreenshot,
   provider: MockScenarioProvider.codex,
@@ -31,21 +31,21 @@ final storeRecentSessionsScenario = MockScenario(
   provider: MockScenarioProvider.codex,
 );
 
-/// 02: Chat with a task list being worked through.
+/// 03: Chat with a task list being worked through.
 final storeTaskProgressScenario = MockScenario(
   name: 'Task Progress',
   icon: Icons.checklist,
-  description: '02: Chat with a task list in progress',
+  description: '03: Chat with a task list in progress',
   steps: [],
   section: MockScenarioSection.storeScreenshot,
   provider: MockScenarioProvider.codex,
 );
 
-/// 03: Session list with 3 running sessions (2 tool approval + 1 plan approval)
+/// 04: Session list with 3 running sessions (2 tool approval + 1 plan approval)
 final storeApprovalListScenario = MockScenario(
   name: 'Approval List',
   icon: Icons.home_outlined,
-  description: '03: Running sessions with approvals',
+  description: '04: Running sessions with approvals',
   steps: [],
   section: MockScenarioSection.storeScreenshot,
   provider: MockScenarioProvider.codex,
@@ -304,6 +304,25 @@ List<SessionInfo> storeHomeRunningSessions({
       backgroundTaskCount: 3,
       backgroundAgentCount: 3,
     ),
+    if (!messaging)
+      for (final (name, provider) in [
+        ('Load test', 'codex'),
+        ('Docs', 'antigravity'),
+      ])
+        SessionInfo(
+          id: 'api-$provider',
+          provider: provider,
+          projectPath: '/Users/dev/projects/api-server',
+          name: name,
+          status: 'running',
+          workerOrigin: WorkerOrigin.session(
+            parentSessionId: 'store-home-2',
+            parentName: 'API Rate Limits',
+            provider: Provider.claude,
+          ),
+          createdAt: ago(const Duration(minutes: 3)),
+          lastActivityAt: ago(const Duration(seconds: 36)),
+        ),
     SessionInfo(
       id: SessionMessagingPreviewBridge.peerId,
       provider: 'antigravity',

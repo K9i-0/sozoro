@@ -1,10 +1,14 @@
-// Serve only the two capture fixtures on localhost, with media range support.
+// Serve only the capture fixtures on localhost, with media range support.
 import { createServer } from "node:http";
 import { createReadStream, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(process.argv[2] || "/private/tmp/ccpocket-lp-media");
 const files = new Map([
+  [
+    "/ui-concepts-abc.jpg",
+    { path: resolve(root, "ui-concepts-abc.jpg"), type: "image/jpeg" },
+  ],
   [
     "/pocket-preview.mp4",
     { path: resolve(root, "pocket-preview.mp4"), type: "video/mp4" },

@@ -4,6 +4,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/../.." && pwd)"
 fixture_dir="${1:-/private/tmp/ccpocket-lp-media}"
 mkdir -p "$fixture_dir"
+cp "$repo_dir/scripts/landing-preview/assets/ui-concepts-abc.jpg" "$fixture_dir/ui-concepts-abc.jpg"
 ffmpeg -hide_banner -loglevel error -y -loop 1 \
   -i "$repo_dir/apps/mobile/assets/icon.png" \
   -vf "scale=280:280,pad=640:360:(ow-iw)/2:(oh-ih)/2:color=0x111716,zoompan=z='min(zoom+0.0005,1.12)':d=300:s=640x360:fps=25,format=yuv420p" \

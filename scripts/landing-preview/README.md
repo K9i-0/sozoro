@@ -46,7 +46,7 @@ Check the resulting WebPs and README banners visually. Quit the preview with
 ## Capture on an iPhone simulator
 
 1. Run `bash scripts/landing-preview/prepare.sh` (requires ffmpeg).
-2. Run `node scripts/landing-preview/serve.mjs`. This serves only two media
+2. Run `node scripts/landing-preview/serve.mjs`. This serves only three media
    fixtures on `127.0.0.1:8898`, with HTTP range support. The generated files
    stay in `/private/tmp/ccpocket-lp-media`; they are not bundled with the app.
 3. Launch `apps/mobile/lib/main.dart` in debug mode on an iPhone simulator.
@@ -65,7 +65,7 @@ Check the resulting WebPs and README banners visually. Quit the preview with
 
 | Scenario | Actual UI | LP asset |
 | --- | --- | --- |
-| Self-Hosted Agents (store scenario) | Bot stories, three agents and a worker group | running-sessions.webp |
+| Self-Hosted Agents (store scenario) | Three agents with grouped parallel workers | running-sessions.webp |
 | Dark Workspace (iPad store scenario) | Expanded worker group, Codex conversation and matching Git diff | workspace-en.webp |
 | LP Bot Chat | Mugi delegates checkout tests in a separate worktree and reports the result | bot-chat.webp |
 | LP Session Messaging | Codex starts a Claude worker, messages an Antigravity session and receives a reply | session-messaging.webp |
@@ -78,9 +78,9 @@ Check the resulting WebPs and README banners visually. Quit the preview with
 | LP Audio | CodexSessionScreen + File Peek audio player | audio.webp |
 
 The site build copies `docs/install/assets/` to `site/public/assets/`.
-The full store run writes six iPhone, six Duo and five iPad captures to
+The full store run writes seven iPhone, seven Duo and five iPad captures to
 `apps/mobile/fastlane/screenshots/en-US/`. Use `--only site --out <dir>` for
-Bot Chat, Session Messaging, Video and Audio. Only the last two need the
+Git Actions, Bot Chat, Session Messaging, Video and Audio. Only the last two need the
 fixture server. To capture just those, add `--keys video,audio`.
 
 In Session Messaging, the sent text names `@UI Polish`. The unsent follow-up
@@ -91,8 +91,8 @@ shows a longer exchange and the matching diff. Session links stay in the
 preview, and the list is read-only if a live workspace is mounted behind it.
 
 LP scenarios are registered only in debug mode. The app's actual theme and
-controls remain unchanged. Imagegen uses the existing generated-landscape
-fixture from `mock_image_data.dart`; the short MP4 and WAV are local playback
+controls remain unchanged. Imagegen loads `assets/ui-concepts-abc.jpg`
+from the fixture server; the short MP4 and WAV are local playback
 fixtures. Preview fixtures do not invoke an AI provider.
 
 The iPad Pro landscape image (2752×2064) becomes a 1600×1200 WebP. The
