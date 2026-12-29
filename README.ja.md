@@ -20,7 +20,8 @@
 
 1. セッションを実行する Mac / PC に、少なくとも1つのエージェント CLI を入れます:
    [Codex](https://github.com/openai/codex)、[Claude](https://docs.anthropic.com/en/docs/claude-code)、
-   [Antigravity](https://antigravity.google/product/antigravity-cli) のいずれか。
+   [Antigravity](https://antigravity.google/product/antigravity-cli)、
+   [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)（実験的）のいずれか。
 2. 同じ Mac / PC に [Node.js](https://nodejs.org/) 22.19.0 以上を入れます。
 3. Sozoro Bridge Server を起動します。
    - **Apple Silicon Mac（おすすめ）:** [Sozoro for Mac](https://sozoro.k9i.app/mac?lang=ja) を入れて「Bridge を起動」をクリックするだけ（ターミナル不要）。
@@ -31,7 +32,8 @@ npx sozoro-bridge@latest
 ```
 
 4. スマホに Sozoro をインストールし、Bridge Server が表示する QR コードをスキャンします。
-5. プロジェクトを選び、Codex / Claude / Antigravity を選択して、アプリからセッションを開始します。
+5. プロジェクトを選び、Codex / Claude / Antigravity / GitHub Copilot を選択して、アプリからセッションを開始します。
+   Copilot は既定でオフです。「設定 > エージェント > 使うエージェント」でオンにしてください。
 
 | プラットフォーム | インストール |
 |------------------|--------------|
@@ -75,7 +77,7 @@ Sozoro は MIT ライセンスです。完成済みアプリとして使うだ�
 Sozoro は2つの部分で動きます。
 
 ```text
-Sozoro app  <->  自分の Mac / PC 上の Bridge Server  <->  Codex / Claude / Antigravity
+Sozoro app  <->  自分の Mac / PC 上の Bridge Server  <->  Codex / Claude / Antigravity / Copilot
 ```
 
 アプリは操作画面です。Bridge Server は、プロジェクト、シェル、git リポジトリ、
@@ -123,12 +125,15 @@ macOS では Mac がスリープしている間 Bridge はオフラインにな�
   起動し、プロンプトはすべてあなた自身が書きます。Gemini の APIキーも使えます。
   待機中セッションのフォーク（`agy` 1.5.23+）、PDF・音声・動画の添付（`agy` 1.5.27+）、権限ルールの管理に対応しています。巻き戻し、メッセージ編集、費用の表示は `agy` 側に手段がないため未対応です。
   詳細は [Bridge の注意事項](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity) を参照してください。
+- GitHub Copilot への対応は実験的です。Bridge を動かす Mac / PC で `copilot login` を一度実行して
+  サインインし、Bridge を再起動してください。セッションでは自分の Copilot プランを使います。
+  詳細は [セットアップと制限（英語）](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md) を参照してください。
 - Sozoro はセルフホストと最小限のデータ収集を前提にしています。Supporter 購入は
   同じ Apple ID / Google アカウント内で復元できますが、ストア間では共有されません。
   詳細は [Supporter / Purchases](docs/supporter_ja.md) を参照してください。
 - macOS のスクリーンショット取得には、Bridge Server を実行するターミナルアプリへの
   画面収録権限が必要です。
-- Sozoro は Anthropic / OpenAI / Google と提携、後援、または公式連携しているものではありません。
+- Sozoro は Anthropic / OpenAI / Google / GitHub と提携、後援、または公式連携しているものではありません。
 
 ## 開発
 
