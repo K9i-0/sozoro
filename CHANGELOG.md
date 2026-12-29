@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.247.1] - 2026-12-29
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.164.1`.
+
+### Fixed
+
+- Removing a project from the recent projects list in the new session sheet now keeps it hidden even when older sessions still reference that path (requires Bridge 1.164.1 or later for persistence across devices and restarts).
+
 ## [1.247.0] - 2026-12-29
 
 ### Added
