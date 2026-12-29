@@ -94,35 +94,39 @@ Future<void> _open(
 
 void main() {
   testWidgets(
-    'Home shows three local bot stories and a collapsed worker group',
+    'Home hides bot stories and shows collapsed multi-provider worker groups',
     (tester) async {
       await _open(tester, 'Self-Hosted Agents');
       expect(find.byType(HomeContent), findsOneWidget);
-      final stories = tester.element(_key('bot_stories')).read<BotCubit>();
-      expect(stories.state.bot('mugi')!.unread, isNotNull);
-      expect(stories.state.bot('release')!.busy, isTrue);
-      expect(stories.state.bot('ops')!.busy, isFalse);
-      for (final bot in stories.state.bots) {
-        expect(_key('bot_story_${bot.id}'), findsOneWidget);
-        final artwork = await tester.runAsync(() => stories.artwork(bot));
-        expect(artwork!.bytes.take(4), [137, 80, 78, 71]);
+      expect(_key('bot_stories'), findsNothing);
+      final cards = tester
+          .widgetList<WorkerGroupCard>(find.byType(WorkerGroupCard))
+          .toList();
+      expect(cards, hasLength(2));
+      for (final card in cards) {
+        expect(card.expanded, isFalse);
       }
-      final card = tester.widget<WorkerGroupCard>(find.byType(WorkerGroupCard));
-      expect(card.expanded, isFalse);
-      expect(card.group.parent!.name, 'Checkout Redesign');
+      final checkout = cards.singleWhere(
+        (c) => c.group.parent!.name == 'Checkout Redesign',
+      );
       expect(
-        card.group.workers.map((w) => w.provider),
+        checkout.group.workers.map((w) => w.provider),
         unorderedEquals(['codex', 'claude', 'antigravity']),
       );
-      for (final worker in card.group.workers) {
+      for (final worker in checkout.group.workers) {
         expect(_key('worker_pill_${worker.id}'), findsOneWidget);
       }
-      expect(find.text('API Rate Limits'), findsOneWidget);
+      final rateLimits = cards.singleWhere(
+        (c) => c.group.parent!.name == 'API Rate Limits',
+      );
+      expect(
+        rateLimits.group.workers.map((w) => w.provider),
+        unorderedEquals(['codex', 'antigravity']),
+      );
+      for (final worker in rateLimits.group.workers) {
+        expect(_key('worker_pill_${worker.id}'), findsOneWidget);
+      }
       expect(find.text('UI Polish'), findsOneWidget);
-      await tester.tap(_key('bot_story_call'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(_key('bot_target_${card.group.parent!.id}'), findsOneWidget);
     },
   );
 
@@ -219,11 +223,15 @@ void main() {
         final chat = find.byType(
           scenario == 'LP Bot Chat' ? BotChatScreen : CodexSessionScreen,
         );
-        expect(_key('bot_stories'), findsOneWidget);
-        final group = tester.widget<WorkerGroupCard>(
-          find.byType(WorkerGroupCard),
+        expect(
+          _key('bot_stories'),
+          scenario == 'LP Bot Chat' ? findsOneWidget : findsNothing,
         );
-        expect(group.expanded, isTrue);
+        final groups = tester
+            .widgetList<WorkerGroupCard>(find.byType(WorkerGroupCard))
+            .toList();
+        expect(groups, isNotEmpty);
+        expect(groups.first.expanded, isTrue);
         expect(
           tester.getRect(find.byType(HomeContent)).right,
           lessThanOrEqualTo(tester.getRect(chat).left),
