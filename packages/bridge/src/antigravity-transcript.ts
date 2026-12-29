@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -37,77 +36,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function storedUserInputText(content: string): string {
   const match = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(content);
   return match ? (match[1] ?? "") : content;
-}
-
-// The disk log groups a parallel batch into one planner row, whereas ACP
-// replays individual calls interleaved with their results. Only user and
-// assistant utterances form a common, ordered cursor across those formats.
-function utterance(row: SessionHistoryMessage): string | undefined {
-  if (row.role === "user" && typeof row.content === "string") {
-    return "user:" + row.content;
-  }
-  if (row.role === "assistant" && Array.isArray(row.content)) {
-    const text = row.content.find((block) => block.type === "text")?.text?.trim();
-    if (text) return "assistant:" + text;
-  }
-  return undefined;
-}
-
-function advanceDigest(digest: string, text: string): string {
-  return createHash("sha256").update(digest).update(text).digest("hex");
-}
-
-/** Keep a bounded live tail and a constant-size fingerprint of evicted text. */
-export function trimAntigravityTranscript(
-  rows: SessionHistoryMessage[],
-  digest: string | undefined,
-  limit: number,
-): string | undefined {
-  if (rows.length <= limit) return digest;
-  // Prefer a clean page join, without evicting a whole long turn at once.
-  const overflow = rows.length - limit;
-  let cut: number | undefined;
-  const lookahead = Math.min(rows.length, overflow + 250);
-  for (let i = overflow; i < lookahead; i++) {
-    if (rows[i].role === "user") {
-      cut = i;
-      break;
-    }
-    if (cut === undefined && utterance(rows[i]) !== undefined) cut = i;
-  }
-  digest ??= "";
-  for (const row of rows.splice(0, cut ?? overflow)) {
-    const text = utterance(row);
-    if (text !== undefined) digest = advanceDigest(digest, text);
-  }
-  return digest;
-}
-
-/** Restore the prefix only if all evicted utterances and the join agree. */
-export function restoreAntigravityTranscript(
-  stored: SessionHistoryMessage[],
-  retained: SessionHistoryMessage[],
-  evictedDigest: string,
-): SessionHistoryMessage[] {
-  if (!retained.length) return stored;
-  const anchor = retained.findIndex((row) => utterance(row) !== undefined);
-  let digest = "";
-  let end = 0;
-  for (let i = 0; i < stored.length; i++) {
-    const text = utterance(stored[i]);
-    if (text === undefined) continue;
-    if (digest === evictedDigest) {
-      if (anchor < 0 || text !== utterance(retained[anchor])) return retained;
-      // A join inside an exceptionally long tool batch is ambiguous. Keep
-      // the in-memory tools and stop at the last verified utterance instead.
-      if (anchor === 0) end = i;
-      break;
-    }
-    digest = advanceDigest(digest, text);
-    end = i + 1;
-  }
-  if (digest !== evictedDigest || !end) return retained;
-  return [...stored.slice(0, end), ...retained];
 }
 
 type DescribeStoredToolCall = (

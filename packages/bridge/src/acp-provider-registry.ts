@@ -16,7 +16,7 @@ import {
 } from "./copilot-sessions.js";
 import type { ClientMessage, Provider } from "./parser.js";
 import type { BridgeWebSocketServer } from "./websocket.js";
-import { ANTIGRAVITY_EXTRA_CAPABILITIES } from "./websocket/shared.js";
+import { ANTIGRAVITY_EXTRA_CAPABILITIES, COPILOT_EXTRA_CAPABILITIES } from "./websocket/shared.js";
 
 type RecentRequest = Extract<ClientMessage, { type: "list_recent_sessions" }>;
 
@@ -28,8 +28,6 @@ interface AcpProviderAdapter<Process extends AcpSessionProcess = AcpSessionProce
   label: string;
   detect(): Promise<boolean>;
   extraCapabilities: readonly string[];
-  /** Whether a session can work in more folders than its project. */
-  takesExtraFolders: boolean;
   Process: new () => Process;
   cachedCatalog(server: BridgeWebSocketServer): AcpCatalog | undefined;
   catalog(server: BridgeWebSocketServer): Promise<AcpCatalog>;
@@ -45,7 +43,6 @@ const providers = {
     label: "Antigravity",
     detect: () => isAntigravityCliAvailable(),
     extraCapabilities: ANTIGRAVITY_EXTRA_CAPABILITIES,
-    takesExtraFolders: true,
     Process: AntigravityProcess,
     cachedCatalog: (server) => server.cachedAntigravityCatalog(),
     catalog: (server) => server.antigravityCatalog(),
@@ -57,8 +54,7 @@ const providers = {
   copilot: {
     label: "GitHub Copilot",
     detect: () => isCopilotCliAvailable(),
-    extraCapabilities: [],
-    takesExtraFolders: false,
+    extraCapabilities: COPILOT_EXTRA_CAPABILITIES,
     Process: CopilotProcess,
     cachedCatalog: cachedCopilotCatalog,
     catalog: copilotCatalog,

@@ -448,6 +448,38 @@ void main() {
   });
 
   group('resolveUsageSummary', () {
+    test('a plan limited by the month shows and offers only that', () {
+      const copilot = UsageInfo(
+        provider: 'copilot',
+        month: UsageWindow(utilization: 25, resetsAt: ''),
+      );
+      List<String> shown({List<UsageSummaryItem>? items}) => [
+        for (final entry in resolveUsageSummary(const [
+          _usage,
+          copilot,
+        ], items: items))
+          for (final metric in entry.metrics)
+            '${entry.info.provider} ${metric.label}',
+      ];
+      expect(shown(), ['codex 5h', 'copilot 1mo']);
+      expect(
+        shown(
+          items: const [
+            UsageSummaryItem(usageKey: 'copilot', window: usageWindowMonth),
+          ],
+        ),
+        ['copilot 1mo'],
+      );
+      final groups = buildUsageSummaryOptionGroups(
+        providers: const [_usage, copilot],
+        selection: const [],
+      );
+      expect(groups.map((group) => group.windows), [
+        ['5h', '1w'],
+        ['1mo'],
+      ]);
+    });
+
     UsageInfo claude(double fiveHourUsed, double weeklyUsed) => UsageInfo(
       provider: 'claude',
       fiveHour: UsageWindow(utilization: fiveHourUsed, resetsAt: ''),

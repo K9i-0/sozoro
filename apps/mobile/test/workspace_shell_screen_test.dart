@@ -431,8 +431,13 @@ class _StaticMachineManagerService implements MachineManagerService {
 }
 
 class _ProjectBridge extends _MockBridgeService {
-  _ProjectBridge(this.rootPaths);
+  _ProjectBridge(this.rootPaths, {required this.takesFolders});
   final List<String> rootPaths;
+  final bool takesFolders;
+
+  @override
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      takesFolders;
 
   @override
   bool supportsProvider(Provider provider) => true;
@@ -825,12 +830,17 @@ void main() {
     );
   });
 
-  for (final folders in [1, 2]) {
-    testWidgets('Copilot repeats a session of a project with $folders folders '
-        '${folders == 1 ? 'normally' : 'not at all'}', (tester) async {
+  for (final (folders, takesFolders) in [(1, false), (2, false), (2, true)]) {
+    final starts = folders == 1 || takesFolders;
+    testWidgets('Copilot ${starts ? 'repeats' : 'does not repeat'} a session '
+        'of a project with $folders folders on '
+        '${takesFolders ? 'a current' : 'an older'} Bridge', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final bridge = _ProjectBridge(['/repo', '/api'].take(folders).toList());
+      final bridge = _ProjectBridge(
+        ['/repo', '/api'].take(folders).toList(),
+        takesFolders: takesFolders,
+      );
       final settingsCubit = await _createSettingsCubit(bridge);
       settingsCubit.setAgentEnabled(Provider.copilot, true);
       const session = RecentSession(
@@ -876,17 +886,76 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await _pumpUi(tester);
 
-      final starts = bridge.sentMessages
+      final sent = bridge.sentMessages
           .map((m) => jsonDecode(m.toJson()) as Map<String, dynamic>)
           .where((m) => m['type'] == 'start');
-      expect(starts.map((m) => m['projectId']), folders == 1 ? ['p1'] : []);
+      expect(sent.map((m) => m['projectId']), starts ? ['p1'] : []);
       expect(
         find.textContaining('Copilot works in one folder'),
-        folders == 1 ? findsNothing : findsOneWidget,
+        starts ? findsNothing : findsOneWidget,
       );
       await tester.pump(const Duration(seconds: 10));
     });
   }
+
+  testWidgets('extra folders chosen for a stored Copilot session are sent', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final bridge = _ProjectBridge(const ['/repo'], takesFolders: true);
+    final settingsCubit = await _createSettingsCubit(bridge);
+    settingsCubit.setAgentEnabled(Provider.copilot, true);
+    const session = RecentSession(
+      sessionId: 'one',
+      provider: 'copilot',
+      firstPrompt: 'Prompt one',
+      created: '2025-01-01T00:00:00Z',
+      modified: '2025-01-01T00:00:00Z',
+      gitBranch: 'main',
+      projectPath: '/repo',
+      isSidechain: false,
+      // The sheet starts with these folders.
+      workspace: SessionWorkspaceInfo(
+        kind: 'folder',
+        rootPaths: ['/repo', '/api'],
+      ),
+    );
+    await tester.pumpWidget(
+      _buildWorkspaceApp(
+        bridge: bridge,
+        settingsCubit: settingsCubit,
+        draftService: DraftService(await SharedPreferences.getInstance()),
+        revenueCatService: _FakeRevenueCatService(),
+        supportBannerService: await _createSupportBannerService(),
+        debugRecentSessions: [session],
+        sessionListOnly: true,
+        platform: TargetPlatform.android,
+        onSelectWorkspaceSession: (_) {},
+      ),
+    );
+    bridge.emitRecentSessions([session]);
+    await _pumpUi(tester);
+    final card = find.byKey(const ValueKey('recent_session_one'));
+    await tester.scrollUntilVisible(
+      card,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.longPress(card);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Edit Settings Then Start'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.tap(find.byKey(const ValueKey('dialog_start_button')));
+    await tester.pump(const Duration(seconds: 1));
+    final resumes = bridge.sentMessages
+        .map((m) => jsonDecode(m.toJson()) as Map<String, dynamic>)
+        .where((m) => m['type'] == 'resume_session');
+    expect(resumes.single['additionalWritableRoots'], ['/api']);
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('rejected resume explains why the tap did nothing', (
     tester,

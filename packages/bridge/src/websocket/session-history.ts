@@ -5,11 +5,11 @@ import {
   type SessionInfo,
 } from "../session.js";
 import { CodexProcess, codexStubbedItemIds } from "../codex-process.js";
-import { isAcpProvider } from "../acp-provider-registry.js";
+import { restoreAcpTranscript } from "../acp-transcript.js";
 import { AntigravityProcess } from "../antigravity-process.js";
 import { generatedImageResultPaths } from "../antigravity-images.js";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
-import { restoreAntigravityTranscript } from "../antigravity-transcript.js";
+import { readCopilotTranscript } from "../copilot-sessions.js";
 import type { AssistantContent, ServerMessage } from "../parser.js";
 import {
   getCodexSessionHistory,
@@ -39,14 +39,10 @@ export async function splitPastHistoryMessages(
   return server.preparePastHistoryMessages(session, session.pastMessages ?? []);
 }
 
-/** Whether messages dropped from memory can be read from a transcript. */
-export function hasTranscript(session: SessionInfo): boolean {
-  return !isAcpProvider(session.provider) || session.provider === "antigravity";
-}
-
 /**
  * Full provider transcript for the read-only transcript screen. Unlike the
  * live history window it is not trimmed, and it keeps compaction markers.
+ * The caller owns the array: later messages are not added to it.
  */
 export async function sessionTranscriptMessages(
   server: BridgeWebSocketServer,
@@ -66,22 +62,47 @@ export async function sessionTranscriptMessages(
     );
   }
   if (session.provider === "antigravity") {
-    const live = session.antigravityTranscript ?? [];
-    const digest = session.antigravityEvictedDigest;
-    if (!session.claudeSessionId || (live.length && digest === undefined)) return live;
-    // The process can append or trim rows while the log is being read.
-    const retained = live.slice();
-    const stored = await readAntigravityTranscriptFile(session.claudeSessionId, {
+    const live = session.acpTranscript?.slice() ?? [];
+    if (!session.claudeSessionId || (live.length && session.acpEvictedDigest === undefined)) {
+      return live;
+    }
+    return withStoredTranscript(session, readAntigravityTranscriptFile(session.claudeSessionId, {
       cwd: session.projectPath,
-    });
-    return digest === undefined
-      ? stored
-      : restoreAntigravityTranscript(stored, retained, digest);
+    }));
+  }
+  if (session.provider === "copilot") {
+    // A resumed session has replayed everything, a new one has seen it all.
+    if (!session.claudeSessionId || session.acpEvictedDigest === undefined) {
+      return session.acpTranscript?.slice() ?? [];
+    }
+    return withStoredTranscript(session, readCopilotTranscript(
+      session.claudeSessionId,
+      session.worktreePath ?? session.projectPath,
+    ).catch((err: unknown) => {
+      console.warn(`[ws] Failed to read the stored GitHub Copilot conversation: ${
+        err instanceof Error ? err.message : err
+      }`);
+      return [];
+    }));
   }
   // The legacy field holds the provider's own ID. An adapter without a
   // transcript reader must never use it to look up another CLI's history.
   if (session.provider !== "claude" || !session.claudeSessionId) return [];
   return getSessionHistory(session.claudeSessionId);
+}
+
+/** Puts the stored rows in front of those the live transcript still holds. */
+async function withStoredTranscript(
+  session: SessionInfo,
+  reading: Promise<SessionHistoryMessage[]>,
+): Promise<SessionHistoryMessage[]> {
+  // The process can append or trim rows while the stored ones are being read.
+  const retained = session.acpTranscript?.slice() ?? [];
+  const digest = session.acpEvictedDigest;
+  const stored = await reading;
+  return digest === undefined
+    ? stored
+    : restoreAcpTranscript(stored, retained, digest);
 }
 
 /**

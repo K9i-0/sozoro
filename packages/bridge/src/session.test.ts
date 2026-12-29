@@ -688,6 +688,15 @@ describe("SessionManager codex path", () => {
     });
   });
 
+  it("counts what users send, not what Claude injects", () => {
+    const manager = new SessionManager(() => {});
+    const id = manager.create("/tmp/project-claude");
+    for (const extra of [{}, { isMeta: true }, { isSynthetic: true }]) {
+      manager.appendHistory(id, { type: "user_input", text: "x", ...extra } as ServerMessage);
+    }
+    expect(manager.get(id)?.userInputRevision).toBe(1);
+  });
+
   it("returns only newer retained history entries for a history delta", () => {
     const manager = new SessionManager(() => {});
     const sessionId = manager.create("/tmp/project-history-delta");
@@ -3426,7 +3435,7 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
       proc.emit("message", { type: "user_input", text: "continue", clientMessageId });
     }
     expect(session.history.filter((row) => row.type === "user_input")).toHaveLength(3);
-    expect(session.antigravityTranscript).toHaveLength(3);
+    expect(session.acpTranscript).toHaveLength(3);
   });
 
   it("passes ACP load options in the existing slot and exposes both summary keys", () => {
@@ -3508,7 +3517,7 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
     proc.emit("message", { type: "tool_result", toolUseId: "live", content: "done", images });
     await manager.waitForPendingMessages(id);
     expect(forwarded).toMatchObject([{ type: "tool_result", toolUseId: "live" }]);
-    expect(session.antigravityTranscript).toMatchObject([
+    expect(session.acpTranscript).toMatchObject([
       { role: "assistant", uuid: "past" },
       { role: "user", content: "", attachments, images },
       { role: "tool_result", toolUseId: "live", images },
@@ -3595,7 +3604,7 @@ describe("SessionManager Antigravity fork & autoReview metadata", () => {
       "assistant",
       "system",
     ]);
-    expect(target.antigravityTranscript).toHaveLength(2);
+    expect(target.acpTranscript).toHaveLength(2);
     expect(target.historyEntries.map((e) => e.seq)).toEqual([1, 2, 3]);
 
     // Case 2: Target already has replayed conversation -> no duplication

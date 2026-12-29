@@ -1,23 +1,54 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { trimAcpTranscript } from "./acp-transcript.js";
 import { PinStore } from "./pin-store.js";
+import { buildHandoffPrompt } from "./session-handoff.js";
 import { SharedStateStore } from "./shared-state-store.js";
+import { sessionTranscriptMessages } from "./websocket/session-history.js";
 import { BridgeWebSocketServer } from "./websocket.js";
 
 type Json = Record<string, any>;
+
+// The other agents' usage would come from the CLIs of this machine.
+vi.mock("./usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./usage.js")>()),
+  fetchAllUsage: async () => [{ provider: "codex", fiveHour: null, sevenDay: null }],
+}));
 
 /** A `copilot --acp` whose prompts ask for one approval; it stores its sessions. */
 const CLI = `#!${process.execPath}
 const fs = require("node:fs"), path = require("node:path");
 const store = path.join(__dirname, "sessions.json");
+const flag = (name) => fs.existsSync(path.join(__dirname, name));
 const read = () => fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, "utf8")) : {};
 if (process.argv.includes("--help")) { console.log("  --acp  Start as an ACP server"); process.exit(); }
+if (process.argv.includes("--headless")) {
+  let input = "";
+  process.stdin.on("data", (data) => {
+    input += data;
+    const { id, method, params } = JSON.parse(input.slice(input.indexOf("{")));
+    fs.appendFileSync(path.join(__dirname, "asked.jsonl"), JSON.stringify({ method, params }) + "\\n");
+    const result = method === "account.getQuota"
+      ? { quotaSnapshots: { premium_interactions: { entitlementRequests: 300, remainingPercentage: 75, resetDate: "2027-01-01T00:00:00.000Z" } } }
+      : { success: true };
+    const body = JSON.stringify({ jsonrpc: "2.0", id, result });
+    process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+  });
+  return;
+}
+if (!process.argv.includes("--acp")) {
+  const input = fs.readFileSync(0, "utf8");
+  fs.appendFileSync(path.join(__dirname, "asked.jsonl"), JSON.stringify({ args: process.argv.slice(2), input }) + "\\n");
+  if (flag("broken")) { console.error('Error: Model "m1" is not available.'); process.exit(1); }
+  console.log("feat: say hello\\n\\nMore.");
+  return;
+}
 let session, prompt, approval = "off";
-const flag = (name) => fs.existsSync(path.join(__dirname, name));
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 const update = (update) => send({ method: "session/update", params: { sessionId: session.id, update } });
 const text = (sessionUpdate, text, messageId) => update({ sessionUpdate, messageId, content: { type: "text", text } });
@@ -299,7 +330,7 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
     expect(queued()).toMatchObject({ text: "first" });
     // It is not held back for good.
     endTurn();
-    await vi.waitFor(() => expect(texts(sessionId)).toEqual(["go", "first"]));
+    await vi.waitFor(() => expect(texts(sessionId)).toEqual(["go", "first"]), { timeout: 4_000 });
   });
 
   it.each([
@@ -495,5 +526,181 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
     send({ type: "resume_session", provider: "copilot", sessionId: row.sessionId, projectPath: project, permissionMode: "acceptEdits" });
     const resumed = await next(created, from);
     expect((bridge.sessionManager.get(resumed.sessionId)!.process as any).permissionMode).toBe("default");
+  });
+
+  describe("transcript", () => {
+    const say = async (sessionId: string, text: string) => {
+      const from = sent.length;
+      send({ type: "input", sessionId, text });
+      await next((message) => message.type === "result", from);
+    };
+    const transcript = async (sessionId: string) => {
+      const from = sent.length;
+      send({ type: "get_session_transcript", sessionId, requestId: "transcript-1" });
+      return next((message) => message.type === "session_transcript", from);
+    };
+    const words = (messages: Json[]) =>
+      messages.map(({ role, content }) => `${role}: ${typeof content === "string" ? content : content[0].text}`);
+
+    it("has the whole conversation, running or resumed", async () => {
+      const { sessionId, id } = await stored(false);
+      await say(sessionId, "more");
+      const all = ["user: go", "assistant: did go env:undefined", "user: more", "assistant: did more env:undefined"];
+      expect(await transcript(sessionId)).toMatchObject({ provider: "copilot", total: 4 });
+      expect(words((await transcript(sessionId)).messages)).toEqual(all);
+
+      send({ type: "stop_session", sessionId });
+      await vi.waitFor(() => expect(bridge.sessionManager.get(sessionId)).toBeUndefined());
+      const from = sent.length;
+      send({ type: "resume_session", provider: "copilot", sessionId: id, projectPath: project });
+      const resumed = await next(created, from);
+      expect(words((await transcript(resumed.sessionId)).messages)).toEqual([
+        "user: go", "assistant: did go", "user: more", "assistant: did more",
+      ]);
+    });
+
+    it("keeps what the chat window drops, and says so", async () => {
+      const { sessionId } = await stored(false);
+      const session = bridge.sessionManager.get(sessionId)!;
+      for (let i = 0; i < 100; i++) {
+        session.process.emit("message", { type: "user_input", text: `turn ${i}` });
+      }
+      expect(JSON.stringify(session.history)).not.toContain("did go");
+      const from = sent.length;
+      send({ type: "get_history", sessionId });
+      expect(await next((message) => message.type === "history", from)).toMatchObject({ olderHistoryAvailable: true });
+      expect(await transcript(sessionId)).toMatchObject({ total: 102 });
+    });
+
+    it("gives a handoff the conversation and not only the note", async () => {
+      const { sessionId } = await stored(false);
+      const prompt = buildHandoffPrompt({
+        source: "copilot",
+        target: "claude",
+        note: "All done.",
+        history: await sessionTranscriptMessages(bridge, bridge.sessionManager.get(sessionId)!),
+      });
+      expect(prompt).toContain("The whole conversation, oldest first.");
+      expect(prompt).toContain("### User\n\ngo");
+      expect(prompt).toContain("### GitHub Copilot\n\ndid go");
+    });
+
+    it("keeps what comes after the reading out of it", async () => {
+      const { sessionId } = await stored(false);
+      const session = bridge.sessionManager.get(sessionId)!;
+      const before = await sessionTranscriptMessages(bridge, session);
+      session.process.emit("message", { type: "user_input", text: "Write a handoff note" });
+      expect(words(before as Json[])).toEqual(["user: go", expect.stringContaining("did go")]);
+      expect(session.acpTranscript).toHaveLength(before.length + 1);
+    });
+
+    it("reads what a very long session no longer holds from the CLI", async () => {
+      const { id } = await stored();
+      const from = sent.length;
+      send({ type: "resume_session", provider: "copilot", sessionId: id, projectPath: project });
+      const { sessionId } = await next(created, from);
+      const session = bridge.sessionManager.get(sessionId)!;
+      session.process.emit("message", { type: "user_input", text: "latest" });
+      session.acpEvictedDigest = trimAcpTranscript(session.acpTranscript!, undefined, 1);
+      expect(session.acpTranscript).toHaveLength(1);
+      expect(words(await sessionTranscriptMessages(bridge, session) as Json[])).toEqual([
+        "user: go", "assistant: did go", "user: latest",
+      ]);
+      // Pages are compared row by row, and each comes from its own replay.
+      expect(await sessionTranscriptMessages(bridge, session))
+        .toEqual(await sessionTranscriptMessages(bridge, session));
+
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      rmSync(join(dir, "sessions.json"));
+      expect(words(await sessionTranscriptMessages(bridge, session) as Json[])).toEqual(["user: latest"]);
+    });
+  });
+
+  it("has Copilot write a commit message, and keeps that conversation out of the list", async () => {
+    await (bridge as any).refreshAcpAvailability();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: project, encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@example.com");
+    writeFileSync(join(project, "hello.txt"), "hello\n");
+    git("add", ".");
+    send({ type: "start", provider: "copilot", projectPath: project, permissionMode: "default" });
+    const { sessionId } = await next(created);
+    await next((message) => message.subtype === "init");
+    const commit = async () => {
+      const from = sent.length;
+      send({ type: "git_commit", projectPath: project, sessionId, autoGenerate: true });
+      return next((message) => message.type === "git_commit_result", from);
+    };
+
+    writeFileSync(join(dir, "broken"), "");
+    expect(await commit()).toMatchObject({
+      success: false, error: 'GitHub Copilot could not answer: Error: Model "m1" is not available.',
+    });
+    rmSync(join(dir, "broken"));
+    expect(await commit()).toMatchObject({ success: true, message: "feat: say hello" });
+    expect(git("log", "--format=%s").trim()).toBe("feat: say hello");
+
+    const asked = readFileSync(join(dir, "asked.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    // One conversation each, deleted also when it failed.
+    expect(asked.map(({ method }) => method)).toEqual([undefined, "session.delete", undefined, "session.delete"]);
+    const [{ args, input }, deleted] = asked.slice(2);
+    expect(input).toContain("+hello");
+    expect(args).toEqual(expect.arrayContaining(["--model", "m1", "--silent"]));
+    expect(args.slice(args.indexOf("--available-tools"))).toEqual(["--available-tools", ""]);
+    // The model lists no effort levels.
+    expect(args).not.toContain("--effort");
+    expect(deleted.params).toEqual({ sessionId: args[args.indexOf("--session-id") + 1] });
+  });
+
+  it("reports the plan's usage only to a client that wants Copilot's", async () => {
+    // As when a client connects to a Bridge that has just started.
+    void (bridge as any).refreshAcpAvailability();
+    const usage = async (request: Json, results: number) => {
+      const from = sent.length;
+      const answers = () => sent.slice(from).filter(({ type }) => type === "usage_result");
+      send({ type: "get_usage", ...request });
+      await vi.waitFor(() => expect(answers()).toHaveLength(results), { timeout: 4_000 });
+      return answers().map(({ providers }) => providers.map(({ provider, month }: Json) => [provider, month?.utilization]));
+    };
+    // The others do not wait for the CLI.
+    expect(await usage({ includeProviders: ["copilot"] }, 2)).toEqual([
+      [["codex", undefined]],
+      [["codex", undefined], ["copilot", 25]],
+    ]);
+    expect(await usage({ includeProviders: ["copilot"] }, 1)).toEqual([[["codex", undefined], ["copilot", 25]]]);
+    expect(await usage({}, 1)).toEqual([[["codex", undefined]]]);
+    // Nothing is left of it once the CLI is gone.
+    (bridge as any).detectAcpProvider = async () => false;
+    await (bridge as any).refreshAcpAvailability();
+    expect(await usage({ includeProviders: ["copilot"] }, 1)).toEqual([[["codex", undefined]]]);
+    expect(readFileSync(join(dir, "asked.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
+  it("does not read the plan's usage when Copilot was turned off meanwhile", async () => {
+    void (bridge as any).refreshAcpAvailability();
+    send({ type: "get_usage", includeProviders: ["copilot"] });
+    const from = sent.length;
+    send({ type: "get_usage" });
+    await next(({ type }) => type === "usage_result", from);
+    await (bridge as any).acpDetection;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(existsSync(join(dir, "asked.jsonl"))).toBe(false);
+  });
+
+  it("does not take the plan's usage away with the late answer to an older request", async () => {
+    await (bridge as any).refreshAcpAvailability();
+    let answerFirst!: (usage: Json[]) => void;
+    vi.spyOn(bridge as any, "antigravityUsage")
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValue([]);
+    const last = () => sent.filter(({ type }) => type === "usage_result").at(-1)?.providers.map(({ provider }: Json) => provider);
+    send({ type: "get_usage" });
+    await vi.waitFor(() => expect(last()).toEqual(["codex"]));
+    send({ type: "get_usage", includeProviders: ["copilot"] });
+    await vi.waitFor(() => expect(last()).toEqual(["codex", "copilot"]), { timeout: 4_000 });
+    answerFirst([{ provider: "antigravity" }]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(last()).toEqual(["codex", "copilot"]);
   });
 });

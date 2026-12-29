@@ -16,7 +16,7 @@ export interface UsageModelWindow extends UsageWindow {
 }
 
 export interface UsageInfo {
-  provider: "claude" | "codex" | "antigravity";
+  provider: "claude" | "codex" | "antigravity" | "copilot";
   /**
    * Name of the quota group when a provider has several, each with its own
    * windows (Antigravity: "Gemini Models", "Claude and GPT models").
@@ -24,6 +24,8 @@ export interface UsageInfo {
   label?: string;
   fiveHour: UsageWindow | null;
   sevenDay: UsageWindow | null;
+  /** The calendar month, for plans that are limited by it (GitHub Copilot). */
+  month?: UsageWindow;
   /** Omitted when the account has no model-scoped weekly limit. */
   modelWindows?: UsageModelWindow[];
   error?: string;

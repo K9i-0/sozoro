@@ -200,7 +200,9 @@ void main() {
           current: Provider.claude,
           supportsHandoff: true,
           visibleTabs: const [...all, NewSessionTab.copilot],
-          spansFolders: spansFolders,
+          takesExtraDirectories: spansFolders
+              ? (provider) => provider != Provider.copilot
+              : null,
         );
         expect(targets(spansFolders: false), contains(Provider.copilot));
         expect(targets(spansFolders: true), [

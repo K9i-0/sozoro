@@ -1480,8 +1480,11 @@ class _SessionListScreenState extends State<SessionListScreen>
     }
     final workspace = _workspaceForNewSession(result);
     // The project of a recent session can have got more folders since.
-    if (!result.provider.takesExtraDirectories &&
-        (workspace?.rootPaths.length ?? 0) > 1) {
+    if ((workspace?.rootPaths.length ?? 0) > 1 &&
+        !bridge.providerSupports(
+          result.provider,
+          ProviderFeature.extraDirectories,
+        )) {
       AppToast.of(context).show(
         AppLocalizations.of(context)
             .providerSingleFolderOnly(result.provider.label),
@@ -1734,6 +1737,7 @@ class _SessionListScreenState extends State<SessionListScreen>
         useWorktree: hasExistingWorktree,
         worktreeBranch: session.gitBranch.isNotEmpty ? session.gitBranch : null,
         existingWorktreePath: hasExistingWorktree ? existingWorktreePath : null,
+        additionalWritableRoots: session.workspaceRootPaths.skip(1).toList(),
       );
     }
 
@@ -2167,6 +2171,7 @@ class _SessionListScreenState extends State<SessionListScreen>
             : null,
         model: acpResumeModel(bridge, edited),
         provider: edited.provider.value,
+        additionalWritableRoots: edited.additionalWritableRoots,
         projectId: edited.projectId,
         projectName: workspace?.projectName,
         workspaceKind: edited.workspaceKind,

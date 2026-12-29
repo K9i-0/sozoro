@@ -1041,6 +1041,7 @@
   "usageFetchFailed": "取得に失敗しました",
   "usageFiveHour": "5時間",
   "usageSevenDay": "7日間",
+  "usageMonth": "1か月",
   "settingsUsageSectionTitle": "利用量",
   "settingsUsageNoData": "利用量データが見つかりませんでした。",
   "settingsUsageAllHidden": "すべての利用量項目が非表示になっています。",
@@ -1635,7 +1636,7 @@
   "existingProject": "既存のプロジェクトで始める",
   "multiProjectStart": "マルチプロジェクトで始める",
   "multiProjectHint": "アプリとAPIなど、複数のプロジェクトをまとめてAIに扱わせます。フォルダやGitリポジトリは別々のまま、同じセッションで作業できます。",
-  "providerSingleFolderOnly": "{provider} は 1 つのフォルダで動作します。このマルチプロジェクトには別のエージェントを選んでください。",
+  "providerSingleFolderOnly": "この Bridge では、{provider} は 1 つのフォルダで動作します。Bridge を更新するか、このマルチプロジェクトには別のエージェントを選んでください。",
   "@providerSingleFolderOnly": {
     "placeholders": {
       "provider": {

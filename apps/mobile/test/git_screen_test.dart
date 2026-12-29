@@ -54,9 +54,14 @@ Future<Widget> _wrapWithSettings(
 }
 
 class _SessionMockBridgeService extends MockBridgeService {
-  _SessionMockBridgeService(this.provider);
+  _SessionMockBridgeService(this.provider, {this.capabilities = const {}});
 
   final Provider provider;
+  final Set<String> capabilities;
+
+  @override
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      provider.supportsFeature(feature, capabilities);
 
   @override
   List<SessionInfo> get sessions => [
@@ -327,12 +332,19 @@ void main() {
       expect(find.byKey(const ValueKey('unstage_all_button')), findsNothing);
     });
 
-    for (final provider in [Provider.claude, Provider.copilot]) {
+    for (final (provider, capabilities, writesMessage) in [
+      (Provider.claude, <String>{}, true),
+      (Provider.copilot, <String>{}, false),
+      (Provider.copilot, {'copilot_commit_messages_v1'}, true),
+    ]) {
       testWidgets(
-        'a commit in a ${provider.value} session offers what the agent can do',
+        'a commit in a ${provider.value} session offers what the Bridge can do '
+        '(${capabilities.isEmpty ? 'older Bridge' : capabilities.single})',
         (tester) async {
-          final bridge = _SessionMockBridgeService(provider)
-            ..mockDiff = _multiFileDiff;
+          final bridge = _SessionMockBridgeService(
+            provider,
+            capabilities: capabilities,
+          )..mockDiff = _multiFileDiff;
           bridge.send(
             ClientMessage.gitStage('/tmp/project', files: ['file_a.dart']),
           );
@@ -354,7 +366,7 @@ void main() {
           );
           expect(
             find.byKey(const ValueKey('auto_generate_switch')),
-            provider.writesCommitMessages ? findsOneWidget : findsNothing,
+            writesMessage ? findsOneWidget : findsNothing,
           );
         },
       );

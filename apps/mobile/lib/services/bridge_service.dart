@@ -182,6 +182,10 @@ class BridgeService implements BridgeServiceBase {
   ProtocolCompatibility? _protocolCompatibility;
   Set<String> _protocolCapabilities = const {};
 
+  /// What this Bridge announced last. Kept while the connection is down, when
+  /// sessions can still be prepared.
+  Set<String> _lastProtocolCapabilities = const {};
+
   Set<String> get botCapabilities => {
     for (final flag in _protocolCapabilities)
       if (flag == 'bots_v1' || flag.startsWith('bot_')) flag,
@@ -189,6 +193,7 @@ class BridgeService implements BridgeServiceBase {
   String? _promptHistoryBridgeId;
   final Map<String, String> _knownBridgeIdsByTarget = {};
   UsageResultMessage? _lastUsageResult;
+  bool _usageRequested = false;
   final Set<String> _pendingDeliveryRefreshIds = {};
   int _deliveryRevision = 0;
   int _deliveryHandshakeEpoch = -1;
@@ -245,6 +250,10 @@ class BridgeService implements BridgeServiceBase {
   bool supportsProvider(Provider provider) =>
       provider.supportedBy(_protocolCapabilities);
 
+  /// Whether the Bridge, also one that is disconnected now, has [feature].
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      provider.supportsFeature(feature, _lastProtocolCapabilities);
+
   /// Revalidate a provider already selected in a sheet or recent session.
   /// Disconnection clears capabilities, but starts and resumes can be queued.
   bool canStartOrQueueSession(Provider provider) =>
@@ -283,9 +292,28 @@ class BridgeService implements BridgeServiceBase {
       _hideStoredSessionsOf(turnedOff);
       unawaited(_dropQueuedStartsOfTurnedOffProviders());
     }
+    final usage = _lastUsageResult;
+    if (usage != null) _publishUsage(usage);
     if (!isConnected) return;
     _updateProviderCatalogs(const {});
     _publishProviderAvailability();
+    // Before the first request the owner of the usage display asks itself.
+    if (_usageRequested) requestUsage();
+  }
+
+  /// Without the CLIs that are turned off: the answer to a request from before
+  /// the switch can still name them.
+  void _publishUsage(UsageResultMessage message) {
+    final usage = UsageResultMessage(
+      providers: [
+        for (final info in message.providers)
+          if (Provider.fromValue(info.provider) case final provider
+              when provider == null || _isTurnedOn(provider))
+            info,
+      ],
+    );
+    _lastUsageResult = usage;
+    _usageController.add(usage);
   }
 
   /// Without waiting for a new list, which needs a connection.
@@ -1394,6 +1422,7 @@ class BridgeService implements BridgeServiceBase {
     _channel?.sink.close();
     _channel = null;
     _lastUsageResult = null;
+    _usageRequested = false;
     _clearProviderCatalogs();
     _promptHistoryBridgeId = null;
     if (isBridgeSwitch) {
@@ -1550,6 +1579,7 @@ class BridgeService implements BridgeServiceBase {
                 _codexAutoReviewDisabled = codexAutoReviewDisabled;
                 _bridgeVersion = bridgeVersion;
                 _protocolCapabilities = protocolCapabilities;
+                _lastProtocolCapabilities = protocolCapabilities;
                 _updateProviderCatalogs(msg.providerCatalogs);
                 _sessions = _applyLocalDeliveryPendingInputs(sessions);
                 _clearPendingSessionActionsForSessions(_sessions);
@@ -1709,8 +1739,7 @@ class BridgeService implements BridgeServiceBase {
               case DebugBundleMessage():
                 _debugBundleController.add(msg);
               case UsageResultMessage():
-                _lastUsageResult = msg;
-                _usageController.add(msg);
+                _publishUsage(msg);
               case ProviderCatalogMessage():
                 _receiveProviderCatalog(msg);
               case RecordingListMessage():
@@ -2466,8 +2495,10 @@ class BridgeService implements BridgeServiceBase {
     _bridgeVersion = null;
     _protocolCompatibility = null;
     _protocolCapabilities = const {};
+    _lastProtocolCapabilities = const {};
     _promptHistoryBridgeId = null;
     _lastUsageResult = null;
+    _usageRequested = false;
     _clearProviderCatalogs();
     _acpStartSettings.clear();
     _pendingHistoryDeltaSinceSeq.clear();
@@ -5128,8 +5159,18 @@ class BridgeService implements BridgeServiceBase {
     );
   }
 
+  /// Reading the usage of an opt-in CLI starts it, so it is asked for only
+  /// while that CLI is turned on. A Bridge that cannot read it leaves it out.
   void requestUsage({bool refreshAntigravity = false}) {
-    send(ClientMessage.getUsage(refreshAntigravity: refreshAntigravity));
+    _usageRequested = isConnected;
+    send(
+      ClientMessage.getUsage(
+        refreshAntigravity: refreshAntigravity,
+        includeProviders: [
+          for (final provider in _enabledOptInProviders) provider.value,
+        ],
+      ),
+    );
   }
 
   void requestPromptHistorySync({

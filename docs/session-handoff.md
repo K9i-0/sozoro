@@ -13,9 +13,10 @@ resumed later.
 
 ## Why a prompt and not native history
 
-All three agents can be read: `sessionTranscriptMessages` returns the
-conversation of any running session as `SessionHistoryMessage[]`. Writing is
-what differs.
+Every agent can be read: `sessionTranscriptMessages` returns the
+conversation of any running session as `SessionHistoryMessage[]`, for GitHub
+Copilot from what it reports over ACP
+([details](copilot-acp-integration.md#transcript)). Writing is what differs.
 
 | Target | Way to give it earlier history | Used |
 | --- | --- | --- |
@@ -56,8 +57,9 @@ blocks and encrypted Codex compaction summaries cannot be moved in any case.
    starting Copilot target, or the target is not ready after two minutes, the
    target is stopped and the source goes on.
 
-A session that uses extra folders is not handed to an agent that works in one
-folder (GitHub Copilot).
+Extra folders go along, whether they belong to the project or only to the
+session. A Bridge without `copilot_folders_v1` starts GitHub Copilot in one
+folder, so the app does not offer it there for a session that uses several.
 
 The note step is skipped, and the target starts from the Bridge-built context
 alone, when the source cannot write it: the usage limit is reached, the

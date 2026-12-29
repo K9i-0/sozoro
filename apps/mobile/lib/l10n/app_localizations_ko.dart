@@ -2511,6 +2511,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get usageSevenDay => '7일';
 
   @override
+  String get usageMonth => '1개월';
+
+  @override
   String get settingsUsageSectionTitle => '사용량';
 
   @override
@@ -3791,7 +3794,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String providerSingleFolderOnly(String provider) {
-    return '$provider은(는) 하나의 폴더에서만 작동합니다. 이 멀티 프로젝트에는 다른 에이전트를 선택하세요.';
+    return '이 Bridge에서는 $provider이(가) 하나의 폴더에서만 작동합니다. Bridge를 업데이트하거나 이 멀티 프로젝트에는 다른 에이전트를 선택하세요.';
   }
 
   @override

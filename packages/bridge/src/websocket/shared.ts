@@ -206,6 +206,13 @@ export const ANTIGRAVITY_EXTRA_CAPABILITIES = [
   // `~/.gemini/config/config.json` rules and Bridge approval history.
   "antigravity_permissions_v1",
 ];
+/** Advertised only while the Copilot CLI is installed on this machine. */
+export const COPILOT_EXTRA_CAPABILITIES = [
+  // A session can work in folders outside its project.
+  "copilot_folders_v1",
+  // `git_commit` with `autoGenerate` works in Copilot sessions.
+  "copilot_commit_messages_v1",
+];
 /**
  * How long a catalog read is reused. Every read opens an empty conversation
  * that `agy` keeps on disk (about 400 KB), and running sessions refresh the

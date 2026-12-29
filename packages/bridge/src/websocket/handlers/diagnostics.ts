@@ -3,7 +3,8 @@ import { WebSocket } from "ws";
 import type { ClientMessage } from "../../parser.js";
 import { findSessionsByClaudeIds } from "../../sessions-index.js";
 import { listWindows, takeScreenshot } from "../../screenshot.js";
-import { fetchAllUsage, type UsageInfo } from "../../usage.js";
+import { copilotUsage } from "../../copilot-usage.js";
+import { fetchAllUsage } from "../../usage.js";
 import { projectRequestMetadata, MAX_DEBUG_EVENTS } from "../shared.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
 import {
@@ -83,32 +84,56 @@ export async function handleGetDebugBundle(
   });
 }
 
+/** A client shows the last answer, so a slow one must not follow a newer one. */
+const latestUsageRequest = new WeakMap<WebSocket, object>();
+
 export async function handleGetUsage(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "get_usage" }>,
   ws: WebSocket,
 ): Promise<void> {
-  // The Antigravity CLI takes seconds to answer, so the other agents
-  // go out first with its last reading, and a second result follows
-  // when the new one differs.
-  const lastAntigravity = server.antigravityUsageCache?.usage ?? [];
-  const antigravityRead = server.antigravityUsage(
-    msg.refreshAntigravity === true,
-  );
+  latestUsageRequest.set(ws, msg);
+  // Some CLIs take seconds to answer, so the other agents go out first with
+  // the last readings of these, and another result follows for each new one
+  // that differs.
+  // Older than the other agents that are read like this, hence its name.
+  const refresh = msg.refreshAntigravity === true;
+  const sources = [
+    {
+      usage: server.antigravityUsageCache?.usage ?? [],
+      read: server.antigravityUsage(refresh),
+    },
+  ];
+  if (msg.includeProviders?.includes("copilot")) {
+    const copilot = copilotUsage(server);
+    sources.push({
+      usage: server.isAcpAvailable("copilot") ? copilot.last : [],
+      // A client asks as soon as it connects, before a Bridge that has just
+      // started knows its CLIs.
+      // By then a newer request may no longer want this.
+      read: server.acpDetection.then(() =>
+        server.isAcpAvailable("copilot") && latestUsageRequest.get(ws) === msg ? copilot.read(refresh) : []),
+    });
+  }
   fetchAllUsage({ readClaudeLive: () => server.readClaudePlanUsage() })
     .then(async (usage) => {
-      const sendUsage = (antigravity: UsageInfo[]) =>
+      const sendUsage = () => {
+        if (latestUsageRequest.get(ws) !== msg) return;
         server.send(ws, {
           type: "usage_result",
-          providers: [...usage, ...antigravity],
+          providers: [...usage, ...sources.flatMap((source) => source.usage)],
         } as Record<string, unknown>);
-      sendUsage(lastAntigravity);
-      const antigravity = await antigravityRead;
-      if (JSON.stringify(antigravity) !== JSON.stringify(lastAntigravity)) {
-        sendUsage(antigravity);
-      }
+      };
+      sendUsage();
+      await Promise.all(sources.map(async (source) => {
+        const latest = await source.read;
+        if (JSON.stringify(latest) === JSON.stringify(source.usage)) return;
+        source.usage = latest;
+        sendUsage();
+      }));
     })
     .catch((err) => {
+      if (latestUsageRequest.get(ws) !== msg) return;
       server.send(ws, {
         type: "error",
         message: `Failed to fetch usage: ${err}`,

@@ -2,6 +2,8 @@ import { hasGitHead } from "../../git-project-state.js";
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { WebSocket } from "ws";
+import { lightestCopilotEffort } from "../../copilot-assist.js";
+import { CopilotProcess } from "../../copilot-process.js";
 import { SdkProcess } from "../../sdk-process.js";
 import type { ClientMessage } from "../../parser.js";
 import {
@@ -384,7 +386,7 @@ export async function handleGitCommit(
   try {
     const message =
       msg.autoGenerate === true
-        ? (() => {
+        ? await (() => {
             if (!msg.sessionId) {
               throw new Error(
                 "git_commit with autoGenerate=true requires sessionId",
@@ -401,6 +403,15 @@ export async function handleGitCommit(
               throw new Error(
                 "git_commit projectPath must match the active session cwd",
               );
+            }
+            if (session.process instanceof CopilotProcess) {
+              const { model, thoughtLevels } = session.process.settings;
+              return generateCommitMessage({
+                provider: session.provider,
+                projectPath: msg.projectPath,
+                model,
+                effort: lightestCopilotEffort(thoughtLevels),
+              });
             }
             return generateCommitMessage({
               provider: session.provider,

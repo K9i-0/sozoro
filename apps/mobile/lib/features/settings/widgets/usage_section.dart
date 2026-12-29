@@ -277,9 +277,12 @@ class _UsageSectionState extends State<UsageSection> {
                       // column for every row so the bars stay aligned.
                       providerLabelWidth: hasGroupLabels ? 80 : 60,
                       // Widen labels for every provider together so the bars
-                      // stay aligned when a model row (e.g. Fable) is shown.
+                      // stay aligned when a model row (e.g. Fable) or a month
+                      // is shown.
                       windowLabelWidth:
-                          visibleProviders.any((p) => p.modelWindows.isNotEmpty)
+                          visibleProviders.any(
+                            (p) => p.modelWindows.isNotEmpty || p.month != null,
+                          )
                           ? 40
                           : 22,
                     )
@@ -531,6 +534,12 @@ class _UsageSummaryItemsButton extends StatelessWidget {
   }
 }
 
+/// How long the month lasts that ends at [resetsAt]. Zero, which shows no
+/// pace, when that is not known.
+Duration _monthBefore(DateTime? resetsAt) => resetsAt == null
+    ? Duration.zero
+    : resetsAt.difference(resetsAt.copyWith(month: resetsAt.month - 1));
+
 class _ProviderUsageTile extends StatelessWidget {
   final UsageInfo info;
   final UsageDisplayMode displayMode;
@@ -591,6 +600,14 @@ class _ProviderUsageTile extends StatelessWidget {
                 label: AppLocalizations.of(context).usageSevenDay,
                 window: info.sevenDay!,
                 windowDuration: const Duration(days: 7),
+                displayMode: displayMode,
+              ),
+            if (info.month case final month?)
+              _UsageBar(
+                key: const ValueKey('usage_month_window'),
+                label: AppLocalizations.of(context).usageMonth,
+                window: month,
+                windowDuration: _monthBefore(month.resetsAtDateTime),
                 displayMode: displayMode,
               ),
             for (final window in info.modelWindows) ...[
@@ -968,6 +985,15 @@ class _CompactProviderUsage extends StatelessWidget {
                         labelWidth: labelWidth,
                         window: info.sevenDay!,
                         windowDuration: const Duration(days: 7),
+                        displayMode: displayMode,
+                      ),
+                    if (info.month case final month?)
+                      _CompactWindowRow(
+                        key: const ValueKey('usage_month_window'),
+                        label: usageWindowMonth,
+                        labelWidth: labelWidth,
+                        window: month,
+                        windowDuration: _monthBefore(month.resetsAtDateTime),
                         displayMode: displayMode,
                       ),
                     for (final window in info.modelWindows)

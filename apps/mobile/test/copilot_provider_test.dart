@@ -11,6 +11,7 @@ import 'package:ccpocket/features/settings/models/settings_catalog.dart';
 import 'package:ccpocket/features/settings/sections/agents_settings_section.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/features/settings/state/settings_state.dart';
+import 'package:ccpocket/features/settings/widgets/usage_section.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
@@ -107,8 +108,39 @@ class _DetectingBridge extends BridgeService {
   }
 }
 
+class _UsageBridge extends BridgeService {
+  @override
+  bool get isConnected => true;
+
+  @override
+  void send(ClientMessage message) {}
+
+  @override
+  UsageResultMessage get lastUsageResult => UsageResultMessage(
+    providers: [
+      UsageInfo.fromJson({
+        'provider': 'copilot',
+        'fiveHour': null,
+        'sevenDay': null,
+        'month': {
+          'utilization': 25,
+          'resetsAt': DateTime.now()
+              .add(const Duration(days: 12))
+              .toUtc()
+              .toIso8601String(),
+        },
+      }),
+    ],
+  );
+}
+
 class _HandoffBridge extends BridgeService {
   final handedOver = <ClientMessage>[];
+  bool takesFolders = false;
+
+  @override
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      takesFolders || super.providerSupports(provider, feature);
 
   @override
   void send(ClientMessage message) {
@@ -608,9 +640,8 @@ void main() {
     });
   });
 
-  testWidgets('a session with extra folders is not handed over to it', (
-    tester,
-  ) async {
+  testWidgets('a session with extra folders is handed over to it only if the '
+      'Bridge adds them', (tester) async {
     final fake = _HandoffBridge();
     addTearDown(fake.dispose);
     final settings = await _settings({'settings_show_copilot_tab': true}, fake);
@@ -639,6 +670,8 @@ void main() {
     expect(targets('one-folder'), contains('handoff:copilot'));
     expect(targets('extra-folder'), isNot(contains('handoff:copilot')));
     expect(targets('extra-folder'), contains('handoff:claude'));
+    fake.takesFolders = true;
+    expect(targets('extra-folder'), contains('handoff:copilot'));
   });
 
   testWidgets('is not handed a session once it was turned off', (tester) async {
@@ -678,6 +711,126 @@ void main() {
     expect(fake.handedOver, hasLength(1));
     await tester.pump(const Duration(seconds: 10));
   });
+
+  test('its plan usage is asked for only while it is on', () async {
+    final settings = await _settings({}, bridge);
+    await peer.announce(_copilotBridge);
+    Future<Object?> asked([void Function()? action]) async {
+      action?.call();
+      await pumpEventQueue();
+      return peer.of('get_usage').last['includeProviders'];
+    }
+
+    expect(await asked(bridge.requestUsage), isNull);
+    // The switch asks anew, so that the usage appears or goes at once, also
+    // when the first answer is still to come.
+    expect(
+      await asked(() => settings.setAgentEnabled(Provider.copilot, true)),
+      ['copilot'],
+    );
+    expect(
+      await asked(() => settings.setAgentEnabled(Provider.copilot, false)),
+      isNull,
+    );
+    expect(peer.of('get_usage'), hasLength(3));
+  });
+
+  test('its plan usage goes with the switch, late answers included', () async {
+    final settings = await _settings({}, bridge);
+    await peer.announce(_copilotBridge);
+    final shown = <List<String>>[];
+    final usage = bridge.usageResults.listen(
+      (message) => shown.add([for (final p in message.providers) p.provider]),
+    );
+    addTearDown(usage.cancel);
+    Future<void> answer() async {
+      peer.push({
+        'type': 'usage_result',
+        'providers': [
+          {'provider': 'claude'},
+          {'provider': 'copilot'},
+        ],
+      });
+      await pumpEventQueue();
+    }
+
+    settings.setAgentEnabled(Provider.copilot, true);
+    await answer();
+    expect(shown, [
+      ['claude', 'copilot'],
+    ]);
+    settings.setAgentEnabled(Provider.copilot, false);
+    await pumpEventQueue();
+    expect(shown.last, ['claude']);
+    await answer();
+    expect(shown.last, ['claude']);
+    settings.setAgentEnabled(Provider.copilot, true);
+    await answer();
+    expect(shown.last, contains('copilot'));
+    await peer.drop();
+    settings.setAgentEnabled(Provider.copilot, false);
+    await pumpEventQueue();
+    expect(shown.last, ['claude']);
+  });
+
+  for (final embedded in [true, false]) {
+    testWidgets('the month of its plan is shown (embedded: $embedded)', (
+      tester,
+    ) async {
+      final fake = _UsageBridge();
+      addTearDown(fake.dispose);
+      final settings = await _settings({'settings_show_copilot_tab': true});
+      await tester.pumpWidget(
+        _app(
+          BlocProvider.value(
+            value: settings,
+            child: UsageSection(bridgeService: fake, embedded: embedded),
+          ),
+        ),
+      );
+      final month = find.byKey(const ValueKey('usage_month_window'));
+      Finder inMonth(String text) =>
+          find.descendant(of: month, matching: find.textContaining(text));
+      expect(inMonth(embedded ? '1mo' : '1 month'), findsOneWidget);
+      expect(
+        inMonth(
+          settings.state.usageDisplayMode == UsageDisplayMode.used
+              ? '25%'
+              : '75%',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Copilot'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  test(
+    'remembers what the Bridge can do with Copilot while disconnected',
+    () async {
+      bool takesFolders() => bridge.providerSupports(
+        Provider.copilot,
+        ProviderFeature.extraDirectories,
+      );
+      await peer.announce(_copilotBridge);
+      expect(takesFolders(), isFalse);
+      expect(
+        bridge.providerSupports(
+          Provider.claude,
+          ProviderFeature.extraDirectories,
+        ),
+        isTrue,
+      );
+      await peer.announce([..._copilotBridge, 'copilot_folders_v1']);
+      expect(takesFolders(), isTrue);
+      await peer.drop();
+      expect(bridge.isConnected, isFalse);
+      expect(takesFolders(), isTrue);
+      // Nothing is known about another Bridge yet.
+      bridge.connect('ws://127.0.0.1:8767');
+      expect(takesFolders(), isFalse);
+    },
+  );
 
   group('a chat', () {
     Future<ChatSessionCubit> chat() async {
@@ -767,7 +920,7 @@ void main() {
       bridge: bridge,
       projectPath: '/repo',
       sessionId: 's1',
-      canAutoGenerate: Provider.copilot.writesCommitMessages,
+      canAutoGenerate: false,
     );
     addTearDown(cubit.close);
     await tester.pumpWidget(

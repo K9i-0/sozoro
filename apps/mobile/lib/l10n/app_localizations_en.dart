@@ -2590,6 +2590,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usageSevenDay => '7 days';
 
   @override
+  String get usageMonth => '1 month';
+
+  @override
   String get settingsUsageSectionTitle => 'Usage';
 
   @override
@@ -3913,7 +3916,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String providerSingleFolderOnly(String provider) {
-    return '$provider works in one folder. Choose another agent for this multi-project.';
+    return 'With this Bridge, $provider works in one folder. Update the Bridge, or choose another agent for this multi-project.';
   }
 
   @override

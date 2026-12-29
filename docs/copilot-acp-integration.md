@@ -24,8 +24,9 @@ The Bridge announces `copilot_v1` only when `copilot --help` lists `--acp`. AWS 
 an unrelated CLI that is also called `copilot`.
 
 Sessions use the user's Copilot plan. The model list and the recent sessions are read
-without a prompt. The one prompt the Bridge writes itself is the request for a handoff
-note, when the user hands a session off.
+without a prompt, and opening extra folders does not use the model. The Bridge itself makes
+two requests to the model, both when the user asks for the result: for a handoff note, and
+for a commit message.
 
 The account is the one the Bridge sees. `COPILOT_*`, `GH_TOKEN`, `GITHUB_TOKEN` and
 `GH_HOST` keep the Bridge's values in every session, whatever a project sets.
@@ -35,8 +36,8 @@ asking while it reports `allow_all` as `off`.
 ## What works
 
 Start, resume with history, stop, interrupt, streaming, images, approvals, questions,
-model and reasoning effort, permission modes, slash commands, context usage, and recent
-sessions including those started in a terminal.
+model and reasoning effort, permission modes, slash commands, context usage, recent
+sessions including those started in a terminal, and folders outside the project.
 
 | Permission mode | Copilot `mode` | Copilot `allow_all` |
 | --- | --- | --- |
@@ -66,21 +67,76 @@ or in a stricter one if only part of the change went through.
 "Always allow" is Copilot's own. It covers the command name (every `touch`, say)
 until the session ends.
 
+### Commit messages
+
+A Bridge that advertises `copilot_commit_messages_v1` writes the message of a commit in a
+Copilot session (`git_commit` with `autoGenerate`). It starts a `copilot` process of its
+own, with the staged diff on standard input (`-p` ignores standard input, and an argument
+has a size limit). It uses the model of the session with the lightest effort that model
+has out of `none`, `minimal` and `low`. The process gets no tools and no custom
+instructions, and runs in an empty temporary folder, so that nothing in the diff or in the
+project can make it act.
+
+The CLI stores every conversation, this one too, and has no option against it. The Bridge
+therefore picks the session ID and deletes that session afterwards, also when no message
+came back. ACP cannot delete a session. `session.delete` is a method of the CLI's server
+mode (`copilot --headless --stdio`), the interface of GitHub's
+[Copilot SDK](https://docs.github.com/en/copilot/how-tos/copilot-sdk); the Bridge speaks
+it directly, without the SDK. If it fails, the conversation stays in the list of recent
+sessions, and the commit goes on.
+
+### Plan usage
+
+While Copilot is turned on in the app, the usage display shows how much of the plan's
+monthly budget is used and when it resets, in AI credits or premium requests, whichever
+the plan is billed in. A plan without a limit shows nothing.
+
+ACP has no method for this: `/usage` sent over ACP answers with the current session only,
+and the documented REST API reports what was used but not what the plan includes. The
+Bridge asks the CLI's server mode (see above) for `account.getQuota`, which GitHub
+[documents for its SDK](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing#account-quota-and-premium-interactions)
+and takes `premium_interactions` from the answer. The types of SDK 1.0.34 mark the method
+as experimental, so an answer the Bridge does not know shows nothing. No prompt is sent,
+no session is stored, and the Bridge never handles the sign-in: the CLI uses its own.
+
+The app names Copilot in `get_usage.includeProviders` only while it is turned on, because
+a reading starts the CLI. A reading is reused for 15 minutes, or for one minute after a
+tap on refresh, and nothing runs on a timer in the Bridge. The result is the `month`
+window of a `usage_result` entry. An older Bridge ignores `includeProviders`, and an older
+app never sends it, so neither needs a capability.
+
 ## Limitations
 
 - Autopilot is not offered, `acceptEdits` does not exist, and there is no rewind, fork
   or sandbox setting.
 - Images are the only attachments.
 - Copilot sessions cannot be workers or bots, bots cannot write to them, and they get no
-  session messaging tools or extra directories.
-- Commit messages cannot be generated in a Copilot session.
-- No plan usage or cost.
+  session messaging tools.
+- The cost of a session is not shown, nor are the session and weekly rate limits that the
+  terminal's `/usage` lists: `account.getQuota` does not report them.
 - Renaming lasts only while a session runs: ACP cannot rename a stored session.
 - A resumed session shows the last 100 history entries, and no images the user had sent.
-- The transcript view is empty, and a handoff from Copilot passes on the note without the
-  conversation.
+- The transcript of a resumed session has no images and no slash commands, because Copilot
+  does not replay them, and compactions are not marked.
 - `namedOnly` lists no Copilot sessions: ACP does not say which titles a user chose.
 - Not verified on Windows or Linux.
+
+## Transcript
+
+The transcript view and a handoff from Copilot use what the CLI reports over ACP. The Bridge
+keeps every message of a running session, up to 5,000 (`SessionInfo.acpTranscript`). A
+resumed session starts with the whole stored conversation, because `session/load` replays
+all of it, also the part before a compaction.
+
+`readCopilotTranscript` reads a stored conversation without resuming it: a second CLI process
+loads the session, and is stopped once the replay is complete. The Bridge uses it for the older
+messages of a session that has more than 5,000. If the two parts do not fit together, which
+slash commands can cause, only the messages the Bridge holds are shown. With Copilot 1.0.129
+this takes about two seconds, costs no AI credits, and changes nothing in the stored session,
+even while another process has it open.
+
+Copilot also writes `session-state/<id>/events.jsonl`. The Bridge does not read it: the format
+is not documented, and ACP gives the same conversation.
 
 ## Behavior the adapter works around
 
@@ -92,6 +148,8 @@ until the session ends.
 | Sub-agents write into the session of the agent that started them, several at a time, marked with `_meta["github.com/copilot"].agentId` | Their text is left out; the agent reads it with a tool, and that result is shown. Their tool calls are shown, and their approvals asked, like any other |
 | One tool call can ask several times in a row, for a path and then for the command, under the same id | Later requests get an id of their own, because clients ignore one they have answered |
 | Denying one of several parallel calls ends them all, without closing their requests | The Bridge closes the remaining approvals |
+| `--add-dir` and the `additionalDirectories` of `session/new` have no effect in ACP mode | Before the first message the Bridge sends `/add-dir "<folder>"` as a prompt for each folder outside the project. Copilot runs it without calling a model and leaves it out of the conversation; the answer is not shown. Reading there then needs no approval, like in the project, while edits and commands still ask. If the CLI does not announce the command or refuses a folder, a new session does not start, and a resumed one starts and says so |
+| The added folders are not stored with the session | Every resume adds the folders of the session's project again. Folders chosen for one session only are not remembered: unless the client sends them with the resume, Copilot asks before it reads there |
 | Effort levels are reported for the current model only | An empty session is switched through all models once, and again when a client asks more than 10 minutes later. This does not change the user's defaults |
 | A new session reports the user's default model, and moves to `auto` on the first prompt unless a model was set | A model the client asks for is always set, even when it is the one reported. Without one, Copilot's choice stands |
 | Token counts are totals since the CLI process started, and a cancelled turn repeats the last ones | The Bridge reports the difference for each turn, and none for a cancelled one. Tokens that Copilot adds to its totals only later count for the turn that reports them |
@@ -108,6 +166,9 @@ response, not part of ACP. Recheck this table when the CLI changes.
 - `packages/bridge/src/copilot-cli.ts`: executable, detection and environment
 - `packages/bridge/src/copilot-config.ts`: settings and permission modes
 - `packages/bridge/src/copilot-process.ts`: one session
-- `packages/bridge/src/copilot-sessions.ts`: models and recent sessions
+- `packages/bridge/src/copilot-sessions.ts`: models, recent sessions and stored conversations
+- `packages/bridge/src/copilot-assist.ts`: one answer without tools, for commit messages
+- `packages/bridge/src/copilot-server.ts`: requests to the CLI's server mode
+- `packages/bridge/src/copilot-usage.ts`: the plan's usage
 - `packages/bridge/src/copilot.test.ts`, `copilot-bridge.test.ts`: tests against stand-ins
   for the CLI

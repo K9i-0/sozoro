@@ -54,6 +54,7 @@ import {
   handoffTimings,
   persistSessionName,
 } from "./websocket/handlers/session-handoff.js";
+import { acpProvider } from "./acp-provider-registry.js";
 import { AntigravityProcess } from "./antigravity-process.js";
 import { CodexProcess } from "./codex-process.js";
 import { CopilotProcess } from "./copilot-process.js";
@@ -103,6 +104,8 @@ function setup(overrides: Record<string, unknown> = {}) {
           clientMessageId: msg.clientMessageId,
         },
       });
+      session.userInputRevision = (session.userInputRevision ?? 0) + 1;
+      session.inputReceipts = new Map([[msg.clientMessageId, seq]]);
       reply(seq);
     }),
     antigravityStore: { setName: vi.fn() },
@@ -125,6 +128,8 @@ function setup(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Reading its models would start an installed CLI.
+  vi.stubEnv("SOZORO_COPILOT_BIN", "/nonexistent/copilot");
   handleStartMock.mockResolvedValue("s-2");
   transcriptMock.mockResolvedValue([
     { role: "user", content: [{ type: "text", text: "Add a login form" }] },
@@ -235,6 +240,28 @@ describe("handleHandoffSession", () => {
     const [, start] = handleStartMock.mock.calls[0];
     expect(start.projectId).toBe("p-1");
     expect(start.additionalWritableRoots).toBeUndefined();
+  });
+
+  it.each(["normal", "queued"])("keeps the source when %s input arrives during interruption", async (kind) => {
+    const { server, ws, session, sent } = setup({ status: "running" });
+    waitIdleMock.mockImplementationOnce(async () => {
+      if (kind === "queued") session.queuedInput = { itemId: "q", text: "Wait" };
+      else session.userInputRevision = 1;
+      session.status = "idle";
+      return true;
+    });
+
+    await handleHandoffSession(
+      server,
+      { type: "handoff_session", sessionId: "s-1", targetProvider: "codex" },
+      ws,
+    );
+
+    expect(session.process.interrupt).toHaveBeenCalledOnce();
+    expect(transcriptMock).not.toHaveBeenCalled();
+    expect(handleStartMock).not.toHaveBeenCalled();
+    expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+    expect(sent).toEqual([expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" })]);
   });
 
   it("interrupts a running turn before asking for the note", async () => {
@@ -417,6 +444,7 @@ describe("handleHandoffSession", () => {
 
   it("goes on in the source when the target is stopped while it starts", async () => {
     const { server, ws, sent, sessions } = setup();
+    vi.spyOn(acpProvider("copilot"), "catalog").mockResolvedValueOnce({ permissionModes: ["default"] } as any);
     let interrupted = false;
     const process = Object.assign(Object.create(CopilotProcess.prototype), {
       admitInput: () => ({ refused: undefined, get interrupted() { return interrupted; } }),
@@ -433,6 +461,32 @@ describe("handleHandoffSession", () => {
     expect(server.handleClientMessage.mock.calls.map(([message]: any) => message.sessionId))
       .not.toContain("s-2");
     expect(sent.at(-1)).toMatchObject({ sessionId: "s-1", errorCode: "handoff_failed" });
+  });
+
+  it.each([
+    ["its transcript is read", 0],
+    ["it writes the note", 1],
+    ["the transcript is saved", 1],
+  ])("goes on in the source when it gets a message while %s", async (moment, requests) => {
+    const { server, session, ws, sent } = setup();
+    const arrive = () => { session.userInputRevision = (session.userInputRevision ?? 0) + 1; };
+    if (requests === 0) {
+      transcriptMock.mockImplementation(async () => { arrive(); return []; });
+    } else if (moment === "it writes the note") {
+      const answer = server.handleClientMessage.getMockImplementation()!;
+      server.handleClientMessage.mockImplementation(async (msg: any) => { await answer(msg); arrive(); });
+    } else {
+      writeTranscriptMock.mockImplementationOnce(async () => { arrive(); return "/tmp/t.md"; });
+    }
+    await handleHandoffSession(
+      server,
+      { type: "handoff_session", sessionId: "s-1", targetProvider: "codex" },
+      ws,
+    );
+    expect(sent.at(-1)).toMatchObject({ sessionId: "s-1", errorCode: "handoff_failed" });
+    expect(server.handleClientMessage).toHaveBeenCalledTimes(requests);
+    expect(handleStartMock).not.toHaveBeenCalled();
+    expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
   });
 
   it("goes on in the source when it gets a message while the target starts", async () => {
@@ -475,17 +529,24 @@ describe("handleHandoffSession", () => {
       .toEqual({ sent: [], stopped: ["s-1"] });
   });
 
-  it("refuses an agent that cannot take the extra folders", async () => {
-    const { server, ws, sent } = setup({ additionalRoots: ["/tmp/shared"] });
-    const handOffTo = (targetProvider: "copilot" | "codex") =>
-      handleHandoffSession(server, { type: "handoff_session", sessionId: "s-1", targetProvider }, ws);
-    await handOffTo("copilot");
+  it("passes on extra folders that belong to no project", async () => {
+    const { server, ws } = setup({ additionalRoots: ["/tmp/shared"] });
+    await handleHandoffSession(server, {
+      type: "handoff_session", sessionId: "s-1", targetProvider: "codex",
+    }, ws);
+    const [, start] = handleStartMock.mock.calls[0];
+    expect(start.additionalWritableRoots).toEqual(["/tmp/shared"]);
+  });
+
+  it("tells the source chat when the target could not be started", async () => {
+    handleStartMock.mockResolvedValue(undefined);
+    const { server, ws, sent } = setup();
+    await handleHandoffSession(server, {
+      type: "handoff_session", sessionId: "s-1", targetProvider: "codex",
+    }, ws);
     expect(sent).toEqual([
-      expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" }),
+      expect.objectContaining({ sessionId: "s-1", message: expect.stringContaining("could not be started") }),
     ]);
-    expect(server.handleClientMessage).not.toHaveBeenCalled();
-    await handOffTo("codex");
-    expect(handleStartMock).toHaveBeenCalledOnce();
   });
 
   it("still hands off when the transcript cannot be read or saved", async () => {

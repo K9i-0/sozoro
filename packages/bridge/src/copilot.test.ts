@@ -21,6 +21,7 @@ import {
   copilotRecentSessions,
   fetchCopilotCatalog,
   listCopilotSessions,
+  readCopilotTranscript,
 } from "./copilot-sessions.js";
 
 type Json = Record<string, any>;
@@ -55,6 +56,10 @@ class FakeCopilot extends AcpTransport {
   sessions: Json[][] = [[]];
   /** Set to false to answer requests from the test. */
   answering = true;
+  /** Slash commands announced once a session is open. */
+  commands: string[] = [];
+  /** Folders `/add-dir` can open. */
+  folders: string[] = [];
 
   start(cwd: string): void {
     this.cwd = cwd;
@@ -88,10 +93,14 @@ class FakeCopilot extends AcpTransport {
           },
           _meta: { steering: { supported: this.steering !== undefined } },
         };
+      case "session/prompt":
+        return this.runCommand(params.prompt.at(-1).text);
       case "session/new":
+        this.announceCommands();
         return { sessionId: "s1", configOptions: this.configOptions() };
       case "session/load":
         for (const update of this.replay) this.update(update);
+        this.announceCommands();
         return { configOptions: this.configOptions() };
       case "session/list": {
         const page = Number(params.cursor ?? 0);
@@ -110,6 +119,25 @@ class FakeCopilot extends AcpTransport {
       default:
         return undefined;
     }
+  }
+
+  private announceCommands(): void {
+    if (this.commands.length === 0) return;
+    // After the answer that opens the session.
+    setTimeout(() => this.update({
+      sessionUpdate: "available_commands_update",
+      availableCommands: this.commands.map((name) => ({ name, description: name })),
+    }), 2);
+  }
+
+  /** Copilot answers a slash command itself, as if the agent had said it. */
+  private runCommand(text: string): Json | undefined {
+    const folder = /^\/add-dir "(.*)"$/.exec(text)?.[1];
+    if (folder === undefined) return undefined;
+    this.say(this.folders.includes(folder)
+      ? `Added directory to allowed list: ${folder}`
+      : `Failed to run /add-dir: Error: Failed to add directory: Directory does not exist or cannot be accessed: ${folder}`);
+    return { stopReason: "end_turn" };
   }
 
   private setOption(id: string, value: string): void {
@@ -682,6 +710,91 @@ describe("start", () => {
     );
     const ids = messages.filter((message) => message.type === "user_input").map((message) => message.userMessageUuid);
     expect(new Set(ids).size).toBe(2);
+  });
+});
+
+describe("folders outside the project", () => {
+  const withFolders = (...folders: string[]) =>
+    Object.assign(new FakeCopilot(), { commands: ["add-dir", "compact"], folders });
+
+  it("opens them before the first message, unseen in the chat", async () => {
+    const agent = withFolders("/api", '/my "web"');
+    const { proc, messages, of } = create(agent);
+    proc.start(tmpdir(), { additionalDirectories: ["/api", '/my "web"'] });
+    proc.sendInput("hello");
+    await proc.waitUntilReady();
+    expect(agent.prompts()).toEqual(['/add-dir "/api"', '/add-dir "/my "web""', "hello"]);
+    expect(of("assistant")).toEqual([]);
+    expect(JSON.stringify(messages)).not.toContain("Added directory");
+    agent.say("hi", "m1");
+    agent.endTurn();
+    await flush();
+    expect(of("assistant").map((message) => message.message.content)).toEqual([[{ type: "text", text: "hi" }]]);
+    expect(of("result")).toHaveLength(1);
+  });
+
+  it.each(["\r", "\n"])("rejects a folder containing %j without sending a prompt", async (separator) => {
+    const agent = withFolders();
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { additionalDirectories: [`/api${separator}/other`] });
+    await expect(proc.waitUntilReady()).rejects.toThrow("line break");
+    expect(agent.prompts()).toEqual([]);
+    expect(proc.isRunning).toBe(false);
+  });
+
+  it("opens them again in a resumed session", async () => {
+    const agent = withFolders("/api");
+    agent.replay = [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "go" } },
+      { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "done" } },
+    ];
+    const { messages } = await started({ sessionId: "s1", additionalDirectories: ["/api"] }, agent);
+    expect(agent.prompts()).toEqual(['/add-dir "/api"']);
+    expect(messages.filter(({ type }) => type === "user_input" || type === "assistant")).toHaveLength(2);
+  });
+
+  it("does not start without one of them, but resumes and says so", async () => {
+    const options = { additionalDirectories: ["/gone", "/api"] };
+    const { proc, of } = create(withFolders("/api"));
+    proc.start(tmpdir(), options);
+    await expect(proc.waitUntilReady()).rejects.toThrow("cannot work in /gone");
+    expect(proc.isRunning).toBe(false);
+    expect(of("error")).toHaveLength(1);
+
+    const resumed = await started({ ...options, sessionId: "s1" }, withFolders("/api"));
+    expect(resumed.agent.prompts()).toEqual(['/add-dir "/gone"', '/add-dir "/api"']);
+    expect(resumed.of("error").map(({ message }) => message)).toEqual([
+      expect.stringContaining("cannot work in /gone"),
+    ]);
+    expect(resumed.proc.isReady).toBe(true);
+  });
+
+  it("never sends the command to a version that would take it for a prompt", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const agent = Object.assign(new FakeCopilot(), { commands: ["compact"] });
+      const { proc } = create(agent);
+      proc.start(tmpdir(), { additionalDirectories: ["/api"] });
+      const failure = expect(proc.waitUntilReady()).rejects.toThrow("more than one folder");
+      // The stand-in answers between the timers.
+      while (agent.sent("session/new").length === 0) await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(6_000);
+      await failure;
+      expect(agent.prompts()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops while it waits for the list of commands", async () => {
+    const { proc, agent } = create();
+    proc.start(tmpdir(), { additionalDirectories: ["/api"] });
+    await flush();
+    proc.stop();
+    await expect(proc.waitUntilReady()).rejects.toThrow("stopped");
+    await flush();
+    expect(agent.prompts()).toEqual([]);
   });
 });
 
@@ -1334,6 +1447,47 @@ describe("stored sessions", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("stored conversations", () => {
+  const chunk = (sessionUpdate: string, text: string, messageId?: string): Json => ({
+    sessionUpdate, messageId, content: { type: "text", text },
+  });
+
+  it("reads one without a prompt and stops the CLI", async () => {
+    const agent = new FakeCopilot();
+    agent.replay = [
+      chunk("user_message_chunk", "look"),
+      chunk("agent_thought_chunk", "hm", "m1"),
+      { sessionUpdate: "tool_call", toolCallId: "t1", kind: "execute", title: "ls", status: "pending", rawInput: { command: "ls" } },
+      { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "content", content: { type: "text", text: "a.txt" } }] },
+      chunk("agent_message_chunk", "one file", "m2"),
+    ];
+    expect(await readCopilotTranscript("s9", "/work", { createTransport: () => agent })).toMatchObject([
+      { role: "user", content: "look" },
+      { role: "assistant", content: [{ type: "thinking", thinking: "hm" }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] },
+      { role: "tool_result", toolUseId: "t1", toolName: "Bash", content: "a.txt" },
+      { role: "assistant", content: [{ type: "text", text: "one file" }] },
+    ]);
+    expect(agent.cwd).toBe("/work");
+    expect(agent.written.map(({ method }) => method)).toEqual(["initialize", "session/load"]);
+    expect(agent.stopped).toBe(true);
+  });
+
+  it("fails when the CLI refuses or does not answer", async () => {
+    const refusing = new FakeCopilot();
+    refusing.failures["session/load"] = { code: -32002, message: "Resource not found" };
+    await expect(readCopilotTranscript("s9", "/work", { createTransport: () => refusing }))
+      .rejects.toThrow("Resource not found");
+    expect(refusing.stopped).toBe(true);
+
+    const silent = new FakeCopilot();
+    silent.answering = false;
+    await expect(readCopilotTranscript("s9", "/work", { createTransport: () => silent, timeoutMs: 10 }))
+      .rejects.toThrow();
+    expect(silent.stopped).toBe(true);
   });
 });
 

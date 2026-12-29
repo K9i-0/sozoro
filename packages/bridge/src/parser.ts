@@ -804,6 +804,12 @@ export type ClientMessage =
        * person asks for a refresh; without it the last reading is returned.
        */
       refreshAntigravity?: boolean;
+      /**
+       * Optional CLIs whose plan usage is wanted besides Antigravity's, which
+       * is always reported. Clients name one only while it is turned on, as
+       * reading it starts the CLI.
+       */
+      includeProviders?: string[];
     }
   | {
       type: "get_worker_policy";
@@ -2121,6 +2127,7 @@ export interface UsageInfoPayload {
   label?: string;
   fiveHour: UsageWindowPayload | null;
   sevenDay: UsageWindowPayload | null;
+  month?: UsageWindowPayload;
   modelWindows?: Array<UsageWindowPayload & { label: string }>;
   error?: string;
 }
@@ -3301,6 +3308,7 @@ export function parseClientMessage(data: string): ClientMessage | null {
         break;
       case "get_usage":
         if (!isOptionalBoolean(msg.refreshAntigravity)) return null;
+        if (!isOptionalStringArray(msg.includeProviders)) return null;
         break;
       case "get_worker_policy":
         if (!isOptionalString(msg.requestId)) return null;

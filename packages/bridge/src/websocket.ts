@@ -562,6 +562,8 @@ export class BridgeWebSocketServer {
   defaultCodexProfile: string | undefined;
   codexAutoReviewDisabled = false;
   private readonly availableAcpProviders = new Set<AcpProviderId>();
+  /** Settles once the latest look for the CLIs is done. */
+  acpDetection: Promise<unknown> = Promise.resolve();
   private readonly detectAcpProvider: (id: AcpProviderId) => Promise<boolean>;
   private readonly antigravityConfigOverride: AntigravityConfig | undefined;
   private antigravitySessionsCache:
@@ -3250,8 +3252,9 @@ export class BridgeWebSocketServer {
     }
     const cached = this.antigravityUsageCache;
     const maxAge = refresh ? 60_000 : 15 * 60_000;
-    if (cached && Date.now() - cached.at < maxAge) return cached.usage;
-    // Several clients asking at once share one read.
+    // Several clients asking at once share one read, also those for which the
+    // last one would do.
+    if (!this.antigravityUsageRead && cached && Date.now() - cached.at < maxAge) return cached.usage;
     this.antigravityUsageRead ??= this.loadAntigravityUsage(config.bin)
       .then(
         (usage) => {
@@ -3312,15 +3315,16 @@ export class BridgeWebSocketServer {
     return this.availableAcpProviders.has(id);
   }
 
-  private async refreshAcpAvailability(): Promise<void> {
+  private refreshAcpAvailability(): Promise<unknown> {
     // A broken or missing CLI must not hide the other providers.
-    await Promise.all(acpProviderIds.map(async (id) => {
+    this.acpDetection = Promise.all(acpProviderIds.map(async (id) => {
       const available = await this.detectAcpProvider(id).catch(() => false);
       if (available === this.availableAcpProviders.has(id)) return;
       if (available) this.availableAcpProviders.add(id);
       else this.availableAcpProviders.delete(id);
       this.broadcastSessionList();
     }));
+    return this.acpDetection;
   }
 
   private protocolCapabilities(): string[] {

@@ -3361,8 +3361,8 @@ describe("parseClientMessage field contracts", () => {
     expectContract(
       { type: "get_usage" },
       {
-        accept: [{ refreshAntigravity: true }],
-        reject: [{ refreshAntigravity: "yes" }],
+        accept: [{ refreshAntigravity: true }, { includeProviders: ["copilot"] }],
+        reject: [{ refreshAntigravity: "yes" }, { includeProviders: "copilot" }],
       },
     );
   });
