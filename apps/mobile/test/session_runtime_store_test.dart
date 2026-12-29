@@ -4,6 +4,81 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('SessionRuntimeStore', () {
+    test('filtered coverage waits for each missing input across migration, delta and live echo', () {
+      final store = SessionRuntimeStore();
+      const user = UserInputMessage(text: 'photo', imageCount: 1);
+      store.applyServerMessage('s', user, historySeq: 1);
+      store.expectUserInput('s', 2);
+      store.expectUserInput('s', 4);
+      store.applyServerMessage(
+        's',
+        const SessionActivityMessage(),
+        historySeq: 6,
+        allowFilteredLiveGaps: true,
+      );
+      expect(store.cachedHistorySeq('s'), 1);
+      store.migrateSession('s', 't');
+      store.applyServerMessage(
+        't',
+        const HistoryDeltaMessage(
+          fromSeq: 2,
+          toSeq: 2,
+          entries: [HistoryEntry(seq: 2, message: user)],
+        ),
+      );
+      expect(store.cachedHistorySeq('t'), 3);
+      store.applyServerMessage('t', user, historySeq: 4);
+      expect(store.cachedHistorySeq('t'), 6);
+      store.expectUserInput('t', 4);
+      store.applyServerMessage(
+        't',
+        user,
+        historySeq: 8,
+        allowFilteredLiveGaps: true,
+      );
+      expect(store.cachedHistorySeq('t'), 8);
+    });
+
+    test(
+      'replacing or clearing history drops stale input gaps and coverage',
+      () {
+        for (final replacement in <ServerMessage?>[
+          null,
+          const HistoryMessage(messages: []),
+          const HistorySnapshotMessage(
+            fromSeq: 1,
+            toSeq: 1,
+            reason: 'reset',
+            entries: [],
+          ),
+        ]) {
+          final store = SessionRuntimeStore();
+          const row = UserInputMessage(text: 'a');
+          store.applyServerMessage('s', row, historySeq: 1);
+          store.expectUserInput('s', 2);
+          store.applyServerMessage(
+            's',
+            row,
+            historySeq: 9,
+            allowFilteredLiveGaps: true,
+          );
+          if (replacement == null) {
+            store.clearHistory('s');
+          } else {
+            store.applyServerMessage('s', replacement);
+          }
+          store.applyServerMessage('s', row, historySeq: 1);
+          store.applyServerMessage(
+            's',
+            row,
+            historySeq: 3,
+            allowFilteredLiveGaps: true,
+          );
+          expect(store.cachedHistorySeq('s'), 3);
+        }
+      },
+    );
+
     test('advances over intentional filtered gaps but rejects actual gaps', () {
       final store = SessionRuntimeStore();
       store.applyServerMessage(

@@ -5473,6 +5473,44 @@ void main() {
       },
     );
 
+    test(
+      'media echo before ACK enriches one optimistic bubble by client id',
+      () async {
+        final cubit = createCubit('s1');
+        addTearDown(cubit.close);
+        await Future.microtask(() {});
+        final png = Uint8List.fromList([1, 2, 3]);
+        await cubit.sendMessage(
+          'photo',
+          images: [(bytes: png, mimeType: 'image/png')],
+        );
+        final id = cubit.state.entries
+            .whereType<UserChatEntry>()
+            .single
+            .clientMessageId;
+        expect(id, isNotNull);
+        mockBridge.emitMessage(
+          UserInputMessage(
+            text: 'photo',
+            clientMessageId: id,
+            imageCount: 1,
+            imageUrls: const ['/images/1'],
+          ),
+          sessionId: 's1',
+        );
+        mockBridge.emitMessage(
+          InputAckMessage(clientMessageId: id, acceptedSeq: 2),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        final user = cubit.state.entries.whereType<UserChatEntry>().single;
+        expect(user.clientMessageId, id);
+        expect(user.imageBytesList, [png]);
+        expect(user.imageUrls, ['/images/1']);
+        expect(user.status, MessageStatus.sent);
+      },
+    );
+
     test('Claude ACK before UUID echo keeps one local prompt', () async {
       final cubit = createCubit('s1');
       addTearDown(cubit.close);

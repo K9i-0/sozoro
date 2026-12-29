@@ -16469,6 +16469,21 @@ describe("performance mode delivery", () => {
       ]);
       expect(JSON.stringify(userInput)).not.toContain(payloadBase64);
 
+      const expectMediaEcho = (id: string, seq: number, fields: object) => {
+        const replies = ws.send.mock.calls.map(([body]: [string]) => JSON.parse(body));
+        expect(replies.filter((m: any) => m.type === "user_input" || m.type === "input_ack")).toMatchObject([
+          { type: "user_input", clientMessageId: id, historySeq: seq, ...fields },
+          { type: "input_ack", clientMessageId: id, acceptedSeq: seq },
+        ]);
+      };
+      expectMediaEcho("cm-2", 1, { attachments: userInput.attachments });
+      ws.send.mockClear();
+      await internal.handleClientMessage({
+        type: "input", sessionId: "agy-media-1", text: "describe", clientMessageId: "cm-image",
+        images: [{ base64: "AQID", mimeType: "image/png" }],
+      }, ws);
+      expectMediaEcho("cm-image", 2, { imageCount: 1 });
+
       // 3. Antigravity session on older agy (supportsMediaAttachments = false) rejects cleanly.
       supportsMediaAttachments = false;
       sendInput.mockClear();

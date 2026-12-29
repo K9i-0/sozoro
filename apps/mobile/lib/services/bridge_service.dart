@@ -3174,7 +3174,10 @@ class BridgeService implements BridgeServiceBase {
     if ((images != null && images.isNotEmpty) ||
         (attachments != null && attachments.isNotEmpty)) {
       // An ack has neither image URLs nor validated attachment summaries.
-      // Keep this gap open for the next canonical history delta.
+      // Older Bridges don't echo media inputs. Don't mistake this gap for
+      // an intentionally filtered tool event when the next live row arrives.
+      final seq = message.acceptedSeq;
+      if (seq != null) _runtimeStore.expectUserInput(sessionId, seq);
       return;
     }
 
