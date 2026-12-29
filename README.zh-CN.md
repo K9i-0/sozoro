@@ -19,8 +19,9 @@
 ## 安装
 
 1. 在运行会话的主机上安装至少一个代理 CLI：
-   [Codex](https://github.com/openai/codex)、[Claude](https://docs.anthropic.com/en/docs/claude-code) 或
-   [Antigravity](https://antigravity.google/product/antigravity-cli)。
+   [Codex](https://github.com/openai/codex)、[Claude](https://docs.anthropic.com/en/docs/claude-code)、
+   [Antigravity](https://antigravity.google/product/antigravity-cli) 或
+   [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)（实验性）。
 2. 在同一台主机上安装 [Node.js](https://nodejs.org/) 22.19.0 或更高版本。
 3. 启动 Sozoro Bridge Server：
    - **Apple 芯片 Mac（推荐）：** 下载 [Sozoro for Mac](https://sozoro.k9i.app/mac?lang=zh) 并点击启动 Bridge（无需终端命令）。
@@ -31,7 +32,8 @@ npx sozoro-bridge@latest
 ```
 
 4. 在手机上安装 Sozoro，并扫描 Bridge Server 显示的二维码。
-5. 选择项目，再选择 Codex、Claude 或 Antigravity，然后从 App 启动会话。
+5. 选择项目，再选择 Codex、Claude、Antigravity 或 GitHub Copilot，然后从 App 启动会话。
+   Copilot 默认关闭，请在 **设置 > 智能体 > 启用的智能体** 中开启。
 
 | 平台 | 安装 |
 |------|------|
@@ -61,7 +63,7 @@ Sozoro 可以免费使用。如果它对你的开发流程有帮助，欢迎在�
 Sozoro 由两部分组成：
 
 ```text
-Sozoro app  <->  你自己 Mac / PC 上的 Bridge Server  <->  Codex / Claude / Antigravity
+Sozoro app  <->  你自己 Mac / PC 上的 Bridge Server  <->  Codex / Claude / Antigravity / Copilot
 ```
 
 App 是操作界面。Bridge Server 在能够访问你的项目、shell、git 仓库和代理 CLI
@@ -105,11 +107,14 @@ npx sozoro-bridge@1 setup
   `agy` 完成登录。Sozoro 运行的是未经修改的 CLI，每条提示都由你本人输入；也可以改用
   Gemini API 密钥。支持空闲会话分叉（`agy` 1.5.23+）、PDF/音频/视频附件（`agy` 1.5.27+）与共享权限规则管理；由于 `agy` 没有提供相应能力，暂不支持回退、编辑消息和费用显示。
   详情请见 [Bridge 说明](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity)。
+- Sozoro 对 GitHub Copilot 的支持仍处于实验阶段。请在运行 Bridge 的机器上执行一次 `copilot login`
+  完成登录，然后重启 Bridge。会话使用你自己的 Copilot 套餐。
+  详情请见 [设置与限制（英文）](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md)。
 - Sozoro 围绕自托管和最少数据收集设计。Supporter 购买可以在同一个
   Apple ID / Google 账号内恢复，但不会在不同商店之间同步。
   详情请见 [Supporter / Purchases](docs/supporter_zh.md)。
 - macOS 截图功能需要为运行 Bridge Server 的终端应用授予屏幕录制权限。
-- Sozoro 与 Anthropic、OpenAI 或 Google 没有任何关联，也未获得其认可、赞助或官方合作。
+- Sozoro 与 Anthropic、OpenAI、Google 或 GitHub 没有任何关联，也未获得其认可、赞助或官方合作。
 
 ## 开发
 

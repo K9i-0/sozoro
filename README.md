@@ -20,8 +20,9 @@ Your phone connects straight to your Mac or PC, and session traffic never passes
 ## Install
 
 1. Install at least one agent CLI on the machine that will run your sessions:
-   [Codex](https://github.com/openai/codex), [Claude](https://docs.anthropic.com/en/docs/claude-code) or
-   [Antigravity](https://antigravity.google/product/antigravity-cli).
+   [Codex](https://github.com/openai/codex), [Claude](https://docs.anthropic.com/en/docs/claude-code),
+   [Antigravity](https://antigravity.google/product/antigravity-cli) or
+   [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) (experimental).
 2. Install [Node.js](https://nodejs.org/) 22.19.0 or newer on that same machine.
 3. Start the Sozoro Bridge Server:
    - **On Apple Silicon Mac (recommended):** Download [Sozoro for Mac](https://sozoro.k9i.app/mac) and click **Start Bridge**—no terminal commands needed.
@@ -32,7 +33,8 @@ npx sozoro-bridge@latest
 ```
 
 4. Install Sozoro on your phone and scan the QR code shown by the Bridge Server.
-5. Pick a project, choose Codex, Claude or Antigravity, and start coding from the app.
+5. Pick a project, choose Codex, Claude, Antigravity or GitHub Copilot, and start coding from the app.
+   Copilot is off until you turn it on in **Settings > Agents > Enabled agents**.
 
 | Platform | Install |
 |----------|---------|
@@ -85,7 +87,7 @@ For a deeper implementation overview, see the
 Sozoro has two parts:
 
 ```text
-Sozoro app  <->  Bridge Server on your Mac or PC  <->  Codex / Claude / Antigravity
+Sozoro app  <->  Bridge Server on your Mac or PC  <->  Codex / Claude / Antigravity / Copilot
 ```
 
 The app is the interface you use. The Bridge Server runs locally on the machine that
@@ -136,12 +138,15 @@ see the [Bridge package README](packages/bridge/README.md#configuration).
   permission rules are supported; rewind, message editing, and cost display are not
   available because `agy` does not offer them.
   See [the Bridge notes](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity).
+- GitHub Copilot support is experimental. Sign in once with `copilot login` on the Bridge
+  machine and restart the Bridge. Sessions use your Copilot plan. See
+  [setup and limitations](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md).
 - Sozoro is designed around self-hosting and minimal data collection. Supporter purchases
   restore within the same Apple ID or Google account, but do not sync across stores.
   See [Supporter / Purchases](docs/supporter.md).
 - Screenshot capture on macOS requires Screen Recording permission for the terminal app
   running the Bridge Server.
-- Sozoro is not affiliated with, endorsed by, or associated with Anthropic, OpenAI, or Google.
+- Sozoro is not affiliated with, endorsed by, or associated with Anthropic, OpenAI, Google, or GitHub.
 
 ## Development
 

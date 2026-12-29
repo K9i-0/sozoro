@@ -17,8 +17,9 @@ Kendi Mac veya PC'nizde çalışan Codex, Claude ve Antigravity'yi telefonunuzda
 ## Kurulum
 
 1. Oturumlarınızı çalıştıracak makineye en az bir ajan CLI'ı kurun:
-   [Codex](https://github.com/openai/codex), [Claude](https://docs.anthropic.com/en/docs/claude-code) veya
-   [Antigravity](https://antigravity.google/product/antigravity-cli).
+   [Codex](https://github.com/openai/codex), [Claude](https://docs.anthropic.com/en/docs/claude-code),
+   [Antigravity](https://antigravity.google/product/antigravity-cli) veya
+   [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) (deneysel).
 2. Aynı makineye [Node.js](https://nodejs.org/) 22.19.0 veya daha yeni bir sürümünü kurun.
 3. Sozoro Bridge Server'ı başlatın:
    - **Apple Silicon Mac (önerilen):** [Sozoro for Mac](https://sozoro.k9i.app/mac) uygulamasını indirin ve terminal kullanmadan **Start Bridge**'e tıklayın.
@@ -29,7 +30,8 @@ npx sozoro-bridge@latest
 ```
 
 4. Telefonunuza Sozoro'yu kurun ve Bridge Server'ın gösterdiği QR kodunu tarayın.
-5. Bir proje seçin; Codex, Claude veya Antigravity'yi seçin ve uygulamadan kodlamaya başlayın.
+5. Bir proje seçin; Codex, Claude, Antigravity veya GitHub Copilot'u seçin ve uygulamadan kodlamaya başlayın.
+   Copilot varsayılan olarak kapalıdır; **Settings > Agents > Enabled agents** bölümünden açın.
 
 | Platform | Kurulum |
 |----------|---------|
@@ -73,7 +75,7 @@ Daha derin bir uygulama özeti için [teknik yığın sayfasına](https://sozoro
 Sozoro iki parçadan oluşur:
 
 ```text
-Sozoro uygulaması  <->  Mac veya PC'nizdeki Bridge Server  <->  Codex / Claude / Antigravity
+Sozoro uygulaması  <->  Mac veya PC'nizdeki Bridge Server  <->  Codex / Claude / Antigravity / Copilot
 ```
 
 Uygulama sizin kullandığınız arayüzdür. Bridge Server projelerinize, kabuğa, git deposuna ve ajan CLI'ına erişimi olan makinede yerel olarak çalışır. Kodunuz ve kimlik bilgileriniz barındırılan bir bulut IDE'sine taşınmak yerine kendi makinenizde self-hosted olarak kalır.
@@ -104,9 +106,10 @@ Bridge bayrakları ve `BRIDGE_ALLOWED_DIRS` gibi kalıcı servis ayarları için
 
 - Claude oturumları varsayılan olarak `ANTHROPIC_API_KEY` kullanır. Abonelik kimlik doğrulaması, Anthropic'in mevcut resmî yönergeleri bu mimari için net bir kapsam belirtmediğinden `BRIDGE_ALLOW_CLAUDE_OAUTH=1` ile açık Bridge onayı gerektirir. Bkz. [Claude kimlik doğrulama sorun giderme](docs/auth-troubleshooting.md).
 - Antigravity oturumları varsayılan olarak `agy` CLI tarafından saklanan Google girişini kullanır; bu nedenle Bridge makinesinde bir kez `agy` çalıştırarak giriş yapın. Sozoro değiştirilmemiş CLI'ı çalıştırır ve her istemi siz yazarsınız; bunun yerine bir Gemini API anahtarı da kullanılabilir. Boştaki oturumları çatallama (`agy` 1.5.23+), PDF/ses/video ekleri (`agy` 1.5.27+) ve paylaşılan izin kuralları desteklenir; `agy` sunmadığı için geri sarma, mesaj düzenleme ve maliyet gösterimi mevcut değildir. Bkz. [Bridge notları](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity).
+- GitHub Copilot desteği deneyseldir. Bridge makinesinde bir kez `copilot login` çalıştırarak giriş yapın ve Bridge'i yeniden başlatın. Oturumlar kendi Copilot planınızı kullanır. Bkz. [kurulum ve sınırlamalar (İngilizce)](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md).
 - Sozoro kendi sunucunuzda barındırma ve minimum veri toplama üzerine tasarlanmıştır. Destekçi satın alımları aynı Apple ID veya Google hesabı içinde geri yüklenir, ancak mağazalar arasında eşitlenmez. Bkz. [Destekçi / Satın Alımlar](docs/supporter.md).
 - macOS'ta ekran görüntüsü yakalamak, Bridge Server'ı çalıştıran terminal uygulaması için Ekran Kaydı izni gerektirir.
-- Sozoro; Anthropic, OpenAI veya Google ile bağlantılı, onlar tarafından onaylı veya ilişkili değildir.
+- Sozoro; Anthropic, OpenAI, Google veya GitHub ile bağlantılı, onlar tarafından onaylı veya ilişkili değildir.
 
 ## Geliştirme
 
