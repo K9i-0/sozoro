@@ -2,6 +2,22 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.167.0] - 2026-12-29
+
+### Added
+
+- Enable GitHub Copilot to collaborate with other agents, run as a worker, and operate as a bot (#416).
+
+### Changed
+
+- Document experimental GitHub Copilot support in the bridge README.
+
+### Fixed
+
+- Close small gaps in GitHub Copilot session handling (#417).
+- Strip the injected worker policy envelope from Antigravity session history.
+- Keep media user inputs in cache when the performance display filter is active.
+
 ## [1.166.0] - 2026-12-29
 
 ### Added
