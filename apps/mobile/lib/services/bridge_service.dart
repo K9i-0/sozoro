@@ -164,6 +164,7 @@ class BridgeService implements BridgeServiceBase {
   RecentSessionsMessage? _lastRecentSessionsMessage;
   List<GalleryImage> _galleryImages = [];
   List<String> _projectHistory = [];
+  List<String> _removedProjectHistory = const [];
   ProjectsMessage _projectsState = const ProjectsMessage(projects: []);
   List<String> _allowedDirs = [];
   List<String> _claudeModels = [];
@@ -1138,6 +1139,7 @@ class BridgeService implements BridgeServiceBase {
   }
 
   List<String> get projectHistory => _projectHistory;
+  List<String> get removedProjectHistory => _removedProjectHistory;
   ProjectsMessage get projectsState => _projectsState;
   List<String> get allowedDirs => _allowedDirs;
   List<String> get claudeModels => _claudeModels;
@@ -1680,8 +1682,12 @@ class BridgeService implements BridgeServiceBase {
                 }
               case FileIndexSyncMessage():
                 _handleFileIndexSyncMessage(msg, epoch);
-              case ProjectHistoryMessage(:final projects):
+              case ProjectHistoryMessage(
+                :final projects,
+                :final removedProjects,
+              ):
                 _projectHistory = projects;
+                _removedProjectHistory = removedProjects;
                 _projectHistoryController.add(projects);
               case ProjectsMessage():
                 _projectsState = msg;
@@ -2437,6 +2443,7 @@ class BridgeService implements BridgeServiceBase {
       state.controller.add(const []);
     }
     _projectHistory = const [];
+    _removedProjectHistory = const [];
     _projectsState = const ProjectsMessage(projects: []);
     if (!_projectsController.isClosed) {
       _projectsController.add(_projectsState);

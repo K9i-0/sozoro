@@ -14,7 +14,7 @@ import {
   buildPathNotAllowedError,
 } from "../file-access.js";
 import {
-  legacyProjectHistoryProjects,
+  projectHistoryMessage,
   projectsMessage,
   normalizeWorkspaceRoots,
   sendWorkspaceMutationError,
@@ -25,8 +25,7 @@ export async function handleListProjectHistory(
   msg: Extract<ClientMessage, { type: "list_project_history" }>,
   ws: WebSocket,
 ): Promise<void> {
-  const projects = legacyProjectHistoryProjects(server);
-  server.send(ws, { type: "project_history", projects });
+  server.send(ws, projectHistoryMessage(server));
 }
 
 export async function handleRemoveProjectHistory(
@@ -35,8 +34,7 @@ export async function handleRemoveProjectHistory(
   ws: WebSocket,
 ): Promise<void> {
   server.projectHistory?.removeProject(msg.projectPath);
-  const projects = legacyProjectHistoryProjects(server);
-  server.send(ws, { type: "project_history", projects });
+  server.broadcast(projectHistoryMessage(server));
 }
 
 export async function handleListProjects(

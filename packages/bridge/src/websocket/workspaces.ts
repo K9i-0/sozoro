@@ -184,6 +184,12 @@ export function sendWorkspaceMutationError(
   });
 }
 
-export function legacyProjectHistoryProjects(server: BridgeWebSocketServer): string[] {
-  return server.projectHistory?.getProjects() ?? [];
+export function projectHistoryMessage(
+  server: BridgeWebSocketServer,
+): Extract<ServerMessage, { type: "project_history" }> {
+  const projects = server.projectHistory?.getProjects() ?? [];
+  const removedProjects = server.projectHistory?.getRemovedProjects() ?? [];
+  return removedProjects.length > 0
+    ? { type: "project_history", projects, removedProjects }
+    : { type: "project_history", projects };
 }

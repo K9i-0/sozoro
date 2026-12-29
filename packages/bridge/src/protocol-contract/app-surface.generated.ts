@@ -1106,7 +1106,7 @@ export type AppRead =
   | {
       type: "project_history";
       required: "projects";
-      optional: never;
+      optional: "removedProjects";
     }
   | {
       type: "project_setup_result";

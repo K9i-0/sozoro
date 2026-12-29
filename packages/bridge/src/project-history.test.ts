@@ -89,21 +89,60 @@ describe("ProjectHistory", () => {
     expect(projects[19]).toBe("/Users/test/project-5");
   });
 
-  it("removeProject removes a project", async () => {
+  it("removeProject removes a project and records it in removedProjects", async () => {
     const ph = new ProjectHistory(historyFile);
     await ph.init();
     ph.addProject("/Users/test/project-a");
     ph.addProject("/Users/test/project-b");
     ph.removeProject("/Users/test/project-a");
     expect(ph.getProjects()).toEqual(["/Users/test/project-b"]);
+    expect(ph.getRemovedProjects()).toEqual(["/Users/test/project-a"]);
   });
 
-  it("removeProject is a no-op for non-existent path", async () => {
+  it("removeProject records a path not in projects so session-derived entries stay hidden", async () => {
     const ph = new ProjectHistory(historyFile);
     await ph.init();
     ph.addProject("/Users/test/project-a");
-    ph.removeProject("/Users/test/nonexistent");
+    ph.removeProject("/Users/test/old-project");
     expect(ph.getProjects()).toEqual(["/Users/test/project-a"]);
+    expect(ph.getRemovedProjects()).toEqual(["/Users/test/old-project"]);
+  });
+
+  it("addProject clears a previously removed project from removedProjects", async () => {
+    const ph = new ProjectHistory(historyFile);
+    await ph.init();
+    ph.removeProject("/Users/test/project-a");
+    expect(ph.getRemovedProjects()).toEqual(["/Users/test/project-a"]);
+
+    ph.addProject("/Users/test/project-a");
+    expect(ph.getProjects()).toEqual(["/Users/test/project-a"]);
+    expect(ph.getRemovedProjects()).toEqual([]);
+  });
+
+  it("persists and reloads removedProjects alongside projects", async () => {
+    const ph = new ProjectHistory(historyFile);
+    await ph.init();
+    ph.addProject("/Users/test/project-a");
+    ph.removeProject("/Users/test/old-project");
+
+    await waitFor(async () => {
+      try {
+        const saved = JSON.parse(await readFile(historyFile, "utf-8"));
+        return (
+          saved &&
+          typeof saved === "object" &&
+          !Array.isArray(saved) &&
+          Array.isArray(saved.removedProjects)
+        );
+      } catch {
+        return false;
+      }
+    });
+
+    const reloaded = new ProjectHistory(historyFile);
+    await reloaded.init();
+    expect(reloaded.getProjects()).toEqual(["/Users/test/project-a"]);
+    expect(reloaded.getRemovedProjects()).toEqual(["/Users/test/old-project"]);
   });
 
   it("getProjects returns a copy (not a reference)", async () => {

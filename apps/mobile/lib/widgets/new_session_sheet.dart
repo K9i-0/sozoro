@@ -233,6 +233,10 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
 
   /// Live-updated project history (initially from widget, updated via stream).
   late List<String> _liveProjectHistory;
+
+  /// Project paths explicitly removed by the user, excluded from session-derived
+  /// recent projects as well.
+  late List<String> _liveRemovedProjectHistory;
   Map<String, DateTime> _projectUsage = {};
 
   // Claude-specific options
@@ -368,26 +372,28 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
 
   /// All merged projects before managed workspace paths are filtered out.
   List<({String path, String name})> get _allMergedProjects {
-    List<({String path, String name})> merged;
+    final removed = _liveRemovedProjectHistory.toSet();
+    final visibleRecent = _liveRecentProjects
+        .where((project) => !removed.contains(project.path))
+        .toList();
     if (_liveProjectHistory.isEmpty) {
-      merged = _liveRecentProjects;
-    } else {
-      final seen = <String>{};
-      final result = <({String path, String name})>[];
-      for (final path in _liveProjectHistory) {
-        if (seen.add(path)) {
-          final name = path.split('/').last;
-          result.add((path: path, name: name));
-        }
-      }
-      for (final project in _liveRecentProjects) {
-        if (seen.add(project.path)) {
-          result.add(project);
-        }
-      }
-      merged = result;
+      return visibleRecent;
     }
-    return merged;
+    final seen = <String>{};
+    final result = <({String path, String name})>[];
+    for (final path in _liveProjectHistory) {
+      if (removed.contains(path)) continue;
+      if (seen.add(path)) {
+        final name = path.split('/').last;
+        result.add((path: path, name: name));
+      }
+    }
+    for (final project in visibleRecent) {
+      if (seen.add(project.path)) {
+        result.add(project);
+      }
+    }
+    return result;
   }
 
   List<NewSessionProjectChoice> get _allProjectChoices {
@@ -513,6 +519,8 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     // was registered.
     _liveProjectHistory =
         widget.bridge?.projectHistory ?? widget.projectHistory;
+    _liveRemovedProjectHistory =
+        widget.bridge?.removedProjectHistory ?? const [];
     _workspaceProjectsState =
         widget.bridge?.projectsState ?? _workspaceProjectsState;
 
@@ -540,7 +548,12 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     });
     _projectHistorySub = widget.bridge?.projectHistoryStream.listen((projects) {
       if (mounted) {
-        setState(() => _liveProjectHistory = projects);
+        setState(() {
+          _liveProjectHistory = projects;
+          _liveRemovedProjectHistory =
+              widget.bridge?.removedProjectHistory ??
+              _liveRemovedProjectHistory;
+        });
       }
     });
     _projectsSub = widget.bridge?.projectsStream.listen((state) {
@@ -971,6 +984,9 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
         (path: created.path, name: pathBasename(created.path)),
         ..._liveRecentProjects.where((p) => p.path != created.path),
       ];
+      _liveRemovedProjectHistory = _liveRemovedProjectHistory
+          .where((p) => p != created.path)
+          .toList();
     });
     _onProjectSelected(created.path);
   }
@@ -1143,6 +1159,12 @@ class _NewSessionSheetContentState extends State<_NewSessionSheetContent> {
     if (confirmed != true || !mounted) return;
     widget.bridge?.removeProjectHistory(path);
     setState(() {
+      _liveProjectHistory = _liveProjectHistory
+          .where((p) => p != path)
+          .toList();
+      if (!_liveRemovedProjectHistory.contains(path)) {
+        _liveRemovedProjectHistory = [path, ..._liveRemovedProjectHistory];
+      }
       // Clear path input if the removed project was selected.
       if (_pathController.text == path) {
         _pathController.clear();

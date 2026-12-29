@@ -1851,6 +1851,8 @@ sealed class ServerMessage {
       ),
       'project_history' => ProjectHistoryMessage(
         projects: (json['projects'] as List).cast<String>(),
+        removedProjects:
+            (json['removedProjects'] as List?)?.cast<String>() ?? const [],
       ),
       'bot_response' => BotResponseMessage(
         requestId: json['requestId'] as String,
@@ -4470,7 +4472,11 @@ class FileUploadCompleteMessage implements ServerMessage {
 
 class ProjectHistoryMessage implements ServerMessage {
   final List<String> projects;
-  const ProjectHistoryMessage({required this.projects});
+  final List<String> removedProjects;
+  const ProjectHistoryMessage({
+    required this.projects,
+    this.removedProjects = const [],
+  });
 }
 
 class WorkspaceProject {

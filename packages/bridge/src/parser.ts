@@ -1577,7 +1577,7 @@ export type ServerMessage =
       sha256: string;
       skipped: boolean;
     }
-  | { type: "project_history"; projects: string[] }
+  | { type: "project_history"; projects: string[]; removedProjects?: string[] }
   | {
       type: "projects";
       projects: Array<{

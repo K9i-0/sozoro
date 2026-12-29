@@ -380,7 +380,7 @@ import {
   runtimeSessionsWithWorkspaces,
   persistPendingSessionWorkspace,
   workspaceForRuntimeSession,
-  legacyProjectHistoryProjects,
+  projectHistoryMessage,
 } from "./websocket/workspaces.js";
 import {
   loadClaudeModels,
@@ -1515,8 +1515,7 @@ export class BridgeWebSocketServer {
     // Send session list and project history on connect
     this.refreshConnectionMetadata();
     this.sendSessionList(ws);
-    const projects = legacyProjectHistoryProjects(this);
-    this.send(ws, { type: "project_history", projects });
+    this.send(ws, projectHistoryMessage(this));
 
     ws.on("message", (data) => {
       if (this.rejectedProtocolClients.has(ws)) return;
