@@ -19,6 +19,7 @@ import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/plan_card.dart';
 import 'package:ccpocket/widgets/bubbles/result_chip.dart';
 import 'package:ccpocket/widgets/bubbles/tool_result_bubble.dart';
+import 'package:ccpocket/widgets/indexed_scroll_controller.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -79,23 +80,89 @@ void main() {
       messageTargets(
         [0, 4, 9],
         4,
-        aligned: true,
+        lastAligned: 4,
         atTop: false,
         atBottom: false,
       ),
       (up: 0, down: 9),
     );
-    expect(
-      messageTargets(
-        [0, 4, 9],
-        10,
-        aligned: false,
-        atTop: false,
-        atBottom: false,
-      ),
-      (up: 9, down: -1),
-    );
+    expect(messageTargets([0, 4, 9], 10, atTop: false, atBottom: false), (
+      up: 9,
+      down: -1,
+    ));
   });
+  test(
+    'both directions skip all aligned stops and down never targets zero at top',
+    () {
+      expect(
+        messageTargets(
+          [0, 3, 4, 6],
+          3,
+          lastAligned: 4,
+          atTop: false,
+          atBottom: false,
+        ),
+        (up: 0, down: 6),
+      );
+      expect(messageTargets([0, 3], 0, atTop: true, atBottom: false), (
+        up: null,
+        down: 3,
+      ));
+    },
+  );
+  testWidgets(
+    'down skips a collapsed leading row and the aligned first message',
+    (tester) async {
+      final controller = IndexedScrollController();
+      final nav = MessageNavigation(controller);
+      addTearDown(controller.dispose);
+      addTearDown(nav.dispose);
+      final entries = [
+        null,
+        for (var i = 1; i <= 12; i++) UserChatEntry('message $i'),
+      ];
+      nav.configure(entries, 36);
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: Stack(
+              children: [
+                ListView(
+                  reverse: true,
+                  controller: controller,
+                  padding: const EdgeInsets.only(top: 36),
+                  children: [
+                    for (var i = 12; i >= 0; i--)
+                      IndexedScrollTag(
+                        controller: controller,
+                        index: i,
+                        child: SizedBox(height: i == 0 ? 0 : 80),
+                      ),
+                  ],
+                ),
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: MessageNavigationButtons(navigation: nav),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(nav.value, (up: null, down: 2));
+      await tester.tap(find.byKey(const ValueKey('scroll_to_bottom_button')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byWidget(controller.tagMap[2]!.widget)).dy,
+        closeTo(36, 0.1),
+      );
+      expect(nav.value.up, 1);
+    },
+  );
+
   testWidgets('jump buttons skip session messages in both directions', (
     tester,
   ) async {

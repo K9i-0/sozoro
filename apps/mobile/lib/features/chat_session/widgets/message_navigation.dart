@@ -29,13 +29,14 @@ extension on MessageTargets {
 MessageTargets messageTargets(
   List<int> stops,
   int firstAtOrBelow, {
-  required bool aligned,
+  int? lastAligned,
   required bool atTop,
   required bool atBottom,
 }) {
   final i = lowerBound(stops, firstAtOrBelow);
-  final next =
-      i + (aligned && i < stops.length && stops[i] == firstAtOrBelow ? 1 : 0);
+  // A collapsed row and the following message can share the same top.
+  final firstBelow = lastAligned == null ? firstAtOrBelow : lastAligned + 1;
+  final next = lowerBound(stops, atTop ? math.max(1, firstBelow) : firstBelow);
   return (
     up: atTop
         ? null
@@ -114,10 +115,9 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
       // Only measure mounted rows. Offscreen stops are found by binary search.
       int? first;
       int? lastAbove;
-      var aligned = false;
+      int? lastAligned;
       for (final tag in controller.tagMap.values) {
         final index = tag.widget.index;
-        if (first != null && index >= first) continue;
         final box = tag.context.findRenderObject();
         if (box is! RenderBox || !box.attached || !box.hasSize) continue;
         final viewport = RenderAbstractViewport.maybeOf(box);
@@ -127,14 +127,16 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
         if (dy < -_epsilon) {
           if (lastAbove == null || index > lastAbove) lastAbove = index;
         } else {
-          first = index;
-          aligned = dy.abs() <= _epsilon;
+          if (first == null || index < first) first = index;
+          if (dy <= _epsilon && (lastAligned == null || index > lastAligned)) {
+            lastAligned = index;
+          }
         }
       }
       value = messageTargets(
         _stops,
         first ?? (lastAbove == null ? _entries.length : lastAbove + 1),
-        aligned: aligned,
+        lastAligned: lastAligned,
         atTop: p.extentAfter <= _epsilon,
         atBottom: p.extentBefore <= _epsilon,
       );
