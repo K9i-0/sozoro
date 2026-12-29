@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.248.1] - 2026-12-29
+
+### Changed
+
+- Renamed the **Bot** settings category to **Bot & Workers** and updated related hints to reflect that shared worker settings apply to both bots and manually started sessions.
+
 ## [1.248.0] - 2026-12-29
 
 ### Added
