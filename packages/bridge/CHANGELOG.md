@@ -2,6 +2,20 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.166.0] - 2026-12-29
+
+### Added
+
+- Support multi-folder projects and per-session extra folders in GitHub Copilot sessions via `/add-dir` (`copilot_folders_v1`), including passing session-scoped folders on handoff (#415).
+- Preserve full conversation transcripts (up to 5,000 messages) in GitHub Copilot sessions for "View earlier messages" and session handoffs (#415).
+- Report monthly GitHub Copilot plan usage via `copilot --headless --stdio` (`account.getQuota`), adding an optional `month` usage window and `includeProviders` filter to `get_usage` (#415).
+- Generate commit messages in GitHub Copilot sessions (`copilot_commit_messages_v1`) with tools disabled and automatic temporary session cleanup (#415).
+
+### Fixed
+
+- Abort session handoff across all agents if new or queued input arrives while preparing or interrupting the source session, and prevent stale `get_usage` responses or errors from overwriting newer results (#415).
+- Reject folder paths containing line breaks before sending `/add-dir` to Copilot, and add a `SIGKILL` fallback for timed-out or stopped ACP and Copilot helper processes (#415).
+
 ## [1.165.0] - 2026-12-29
 
 ### Added
