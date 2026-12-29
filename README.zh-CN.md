@@ -107,8 +107,8 @@ npx sozoro-bridge@1 setup
   `agy` 完成登录。Sozoro 运行的是未经修改的 CLI，每条提示都由你本人输入；也可以改用
   Gemini API 密钥。支持空闲会话分叉（`agy` 1.5.23+）、PDF/音频/视频附件（`agy` 1.5.27+）与共享权限规则管理；由于 `agy` 没有提供相应能力，暂不支持回退、编辑消息和费用显示。
   详情请见 [Bridge 说明](https://github.com/K9i-0/sozoro/blob/main/packages/bridge/README.md#antigravity)。
-- GitHub Copilot 支持为实验性功能。请在运行 Bridge 的机器上运行一次 `copilot login` 完成登录，
-  然后重启 Bridge。会话使用你自己的 Copilot 套餐。
+- Sozoro 对 GitHub Copilot 的支持仍处于实验阶段。请在运行 Bridge 的机器上执行一次 `copilot login`
+  完成登录，然后重启 Bridge。会话使用你自己的 Copilot 套餐。
   详情请见 [设置与限制（英文）](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md)。
 - Sozoro 围绕自托管和最少数据收集设计。Supporter 购买可以在同一个
   Apple ID / Google 账号内恢复，但不会在不同商店之间同步。
