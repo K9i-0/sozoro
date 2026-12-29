@@ -12,8 +12,9 @@ Sozoro is a **self-hosted, mobile-first ADE (Agentic Development Environment)** 
   - [Codex CLI](https://github.com/openai/codex)
   - [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
   - [Antigravity CLI (`agy`)](https://antigravity.google/product/antigravity-cli)
+  - [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) (experimental; off by default, turn it on in the app settings)
 
-> You do not need all three agents. Enable only the ones you use in Settings at any time.
+> You do not need all of them. Enable only the ones you use in Settings at any time.
 
 ## Option A: Start with the Mac app (Recommended)
 

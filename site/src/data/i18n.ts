@@ -101,7 +101,7 @@ export const translations = {
     archNodeBridge: 'Bridge Server',
     archNodeBridgeSub: 'Built into Mac app or CLI',
     archNodeAgents: 'Your Coding Agents',
-    archNodeAgentsSub: 'Codex · Claude · Antigravity',
+    archNodeAgentsSub: 'Codex · Claude · Antigravity · Copilot',
     archLinkDirect: 'Direct LAN / Tailscale',
     archLinkLocal: 'Local process',
     archPillar1Title: 'Local-first privacy',
@@ -112,7 +112,7 @@ export const translations = {
       'Install the macOS app to run Bridge in one click—no terminal required—then scan the QR code from your phone.',
     archPillar3Title: 'Free & open source',
     archPillar3Desc:
-      'MIT licensed with zero ads and no subscription paywall. Bring your existing Codex, Claude, or Antigravity setup.',
+      'MIT licensed with zero ads and no subscription paywall. Bring your existing Codex, Claude, Antigravity, or GitHub Copilot setup.',
     archReadSecurity: 'Read security & architecture docs',
 
     // Home Bento Highlights
@@ -121,10 +121,10 @@ export const translations = {
     bentoDesc:
       'A true mobile-first ADE built for coding agents—not a remote desktop stream or a hosted cloud IDE.',
     bentoExploreAll: 'Explore all features',
-    bentoAgentsTag: '3 Agents × Parallel Workers',
+    bentoAgentsTag: 'Agents × Parallel Workers',
     bentoAgentsTitle: 'Codex, Claude, and Antigravity, all working at once.',
     bentoAgentsDesc:
-      'Start or resume sessions across all three agents, with parallel workers grouped inside their parent card. Pick a model and thinking level for each session, and keep an eye on 5-hour and weekly usage.',
+      'Start or resume sessions across all your agents, with parallel workers grouped inside their parent card. Pick a model and thinking level for each session, and keep an eye on 5-hour, weekly, or monthly usage.',
     bentoApprovalTag: 'One-Tap Approvals',
     bentoApprovalTitle: 'Approve commands and plans without going back to your Mac.',
     bentoApprovalDesc:
@@ -132,11 +132,11 @@ export const translations = {
     bentoBotsTag: 'Optional: Personal Bots & Schedules',
     bentoBotsTitle: 'Hand off recurring checks and summaries.',
     bentoBotsDesc:
-      'Turn on a persistent Codex or Antigravity Bot when you want one. It runs recurring schedules, summarizes progress across sessions, and can delegate to workers. Everything else works without it.',
+      'Turn on a persistent Codex, Antigravity, or Copilot Bot when you want one. It runs recurring schedules, summarizes progress across sessions, and can delegate to workers. Everything else works without it.',
     bentoMessagingTag: 'Workers & Session Messaging',
     bentoMessagingTitle: 'Mix the best models, in parallel.',
     bentoMessagingDesc:
-      'Any session can spawn Claude, Codex, or Antigravity workers in isolated git worktrees. Set worker policies in plain language to guide which provider, model, and effort to use based on the task and your remaining usage, and @mention sessions to have them message each other.',
+      'Regular sessions and Bots can spawn Claude, Codex, Antigravity, or Copilot workers in isolated git worktrees. Set worker policies in plain language to guide which provider, model, and effort to use based on the task and your remaining usage, and @mention sessions to have them message each other.',
     bentoGitTag: 'Git & GitHub',
     bentoGitTitle: 'Review diffs, comment on lines, and ship.',
     bentoGitDesc:
@@ -172,7 +172,7 @@ export const translations = {
       'Install Sozoro on iPhone or Android and scan the QR code—or paste the copied link via Universal Clipboard.',
     quickCliStep1Title: 'Start Bridge Server',
     quickCliStep1Desc:
-      'Requires Node.js 22.19+ and at least one of Codex, Claude, or Antigravity (agy).',
+      'Requires Node.js 22.19+ and at least one of Codex, Claude, Antigravity (agy), or GitHub Copilot (experimental).',
     quickCliStep2Title: 'Scan the terminal QR code',
     quickCliStep2Desc:
       'Bridge prints a pairing QR code with your local URL and API key. Scan it from the mobile app.',
@@ -188,15 +188,15 @@ export const translations = {
     faq1Q: 'Do I need both the Mac app and the mobile app?',
     faq1A:
       'Your coding agents run on your computer (Mac, Linux, or Windows) through the Bridge Server. On Apple Silicon Mac, installing the macOS app is the easiest way to run Bridge—and you can also use it as a full 3-pane desktop workspace alongside your phone.',
-    faq2Q: 'Do I need all three agents installed?',
+    faq2Q: 'Do I need all the agents installed?',
     faq2A:
-      'No. Use whichever agents you already have—Codex, Claude, Antigravity (agy), or any mix. You can enable or hide individual agents in Settings at any time.',
+      'No. Use whichever agents you already have—Codex, Claude, Antigravity (agy), GitHub Copilot (experimental, off by default), or any mix. You can enable or hide individual agents in Settings at any time.',
     faq3Q: 'Can I use it outside my home Wi-Fi?',
     faq3A:
       'Yes. Connect over Tailscale to reach your Bridge securely from anywhere without opening router ports. See our Remote Access guide for Tailscale and Mac sleep settings.',
     faq4Q: 'Is Sozoro free?',
     faq4A:
-      'Yes. Sozoro is free and MIT open source, with optional in-app Supporter contributions. You bring your own Codex, Claude, or Antigravity plan or API keys.',
+      'Yes. Sozoro is free and MIT open source, with optional in-app Supporter contributions. You bring your own Codex, Claude, Antigravity, or GitHub Copilot plan, or API keys.',
 
     // Home Bottom CTA
     bottomCtaTitle: 'Your self-hosted ADE, everywhere.',
@@ -210,25 +210,25 @@ export const translations = {
     featuresHeroTitle: 'Built as a mobile-first ADE.',
     featuresHeroDesc:
       'From starting parallel workers on a walk to reviewing a multi-file diff and committing from your phone—every surface is built for a self-hosted agent workflow.',
-    featNavAgents: '3 Agents',
+    featNavAgents: 'Agents',
     featNavBotsWorkers: 'Workers & Messaging',
     featNavChat: 'Chat & Approvals',
     featNavGit: 'Git & GitHub',
     featNavWorkspace: 'Workspace',
     featNavResilience: 'Offline & Media',
     featNavMatrix: 'Agent Matrix',
-    featSec1Title: 'Three agents in one timeline.',
+    featSec1Title: 'All your agents in one timeline.',
     featSec1Desc:
-      'Switch effortlessly between Codex, Claude, and Antigravity without juggling separate apps or terminal tabs.',
-    featSec1Bullet1: 'Resume sessions originally started in Codex CLI, Codex App, Claude Code, or agy.',
+      'Switch effortlessly between Codex, Claude, Antigravity, and GitHub Copilot (experimental) without juggling separate apps or terminal tabs.',
+    featSec1Bullet1: 'Resume sessions originally started in Codex CLI, Codex App, Claude Code, agy, or Copilot CLI.',
     featSec1Bullet2: 'Per-session model picker, reasoning/thinking effort, Plan mode, and permission mode controls.',
-    featSec1Bullet3: 'Live 5-hour and weekly usage bars plus per-session context window visibility.',
-    featSec1Bullet4: 'Toggle unused agents off in Settings to keep the UI focused on your stack.',
+    featSec1Bullet3: 'Live 5-hour and weekly usage bars (a monthly one for Copilot plans with a limit) plus per-session context window visibility.',
+    featSec1Bullet4: 'Toggle agents on or off in Settings to keep the UI focused on your stack. Copilot is off by default.',
     featSecBotsTitle: 'Parallel workers and session messaging.',
     featSecBotsDesc:
       'Mix the best models from different providers and run them as one local team—without handing your repos to a cloud orchestrator.',
     featSecBotsBullet1:
-      'Any regular session can spawn parallel Claude, Codex, or Antigravity workers in isolated git worktrees—grouped inside the parent card with status-colored pills and per-device notification filters.',
+      'Any regular session can spawn parallel Claude, Codex, Antigravity, or Copilot workers in isolated git worktrees—grouped inside the parent card with status-colored pills and per-device notification filters.',
     featSecBotsBullet2:
       'Worker policies, set in chat or in Settings: block providers you don’t want used, and describe in plain language which model and effort suit each kind of task. Agents can check your remaining usage before they choose.',
     featSecBotsBullet3: 'Mention @sessions (highlighted in each agent’s color, even across projects) so agents can read progress, send messages, or steer replies from the live inbox.',
@@ -236,9 +236,9 @@ export const translations = {
       'Workers that need your approval surface automatically, and finished workers can close themselves.',
     featSecBotsOptionalTitle: 'Optional: Personal Bots & Schedules',
     featSecBotsBullet5:
-      'Turn on persistent Codex or Antigravity Bots for recurring schedules and progress summaries across projects.',
+      'Turn on persistent Codex, Antigravity, or Copilot Bots for recurring schedules and progress summaries across projects.',
     featSecBotsBullet6:
-      'Bots can also delegate to Claude, Codex, or Antigravity workers, take your approvals in Bot chat, and talk over experimental Codex voice calls.',
+      'Bots can also delegate to Claude, Codex, Antigravity, or Copilot workers, take your approvals in Bot chat, and talk over experimental Codex voice calls.',
     featSecBotsGuideLink: 'Read the Workers & Bots guide',
     featSec2Title: 'Chat-first UX & one-tap approvals.',
     featSec2Desc:
@@ -289,6 +289,10 @@ export const translations = {
     matrixAuthCodex: 'Codex login / OPENAI_API_KEY',
     matrixAuthClaude: 'ANTHROPIC_API_KEY / Bedrock / Vertex / opt-in OAuth',
     matrixAuthAgy: 'agy Google login / Gemini API key',
+    matrixExperimental: '(experimental)',
+    matrixNoteCopilotUsage: 'Context & monthly plan usage',
+    matrixNoteCopilotNo: 'Not available',
+    matrixAuthCopilot: 'copilot login (Copilot plan)',
 
     // Download Page
     downloadMetaTitle: 'Download — Sozoro',
@@ -347,7 +351,7 @@ export const translations = {
     macBrewLabel: 'Or install with Homebrew',
     macStepsTitle: 'Connect your phone in 3 steps',
     macPrereqNote:
-      'Requires Node.js 22.19+ and at least one of Codex, Claude, or Antigravity (agy).',
+      'Requires Node.js 22.19+ and at least one of Codex, Claude, Antigravity (agy), or GitHub Copilot (experimental).',
     macStep1Title: 'Open the .dmg',
     macStep1Desc:
       'Open the downloaded .dmg, drag Sozoro into Applications, and launch it.',
@@ -461,7 +465,7 @@ export const translations = {
     archNodeBridge: 'Bridge Server',
     archNodeBridgeSub: 'Mac アプリ内蔵 または CLI',
     archNodeAgents: 'コーディングエージェント',
-    archNodeAgentsSub: 'Codex · Claude · Antigravity',
+    archNodeAgentsSub: 'Codex · Claude · Antigravity · Copilot',
     archLinkDirect: 'LAN / Tailscale 直接接続',
     archLinkLocal: 'ローカル実行',
     archPillar1Title: 'ローカル完結のプライバシー',
@@ -472,7 +476,7 @@ export const translations = {
       'macOS アプリを入れればコマンド不要で Bridge を起動でき、表示される QR コードを読むだけで接続完了。',
     archPillar3Title: '無料・オープンソース',
     archPillar3Desc:
-      'MIT ライセンス・広告なし。普段使っている Codex・Claude・Antigravity のアカウントや API キーをそのまま使えます。',
+      'MIT ライセンス・広告なし。普段使っている Codex・Claude・Antigravity・GitHub Copilot のアカウントや API キーをそのまま使えます。',
     archReadSecurity: '仕組みとセキュリティの詳細を読む',
 
     bentoLabel: 'できること',
@@ -480,10 +484,10 @@ export const translations = {
     bentoDesc:
       'リモートデスクトップでもクラウド IDE でもない。コーディングエージェントのためのモバイルファースト ADE。',
     bentoExploreAll: 'すべての機能を見る',
-    bentoAgentsTag: '3 エージェント × 並列ワーカー',
+    bentoAgentsTag: 'エージェント × 並列ワーカー',
     bentoAgentsTitle: 'Codex・Claude・Antigravity を、同時に動かす。',
     bentoAgentsDesc:
-      '3 つのエージェントのセッションを開始・再開し、並列ワーカーは親カードにまとめて表示。モデルと思考レベルはセッションごとに選べ、5 時間・週間の使用量も確認できます。',
+      '各エージェントのセッションを開始・再開でき、並列ワーカーは親カードにまとめて表示。モデルと思考レベルはセッションごとに選べ、5 時間・週間・月間の使用量も確認できます。',
     bentoApprovalTag: 'ワンタップ承認',
     bentoApprovalTitle: 'コマンドや実装プランを、Mac に戻らず承認。',
     bentoApprovalDesc:
@@ -491,11 +495,11 @@ export const translations = {
     bentoBotsTag: 'オプション：常駐 Bot ＆スケジュール',
     bentoBotsTitle: '定期チェックと進捗まとめを任せる。',
     bentoBotsDesc:
-      '必要になったら、Codex / Antigravity の常駐 Bot をオンに。定期スケジュールの実行や複数セッションの進捗要約に向き、ワーカーへの委任もできます。使わなくても、ほかの機能はそのまま使えます。',
+      '必要になったら、Codex / Antigravity / Copilot の常駐 Bot をオンに。定期スケジュールの実行や複数セッションの進捗要約に向き、ワーカーへの委任もできます。使わなくても、ほかの機能はそのまま使えます。',
     bentoMessagingTag: '並列ワーカー＆セッション間連携',
     bentoMessagingTitle: '得意なモデルを組み合わせ、並列で進める。',
     bentoMessagingDesc:
-      'どのセッションからも、Claude・Codex・Antigravity のワーカーを独立した git worktree で起動。タスクや使用量の残りに応じたプロバイダー・モデル・Effort の選び方は、ワーカーポリシーとして普段の言葉で伝えられます。@メンションすれば、セッション同士の連絡も可能です。',
+      '通常のセッションや Bot から、Claude・Codex・Antigravity・Copilot のワーカーを独立した git worktree で起動。タスクや使用量の残りに応じたプロバイダー・モデル・Effort の選び方は、ワーカーポリシーとして普段の言葉で伝えられます。@メンションすれば、セッション同士の連絡も可能です。',
     bentoGitTag: 'Git ＆ GitHub 連携',
     bentoGitTitle: '差分を見て、行コメントして、そのまま反映。',
     bentoGitDesc:
@@ -530,7 +534,7 @@ export const translations = {
       'iPhone / Android 版 Sozoro で QR をスキャン。ユニバーサルクリップボードでのワンタップ接続にも対応。',
     quickCliStep1Title: 'Bridge Server を起動',
     quickCliStep1Desc:
-      'Node.js 22.19 以上と、Codex・Claude・Antigravity（agy）のいずれかが必要です。',
+      'Node.js 22.19 以上と、Codex・Claude・Antigravity（agy）・GitHub Copilot（実験的）のいずれかが必要です。',
     quickCliStep2Title: 'ターミナルの QR をスキャン',
     quickCliStep2Desc:
       '起動すると接続 URL と API キーを含む QR コードが表示されます。スマホアプリで読み取ってください。',
@@ -545,9 +549,9 @@ export const translations = {
     faq1Q: 'Mac アプリとスマホアプリの両方が必要ですか？',
     faq1A:
       'エージェントは自分の PC（Mac / Linux / Windows）上の Bridge Server で動作します。Apple Silicon Mac なら macOS 版アプリを入れるのが最も簡単で、Bridge の起動管理に加えて Mac 単体の 3 ペインワークスペースとしても使えます。',
-    faq2Q: '3 つのエージェントすべてをインストールする必要がありますか？',
+    faq2Q: 'すべてのエージェントをインストールする必要がありますか？',
     faq2A:
-      'いいえ。Codex、Claude、Antigravity（agy）のうちお使いのものだけで利用できます。使わないエージェントは設定画面で非表示にできます。',
+      'いいえ。Codex、Claude、Antigravity（agy）、GitHub Copilot（実験的・既定はオフ）のうちお使いのものだけで利用できます。使わないエージェントは設定画面で非表示にできます。',
     faq3Q: '自宅 Wi-Fi の外からも使えますか？',
     faq3A:
       'はい。Tailscale を利用すればポート開放なしで安全に接続できます。外出先接続と Mac スリープ設定の詳細はドキュメントをご覧ください。',
@@ -565,33 +569,33 @@ export const translations = {
     featuresHeroTitle: 'モバイルファースト ADE としての設計。',
     featuresHeroDesc:
       '移動中に並列ワーカーを走らせるところから、複数ファイルの差分レビュー・コミットまで。セルフホストのエージェント開発フロー全体をストレスなく回すための機能を揃えました。',
-    featNavAgents: '3 エージェント',
+    featNavAgents: 'エージェント',
     featNavBotsWorkers: 'ワーカー＆連携',
     featNavChat: 'チャット＆承認',
     featNavGit: 'Git ＆ GitHub',
     featNavWorkspace: 'ワークスペース',
     featNavResilience: 'オフライン＆メディア',
     featNavMatrix: 'エージェント比較',
-    featSec1Title: '3 つのエージェントを、ひとつのタイムラインで。',
+    featSec1Title: 'すべてのエージェントを、ひとつのタイムラインで。',
     featSec1Desc:
-      'アプリやターミナルを行き来せず、Codex・Claude・Antigravity を同じ操作感で使い分けられます。',
-    featSec1Bullet1: 'Codex CLI・Codex App・Claude Code・agy で開始した既存セッションをそのまま再開。',
+      'アプリやターミナルを行き来せず、Codex・Claude・Antigravity・GitHub Copilot（実験的）を同じ操作感で使い分けられます。',
+    featSec1Bullet1: 'Codex CLI・Codex App・Claude Code・agy・Copilot CLI で開始した既存セッションをそのまま再開。',
     featSec1Bullet2: 'セッションごとのモデル選択、思考レベル（effort）、Plan モード、承認モード切替に対応。',
-    featSec1Bullet3: '5 時間・週間のプラン使用量バーやセッションごとのコンテキスト残量をひと目で確認。',
-    featSec1Bullet4: '使わないエージェントは設定でオフにして、一覧をすっきり保てます。',
+    featSec1Bullet3: '5 時間・週間（上限のある Copilot プランは月間）のプラン使用量バーやセッションごとのコンテキスト残量をひと目で確認。',
+    featSec1Bullet4: '使わないエージェントは設定でオフにして、一覧をすっきり保てます。Copilot は既定でオフです。',
     featSecBotsTitle: '並列ワーカーと、セッション間メッセージ。',
     featSecBotsDesc:
       'プロバイダーの違うモデルを得意分野で組み合わせ、自分のマシン上でひとつのチームとして動かせます。リポジトリをクラウドに預ける必要はありません。',
     featSecBotsBullet1:
-      '通常セッションから Claude・Codex・Antigravity の並列ワーカーを独立 worktree で起動。親カード内にステータス色付きピルで束ねられ、通知も端末ごとに絞り込めます。',
+      '通常セッションから Claude・Codex・Antigravity・Copilot の並列ワーカーを独立 worktree で起動。親カード内にステータス色付きピルで束ねられ、通知も端末ごとに絞り込めます。',
     featSecBotsBullet2:
       'ワーカーポリシーをチャットや設定画面で指定。使わないプロバイダーを除外し、作業ごとのモデルや Effort の好みを普段の言葉で残せます。エージェントは使用量の残りを確認してから選べます。',
     featSecBotsBullet3: '@メンション（エージェント別カラー表示・別プロジェクト対応）でセッション同士を接続し、発言の読み取り・メッセージ送受信・受信箱からの即時差し込みに対応。',
     featSecBotsBullet4: '承認が必要なワーカーは自動で一覧に表示。完了したワーカーを自動で閉じる設定もあります。',
     featSecBotsOptionalTitle: 'オプション：常駐 Bot ＆スケジュール',
-    featSecBotsBullet5: 'Codex / Antigravity の常駐 Bot をオンにすると、定期スケジュールの実行や、複数プロジェクトの進捗要約を任せられます。',
+    featSecBotsBullet5: 'Codex / Antigravity / Copilot の常駐 Bot をオンにすると、定期スケジュールの実行や、複数プロジェクトの進捗要約を任せられます。',
     featSecBotsBullet6:
-      'Bot から Claude・Codex・Antigravity ワーカーへの委任、Bot チャット内での承認、Codex Bot との試験的な音声通話にも対応。',
+      'Bot から Claude・Codex・Antigravity・Copilot ワーカーへの委任、Bot チャット内での承認、Codex Bot との試験的な音声通話にも対応。',
     featSecBotsGuideLink: 'ワーカー・Bot 連携ガイドを読む',
     featSec2Title: 'チャット感覚の操作と、ワンタップ承認。',
     featSec2Desc:
@@ -642,6 +646,10 @@ export const translations = {
     matrixAuthCodex: 'Codex ログイン / OPENAI_API_KEY',
     matrixAuthClaude: 'ANTHROPIC_API_KEY / Bedrock / Vertex / 明示的 OAuth',
     matrixAuthAgy: 'agy Google ログイン / Gemini API キー',
+    matrixExperimental: '（実験的）',
+    matrixNoteCopilotUsage: 'コンテキスト残量と月間使用量',
+    matrixNoteCopilotNo: '未対応',
+    matrixAuthCopilot: 'copilot login（Copilot プラン）',
 
     downloadMetaTitle: 'ダウンロード — Sozoro',
     downloadMetaDesc:
@@ -698,7 +706,7 @@ export const translations = {
     macBrewLabel: 'Homebrew でインストールする場合',
     macStepsTitle: 'スマホとつなぐ 3 ステップ',
     macPrereqNote:
-      'Mac に Node.js 22.19 以上と、Codex・Claude・Antigravity（agy）のいずれかが必要です。',
+      'Mac に Node.js 22.19 以上と、Codex・Claude・Antigravity（agy）・GitHub Copilot（実験的）のいずれかが必要です。',
     macStep1Title: 'DMG を開く',
     macStep1Desc:
       'ダウンロードした .dmg を開き、Sozoro を「アプリケーション」フォルダへドラッグして起動します。',
@@ -807,7 +815,7 @@ export const translations = {
     archNodeBridge: 'Bridge Server',
     archNodeBridgeSub: 'Mac 应用内置或 CLI',
     archNodeAgents: '你的编程代理',
-    archNodeAgentsSub: 'Codex · Claude · Antigravity',
+    archNodeAgentsSub: 'Codex · Claude · Antigravity · Copilot',
     archLinkDirect: '局域网 / Tailscale 直连',
     archLinkLocal: '本地进程',
     archPillar1Title: '本地优先隐私',
@@ -822,20 +830,20 @@ export const translations = {
     bentoTitle: '离开书桌，开发依然顺畅。',
     bentoDesc: '不是远程桌面串流，也不是云端托管 IDE，而是专为编程代理打造的移动优先 ADE。',
     bentoExploreAll: '查看全部功能',
-    bentoAgentsTag: '三大代理 × 并行 Worker',
+    bentoAgentsTag: '多种代理 × 并行 Worker',
     bentoAgentsTitle: 'Codex、Claude 与 Antigravity 同时开工。',
-    bentoAgentsDesc: '统一启动与恢复三大代理的会话，并行 Worker 收纳在父卡片内。可按会话选择模型与思考级别，并随时查看 5 小时与每周用量。',
+    bentoAgentsDesc: '统一启动与恢复各个代理的会话，并行 Worker 收纳在父卡片内。可按会话选择模型与思考级别，并随时查看 5 小时、每周或每月用量。',
     bentoApprovalTag: '一键审批',
     bentoApprovalTitle: '无需回到电脑前，即可审批命令与计划。',
     bentoApprovalDesc: '所有待处理的命令、文件编辑、MCP 请求与实施计划集中展示，轻点即批。',
     bentoBotsTag: '可选：常驻 Bot 与定时任务',
     bentoBotsTitle: '把定期检查与进度汇总交给 Bot。',
     bentoBotsDesc:
-      '需要时再开启常驻的 Codex 或 Antigravity Bot。它适合运行定时计划、汇总多会话进度，也能委派 Worker。不使用 Bot，其他功能也完全不受影响。',
+      '需要时再开启常驻的 Codex、Antigravity 或 Copilot Bot。它适合运行定时计划、汇总多会话进度，也能委派 Worker。不使用 Bot，其他功能也完全不受影响。',
     bentoMessagingTag: '并行 Worker 与跨会话消息',
     bentoMessagingTitle: '组合各家擅长的模型，并行推进。',
     bentoMessagingDesc:
-      '任意会话都能在独立 git worktree 中启动 Claude、Codex 或 Antigravity Worker。用自然语言设定 Worker 策略，指引代理按任务与剩余用量选择提供商、模型和推理强度；用 @提及即可让会话互发消息。',
+      '常规会话和 Bot 都能在独立 git worktree 中启动 Claude、Codex、Antigravity 或 Copilot Worker。用自然语言设定 Worker 策略，指引代理按任务与剩余用量选择提供商、模型和推理强度；用 @提及即可让会话互发消息。',
     bentoGitTag: 'Git 与 GitHub',
     bentoGitTitle: '审查差异、行内评论，直接提交。',
     bentoGitDesc: '查看代码和图片差异、批量添加行评论交由 AI 审阅、管理 worktree，并从 GitHub Issues/PRs 直接发起会话。',
@@ -861,7 +869,7 @@ export const translations = {
     quickMacStep3Title: '手机扫码连接',
     quickMacStep3Desc: '在 iPhone 或 Android 上扫码连接，或通过通用剪贴板一键粘贴链接连接。',
     quickCliStep1Title: '启动 Bridge Server',
-    quickCliStep1Desc: '需要 Node.js 22.19+ 以及至少一个代理（Codex / Claude / Antigravity）。',
+    quickCliStep1Desc: '需要 Node.js 22.19+ 以及至少一个代理（Codex / Claude / Antigravity / GitHub Copilot（实验性））。',
     quickCliStep2Title: '扫描终端二维码',
     quickCliStep2Desc: '终端会输出含地址与 API Key 的配对二维码，使用手机应用扫码即可。',
     quickCliStep3Title: '使用 Tailscale 远程访问',
@@ -873,8 +881,8 @@ export const translations = {
     faqTitle: '你可能想知道。',
     faq1Q: '需要同时安装 Mac 版和手机版吗？',
     faq1A: '代理运行在你电脑上的 Bridge Server 中。Apple Silicon Mac 用户安装 macOS 应用是最轻松的方式，既内置 Bridge，又能作为三栏桌面客户端使用。',
-    faq2Q: '必须安装全部三个代理吗？',
-    faq2A: '不需要，只需使用你已有的任意一个或组合即可，未使用的可在设置中隐藏。',
+    faq2Q: '必须安装全部代理吗？',
+    faq2A: '不需要，只需使用你已有的任意一个或组合即可，未使用的可在设置中隐藏。GitHub Copilot 为实验性支持，默认关闭。',
     faq3Q: '外出时能连接吗？',
     faq3A: '可以。通过 Tailscale 可在不开放端口的情况下安全远程连接。',
     faq4Q: '完全免费吗？',
@@ -889,30 +897,30 @@ export const translations = {
     featuresHeroLabel: '功能介绍',
     featuresHeroTitle: '为移动优先 ADE 而打造。',
     featuresHeroDesc: '从外出时启动并行 Worker，到多文件差异审阅与提交，每个细节都为自托管代理开发流程而优化。',
-    featNavAgents: '三大代理',
+    featNavAgents: '支持的代理',
     featNavBotsWorkers: 'Worker 与消息',
     featNavChat: '聊天与审批',
     featNavGit: 'Git 与 GitHub',
     featNavWorkspace: '工作区',
     featNavResilience: '离线与媒体',
     featNavMatrix: '代理对比表',
-    featSec1Title: '三大代理，统一时间线。',
-    featSec1Desc: '无需在多个终端与应用间切换，用统一界面操控 Codex、Claude 与 Antigravity。',
-    featSec1Bullet1: '无缝恢复 Codex CLI、Codex App、Claude Code 与 agy 创建的既有会话。',
+    featSec1Title: '所有代理，统一时间线。',
+    featSec1Desc: '无需在多个终端与应用间切换，用统一界面操控 Codex、Claude、Antigravity 与 GitHub Copilot（实验性）。',
+    featSec1Bullet1: '无缝恢复 Codex CLI、Codex App、Claude Code、agy 与 Copilot CLI 创建的既有会话。',
     featSec1Bullet2: '按会话选择模型、思考力度、Plan 模式与审批策略。',
-    featSec1Bullet3: '实时查看 5 小时/每周额度与会话上下文占用。',
-    featSec1Bullet4: '可在设置中关闭未使用的代理，保持界面清爽。',
+    featSec1Bullet3: '查看 5 小时/每周额度（有上限的 Copilot 套餐为每月）与会话上下文占用。',
+    featSec1Bullet4: '可在设置中关闭未使用的代理，保持界面清爽。Copilot 默认关闭。',
     featSecBotsTitle: '并行 Worker 与跨会话消息。',
     featSecBotsDesc: '组合不同提供商各自擅长的模型，在本机组成协同团队，无需把代码仓库托管给云端编排服务。',
     featSecBotsBullet1:
-      '任意常规会话都可在独立 git worktree 中启动并行 Claude、Codex 或 Antigravity Worker，在父卡片内以状态色胶囊分组，并支持按设备过滤通知。',
+      '任意常规会话都可在独立 git worktree 中启动并行 Claude、Codex、Antigravity 或 Copilot Worker，在父卡片内以状态色胶囊分组，并支持按设备过滤通知。',
     featSecBotsBullet2: '可在聊天或设置中指定 Worker 策略：禁用不想使用的提供商，并用自然语言说明各类任务适合的模型与推理强度。代理在选择前可查看剩余用量。',
     featSecBotsBullet3: '通过 @会话提及（按代理颜色高亮，支持跨项目）让代理读取进度、互发消息，或从收件箱立即插入发送。',
     featSecBotsBullet4: '需要审批的 Worker 会自动显示出来，已完成的 Worker 也可设为自动关闭。',
     featSecBotsOptionalTitle: '可选：常驻 Bot 与定时任务',
-    featSecBotsBullet5: '开启常驻 Codex 或 Antigravity Bot，即可运行定时计划并跨项目汇总进度。',
+    featSecBotsBullet5: '开启常驻 Codex、Antigravity 或 Copilot Bot，即可运行定时计划并跨项目汇总进度。',
     featSecBotsBullet6:
-      'Bot 还可委派 Claude、Codex 或 Antigravity Worker，在 Bot 聊天内处理审批，并支持与 Codex Bot 进行实验性语音通话。',
+      'Bot 还可委派 Claude、Codex、Antigravity 或 Copilot Worker，在 Bot 聊天内处理审批，并支持与 Codex Bot 进行实验性语音通话。',
     featSecBotsGuideLink: '阅读 Worker 与 Bot 指南',
     featSec2Title: '聊天式体验与一键审批。',
     featSec2Desc: '每个任务拥有独立会话，实时洞察进度并迅速做决定。',
@@ -958,6 +966,10 @@ export const translations = {
     matrixAuthCodex: 'Codex 登录 / OPENAI_API_KEY',
     matrixAuthClaude: 'ANTHROPIC_API_KEY / Bedrock / Vertex / 显式 OAuth',
     matrixAuthAgy: 'agy Google 登录 / Gemini API Key',
+    matrixExperimental: '（实验性）',
+    matrixNoteCopilotUsage: '上下文与每月套餐用量',
+    matrixNoteCopilotNo: '暂不支持',
+    matrixAuthCopilot: 'copilot login（Copilot 套餐）',
 
     downloadMetaTitle: '下载 — Sozoro',
     downloadMetaDesc: '下载自托管、移动优先的 ADE「Sozoro」（支持 macOS、iPhone、iPad、Android、Linux 与 Windows），或运行 Bridge CLI。',
@@ -1003,7 +1015,7 @@ export const translations = {
     macMetaNote: '免费开源（MIT）· 支持自动更新',
     macBrewLabel: '或使用 Homebrew 安装',
     macStepsTitle: '3 步连接手机',
-    macPrereqNote: 'Mac 需安装 Node.js 22.19+ 及 Codex、Claude 或 Antigravity（agy）之一。',
+    macPrereqNote: 'Mac 需安装 Node.js 22.19+ 及 Codex、Claude、Antigravity（agy）或 GitHub Copilot（实验性）之一。',
     macStep1Title: '打开 .dmg',
     macStep1Desc: '打开下载的 .dmg，将 Sozoro 拖入“应用程序”文件夹并启动。',
     macStep2Title: '启动 Bridge',
@@ -1105,7 +1117,7 @@ export const translations = {
     archNodeBridge: 'Bridge Server',
     archNodeBridgeSub: 'Mac 앱 내장 또는 CLI',
     archNodeAgents: '코딩 에이전트',
-    archNodeAgentsSub: 'Codex · Claude · Antigravity',
+    archNodeAgentsSub: 'Codex · Claude · Antigravity · Copilot',
     archLinkDirect: 'LAN / Tailscale 직접 연결',
     archLinkLocal: '로컬 프로세스',
     archPillar1Title: '로컬 우선 프라이버시',
@@ -1113,28 +1125,28 @@ export const translations = {
     archPillar2Title: 'Mac + 휴대폰 최적화',
     archPillar2Desc: 'macOS 앱에서 클릭 한 번으로 Bridge를 실행하고 QR 코드로 즉시 연결하세요.',
     archPillar3Title: '무료 오픈 소스',
-    archPillar3Desc: 'MIT 라이선스, 광고 없음. 기존 Codex, Claude, Antigravity 요금제나 API 키를 그대로 사용합니다.',
+    archPillar3Desc: 'MIT 라이선스, 광고 없음. 기존 Codex, Claude, Antigravity, GitHub Copilot 요금제나 API 키를 그대로 사용합니다.',
     archReadSecurity: '보안 및 아키텍처 문서 보기',
 
     bentoLabel: '핵심 기능',
     bentoTitle: '자리를 비워도 작업 흐름은 그대로.',
     bentoDesc: '원격 데스크톱도 클라우드 IDE도 아닌, 코딩 에이전트를 위해 설계된 모바일 퍼스트 ADE.',
     bentoExploreAll: '모든 기능 보기',
-    bentoAgentsTag: '세 에이전트 × 병렬 워커',
+    bentoAgentsTag: '여러 에이전트 × 병렬 워커',
     bentoAgentsTitle: 'Codex, Claude, Antigravity를 동시에.',
     bentoAgentsDesc:
-      '세 에이전트의 세션을 시작·재개하고, 병렬 워커는 상위 카드에 묶어 보여 줍니다. 세션마다 모델과 사고 수준을 고르고 5시간/주간 사용량도 확인하세요.',
+      '모든 에이전트의 세션을 시작·재개하고, 병렬 워커는 상위 카드에 묶어 보여 줍니다. 세션마다 모델과 사고 수준을 고르고 5시간/주간/월간 사용량도 확인하세요.',
     bentoApprovalTag: '원탭 승인',
     bentoApprovalTitle: '자리에 돌아가지 않고 명령과 플랜을 승인.',
     bentoApprovalDesc: '승인 대기 중인 명령, 파일 편집, MCP 요청, 구현 플랜을 한 목록에서 탭 한 번으로 처리합니다.',
     bentoBotsTag: '선택 기능: 상주 Bot · 스케줄',
     bentoBotsTitle: '정기 점검과 진행 요약을 맡기세요.',
     bentoBotsDesc:
-      '필요할 때만 Codex 또는 Antigravity 상주 Bot을 켜세요. 정기 스케줄 실행과 여러 세션의 진행 요약에 알맞고, 워커에게 위임할 수도 있습니다. 켜지 않아도 다른 기능은 그대로 쓸 수 있습니다.',
+      '필요할 때만 Codex, Antigravity 또는 Copilot 상주 Bot을 켜세요. 정기 스케줄 실행과 여러 세션의 진행 요약에 알맞고, 워커에게 위임할 수도 있습니다. 켜지 않아도 다른 기능은 그대로 쓸 수 있습니다.',
     bentoMessagingTag: '병렬 워커 · 세션 간 메시지',
     bentoMessagingTitle: '잘하는 모델을 조합해 병렬로.',
     bentoMessagingDesc:
-      '어떤 세션에서든 분리된 git worktree에서 Claude, Codex, Antigravity 워커를 실행할 수 있습니다. 작업과 남은 사용량에 따라 어떤 제공자·모델·추론 강도를 쓸지 워커 정책에 평소 말로 정해 두고, @멘션으로 세션끼리 메시지를 주고받게 하세요.',
+      '일반 세션이나 Bot에서 분리된 git worktree에서 Claude, Codex, Antigravity, Copilot 워커를 실행할 수 있습니다. 작업과 남은 사용량에 따라 어떤 제공자·모델·추론 강도를 쓸지 워커 정책에 평소 말로 정해 두고, @멘션으로 세션끼리 메시지를 주고받게 하세요.',
     bentoGitTag: 'Git & GitHub',
     bentoGitTitle: 'diff 검토, 줄 댓글, 바로 커밋까지.',
     bentoGitDesc: '코드·이미지 diff 검토, 줄 댓글 AI 리뷰 요청, git worktree 관리, GitHub Issues/PRs에서 바로 세션 시작을 지원합니다.',
@@ -1161,7 +1173,7 @@ export const translations = {
     quickMacStep3Title: '휴대폰으로 스캔',
     quickMacStep3Desc: 'iPhone·Android 앱에서 QR을 스캔하거나 유니버설 클립보드로 링크를 붙여넣어 연결하세요.',
     quickCliStep1Title: 'Bridge Server 실행',
-    quickCliStep1Desc: 'Node.js 22.19+ 및 Codex, Claude, Antigravity(agy) 중 하나 이상이 필요합니다.',
+    quickCliStep1Desc: 'Node.js 22.19+ 및 Codex, Claude, Antigravity(agy), GitHub Copilot(실험적) 중 하나 이상이 필요합니다.',
     quickCliStep2Title: '터미널 QR 코드 스캔',
     quickCliStep2Desc: '터미널에 표시되는 QR 코드를 모바일 앱에서 스캔하면 바로 연결됩니다.',
     quickCliStep3Title: 'Tailscale로 외부 접속',
@@ -1173,8 +1185,8 @@ export const translations = {
     faqTitle: '알아두면 좋은 점.',
     faq1Q: 'Mac 앱과 모바일 앱이 모두 필요한가요?',
     faq1A: '에이전트는 내 PC의 Bridge Server에서 실행됩니다. Apple Silicon Mac에서는 macOS 앱을 설치하는 것이 가장 간편하며, 3패널 데스크톱 앱으로도 활용할 수 있습니다.',
-    faq2Q: '세 에이전트를 모두 설치해야 하나요?',
-    faq2A: '아니요. 사용 중인 에이전트만 쓰면 되며 설정에서 나머지 에이전트를 숨길 수 있습니다.',
+    faq2Q: '모든 에이전트를 설치해야 하나요?',
+    faq2A: '아니요. 사용 중인 에이전트만 쓰면 되며 설정에서 나머지 에이전트를 숨길 수 있습니다. GitHub Copilot은 실험적 지원이며 기본적으로 꺼져 있습니다.',
     faq3Q: '집 Wi-Fi 밖에서도 쓸 수 있나요?',
     faq3A: '네. Tailscale을 이용하면 포트 개방 없이 외부에서도 안전하게 접속할 수 있습니다.',
     faq4Q: '무료인가요?',
@@ -1190,32 +1202,32 @@ export const translations = {
     featuresHeroTitle: '모바일 퍼스트 ADE를 위한 설계.',
     featuresHeroDesc:
       '이동 중 병렬 워커를 실행하는 것부터 다중 파일 diff 검토와 커밋까지, 셀프 호스팅 에이전트 워크플로 전체를 매끄럽게 설계했습니다.',
-    featNavAgents: '세 에이전트',
+    featNavAgents: '지원 에이전트',
     featNavBotsWorkers: '워커 · 메시지',
     featNavChat: '채팅·승인',
     featNavGit: 'Git · GitHub',
     featNavWorkspace: '워크스페이스',
     featNavResilience: '오프라인·미디어',
     featNavMatrix: '에이전트 비교',
-    featSec1Title: '세 에이전트를 하나의 타임라인에서.',
-    featSec1Desc: '앱과 터미널을 오가지 않고 Codex, Claude, Antigravity를 같은 UI로 제어하세요.',
-    featSec1Bullet1: 'Codex CLI, Codex App, Claude Code, agy에서 시작한 기존 세션을 그대로 재개.',
+    featSec1Title: '모든 에이전트를 하나의 타임라인에서.',
+    featSec1Desc: '앱과 터미널을 오가지 않고 Codex, Claude, Antigravity, GitHub Copilot(실험적)을 같은 UI로 제어하세요.',
+    featSec1Bullet1: 'Codex CLI, Codex App, Claude Code, agy, Copilot CLI에서 시작한 기존 세션을 그대로 재개.',
     featSec1Bullet2: '세션별 모델, 사고 수준, Plan 모드, 승인 정책 전환.',
-    featSec1Bullet3: '5시간·주간 플랜 사용량과 세션 컨텍스트 잔량 실시간 확인.',
-    featSec1Bullet4: '사용하지 않는 에이전트는 설정에서 숨겨 깔끔하게 유지.',
+    featSec1Bullet3: '5시간·주간(한도가 있는 Copilot 요금제는 월간) 플랜 사용량과 세션 컨텍스트 잔량 확인.',
+    featSec1Bullet4: '사용하지 않는 에이전트는 설정에서 숨겨 깔끔하게 유지. Copilot은 기본적으로 꺼져 있음.',
     featSecBotsTitle: '병렬 워커와 세션 간 메시지.',
     featSecBotsDesc:
       '제공자가 다른 모델을 강점에 맞게 조합해 내 컴퓨터 안에서 하나의 팀으로 움직입니다. 저장소를 클라우드에 맡길 필요가 없습니다.',
     featSecBotsBullet1:
-      '일반 세션에서 분리된 git worktree로 Claude·Codex·Antigravity 병렬 워커를 실행하며, 상위 카드의 상태 색상 알약 바와 기기별 알림 필터로 관리.',
+      '일반 세션에서 분리된 git worktree로 Claude·Codex·Antigravity·Copilot 병렬 워커를 실행하며, 상위 카드의 상태 색상 알약 바와 기기별 알림 필터로 관리.',
     featSecBotsBullet2:
       '워커 정책을 채팅이나 설정에서 지정: 쓰지 않을 제공자를 제외하고, 작업별로 알맞은 모델과 추론 강도를 평소 말로 적어 둘 수 있습니다. 에이전트는 남은 사용량을 확인한 뒤 고를 수 있습니다.',
     featSecBotsBullet3: '@세션 멘션(에이전트별 색상 강조·다른 프로젝트 지원)으로 진행 상황 읽기, 메시지 전송, 수신함 즉시 끼워넣기 지원.',
     featSecBotsBullet4: '승인이 필요한 워커는 자동으로 표시되고, 완료된 워커는 자동으로 닫히도록 설정할 수 있습니다.',
     featSecBotsOptionalTitle: '선택 기능: 상주 Bot · 스케줄',
-    featSecBotsBullet5: 'Codex 또는 Antigravity 상주 Bot을 켜면 정기 스케줄 실행과 여러 프로젝트의 진행 요약을 맡길 수 있습니다.',
+    featSecBotsBullet5: 'Codex, Antigravity 또는 Copilot 상주 Bot을 켜면 정기 스케줄 실행과 여러 프로젝트의 진행 요약을 맡길 수 있습니다.',
     featSecBotsBullet6:
-      'Bot이 Claude·Codex·Antigravity 워커에게 위임하고, Bot 채팅에서 승인을 처리하며, 실험적 Codex 음성 통화도 지원.',
+      'Bot이 Claude·Codex·Antigravity·Copilot 워커에게 위임하고, Bot 채팅에서 승인을 처리하며, 실험적 Codex 음성 통화도 지원.',
     featSecBotsGuideLink: '워커 · Bot 가이드 보기',
     featSec2Title: '채팅 중심 UX와 원탭 승인.',
     featSec2Desc: '작업마다 전용 대화방에서 진행 상황을 보고 빠르게 결정합니다.',
@@ -1261,6 +1273,10 @@ export const translations = {
     matrixAuthCodex: 'Codex 로그인 / OPENAI_API_KEY',
     matrixAuthClaude: 'ANTHROPIC_API_KEY / Bedrock / Vertex / 명시적 OAuth',
     matrixAuthAgy: 'agy Google 로그인 / Gemini API 키',
+    matrixExperimental: '(실험적)',
+    matrixNoteCopilotUsage: '컨텍스트 및 월간 요금제 사용량',
+    matrixNoteCopilotNo: '지원 안 함',
+    matrixAuthCopilot: 'copilot login(Copilot 요금제)',
 
     downloadMetaTitle: '다운로드 — Sozoro',
     downloadMetaDesc: '셀프 호스팅 모바일 퍼스트 ADE Sozoro(macOS, iPhone, iPad, Android, Linux, Windows) 다운로드 및 Bridge CLI 실행 방법.',
@@ -1306,7 +1322,7 @@ export const translations = {
     macMetaNote: '무료 오픈 소스(MIT) · 자동 업데이트 지원',
     macBrewLabel: 'Homebrew로 설치',
     macStepsTitle: '휴대폰과 연결하는 3단계',
-    macPrereqNote: 'Mac에 Node.js 22.19+ 및 Codex, Claude, Antigravity(agy) 중 하나가 필요합니다.',
+    macPrereqNote: 'Mac에 Node.js 22.19+ 및 Codex, Claude, Antigravity(agy), GitHub Copilot(실험적) 중 하나가 필요합니다.',
     macStep1Title: 'DMG 열기',
     macStep1Desc: '다운로드한 .dmg를 열어 Sozoro를 응용 프로그램 폴더로 드래그해 실행하세요.',
     macStep2Title: 'Bridge 시작',
