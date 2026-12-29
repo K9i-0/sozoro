@@ -56,6 +56,8 @@ SECRET_PATTERNS=(
 # ── 3. Allowlist ────────────────────────────────────────────────────────────
 # Patterns to ignore (template placeholders, test fixtures, etc.)
 ALLOWLIST=(
+  # Only the complete README resume example, including the grep line number.
+  '^[0-9]+:CODEX_REMOTE_TOKEN="\$\(cat '\''/Users/me/\.ccpocket/codex-app-server-token-8767'\''\)" codex resume <thread-id> --remote ws://127\.0\.0\.1:8767 --remote-auth-token-env CODEX_REMOTE_TOKEN$'
   'YOUR_SECRET_KEY_HERE'
   'YOUR_USERNAME'
   'your[-_]?api[-_]?key'
