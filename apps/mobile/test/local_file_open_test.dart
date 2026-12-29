@@ -158,6 +158,7 @@ void main() {
         'docs/apple.pages',
         'docs/apple.numbers',
         'docs/apple.key',
+        'docs/apple.keyx',
         'books/guide.epub',
         'design/mock.psd',
         'design/logo.ai',

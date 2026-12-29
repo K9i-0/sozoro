@@ -35,6 +35,7 @@ const _defaultExternalOpenExtensions = <String>{
   '.pages',
   '.numbers',
   '.key',
+  '.keyx',
   '.epub',
   '.psd',
   '.ai',

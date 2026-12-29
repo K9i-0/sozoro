@@ -153,6 +153,7 @@ describe.skipIf(process.platform === "win32")("External file open guards", () =>
       "/tmp/photo.PNG",
       "/tmp/script.py",
       "/tmp/notes.md",
+      "/tmp/slides.keyx",
       "/tmp/.config.html",
     ]) {
       expect(isBlockedExternalOpenFileName(allowed), allowed).toBe(false);
@@ -161,16 +162,18 @@ describe.skipIf(process.platform === "win32")("External file open guards", () =>
 
   it("allows safe regular files and executable allowlisted documents", async () => {
     const dir = await makeDir();
-    for (const name of ["index.html", "doc.pdf", "image.png", "main.py"]) {
+    for (const name of ["index.html", "doc.pdf", "image.png", "main.py", "deck.keyx"]) {
       const path = join(dir, name);
       await writeFile(path, "fixture", { mode: 0o644 });
       expect(await isSafeExternalOpenPath(path), name).toBe(true);
     }
 
-    const execHtml = join(dir, "exec.html");
-    await writeFile(execHtml, "<h1>ok</h1>", { mode: 0o755 });
-    await chmod(execHtml, 0o755);
-    expect(await isSafeExternalOpenPath(execHtml)).toBe(true);
+    for (const name of ["exec.html", "exec.keyx"]) {
+      const execDoc = join(dir, name);
+      await writeFile(execDoc, "fixture", { mode: 0o755 });
+      await chmod(execDoc, 0o755);
+      expect(await isSafeExternalOpenPath(execDoc), name).toBe(true);
+    }
   });
 
   it("rejects dangerous extensions, bundles, directories, extensionless files, dotfiles, and executable code files", async () => {

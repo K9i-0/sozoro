@@ -226,6 +226,7 @@ const EXEC_BIT_ALLOWED_EXTENSIONS = new Set([
   ".pages",
   ".numbers",
   ".key",
+  ".keyx",
   ".epub",
   ".psd",
   ".ai",
