@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.164.1] - 2026-12-29
+
+### Fixed
+
+- Persist removed project history paths (`removedProjects`) in `project-history.json` and include them in `project_history` messages so deleted projects stay hidden even when older sessions still reference them.
+
 ## [1.164.0] - 2026-12-28
 
 ### Added
