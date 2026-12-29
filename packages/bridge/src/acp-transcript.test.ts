@@ -12,6 +12,20 @@ const reply = (text: string): SessionHistoryMessage => ({
 });
 
 describe("ACP transcript overflow", () => {
+  it("keeps only evicted calls in grouped rows before a retained result", () => {
+    const calls = (...ids: string[]): SessionHistoryMessage => ({
+      role: "assistant",
+      content: ids.map((id) => ({ type: "tool_use", id, name: "Read", input: {} })),
+    });
+    const start = prompt("start");
+    const result: SessionHistoryMessage = { role: "tool_result", toolUseId: "a", content: "ok" };
+    const whole = [start, calls("a"), result, calls("b"), calls("c")];
+    const live = [...whole];
+    const digest = trimAcpTranscript(live, undefined, 3);
+    const stored = [start, calls("a", "b"), calls("c"), result];
+    expect(restoreAcpTranscript(stored, live, digest!)).toEqual(whole);
+  });
+
   it("joins repeated prompts by ordered utterances even when disk and ACP group tools differently", () => {
     const tool = { type: "tool_use", id: "one", name: "Read", input: {} };
     const result: SessionHistoryMessage = { role: "tool_result", toolUseId: "one", content: "ok" };
