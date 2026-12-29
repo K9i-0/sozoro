@@ -1,7 +1,4 @@
-• Mermaid diagrams (new): flowcharts, sequence diagrams, Gantt charts, and other Mermaid diagrams in replies and Markdown previews are now drawn as pictures. Tap a diagram to open it full screen and zoom, or switch to its source from the header.
-• GitHub Copilot (experimental): with the Copilot CLI installed on the Bridge machine, turn it on under Settings › Agents to run Copilot sessions (Bridge 1.164.0 or later).
-• Antigravity: choose from the models and thinking levels the CLI offers for your account when starting a session or changing settings in chat (Bridge 1.163.0 or later).
-• Workers: stopping a session from the session list now also stops its idle workers and asks first if any worker is still active. "Stop (keep workers)" leaves them running. Worker icons and borders are colored by status.
-• Session history: only sessions you started yourself are shown by default. Use the "Session type" filter to include workers and bots.
-• Performance: smoother typing in the message composer, including during IME conversion.
-• Fixes: resuming an Antigravity session after editing its settings now uses the model you picked, and collapsed messages between sessions no longer scroll on their own.
+• Message jump navigation: Added fixed up/down jump buttons in chat and transcript screens to move between your own messages, compaction/history boundaries, and the bottom of the chat (long-press to jump to top or bottom). Buttons stay visible in a disabled state at scroll ends to prevent accidental taps, and bottom padding keeps messages clear of the buttons.
+• Expanded GitHub Copilot support: Added multi-folder projects and per-session extra folders, monthly plan usage display, commit message generation from the Git commit sheet, and full collaboration with other agents as workers or bots (Bridge 1.167.0 or later recommended).
+• Worker policies & activity: Inspect and edit global and per-bot worker policies from Settings › Bot & Workers and the Bot Editor (Bridge 1.165.0 or later), and see background activity right on collapsed worker pills.
+• Fixes & improvements: Removed recent projects now stay hidden across restarts and devices (Bridge 1.164.1 or later), preserved GLB 3D preview orientation, kept media user inputs cached under the performance display filter, and fixed pending session card ordering.

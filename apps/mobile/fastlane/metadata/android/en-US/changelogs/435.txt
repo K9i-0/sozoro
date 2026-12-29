@@ -1,0 +1,4 @@
+• Added up/down jump buttons in chat and transcript screens to navigate your own messages and history boundaries (long-press for top/bottom; disabled at ends with bottom clearance)
+• Expanded GitHub Copilot support: multi-folder projects, monthly usage, commit message generation, and worker/bot collaboration (Bridge 1.167.0+ recommended)
+• Show background activity on collapsed worker pills
+• Fixed extra-folder resume, media input caching, and pending card order
