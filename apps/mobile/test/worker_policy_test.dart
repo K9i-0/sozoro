@@ -1,9 +1,13 @@
 import 'package:ccpocket/features/bots/worker_policy_client.dart';
 import 'package:ccpocket/features/bots/worker_policy_models.dart';
 import 'package:ccpocket/features/bots/worker_policy_section.dart';
+import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/models/messages.dart';
+import 'package:ccpocket/services/bridge_service.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeWorkerPolicyClient implements WorkerPolicyClient {
   _FakeWorkerPolicyClient(this.snapshot);
@@ -37,6 +41,16 @@ class _FakeWorkerPolicyClient implements WorkerPolicyClient {
     );
     return snapshot;
   }
+}
+
+class _CopilotBridge extends BridgeService {
+  _CopilotBridge({required this.sozoroTools});
+
+  final bool sozoroTools;
+
+  @override
+  bool providerSupports(Provider provider, ProviderFeature feature) =>
+      sozoroTools;
 }
 
 void main() {
@@ -74,6 +88,8 @@ void main() {
   });
 
   group('WorkerPolicyEditorSheet', () {
+    late _FakeWorkerPolicyClient client;
+
     testWidgets('loads, edits, and saves global policy', (tester) async {
       final client = _FakeWorkerPolicyClient(
         const WorkerPolicySnapshot(
@@ -130,6 +146,75 @@ void main() {
         'Codex low effort',
         '3Dの仕上げはClaude',
       ]);
+    });
+
+    Future<void> pumpWithCopilot(
+      WidgetTester tester, {
+      required bool enabled,
+      bool sozoroTools = true,
+      List<Provider> disabled = const [],
+    }) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = SettingsCubit(await SharedPreferences.getInstance())
+        ..setAgentEnabled(Provider.copilot, enabled);
+      addTearDown(settings.close);
+      final bridge = _CopilotBridge(sozoroTools: sozoroTools);
+      addTearDown(bridge.dispose);
+      await tester.pumpWidget(
+        RepositoryProvider<BridgeService>.value(
+          value: bridge,
+          child: BlocProvider<SettingsCubit>.value(
+            value: settings,
+            child: MaterialApp(
+              home: WorkerPolicyEditorSheet(
+                scope: 'global',
+                title: 'policy',
+                client: client = _FakeWorkerPolicyClient(
+                  WorkerPolicySnapshot(
+                    version: 1,
+                    global: WorkerPolicyScope(disabledProviders: disabled),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final copilot = find.byKey(const ValueKey('worker_policy_disable_copilot'));
+
+    testWidgets('can block Copilot', (tester) async {
+      await pumpWithCopilot(tester, enabled: true);
+      await tester.tap(copilot);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('worker_policy_save')));
+      await tester.pumpAndSettle();
+      expect(client.lastSaved?.disabledProviders, [Provider.copilot]);
+    });
+
+    testWidgets('leaves Copilot out where it cannot be a worker', (
+      tester,
+    ) async {
+      await pumpWithCopilot(tester, enabled: false);
+      expect(copilot, findsNothing);
+      await pumpWithCopilot(tester, enabled: true, sozoroTools: false);
+      expect(copilot, findsNothing);
+    });
+
+    testWidgets('shows a blocked Copilot also where it cannot be a worker', (
+      tester,
+    ) async {
+      await pumpWithCopilot(
+        tester,
+        enabled: false,
+        sozoroTools: false,
+        disabled: WorkerPolicyScope.fromJson({
+          'disabledProviders': ['copilot'],
+        }).disabledProviders,
+      );
+      expect(tester.widget<FilterChip>(copilot).selected, isTrue);
     });
   });
 }

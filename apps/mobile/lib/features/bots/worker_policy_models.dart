@@ -64,6 +64,7 @@ class WorkerPolicyScope {
         if (item == 'claude') disabled.add(Provider.claude);
         if (item == 'codex') disabled.add(Provider.codex);
         if (item == 'antigravity') disabled.add(Provider.antigravity);
+        if (item == 'copilot') disabled.add(Provider.copilot);
       }
     }
     final rules = <WorkerPolicyRule>[];

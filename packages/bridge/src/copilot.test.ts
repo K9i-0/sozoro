@@ -941,6 +941,83 @@ describe("turns", () => {
     ]);
   });
 
+  it("sends the context once, and not with a slash command", async () => {
+    const { agent, proc, of } = await started({ initialContext: "Never use Codex" });
+    const context = {
+      type: "text", text: "[sozoro worker policy]\nNever use Codex\n[/sozoro worker policy]",
+    };
+    for (const text of ["/usage", "/work/a.ts needs a review", "again"]) {
+      proc.sendInput(text);
+      agent.endTurn();
+      await vi.waitFor(() => expect(of("result")).toHaveLength(agent.prompts().length));
+    }
+    expect(agent.sent("session/prompt").map((message) => message.params.prompt)).toEqual([
+      [{ type: "text", text: "/usage" }],
+      [{ type: "text", text: "/work/a.ts needs a review" }, context],
+      [{ type: "text", text: "again" }],
+    ]);
+  });
+
+  it("sends the context again when the first message fails", async () => {
+    const { agent, proc, of } = await started({ initialContext: "Never use Codex" });
+    agent.failures["session/prompt"] = { code: -32603, message: "limit reached" };
+    proc.sendInput("go");
+    await vi.waitFor(() => expect(of("result")).toEqual([expect.objectContaining({ error: expect.stringContaining("limit reached") })]));
+    delete agent.failures["session/prompt"];
+    proc.sendInput("go");
+    const [first, second] = agent.sent("session/prompt").map((message) => message.params.prompt);
+    expect(first[1].text).toContain("Never use Codex");
+    expect(second).toEqual(first);
+  });
+
+  it("tells a path from a slash command", async () => {
+    const agent = new FakeCopilot();
+    agent.commands = ["usage"];
+    const { proc, of } = create(agent);
+    proc.start(tmpdir(), { initialContext: "Never use Codex" });
+    await proc.waitUntilReady();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (const text of ["/usage", "/tmp has the logs"]) {
+      proc.sendInput(text);
+      agent.endTurn();
+      await vi.waitFor(() => expect(of("result")).toHaveLength(agent.sent("session/prompt").length));
+    }
+    expect(agent.sent("session/prompt").map((message) => message.params.prompt.length)).toEqual([1, 2]);
+  });
+
+  it("leaves the context out of the history and the titles", async () => {
+    const stored = "Fix it\nplease\n[sozoro worker policy]\nNever use Codex\n[/sozoro worker policy]";
+    const agent = new FakeCopilot();
+    agent.replay = [
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: stored } },
+      { sessionUpdate: "session_info_update", title: stored },
+    ];
+    const { proc, of } = create(agent);
+    const titles: string[] = [];
+    proc.on("title", (title) => titles.push(title));
+    proc.start(tmpdir(), { sessionId: "stored" });
+    await proc.waitUntilReady();
+    expect(of("user_input")).toEqual([expect.objectContaining({ text: "Fix it\nplease" })]);
+    expect(titles).toEqual([]);
+
+    // Copilot can cut a title anywhere, also within the first line of the block.
+    for (const length of [22, 50]) {
+      agent.sessions = [[{ sessionId: "stored", cwd: tmpdir(), title: stored.slice(0, length) }]];
+      expect((await listCopilotSessions({ createTransport: () => agent }))[0].title).toBe("Fix it\nplease");
+    }
+  });
+
+  it("keeps what the user wrote about the context", async () => {
+    const quoted = "Why is this in my log?\n[sozoro worker policy]\nNever use Codex\n[/sozoro worker policy]\nPlease explain";
+    const agent = new FakeCopilot();
+    agent.replay = [quoted, `${quoted}\n[sozoro worker policy]\nx\n[/sozoro worker policy]`]
+      .map((text) => ({ sessionUpdate: "user_message_chunk", content: { type: "text", text } }));
+    const { proc, of } = create(agent);
+    proc.start(tmpdir(), { sessionId: "stored" });
+    await proc.waitUntilReady();
+    expect(of("user_input").map((message) => message.text)).toEqual([quoted, quoted]);
+  });
+
   it("sends images before the text and refuses other files", async () => {
     const { agent, proc, of } = await started();
     proc.sendInput("look", [{ base64: "AA==", mimeType: "image/png" }]);

@@ -118,7 +118,7 @@ const definitions: SessionToolDefinition[] = [
     params: {
       scope: string("Target scope: global, project, or bot."),
       project: string("Exact assigned projectId when scope is project.", false),
-      disabled_providers: string('Optional comma-separated providers to block as workers (claude, codex, antigravity). Pass "" to clear. Omit to leave unchanged.', false),
+      disabled_providers: string('Optional comma-separated providers to block as workers (claude, codex, antigravity, copilot). Pass "" to clear. Omit to leave unchanged.', false),
       autonomy: string('Optional worker autonomy: "default", "proactive", or "on_request". Omit to leave unchanged.', false),
       add_rule: string("Optional single-line natural-language preference to add (or replacement text when replace_rule_id is set).", false),
       replace_rule_id: string("Optional existing rule id to replace with add_rule.", false),

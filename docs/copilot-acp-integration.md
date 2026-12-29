@@ -137,6 +137,12 @@ Antigravity does:
   `--disable-builtin-mcps` and `--no-custom-instructions`, so it has no shell and reads no
   files.
 
+The [worker policy](worker-policy.md) applies to Copilot too: it can be blocked as a worker,
+and a session gets the policy after its first message. The Bridge removes it from the history
+and the title, but Copilot's own terminal shows it. An ACP resource would stay out of both,
+but Copilot stores it as a file and the model may not read it. `get_worker_context` lists the usage of the plan only if an
+app has asked for it.
+
 A message from another session, or an addition to a worker's request, joins the running turn
 only if the model reads it there. Copilot confirms it earlier and drops it when the turn ends
 or is stopped first. The Bridge therefore waits for the next model call and otherwise puts

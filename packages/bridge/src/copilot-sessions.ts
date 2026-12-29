@@ -15,6 +15,7 @@ import {
   CopilotProcess,
   createCopilotTransport,
   isCopilotAuthError,
+  titleWithoutInitialContext,
 } from "./copilot-process.js";
 import type { ClientMessage } from "./parser.js";
 import {
@@ -143,7 +144,7 @@ export function listCopilotSessions(
         if (!isRecord(item)) continue;
         const sessionId = stringOr(item.sessionId);
         const projectPath = stringOr(item.cwd);
-        const title = stringOr(item.title).trim();
+        const title = titleWithoutInitialContext(stringOr(item.title)).trim();
         const updatedAt = stringOr(item.updatedAt);
         if (!sessionId || !projectPath) continue;
         entries.push({

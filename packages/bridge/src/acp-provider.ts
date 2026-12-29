@@ -31,7 +31,7 @@ export interface AcpStartOptions {
   additionalDirectories?: string[];
   /** Only the Bridge can supply a relay. Never copy this from a client. */
   sessionToolServer?: SessionToolServerSpec;
-  /** Optional context prepended once to the first prompt (e.g. worker policy). */
+  /** Optional context sent once with the first prompt (e.g. worker policy). */
   initialContext?: string;
 }
 

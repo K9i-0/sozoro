@@ -84,6 +84,20 @@ describe("WorkerPolicyStore", () => {
     ).toEqual(resolved);
   });
 
+  it("keeps Copilot blocked after a restart", () => {
+    const file = makeStoreFile();
+    new WorkerPolicyStore(file).updateFromTool({
+      scope: "global",
+      disabledProviders: ["copilot", "antigravity", "codex", "claude"],
+    });
+    expect(new WorkerPolicyStore(file).resolve().disabledProviders).toEqual([
+      "claude",
+      "codex",
+      "antigravity",
+      "copilot",
+    ]);
+  });
+
   it("supports replacing and removing rules by id", () => {
     const store = new WorkerPolicyStore(makeStoreFile());
     store.updateFromTool({
@@ -199,10 +213,19 @@ describe("policy helpers", () => {
           fiveHour: { utilization: 25, resetsAt: "2026-12-29T15:00:00Z" },
           sevenDay: { utilization: 40, resetsAt: "2027-01-03T00:00:00Z" },
         },
+        {
+          provider: "copilot",
+          fiveHour: null,
+          sevenDay: null,
+          month: { utilization: 63, resetsAt: "2027-01-01T00:00:00Z" },
+        },
       ],
     });
     expect(ctx).toContain("antigravity: DISABLED by worker policy");
     expect(ctx).toContain("5h: 25% used");
     expect(ctx).toContain("7d: 40% used");
+    expect(ctx).toContain(
+      "copilot: month: 63% used (resets 2027-01-01T00:00:00Z)",
+    );
   });
 });

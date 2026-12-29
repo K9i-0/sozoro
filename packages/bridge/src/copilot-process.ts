@@ -64,6 +64,32 @@ export const COPILOT_CLI_NOT_FOUND_MESSAGE =
 export const COPILOT_AUTH_REQUIRED_MESSAGE =
   "GitHub Copilot CLI is not signed in. Run `copilot login` on the Bridge machine, then try again.";
 
+const CONTEXT_START = "\n[sozoro worker policy]\n";
+const CONTEXT_END = "\n[/sozoro worker policy]";
+
+/**
+ * Follows the message of the user, because Copilot also uses it as the title.
+ * Copilot would store an ACP resource as a file, which the model may not read.
+ */
+function initialContextBlock(context: string): string {
+  return `${CONTEXT_START.trimStart()}${context}${CONTEXT_END}`;
+}
+
+/** A stored message as the user wrote it. */
+function withoutInitialContext(text: string): string {
+  const start = text.endsWith(CONTEXT_END) ? text.lastIndexOf(CONTEXT_START) : -1;
+  return start < 0 ? text : text.slice(0, start);
+}
+
+/** Copilot may have cut a title anywhere. */
+export function titleWithoutInitialContext(title: string): string {
+  const start = title.indexOf(CONTEXT_START);
+  if (start >= 0) return title.slice(0, start);
+  const lastLine = title.lastIndexOf("\n");
+  const cut = lastLine >= 0 && title.length > lastLine + 1 && CONTEXT_START.startsWith(title.slice(lastLine));
+  return cut ? title.slice(0, lastLine) : title;
+}
+
 /** Replaying a long conversation takes a while. */
 const LOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -262,6 +288,8 @@ export class CopilotProcess
   private replaying = false;
   private replayedUserTurns = 0;
   private replayedMessages = 0;
+  /** Goes to the model with the next message, but is not shown in the chat. */
+  private initialContext: string | undefined;
 
   private turnActive = false;
   private cancelRequested = false;
@@ -390,6 +418,7 @@ export class CopilotProcess
   start(projectPath: string, options?: AcpStartOptions): void {
     if (this.rpc) return;
     this.cwd = projectPath;
+    this.initialContext = options?.initialContext;
     this.resumed = options?.sessionId !== undefined;
     // From the start: new input must be recorded below the restored messages.
     this.replaying = this.resumed;
@@ -835,14 +864,25 @@ export class CopilotProcess
     this.lastResultText = "";
     this.prompts.add(input.text.trim());
     this.setStatus("running");
-    this.request(
-      "session/prompt",
-      { sessionId: this._sessionId, prompt: promptBlocks(input) },
-      0,
-    ).then(
+    const context = this.isSlashCommand(input.text) ? undefined : this.initialContext;
+    if (context) this.initialContext = undefined;
+    const prompt = promptBlocks(input);
+    if (context) prompt.push({ type: "text", text: initialContextBlock(context) });
+    this.request("session/prompt", { sessionId: this._sessionId, prompt }, 0).then(
       (result) => this.handlePromptSettled(result),
-      (err: unknown) => this.handlePromptSettled({}, err),
+      (err: unknown) => {
+        // The model may not have seen it.
+        this.initialContext = context ?? this.initialContext;
+        this.handlePromptSettled({}, err);
+      },
     );
+  }
+
+  /** It does not reach the model. A message can also start with a path. */
+  private isSlashCommand(text: string): boolean {
+    const name = /^\s*\/([\w-]+)(?:\s|$)/.exec(text)?.[1];
+    const { slashCommands } = this.commands;
+    return name !== undefined && (slashCommands.length === 0 || slashCommands.includes(name));
   }
 
   private handlePromptSettled(result: JsonObject, err?: unknown): void {
@@ -1409,11 +1449,11 @@ export class CopilotProcess
         // are recorded when they are sent.
         if (!this.replaying || !text) return;
         this.flushAssistant();
-        this.prompts.add(text.trim());
+        this.prompts.add(withoutInitialContext(text).trim());
         // Without an id, two identical prompts would be merged into one.
         this.emitMessage({
           type: "user_input",
-          text,
+          text: withoutInitialContext(text),
           userMessageUuid: `copilot:replay:${++this.replayedUserTurns}`,
         });
         return;
@@ -1424,7 +1464,7 @@ export class CopilotProcess
       case "session_info_update": {
         // Until Copilot has a real title it reports the prompt, and the
         // first title a session gets is the one it keeps.
-        const title = stringOr(update.title).trim();
+        const title = titleWithoutInitialContext(stringOr(update.title)).trim();
         if (title && !this.prompts.has(title)) this.emit("title", title);
         return;
       }

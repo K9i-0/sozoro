@@ -197,7 +197,7 @@ export const WORKER_CONTROL_TOOL_DEFINITIONS: readonly SessionToolDefinition[] =
       disabled_providers: {
         type: "string",
         description:
-          'Optional comma-separated providers to block as workers (claude, codex, antigravity). Pass "" to clear. Omit to leave unchanged.',
+          'Optional comma-separated providers to block as workers (claude, codex, antigravity, copilot). Pass "" to clear. Omit to leave unchanged.',
       },
       autonomy: {
         type: "string",

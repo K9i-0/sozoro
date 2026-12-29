@@ -45,7 +45,7 @@ const handle = {
     return config();
   },
   "session/prompt": ({ prompt }) => {
-    const turn = prompt.at(-1).text;
+    const turn = prompt.find(({ type }) => type === "text").text;
     session.turns.push(turn); save();
     text("agent_message_chunk", "did " + turn.split("\\n")[1], "m");
     return { stopReason: "end_turn" };
@@ -127,7 +127,8 @@ describe.skipIf(process.platform === "win32")("Copilot among the other agents", 
     const parent = await open();
     const id = conversation(parent);
     expect(await tools(id)).toEqual([
-      "list_sessions", "send_message", "read_session", "reply_later", "start_worker", "stop_worker", "ask_user_async",
+      "list_sessions", "send_message", "read_session", "reply_later",
+      "start_worker", "stop_worker", "get_worker_context", "update_worker_policy", "ask_user_async",
     ]);
     const start = (args: Json) => relay(id, { op: "call", name: "start_worker", arguments: { provider: "copilot", prompt: "Check it", ...args } });
     expect(await start({ model: "sonnet", effort: "high" })).toMatchObject({ text: expect.stringContaining("; copilot)") });
@@ -150,6 +151,19 @@ describe.skipIf(process.platform === "win32")("Copilot among the other agents", 
     const resumed = await open({ sessionId: workerId });
     expect(manager().isWorker(resumed)).toBe(true);
     expect(await tools(workerId)).toContain("mark_worker_complete");
+  });
+
+  it("follows the worker policy", async () => {
+    await bridge.workspaceStore!.createProject("App", [app]);
+    const id = conversation(await open());
+    const call = (name: string, args: Json = {}) => relay(id, { op: "call", name, arguments: args });
+    const context = () => call("get_worker_context", { include_usage: false });
+    expect(await context()).toMatchObject({ text: expect.stringContaining("- copilot: models=") });
+    expect(await call("update_worker_policy", { scope: "global", disabled_providers: "copilot" })).not.toHaveProperty("isError", true);
+    expect(await context()).toMatchObject({ text: expect.stringContaining("- copilot: DISABLED by worker policy") });
+    expect(await call("start_worker", { provider: "copilot", prompt: "Check it" }))
+      .toMatchObject({ isError: true, text: expect.stringContaining("disabled for workers") });
+    expect(workers()).toEqual([]);
   });
 
   it("can only ask the user while session messaging is off", async () => {
