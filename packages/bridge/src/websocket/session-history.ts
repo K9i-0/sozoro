@@ -78,12 +78,7 @@ export async function sessionTranscriptMessages(
     return withStoredTranscript(session, readCopilotTranscript(
       session.claudeSessionId,
       session.worktreePath ?? session.projectPath,
-    ).catch((err: unknown) => {
-      console.warn(`[ws] Failed to read the stored GitHub Copilot conversation: ${
-        err instanceof Error ? err.message : err
-      }`);
-      return [];
-    }));
+    ));
   }
   // The legacy field holds the provider's own ID. An adapter without a
   // transcript reader must never use it to look up another CLI's history.

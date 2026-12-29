@@ -735,6 +735,20 @@ void main() {
     expect(peer.of('get_usage'), hasLength(3));
   });
 
+  test('a usage request that waits to be sent follows the switch', () async {
+    final settings = await _settings({
+      'settings_show_copilot_tab': true,
+    }, bridge);
+    bridge.requestUsage();
+    bridge.requestUsage(refreshAntigravity: true);
+    settings.setAgentEnabled(Provider.copilot, false);
+    await peer.announce(_copilotBridge);
+    await pumpEventQueue();
+    final request = peer.of('get_usage').single;
+    expect(request['includeProviders'], isNull);
+    expect(request['refreshAntigravity'], isTrue);
+  });
+
   test('its plan usage goes with the switch, late answers included', () async {
     final settings = await _settings({}, bridge);
     await peer.announce(_copilotBridge);

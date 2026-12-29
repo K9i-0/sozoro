@@ -137,7 +137,8 @@ export function restoreAcpTranscript(
     const text = utterance(stored[i]);
     if (text === undefined) continue;
     if (digest === evictedDigest) {
-      if (anchor < 0 || text !== utterance(retained[anchor])) return retained;
+      // Without an utterance to compare, this one came after the live rows.
+      if (anchor >= 0 && text !== utterance(retained[anchor])) return retained;
       next = i;
       break;
     }

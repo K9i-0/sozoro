@@ -769,6 +769,37 @@ describe("folders outside the project", () => {
     expect(resumed.proc.isReady).toBe(true);
   });
 
+  it("resumes also when Copilot rejects the command", async () => {
+    const agent = withFolders("/api");
+    agent.failures["session/prompt"] = { code: -32603, message: "no such command" };
+    const { proc, of } = await started({ additionalDirectories: ["/api"], sessionId: "s1" }, agent);
+    expect(of("error").map(({ message }) => message)).toEqual([
+      expect.stringContaining("cannot work in /api: no such command"),
+    ]);
+    expect(proc.isReady).toBe(true);
+  });
+
+  it("does not go on while a folder command may still be running", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const agent = withFolders("/api", "/web");
+      const write = agent.write.bind(agent);
+      agent.write = (message) => {
+        if (message.method === "session/prompt") agent.written.push(message);
+        else write(message);
+      };
+      const { proc } = create(agent);
+      proc.start(tmpdir(), { additionalDirectories: ["/api", "/web"], sessionId: "s1" });
+      const ready = expect(proc.waitUntilReady()).rejects.toThrow("did not answer");
+      await vi.waitFor(() => expect(agent.prompts()).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(20_000);
+      await ready;
+      expect(agent.prompts()).toEqual(['/add-dir "/api"']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never sends the command to a version that would take it for a prompt", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
@@ -1115,6 +1146,37 @@ describe("messages during a turn", () => {
     agent.endTurn({ stopReason: "cancelled" });
     await flush();
     expect(agent.prompts()).toEqual(["first"]);
+  });
+
+  it("does not take a sub-agent's model call for the main agent's", async () => {
+    const { agent, proc } = await started();
+    const call = (toolCallId: string, _meta?: Json) => agent.update({
+      sessionUpdate: "tool_call", toolCallId, kind: "read", status: "pending", title: toolCallId, _meta,
+    });
+    const finish = (toolCallId: string) => agent.update({
+      sessionUpdate: "tool_call_update", toolCallId, status: "completed",
+    });
+    proc.sendInput("first");
+    agent.modelCall(500);
+    call("wait-for-sub-agent");
+    proc.sendInput("unread");
+    await flush();
+    agent.modelCall(50);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "unread"]);
+    expect(proc.settings.contextUsage).toEqual({ used: 500, size: 1000 });
+
+    call("wait-again");
+    call("sub-agent-read", { "github.com/copilot": { agentId: "a1" } });
+    proc.sendInput("read");
+    await flush();
+    finish("wait-again");
+    agent.modelCall(600);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "unread"]);
+    expect(proc.settings.contextUsage).toEqual({ used: 600, size: 1000 });
   });
 
   it("drops an unread steered message when the user interrupts the turn", async () => {

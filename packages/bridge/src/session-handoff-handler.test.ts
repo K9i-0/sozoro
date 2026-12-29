@@ -565,6 +565,18 @@ describe("handleHandoffSession", () => {
     expect(start.initialPrompt).not.toContain("## Full transcript");
   });
 
+  it("hands off the messages the session still holds when the rest cannot be read", async () => {
+    const ctx = setup();
+    Object.assign(ctx.session, { acpTranscript: [{ role: "user", content: "the latest wish" }] });
+    transcriptMock.mockRejectedValue(new Error("timed out"));
+    await handleHandoffSession(
+      ctx.server,
+      { type: "handoff_session", sessionId: "s-1", targetProvider: "codex" },
+      ctx.ws,
+    );
+    expect(handleStartMock.mock.calls[0][1].initialPrompt).toContain("the latest wish");
+  });
+
   it("rejects an unknown session, the same provider and a second request", async () => {
     const ctx = setup();
     await handleHandoffSession(

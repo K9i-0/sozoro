@@ -294,12 +294,17 @@ class BridgeService implements BridgeServiceBase {
     }
     final usage = _lastUsageResult;
     if (usage != null) _publishUsage(usage);
+    // A request that still waits to be sent names the CLIs from before.
+    if (_messageQueue.any(_isUsageRequest)) requestUsage();
     if (!isConnected) return;
     _updateProviderCatalogs(const {});
     _publishProviderAvailability();
     // Before the first request the owner of the usage display asks itself.
     if (_usageRequested) requestUsage();
   }
+
+  static bool _isUsageRequest(ClientMessage message) =>
+      message.type == 'get_usage';
 
   /// Without the CLIs that are turned off: the answer to a request from before
   /// the switch can still name them.
@@ -5162,6 +5167,11 @@ class BridgeService implements BridgeServiceBase {
   /// Reading the usage of an opt-in CLI starts it, so it is asked for only
   /// while that CLI is turned on. A Bridge that cannot read it leaves it out.
   void requestUsage({bool refreshAntigravity = false}) {
+    for (final waiting in _messageQueue.where(_isUsageRequest)) {
+      final request = jsonDecode(waiting.toJson()) as Map<String, dynamic>;
+      refreshAntigravity |= request['refreshAntigravity'] == true;
+    }
+    _messageQueue.removeWhere(_isUsageRequest);
     _usageRequested = isConnected;
     send(
       ClientMessage.getUsage(

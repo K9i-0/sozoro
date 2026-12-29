@@ -77,6 +77,10 @@ describe("ACP transcript overflow", () => {
       const renamed = stored.map((row) => ({ ...row, toolUseId: undefined, content: row.role === "assistant" && row !== whole.at(-1) ? [] : row.content }));
       expect(restoreAcpTranscript(renamed, live, digest!)).toEqual([stored[0], ...live]);
     }
+    // The answer was stored after the live rows had been copied.
+    const live = whole.slice(0, -1);
+    const digest = trimAcpTranscript(live, undefined, 500);
+    expect(restoreAcpTranscript(whole, live, digest!)).toEqual(whole.slice(0, -1));
   });
 
   it("can restore a very long single turn, including an unflushed tail", () => {
