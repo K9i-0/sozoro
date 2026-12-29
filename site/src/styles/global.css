@@ -1311,6 +1311,7 @@ pre,
 
 .matrix-table th,
 .matrix-table td {
+  min-width: 10rem;
   padding: 14px 18px;
   text-align: left;
   border-bottom: 1px solid var(--border);
