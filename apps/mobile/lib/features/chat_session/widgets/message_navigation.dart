@@ -234,9 +234,6 @@ class _JumpButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final destination = target;
-    if (destination == null) {
-      return const SizedBox.square(dimension: FrostedActionButton.dimension);
-    }
     final message = navigation.isMessage(destination);
     final label = message
         ? (up ? l.previousOwnMessage : l.nextOwnMessage)
@@ -250,8 +247,13 @@ class _JumpButton extends StatelessWidget {
           up ? 'scroll_to_top_button' : 'scroll_to_bottom_button',
         ),
         label: label,
-        onPressed: () => navigation.jump(destination, onBottom),
-        onLongPress: () => navigation.jump(up ? 0 : -1, onBottom),
+        enabled: destination != null,
+        onPressed: destination == null
+            ? null
+            : () => navigation.jump(destination, onBottom),
+        onLongPress: destination == null
+            ? null
+            : () => navigation.jump(up ? 0 : -1, onBottom),
         child: Builder(
           builder: (context) => CustomPaint(
             size: const Size.square(24),

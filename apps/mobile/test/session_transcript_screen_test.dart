@@ -19,6 +19,7 @@ import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/plan_card.dart';
 import 'package:ccpocket/widgets/bubbles/result_chip.dart';
 import 'package:ccpocket/widgets/bubbles/tool_result_bubble.dart';
+import 'package:ccpocket/widgets/frosted_action_button.dart';
 import 'package:ccpocket/widgets/indexed_scroll_controller.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -121,6 +122,7 @@ void main() {
         null,
         for (var i = 1; i <= 12; i++) UserChatEntry('message $i'),
       ];
+      var backgroundTaps = 0;
       nav.configure(entries, 36);
       await tester.pumpWidget(
         _wrapApp(
@@ -140,6 +142,12 @@ void main() {
                       ),
                   ],
                 ),
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => backgroundTaps++,
+                  ),
+                ),
                 Align(
                   alignment: Alignment.bottomRight,
                   child: MessageNavigationButtons(navigation: nav),
@@ -150,9 +158,27 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      Future<void> checkDisabled(String key) async {
+        final button = find.byKey(ValueKey(key));
+        final offset = controller.offset;
+        final point = tester.getCenter(button);
+        for (var i = 0; i < 3; i++) {
+          await tester.tapAt(point);
+        }
+        await tester.longPressAt(point);
+        await tester.tapAt(tester.getTopLeft(button) + const Offset(1, 1));
+        await tester.pumpAndSettle();
+        expect(controller.offset, offset);
+        expect(backgroundTaps, 0);
+      }
+
+      await checkDisabled('scroll_to_bottom_button');
       controller.jumpTo(controller.position.maxScrollExtent);
       await tester.pumpAndSettle();
       expect(nav.value, (up: null, down: 2));
+      await checkDisabled('scroll_to_top_button');
+      await tester.tapAt(const Offset(100, 100));
+      expect(backgroundTaps, 1);
       await tester.tap(find.byKey(const ValueKey('scroll_to_bottom_button')));
       await tester.pumpAndSettle();
       expect(
@@ -255,7 +281,16 @@ void main() {
         lessThanOrEqualTo(tester.getTopLeft(up).dy - 8),
       );
       expect(nav.value.down, isNull);
-      expect(down, findsNothing);
+      bool enabled(Finder button) => tester
+          .widget<FrostedActionButton>(
+            find.ancestor(
+              of: button,
+              matching: find.byType(FrostedActionButton),
+            ),
+          )
+          .enabled;
+      expect(enabled(down), isFalse);
+      expect(enabled(up), isTrue);
       expect(
         tester
             .widget<Tooltip>(
@@ -269,7 +304,7 @@ void main() {
       await tester.tap(up);
       await tester.pumpAndSettle();
       expect(nav.value.up, initial - 1);
-      expect(down, findsOneWidget);
+      expect(enabled(down), isTrue);
       expect(tester.getCenter(up), fixedPosition);
       await tester.tap(up);
       await tester.pumpAndSettle();
@@ -280,8 +315,8 @@ void main() {
       await tester.longPress(up);
       await tester.pumpAndSettle();
       expect(nav.value.up, isNull);
-      expect(up, findsNothing);
-      expect(down, findsOneWidget);
+      expect(enabled(up), isFalse);
+      expect(enabled(down), isTrue);
       expect(
         find
             .byKey(const ValueKey('transcript_load_older_button'))

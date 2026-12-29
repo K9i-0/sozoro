@@ -18,7 +18,7 @@ class FrostedActionButton extends StatelessWidget {
 
   final Key? tapKey;
   final String? label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final Widget child;
   final bool enabled;
   final VoidCallback? onLongPress;
@@ -34,8 +34,12 @@ class FrostedActionButton extends StatelessWidget {
     final buttonSurface = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        color: useBlur ? null : nonBlurredChromeSurfaceColor(cs),
-        gradient: useBlur
+        color: !enabled
+            ? cs.surfaceContainerHigh.withValues(alpha: useBlur ? 0.36 : 0.76)
+            : useBlur
+            ? null
+            : nonBlurredChromeSurfaceColor(cs),
+        gradient: enabled && useBlur
             ? LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -48,11 +52,13 @@ class FrostedActionButton extends StatelessWidget {
               )
             : null,
         border: Border.all(
-          color: useBlur
+          color: !enabled
+              ? cs.onSurface.withValues(alpha: 0.07)
+              : useBlur
               ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.55)
               : nonBlurredChromeBorderColor(cs, isDark: isDark),
         ),
-        boxShadow: !useBlur && flattenNonBlurredChromeShadows
+        boxShadow: !enabled || (!useBlur && flattenNonBlurredChromeShadows)
             ? null
             : [
                 BoxShadow(
@@ -66,6 +72,7 @@ class FrostedActionButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: tapKey,
+          mouseCursor: enabled ? null : SystemMouseCursors.basic,
           onTap: enabled ? onPressed : null,
           onLongPress: enabled ? onLongPress : null,
           borderRadius: BorderRadius.circular(18),
@@ -76,7 +83,9 @@ class FrostedActionButton extends StatelessWidget {
               child: IconTheme.merge(
                 data: IconThemeData(
                   size: 24,
-                  color: active
+                  color: !enabled
+                      ? cs.onSurface.withValues(alpha: 0.24)
+                      : active
                       ? cs.primary
                       : isDark
                       ? Colors.white.withValues(alpha: 0.92)
@@ -95,15 +104,21 @@ class FrostedActionButton extends StatelessWidget {
         button: true,
         enabled: enabled,
         label: label,
-        child: useBlur
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: BackdropFilter.grouped(
-                  filter: floatingChromeBlurFilter,
-                  child: buttonSurface,
-                ),
-              )
-            : buttonSurface,
+        // Cover the full tap area, including the clipped corners.
+        child: Listener(
+          behavior: enabled
+              ? HitTestBehavior.deferToChild
+              : HitTestBehavior.opaque,
+          child: useBlur
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: BackdropFilter.grouped(
+                    filter: floatingChromeBlurFilter,
+                    child: buttonSurface,
+                  ),
+                )
+              : buttonSurface,
+        ),
       ),
     );
   }
