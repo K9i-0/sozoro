@@ -200,6 +200,9 @@ it("applies the settings of the bot over the shared ones, and falls back from Au
   // An older app leaves the settings out, and they stay.
   await request({ op: "update", botId: bot.id, version: bot.version, config: { ...config(), workerSettings: { codex: {} } } });
   expect(bot.workerSettings).toEqual({ claude: { model: "haiku", permissionMode: "auto" } });
+  expect(await request({ op: "list" })).toMatchObject({
+    bots: [{ workerSettings: { claude: { model: "haiku", effort: "", permissionMode: "auto" } } }],
+  });
 
   autoWorks = false;
   const op = await start({ useWorktree: false, prompt: "Another", projectId: bot.projectIds[0] });
