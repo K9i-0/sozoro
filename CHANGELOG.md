@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.249.0] - 2026-12-29
+
+### Added
+
+- Support multi-folder projects and per-session extra folders in GitHub Copilot sessions when connected to a compatible Bridge (`copilot_folders_v1`) (#415).
+- Show monthly GitHub Copilot plan usage in Settings and the session list, with provider filtering (`includeProviders`) and race-safe usage refreshes (#415).
+- Generate commit messages in GitHub Copilot sessions from the Git commit sheet when supported by the Bridge (`copilot_commit_messages_v1`) (#415).
+
+### Changed
+
+- Gate Copilot UI features by Bridge capabilities instead of fixed flags, preserving the last known capabilities during temporary disconnects (#415).
+- Updated `expectedBridgeVersion` to `1.166.0`.
+
+### Fixed
+
+- Send selected extra folders when resuming stored sessions for optional agents (GitHub Copilot and Antigravity) (#415).
+
 ## [1.248.1] - 2026-12-29
 
 ### Changed
