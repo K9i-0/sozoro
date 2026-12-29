@@ -1585,7 +1585,7 @@ class _CodexChatBody extends HookWidget {
                       floatingButtonBuilder: (overlayHeight) {
                         return Positioned(
                           right: 12,
-                          bottom: overlayHeight + 12,
+                          bottom: overlayHeight + messageNavigationBottomMargin,
                           child: MessageNavigationButtons(
                             navigation: navigation,
                             onBottom: goToLatest,

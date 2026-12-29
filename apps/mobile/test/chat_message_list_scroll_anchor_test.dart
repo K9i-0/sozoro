@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ccpocket/features/chat_session/state/chat_session_cubit.dart';
 import 'package:ccpocket/features/chat_session/state/streaming_state_cubit.dart';
 import 'package:ccpocket/features/chat_session/widgets/chat_message_list.dart';
+import 'package:ccpocket/features/chat_session/widgets/message_navigation.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
@@ -37,6 +38,8 @@ void main() {
     );
     final controller = IndexedScrollController();
     addTearDown(controller.dispose);
+    final navigation = MessageNavigation(controller);
+    addTearDown(navigation.dispose);
     addTearDown(chatCubit.close);
     addTearDown(streamingCubit.close);
     addTearDown(bridge.dispose);
@@ -61,6 +64,7 @@ void main() {
               body: ChatMessageList(
                 sessionId: 'scroll-anchor',
                 scrollController: controller,
+                navigation: navigation,
                 httpBaseUrl: null,
                 onRetryMessage: null,
                 collapseToolResults: null,
@@ -72,6 +76,13 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
+    double padding() => tester
+        .widget<ListView>(find.byType(ListView))
+        .padding!
+        .resolve(TextDirection.ltr)
+        .bottom;
+    expect(padding(), 8);
     bridge.emit(
       PastHistoryMessage(
         claudeSessionId: 'past',
@@ -92,6 +103,7 @@ void main() {
     );
     bridge.emit(const StatusMessage(status: ProcessStatus.idle));
     await tester.pumpAndSettle();
+    expect(padding(), 116);
 
     final scrollFuture = controller.scrollToIndex(
       35,

@@ -770,9 +770,14 @@ class _ChatMessageListState extends State<ChatMessageList> {
     });
   }
 
+  void _onNavigationVisibilityChanged() => setState(() {});
+
   @override
   void initState() {
     super.initState();
+    widget.navigation?.buttonsVisible.addListener(
+      _onNavigationVisibilityChanged,
+    );
     _selectionController = MarkdownSelectionController(
       allowCrossDocumentSelection: false,
     );
@@ -783,6 +788,14 @@ class _ChatMessageListState extends State<ChatMessageList> {
   @override
   void didUpdateWidget(covariant ChatMessageList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.navigation != oldWidget.navigation) {
+      oldWidget.navigation?.buttonsVisible.removeListener(
+        _onNavigationVisibilityChanged,
+      );
+      widget.navigation?.buttonsVisible.addListener(
+        _onNavigationVisibilityChanged,
+      );
+    }
     final oldFilter =
         oldWidget.displayFilter ??
         (oldWidget.liteMode
@@ -810,6 +823,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
   @override
   void dispose() {
+    widget.navigation?.buttonsVisible.removeListener(
+      _onNavigationVisibilityChanged,
+    );
     _selectionController.dispose();
     _detachLayoutAnchorCorrection(widget.scrollController);
     widget.scrollToUserEntry?.removeListener(_onScrollToUserEntry);
@@ -1180,10 +1196,13 @@ class _ChatMessageListState extends State<ChatMessageList> {
       olderHistoryAvailable: sessionSlice.olderHistoryAvailable,
       status: sessionSlice.status,
     );
-    widget.navigation?.configure(
-      allEntries,
-      widget.topPadding + ChatHeaderInsetScope.of(context),
-    );
+    final bottomPadding =
+        widget.navigation?.configure(
+          allEntries,
+          widget.topPadding + ChatHeaderInsetScope.of(context),
+          bottomPadding: widget.bottomPadding,
+        ) ??
+        widget.bottomPadding;
     final activePermissionId = sessionSlice.activePermissionId;
 
     // Watch only coarse streaming flags (not the full streaming text or
@@ -1256,7 +1275,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     // The composer changes height when, for example, its stop button turns
     // back into the send button. Space added below the list must not move
     // the text being read.
-    final bottomInset = widget.bottomPadding + obscuredBottom;
+    final bottomInset = bottomPadding + obscuredBottom;
     if (_lastBottomInset != null && _lastBottomInset != bottomInset) {
       _captureVisibleAnchor();
     }
@@ -1313,7 +1332,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
                 isPlainTextDocument: (id) =>
                     id.startsWith('user_') || id.startsWith('plain:'),
                 autoscroll: MarkdownSelectionAutoscrollConfig(
-                  bottomPad: widget.bottomPadding + obscuredBottom,
+                  bottomPad: bottomInset,
                   useHostUnionGate: false,
                 ),
                 onFileLinkContextMenu: widget.projectPath?.isNotEmpty == true
@@ -1330,7 +1349,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
                   // older ones scroll behind it.
                   padding: EdgeInsets.only(
                     top: widget.topPadding + ChatHeaderInsetScope.of(context),
-                    bottom: widget.bottomPadding + obscuredBottom,
+                    bottom: bottomInset,
                   ),
                   itemCount: totalCount,
                   findChildIndexCallback: (key) {

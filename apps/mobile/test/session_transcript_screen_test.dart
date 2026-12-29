@@ -127,6 +127,12 @@ void main() {
             find.byType(MessageNavigationButtons),
           )
           .navigation;
+      expect(
+        tester
+            .getBottomLeft(find.byWidget(nav.controller.tagMap[60]!.widget))
+            .dy,
+        lessThanOrEqualTo(tester.getTopLeft(up).dy - 8),
+      );
       expect(nav.value.down, isNull);
       expect(down, findsNothing);
       expect(
@@ -264,6 +270,16 @@ void main() {
         expect(
           find.byKey(const ValueKey('scroll_to_bottom_button')),
           findsNothing,
+        );
+        expect(
+          tester
+              .widget<ListView>(
+                find.byKey(const ValueKey('session_transcript_list')),
+              )
+              .padding!
+              .resolve(TextDirection.ltr)
+              .bottom,
+          8,
         );
         expect(find.text('Sent to Sozoro PdM'), findsOneWidget);
         expect(find.text('Sent to s-2'), findsOneWidget);

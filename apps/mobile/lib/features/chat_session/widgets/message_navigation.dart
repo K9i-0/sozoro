@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,7 +10,19 @@ import '../../../models/messages.dart';
 import '../../../widgets/frosted_action_button.dart';
 import '../../../widgets/indexed_scroll_controller.dart';
 
+const messageNavigationBottomMargin = 12.0;
+const _buttonSpacing = 8.0;
+const messageNavigationBottomClearance =
+    messageNavigationBottomMargin +
+    2 * FrostedActionButton.dimension +
+    _buttonSpacing +
+    8;
+
 typedef MessageTargets = ({int? up, int? down});
+
+extension on MessageTargets {
+  bool get hasButtons => up != null || down != null;
+}
 
 /// Indices increase chronologically. Null disables a direction and -1 is bottom.
 MessageTargets messageTargets(
@@ -46,7 +61,21 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
   bool _disposed = false;
   static const _epsilon = 1.5;
 
-  void configure(List<ChatEntry?> entries, double inset) {
+  final _buttonsVisible = ValueNotifier(false);
+  ValueListenable<bool> get buttonsVisible => _buttonsVisible;
+  double _extraPadding = 0;
+
+  /// Returns the bottom padding for the current layout.
+  double configure(
+    List<ChatEntry?> entries,
+    double inset, {
+    double bottomPadding = 8,
+    double safeBottom = 0,
+  }) {
+    final padding = value.hasButtons
+        ? math.max(bottomPadding, messageNavigationBottomClearance + safeBottom)
+        : bottomPadding;
+    _extraPadding = padding - bottomPadding;
     _inset = inset;
     if (!identical(entries, _entries)) {
       _entries = entries;
@@ -61,6 +90,7 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
       ];
     }
     schedule();
+    return padding;
   }
 
   void schedule() {
@@ -71,6 +101,12 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
       if (_disposed || controller.positions.length != 1) return;
       final p = controller.position;
       if (!p.hasContentDimensions) return;
+      // After a resize or deletion, clearance alone must not keep buttons visible.
+      if (p.maxScrollExtent - p.minScrollExtent <= _extraPadding + _epsilon) {
+        value = (up: null, down: null);
+        _buttonsVisible.value = false;
+        return;
+      }
       // Only measure mounted rows. Offscreen stops are found by binary search.
       int? first;
       int? lastAbove;
@@ -98,6 +134,7 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
         atTop: p.extentAfter <= _epsilon,
         atBottom: p.extentBefore <= _epsilon,
       );
+      _buttonsVisible.value = value.hasButtons;
     });
   }
 
@@ -133,6 +170,7 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
   void dispose() {
     _disposed = true;
     controller.removeListener(schedule);
+    _buttonsVisible.dispose();
     super.dispose();
   }
 }
@@ -152,12 +190,12 @@ class MessageNavigationButtons extends StatelessWidget {
     return ValueListenableBuilder<MessageTargets>(
       valueListenable: navigation,
       builder: (context, targets, _) {
-        if (targets.up == null && targets.down == null) {
+        if (!targets.hasButtons) {
           return const SizedBox.shrink();
         }
         return Column(
           mainAxisSize: MainAxisSize.min,
-          spacing: 8,
+          spacing: _buttonSpacing,
           children: [
             for (final up in [true, false])
               _JumpButton(
@@ -191,7 +229,7 @@ class _JumpButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final destination = target;
     if (destination == null) {
-      return const SizedBox.square(dimension: 44);
+      return const SizedBox.square(dimension: FrostedActionButton.dimension);
     }
     final message = navigation.isMessage(destination);
     final label = message

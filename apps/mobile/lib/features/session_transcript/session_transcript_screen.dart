@@ -186,7 +186,10 @@ class _TranscriptListState extends State<_TranscriptList> {
   final _generatedImageItemCache =
       <GeneratedImageItemCacheKey, GeneratedImagePreviewItem>{};
   final _controller = IndexedScrollController();
-  late final _navigation = MessageNavigation(_controller);
+  late final _navigation = MessageNavigation(_controller)
+    ..buttonsVisible.addListener(_onNavigationVisibilityChanged);
+
+  void _onNavigationVisibilityChanged() => setState(() {});
 
   @override
   void dispose() {
@@ -403,16 +406,22 @@ class _TranscriptListState extends State<_TranscriptList> {
     final onImageTap = _effectiveImageTap();
     final headerCount = widget.state.hasOlder ? 1 : 0;
     final count = rows.length + headerCount;
-    _navigation.configure([
-      if (headerCount > 0) null,
-      for (final row in rows) row is _TranscriptEntryRow ? row.entry : null,
-    ], 8);
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final bottomPadding = _navigation.configure(
+      [
+        if (headerCount > 0) null,
+        for (final row in rows) row is _TranscriptEntryRow ? row.entry : null,
+      ],
+      8,
+      safeBottom: safeBottom,
+    );
     // Open at the newest loaded row and keep it in place as older pages arrive.
     final list = CcpocketSelectionScope(
       allowCrossDocumentSelection: false,
       isPlainTextDocument: (id) =>
           id.startsWith('user_') || id.startsWith('plain:'),
-      autoscroll: const MarkdownSelectionAutoscrollConfig(
+      autoscroll: MarkdownSelectionAutoscrollConfig(
+        bottomPad: bottomPadding,
         useHostUnionGate: false,
       ),
       onFileLinkContextMenu:
@@ -423,7 +432,7 @@ class _TranscriptListState extends State<_TranscriptList> {
         key: const ValueKey('session_transcript_list'),
         controller: _controller,
         reverse: true,
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: EdgeInsets.only(top: 8, bottom: bottomPadding),
         itemCount: count,
         itemBuilder: (context, index) {
           final rowIndex = count - 1 - index - headerCount;
@@ -476,7 +485,7 @@ class _TranscriptListState extends State<_TranscriptList> {
           ),
           Positioned(
             right: 12,
-            bottom: 12 + MediaQuery.paddingOf(context).bottom,
+            bottom: messageNavigationBottomMargin + safeBottom,
             child: MessageNavigationButtons(navigation: _navigation),
           ),
         ],

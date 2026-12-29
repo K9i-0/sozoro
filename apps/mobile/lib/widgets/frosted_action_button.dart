@@ -14,6 +14,8 @@ class FrostedActionButton extends StatelessWidget {
     this.active = false,
   });
 
+  static const dimension = 44.0;
+
   final Key? tapKey;
   final String? label;
   final VoidCallback onPressed;
@@ -68,8 +70,8 @@ class FrostedActionButton extends StatelessWidget {
           onLongPress: enabled ? onLongPress : null,
           borderRadius: BorderRadius.circular(18),
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: dimension,
+            height: dimension,
             child: Center(
               child: IconTheme.merge(
                 data: IconThemeData(
