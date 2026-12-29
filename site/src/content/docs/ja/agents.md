@@ -1,9 +1,9 @@
 ---
 title: エージェント別設定
-description: Codex・Claude（API キー / Bedrock / Vertex / 明示的 OAuth）・Antigravity（agy）の設定方法。
+description: Codex・Claude（API キー / Bedrock / Vertex / 明示的 OAuth）・Antigravity（agy）・GitHub Copilot の設定方法。
 ---
 
-Sozoro は **Codex**・**Claude**・**Antigravity (`agy`)** の 3 つのコーディングエージェントに対応しています。利用するエージェントだけを設定してください。
+Sozoro は **Codex**・**Claude**・**Antigravity (`agy`)**・**GitHub Copilot**（実験的）の 4 つのコーディングエージェントに対応しています。利用するエージェントだけを設定してください。
 
 ## Codex
 
@@ -63,6 +63,21 @@ Google の Antigravity CLI（`agy`）と連携します。
 ### 補足
 - モデル・思考レベル選択、プラン確認、チャット内画像生成、PDF・音声・動画の添付（`agy` 1.5.27+）、待機中セッションのフォーク（`agy` 1.5.23+）、共有権限ルール管理（`~/.gemini/config/config.json`）、コンテキスト残量・プラン使用量（Google ログイン時の `agy -p /usage`）表示に対応しています。
 - 巻き戻し・メッセージ編集・費用の表示は `agy` CLI 側に手段がないため未対応です。
+
+---
+
+## GitHub Copilot（実験的）
+
+ホストマシンの GitHub Copilot CLI を動かし、自分の Copilot プランを使います。
+
+### セットアップ
+1. [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) をインストールし、`copilot login` を一度実行してサインインします。
+2. Bridge を再起動します。
+3. **設定 > エージェント > 使うエージェント** で Copilot をオンにします（既定はオフ）。
+
+### 補足
+- モデル・推論強度の選択、プランモードと承認、画像の添付、ターミナルで始めたセッションの再開、コンテキストと月間プラン使用量の表示、ワーカー、Bot に対応しています。
+- 巻き戻し・フォーク・画像以外の添付・費用の表示には対応していません。詳細は [セットアップと制限（英語）](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md) を参照してください。
 
 ---
 

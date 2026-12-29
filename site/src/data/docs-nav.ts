@@ -26,8 +26,8 @@ export const DOCS_ITEMS: readonly DocsNavItem[] = [
     slug: 'agents',
     titleEn: 'Agents Setup',
     titleJa: 'エージェント別設定',
-    descEn: 'Configure Codex, Claude (API key, Bedrock, Vertex, or opt-in OAuth), and Antigravity (agy).',
-    descJa: 'Codex・Claude（API キー / Bedrock / Vertex / 明示的 OAuth）・Antigravity（agy）の設定。',
+    descEn: 'Configure Codex, Claude (API key, Bedrock, Vertex, or opt-in OAuth), Antigravity (agy), and GitHub Copilot.',
+    descJa: 'Codex・Claude（API キー / Bedrock / Vertex / 明示的 OAuth）・Antigravity（agy）・GitHub Copilot の設定。',
     group: 'start',
   },
   {
@@ -42,8 +42,8 @@ export const DOCS_ITEMS: readonly DocsNavItem[] = [
     slug: 'bots-and-workers',
     titleEn: 'Workers, Session Messaging & Bots',
     titleJa: 'ワーカー・セッション間メッセージ・Bot',
-    descEn: 'Coordinate sessions with @mentions, spawn parallel Claude/Codex/Antigravity workers, and run personal Bots.',
-    descJa: '@メンションによるセッション間連携、3エージェント対応の並列ワーカー起動、常駐 Bot とスケジュール。',
+    descEn: 'Coordinate sessions with @mentions, spawn parallel Claude/Codex/Antigravity/Copilot workers, and run personal Bots.',
+    descJa: '@メンションによるセッション間連携、Claude・Codex・Antigravity・Copilot の並列ワーカー起動、常駐 Bot とスケジュール。',
     group: 'guides',
   },
   {

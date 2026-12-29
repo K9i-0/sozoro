@@ -4,7 +4,7 @@
 
 > Sozoro'nun eski adı **CC Pocket**'tir. Eski npm paketi `@ccpocket/bridge` ve `ccpocket://` bağlantıları çalışmaya devam eder.
 
-Kendi Mac veya PC'nizde çalışan Codex, Claude ve Antigravity'yi telefonunuzdan yönetmeniz için bir **ADE (Agentic Development Environment)**. Bir masaüstü uygulamasının yardımcı ekranı değil; üç ajanda paralel çalışanları yönetme, adımları onaylama ve Git farklarını inceleme baştan telefon için tasarlandı. Telefonunuz Mac veya PC'nize doğrudan bağlanır; oturum trafiği Sozoro'ya ait bir sunucudan geçmez.
+Kendi Mac veya PC'nizde çalışan Codex, Claude, Antigravity ve GitHub Copilot'u telefonunuzdan yönetmeniz için bir **ADE (Agentic Development Environment)**. Bir masaüstü uygulamasının yardımcı ekranı değil; tüm ajanlarda paralel çalışanları yönetme, adımları onaylama ve Git farklarını inceleme baştan telefon için tasarlandı. Telefonunuz Mac veya PC'nize doğrudan bağlanır; oturum trafiği Sozoro'ya ait bir sunucudan geçmez.
 
 [Sozoro'yu keşfedin](https://sozoro.k9i.app/) · [Mac için indir](https://sozoro.k9i.app/mac) · Self-hosted · Ücretsiz ve açık kaynak
 
@@ -49,20 +49,20 @@ Mobil kodlama ajanlarına yeni misiniz? Bkz. [iPhone veya Android'den Codex nas�
 
 ## Neler Yapabilirsiniz?
 
-- **Paralel çalışanlarla (workers) en iyi modelleri bir araya getirin.** Herhangi bir oturumdan Claude, Codex ve Antigravity çalışanlarını, her biri kendi git worktree'sinde olmak üzere yan yana başlatın. Günlük dille yazdığınız çalışan politikaları, göreve ve kalan kullanım hakkınıza göre hangi sağlayıcının, modelin ve efor düzeyinin seçileceğini yönlendirir. Bir oturumu `@ad` ile etiketlediğinizde, farklı projelerde bile ajanlar ilerlemeyi kontrol edip birbirine mesaj gönderebilir.
+- **Paralel çalışanlarla (workers) en iyi modelleri bir araya getirin.** Herhangi bir oturumdan Claude, Codex, Antigravity ve Copilot çalışanlarını, her biri kendi git worktree'sinde olmak üzere yan yana başlatın. Günlük dille yazdığınız çalışan politikaları, göreve ve kalan kullanım hakkınıza göre hangi sağlayıcının, modelin ve efor düzeyinin seçileceğini yönlendirir. Bir oturumu `@ad` ile etiketlediğinizde, farklı projelerde bile ajanlar ilerlemeyi kontrol edip birbirine mesaj gönderebilir.
 - **Mobil öncelikli sohbet ve tek dokunuşla onay.** Her oturum; istemler, yanıtlar ve sorular için canlı görev ilerlemesini de gösteren bir odadır. Komutları, düzenlemeleri ve planları tek dokunuşla onaylayın; ajanları sesli giriş, Markdown ve görsel ekleriyle yönlendirin.
 - **Bağlantı kopsa da kota dolsa da girdiniz kaybolmaz.** Çevrimdışıyken veya kullanım sınırına ulaştığınızda gönderdiğiniz mesajlar kuyruğa alınır; yeniden bağlandığınızda ya da sınır sıfırlandığında iletilir. Kaçırılan akış güncellemeleri kurtarılır. Yeni ajan istekleri bağlantı gerektirir.
 - **Koddan önce görünümde anlaşın.** A, B ve C olarak UI taslakları isteyin, üretilen görselleri sohbette karşılaştırın ve seçiminizi yanıtlayın. Video ve ses dosyaları da uygulama içinde oynatılır.
 - **Cihazlar arası devam edin.** CLI veya uygulama oturumlarını telefonunuzda, tabletinizde ya da Mac'inizde sürdürün. iPad ve Mac'te Sozoro; sohbeti, dosyaları ve Git değişikliklerini yan yana gösteren 3 panelli bir ADE'ye genişler.
 - **İnceleyin ve yayımlayın.** Kod ve görsel farklarını (diff) inceleyin; değişiklikleri sahneleyin, commit atın, gönderin veya geri alın, git worktree'leri yönetin. GitHub Issue ve PR'larından doğrudan oturum başlatın.
-- **Kişisel botlar ve zamanlayıcılar (isteğe bağlı).** Yinelenen kontroller ve oturumlar arası ilerleme özetleri için kalıcı bir Codex veya Antigravity botu açın. Botlar çalışanlara görev de devredebilir. Diğer her şey botlar olmadan da çalışır.
+- **Kişisel botlar ve zamanlayıcılar (isteğe bağlı).** Yinelenen kontroller ve oturumlar arası ilerleme özetleri için kalıcı bir Codex, Antigravity veya Copilot botu açın. Botlar çalışanlara görev de devredebilir. Diğer her şey botlar olmadan da çalışır.
 - **Kendi makinelerinizde self-hosted.** Ajanlar Bridge Server üzerinden Mac, Linux veya Windows bilgisayarınızda yerel olarak çalışır. QR kodu, kayıtlı sunucu veya Tailscale ile bağlanın; Bridge'i SSH üzerinden yönetin.
 
 ## Neden Sozoro'yu Forklamalısınız?
 
 Sozoro MIT lisanslıdır; bu sayede onu yalnızca bitmiş bir uygulama olarak değil, kendi self-hosted ADE'niz için bir başlangıç noktası olarak da kullanabilirsiniz.
 
-- Codex, Claude veya Antigravity'yi ekibinizin Jira, Linear, GitHub veya özel REST API'leriyle birleştiren kurum içi bir istemci oluşturun.
+- Codex, Claude, Antigravity veya Copilot'u ekibinizin Jira, Linear, GitHub veya özel REST API'leriyle birleştiren kurum içi bir istemci oluşturun.
 - İhtiyacınız olmayan yüzeyleri kaldırın ve günlük iş akışınız için odaklı bir uygulama tutun.
 - Sıfırdan yazmak yerine Bridge eşitleme katmanını, bot ve paralel çalışan orkestrasyonunu, oturumlar arası mesajlaşmayı, onay akışını, istem geçmişini, git işlemlerini, dosya tarama/düzenlemeyi ve görsel/fark görüntüleyicilerini yeniden kullanın.
 - Yerel ajan araçları ve oturum geçmişleriyle uyumluluğu korurken istemlerden veya MCP'den daha kolay kullanılan iş akışına özel grafik arayüz özellikleri ekleyin.

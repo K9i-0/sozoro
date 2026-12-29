@@ -1,9 +1,9 @@
 ---
 title: Agents Setup
-description: Configure Codex, Claude (API key, Bedrock, Vertex, or opt-in OAuth), and Antigravity (agy).
+description: Configure Codex, Claude (API key, Bedrock, Vertex, or opt-in OAuth), Antigravity (agy), and GitHub Copilot.
 ---
 
-Sozoro unifies **Codex**, **Claude**, and **Antigravity (`agy`)** in a single workspace. Configure whichever agents you use.
+Sozoro unifies **Codex**, **Claude**, **Antigravity (`agy`)**, and **GitHub Copilot** (experimental) in a single workspace. Configure whichever agents you use.
 
 ## Codex
 
@@ -63,6 +63,21 @@ Integrates with the Google Antigravity CLI (`agy`).
 ### Notes
 - Supports model and thinking-level selection, plan reviews, image generation, PDF/audio/video attachments (`agy` 1.5.27+), forking idle sessions (`agy` 1.5.23+), shared permission rules (`~/.gemini/config/config.json`), and per-session context/account display (plus 5-hour/weekly plan usage via `agy -p /usage` with Google login).
 - Rewind, message editing, and cost display are not currently exposed by `agy`.
+
+---
+
+## GitHub Copilot (experimental)
+
+Runs the GitHub Copilot CLI on your host machine and uses your own Copilot plan.
+
+### Setup
+1. Install the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) and sign in once with `copilot login`.
+2. Restart the Bridge.
+3. Turn Copilot on in **Settings > Agents > Enabled agents**. It is off by default.
+
+### Notes
+- Supports model and reasoning-effort selection, Plan mode and approvals, image attachments, resuming sessions started in the terminal, context and monthly plan usage, workers, and Bots.
+- Rewind, fork, other attachment types, and cost display are not available. See [setup and limitations](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md).
 
 ---
 

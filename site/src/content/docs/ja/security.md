@@ -3,17 +3,17 @@ title: 仕組み・セキュリティ・macOS 権限
 description: セルフホスト構成、プッシュ通知の扱い、API キー認証、ディレクトリ制限、および macOS の各権限が必要な理由。
 ---
 
-Sozoro は、自分の Mac / PC で動く Codex・Claude・Antigravity をスマホから動かすための、**セルフホスト** のモバイルファースト ADE（Agentic Development Environment）です。スマホと Mac / PC は直接つながり、セッションの通信が Sozoro のサーバーを通ることはありません。
+Sozoro は、自分の Mac / PC で動く Codex・Claude・Antigravity・GitHub Copilot をスマホから動かすための、**セルフホスト** のモバイルファースト ADE（Agentic Development Environment）です。スマホと Mac / PC は直接つながり、セッションの通信が Sozoro のサーバーを通ることはありません。
 
 ## ローカル完結の仕組み
 
 ```text
-Sozoro アプリ  <-- LAN / Tailscale -->  自分の Mac / PC の Bridge Server  <-->  Codex / Claude / Antigravity
+Sozoro アプリ  <-- LAN / Tailscale -->  自分の Mac / PC の Bridge Server  <-->  Codex / Claude / Antigravity / Copilot
 ```
 
 - Git リポジトリ、設定ファイル、各エージェントの認証情報は **自分の Mac / PC に置いたまま** 使います。Sozoro のサーバーへリポジトリを預けることはありません。
 - スマホとのやり取り（指示・承認・差分・ファイル）は、LAN や Tailscale を通じて Bridge Server と直接行います。Sozoro はセッション用の中継サーバーを運営していません。
-- AI へのリクエストは、Mac / PC 上で動く公式エージェント（Codex / Claude Agent SDK / `agy`）から直接各プロバイダーへ送信されます。
+- AI へのリクエストは、Mac / PC 上で動く公式エージェント（Codex / Claude Agent SDK / `agy` / `copilot`）から直接各プロバイダーへ送信されます。
 - 例外はプッシュ通知です。オンにした場合に限り、短い通知文が Firebase を通ります（次の節）。
 
 ## プッシュ通知だけは外部を通ります

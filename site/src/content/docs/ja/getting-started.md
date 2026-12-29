@@ -12,8 +12,9 @@ Sozoro は、**セルフホスト＆モバイルファーストの ADE（Agentic
   - [Codex CLI](https://github.com/openai/codex)
   - [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
   - [Antigravity CLI (`agy`)](https://antigravity.google/product/antigravity-cli)
+  - [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)（実験的・既定はオフ。アプリの設定でオンにします）
 
-> 3 つすべてを入れる必要はありません。お使いのエージェントだけで利用でき、使わないエージェントはアプリの設定から非表示にできます。
+> すべてを入れる必要はありません。お使いのエージェントだけで利用でき、使わないエージェントはアプリの設定から非表示にできます。
 
 ## 方法 A：Mac アプリで始める（おすすめ）
 

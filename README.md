@@ -4,9 +4,9 @@
 
 > Sozoro was formerly called **CC Pocket**. The old npm package `@ccpocket/bridge` and `ccpocket://` links keep working.
 
-An **Agentic Development Environment (ADE)** for driving the Codex, Claude, and Antigravity that run
-on your own Mac or PC from your phone. It is designed for the phone from the start, not as a companion
-to a desktop app: run parallel workers across all three, approve actions, and review Git diffs without sitting down at a computer.
+An **Agentic Development Environment (ADE)** for driving the Codex, Claude, Antigravity, and GitHub Copilot
+that run on your own Mac or PC from your phone. It is designed for the phone from the start, not as a companion
+to a desktop app: run parallel workers across all of them, approve actions, and review Git diffs without sitting down at a computer.
 Your phone connects straight to your Mac or PC, and session traffic never passes through a Sozoro server.
 
 [Explore Sozoro](https://sozoro.k9i.app/) · [Download for Mac](https://sozoro.k9i.app/mac) · Self-hosted · Free & open source
@@ -52,13 +52,13 @@ New to mobile coding agents? See [How to run Codex from iPhone or Android](https
 
 ## What You Can Do
 
-- **Mix the best models with parallel workers.** From any session, spawn Claude, Codex, and Antigravity workers side by side, each in its own git worktree. Worker policies, written in plain language, guide which provider, model, and effort to use based on the task and your remaining usage. Mention a session with `@name`, even across projects, and agents can check progress and message each other.
+- **Mix the best models with parallel workers.** From any session, spawn Claude, Codex, Antigravity, and Copilot workers side by side, each in its own git worktree. Worker policies, written in plain language, guide which provider, model, and effort to use based on the task and your remaining usage. Mention a session with `@name`, even across projects, and agents can check progress and message each other.
 - **Mobile-first chat with one-tap approvals.** Each session is a room for prompts, replies, and questions, with live task progress. Approve commands, edits, and plans in a tap, and direct agents with voice input, Markdown, and image attachments.
 - **Keep going through dead zones and rate limits.** Messages sent while you are offline or out of quota are queued, then delivered once you reconnect or the limit resets. Missed streaming updates are recovered. New agent requests need a connection.
 - **Agree on the look before the code.** Ask for UI mockups A, B, and C, compare the generated images in chat, and reply with your pick. Video and audio files play right in the app.
 - **Continue across devices.** Resume sessions from the CLI or app on your phone, tablet, or Mac. On iPad and Mac, Sozoro expands into a 3-pane ADE showing chat, files, and Git changes side by side.
 - **Review and ship.** Inspect code and image diffs, stage, commit, push, or revert, and manage git worktrees. Start sessions straight from GitHub Issues and PRs.
-- **Personal bots & schedules (optional).** Turn on a persistent Codex or Antigravity bot for recurring checks and progress summaries across sessions. Bots can also delegate to workers. Everything else works without them.
+- **Personal bots & schedules (optional).** Turn on a persistent Codex, Antigravity, or Copilot bot for recurring checks and progress summaries across sessions. Bots can also delegate to workers. Everything else works without them.
 - **Self-hosted on your own Mac or PC.** Agents run locally on your Mac, Linux, or Windows host through the Bridge Server, with no relay server in between. Connect by QR code, saved host, or Tailscale; manage the Bridge over SSH.
 
 ## Why Fork Sozoro?
@@ -66,7 +66,7 @@ New to mobile coding agents? See [How to run Codex from iPhone or Android](https
 Sozoro is MIT licensed so you can treat it as a starting point for your own
 self-hosted ADE, not only as a finished app.
 
-- Build an internal client that combines Codex, Claude or Antigravity with your team's Jira,
+- Build an internal client that combines Codex, Claude, Antigravity or Copilot with your team's Jira,
   Linear, GitHub, or private REST APIs.
 - Remove surfaces you do not need and keep a focused app for your daily workflow.
 - Reuse the Bridge sync layer, bot and worker orchestration, session messaging,

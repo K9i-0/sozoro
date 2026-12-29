@@ -19,6 +19,7 @@
   --codex: #38d9a9;
   --claude: #f59f5c;
   --antigravity: #7aa2ff;
+  --copilot: #a78bfa;
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -650,6 +651,10 @@ pre,
 
 .agent-dot.antigravity {
   background: var(--antigravity);
+}
+
+.agent-dot.copilot {
+  background: var(--copilot);
 }
 
 /* Hero Phones Visual */

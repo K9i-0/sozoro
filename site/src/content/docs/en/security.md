@@ -3,17 +3,17 @@ title: Security & macOS Permissions
 description: How self-hosted Bridge works, how push notifications are handled, API key auth, allowed directories, and why macOS asks for permissions.
 ---
 
-Sozoro is a **self-hosted, mobile-first ADE (Agentic Development Environment)** for driving the Codex, Claude, and Antigravity that run on your own Mac or PC from your phone. Your phone connects straight to your computer; session traffic never passes through a Sozoro server.
+Sozoro is a **self-hosted, mobile-first ADE (Agentic Development Environment)** for driving the Codex, Claude, Antigravity, and GitHub Copilot that run on your own Mac or PC from your phone. Your phone connects straight to your computer; session traffic never passes through a Sozoro server.
 
 ## Local-first architecture
 
 ```text
-Sozoro App  <-- LAN / Tailscale -->  Bridge Server on your Mac or PC  <-->  Codex / Claude / Antigravity
+Sozoro App  <-- LAN / Tailscale -->  Bridge Server on your Mac or PC  <-->  Codex / Claude / Antigravity / Copilot
 ```
 
 - Git repositories, config files, and agent credentials **stay on your own Mac or PC**. Nothing is handed to a Sozoro server for hosting.
 - Everything you do from the phone (prompts, approvals, diffs, files) goes directly to Bridge Server over your LAN or Tailscale. Sozoro does not run a relay server for sessions.
-- AI requests go directly from the official agent runtime on your Mac or PC (Codex / Claude Agent SDK / `agy`) to your configured provider.
+- AI requests go directly from the official agent runtime on your Mac or PC (Codex / Claude Agent SDK / `agy` / `copilot`) to your configured provider.
 - Push notifications are the exception: only when you turn them on, a short notification text goes through Firebase (next section).
 
 ## Push notifications are the one exception
