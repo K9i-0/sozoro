@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:ccpocket/features/bots/bot_editor.dart';
 import 'package:ccpocket/features/bots/bot_models.dart';
+import 'package:ccpocket/features/bots/bot_requests.dart';
 import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/settings/sections/bot_settings_section.dart';
+import 'package:ccpocket/features/settings/state/settings_cubit.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
@@ -76,6 +78,37 @@ class _TestBridge extends BridgeService {
   @override
   void requestAntigravityCatalog() {}
 
+  final copilotRequests = <Provider>[];
+  bool copilotOn = false;
+  AcpSettings? copilotCatalog = const AcpSettings(
+    modelOptions: [
+      AcpModelOption(
+        id: 'sonnet',
+        name: 'Sonnet',
+        thoughtLevels: ['high', 'low'],
+      ),
+    ],
+  );
+
+  @override
+  bool offersProvider(Provider provider) =>
+      provider == Provider.copilot ? copilotOn : super.offersProvider(provider);
+
+  @override
+  bool supportsProviderCatalog(Provider provider) =>
+      provider == Provider.copilot || super.supportsProviderCatalog(provider);
+
+  @override
+  AcpSettings? providerCatalog(Provider provider) =>
+      provider != Provider.copilot
+      ? super.providerCatalog(provider)
+      : copilotCatalog;
+
+  @override
+  void requestProviderCatalog(Provider provider) {
+    if (provider == Provider.copilot) copilotRequests.add(provider);
+  }
+
   @override
   void dispose() {
     _lists.close();
@@ -102,6 +135,7 @@ class _TestCubit extends BotCubit {
     BotWorkerSettings? defaults,
     int version = 1,
     bool claude = false,
+    bool copilot = false,
     bool? autoClose,
   }) {
     emit(
@@ -111,6 +145,7 @@ class _TestCubit extends BotCubit {
         canSetEffort: canSetEffort,
         canConfigurePermissions: canConfigurePermissions,
         canUseClaudeWorkers: claude,
+        canUseCopilot: copilot,
         canAutoCloseWorkers: claude,
         workerDefaults: defaults == null
             ? null
@@ -202,19 +237,23 @@ void main() {
     bridge.dispose();
   });
 
-  Widget wrap(Widget child) => MultiRepositoryProvider(
-    providers: [RepositoryProvider<BridgeService>.value(value: bridge)],
-    child: BlocProvider<BotCubit>.value(
-      value: cubit,
-      child: MaterialApp(
-        theme: AppTheme.lightTheme,
-        locale: const Locale('ja'),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: child,
-      ),
-    ),
-  );
+  Widget wrap(Widget child, {SettingsCubit? settings}) =>
+      MultiRepositoryProvider(
+        providers: [RepositoryProvider<BridgeService>.value(value: bridge)],
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<BotCubit>.value(value: cubit),
+            if (settings != null) BlocProvider.value(value: settings),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            locale: const Locale('ja'),
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: child,
+          ),
+        ),
+      );
 
   BotProfile sampleBot({
     String provider = 'codex',
@@ -254,6 +293,16 @@ void main() {
     expect(parsed.antigravity.effort, 'low');
     expect(parsed.antigravity.permissionMode, 'bypassPermissions');
     expect(BotWorkerSettings.fromJson(parsed.toJson()), parsed);
+    final copilot = parsed.replace(
+      Provider.copilot,
+      const BotWorkerProviderSettings(model: 'sonnet'),
+    );
+    expect(copilot, isNot(parsed));
+    expect(parsed.toJson().keys, ['codex', 'antigravity']);
+    expect(
+      BotWorkerSettings.fromJson(copilot.toJson(Provider.values)),
+      copilot,
+    );
   });
 
   const defaults = BotWorkerSettings(
@@ -646,6 +695,174 @@ void main() {
     await _scrollAndTap(tester, 'bot_advanced_settings');
     expect(_key('bot_worker_antigravity_permission'), findsOneWidget);
     expect(_key('bot_worker_claude_permission'), findsNothing);
+  });
+
+  Future<SettingsCubit> settingsWithCopilot() async {
+    final settings = SettingsCubit(await SharedPreferences.getInstance())
+      ..setAgentEnabled(Provider.copilot, true);
+    addTearDown(settings.close);
+    bridge.copilotOn = true;
+    return settings;
+  }
+
+  testWidgets('a bot and its workers can run on Copilot', (tester) async {
+    cubit.seed(
+      bot: sampleBot(),
+      defaults: BotWorkerSettings.empty,
+      claude: true,
+      copilot: true,
+    );
+    await tester.pumpWidget(
+      wrap(const BotEditor(), settings: await settingsWithCopilot()),
+    );
+    expect(_key('bot_provider_claude'), findsNothing);
+    await tester.enterText(_key('bot_name'), 'Ada');
+    await _scrollAndTap(tester, 'bot_provider_copilot');
+    expect(bridge.copilotRequests, isNotEmpty);
+    await _select(tester, 'bot_model', 'sonnet_option');
+    await _select(tester, 'bot_effort', 'high_option');
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    await _scrollAndTap(tester, 'bot_worker_copilot_permission');
+    expect(_key('bot_worker_copilot_permission_acceptEdits'), findsNothing);
+    expect(find.textContaining('Copilot'), findsWidgets);
+    await tester.tap(_key('bot_worker_copilot_permission_default'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('bot_save'));
+    await tester.pumpAndSettle();
+    final config = cubit.commands.single['config'] as BotJson;
+    expect(config['provider'], 'copilot');
+    expect(config['model'], 'sonnet');
+    expect(config['effort'], 'high');
+    expect(config['workerSettings'].keys, [
+      'codex',
+      'antigravity',
+      'claude',
+      'copilot',
+    ]);
+    expect(config['workerSettings']['copilot'], {
+      'model': '',
+      'effort': '',
+      'permissionMode': 'default',
+    });
+  });
+
+  testWidgets('an older Bridge is not sent Copilot settings', (tester) async {
+    final bot = sampleBot();
+    cubit.seed(bot: bot, defaults: defaults);
+    await tester.pumpWidget(
+      wrap(BotEditor(bot: bot), settings: await settingsWithCopilot()),
+    );
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    expect(_key('bot_worker_copilot_permission'), findsNothing);
+    await tester.tap(_key('bot_save'));
+    await tester.pumpAndSettle();
+    final config = cubit.commands.single['config'] as BotJson;
+    expect(config['workerSettings'].keys, ['codex', 'antigravity']);
+  });
+
+  testWidgets('Copilot stays out of sight while it is turned off', (
+    tester,
+  ) async {
+    cubit.seed(
+      bot: sampleBot(),
+      defaults: BotWorkerSettings.empty,
+      copilot: true,
+    );
+    await tester.pumpWidget(wrap(const BotEditor()));
+    expect(_key('bot_provider_copilot'), findsNothing);
+    await tester.enterText(_key('bot_name'), 'Ada');
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    expect(_key('bot_worker_copilot_permission'), findsNothing);
+    await tester.tap(_key('bot_save'));
+    await tester.pumpAndSettle();
+    // The Bridge knows it, so what other devices saved is passed on.
+    final config = cubit.commands.single['config'] as BotJson;
+    expect(config['workerSettings'].keys, contains('copilot'));
+  });
+
+  testWidgets('settings that apply show Copilot also while it is off', (
+    tester,
+  ) async {
+    final bot = sampleBot(
+      workerSettings: {
+        'copilot': {'permissionMode': 'bypassPermissions'},
+      },
+    );
+    cubit.seed(bot: bot, defaults: BotWorkerSettings.empty, copilot: true);
+    await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Copilot · Bypass'), findsOneWidget);
+    await _scrollAndTap(tester, 'bot_advanced_settings');
+    expect(_key('bot_worker_copilot_permission'), findsOneWidget);
+    expect(bridge.copilotRequests, isEmpty);
+  });
+
+  testWidgets('models of Copilot are only read again while it is on', (
+    tester,
+  ) async {
+    final bot = sampleBot(provider: 'copilot');
+    bridge.copilotCatalog = null;
+    cubit.seed(bot: bot, defaults: BotWorkerSettings.empty, copilot: true);
+    await tester.pumpWidget(wrap(BotEditor(bot: bot)));
+    await tester.pumpAndSettle();
+    expect(_key('bot_model'), findsOneWidget);
+    expect(find.text('リトライ'), findsNothing);
+    expect(bridge.copilotRequests, isEmpty);
+
+    bridge.copilotOn = true;
+    await tester.pumpWidget(wrap(BotEditor(key: UniqueKey(), bot: bot)));
+    await tester.pump();
+    expect(bridge.copilotRequests, hasLength(1));
+    await tester.pump(const Duration(seconds: 21));
+    await tester.ensureVisible(find.text('リトライ').first);
+    await tester.tap(find.text('リトライ').first);
+    expect(bridge.copilotRequests, hasLength(2));
+    await tester.pump(const Duration(seconds: 21));
+  });
+
+  testWidgets('a new worker does not go to Copilot while it is off', (
+    tester,
+  ) async {
+    final bot = sampleBot(provider: 'copilot');
+    cubit.seed(bot: bot, defaults: BotWorkerSettings.empty, copilot: true);
+    Future<BotStartWorkerTarget> choose(SettingsCubit? settings) async {
+      BotTargetPickerResult? result;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        wrap(
+          settings: settings,
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => result = await selectRequestTarget(
+                context,
+                BotThread({
+                  'bot': {
+                    'id': bot.id,
+                    'version': 1,
+                    'name': bot.name,
+                    'provider': 'copilot',
+                    'projectIds': ['project'],
+                  },
+                }),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(
+        _key('bot_provider_copilot'),
+        settings == null ? findsNothing : findsOneWidget,
+      );
+      await tester.tap(_key('bot_execute'));
+      await tester.pumpAndSettle();
+      return (result as BotTargetSelected).target as BotStartWorkerTarget;
+    }
+
+    expect((await choose(null)).provider, 'codex');
+    expect((await choose(await settingsWithCopilot())).provider, 'copilot');
   });
 
   testWidgets('remote defaults changes disable the stale shared draft', (

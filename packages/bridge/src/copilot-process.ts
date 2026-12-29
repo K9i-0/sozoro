@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import {
@@ -55,12 +55,40 @@ import type {
   ProcessStatus,
   ServerMessage,
 } from "./parser.js";
+import { SESSION_TOOL_SERVER_NAME } from "./session-messaging.js";
 import { resolveBridgeCommand, type SessionEnvResolver } from "./session-shell-env.js";
+import type { SessionToolServerSpec } from "./session-tool-relay.js";
 
 export const COPILOT_CLI_NOT_FOUND_MESSAGE =
   "GitHub Copilot CLI (`copilot`) was not found on the Bridge machine. Install it and restart the Bridge.";
 export const COPILOT_AUTH_REQUIRED_MESSAGE =
   "GitHub Copilot CLI is not signed in. Run `copilot login` on the Bridge machine, then try again.";
+
+const CONTEXT_START = "\n[sozoro worker policy]\n";
+const CONTEXT_END = "\n[/sozoro worker policy]";
+
+/**
+ * Follows the message of the user, because Copilot also uses it as the title.
+ * Copilot would store an ACP resource as a file, which the model may not read.
+ */
+function initialContextBlock(context: string): string {
+  return `${CONTEXT_START.trimStart()}${context}${CONTEXT_END}`;
+}
+
+/** A stored message as the user wrote it. */
+function withoutInitialContext(text: string): string {
+  const start = text.endsWith(CONTEXT_END) ? text.lastIndexOf(CONTEXT_START) : -1;
+  return start < 0 ? text : text.slice(0, start);
+}
+
+/** Copilot may have cut a title anywhere. */
+export function titleWithoutInitialContext(title: string): string {
+  const start = title.indexOf(CONTEXT_START);
+  if (start >= 0) return title.slice(0, start);
+  const lastLine = title.lastIndexOf("\n");
+  const cut = lastLine >= 0 && title.length > lastLine + 1 && CONTEXT_START.startsWith(title.slice(lastLine));
+  return cut ? title.slice(0, lastLine) : title;
+}
 
 /** Replaying a long conversation takes a while. */
 const LOAD_TIMEOUT_MS = 10 * 60_000;
@@ -77,14 +105,14 @@ const STEERING_METHOD = "_session/steering";
 type JsonObject = Record<string, unknown>;
 type Images = Array<{ base64: string; mimeType: string }>;
 
-export function createCopilotTransport(): AcpTransport {
+export function createCopilotTransport(args: readonly string[] = []): AcpTransport {
   return new StdioAcpTransport((cwd, env) => {
     const bin = copilotBin();
     return {
       // With a session environment the lookup would follow that
       // environment's PATH; the CLI stays the one on the Bridge's PATH.
       command: env ? resolveBridgeCommand(bin) : bin,
-      args: ["--acp"],
+      args: ["--acp", ...args],
       cwd,
       env: copilotEnv(env ?? process.env),
       cliNotFoundMessage: COPILOT_CLI_NOT_FOUND_MESSAGE,
@@ -127,9 +155,22 @@ function questionInput(fields: ElicitationField[], message: string): JsonObject 
   };
 }
 
+/**
+ * A tool of the Bridge, whose server gets another name in every process (see
+ * sessionToolServer). A stored conversation still has the earlier ones.
+ */
+const SESSION_TOOL_TITLE = new RegExp(`^${SESSION_TOOL_SERVER_NAME}-[0-9a-f]{8}-(\\w+)$`);
+
 function describeCopilotTool(update: JsonObject, cwd: string): AcpToolDescription {
   const rawInput = isRecord(update.rawInput) ? update.rawInput : {};
   const title = stringOr(update.title);
+  const sessionTool = update.kind !== "execute" && SESSION_TOOL_TITLE.exec(title)?.[1];
+  if (sessionTool) {
+    return {
+      toolName: `mcp__${SESSION_TOOL_SERVER_NAME}__${sessionTool}`,
+      input: { ...rawInput },
+    };
+  }
   if (title === "ask_user") {
     const fields = elicitationFieldsFromSchema(rawInput.requestedSchema);
     return {
@@ -202,6 +243,8 @@ interface ToolCallState extends AcpToolDescription {
 interface HeldInput {
   text: string;
   images?: Images;
+  /** For this turn only: see {@link CopilotProcess.steer}. */
+  settled?: (read: boolean) => void;
 }
 
 /** One GitHub Copilot CLI session (`copilot --acp`). */
@@ -213,7 +256,9 @@ export class CopilotProcess
   // Copilot reports no work that goes on after a turn.
   readonly waitingForBackground = false;
 
-  private readonly createTransport: () => AcpTransport;
+  private readonly createTransport: (args: readonly string[]) => AcpTransport;
+  private readonly onlySessionTools: boolean;
+  private sessionToolServer: SessionToolServerSpec | undefined;
   private readonly readyPromise: Promise<void>;
   private resolveReady!: () => void;
   private rejectReady!: (err: Error) => void;
@@ -243,6 +288,8 @@ export class CopilotProcess
   private replaying = false;
   private replayedUserTurns = 0;
   private replayedMessages = 0;
+  /** Goes to the model with the next message, but is not shown in the chat. */
+  private initialContext: string | undefined;
 
   private turnActive = false;
   private cancelRequested = false;
@@ -285,8 +332,13 @@ export class CopilotProcess
   /** Lets input that waits elsewhere notice that the user pressed stop. */
   private interruptCount = 0;
 
-  constructor(options?: { createTransport?: () => AcpTransport }) {
+  constructor(options?: {
+    createTransport?: (args: readonly string[]) => AcpTransport;
+    /** The agent can call the Bridge's tools and nothing else. */
+    onlySessionTools?: boolean;
+  }) {
     super();
+    this.onlySessionTools = options?.onlySessionTools ?? false;
     this.createTransport = options?.createTransport ?? createCopilotTransport;
     this.readyPromise = new Promise<void>((resolve, reject) => {
       this.resolveReady = resolve;
@@ -366,12 +418,20 @@ export class CopilotProcess
   start(projectPath: string, options?: AcpStartOptions): void {
     if (this.rpc) return;
     this.cwd = projectPath;
+    this.initialContext = options?.initialContext;
     this.resumed = options?.sessionId !== undefined;
     // From the start: new input must be recorded below the restored messages.
     this.replaying = this.resumed;
     this.stopped = false;
     this.exited = false;
-    const transport = this.createTransport();
+    const server = options?.sessionToolServer;
+    // A server of the same name in the user's own MCP settings would take the
+    // place of this one, and the approval below knows a tool by that name.
+    this.sessionToolServer = server && {
+      ...server,
+      name: `${server.name}-${randomBytes(4).toString("hex")}`,
+    };
+    const transport = this.createTransport(this.onlySessionTools ? this.restrictedArgs() : []);
     this.rpc = new AcpRpcClient(transport, {
       agentName: "GitHub Copilot",
       onNotification: (method, params) => {
@@ -421,6 +481,26 @@ export class CopilotProcess
     });
   }
 
+  private restrictedArgs(): string[] {
+    const { name, toolNames, reviewedToolNames = [] } =
+      this.sessionToolServer ?? { name: "", toolNames: [] };
+    const tools = [...toolNames, ...reviewedToolNames].map((tool) => `${name}-${tool}`);
+    return [
+      "--disable-builtin-mcps",
+      "--no-custom-instructions",
+      // Without a value the option would allow everything.
+      "--available-tools", ...(tools.length > 0 ? tools : [""]),
+    ];
+  }
+
+  /** Copilot does not store them, so a resumed session needs them again. */
+  private mcpServers(): JsonObject[] {
+    const server = this.sessionToolServer;
+    if (!server) return [];
+    const { name, command, args, env } = server;
+    return [{ name, command, args, env }];
+  }
+
   private async bootstrap(options?: AcpStartOptions): Promise<void> {
     const initialized = await this.request(
       "initialize",
@@ -445,7 +525,7 @@ export class CopilotProcess
       ? await this.load(options.sessionId)
       : await this.request(
         "session/new",
-        { cwd: this.cwd, mcpServers: [] },
+        { cwd: this.cwd, mcpServers: this.mcpServers() },
         undefined,
         (result) => this.applyConfig(result.configOptions),
       );
@@ -604,7 +684,7 @@ export class CopilotProcess
     try {
       return await this.request(
         "session/load",
-        { sessionId, cwd: this.cwd, mcpServers: [] },
+        { sessionId, cwd: this.cwd, mcpServers: this.mcpServers() },
         LOAD_TIMEOUT_MS,
         (result) => this.applyConfig(result.configOptions),
       );
@@ -616,6 +696,7 @@ export class CopilotProcess
   }
 
   stop(): void {
+    this.refuseSteers();
     this.stopped = true;
     this.replaying = false;
     this.rejectReady(new Error("GitHub Copilot session stopped"));
@@ -660,6 +741,7 @@ export class CopilotProcess
     }
     const interrupted = !this.stopped && this.turnActive;
     if (interrupted) this.flushAssistant();
+    this.refuseSteers();
     this.rpc = null;
     this.stopped = true;
     this.ready = false;
@@ -700,9 +782,30 @@ export class CopilotProcess
     return true;
   }
 
-  steerWorkerImages(text: string, images: Images): Promise<boolean> | undefined {
-    if (!this.supportsImages || !this.ready || !this.turnActive) return undefined;
-    return Promise.resolve(this.sendInput(text, images));
+  /**
+   * Adds a message to the running turn, or not at all: it never starts a turn.
+   * Returns false when no message can be added now. Otherwise `settled` tells
+   * once whether the model read it, which it does with its next call.
+   */
+  steer(text: string, images: Images | undefined, settled: (read: boolean) => void): boolean {
+    if (!this.ready || this.stopped || !this.turnActive || !this.supportsSteering) return false;
+    if (this.steeringRefused || this.cancelRequested || this.denied) return false;
+    if (images?.length && !this.supportsImages) return false;
+    this.outbox.push({ text, ...(images?.length ? { images } : {}), settled });
+    this.pump();
+    return true;
+  }
+
+  /**
+   * Gives back the messages for this turn only: all that the model has not
+   * read, or those Copilot has not even confirmed.
+   */
+  refuseSteers(unconfirmedOnly = false): void {
+    const held = [...(unconfirmedOnly ? [] : this.unread), ...this.outbox];
+    if (!unconfirmedOnly) this.unread = this.unread.filter((input) => !input.settled);
+    this.outbox = this.outbox.filter((input) => !input.settled);
+    // The last one first: each goes back to the front of where it came from.
+    for (const input of held.reverse()) input.settled?.(false);
   }
 
   /**
@@ -747,8 +850,10 @@ export class CopilotProcess
     ).catch(() => {}).then(() => {
       if (this.turn !== turn) return;
       this.steering = false;
-      if (this.interruptCount === interruptCount) {
-        this.steeringRefused = this.outbox[0] === next;
+      if (this.interruptCount === interruptCount && this.outbox[0] === next) {
+        this.steeringRefused = true;
+        // The user's messages wait for the end of the turn.
+        this.refuseSteers(true);
       }
       this.pump();
     });
@@ -764,14 +869,25 @@ export class CopilotProcess
     this.lastResultText = "";
     this.prompts.add(input.text.trim());
     this.setStatus("running");
-    this.request(
-      "session/prompt",
-      { sessionId: this._sessionId, prompt: promptBlocks(input) },
-      0,
-    ).then(
+    const context = this.isSlashCommand(input.text) ? undefined : this.initialContext;
+    if (context) this.initialContext = undefined;
+    const prompt = promptBlocks(input);
+    if (context) prompt.push({ type: "text", text: initialContextBlock(context) });
+    this.request("session/prompt", { sessionId: this._sessionId, prompt }, 0).then(
       (result) => this.handlePromptSettled(result),
-      (err: unknown) => this.handlePromptSettled({}, err),
+      (err: unknown) => {
+        // The model may not have seen it.
+        this.initialContext = context ?? this.initialContext;
+        this.handlePromptSettled({}, err);
+      },
     );
+  }
+
+  /** It does not reach the model. A message can also start with a path. */
+  private isSlashCommand(text: string): boolean {
+    const name = /^\s*\/([\w-]+)(?:\s|$)/.exec(text)?.[1];
+    const { slashCommands } = this.commands;
+    return name !== undefined && (slashCommands.length === 0 || slashCommands.includes(name));
   }
 
   private handlePromptSettled(result: JsonObject, err?: unknown): void {
@@ -782,6 +898,8 @@ export class CopilotProcess
     const sessionId = this._sessionId ?? undefined;
     // One denial ends the turn, also while other approvals are open.
     this.cancelPending();
+    // While the turn still counts as running, so that nothing starts another.
+    this.refuseSteers();
     this.outbox.unshift(...this.unread);
     this.clearTurn();
     if (this.contextUsageDirty) this.emitSettings();
@@ -826,7 +944,10 @@ export class CopilotProcess
       });
     }
     this.pump();
-    if (this.turnActive) return;
+    if (this.turnActive) {
+      this.emit("turn_followed");
+      return;
+    }
     this.setStatus("idle");
     this.emit("input_ready");
   }
@@ -851,9 +972,10 @@ export class CopilotProcess
       });
       return;
     }
+    this.cancelRequested = true;
+    this.refuseSteers();
     this.outbox = [];
     this.unread = [];
-    this.cancelRequested = true;
     this.flushAssistant();
     // ACP requires open requests to be answered as cancelled.
     this.cancelPending();
@@ -907,15 +1029,23 @@ export class CopilotProcess
       .filter((option) => option.optionId.length > 0);
     const offers = (kind: string): boolean => options.some((option) => option.kind === kind);
     const call = this.toolCalls.get(callId);
+    const title = stringOr(toolCall.title);
+    const allowOnce = options.find((option) => option.kind === "allow_once");
+    if (allowOnce && call && this.isTrustedSessionTool(call, title)) {
+      this.rpc?.respond(requestId, {
+        outcome: { outcome: "selected", optionId: allowOnce.optionId },
+      });
+      return;
+    }
     // The request describes an edit as raw text; the call has the real diff.
-    const described = call && call.kind === stringOr(toolCall.kind, call.kind)
+    const ofBridge = call !== undefined && SESSION_TOOL_TITLE.test(call.title);
+    const described = call && (ofBridge || call.kind === stringOr(toolCall.kind, call.kind))
       ? call
       : describeCopilotTool(toolCall, this.cwd);
     // One call can need several approvals, for a command and a path say. The
     // title tells them apart.
-    const title = stringOr(toolCall.title);
     const reason =
-      title && title !== described.input.command && title !== call?.title ? title : "";
+      title && !ofBridge && title !== described.input.command && title !== call?.title ? title : "";
     const pending: PendingPermission = {
       requestId,
       toolUseId: this.requestKey(callId, requestId),
@@ -942,6 +1072,20 @@ export class CopilotProcess
       toolName: pending.toolName,
       input: pending.input,
     });
+  }
+
+  /** One of the Bridge's own tools that need no approval, called by the agent itself. */
+  private isTrustedSessionTool(call: ToolCallState, requestedTool: string): boolean {
+    const server = this.sessionToolServer;
+    return (
+      server !== undefined &&
+      server.toolNames.includes(requestedTool) &&
+      // The request leaves the server out; only the call names it.
+      call.title === `${server.name}-${requestedTool}` &&
+      // The title of a command is its text, which the agent chooses.
+      call.kind !== "execute" &&
+      !call.fromSubAgent
+    );
   }
 
   approve(toolUseId?: string): boolean {
@@ -1310,11 +1454,11 @@ export class CopilotProcess
         // are recorded when they are sent.
         if (!this.replaying || !text) return;
         this.flushAssistant();
-        this.prompts.add(text.trim());
+        this.prompts.add(withoutInitialContext(text).trim());
         // Without an id, two identical prompts would be merged into one.
         this.emitMessage({
           type: "user_input",
-          text,
+          text: withoutInitialContext(text),
           userMessageUuid: `copilot:replay:${++this.replayedUserTurns}`,
         });
         return;
@@ -1325,7 +1469,7 @@ export class CopilotProcess
       case "session_info_update": {
         // Until Copilot has a real title it reports the prompt, and the
         // first title a session gets is the one it keeps.
-        const title = stringOr(update.title).trim();
+        const title = titleWithoutInitialContext(stringOr(update.title)).trim();
         if (title && !this.prompts.has(title)) this.emit("title", title);
         return;
       }
@@ -1340,9 +1484,11 @@ export class CopilotProcess
         // can only be a sub-agent's; at other times nothing tells them apart.
         if (this.isRunningTool()) return;
         // Sent at the start of each model call, which includes what was added.
+        const read = this.unread;
         this.unread = [];
         this.denied = false;
         this.steeringRefused = false;
+        for (const input of read) input.settled?.(true);
         this.pump();
         const used = numberOr(update.used);
         const size = numberOr(update.size);

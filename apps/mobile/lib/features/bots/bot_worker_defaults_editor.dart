@@ -37,7 +37,7 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
     final cubit = context.read<BotCubit>();
     final initial = widget.initial.settings;
     final elevated = [
-      for (final provider in BotWorkerSettings.providers(claude: true))
+      for (final provider in cubit.state.workerProviders)
         if (initial[provider].permissionMode !=
                 _draft[provider].permissionMode &&
             isBotFullAccessPermission(
@@ -175,8 +175,10 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
                     : null,
               ),
             ],
-            for (final provider in BotWorkerSettings.providers(
-              claude: state.canUseClaudeWorkers,
+            for (final provider in offeredBotProviders(
+              context,
+              state.workerProviders,
+              inUse: (provider) => !_draft[provider].isDefault,
             )) ...[
               const SizedBox(height: 20),
               BotWorkerProviderSection(

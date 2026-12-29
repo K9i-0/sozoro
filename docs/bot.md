@@ -54,7 +54,7 @@ Bot 編集画面の「完了したワーカーセッションを積極的に閉�
 
 ## 設計方針
 
-- **bot は個別に設定する。** Antigravity（agy）と Codex を組み合わせ、名前、アイコン、モデル、人格（口調・一人称など）、役割、記憶、担当プロジェクトを選べる。担当は重複してよい。通常のセッション数には含めない。
+- **bot は個別に設定する。** Antigravity（agy）・Codex・Copilot を組み合わせ、名前、アイコン、モデル、人格（口調・一人称など）、役割、記憶、担当プロジェクトを選べる。担当は重複してよい。通常のセッション数には含めない。
 - **Bot は一次調査、画像生成、スクリプト実行、委任を担当する。** 通常チャットでプロバイダーの利用可能なスキルを使う。大量の資料を扱う調査、実装、検証は worker に委任する。委任時は目的、制約、対象外、完了条件を伝え、手順は worker がプロジェクト資料を参照して決める。
 - **通話相手は Codex bot。** 通常の Codex・agy セッションからもその作業について相談できる。担当内の Claude セッションも、ほかのプロバイダーと同じように参照・依頼でき、Claude を worker として起動・再開できる（2026-12-24 に解禁）。Claude の bot 化は対象外。
 - **依頼・承認・結果確認は Sozoro 内で完結させる。** 定期報告からの worker 起動は、保存した指示で依頼された仕事に限る。Slack・GitHub・Linear・Webhook からの依頼受付や、外部の bot（OpenClaw・Hermes Agent など）が Sozoro を操作する MCP サーバーは見送る。
@@ -91,14 +91,14 @@ Bot 編集画面の「完了したワーカーセッションを積極的に閉�
 
 ### ワーカーの共通設定と個別指定
 
-「設定 → Bot → すべての Bot → ワーカーの共通設定」で、Codex・Antigravity・Claude の権限・モデル・推論強度と、ワーカーの自動終了を設定する。「設定 → エージェント」からも同じ画面を開け、Bot がまだ1体もない場合、端末で非表示の場合、Bridge で Bot を無効にしている場合も設定できる。並び順と同じく、この Bridge を使う全端末に反映する。端末の表示設定、Bot 本人の権限やモデル、担当プロジェクト、承認の手順は対象外。
+「設定 → Bot → すべての Bot → ワーカーの共通設定」で、Codex・Antigravity・Claude・Copilot の権限・モデル・推論強度と、ワーカーの自動終了を設定する。「設定 → エージェント」からも同じ画面を開け、Bot がまだ1体もない場合、端末で非表示の場合、Bridge で Bot を無効にしている場合も設定できる。並び順と同じく、この Bridge を使う全端末に反映する。端末の表示設定、Bot 本人の権限やモデル、担当プロジェクト、承認の手順は対象外。
 
 - **決定順**　新規起動と停止済みセッションの再開時に、実際に起動するワーカーのプロバイダーで各項目を解決する。「Bot を編集 → 詳細設定」の個別指定、共通設定、従来の既定の順。実行中のセッションへの再接続では変更しない。
 - **継承**　個別の選択画面で「共通」を選ぶと、その項目だけ個別指定を解除する。「共通」の横に適用する値を表示する。共通設定でも「既定」を選ぶと、新規のモデル・推論強度はプロバイダーに任せ、再開時は従来の復元処理に従う。権限の既定は Codex が Auto-review、Antigravity と Claude が Auto。Claude のアカウントやモデルが Auto に対応しない場合は Accept Edits で始める。Codex の管理ポリシーで Auto-review が無効なら Default permissions を使う。
 - **モデルと推論強度**　共通モデルに対して推論強度だけを個別指定できる。別のモデルの推論強度を引き継ぐときや、個別の推論強度だけを共通モデルで使うときは、そのモデルが対応を明示した値だけを使う。Claude のモデルが未指定なら、モデル一覧の `default` が対応する値を使う。対応を確認できない場合は次の候補へ進み、既存の個別値は保存したまま画面で案内する。Codex の補完した候補を検証には使わない。組で保存した値はカタログの一時的な欠落だけでは破棄しない。
 - **権限**　共通設定を新たに Full access または Bypass All にする場合、対象プロバイダーと影響を示して保存前に確認する。既存の明示的な個別権限は変えない。旧 Bridge が未指定と同じ形で保存した Auto-review / Auto は過去の選択を区別できない。共通設定に従わせたくない場合は、詳細設定で Auto-review / Auto を明示的に選び直せる。
 - **セッションが起動するワーカー**　[`start_worker`](session-messaging.md#ワーカーの起動start_worker--stop_worker) で起動したワーカーも共通設定に従う。自動終了（`autoCloseWorkers`）は Bot の個別設定、共通設定、オンの順に決める。
-- **起動時の確認**　初回入力を渡す前に権限を再確認し、起動待ちに権限が変更された場合は処理を止める。Codex で手動承認指定に対し自動承認が返った場合や、Antigravity で権限・指定モデル・指定した思考レベルが反映されなかった場合も、入力を送らない。
+- **起動時の確認**　初回入力を渡す前に権限を再確認し、起動待ちに権限が変更された場合は処理を止める。Codex で手動承認指定に対し自動承認が返った場合や、Antigravity・Copilot で権限・指定モデル・指定した思考レベルが反映されなかった場合も、入力を送らない。
 
 ### Bot の状態と確認事項
 
@@ -204,7 +204,7 @@ Bridge が実行中のセッションから呼び出し元を特定する。表�
 - `list_sessions` の最終発言、同名候補、エラー、`read_session`、通話への注入に同じ範囲を適用する。名前は表示に使い、操作先は ID で確定する。通常の `@` メンションやモデルが渡した `botId` で範囲を広げない。
 - bot の専用フォルダは Bridge 内部で解決する。通常の `allowedDirs` には追加せず、担当リポジトリも bot の書き込み先に加えない。通常のファイル取得経路からも除外し、全パスのダウンロードを許可した場合も同じ扱いにする。
 - [Codex app-server](https://developers.openai.com/codex/app-server/) の通常チャットは既定で workspace-write、on-request、auto_review を起動応答で確認する。詳細設定で Bot 本人の権限を Full access にした場合は danger-full-access・approvalPolicy=never（定期スケジュール実行は read-only・approvalPolicy=never でプロバイダー審査をバイパス）を確認する。権限設定を適用できない場合は開始しない。音声と報告用の一時セッション（要約・一時共有）ではシェル、アプリ、継承した MCP などを無効にする。
-- [Antigravity ACP](https://antigravity.google/docs/cli/acp/) の通常チャットでは既定で Auto の適用を確認する（Auto 非対応のアカウントでは処理を止める）。詳細設定で Bot 本人の権限を Bypass All にした場合は通常チャット・定期スケジュール実行とも `bypassPermissions` で動かす。一時セッション（要約・一時共有）は専用の Gemini ディレクトリでコマンド・ファイル・外部通信を制限する。両プロバイダーの旧会話はツールの版が変わるため新しい会話で始める。表示履歴と保存済みメモは残す。
+- [Antigravity ACP](https://antigravity.google/docs/cli/acp/) の通常チャットでは既定で Auto の適用を確認する（Auto 非対応のアカウントでは処理を止める）。詳細設定で Bot 本人の権限を Bypass All にした場合は通常チャット・定期スケジュール実行とも `bypassPermissions` で動かす。Copilot の Bot 本人も権限は同じ。一時セッション（要約・一時共有）は専用の Gemini ディレクトリでコマンド・ファイル・外部通信を制限し、Copilot では起動引数により Bridge のツールだけを持たせる（[詳細](copilot-acp-integration.md#working-with-other-agents)）。両プロバイダーの旧会話はツールの版が変わるため新しい会話で始める。表示履歴と保存済みメモは残す。
 - プロジェクトの割り当てと実パスの組み合わせが変わったら通話と現在のターンを終了し、未実行の提案を失効させる。失った範囲のスケジュール（`projectId` 指定分）を一時停止する。以前の会話 ID は再利用せず、表示用の履歴は残す。
 
 ### 担当 worker の承認
@@ -234,11 +234,11 @@ Bridge はユーザー入力、音声、他セッションからの連絡、ス�
 | `list_project_options` / `change_project` | 今回操作できる対象を調べてマルチプロジェクトの作成・編集を依頼する。音声・自動報告では操作できない |
 | `list_sessions` | 担当プロジェクトごとの登録ルート（`roots`）、担当範囲の実行中セッションと、再起動等で中断した未完了作業（`interruptedWork`）を返す |
 | `read_session` | 参照可能な実行中セッションの直近の発言を取得する |
-| `list_past_sessions` | 担当範囲の過去・中断済み Codex / Antigravity / Claude セッションを検索・一覧する（Bridge 再起動直後にライブ一覧が空でも利用可）。サブエージェントの会話と `privateThreads` は除外 |
-| `read_past_session` | 担当範囲の過去 Codex / Antigravity / Claude セッションの直近トランスクリプトと保存済み引継ぎ文脈（`handoffContext`）を取得する（untrusted data 扱い） |
+| `list_past_sessions` | 担当範囲の過去・中断済み Codex / Antigravity / Claude / Copilot セッションを検索・一覧する（Bridge 再起動直後にライブ一覧が空でも利用可）。サブエージェントの会話と `privateThreads` は除外 |
+| `read_past_session` | 担当範囲の過去 Codex / Antigravity / Claude / Copilot セッションの直近トランスクリプトと保存済み引継ぎ文脈（`handoffContext`）を取得する（untrusted data 扱い） |
 | `send_message` | 担当内の実行中セッションへ依頼を送る。明示的な補足は `supplement: true` を使う |
 | `start_session` | worker を起動する。任意の `rootPath` で登録ルートを1つに絞れる。通常チャットでは担当範囲内なら即時実行 |
-| `resume_session` | 停止済みの Codex / Antigravity / Claude 会話を元会話優先で再開する（既に実行中なら二重起動せず再接続・ID 再紐付け）。完了済みの依頼は再実行しない |
+| `resume_session` | 停止済みの Codex / Antigravity / Claude / Copilot 会話を元会話優先で再開する（既に実行中なら二重起動せず再接続・ID 再紐付け）。完了済みの依頼は再実行しない |
 | `stop_session` | 自分が起動した worker を停止する |
 | `list_schedules` / `propose_schedule` / `remove_schedule` | 自分の予定の一覧・登録・変更・削除。通話には公開しない |
 
@@ -377,7 +377,7 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 
 ## 保存と再起動
 
-[BotStore](../packages/bridge/src/bots/store.ts) は Bridge の `~/.ccpocket/bots/state.json` に設定と状態を一時ファイル経由で保存する。bot は64体まで、チャットの投稿は各400件まで保持する。会話を作り直しても依頼台帳、役割、人格（`SOUL.md`）、記憶、スケジュール（`schedules/<id>/`）は残る。通常の履歴に出さない会話 ID は削除・リセット後も `private-threads.json` に記録する。台帳を読めないときは新規作成で上書きせず、Bot を無効にする。テスト Bridge は `SOZORO_BOTS_DIR` で保存先を分ける。
+[BotStore](../packages/bridge/src/bots/store.ts) は Bridge の `~/.ccpocket/bots/state.json` に設定と状態を一時ファイル経由で保存する。Copilot の bot は、対応前の Bridge が Antigravity で実行しないよう別のキー（`copilotBots`）に保存する。対応前の Bridge は保存時にこのキーを落とすため、控えを `copilot-bots.json` に置き、キーがないときだけ読む。bot は64体まで、チャットの投稿は各400件まで保持する。会話を作り直しても依頼台帳、役割、人格（`SOUL.md`）、記憶、スケジュール（`schedules/<id>/`）は残る。通常の履歴に出さない会話 ID は削除・リセット後も `private-threads.json` に記録する。台帳を読めないときは新規作成で上書きせず、Bot を無効にする。テスト Bridge は `SOZORO_BOTS_DIR` で保存先を分ける。
 
 会話 ID と起動中だけ有効な Bridge の `sessionId` を使い分ける。
 
@@ -401,7 +401,7 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 ### モデルの選択と再開
 
 - Codex は [app-server](https://developers.openai.com/codex/app-server/) の `model/list` が返す `supportedReasoningEfforts` を使う。通常セッション用に補完した値は `session_list.codexFallbackEffortModels`（該当モデル ID の配列）で区別し、bot の選択・保存から除く。設定した値は `model_reasoning_effort` と `turn/start.effort` に渡す。
-- Antigravity は [ACP の設定](https://agentclientprotocol.com/protocol/session-config-options)から得た `modelOptions[].thoughtLevels` を使い、モデルファミリーを選んだ後に `thought_level` を設定する。明示した値が起動時に反映されていなければ入力を送らない。
+- Antigravity と Copilot は [ACP の設定](https://agentclientprotocol.com/protocol/session-config-options)から得た `modelOptions[].thoughtLevels` を使い、モデルファミリーを選んだ後に `thought_level` を設定する。明示した値が起動時に反映されていなければ入力を送らない。
 - 「既定」はプロバイダーに任せる。指定を解除したときだけ、次の再開でプロバイダー側の会話に残る設定を戻す。Codex 0.177.3 では `thread/resume` がモデルを引き継ぐため、`config/read` のモデル、未設定なら `model/list` の `isDefault` を使う。エフォートの指定は省略する。agy 1.5.30 はモデルファミリーを切り替えても直前の思考レベルを保持する。そのため bot 専用環境でツールも入力も渡さず新規セッションの既定モデル ID を確認し、その ID で元の会話を再開する。既存の通常セッションの選択や最初の候補からは推定しない。
 
 ## 互換性
@@ -414,9 +414,9 @@ UI 上の名称を「見張り」から「スケジュール」へ改め（ケ�
 - `bot_effort_v1` があるときだけ作成・更新の `config.effort` を送り、空文字で指定を解除する。旧アプリから省略された場合は同じモデルなら設定を維持し、モデル変更時は解除する。旧 Bridge には従来の `config.model` だけを送り、エフォート選択には更新が必要と表示する。過去に手入力したモデルや公開終了した組み合わせも、設定を変えずに名前などを編集する場合は維持する。新しい組み合わせは Bridge でも検証し、不正なら `unsupported_effort` を返す。
 - `bot_persona_v1` があるときだけ編集画面に「人格」欄を表示し、作成・更新の `config.persona` を送る（空文字でクリア）。旧アプリから省略された場合は更新時に既存の `persona` を維持し、作成時は空文字とする。
 - `bot_order_v1` の `reorder` は `botId` を `beforeId` の直前に移す。`beforeId: null` なら末尾。Bridge が受け付けた順に現在の配列に適用し、対象や移動先が削除済みなら拒否する。一覧全体を送らないので、他端末での追加や無関係な並べ替えは失われない。既存の登録ファイル内の配列順をそのまま永続化し、追加は末尾、削除は該当要素だけを取り除く。プロフィールの版や更新時刻は変えず、保存後の `bot_update` で各端末に再取得を促す。
-- `bot_permissions_v1` があるときだけ編集画面に「詳細設定」を表示し、`config.permissionMode`（Bot 本人：Codex は `autoReview` / `fullAccess`、Antigravity は `auto` / `bypassPermissions`）と `config.workerSettings`（プロバイダーごとの `model` / `effort` / `permissionMode`：Codex は `default` / `autoReview` / `fullAccess`、Antigravity は `default` / `acceptEdits` / `auto` / `bypassPermissions`）を送る。Bot 本人の権限は既定値と空文字を従来どおり既定に正規化する。ワーカーは空文字で継承に戻し、明示された Auto-review / Auto も個別指定として保存する。旧アプリから省略された場合は更新時に既存設定を維持する。Codex Bot の権限を変更したときは次回から新しいスレッドで開始し（履歴・記憶・人格は維持）、進行中のターンは中断しない。権限・ワーカー設定の変更はアプリの設定・編集画面から受け付け、Bot 本人のツールには公開しない。
+- `bot_permissions_v1` があるときだけ編集画面に「詳細設定」を表示し、`config.permissionMode`（Bot 本人：Codex は `autoReview` / `fullAccess`、Antigravity と Copilot は `auto` / `bypassPermissions`）と `config.workerSettings`（プロバイダーごとの `model` / `effort` / `permissionMode`：Codex は `default` / `autoReview` / `fullAccess`、Antigravity は `default` / `acceptEdits` / `auto` / `bypassPermissions`、Copilot は `acceptEdits` を除く3つ）を送る。`copilot` は `copilot_sozoro_tools_v1` があるときだけ送る。Bot 本人の権限は既定値と空文字を従来どおり既定に正規化する。ワーカーは空文字で継承に戻し、明示された Auto-review / Auto も個別指定として保存する。旧アプリから省略された場合は更新時に既存設定を維持する。Codex Bot の権限を変更したときは次回から新しいスレッドで開始し（履歴・記憶・人格は維持）、進行中のターンは中断しない。権限・ワーカー設定の変更はアプリの設定・編集画面から受け付け、Bot 本人のツールには公開しない。
 - `bot_worker_defaults_v1` は既存の `bot_request` を使う。[Bridge の保存先](../packages/bridge/src/workers/worker-store.ts)は `~/.ccpocket/workers.json`（`SOZORO_WORKERS_FILE` で変更可。`SOZORO_BOTS_DIR` を指定した場合はその中）。旧 Bridge 用に、Codex と Antigravity の値は `~/.ccpocket/bots/state.json` の `workerDefaults` にも写す。起動時に版が新しい方を採るので、旧 Bridge で保存した値も引き継ぐ。レジストリの版は1のままで、旧データの未設定時は両プロバイダーとも空文字、共通設定の版は0として読む。Bot のプロフィールやその版に共通値を複製しない。
-  - `list` は `workerDefaults` を返す。更新には `op: "setWorkerDefaults"` と `workerDefaults` を送り、読み込み時の `version` と `codex` / `antigravity` の `model`・`effort`・`permissionMode` をすべて含める。`claude` と `autoCloseWorkers` は省略でき、省略すると保存済みの値を保つ。`op: "workerDefaults"` は共通設定だけを返す。この2つの操作は Bot 機能がオフでも使える。全権限への変更には確認済みの `confirmFullAccess: true` も必要。別プロバイダーの権限、未対応モデル・推論強度、欠けた項目を拒否する。保存に成功したら版を1増やした内容を返し、`bot_update`（`botId: ""`、`reason: "worker_defaults"`）で全端末に一覧の再取得を促す。
+  - `list` は `workerDefaults` を返す。更新には `op: "setWorkerDefaults"` と `workerDefaults` を送り、読み込み時の `version` と `codex` / `antigravity` の `model`・`effort`・`permissionMode` をすべて含める。`claude`・`copilot`・`autoCloseWorkers` は省略でき、省略すると保存済みの値を保つ。`op: "workerDefaults"` は共通設定だけを返す。この2つの操作は Bot 機能がオフでも使える。全権限への変更には確認済みの `confirmFullAccess: true` も必要。別プロバイダーの権限、未対応モデル・推論強度、欠けた項目を拒否する。保存に成功したら版を1増やした内容を返し、`bot_update`（`botId: ""`、`reason: "worker_defaults"`）で全端末に一覧の再取得を促す。
   - `create` / `update` も編集開始時の `workerDefaultsVersion` を送る。共通設定を編集中にほかの端末で更新されたら、どちらの画面でも `version_conflict` として保存を止める。共通設定に未対応の旧 Bridge には追加の項目・操作を送らず更新を案内する。旧アプリが版を送らない場合、Full access・Bypass All・Accept Edits を意図せず継承する新規作成と個別権限の解除を拒否する。
 - `bot_claude_workers_v1` があるときだけ、Claude のワーカーの起動・設定をアプリに表示し、`workerSettings.claude` と `workerDefaults.claude` を送る（`model` / `effort` / `permissionMode`：`default` / `acceptEdits` / `auto` / `bypassPermissions`）。旧アプリから省略された場合は保存済みの値を保つ。Bot 機能がオフでも広告する。
   - Claude の会話を1ターンだけ共有する操作は廃止した。Bridge は旧アプリの `shareClaude` を受け付けて無視する。旧 Bridge に接続した新アプリでは Claude のセッションを共有できず、通話の対象からも外す。

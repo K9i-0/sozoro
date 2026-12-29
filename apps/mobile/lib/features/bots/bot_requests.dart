@@ -6,7 +6,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../models/messages.dart' show Provider;
 import '../../services/bridge_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/provider_style.dart';
@@ -397,6 +396,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
   void _confirmSelection({
     required BotProject? project,
     required BotSource? target,
+    required String provider,
     required String kind,
   }) {
     final BotInstructionTarget selected;
@@ -406,7 +406,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
         projectId: p.id,
         projectName: p.name,
         roots: List<String>.unmodifiable(p.roots),
-        provider: _provider,
+        provider: provider,
         useWorktree: _worktree,
       );
     } else {
@@ -425,6 +425,16 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
     final state = context.watch<BotCubit>().state;
     final thread = state.threads[widget.thread.bot.id] ?? widget.thread;
     final projects = state.assigned(thread.bot);
+    // A bot can still run on an agent that no new work should go to.
+    final offered = [
+      for (final provider in offeredBotProviders(
+        context,
+        state.workerProviders,
+        inUse: (_) => false,
+      ))
+        provider.value,
+    ];
+    final provider = offered.contains(_provider) ? _provider : offered.first;
     final matchedProject = projects
         .where(
           (p) => p.id == _project?.id && listEquals(p.roots, _project?.roots),
@@ -529,10 +539,8 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
                 ),
               BotSection(l.botProvider),
               BotProviderSelector(
-                value: _provider,
-                claude:
-                    state.canUseClaudeWorkers ||
-                    _provider == Provider.claude.value,
+                value: provider,
+                providers: state.workerProviders,
                 onChanged: (value) => setState(() => _provider = value),
               ),
               SwitchListTile.adaptive(
@@ -685,6 +693,7 @@ class _BotTargetPickerSheetState extends State<BotTargetPickerSheet> {
                   : () => _confirmSelection(
                       project: matchedProject,
                       target: target,
+                      provider: provider,
                       kind: kind!,
                     ),
               icon: Icon(
@@ -1137,9 +1146,7 @@ class BotRequestCard extends StatelessWidget {
         !op.live &&
         resumeConvId != null &&
         resumeProjectId != null &&
-        (resumeProvider == 'codex' ||
-            resumeProvider == 'antigravity' ||
-            (resumeProvider == 'claude' && state.canUseClaudeWorkers)) &&
+        state.workerProviders.any((p) => p.value == resumeProvider) &&
         state.assigned(thread.bot).any((p) => p.id == resumeProjectId);
     final id = thread.bot.id;
     final watch = thread.watches.where((w) => w.id == a['watchId']).firstOrNull;
@@ -1206,7 +1213,9 @@ class BotRequestCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             if (op.proposed && op.providerReview)
-              Text('Antigravity · ${l.autoReviewEscalatedFallback}'),
+              Text(
+                '${thread.bot.providerName} · ${l.autoReviewEscalatedFallback}',
+              ),
             if (op.kind == 'project')
               _ProjectChange(action: a)
             else if (op.kind == 'schedule' && a['schedule'] is BotJson)

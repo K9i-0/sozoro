@@ -16,7 +16,7 @@ describe("ACP provider registry", () => {
       expect(isProvider(provider)).toBe(true);
       expect(isAcpProvider(provider)).toBe(provider !== "claude" && provider !== "codex");
     }
-    expect(PROVIDERS.filter(isWorkerProvider).sort()).toEqual(["antigravity", "claude", "codex"]);
+    expect(PROVIDERS.filter(isWorkerProvider).sort()).toEqual(["antigravity", "claude", "codex", "copilot"]);
     expect(isWorkerProvider("constructor")).toBe(false);
   });
 

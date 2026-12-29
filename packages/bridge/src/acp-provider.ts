@@ -31,7 +31,7 @@ export interface AcpStartOptions {
   additionalDirectories?: string[];
   /** Only the Bridge can supply a relay. Never copy this from a client. */
   sessionToolServer?: SessionToolServerSpec;
-  /** Optional context prepended once to the first prompt (e.g. worker policy). */
+  /** Optional context sent once with the first prompt (e.g. worker policy). */
   initialContext?: string;
 }
 
@@ -63,6 +63,8 @@ export interface AcpProcessEvents {
   status: [ProcessStatus];
   exit: [number | null];
   input_ready: [];
+  /** A turn ended, but input that waited has started the next one already. */
+  turn_followed: [];
   usage_limit: [retryAt?: number];
   title: [string];
   background_wait_changed: [];
@@ -109,7 +111,6 @@ export interface AcpSessionProcess {
   interrupt(): void;
   flushPendingOutput(): void;
   sendInput(text: string, images?: Images, attachments?: MediaAttachmentInput[]): boolean;
-  steerWorkerImages(text: string, images: Images): Promise<boolean> | undefined;
   getPendingPermissions(): Array<{
     toolUseId: string;
     toolName: string;
@@ -137,4 +138,9 @@ export interface AcpRecentSession {
   projectPath: string;
   modified: string;
   name?: string;
+  summary?: string;
+  firstPrompt?: string;
+  lastPrompt?: string;
+  /** Where the session runs when that is not the project itself. */
+  resumeCwd?: string;
 }

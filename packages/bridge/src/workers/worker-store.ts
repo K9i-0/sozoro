@@ -3,17 +3,18 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import {
+  copilotWorkerSettings,
   type SharedWorkerDefaults,
   requireBot,
   sharedWorkerDefaultsSchema,
+  WORKER_PROVIDERS,
   type WorkerDefaultsInput,
 } from "../bots/protocol.js";
 import { atomicWrite, type BotStore } from "../bots/store.js";
 import { PROVIDERS, type Provider } from "../providers.js";
 
-const provider = z.enum(["claude", "codex", "antigravity"]);
 const recordSchema = z.object({
-  provider,
+  provider: z.enum(WORKER_PROVIDERS),
   conversationId: z.string().min(1),
   name: z.string(),
   createdAt: z.number(),
@@ -25,8 +26,16 @@ const recordSchema = z.object({
 });
 const fileSchema = z.object({
   version: z.literal(1),
-  workerDefaults: sharedWorkerDefaultsSchema.optional(),
+  workerDefaults: sharedWorkerDefaultsSchema.omit({ copilot: true }).optional(),
   workers: z.array(recordSchema),
+  // Apart from the rest: a Bridge from before Copilot workers skips this, but
+  // rejects a file with an agent it does not know anywhere else.
+  copilot: z
+    .object({
+      workerDefaults: copilotWorkerSettings.required(),
+      workers: z.array(recordSchema),
+    })
+    .optional(),
 });
 
 /** A worker that another session started. Bot workers are in the bot ledger. */
@@ -48,6 +57,7 @@ export const emptyWorkerDefaults = (): SharedWorkerDefaults => ({
   claude: { model: "", effort: "", permissionMode: "" },
   codex: { model: "", effort: "", permissionMode: "" },
   antigravity: { model: "", effort: "", permissionMode: "" },
+  copilot: { model: "", effort: "", permissionMode: "" },
   autoCloseWorkers: true,
 });
 
@@ -66,8 +76,14 @@ export class WorkerStore {
     let available = true;
     try {
       const data = fileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
-      if (data.workerDefaults) this.defaults = data.workerDefaults;
-      for (const record of data.workers) this.workers.set(keyOf(record), record);
+      this.defaults = {
+        ...this.defaults,
+        ...data.workerDefaults,
+        ...(data.copilot ? { copilot: data.copilot.workerDefaults } : {}),
+      };
+      for (const record of [...data.workers, ...(data.copilot?.workers ?? [])]) {
+        this.workers.set(keyOf(record), record);
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         available = false;
@@ -134,12 +150,17 @@ export class WorkerStore {
   ): void {
     requireBot(this.available, "invalid_store");
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+    const { copilot, ...workerDefaults } = defaults;
+    const records = [...workers.values()];
+    const ofCopilot = (record: WorkerRecord) =>
+      record.provider === "copilot" || record.parent.provider === "copilot";
     atomicWrite(
       this.file,
       JSON.stringify({
         version: 1,
-        workerDefaults: defaults,
-        workers: [...workers.values()],
+        workerDefaults,
+        workers: records.filter((record) => !ofCopilot(record)),
+        copilot: { workerDefaults: copilot, workers: records.filter(ofCopilot) },
       }),
     );
     this.workers = workers;

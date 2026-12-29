@@ -7,7 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../services/bridge_service.dart';
 import '../../utils/model_filter.dart';
-import '../../widgets/antigravity_model_options_panel.dart';
+import '../../widgets/acp_model_options_panel.dart';
 import '../../widgets/codex_effort_slider.dart';
 import '../../widgets/model_picker.dart';
 import '../settings/state/settings_cubit.dart';
@@ -57,6 +57,11 @@ class _BotModelPickerState extends State<BotModelPicker> {
   bool get _codex => widget.provider == Provider.codex;
   bool get _claude => widget.provider == Provider.claude;
 
+  /// Reading the models starts the CLI, unwanted while it is turned off.
+  bool get _canRequestCatalog =>
+      _bridge.supportsProviderCatalog(widget.provider) &&
+      _bridge.offersProvider(widget.provider);
+
   /// Claude Code lists the model it uses when none is selected.
   static const _claudeDefault = 'default';
 
@@ -66,12 +71,12 @@ class _BotModelPickerState extends State<BotModelPicker> {
     if (_codex || _claude) {
       // The first session list can be replaced by the live model/list result.
       _catalog = _bridge.sessionList.listen((_) => setState(() {}));
-    } else if (widget.provider == Provider.antigravity) {
-      _catalog = _bridge.antigravityCatalogResults.listen((_) {
+    } else {
+      _catalog = _bridge.providerCatalogResultsFor(widget.provider).listen((_) {
         _timeout?.cancel();
         setState(() => _loading = false);
       });
-      if (_bridge.supportsAntigravityCatalog) _requestCatalog();
+      if (_canRequestCatalog) _requestCatalog();
     }
   }
 
@@ -81,7 +86,7 @@ class _BotModelPickerState extends State<BotModelPicker> {
     _timeout = Timer(const Duration(seconds: 20), () {
       setState(() => _loading = false);
     });
-    _bridge.requestAntigravityCatalog();
+    _bridge.requestProviderCatalog(widget.provider);
   }
 
   @override
@@ -101,12 +106,13 @@ class _BotModelPickerState extends State<BotModelPicker> {
       ];
     }
     if (model.isEmpty) return const [];
-    if (widget.provider == Provider.antigravity) {
-      final families = _bridge.antigravityCatalog?.modelOptions ?? const [];
+    if (!_codex) {
+      final families =
+          _bridge.providerCatalog(widget.provider)?.modelOptions ?? const [];
       final family = families.where((o) => o.id == model).firstOrNull;
-      return sortAntigravityThoughtLevels(family?.thoughtLevels ?? const []);
+      return sortAcpThoughtLevels(family?.thoughtLevels ?? const []);
     }
-    if (!_codex || _bridge.codexFallbackEffortModels.contains(model)) {
+    if (_bridge.codexFallbackEffortModels.contains(model)) {
       return const [];
     }
     final levels = _bridge.codexModelReasoningEfforts[model] ?? const [];
@@ -142,10 +148,6 @@ class _BotModelPickerState extends State<BotModelPicker> {
     final l = AppLocalizations.of(context);
     final settings =
         context.watch<SettingsCubit?>()?.state ?? const SettingsState();
-    final agy = widget.provider == Provider.antigravity
-        ? _bridge.antigravityCatalog
-        : null;
-    final families = agy?.modelOptions ?? const [];
     final names = <String, String>{
       if (_codex)
         for (final id
@@ -157,10 +159,10 @@ class _BotModelPickerState extends State<BotModelPicker> {
         for (final id in _bridge.claudeModels) id: id,
         for (final option in _bridge.claudeModelOptions)
           option.value: option.label,
-      } else if (families.isNotEmpty)
-        for (final option in families) option.id: option.name
-      else
-        for (final option in agy?.models ?? const <AntigravityModel>[])
+      } else
+        for (final option
+            in _bridge.providerCatalog(widget.provider)?.selectableModels ??
+                const <AcpModelOption>[])
           option.id: option.name,
     };
     final shared = widget.inherited;
@@ -198,9 +200,7 @@ class _BotModelPickerState extends State<BotModelPicker> {
     String effortLabel(String id) {
       if (_codex) return ReasoningEffort.fromValue(id).label;
       if (_claude) return claudeEffortByValue(id)?.label ?? id;
-      return widget.provider == Provider.antigravity
-          ? antigravityThoughtLevelLabel(id)
-          : id;
+      return acpThoughtLevelLabel(id);
     }
 
     Widget row(
@@ -248,16 +248,13 @@ class _BotModelPickerState extends State<BotModelPicker> {
       );
     }
 
-    final canRequestCatalog =
-        widget.provider == Provider.antigravity &&
-        _bridge.supportsAntigravityCatalog;
     final String? hint;
     if (models.isNotEmpty) {
       hint = widget.canSetEffort ? null : l.botEffortUpdate;
     } else if (_loading) {
       hint = l.settingsEnabledModelsLoading;
     } else {
-      hint = _claude || canRequestCatalog ? l.botModelsFailed : l.botUpdate;
+      hint = _claude || _canRequestCatalog ? l.botModelsFailed : l.botUpdate;
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,7 +315,7 @@ class _BotModelPickerState extends State<BotModelPicker> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-                if (models.isEmpty && !_loading && canRequestCatalog)
+                if (models.isEmpty && !_loading && _canRequestCatalog)
                   TextButton(
                     onPressed: () => setState(_requestCatalog),
                     child: Text(l.retry),

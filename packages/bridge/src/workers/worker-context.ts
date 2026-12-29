@@ -1,12 +1,13 @@
 import type { BotWorkerSettings, WorkerProvider } from "../bots/protocol.js";
-import { BotError, requireBot } from "../bots/protocol.js";
+import { BotError, requireBot, WORKER_PROVIDERS } from "../bots/protocol.js";
+import { cachedCopilotCatalog } from "../copilot-sessions.js";
+import { copilotUsage } from "../copilot-usage.js";
 import { fetchAllUsage, type UsageInfo } from "../usage.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import {
   formatWorkerContextText,
   parseProviderListArg,
   WORKER_AUTONOMY_VALUES,
-  WORKER_PROVIDERS,
   type WorkerAutonomy,
   type WorkerContextProviderCatalog,
   type WorkerPolicyScopeKind,
@@ -69,10 +70,12 @@ export async function buildWorkerContext(
     botId: options.botId,
   });
   const defaults = server.workerStore.defaults;
-  const agyCatalog = server.cachedAntigravityCatalog();
   const disabledSet = new Set<WorkerProvider>(resolved.disabledProviders);
 
-  const providers: WorkerContextProviderCatalog[] = WORKER_PROVIDERS.map(
+  const offered = WORKER_PROVIDERS.filter(
+    (provider) => provider !== "copilot" || server.isAcpAvailable(provider),
+  );
+  const providers: WorkerContextProviderCatalog[] = offered.map(
     (provider) => {
       const own = options.botWorkerSettings?.[provider];
       const shared = defaults[provider];
@@ -83,10 +86,14 @@ export async function buildWorkerContext(
         models = server.claudeModels.filter((m) => m && m !== "default");
       } else if (provider === "codex") {
         models = [...server.codexModels];
-      } else if (provider === "antigravity") {
+      } else {
+        const catalog =
+          provider === "copilot"
+            ? cachedCopilotCatalog(server)
+            : server.cachedAntigravityCatalog();
         models = (
-          agyCatalog?.modelOptions?.map((m) => m.id) ??
-          agyCatalog?.models?.map((m) => m.id) ??
+          catalog?.modelOptions?.map((m) => m.id) ??
+          catalog?.models?.map((m) => m.id) ??
           []
         ).filter(Boolean);
       }
@@ -100,8 +107,11 @@ export async function buildWorkerContext(
     },
   );
 
+  // Copilot's is only what an app with Copilot turned on has asked for.
   const usage =
-    options.includeUsage !== false ? await getCachedUsage(server) : undefined;
+    options.includeUsage !== false
+      ? [...(await getCachedUsage(server)), ...copilotUsage(server).recent]
+      : undefined;
 
   return formatWorkerContextText({
     resolved,

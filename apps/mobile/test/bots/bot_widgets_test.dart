@@ -119,6 +119,8 @@ class _CatalogBridge extends BridgeService {
   final responses = StreamController<FileContentMessage>.broadcast();
   bool online = false;
   @override
+  bool offersProvider(Provider provider) => true;
+  @override
   bool get isConnected => online;
   @override
   Stream<FileContentMessage> get fileContent => responses.stream;

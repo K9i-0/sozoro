@@ -15,7 +15,7 @@ import {
 
 /**
  * Serves the session tools to agent CLIs that can only start an MCP server
- * as a child process (Antigravity). The child is `relay/session-tools-relay.mjs`;
+ * as a child process (the ACP agents). The child is `relay/session-tools-relay.mjs`;
  * it calls back here over loopback HTTP with the token of its session.
  *
  * The server is its own listener on 127.0.0.1 with a random port, apart from
@@ -27,7 +27,10 @@ export interface SessionToolServerSpec {
   command: string;
   args: string[];
   env: Array<{ name: string; value: string }>;
+  /** The tools an agent may call without the user being asked. */
   toolNames: string[];
+  /** The others. */
+  reviewedToolNames?: string[];
 }
 
 const RELAY_SCRIPT = fileURLToPath(

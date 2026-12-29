@@ -4,11 +4,12 @@ import type { Provider } from "../parser.js";
 const id = z.string().min(1).max(128);
 const botId = z.uuid();
 /** What a bot itself runs on. */
-const provider = z.enum(["antigravity", "codex"]);
+const provider = z.enum(["antigravity", "codex", "copilot"]);
 /** What a bot can start, resume and message. */
-const workerProvider = z.enum(["antigravity", "codex", "claude"]);
+const workerProvider = z.enum(["claude", "codex", "antigravity", "copilot"]);
 /** Registering a new CLI does not authorize it to run as a worker. */
 export type WorkerProvider = z.infer<typeof workerProvider>;
+export const WORKER_PROVIDERS = workerProvider.options;
 export function isWorkerProvider(value: unknown): value is WorkerProvider {
   return workerProvider.options.some((provider) => provider === value);
 }
@@ -48,8 +49,16 @@ const claudeWorkerSettings = z.strictObject({
   effort: z.string().trim().max(64).optional(),
   permissionMode: claudeWorkerPermissionMode.optional(),
 });
+// Copilot has no mode that accepts edits only.
+const copilotWorkerPermissionMode = z.enum(["", "default", "auto", "bypassPermissions"]);
+export const copilotWorkerSettings = z.strictObject({
+  model: z.string().trim().max(160).optional(),
+  effort: z.string().trim().max(64).optional(),
+  permissionMode: copilotWorkerPermissionMode.optional(),
+});
 const workerSettings = z.strictObject({
   claude: claudeWorkerSettings.optional(),
+  copilot: copilotWorkerSettings.optional(),
   codex: codexWorkerSettings.optional(),
   antigravity: antigravityWorkerSettings.optional(),
 });
@@ -64,12 +73,13 @@ export type BotWorkerDefaults = z.infer<typeof workerDefaultsSchema>;
 /** What bots and sessions share, saved in `workers.json`. */
 export const sharedWorkerDefaultsSchema = workerDefaultsSchema.extend({
   claude: claudeWorkerSettings.required(),
+  copilot: copilotWorkerSettings.required(),
   autoCloseWorkers: z.boolean(),
 });
 export type SharedWorkerDefaults = z.infer<typeof sharedWorkerDefaultsSchema>;
-/** Apps from before Claude workers leave the newer fields out. */
+/** Apps from before Claude or Copilot workers leave the newer fields out. */
 export const workerDefaultsInputSchema = sharedWorkerDefaultsSchema.partial({
-  claude: true, autoCloseWorkers: true,
+  claude: true, copilot: true, autoCloseWorkers: true,
 });
 export type WorkerDefaultsInput = z.infer<typeof workerDefaultsInputSchema>;
 const config = z.strictObject({
@@ -273,6 +283,7 @@ export type BotPermissionMode = "autoReview" | "fullAccess" | "auto" | "bypassPe
 export type CodexWorkerPermissionMode = "default" | "autoReview" | "fullAccess";
 export type AntigravityWorkerPermissionMode = "default" | "acceptEdits" | "auto" | "bypassPermissions";
 export type ClaudeWorkerPermissionMode = "default" | "acceptEdits" | "auto" | "bypassPermissions";
+export type CopilotWorkerPermissionMode = "default" | "auto" | "bypassPermissions";
 export interface BotWorkerSettings {
   claude?: {
     model?: string;
@@ -288,6 +299,11 @@ export interface BotWorkerSettings {
     model?: string;
     effort?: string;
     permissionMode?: AntigravityWorkerPermissionMode;
+  };
+  copilot?: {
+    model?: string;
+    effort?: string;
+    permissionMode?: CopilotWorkerPermissionMode;
   };
 }
 export type BotAction = z.infer<typeof actionSpec>;

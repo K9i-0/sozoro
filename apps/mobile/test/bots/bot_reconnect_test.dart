@@ -52,6 +52,7 @@ class _Fixture {
     bool supportsBots = true,
     bool correlation = false,
     bool claudeWorkers = false,
+    bool copilot = false,
   }) {
     peer.sendText(
       jsonEncode({
@@ -63,6 +64,7 @@ class _Fixture {
           if (supportsBots && id == 'home') 'bot_worker_defaults_v1',
           if (claudeWorkers && !supportsBots) 'bot_worker_defaults_v1',
           if (claudeWorkers) 'bot_claude_workers_v1',
+          if (copilot) 'copilot_sozoro_tools_v1',
           if (correlation) 'project_request_correlation_v1',
         ],
         'sessions': [],
@@ -224,13 +226,21 @@ void main() {
         await f.mount(tester, settings: true);
         f.cubit.setDisplay(BotDisplay.hidden);
         await tester.pump();
-        f.announce(supportsBots: supportsBots, claudeWorkers: true);
+        f.announce(
+          supportsBots: supportsBots,
+          claudeWorkers: true,
+          copilot: true,
+        );
         await tester.pumpAndSettle();
+        expect(f.cubit.state.canUseCopilot, isTrue);
         final tile = find.byKey(const ValueKey('bot_worker_defaults'));
         await tester.tap(tile);
         await tester.pump();
         final shared = {
-          ...BotWorkerSettings.empty.toDefaultsJson(3, claude: true),
+          ...BotWorkerSettings.empty.toDefaultsJson(
+            3,
+            f.cubit.state.workerProviders,
+          ),
           'autoCloseWorkers': true,
         };
         f.reply('workerDefaults', {'workerDefaults': shared});

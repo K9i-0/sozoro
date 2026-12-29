@@ -186,10 +186,21 @@ class BridgeService implements BridgeServiceBase {
   /// sessions can still be prepared.
   Set<String> _lastProtocolCapabilities = const {};
 
-  Set<String> get botCapabilities => {
-    for (final flag in _protocolCapabilities)
-      if (flag == 'bots_v1' || flag.startsWith('bot_')) flag,
-  };
+  /// Includes the CLIs that can use the tools a bot and its workers need.
+  Set<String> get botCapabilities {
+    final agents = {
+      for (final provider in Provider.optional)
+        ?provider.featureCapabilities[ProviderFeature.sozoroTools],
+    };
+    return {
+      for (final flag in _protocolCapabilities)
+        if (flag == 'bots_v1' ||
+            flag.startsWith('bot_') ||
+            agents.contains(flag))
+          flag,
+    };
+  }
+
   String? _promptHistoryBridgeId;
   final Map<String, String> _knownBridgeIdsByTarget = {};
   UsageResultMessage? _lastUsageResult;

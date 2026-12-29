@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { AntigravityProcess } from "../antigravity-process.js";
 import { CodexProcess } from "../codex-process.js";
+import { CopilotProcess } from "../copilot-process.js";
 import type { BotRecord } from "./protocol.js";
 import { INSTRUCTIONS, ProviderAgent, startBotCodex, TOOL_VERSION } from "./provider.js";
 import { botTools } from "./tools.js";
@@ -294,4 +295,86 @@ it("applies Antigravity Bypass All to chat and schedule reports while keeping re
   vi.spyOn(AntigravityProcess.prototype, "permissionMode", "get").mockReturnValue("default");
   await expect(restricted.run()).resolves.toBe("ok");
   expect(restricted.start.mock.calls.at(-1)?.[1]).toMatchObject({ permissionMode: "default" });
+});
+
+function copilotFixture(overrides: Partial<BotRecord> = {}, ephemeral = false, restricted = ephemeral) {
+  const { agent } = fixture({ provider: "copilot", model: "gpt", ...overrides }, ephemeral, restricted);
+  const proto = CopilotProcess.prototype;
+  const isolated: boolean[] = [];
+  const start = vi.spyOn(proto, "start").mockImplementation(function (this: CopilotProcess) {
+    isolated.push((this as unknown as { onlySessionTools: boolean }).onlySessionTools);
+  });
+  vi.spyOn(proto, "waitUntilReady").mockResolvedValue(undefined);
+  vi.spyOn(proto, "sessionId", "get").mockReturnValue("original");
+  vi.spyOn(proto, "isWaitingForInput", "get").mockReturnValue(true);
+  const settings = vi.spyOn(proto, "settings", "get").mockReturnValue({
+    model: "gpt", baseModel: "gpt", thoughtLevel: "low", thoughtLevels: ["low", "high"],
+    models: [], modelOptions: [], permissionModes: [],
+  });
+  const mode = vi.spyOn(proto, "permissionMode", "get").mockReturnValue("auto");
+  const reject = vi.spyOn(proto, "reject").mockReturnValue(true);
+  const reply = (...messages: object[]) => vi.spyOn(proto, "sendInput").mockImplementation(function (this: CopilotProcess) {
+    for (const message of messages) this.emit("message", message as never);
+    return true;
+  });
+  const input = reply({ type: "result", subtype: "success", result: "ok" });
+  return { agent, start, isolated, input, mode, settings, reject, reply, run: (host = {}) => agent.run("test", { definitions: reportDefinitions, call: vi.fn(), ...host }) };
+}
+
+it("runs a Copilot bot in its assisted mode and reviews schedules", async () => {
+  const { start, isolated, run } = copilotFixture({ effort: "low" });
+  await expect(run()).resolves.toBe("ok");
+  expect(start.mock.calls[0][1]).toMatchObject({
+    sessionId: "original", model: "gpt", thoughtLevel: "low", permissionMode: "auto",
+    sessionToolServer: { toolNames: ["start_session", "list_sessions"], reviewedToolNames: ["propose_schedule"] },
+  });
+  expect(isolated).toEqual([false]);
+});
+
+it("starts no Copilot bot that would ask for less than it should", async () => {
+  const { input, mode, run } = copilotFixture();
+  mode.mockReturnValue("default");
+  await expect(run()).rejects.toThrow("auto_unavailable");
+  expect(input).not.toHaveBeenCalled();
+});
+
+it("gives a Copilot bot that reads reports its own tools only", async () => {
+  const { start, isolated, run } = copilotFixture({}, true);
+  await expect(run()).resolves.toBe("ok");
+  expect(isolated).toEqual([true]);
+  expect(start.mock.calls[0][1]).toMatchObject({ sessionId: undefined, permissionMode: "default" });
+});
+
+it("puts back the model and level a Copilot conversation starts with", async () => {
+  const { start, isolated, run } = copilotFixture({ restoreModelDefaults: true });
+  await expect(run()).resolves.toBe("ok");
+  expect(isolated).toEqual([true, false]);
+  expect(start.mock.calls[0][1]).toEqual({ model: "gpt", permissionMode: "default" });
+  expect(start.mock.calls[1][1]).toMatchObject({ sessionId: "original", model: "gpt", thoughtLevel: "low" });
+});
+
+it("does not start when Copilot keeps the level that should be put back", async () => {
+  const { input, settings, run } = copilotFixture({ restoreModelDefaults: true });
+  // The conversation still has the level the bot had before.
+  const fresh = settings();
+  settings.mockReturnValueOnce(fresh).mockReturnValue({ ...fresh, thoughtLevel: "high" });
+  await expect(run()).rejects.toThrow("unsupported_effort");
+  expect(input).not.toHaveBeenCalled();
+});
+
+it("leaves to the user what Copilot did not approve itself", async () => {
+  const asks = { type: "permission_request", toolName: "mcp__sozoro__propose_schedule", toolUseId: "p", input: { name: "Daily" } };
+  // A denial ends the turn of Copilot.
+  const ended = { type: "result", subtype: "interrupted" };
+  const { mode, reject, reply, run } = copilotFixture();
+  const onScheduleEscalation = vi.fn();
+  reply(asks, ended);
+  await expect(run({ onScheduleEscalation })).resolves.toBe("");
+  expect(onScheduleEscalation).toHaveBeenCalledExactlyOnceWith({ name: "Daily" });
+  expect(reject).toHaveBeenCalledWith("p");
+
+  mode.mockReturnValue("auto");
+  reply({ ...asks, toolName: "Bash" }, ended);
+  await expect(run({ onScheduleEscalation })).rejects.toThrow("provider_review_required");
+  expect(onScheduleEscalation).toHaveBeenCalledOnce();
 });

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
+import { isAcpProvider } from "../acp-provider-registry.js";
 import { hasSavedWorkerTurn } from "../bots/past-sessions.js";
 import { BotError, isWorkerProvider, type WorkerProvider } from "../bots/protocol.js";
 import {
@@ -8,6 +9,7 @@ import {
   modelForEffort,
   settleClaudeAutoMode,
   verifyLaunchedWorker,
+  workerCatalog,
 } from "../bots/worker-settings.js";
 import type { Provider } from "../parser.js";
 import { resolvePlatformPath } from "../path-utils.js";
@@ -50,6 +52,7 @@ const DEFAULT_PERMISSION_MODES: Record<WorkerProvider, string> = {
   claude: "auto",
   codex: "autoReview",
   antigravity: "auto",
+  copilot: "auto",
 };
 
 /** An error whose text is meant for the agent that called the tool. */
@@ -272,7 +275,7 @@ export class SessionWorkers implements SessionWorkerHost {
       text(args.effort),
       place.projectPath,
     );
-    if (provider === "antigravity") await manager.prepareWorkerRelay();
+    if (isAcpProvider(provider)) await manager.prepareWorkerRelay();
     check(manager.get(parentId) === parent, "This session was stopped.");
 
     const session = await this.launch(this.server, {
@@ -418,8 +421,8 @@ export class SessionWorkers implements SessionWorkerHost {
     projectPath: string,
   ): Promise<{ efforts: string[] | undefined; models: string[] }> {
     const { server } = this;
-    if (provider === "antigravity") {
-      const catalog = await server.antigravityCatalog().catch(() => undefined);
+    if (isAcpProvider(provider)) {
+      const catalog = await workerCatalog(server, provider);
       return {
         efforts: botModelEfforts(server, provider, model, catalog),
         models: (catalog?.modelOptions.length ? catalog.modelOptions : (catalog?.models ?? []))
@@ -794,7 +797,7 @@ function providerOf(value: unknown): WorkerProvider {
   const provider = text(value)?.toLowerCase();
   check(
     isWorkerProvider(provider),
-    'Give "claude", "codex" or "antigravity" as "provider".',
+    'Give "claude", "codex", "antigravity" or "copilot" as "provider".',
   );
   return provider;
 }

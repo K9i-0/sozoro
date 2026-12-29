@@ -821,7 +821,7 @@ export type ClientMessage =
       version: number;
       scope: "global" | "project" | "bot";
       scopeKey?: string;
-      disabledProviders?: Array<"claude" | "codex" | "antigravity">;
+      disabledProviders?: Array<"claude" | "codex" | "antigravity" | "copilot">;
       autonomy?: "default" | "proactive" | "on_request";
       rules?: Array<{ id?: string; text: string }>;
     }
@@ -3332,7 +3332,11 @@ export function parseClientMessage(data: string): ClientMessage | null {
           msg.disabledProviders !== undefined &&
           (!Array.isArray(msg.disabledProviders) ||
             !msg.disabledProviders.every(
-              (p) => p === "claude" || p === "codex" || p === "antigravity",
+              (p) =>
+                p === "claude" ||
+                p === "codex" ||
+                p === "antigravity" ||
+                p === "copilot",
             ))
         )
           return null;

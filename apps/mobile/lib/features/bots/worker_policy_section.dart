@@ -226,7 +226,22 @@ class _WorkerPolicyProvidersSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const providers = [Provider.claude, Provider.codex, Provider.antigravity];
+    final canUseCopilot =
+        context.read<BridgeService?>()?.providerSupports(
+          Provider.copilot,
+          ProviderFeature.sozoroTools,
+        ) ??
+        false;
+    final providers = [
+      Provider.claude,
+      Provider.codex,
+      Provider.antigravity,
+      // A block stays visible, so that it can be removed.
+      ...offeredBotProviders(context, [
+        if (canUseCopilot || disabled.contains(Provider.copilot))
+          Provider.copilot,
+      ], inUse: disabled.contains),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

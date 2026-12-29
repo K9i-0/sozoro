@@ -227,7 +227,7 @@ class _BotEditorState extends State<BotEditor> {
             if (cubit.state.canConfigurePermissions) ...{
               'permissionMode': _permissionMode,
               'workerSettings': _workerSettings.toJson(
-                claude: cubit.state.canUseClaudeWorkers,
+                cubit.state.workerProviders,
               ),
             },
             if (cubit.state.canSetPersona) 'persona': _persona.text.trim(),
@@ -474,6 +474,7 @@ class _BotEditorState extends State<BotEditor> {
                         if (bot == null)
                           BotProviderSelector(
                             value: _provider,
+                            providers: state.botProviders,
                             onChanged: (provider) => setState(() {
                               _provider = provider;
                               _model = '';
@@ -611,7 +612,7 @@ class _BotEditorState extends State<BotEditor> {
                             workerDefaults: state.workerDefaults?.settings,
                             savedWorkerSettings: bot?.workerSettings,
                             canSetEffort: state.canSetEffort,
-                            canUseClaude: state.canUseClaudeWorkers,
+                            workerProviders: state.workerProviders,
                             enabled: enabled,
                             onBotPermissionChanged: (mode) => setState(() {
                               _permissionMode = mode;

@@ -27,7 +27,7 @@
 各スコープは以下を持つ。
 
 - **構造化フィールド（ハード制約・Bridge 側で強制）**
-  - `disabledProviders`: `("claude" | "codex" | "antigravity")[]` — `start_worker` / `start_session` 実行時に該当プロバイダーを拒否する。マージ時は上位スコープとの和集合をとる。
+  - `disabledProviders`: `("claude" | "codex" | "antigravity" | "copilot")[]` — `start_worker` / `start_session` 実行時に該当プロバイダーを拒否する。マージ時は上位スコープとの和集合をとる。
   - `autonomy`: `"default" | "proactive" | "on_request"` — 最も具体的なスコープの非 `"default"` 値を採用する。
 - **自然言語ルール（ソフト方針）**
   - `rules`: `{ id: string, text: string, updatedAt: number }[]`（1件最大 500 文字、1スコープ最大 32 件）。マージ時は `global` → `project` → `bot` の順にスコープ付きで提示し、下位スコープ優先であることを明示する。
@@ -44,7 +44,7 @@
   - 会話でユーザーが伝えた好みを `global` / `project` / `bot` スコープへ保存・置換・削除する。
   - **安全ガード**: ユーザーの直接発言ターンでのみ許可する。他セッションからの配送メッセージ処理中、ワーカー返信の要約中、スケジュール実行中、およびワーカーセッションからは拒否する。シークレットや権限昇格・プロンプトインジェクションの典型表現を検査する。
 - **Bot の `start_session` 拡張**
-  - 任意引数 `model` と `effort` を追加し、通常セッションの `start_worker` と同じくタスク単位でモデル・推論強度を使い分けられるようにする。権限モードは従来どおり設定から解決し、ツール引数では変更できない。`TOOL_VERSION` を 16 へ更新する。
+  - 任意引数 `model` と `effort` を追加し、通常セッションの `start_worker` と同じくタスク単位でモデル・推論強度を使い分けられるようにする。権限モードは従来どおり設定から解決し、ツール引数では変更できない。`TOOL_VERSION` を 16 へ更新する（Copilot 対応で 17）。
 
 ## Sozoro 起動セッションと Bot への注入
 
@@ -54,6 +54,7 @@
 - **通常セッション（Claude）**: `SdkProcess` の `systemPrompt: { type: "preset", preset: "claude_code", append }` に追記する。
 - **通常セッション（Codex）**: `CodexProcess` の `thread/start` パラメータ `developerInstructions` に注入する。
 - **通常セッション（Antigravity）**: ACP に `developerInstructions` が無いため、初回ターンのプロンプト先頭にシステムコンテキストブロックとして前置する（履歴の `user_input` にはユーザー原文を保持する）。
+- **通常セッション（Copilot）**: 最初のプロンプトの末尾にテキストブロックとして付ける（Copilot は先頭をタイトルに使うため）。Bridge は履歴とタイトルからこのブロックを取り除く。Copilot のターミナル画面には表示される。モデルに届かないスラッシュコマンドには付けない。
 
 ## WebSocket プロトコルと互換性
 
@@ -62,3 +63,4 @@
   - `get_worker_policy`: 現在の全スコープのポリシーと `version` を `worker_policy_result` で返す。
   - `set_worker_policy`: 楽観ロック（`version`）付きで指定スコープを更新し、`worker_policy_result` を返しつつ全クライアントへ `worker_policy_updated` をブロードキャストする。
 - 古い Bridge（`worker_policy_v1` なし）ではアプリ側のポリシー編集セクションを非表示にする。古いアプリは `worker_policy_updated` を無視するため後方互換を保つ。
+- Copilot を禁止できるのは `copilot_sozoro_tools_v1` を広告する Bridge のみ。それより古い Bridge は `copilot` を含むポリシーファイルを読み込めず、更新するまで全スコープのポリシーを適用しない（ファイルは残る）。古い Bridge に戻す前に Copilot の禁止を解除する。古いアプリで同じスコープを保存すると、Copilot の禁止は失われる。

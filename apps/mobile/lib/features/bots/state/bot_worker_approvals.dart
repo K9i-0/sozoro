@@ -68,7 +68,7 @@ extension BotWorkerApprovals on BotCubit {
     for (final target in thread.targets) {
       if (!target.owned ||
           target.id.isEmpty ||
-          !const {'codex', 'antigravity', 'claude'}.contains(target.provider) ||
+          Provider.fromValue(target.provider) == null ||
           !bot.projectIds.contains(target.projectId)) {
         continue;
       }

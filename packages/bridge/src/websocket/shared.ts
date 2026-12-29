@@ -212,6 +212,8 @@ export const COPILOT_EXTRA_CAPABILITIES = [
   "copilot_folders_v1",
   // `git_commit` with `autoGenerate` works in Copilot sessions.
   "copilot_commit_messages_v1",
+  // Session messaging, workers and bots.
+  "copilot_sozoro_tools_v1",
 ];
 /**
  * How long a catalog read is reused. Every read opens an empty conversation

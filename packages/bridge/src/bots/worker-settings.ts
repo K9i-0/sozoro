@@ -1,4 +1,5 @@
-import type { AntigravityCatalog } from "../antigravity-process.js";
+import type { AcpCatalog } from "../acp-provider.js";
+import { acpProvider, isAcpProvider } from "../acp-provider-registry.js";
 import { normalizeCodexReasoningEffortForModel } from "../codex-process.js";
 import type { BridgeWebSocketServer } from "../websocket.js";
 import type { Provider } from "../parser.js";
@@ -13,13 +14,22 @@ export function modelForEffort(provider: Provider, model: string | undefined): s
   return model || (provider === "claude" ? "default" : undefined);
 }
 
+/** The models of an ACP agent; undefined for the others and when unreadable. */
+export async function workerCatalog(
+  server: BridgeWebSocketServer,
+  provider: Provider,
+): Promise<AcpCatalog | undefined> {
+  return isAcpProvider(provider)
+    ? acpProvider(provider).catalog(server).catch(() => undefined) : undefined;
+}
+
 /** Missing models and known models without advertised levels are distinct.
  * Never validate a bot against the synthetic levels used for manual sessions. */
 export function botModelEfforts(
   server: BridgeWebSocketServer,
   provider: Provider,
   model: string,
-  catalog?: AntigravityCatalog,
+  catalog?: AcpCatalog,
 ): string[] | undefined {
   if (provider === "claude") {
     return server.claudeModels.includes(model) ? server.claudeModelEfforts[model] ?? [] : undefined;
@@ -46,7 +56,7 @@ export function workerLaunchSettings(
   provider: WorkerProvider,
   overrides: BotWorkerSettings | undefined,
   defaults: WorkerDefaultsInput,
-  catalog?: AntigravityCatalog,
+  catalog?: AcpCatalog,
   requested?: { model?: string; effort?: string },
 ): BotWorkerSettings | undefined {
   const own = overrides?.[provider];

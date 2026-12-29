@@ -7,6 +7,7 @@ import {
   BotError,
   isWorkerProvider,
   requireBot,
+  WORKER_PROVIDERS,
   type WorkerProvider,
 } from "../bots/protocol.js";
 import { atomicWrite } from "../bots/store.js";
@@ -26,12 +27,6 @@ export function stripWorkerPolicy(text: string): string {
   return end < 0 ? text : text.slice(end + policyEnd.length);
 }
 
-export const WORKER_PROVIDERS: readonly WorkerProvider[] = [
-  "claude",
-  "codex",
-  "antigravity",
-];
-
 export const WORKER_AUTONOMY_VALUES = [
   "default",
   "proactive",
@@ -44,7 +39,7 @@ export type WorkerPolicyScopeKind = "global" | "project" | "bot";
 export const MAX_RULES_PER_SCOPE = 32;
 export const MAX_RULE_TEXT_LENGTH = 500;
 
-const workerProviderSchema = z.enum(["claude", "codex", "antigravity"]);
+const workerProviderSchema = z.enum(WORKER_PROVIDERS);
 const workerAutonomySchema = z.enum(WORKER_AUTONOMY_VALUES);
 
 const ruleSchema = z.strictObject({
@@ -54,7 +49,7 @@ const ruleSchema = z.strictObject({
 });
 
 const scopeSchema = z.strictObject({
-  disabledProviders: z.array(workerProviderSchema).max(3).default([]),
+  disabledProviders: z.array(workerProviderSchema).max(WORKER_PROVIDERS.length).default([]),
   autonomy: workerAutonomySchema.default("default"),
   rules: z.array(ruleSchema).max(MAX_RULES_PER_SCOPE).default([]),
 });
@@ -692,6 +687,11 @@ export function formatWorkerContextText(input: {
       if (u.sevenDay) {
         windows.push(
           `7d: ${Math.round(u.sevenDay.utilization)}% used${u.sevenDay.resetsAt ? ` (resets ${u.sevenDay.resetsAt})` : ""}`,
+        );
+      }
+      if (u.month) {
+        windows.push(
+          `month: ${Math.round(u.month.utilization)}% used${u.month.resetsAt ? ` (resets ${u.month.resetsAt})` : ""}`,
         );
       }
       lines.push(
