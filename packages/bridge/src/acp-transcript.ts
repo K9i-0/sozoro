@@ -91,6 +91,11 @@ function isSameToolRow(a: SessionHistoryMessage, b: SessionHistoryMessage): bool
   return callId(a) !== undefined && callId(a) === callId(b);
 }
 
+function toolCallIds(row: SessionHistoryMessage): string[] {
+  if (!Array.isArray(row.content)) return [];
+  return row.content.flatMap((block) => (block.type === "tool_use" && block.id ? [block.id] : []));
+}
+
 function advanceDigest(digest: string, text: string): string {
   return createHash("sha256").update(digest).update(text).digest("hex");
 }
@@ -137,7 +142,8 @@ export function restoreAcpTranscript(
     const text = utterance(stored[i]);
     if (text === undefined) continue;
     if (digest === evictedDigest) {
-      if (anchor < 0 || text !== utterance(retained[anchor])) return retained;
+      // Without an utterance to compare, this one came after the live rows.
+      if (anchor >= 0 && text !== utterance(retained[anchor])) return retained;
       next = i;
       break;
     }
@@ -151,5 +157,16 @@ export function restoreAcpTranscript(
   const join = anchor === 0
     ? between.length
     : between.findIndex((row) => isSameToolRow(row, retained[0]));
-  return [...stored.slice(0, end + Math.max(join, 0)), ...retained];
+  const prefix = stored.slice(0, end + Math.max(join, 0));
+  // Stored batches can span the join, even in rows without text.
+  const liveIds = new Set(retained.flatMap(toolCallIds));
+  const restored = prefix.flatMap((row): SessionHistoryMessage[] => {
+    if (!Array.isArray(row.content) || !liveIds.size) return [row];
+    const content = row.content.filter(
+      (block) => block.type !== "tool_use" || !block.id || !liveIds.has(block.id),
+    );
+    if (content.length === row.content.length) return [row];
+    return content.length ? [{ ...row, content }] : [];
+  });
+  return [...restored, ...retained];
 }

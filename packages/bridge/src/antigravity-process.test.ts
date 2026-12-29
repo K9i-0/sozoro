@@ -483,6 +483,26 @@ describe("AntigravityProcess compacted replay", () => {
       expect(ofType(messages, "context_compaction")).toHaveLength(checkpoint ? 1 : 0);
     });
 
+  it("matches the stored checkpoint and ACP replay after removing only the leading policy", async () => {
+    const prefixed = "[sozoro worker policy]\npreferences\n[/sozoro worker policy]\n\nagain";
+    const messages = await replay(
+      [{ ...log[0], content: `<USER_REQUEST>\n${prefixed}\n</USER_REQUEST>` }, ...log.slice(1)],
+      [...updates.slice(0, 3), { ...user, content: { type: "text", text: prefixed } }, ...updates.slice(4)],
+    );
+    expect(ofType(messages, "user_input").map((m) => m.text)).toEqual(["again", "again"]);
+    expect(ofType(messages, "tool_result")).toHaveLength(1);
+  });
+
+  it.each([
+    ["plain", "plain"],
+    ["[sozoro worker policy]\nunfinished", "[sozoro worker policy]\nunfinished"],
+    ["quoted [sozoro worker policy]\nx\n[/sozoro worker policy]\n\nbody", "quoted [sozoro worker policy]\nx\n[/sozoro worker policy]\n\nbody"],
+    ["[sozoro worker policy]\nx\n[/sozoro worker policy]\n\n  body\n", "  body\n"],
+  ])("preserves user content on direct replay: %s", async (text, expected) => {
+    const messages = await replay([], [{ ...user, content: { type: "text", text } }]);
+    expect(ofType(messages, "user_input").map((m) => m.text)).toEqual([expected]);
+  });
+
   it("restores the exact checkpoint within a turn and leaves the ACP tail intact", async () => {
     const messages = await replay(log, updates);
     expect(messages).toMatchObject([

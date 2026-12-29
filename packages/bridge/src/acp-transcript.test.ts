@@ -12,6 +12,20 @@ const reply = (text: string): SessionHistoryMessage => ({
 });
 
 describe("ACP transcript overflow", () => {
+  it("keeps only evicted calls in grouped rows before a retained result", () => {
+    const calls = (...ids: string[]): SessionHistoryMessage => ({
+      role: "assistant",
+      content: ids.map((id) => ({ type: "tool_use", id, name: "Read", input: {} })),
+    });
+    const start = prompt("start");
+    const result: SessionHistoryMessage = { role: "tool_result", toolUseId: "a", content: "ok" };
+    const whole = [start, calls("a"), result, calls("b"), calls("c")];
+    const live = [...whole];
+    const digest = trimAcpTranscript(live, undefined, 3);
+    const stored = [start, calls("a", "b"), calls("c"), result];
+    expect(restoreAcpTranscript(stored, live, digest!)).toEqual(whole);
+  });
+
   it("joins repeated prompts by ordered utterances even when disk and ACP group tools differently", () => {
     const tool = { type: "tool_use", id: "one", name: "Read", input: {} };
     const result: SessionHistoryMessage = { role: "tool_result", toolUseId: "one", content: "ok" };
@@ -77,6 +91,34 @@ describe("ACP transcript overflow", () => {
       const renamed = stored.map((row) => ({ ...row, toolUseId: undefined, content: row.role === "assistant" && row !== whole.at(-1) ? [] : row.content }));
       expect(restoreAcpTranscript(renamed, live, digest!)).toEqual([stored[0], ...live]);
     }
+    // The answer was stored after the live rows had been copied.
+    const live = whole.slice(0, -1);
+    const digest = trimAcpTranscript(live, undefined, 500);
+    expect(restoreAcpTranscript(whole, live, digest!)).toEqual(whole.slice(0, -1));
+  });
+
+  it("shows a call once that is stored in one row with the text before it", () => {
+    const text = { type: "text", text: "Checking" };
+    const call = (id: string) => ({ type: "tool_use", id, name: "Read", input: {} });
+    const live = [
+      { role: "user", content: "start" },
+      { role: "assistant", content: [text] },
+      ...Array.from({ length: 300 }, (_, i) => [
+        { role: "assistant", content: [call(`t${i}`)] },
+        { role: "tool_result", toolUseId: `t${i}`, content: "ok" },
+      ]).flat(),
+    ] as SessionHistoryMessage[];
+    const [start, , , ...rest] = live;
+    const stored = [
+      start,
+      { role: "assistant", content: [text, call("t0")] },
+      ...rest,
+      { role: "assistant", content: [{ type: "text", text: "Done" }] },
+    ] as SessionHistoryMessage[];
+    const whole = [...live];
+    const digest = trimAcpTranscript(live, undefined, 600);
+    expect(live[0]).toEqual(whole[2]);
+    expect(restoreAcpTranscript(stored, live, digest!)).toEqual(whole);
   });
 
   it("can restore a very long single turn, including an unflushed tail", () => {

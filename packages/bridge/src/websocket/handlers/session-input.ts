@@ -390,7 +390,8 @@ async function deliverUserInput(
   } as ServerMessage);
   const acceptedSeq = userEntry?.seq ?? session.historyRevision;
 
-  if ((session.provider === "codex" || echoInput) && userEntry) {
+  // An ACK cannot populate the sender's cache with image URLs or attachment summaries.
+  if (userEntry && (session.provider === "codex" || echoInput || images.length > 0 || attachments.length > 0)) {
     server.send(ws, {
       ...userEntry.message,
       sessionId: session.id,

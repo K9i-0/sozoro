@@ -611,11 +611,67 @@ void main() {
       expect(inHeader(find.byIcon(Icons.chevron_right)), findsNothing);
     });
 
+    testWidgets(
+      'worker pills show background work separately from the main turn',
+      (tester) async {
+        await show(tester, [
+          worker('idle'),
+          worker('tasks').copyWith(backgroundTaskCount: 2),
+          worker('agents')
+              .copyWith(backgroundTaskCount: 1, backgroundAgentCount: 1),
+          worker('both')
+              .copyWith(backgroundTaskCount: 3, backgroundAgentCount: 1),
+        ]);
+        final colors = AppTheme.darkTheme.extension<AppColors>()!;
+        Finder icon(String id, IconData data) => find.descendant(
+          of: key('worker_pill_background_$id'),
+          matching: find.byIcon(data),
+        );
+        const hub = Icons.hub_outlined;
+        const layers = Icons.layers_outlined;
+        expect(key('worker_pill_background_idle'), findsNothing);
+        expect(icon('tasks', hub), findsNothing);
+        expect(icon('agents', layers), findsNothing);
+        for (final finder in [
+          icon('tasks', layers),
+          icon('agents', hub),
+          icon('both', hub),
+          icon('both', layers),
+        ]) {
+          expect(tester.widget<Icon>(finder).color, colors.statusRunning);
+        }
+        final offset =
+            tester.getCenter(icon('both', layers)) -
+            tester.getCenter(icon('both', hub));
+        expect(offset.dx, greaterThan(0));
+        expect(offset.dy, greaterThan(0));
+        final pill = key('worker_pill_both');
+        expect(
+          tester
+              .widget<SessionStatusDot>(
+                find.descendant(
+                  of: pill,
+                  matching: find.byType(SessionStatusDot),
+                ),
+              )
+              .color,
+          colors.statusIdle,
+        );
+        final l = AppLocalizations.of(tester.element(pill));
+        final tooltip = tester.widget<Tooltip>(
+          find.ancestor(of: pill, matching: find.byType(Tooltip)).first,
+        );
+        expect(tooltip.message, contains(l.sessionCardBackgroundAgents(1)));
+        expect(tooltip.message, contains(l.sessionCardBackgroundTasks(2)));
+      },
+    );
+
     testWidgets('pills put attention, working and unseen workers first', (
       tester,
     ) async {
       final workers = [
         worker('ready1'),
+        worker('tasks').copyWith(backgroundTaskCount: 1),
         worker('background', status: 'running', background: true),
         worker('unseen'),
         worker('working1', status: 'running'),
@@ -639,6 +695,7 @@ void main() {
         'approval',
         'working1',
         'working2',
+        'tasks',
         'unseen',
         'ready1',
         'background',
@@ -791,6 +848,16 @@ void main() {
             worker('idle'),
             worker('unseen'),
             worker('running', status: 'running'),
+          ],
+          unseen: const {'unseen'},
+          expectedColor: appColors.statusRunning,
+        );
+
+        await expectSummaryColor(
+          sessions: [
+            worker('idle'),
+            worker('unseen'),
+            worker('tasks').copyWith(backgroundTaskCount: 1),
           ],
           unseen: const {'unseen'},
           expectedColor: appColors.statusRunning,
@@ -1083,6 +1150,92 @@ void main() {
         );
       },
     );
+
+    for (final prioritize in [false, true]) {
+      testWidgets('pending cards follow running cards within launch order '
+          '(pin priority $prioritize)', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        OfflinePendingAction pending(
+          String id, {
+          String? projectId,
+          bool queued = false,
+        }) => OfflinePendingAction(
+          id: id,
+          kind: queued
+              ? OfflinePendingActionKind.start
+              : OfflinePendingActionKind.resume,
+          state: queued
+              ? OfflinePendingActionState.queuedForReconnect
+              : OfflinePendingActionState.processing,
+          sessionId: queued ? null : id,
+          projectPath: '/work/$id',
+          projectId: projectId,
+          provider: 'claude',
+          createdAt: DateTime.utc(2026),
+        );
+        await tester.pumpWidget(
+          _buildHomeContent(
+            sessions: [
+              _runningSession(id: 'other'),
+              _runningSession(
+                id: 'project',
+                projectId: 'fav',
+                projectName: 'Favorite',
+              ),
+              _runningSession(id: 'pinned', claudeSessionId: 'active'),
+            ],
+            offlinePendingActions: [
+              pending('plain'),
+              pending('restore'),
+              pending('queued', projectId: 'fav', queued: true),
+              pending('path'),
+            ],
+            pinnedProjectPaths: const {'project:fav', '/work/path'},
+            pinnedSessionKeys: {
+              for (final id in ['active', 'restore'])
+                sessionPinKey(
+                  provider: 'claude',
+                  projectPath: '/work/$id',
+                  sessionId: id,
+                ),
+            },
+            prioritizePinnedRunningSessions: prioritize,
+            cubit: cubit,
+            draftService: draftService,
+            revenueCatService: revenueCatService,
+            supportBannerService: supportBannerService,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(OfflinePendingSessionCard), findsNWidgets(4));
+        final order = prioritize
+            ? [
+                'running_session_pinned',
+                'pending_session_restore',
+                'running_session_project',
+                'pending_session_queued',
+                'pending_session_path',
+                'running_session_other',
+                'pending_session_plain',
+              ]
+            : [
+                'running_session_other',
+                'running_session_project',
+                'running_session_pinned',
+                'pending_session_plain',
+                'pending_session_restore',
+                'pending_session_queued',
+                'pending_session_path',
+              ];
+        var previous = double.negativeInfinity;
+        for (final key in order) {
+          final top = tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+          expect(top, greaterThan(previous), reason: key);
+          previous = top;
+        }
+      });
+    }
 
     testWidgets('keeps running sessions in the given order unless pinned '
         'priority is on', (tester) async {

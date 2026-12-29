@@ -282,6 +282,75 @@ void main() {
         (r) => r['type'] == 'get_history_delta',
       );
       expect(deltaReq['sinceSeq'], 13);
+      send({
+        'type': 'history_delta',
+        'fromSeq': 14,
+        'toSeq': 13,
+        'messages': [],
+      });
+
+      // Older Bridges ACK media without echoing the canonical user row.
+      bridge.send(
+        ClientMessage.input(
+          'photo',
+          sessionId: 's1',
+          clientMessageId: 'media',
+          images: [
+            {'mimeType': 'image/png', 'base64': 'AQID'},
+          ],
+        ),
+      );
+      await until(() => requests.any((r) => r['type'] == 'input'));
+      send({
+        'type': 'input_ack',
+        'clientMessageId': 'media',
+        'acceptedSeq': 14,
+      });
+      send({
+        'type': 'tool_result',
+        'toolUseId': 't2',
+        'content': '',
+        'historySeq': 16,
+      });
+      await until(
+        () => bridge
+            .cachedSessionMessages('s1')
+            .whereType<ToolResultMessage>()
+            .any((m) => m.toolUseId == 't2'),
+      );
+      requests.clear();
+      bridge.requestSessionHistory('s1');
+      await until(() => requests.any((r) => r['type'] == 'get_history_delta'));
+      expect(
+        requests.lastWhere((r) => r['type'] == 'get_history_delta')['sinceSeq'],
+        13,
+      );
+      send({
+        'type': 'history_delta',
+        'fromSeq': 14,
+        'toSeq': 16,
+        'filtered': true,
+        'messages': [
+          {
+            'seq': 14,
+            'message': {
+              'type': 'user_input',
+              'text': 'photo',
+              'clientMessageId': 'media',
+              'imageCount': 1,
+            },
+          },
+        ],
+      });
+      await until(() => bridge.cachedSessionHistorySeq('s1') == 16);
+      expect(
+        bridge
+            .cachedSessionMessages('s1')
+            .whereType<UserInputMessage>()
+            .single
+            .imageCount,
+        1,
+      );
     } finally {
       bridge.dispose();
       await socket.close();

@@ -51,6 +51,8 @@ class SessionRuntimeState {
   final List<int?> _messageSeqs = [];
   int historySeq = 0;
   int cachedHistorySeq = 0;
+  final Set<int> _missingInputs = {};
+  int _coveredThrough = 0;
   bool olderHistoryAvailable = false;
   String? projectPath;
   SessionInfo? sessionContext;
@@ -101,6 +103,13 @@ class SessionRuntimeStore {
   int cachedHistorySeq(String sessionId) =>
       snapshot(sessionId).cachedHistorySeq;
 
+  void expectUserInput(String sessionId, int seq) {
+    final state = _stateFor(sessionId);
+    if (seq > state.cachedHistorySeq && !state._messageSeqs.contains(seq)) {
+      state._missingInputs.add(seq);
+    }
+  }
+
   void applyServerMessage(
     String sessionId,
     ServerMessage message, {
@@ -116,40 +125,35 @@ class SessionRuntimeStore {
           historySeq != null &&
           state.cachedHistorySeq > 0 &&
           historySeq > state.cachedHistorySeq) {
-        state.cachedHistorySeq = historySeq;
-        _advanceCachedHistorySeq(state);
+        _advanceCachedHistorySeq(state, historySeq);
       }
       return;
     }
     if (message is HistoryMessage) {
+      _clearMessages(state);
       state.olderHistoryAvailable = message.olderHistoryAvailable;
-      state._messages
-        ..clear()
-        ..addAll(message.messages.where((m) => !_shouldIgnore(m)));
-      state._messageSeqs
-        ..clear()
-        ..addAll(List<int?>.filled(state._messages.length, null));
+      state._messages.addAll(message.messages.where((m) => !_shouldIgnore(m)));
+      state._messageSeqs.addAll(
+        List<int?>.filled(state._messages.length, null),
+      );
       state.historySeq = 0;
       state.cachedHistorySeq = 0;
       _trim(state);
       return;
     }
     if (message is HistorySnapshotMessage) {
+      _clearMessages(state);
       state.olderHistoryAvailable = message.olderHistoryAvailable;
-      state._messages
-        ..clear()
-        ..addAll(
-          message.entries
-              .map((entry) => entry.message)
-              .where((m) => !_shouldIgnore(m)),
-        );
-      state._messageSeqs
-        ..clear()
-        ..addAll(
-          message.entries
-              .where((entry) => !_shouldIgnore(entry.message))
-              .map((entry) => entry.seq),
-        );
+      state._messages.addAll(
+        message.entries
+            .map((entry) => entry.message)
+            .where((m) => !_shouldIgnore(m)),
+      );
+      state._messageSeqs.addAll(
+        message.entries
+            .where((entry) => !_shouldIgnore(entry.message))
+            .map((entry) => entry.seq),
+      );
       state.historySeq = message.toSeq;
       state.cachedHistorySeq = message.toSeq;
       _trim(state);
@@ -160,13 +164,15 @@ class SessionRuntimeStore {
       if (state.cachedHistorySeq == 0 &&
           state._messages.isNotEmpty &&
           message.fromSeq <= 1) {
-        _clearMessages(state);
+        state._messages.clear();
+        state._messageSeqs.clear();
       }
       _mergeHistoryEntries(state, message.entries);
       _recordLatestSeq(state, message.toSeq);
       if (_deltaExtendsCachedHistory(previousCachedSeq, message)) {
-        state.cachedHistorySeq = message.toSeq;
-        _advanceCachedHistorySeq(state);
+        _advanceCachedHistorySeq(state, message.toSeq);
+      } else {
+        _advanceCachedHistorySeq(state, previousCachedSeq);
       }
       _trim(state);
       return;
@@ -186,10 +192,7 @@ class SessionRuntimeStore {
         (messageSeq <= state.cachedHistorySeq + 1 ||
             (allowFilteredLiveGaps && state.cachedHistorySeq > 0));
     if (canAdvanceSeq) {
-      if (messageSeq > state.cachedHistorySeq) {
-        state.cachedHistorySeq = messageSeq;
-      }
-      _advanceCachedHistorySeq(state);
+      _advanceCachedHistorySeq(state, messageSeq);
     }
     _trim(state);
   }
@@ -247,6 +250,10 @@ class SessionRuntimeStore {
     }
     target.historySeq = source.historySeq;
     target.cachedHistorySeq = source.cachedHistorySeq;
+    target._coveredThrough = source._coveredThrough;
+    target._missingInputs
+      ..clear()
+      ..addAll(source._missingInputs);
     target.projectPath ??= source.projectPath;
     target.explorerHistory = source.explorerHistory;
     _trim(target);
@@ -331,6 +338,8 @@ class SessionRuntimeStore {
   }
 
   void _clearMessages(SessionRuntimeState state) {
+    state._missingInputs.clear();
+    state._coveredThrough = 0;
     state._messages.clear();
     state._messageSeqs.clear();
   }
@@ -351,6 +360,7 @@ class SessionRuntimeStore {
     ServerMessage message,
     int? historySeq,
   ) {
+    if (message is UserInputMessage) state._missingInputs.remove(historySeq);
     final existingIndex = historySeq == null
         ? -1
         : state._messageSeqs.indexOf(historySeq);
@@ -390,9 +400,18 @@ class SessionRuntimeStore {
     }
   }
 
-  void _advanceCachedHistorySeq(SessionRuntimeState state) {
+  // Remember filtered coverage beyond a missing media row so a late echo
+  // can release the cursor even across intervening hidden tool events.
+  void _advanceCachedHistorySeq(SessionRuntimeState state, int through) {
+    if (through > state._coveredThrough) state._coveredThrough = through;
+    var limit = state._coveredThrough;
+    for (final seq in state._missingInputs) {
+      if (seq <= limit) limit = seq - 1;
+    }
+    if (limit > state.cachedHistorySeq) state.cachedHistorySeq = limit;
     var nextSeq = state.cachedHistorySeq + 1;
-    while (state._messageSeqs.contains(nextSeq)) {
+    while (!state._missingInputs.contains(nextSeq) &&
+        state._messageSeqs.contains(nextSeq)) {
       state.cachedHistorySeq = nextSeq;
       nextSeq++;
     }

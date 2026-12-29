@@ -286,8 +286,9 @@ class _WorkerSummaryBar extends StatelessWidget {
     _ when workerNeedsAttention(worker) => 0,
     SessionPrimaryStatus.needsYou => 0,
     SessionPrimaryStatus.working => 1,
-    SessionPrimaryStatus.ready when unseenSessionIds.contains(worker.id) => 2,
-    SessionPrimaryStatus.ready || SessionPrimaryStatus.waiting => 3,
+    _ when worker.backgroundTaskCount > 0 => 2,
+    SessionPrimaryStatus.ready when unseenSessionIds.contains(worker.id) => 3,
+    SessionPrimaryStatus.ready || SessionPrimaryStatus.waiting => 4,
   };
 
   @override
@@ -299,13 +300,19 @@ class _WorkerSummaryBar extends StatelessWidget {
     final pills = [...group.workers];
     mergeSort(pills, compare: (a, b) => _pillRank(a) - _pillRank(b));
     final topWorker = pills.firstOrNull;
-    final summaryColor = topWorker == null
-        ? appColors.statusIdle
-        : _workerStatusColor(
-            context,
-            topWorker,
-            unseen: unseenSessionIds.contains(topWorker.id),
-          );
+    final summaryColor = switch (topWorker) {
+      null => appColors.statusIdle,
+      _
+          when topWorker.backgroundTaskCount > 0 &&
+              !workerNeedsAttention(topWorker) &&
+              topWorker.visualStatus.primary != SessionPrimaryStatus.needsYou =>
+        appColors.statusRunning,
+      _ => _workerStatusColor(
+        context,
+        topWorker,
+        unseen: unseenSessionIds.contains(topWorker.id),
+      ),
+    };
     return Semantics(
       container: true,
       button: true,
@@ -387,7 +394,20 @@ class _WorkerPill extends StatelessWidget {
     final status = session.visualStatus;
     final statusColor = _workerStatusColor(context, session, unseen: unseen);
     final name = sessionMentionLabel(session);
-    final label = '$name · ${status.detail ?? status.label}';
+    final l = AppLocalizations.of(context);
+    final appColors = theme.extension<AppColors>()!;
+    final agents = session.backgroundAgentCount;
+    final tasks = session.backgroundTaskCount - agents;
+    final hasBackgroundWork = agents > 0 || tasks > 0;
+    final borderColor = hasBackgroundWork && statusColor == appColors.statusIdle
+        ? appColors.statusRunning
+        : statusColor;
+    final label = [
+      name,
+      status.detail ?? status.label,
+      if (agents > 0) l.sessionCardBackgroundAgents(agents),
+      if (tasks > 0) l.sessionCardBackgroundTasks(tasks),
+    ].join(' · ');
     return Tooltip(
       message: label,
       child: Semantics(
@@ -400,8 +420,8 @@ class _WorkerPill extends StatelessWidget {
           shape: StadiumBorder(
             side: BorderSide(
               color: selected
-                  ? statusColor
-                  : statusColor.withValues(alpha: isDark ? 0.42 : 0.32),
+                  ? borderColor
+                  : borderColor.withValues(alpha: isDark ? 0.42 : 0.32),
               width: selected ? 1.6 : 1,
             ),
           ),
@@ -435,11 +455,61 @@ class _WorkerPill extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: colors.onSurface),
                     ),
                   ),
+                  if (hasBackgroundWork) ...[
+                    const SizedBox(width: 3),
+                    _BackgroundWorkIcon(
+                      key: ValueKey('worker_pill_background_${session.id}'),
+                      hasAgents: agents > 0,
+                      hasTasks: tasks > 0,
+                      color: appColors.statusRunning,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _BackgroundWorkIcon extends StatelessWidget {
+  const _BackgroundWorkIcon({
+    super.key,
+    required this.hasAgents,
+    required this.hasTasks,
+    required this.color,
+  });
+
+  final bool hasAgents;
+  final bool hasTasks;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!hasAgents || !hasTasks) {
+      return Icon(
+        hasAgents ? Icons.hub_outlined : Icons.layers_outlined,
+        size: 12,
+        color: color,
+      );
+    }
+    return SizedBox.square(
+      dimension: 16,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            child: Icon(Icons.hub_outlined, size: 9, color: color),
+          ),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Icon(Icons.layers_outlined, size: 9, color: color),
+          ),
+        ],
       ),
     );
   }
