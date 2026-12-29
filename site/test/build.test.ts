@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { svgoOptimizer } from 'astro/config';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_REPO_ROOT,
@@ -38,6 +39,19 @@ const VALID_APPCAST = `<?xml version="1.0" encoding="utf-8"?>
     </item>
   </channel>
 </rss>`;
+
+// Exercise the selector dependencies overridden for SVGO 4.1.0, even when
+// the site build has no imported SVGs for Astro to optimize.
+it('inlines SVG styles only on elements matching the selector', async () => {
+  const optimizer = svgoOptimizer({ plugins: ['inlineStyles'] });
+  const result = await optimizer.optimize(
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>g > rect.accent { fill: red }</style>' +
+      '<g><rect class="accent"/><rect/></g></svg>',
+    'icon.svg',
+  );
+
+  expect(result).toContain('<rect style="fill:red"/><rect/>');
+});
 
 describe('validateDmgUrl', () => {
   it('accepts valid GitHub release DMG URLs for K9i-0/sozoro and legacy K9i-0/ccpocket', () => {
