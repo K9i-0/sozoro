@@ -1748,6 +1748,18 @@ export type ServerMessage =
     }
   | { type: "usage_result"; providers: UsageInfoPayload[] }
   | {
+      type: "worker_policy_result";
+      requestId?: string;
+      policy: Record<string, unknown>;
+    }
+  | {
+      type: "worker_policy_updated";
+      scope: "global" | "project" | "bot";
+      scopeKey?: string;
+      summary?: string;
+      version: number;
+    }
+  | {
       type: "provider_catalog";
       provider: Provider;
       requestId?: string;

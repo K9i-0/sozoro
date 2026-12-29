@@ -221,6 +221,12 @@ export type AppSent =
       sometimes: "refreshAntigravity";
     }
   | {
+      type: "get_worker_policy";
+      from: "ClientMessage.getWorkerPolicy";
+      always: "type";
+      sometimes: "requestId";
+    }
+  | {
       type: "git_branches";
       from: "ClientMessage.gitBranches";
       always: "projectPath" | "type";
@@ -669,6 +675,12 @@ export type AppSent =
       from: "ClientMessage.setSharedState";
       always: "key" | "mutationId" | "type" | "value";
       sometimes: "mode";
+    }
+  | {
+      type: "set_worker_policy";
+      from: "ClientMessage.setWorkerPolicy";
+      always: "scope" | "type" | "version";
+      sometimes: "autonomy" | "disabledProviders" | "requestId" | "rules" | "scopeKey";
     }
   | {
       type: "start";
@@ -1322,6 +1334,16 @@ export type AppRead =
       type: "window_list";
       required: "windows";
       optional: never;
+    }
+  | {
+      type: "worker_policy_result";
+      required: never;
+      optional: "policy" | "requestId";
+    }
+  | {
+      type: "worker_policy_updated";
+      required: never;
+      optional: "scope" | "scopeKey" | "summary" | "version";
     }
   | {
       type: "worktree_list";

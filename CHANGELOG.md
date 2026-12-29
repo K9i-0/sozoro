@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.248.0] - 2026-12-29
+
+### Added
+
+- Inspect and edit unified worker policies (`worker_policy_v1`) from Shared Worker Settings (global) and the Bot Editor (per-bot), complementing natural-language updates made in chat (requires Bridge 1.165.0 or later).
+- Open `.keyx` files in the default macOS app from file actions.
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.165.0`.
+
+### Fixed
+
+- Preserved GLB 3D preview orientation after updating `flutter_scene` and `flutter_slidable` (#411).
+
 ## [1.247.1] - 2026-12-29
 
 ### Changed
