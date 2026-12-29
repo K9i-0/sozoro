@@ -68,15 +68,15 @@ Google の Antigravity CLI（`agy`）と連携します。
 
 ## GitHub Copilot（実験的）
 
-ホストマシンの GitHub Copilot CLI を動かし、自分の Copilot プランを使います。
+Bridge を実行している Mac / PC 上で GitHub Copilot CLI を起動し、お使いの Copilot プランで利用できます。
 
 ### セットアップ
 1. [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) をインストールし、`copilot login` を一度実行してサインインします。
-2. Bridge を再起動します。
+2. Bridge を再起動し、アプリから接続します。Bridge が CLI を検出すると、設定に Copilot が表示されます。
 3. **設定 > エージェント > 使うエージェント** で Copilot をオンにします（既定はオフ）。
 
 ### 補足
-- モデル・推論強度の選択、プランモードと承認、画像の添付、ターミナルで始めたセッションの再開、コンテキストと月間プラン使用量の表示、ワーカー、Bot に対応しています。
+- モデル・推論強度の選択、プランモードと承認、画像の添付、ターミナルで始めたセッションの再開、コンテキスト残量の表示、ワーカー、Bot に対応しています。利用上限のあるプランでは、月間使用量も確認できます。
 - 巻き戻し・フォーク・画像以外の添付・費用の表示には対応していません。詳細は [セットアップと制限（英語）](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md) を参照してください。
 
 ---

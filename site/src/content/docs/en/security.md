@@ -3,7 +3,7 @@ title: Security & macOS Permissions
 description: How self-hosted Bridge works, how push notifications are handled, API key auth, allowed directories, and why macOS asks for permissions.
 ---
 
-Sozoro is a **self-hosted, mobile-first ADE (Agentic Development Environment)** for driving the Codex, Claude, Antigravity, and GitHub Copilot that run on your own Mac or PC from your phone. Your phone connects straight to your computer; session traffic never passes through a Sozoro server.
+Sozoro is a **self-hosted, mobile-first ADE (Agentic Development Environment)** for controlling Codex, Claude, Antigravity, and GitHub Copilot from your phone while they run on your own Mac or PC. Your phone connects straight to your computer; session traffic never passes through a Sozoro server.
 
 ## Local-first architecture
 

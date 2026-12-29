@@ -3,7 +3,7 @@ title: 仕組み・セキュリティ・macOS 権限
 description: セルフホスト構成、プッシュ通知の扱い、API キー認証、ディレクトリ制限、および macOS の各権限が必要な理由。
 ---
 
-Sozoro は、自分の Mac / PC で動く Codex・Claude・Antigravity・GitHub Copilot をスマホから動かすための、**セルフホスト** のモバイルファースト ADE（Agentic Development Environment）です。スマホと Mac / PC は直接つながり、セッションの通信が Sozoro のサーバーを通ることはありません。
+Sozoro は、自分の Mac / PC で動く Codex・Claude・Antigravity・GitHub Copilot をスマホから操作するための、**セルフホスト** のモバイルファースト ADE（Agentic Development Environment）です。スマホと Mac / PC は直接つながり、セッションの通信が Sozoro のサーバーを通ることはありません。
 
 ## ローカル完結の仕組み
 

@@ -72,11 +72,11 @@ Runs the GitHub Copilot CLI on your host machine and uses your own Copilot plan.
 
 ### Setup
 1. Install the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) and sign in once with `copilot login`.
-2. Restart the Bridge.
+2. Restart the Bridge and connect from the app. Copilot appears in Settings only when the Bridge detects the CLI.
 3. Turn Copilot on in **Settings > Agents > Enabled agents**. It is off by default.
 
 ### Notes
-- Supports model and reasoning-effort selection, Plan mode and approvals, image attachments, resuming sessions started in the terminal, context and monthly plan usage, workers, and Bots.
+- Supports model and reasoning-effort selection, Plan mode and approvals, image attachments, resuming sessions started in the terminal, context usage, workers, and Bots. Monthly usage is shown for plans with a limit.
 - Rewind, fork, other attachment types, and cost display are not available. See [setup and limitations](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md).
 
 ---

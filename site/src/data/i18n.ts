@@ -112,7 +112,7 @@ export const translations = {
       'Install the macOS app to run Bridge in one click—no terminal required—then scan the QR code from your phone.',
     archPillar3Title: 'Free & open source',
     archPillar3Desc:
-      'MIT licensed with zero ads and no subscription paywall. Bring your existing Codex, Claude, or Antigravity setup.',
+      'MIT licensed with zero ads and no subscription paywall. Bring your existing Codex, Claude, Antigravity, or GitHub Copilot setup.',
     archReadSecurity: 'Read security & architecture docs',
 
     // Home Bento Highlights
@@ -136,7 +136,7 @@ export const translations = {
     bentoMessagingTag: 'Workers & Session Messaging',
     bentoMessagingTitle: 'Mix the best models, in parallel.',
     bentoMessagingDesc:
-      'Any session can spawn Claude, Codex, Antigravity, or Copilot workers in isolated git worktrees. Set worker policies in plain language to guide which provider, model, and effort to use based on the task and your remaining usage, and @mention sessions to have them message each other.',
+      'Regular sessions and Bots can spawn Claude, Codex, Antigravity, or Copilot workers in isolated git worktrees. Set worker policies in plain language to guide which provider, model, and effort to use based on the task and your remaining usage, and @mention sessions to have them message each other.',
     bentoGitTag: 'Git & GitHub',
     bentoGitTitle: 'Review diffs, comment on lines, and ship.',
     bentoGitDesc:
@@ -476,7 +476,7 @@ export const translations = {
       'macOS アプリを入れればコマンド不要で Bridge を起動でき、表示される QR コードを読むだけで接続完了。',
     archPillar3Title: '無料・オープンソース',
     archPillar3Desc:
-      'MIT ライセンス・広告なし。普段使っている Codex・Claude・Antigravity のアカウントや API キーをそのまま使えます。',
+      'MIT ライセンス・広告なし。普段使っている Codex・Claude・Antigravity・GitHub Copilot のアカウントや API キーをそのまま使えます。',
     archReadSecurity: '仕組みとセキュリティの詳細を読む',
 
     bentoLabel: 'できること',
@@ -487,7 +487,7 @@ export const translations = {
     bentoAgentsTag: 'エージェント × 並列ワーカー',
     bentoAgentsTitle: 'Codex・Claude・Antigravity を、同時に動かす。',
     bentoAgentsDesc:
-      'どのエージェントのセッションも開始・再開し、並列ワーカーは親カードにまとめて表示。モデルと思考レベルはセッションごとに選べ、5 時間・週間・月間の使用量も確認できます。',
+      '各エージェントのセッションを開始・再開でき、並列ワーカーは親カードにまとめて表示。モデルと思考レベルはセッションごとに選べ、5 時間・週間・月間の使用量も確認できます。',
     bentoApprovalTag: 'ワンタップ承認',
     bentoApprovalTitle: 'コマンドや実装プランを、Mac に戻らず承認。',
     bentoApprovalDesc:
@@ -499,7 +499,7 @@ export const translations = {
     bentoMessagingTag: '並列ワーカー＆セッション間連携',
     bentoMessagingTitle: '得意なモデルを組み合わせ、並列で進める。',
     bentoMessagingDesc:
-      'どのセッションからも、Claude・Codex・Antigravity・Copilot のワーカーを独立した git worktree で起動。タスクや使用量の残りに応じたプロバイダー・モデル・Effort の選び方は、ワーカーポリシーとして普段の言葉で伝えられます。@メンションすれば、セッション同士の連絡も可能です。',
+      '通常のセッションや Bot から、Claude・Codex・Antigravity・Copilot のワーカーを独立した git worktree で起動。タスクや使用量の残りに応じたプロバイダー・モデル・Effort の選び方は、ワーカーポリシーとして普段の言葉で伝えられます。@メンションすれば、セッション同士の連絡も可能です。',
     bentoGitTag: 'Git ＆ GitHub 連携',
     bentoGitTitle: '差分を見て、行コメントして、そのまま反映。',
     bentoGitDesc:
@@ -647,7 +647,7 @@ export const translations = {
     matrixAuthClaude: 'ANTHROPIC_API_KEY / Bedrock / Vertex / 明示的 OAuth',
     matrixAuthAgy: 'agy Google ログイン / Gemini API キー',
     matrixExperimental: '（実験的）',
-    matrixNoteCopilotUsage: 'コンテキストと月間プラン使用量',
+    matrixNoteCopilotUsage: 'コンテキスト残量と月間使用量',
     matrixNoteCopilotNo: '未対応',
     matrixAuthCopilot: 'copilot login（Copilot プラン）',
 
@@ -843,7 +843,7 @@ export const translations = {
     bentoMessagingTag: '并行 Worker 与跨会话消息',
     bentoMessagingTitle: '组合各家擅长的模型，并行推进。',
     bentoMessagingDesc:
-      '任意会话都能在独立 git worktree 中启动 Claude、Codex、Antigravity 或 Copilot Worker。用自然语言设定 Worker 策略，指引代理按任务与剩余用量选择提供商、模型和推理强度；用 @提及即可让会话互发消息。',
+      '常规会话和 Bot 都能在独立 git worktree 中启动 Claude、Codex、Antigravity 或 Copilot Worker。用自然语言设定 Worker 策略，指引代理按任务与剩余用量选择提供商、模型和推理强度；用 @提及即可让会话互发消息。',
     bentoGitTag: 'Git 与 GitHub',
     bentoGitTitle: '审查差异、行内评论，直接提交。',
     bentoGitDesc: '查看代码和图片差异、批量添加行评论交由 AI 审阅、管理 worktree，并从 GitHub Issues/PRs 直接发起会话。',
@@ -1125,7 +1125,7 @@ export const translations = {
     archPillar2Title: 'Mac + 휴대폰 최적화',
     archPillar2Desc: 'macOS 앱에서 클릭 한 번으로 Bridge를 실행하고 QR 코드로 즉시 연결하세요.',
     archPillar3Title: '무료 오픈 소스',
-    archPillar3Desc: 'MIT 라이선스, 광고 없음. 기존 Codex, Claude, Antigravity 요금제나 API 키를 그대로 사용합니다.',
+    archPillar3Desc: 'MIT 라이선스, 광고 없음. 기존 Codex, Claude, Antigravity, GitHub Copilot 요금제나 API 키를 그대로 사용합니다.',
     archReadSecurity: '보안 및 아키텍처 문서 보기',
 
     bentoLabel: '핵심 기능',
@@ -1146,7 +1146,7 @@ export const translations = {
     bentoMessagingTag: '병렬 워커 · 세션 간 메시지',
     bentoMessagingTitle: '잘하는 모델을 조합해 병렬로.',
     bentoMessagingDesc:
-      '어떤 세션에서든 분리된 git worktree에서 Claude, Codex, Antigravity, Copilot 워커를 실행할 수 있습니다. 작업과 남은 사용량에 따라 어떤 제공자·모델·추론 강도를 쓸지 워커 정책에 평소 말로 정해 두고, @멘션으로 세션끼리 메시지를 주고받게 하세요.',
+      '일반 세션이나 Bot에서 분리된 git worktree에서 Claude, Codex, Antigravity, Copilot 워커를 실행할 수 있습니다. 작업과 남은 사용량에 따라 어떤 제공자·모델·추론 강도를 쓸지 워커 정책에 평소 말로 정해 두고, @멘션으로 세션끼리 메시지를 주고받게 하세요.',
     bentoGitTag: 'Git & GitHub',
     bentoGitTitle: 'diff 검토, 줄 댓글, 바로 커밋까지.',
     bentoGitDesc: '코드·이미지 diff 검토, 줄 댓글 AI 리뷰 요청, git worktree 관리, GitHub Issues/PRs에서 바로 세션 시작을 지원합니다.',

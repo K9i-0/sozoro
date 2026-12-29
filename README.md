@@ -4,8 +4,8 @@
 
 > Sozoro was formerly called **CC Pocket**. The old npm package `@ccpocket/bridge` and `ccpocket://` links keep working.
 
-An **Agentic Development Environment (ADE)** for driving the Codex, Claude, Antigravity, and GitHub Copilot
-that run on your own Mac or PC from your phone. It is designed for the phone from the start, not as a companion
+An **Agentic Development Environment (ADE)** for controlling Codex, Claude, Antigravity, and GitHub Copilot
+from your phone while they run on your own Mac or PC. It is designed for the phone from the start, not as a companion
 to a desktop app: run parallel workers across all of them, approve actions, and review Git diffs without sitting down at a computer.
 Your phone connects straight to your Mac or PC, and session traffic never passes through a Sozoro server.
 
@@ -52,7 +52,7 @@ New to mobile coding agents? See [How to run Codex from iPhone or Android](https
 
 ## What You Can Do
 
-- **Mix the best models with parallel workers.** From any session, spawn Claude, Codex, Antigravity, and Copilot workers side by side, each in its own git worktree. Worker policies, written in plain language, guide which provider, model, and effort to use based on the task and your remaining usage. Mention a session with `@name`, even across projects, and agents can check progress and message each other.
+- **Mix the best models with parallel workers.** From a regular session or a Bot, spawn Claude, Codex, Antigravity, and Copilot workers side by side, each in its own git worktree. Worker policies, written in plain language, guide which provider, model, and effort to use based on the task and your remaining usage. Mention a session with `@name`, even across projects, and agents can check progress and message each other.
 - **Mobile-first chat with one-tap approvals.** Each session is a room for prompts, replies, and questions, with live task progress. Approve commands, edits, and plans in a tap, and direct agents with voice input, Markdown, and image attachments.
 - **Keep going through dead zones and rate limits.** Messages sent while you are offline or out of quota are queued, then delivered once you reconnect or the limit resets. Missed streaming updates are recovered. New agent requests need a connection.
 - **Agree on the look before the code.** Ask for UI mockups A, B, and C, compare the generated images in chat, and reply with your pick. Video and audio files play right in the app.
