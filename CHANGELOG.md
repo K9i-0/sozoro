@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.252.0] - 2026-12-30
+
+### Added
+
+- Check for the GitHub Copilot CLI in the Local Bridge tool list (#421).
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.168.0`.
+
+### Fixed
+
+- Fix an error when expanding a collapsed Local Bridge tool card that includes a copyable command (#421).
+- Tighten message jump button spacing and bottom clearance in chat and transcript views.
+
 ## [1.251.0] - 2026-12-29
 
 ### Changed
