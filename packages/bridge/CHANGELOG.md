@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.165.0] - 2026-12-29
+
+### Added
+
+- Add unified worker policies (`worker_policy_v1`) shared across bots and Sozoro-launched sessions, persisted in `~/.ccpocket/worker-policies.json` with `global`, `project`, and `bot` scopes. Includes `get_worker_context` (merged policy, available models/efforts, and 60s-cached provider quota/usage) and `update_worker_policy` tools, hard enforcement for disabled worker providers, optional `model` and `effort` arguments for bot `start_session`, WebSocket `get_worker_policy` / `set_worker_policy` APIs, and policy injection into bots and non-worker sessions.
+- Open `.keyx` files in the default macOS app from file actions.
+
+### Changed
+
+- Updated `@anthropic-ai/claude-agent-sdk` to `0.3.358` (#410).
+
 ## [1.164.1] - 2026-12-29
 
 ### Fixed
