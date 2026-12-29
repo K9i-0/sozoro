@@ -611,11 +611,67 @@ void main() {
       expect(inHeader(find.byIcon(Icons.chevron_right)), findsNothing);
     });
 
+    testWidgets(
+      'worker pills show background work separately from the main turn',
+      (tester) async {
+        await show(tester, [
+          worker('idle'),
+          worker('tasks').copyWith(backgroundTaskCount: 2),
+          worker('agents')
+              .copyWith(backgroundTaskCount: 1, backgroundAgentCount: 1),
+          worker('both')
+              .copyWith(backgroundTaskCount: 3, backgroundAgentCount: 1),
+        ]);
+        final colors = AppTheme.darkTheme.extension<AppColors>()!;
+        Finder icon(String id, IconData data) => find.descendant(
+          of: key('worker_pill_background_$id'),
+          matching: find.byIcon(data),
+        );
+        const hub = Icons.hub_outlined;
+        const layers = Icons.layers_outlined;
+        expect(key('worker_pill_background_idle'), findsNothing);
+        expect(icon('tasks', hub), findsNothing);
+        expect(icon('agents', layers), findsNothing);
+        for (final finder in [
+          icon('tasks', layers),
+          icon('agents', hub),
+          icon('both', hub),
+          icon('both', layers),
+        ]) {
+          expect(tester.widget<Icon>(finder).color, colors.statusRunning);
+        }
+        final offset =
+            tester.getCenter(icon('both', layers)) -
+            tester.getCenter(icon('both', hub));
+        expect(offset.dx, greaterThan(0));
+        expect(offset.dy, greaterThan(0));
+        final pill = key('worker_pill_both');
+        expect(
+          tester
+              .widget<SessionStatusDot>(
+                find.descendant(
+                  of: pill,
+                  matching: find.byType(SessionStatusDot),
+                ),
+              )
+              .color,
+          colors.statusIdle,
+        );
+        final l = AppLocalizations.of(tester.element(pill));
+        final tooltip = tester.widget<Tooltip>(
+          find.ancestor(of: pill, matching: find.byType(Tooltip)).first,
+        );
+        expect(tooltip.message, contains(l.sessionCardBackgroundAgents(1)));
+        expect(tooltip.message, contains(l.sessionCardBackgroundTasks(2)));
+      },
+    );
+
     testWidgets('pills put attention, working and unseen workers first', (
       tester,
     ) async {
       final workers = [
         worker('ready1'),
+        worker('tasks').copyWith(backgroundTaskCount: 1),
         worker('background', status: 'running', background: true),
         worker('unseen'),
         worker('working1', status: 'running'),
@@ -639,6 +695,7 @@ void main() {
         'approval',
         'working1',
         'working2',
+        'tasks',
         'unseen',
         'ready1',
         'background',
@@ -791,6 +848,16 @@ void main() {
             worker('idle'),
             worker('unseen'),
             worker('running', status: 'running'),
+          ],
+          unseen: const {'unseen'},
+          expectedColor: appColors.statusRunning,
+        );
+
+        await expectSummaryColor(
+          sessions: [
+            worker('idle'),
+            worker('unseen'),
+            worker('tasks').copyWith(backgroundTaskCount: 1),
           ],
           unseen: const {'unseen'},
           expectedColor: appColors.statusRunning,
