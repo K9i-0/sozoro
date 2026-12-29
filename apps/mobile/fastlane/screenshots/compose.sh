@@ -63,13 +63,13 @@ FONT_KO_REG="$(resolve_font_candidates \
 # Screenshot definitions:
 # key | kicker | glow1 | glow2 | accent | kw1_en | kw2_en | tt_en | kw1_ja | kw2_ja | tt_ja | kw1_zh | kw2_zh | tt_zh | kw1_ko | kw2_ko | tt_ko
 SCREENSHOTS=(
-  "01_running_sessions|MULTI-AGENT WORKERS|#2BB38A|#4C8BF5|#9BDDC5|Mix the best models.|With parallel workers.|Run Codex, Claude, and Antigravity together from your phone.|複数社モデルを、|ワーカーでいいとこどり。|Codex・Claude・Antigravityを連携し、並列ワーカーで開発。|汇聚多家模型，|并行工作会话协同。|在手机上协同调度 Codex、Claude 与 Antigravity。|여러 AI 모델을|워커로 조합.|Codex, Claude, Antigravity를 병렬 워커로 함께 활용."
-  "02_worker_messaging|WORKERS · SESSION MESSAGING|#32B27C|#D96B2B|#9BDDC5|Spawn workers.|Link sessions.|Delegate to another agent in a worktree and message across projects.|エージェント同士で、|並列に連携。|別モデルのワーカーを並列起動し、セッション間で直接やり取り。|启动工作会话，|跨会话协同。|在独立 worktree 中委派其他模型，跨项目直接传信。|워커를 띄우고|세션을 연결.|다른 모델 워커를 병렬 실행하고 프로젝트 간 메시지를 주고받기."
+  "01_running_sessions|MULTI-AGENT WORKERS|#2BB38A|#4C8BF5|#9BDDC5|Mix the best models.|With parallel workers.|Run Codex, Claude, and Antigravity side by side.|複数社モデルを、|ワーカーでいいとこどり。|Codex・Claude・Antigravityを並列ワーカーで連携。|汇聚多家模型，|并行工作会话协同。|在手机上协同调度 Codex、Claude 与 Antigravity。|여러 AI 모델을|워커로 조합.|Codex, Claude, Antigravity를 병렬 워커로 함께 활용."
+  "02_worker_messaging|WORKERS · SESSION MESSAGING|#32B27C|#D96B2B|#9BDDC5|Spawn workers.|Link sessions.|Delegate in worktrees and message across projects.|エージェント同士で、|並列に連携。|別モデルのワーカー起動も、セッション間の連絡も。|启动工作会话，|跨会话协同。|在独立 worktree 中委派其他模型，跨项目直接传信。|워커를 띄우고|세션을 연결.|다른 모델 워커를 병렬 실행하고 프로젝트 간 메시지를 주고받기."
   "03_task_progress|LIVE PROGRESS|#2BB38A|#D96B2B|#9BDDC5|Prompts and progress.|From your pocket.|Watch tasks tick off, commands run, and files change.|指示も進捗も、|ポケットから。|タスクの進み具合もコマンド実行も、その場で見える。|指令与进度，|尽在口袋。|任务进度、命令执行与文件修改，实时可见。|지시도 진행 상황도|주머니에서.|작업 진행, 명령 실행, 파일 변경을 실시간으로."
   "04_approval_list|ONE-TAP APPROVALS|#E07838|#2BB38A|#F5B380|Your next move.|One tap away.|Approve commands, edits, and plans from one list.|次の判断を、|ワンタップで。|コマンド実行もプラン承認も、ひとつの一覧から。|下一步操作，|轻点即批。|在一个列表中审批命令、文件编辑与实施计划。|다음 결정도|한 번의 탭으로.|명령 실행, 편집, 플랜 승인을 한 목록에서."
   "05_network_resilience|OFFLINE-FIRST QUEUE|#2FA89B|#D4883A|#9BDDC5|Weak signal.|Zero lost work.|Queued prompts send automatically on reconnect.|電波が途切れても、|止まらない。|送信待ちを保持し、再接続後に自動で送信。|弱网断连，|输入不丢。|消息自动排队，恢复连接后即刻发送。|신호가 끊겨도|작업은 그대로.|메시지를 보관하고 재연결되면 자동 전송."
-  "06_imagegen|VISUALS · VIDEO · AUDIO|#E07838|#2BB38A|#F5B380|Align visually.|Review media in-app.|Compare UI concepts, images, video, and audio right in chat.|UI案も動画も、|その場で確認。|生成したUI案の比較も、動画や音声の再生もアプリの中で。|视觉对齐，|媒体即看即听。|在聊天中对比 UI 方案、预览图片并播放视频与音频。|UI 시안도 미디어도|바로 확인.|UI 시안 비교부터 이미지·영상·오디오 재생까지 앱 안에서."
-  "07_personal_bots|OPTIONAL BOTS · SCHEDULES|#2BB38A|#4C8BF5|#9BDDC5|Scheduled checks.|With optional Bots.|Run recurring tasks and cross-session summaries when you want them.|定期チェックは、|常駐Botにお任せ。|必要なときだけオンにして、定期実行や進捗要約を自動化。|定时巡检，|交给可选 Bot。|按需开启常驻 Bot，自动执行定时任务与跨会话汇总。|정기 점검은|선택형 Bot에게.|필요할 때만 켜서 반복 작업과 진행 요약을 자동화."
+  "06_imagegen|VISUALS · VIDEO · AUDIO|#E07838|#2BB38A|#F5B380|Align visually.|Review media in-app.|Compare UI concepts, images, video, and audio in chat.|UI案も動画も、|その場で確認。|生成したUI案の比較も、動画や音声の再生もアプリの中で。|视觉对齐，|媒体即看即听。|在聊天中对比 UI 方案、预览图片并播放视频与音频。|UI 시안도 미디어도|바로 확인.|UI 시안 비교부터 이미지·영상·오디오 재생까지 앱 안에서."
+  "07_personal_bots|OPTIONAL BOTS · SCHEDULES|#2BB38A|#4C8BF5|#9BDDC5|Scheduled checks.|With optional Bots.|Run recurring tasks and summaries whenever you want.|定期チェックは、|常駐Botにお任せ。|必要なときだけオンにして、定期実行や進捗要約を自動化。|定时巡检，|交给可选 Bot。|按需开启常驻 Bot，自动执行定时任务与跨会话汇总。|정기 점검은|선택형 Bot에게.|필요할 때만 켜서 반복 작업과 진행 요약을 자동화."
 )
 
 # iPad definitions:
