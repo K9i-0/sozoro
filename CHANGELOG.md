@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.250.0] - 2026-12-29
+
+### Added
+
+- Add fixed-position up/down message jump buttons to navigate between your own messages, compaction/history boundaries, and the bottom of the chat (long-press to jump to top or bottom), available in both live sessions and the earlier-messages transcript screen (#418).
+- Enable GitHub Copilot to collaborate with other agents, run as a worker, and operate as a bot (#416).
+- Show background activity in collapsed worker pills.
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.167.0`.
+
+### Fixed
+
+- Close small gaps in GitHub Copilot sessions (#417).
+- Keep media user inputs in cache under the performance display filter.
+- Place pending session cards in launch order.
+
 ## [1.249.0] - 2026-12-29
 
 ### Added
