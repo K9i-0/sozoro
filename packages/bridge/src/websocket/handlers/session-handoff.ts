@@ -131,6 +131,7 @@ export async function handleHandoffSession(
       history = await sessionTranscriptMessages(server, session);
     } catch (err) {
       console.warn(`[ws] handoff: could not read the transcript: ${err}`);
+      history = session.acpTranscript?.slice() ?? [];
     }
     // Reading can take a while, and the transcript lacks what came meanwhile.
     if (gotInputSince(session, before)) {

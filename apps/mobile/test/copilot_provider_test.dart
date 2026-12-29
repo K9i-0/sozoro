@@ -735,6 +735,48 @@ void main() {
     expect(peer.of('get_usage'), hasLength(3));
   });
 
+  test('a usage request that waits to be sent follows the switch', () async {
+    final settings = await _settings({
+      'settings_show_copilot_tab': true,
+    }, bridge);
+    bridge.requestUsage();
+    bridge.requestUsage(refreshAntigravity: true);
+    settings.setAgentEnabled(Provider.copilot, false);
+    await peer.announce(_copilotBridge);
+    await pumpEventQueue();
+    final request = peer.of('get_usage').single;
+    expect(request['includeProviders'], isNull);
+    expect(request['refreshAntigravity'], isTrue);
+  });
+
+  test('a switch while waiting messages are sent asks once', () async {
+    // Sending takes several steps; the switch can come between any of them.
+    for (var step = 0; step < 30; step++) {
+      final peer = _Peer();
+      addTearDown(peer.bridge.dispose);
+      await pumpEventQueue();
+      peer.bridge.requestUsage();
+      final asked = <Object?>[];
+      peer.bridge.sessionList.first.then((_) async {
+        for (var i = 0; i < step; i++) {
+          await null;
+        }
+        peer.bridge.onOutgoingMessage = (message) {
+          final request = jsonDecode(message.toJson()) as Map<String, dynamic>;
+          if (request['type'] == 'get_usage') {
+            asked.add(request['includeProviders']);
+          }
+        };
+        peer.bridge.setEnabledOptInProviders({Provider.copilot});
+      }).ignore();
+      await peer.announce(_copilotBridge);
+      await pumpEventQueue();
+      expect(asked, [
+        ['copilot'],
+      ], reason: 'step $step');
+    }
+  });
+
   test('its plan usage goes with the switch, late answers included', () async {
     final settings = await _settings({}, bridge);
     await peer.announce(_copilotBridge);

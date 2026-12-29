@@ -196,6 +196,7 @@ interface ToolCallState extends AcpToolDescription {
   title: string;
   /** The user's decision is already shown as this call's result. */
   settled: boolean;
+  fromSubAgent: boolean;
 }
 
 interface HeldInput {
@@ -492,7 +493,12 @@ export class CopilotProcess
           failures.push("GitHub Copilot cannot add a folder whose path contains a line break");
           continue;
         }
-        const answer = await this.runCommand(`/add-dir "${folder}"`);
+        const answer = await this.runCommand(`/add-dir "${folder}"`)
+          .catch((err: unknown) => {
+            // After a timeout the command may still be running.
+            if (err instanceof AcpError) return err.message;
+            throw err;
+          });
         if (!answer.startsWith("Added directory")) {
           failures.push(`GitHub Copilot cannot work in ${folder}: ${answer || "no answer"}`);
         }
@@ -1330,6 +1336,9 @@ export class CopilotProcess
         this.updateCommands(update.availableCommands);
         return;
       case "usage_update": {
+        // A sub-agent's looks the same. While a tool of the main agent runs, it
+        // can only be a sub-agent's; at other times nothing tells them apart.
+        if (this.isRunningTool()) return;
         // Sent at the start of each model call, which includes what was added.
         this.unread = [];
         this.denied = false;
@@ -1369,6 +1378,7 @@ export class CopilotProcess
         kind: stringOr(update.kind, "other"),
         title: stringOr(update.title),
         settled: false,
+        fromSubAgent: isFromSubAgent(update),
       };
       this.toolCalls.set(toolUseId, call);
       if (!this.replaying) {
@@ -1400,6 +1410,11 @@ export class CopilotProcess
       ...(this.replaying ? { skipGallery: true } : {}),
       ...(rawContentBlocks.length > 0 ? { rawContentBlocks } : {}),
     });
+  }
+
+  /** Whether a tool call of the main agent, not of a sub-agent, is running. */
+  private isRunningTool(): boolean {
+    return [...this.toolCalls.values()].some((call) => !call.fromSubAgent && !call.settled);
   }
 
   private toolResultText(call: ToolCallState, update: JsonObject, failed: boolean): string {

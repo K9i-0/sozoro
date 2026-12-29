@@ -610,9 +610,12 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
       expect(await sessionTranscriptMessages(bridge, session))
         .toEqual(await sessionTranscriptMessages(bridge, session));
 
-      vi.spyOn(console, "warn").mockImplementation(() => {});
+      // Not a part of the conversation as if it were all of it.
       rmSync(join(dir, "sessions.json"));
-      expect(words(await sessionTranscriptMessages(bridge, session) as Json[])).toEqual(["user: latest"]);
+      const before = sent.length;
+      send({ type: "get_session_transcript", sessionId, requestId: "transcript-2" });
+      expect(await next((message) => message.requestId === "transcript-2", before))
+        .toMatchObject({ type: "error", errorCode: "session_transcript_failed" });
     });
   });
 
