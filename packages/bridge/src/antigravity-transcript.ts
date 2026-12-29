@@ -1,3 +1,4 @@
+import { stripWorkerPolicy } from "./workers/worker-policy.js";
 import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -35,7 +36,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** The user's own words in a stored `USER_INPUT` entry, without the wrapper agy adds. */
 export function storedUserInputText(content: string): string {
   const match = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(content);
-  return match ? (match[1] ?? "") : content;
+  return stripWorkerPolicy(match ? (match[1] ?? "") : content);
 }
 
 type DescribeStoredToolCall = (

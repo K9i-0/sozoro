@@ -12,6 +12,20 @@ import {
 import { atomicWrite } from "../bots/store.js";
 import type { UsageInfo } from "../usage.js";
 
+const policyStart = "[sozoro worker policy]\n";
+const policyEnd = "\n[/sozoro worker policy]\n\n";
+
+export function prependWorkerPolicy(context: string, text: string): string {
+  return policyStart + context + policyEnd + text;
+}
+
+/** Remove one complete Bridge envelope, preserving the user's whitespace. */
+export function stripWorkerPolicy(text: string): string {
+  if (!text.startsWith(policyStart)) return text;
+  const end = text.indexOf(policyEnd, policyStart.length);
+  return end < 0 ? text : text.slice(end + policyEnd.length);
+}
+
 export const WORKER_PROVIDERS: readonly WorkerProvider[] = [
   "claude",
   "codex",

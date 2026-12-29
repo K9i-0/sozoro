@@ -1,3 +1,4 @@
+import { prependWorkerPolicy, stripWorkerPolicy } from "./workers/worker-policy.js";
 import {
   AcpStartError,
   type AcpCatalog,
@@ -1465,7 +1466,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (this.pendingInitialContext) {
       const ctx = this.pendingInitialContext;
       this.pendingInitialContext = undefined;
-      promptText = `[sozoro worker policy]\n${ctx}\n[/sozoro worker policy]\n\n${text}`;
+      promptText = prependWorkerPolicy(ctx, text);
     }
     prompt.push({ type: "text", text: promptText });
     // A prompt sent while a turn runs steers that turn: Antigravity answers
@@ -2742,7 +2743,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           // Without an id, two identical prompts would be merged into one.
           this.emitMessage({
             type: "user_input",
-            text,
+            text: stripWorkerPolicy(text),
             userMessageUuid: `antigravity:replay:${this.replayedUserTurns}`,
           });
         }
