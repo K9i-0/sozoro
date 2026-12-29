@@ -1,1 +1,1 @@
-面向 Codex、Claude 和 Antigravity 的自托管移动优先 ADE。实时查看动态与思考预览、一键审批、审查 Git 差异、关联 GitHub Issue/PR，所有代码与代理运行在本地。
+让 Codex、Claude 和 Antigravity 分工协作，并行开发。在手机上实时查看进度，一键审批。离线消息会在重新连接后自动发送。

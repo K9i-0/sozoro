@@ -1,1 +1,1 @@
-Codex·Claude·Antigravity용 셀프 호스팅 모바일 퍼스트 ADE. 원탭 승인과 Git diff 검토.
+휴대폰에서 Codex, Claude, Antigravity 워커를 동시에 실행하고 작업을 나눠 보세요

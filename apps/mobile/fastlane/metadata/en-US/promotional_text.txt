@@ -1,1 +1,1 @@
-The self-hosted, mobile-first ADE for Codex, Claude, and Antigravity. Track live activity, approve in a tap, review diffs, and run everything on your own Mac or PC.
+Run Codex, Claude and Antigravity workers in parallel. Track progress and approve in a tap. Queue messages offline and they’ll send when you reconnect.

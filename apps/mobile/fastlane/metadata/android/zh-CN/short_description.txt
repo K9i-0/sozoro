@@ -1,1 +1,1 @@
-面向 Codex、Claude 和 Antigravity 的自托管移动优先 ADE。聊天操控、一键审批、审查 Git 差异。
+在手机上调度 Codex、Claude 和 Antigravity，让多个 AI 编程助手并行工作

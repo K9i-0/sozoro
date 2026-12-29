@@ -1,1 +1,1 @@
-自分のMac / PCで動くCodex・Claude・Antigravityをスマホから動かす、セルフホスト＆モバイルファーストADE。ライブ進捗、ワンタップ承認、Git差分レビュー、GitHub Issue/PR連携、メディア再生まで。
+Codex・Claude・Antigravity のワーカーが並行して作業。スマホで進捗をリアルタイムに確認し、ワンタップで承認。圏外で送ったメッセージは再接続時に自動送信します。

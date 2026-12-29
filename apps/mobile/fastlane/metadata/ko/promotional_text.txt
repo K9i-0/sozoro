@@ -1,1 +1,1 @@
-Codex, Claude, Antigravity를 묶는 셀프 호스팅 모바일 퍼스트 ADE. 실시간 활동, 원탭 승인, Git diff 검토, GitHub Issue/PR 연동, 미디어 재생까지 내 Mac / PC에서.
+Codex, Claude, Antigravity 워커에게 작업을 나눠 맡기세요. 휴대폰에서 실시간으로 진행 상황을 확인하고 한 번의 탭으로 승인하세요. 오프라인 메시지는 다시 연결되면 자동으로 전송됩니다.

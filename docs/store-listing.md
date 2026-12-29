@@ -21,19 +21,29 @@ can still find the app. See [sozoro-rename.md](sozoro-rename.md).
 
 ## Short Description (Android, 80 chars)
 
-- **EN**: `Self-hosted, mobile-first ADE for Codex, Claude & Antigravity on your machine.`
-- **JA**: `Codex・Claude・Antigravity対応のセルフホスト＆モバイルファーストADE。ワンタップ承認やGit差分レビューまで。`
-- **ZH**: `面向 Codex、Claude 和 Antigravity 的自托管移动优先 ADE。聊天操控、一键审批、审查 Git 差异。`
-- **KO**: `Codex·Claude·Antigravity용 셀프 호스팅 모바일 퍼스트 ADE. 원탭 승인과 Git diff 검토.`
+- **EN**: `Run Codex, Claude & Antigravity workers in parallel from your phone`
+- **JA**: `スマホから Codex・Claude・Antigravity のワーカーに作業を分担させて並列開発`
+- **ZH**: `在手机上调度 Codex、Claude 和 Antigravity，让多个 AI 编程助手并行工作`
+- **KO**: `휴대폰에서 Codex, Claude, Antigravity 워커를 동시에 실행하고 작업을 나눠 보세요`
 
 ## Promotional Text (iOS, 170 chars)
 
-- **EN**: `The self-hosted, mobile-first ADE for Codex, Claude, and Antigravity. Track live activity, approve in a tap, review diffs, and run everything on your own machine.`
-- **JA**: `Codex・Claude・Antigravityを束ねるセルフホスト＆モバイルファーストADE。ライブ進捗、ワンタップ承認、Git差分レビュー、GitHub Issue/PR連携、メディア再生まで自分のマシン完結で。`
-- **ZH**: `面向 Codex、Claude 和 Antigravity 的自托管移动优先 ADE。实时查看动态与思考预览、一键审批、审查 Git 差异、关联 GitHub Issue/PR，所有代码与代理运行在本地。`
-- **KO**: `Codex, Claude, Antigravity를 묶는 셀프 호스팅 모바일 퍼스트 ADE. 실시간 활동, 원탭 승인, Git diff 검토, GitHub Issue/PR 연동, 미디어 재생까지 내 컴퓨터에서.`
+- **EN**: `Run Codex, Claude and Antigravity workers in parallel. Track progress and approve in a tap. Queue messages offline and they’ll send when you reconnect.`
+- **JA**: `Codex・Claude・Antigravity のワーカーが並行して作業。スマホで進捗をリアルタイムに確認し、ワンタップで承認。圏外で送ったメッセージは再接続時に自動送信します。`
+- **ZH**: `让 Codex、Claude 和 Antigravity 分工协作，并行开发。在手机上实时查看进度，一键审批。离线消息会在重新连接后自动发送。`
+- **KO**: `Codex, Claude, Antigravity 워커에게 작업을 나눠 맡기세요. 휴대폰에서 실시간으로 진행 상황을 확인하고 한 번의 탭으로 승인하세요. 오프라인 메시지는 다시 연결되면 자동으로 전송됩니다.`
 
 ## Full Description
+
+Lead with parallel workers launched from a session you start yourself.
+Show how to mix models across Codex, Claude and Antigravity, isolate edits
+with Git worktrees, set worker policies and preferences, check 5-hour and
+7-day usage where supported, and message other sessions with `@name`.
+
+Keep live progress, one-tap approvals, UI mockups, in-app playback and
+automatic message delivery after reconnect or quota reset near the top.
+Cover Git and GitHub briefly. Introduce persistent personal Bots near the
+end as an optional way to schedule recurring checks and progress summaries.
 
 Canonical localized store metadata lives under `apps/mobile/fastlane/metadata/`:
 

@@ -1,1 +1,1 @@
-Codex・Claude・Antigravity対応のセルフホスト＆モバイルファーストADE。ワンタップ承認やGit差分レビューまで。
+スマホから Codex・Claude・Antigravity のワーカーに作業を分担させて並列開発
