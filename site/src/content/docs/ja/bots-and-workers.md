@@ -1,5 +1,5 @@
 ---
-title: Bot・ワーカー・セッション間メッセージ
+title: ワーカー・セッション間メッセージ・Bot
 description: '@メンションによるセッション間連携、Claude・Codex・Antigravity の並列ワーカー起動、常駐 Bot とスケジュール機能の使い方。'
 ---
 

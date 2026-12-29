@@ -13,7 +13,7 @@ Let your local agents coordinate and divide work across Codex, Claude, and Antig
 - **Parallel worker sessions**: Sessions and Bots can launch Claude, Codex, or Antigravity workers in isolated git worktrees (`start_worker`). Workers group cleanly inside their parent card as status-colored pills, automatically surfacing any worker waiting on your approval.
 - **Personal Bots & schedules**: Enable **Stories** or **Bottom tabs** under **Settings > Bot** to keep persistent Codex or Antigravity Bots that summarize multi-session progress, delegate work to Claude/Codex/Antigravity workers, run recurring schedules, and support optional Codex voice calls.
 
-See the dedicated [Bots, Workers & Session Messaging guide](/docs/bots-and-workers/) for setup and configuration details.
+See the dedicated [Workers, Session Messaging & Bots guide](/docs/bots-and-workers/) for setup and configuration details.
 
 ## One-tap approvals & live activity
 

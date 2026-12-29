@@ -40,8 +40,8 @@ export const DOCS_ITEMS: readonly DocsNavItem[] = [
   },
   {
     slug: 'bots-and-workers',
-    titleEn: 'Bots, Workers & Session Messaging',
-    titleJa: 'Bot・ワーカー・セッション間メッセージ',
+    titleEn: 'Workers, Session Messaging & Bots',
+    titleJa: 'ワーカー・セッション間メッセージ・Bot',
     descEn: 'Coordinate sessions with @mentions, spawn parallel Claude/Codex/Antigravity workers, and run personal Bots.',
     descJa: '@メンションによるセッション間連携、3エージェント対応の並列ワーカー起動、常駐 Bot とスケジュール。',
     group: 'guides',

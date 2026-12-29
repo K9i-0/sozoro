@@ -4,7 +4,7 @@
 
 > Sozoro'nun eski adı **CC Pocket**'tir. Eski npm paketi `@ccpocket/bridge` ve `ccpocket://` bağlantıları çalışmaya devam eder.
 
-Kendi Mac veya PC'nizde çalışan Codex, Claude ve Antigravity'yi telefonunuzdan yönetmeniz için bir **ADE (Agentic Development Environment)**. Bir masaüstü uygulamasının yardımcı ekranı değil; görev başlatma, adımları onaylama ve Git farklarını inceleme baştan telefon için tasarlandı. Telefonunuz Mac veya PC'nize doğrudan bağlanır; oturum trafiği Sozoro'ya ait bir sunucudan geçmez.
+Kendi Mac veya PC'nizde çalışan Codex, Claude ve Antigravity'yi telefonunuzdan yönetmeniz için bir **ADE (Agentic Development Environment)**. Bir masaüstü uygulamasının yardımcı ekranı değil; üç ajanda paralel çalışanları yönetme, adımları onaylama ve Git farklarını inceleme baştan telefon için tasarlandı. Telefonunuz Mac veya PC'nize doğrudan bağlanır; oturum trafiği Sozoro'ya ait bir sunucudan geçmez.
 
 [Sozoro'yu keşfedin](https://sozoro.k9i.app/) · [Mac için indir](https://sozoro.k9i.app/mac) · Self-hosted · Ücretsiz ve açık kaynak
 
@@ -47,13 +47,13 @@ Mobil kodlama ajanlarına yeni misiniz? Bkz. [iPhone veya Android'den Codex nas�
 
 ## Neler Yapabilirsiniz?
 
-- **Mobil öncelikli, sohbet odaklı.** Her oturum istemler, yanıtlar, onaylar ve sorular için bir odadır. Markdown, sesli giriş ve görsel ekleri telefonunuzdan ajanları yönlendirmeyi kolaylaştırır.
-- **Oturumlar arası mesajlaşma ve paralel çalışanlar (workers).** Çalışan herhangi bir oturumu `@ad` ile etiketleyerek (farklı projeler arasında bile) ajanların ilerlemeyi kontrol etmesini, birbirine mesaj göndermesini veya izole git worktree'lerinde paralel Claude, Codex ve Antigravity çalışanları başlatmasını sağlayın. Çalışanlar durum renkli haplarla üst kartta gruplanır ve bildirimleri cihaz bazında filtrelenebilir.
-- **Kişisel botlar ve zamanlayıcılar.** Her proje veya rol için kalıcı Codex ya da Antigravity botları oluşturun (Hikâyeler satırı veya Alt sekmeler olarak). Oturumlar arası özetler isteyin, görevleri Claude, Codex veya Antigravity çalışanlarına devredin, onayları bot sohbetinden yanıtlayın, yinelenen zamanlamalar çalıştırın veya deneysel Codex sesli aramalarıyla konuşun.
-- **Cihazlar arası devam edin.** Telefonunuzda, tabletinizde veya Mac'inizde CLI ya da uygulamadan oturumları sürdürün. Daha büyük ekranlar sohbeti, dosyaları ve Git değişikliklerini yan yana gösteren 3 panelli bir ADE'ye genişler.
-- **Zayıf ağlarda yerinizi koruyun.** Giden mesajlar siz çevrimdışıyken bekler ve yeniden bağlandığınızda gönderilir. Kaçırılan akış güncellemeleri kurtarılır. Yeni ajan istekleri bağlantı gerektirir.
-- **Medya üretin ve önizleyin.** Codex Imagegen ile görseller üretin, sonuçları sohbette açın ve uygulama içinde video veya ses dosyalarını oynatın.
-- **İnceleyin ve yayımlayın.** Dosyalara göz atın, kod ve görsel farklarını (diff) inceleyin; değişiklikleri sahneleyin, commit atın, gönderin veya geri alın. Paralel görevleri ayırmak için git worktree kullanın.
+- **Paralel çalışanlarla (workers) en iyi modelleri bir araya getirin.** Herhangi bir oturumdan Claude, Codex ve Antigravity çalışanlarını, her biri kendi git worktree'sinde olmak üzere yan yana başlatın. Günlük dille yazdığınız çalışan politikaları, göreve ve kalan kullanım hakkınıza göre hangi sağlayıcının, modelin ve efor düzeyinin seçileceğini yönlendirir. Bir oturumu `@ad` ile etiketlediğinizde, farklı projelerde bile ajanlar ilerlemeyi kontrol edip birbirine mesaj gönderebilir.
+- **Mobil öncelikli sohbet ve tek dokunuşla onay.** Her oturum; istemler, yanıtlar ve sorular için canlı görev ilerlemesini de gösteren bir odadır. Komutları, düzenlemeleri ve planları tek dokunuşla onaylayın; ajanları sesli giriş, Markdown ve görsel ekleriyle yönlendirin.
+- **Bağlantı kopsa da kota dolsa da girdiniz kaybolmaz.** Çevrimdışıyken veya kullanım sınırına ulaştığınızda gönderdiğiniz mesajlar kuyruğa alınır; yeniden bağlandığınızda ya da sınır sıfırlandığında iletilir. Kaçırılan akış güncellemeleri kurtarılır. Yeni ajan istekleri bağlantı gerektirir.
+- **Koddan önce görünümde anlaşın.** A, B ve C olarak UI taslakları isteyin, üretilen görselleri sohbette karşılaştırın ve seçiminizi yanıtlayın. Video ve ses dosyaları da uygulama içinde oynatılır.
+- **Cihazlar arası devam edin.** CLI veya uygulama oturumlarını telefonunuzda, tabletinizde ya da Mac'inizde sürdürün. iPad ve Mac'te Sozoro; sohbeti, dosyaları ve Git değişikliklerini yan yana gösteren 3 panelli bir ADE'ye genişler.
+- **İnceleyin ve yayımlayın.** Kod ve görsel farklarını (diff) inceleyin; değişiklikleri sahneleyin, commit atın, gönderin veya geri alın, git worktree'leri yönetin. GitHub Issue ve PR'larından doğrudan oturum başlatın.
+- **Kişisel botlar ve zamanlayıcılar (isteğe bağlı).** Yinelenen kontroller ve oturumlar arası ilerleme özetleri için kalıcı bir Codex veya Antigravity botu açın. Botlar çalışanlara görev de devredebilir. Diğer her şey botlar olmadan da çalışır.
 - **Kendi makinelerinizde self-hosted.** Ajanlar Bridge Server üzerinden Mac, Linux veya Windows bilgisayarınızda yerel olarak çalışır. QR kodu, kayıtlı sunucu veya Tailscale ile bağlanın; Bridge'i SSH üzerinden yönetin.
 
 ## Neden Sozoro'yu Forklamalısınız?

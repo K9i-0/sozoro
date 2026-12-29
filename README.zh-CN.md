@@ -5,7 +5,7 @@
 > Sozoro 原名 **CC Pocket**。旧的 npm 包 `@ccpocket/bridge` 和 `ccpocket://` 链接仍可继续使用。
 
 用手机操控运行在你自己 Mac / PC 上的 Codex、Claude 和 Antigravity 的 **ADE（Agentic Development Environment）**。
-它不是桌面应用的附属界面，而是从一开始就为手机设计：下达指令、一键审批、审查 Git 差异都能在手机上完成。
+它不是桌面应用的附属界面，而是从一开始就为手机设计：指挥三大代理的并行 Worker、一键审批、审查 Git 差异都能在手机上完成。
 手机与 Mac / PC 直接连接，会话通信不经过 Sozoro 的服务器。
 
 [了解 Sozoro](https://sozoro.k9i.app/?lang=zh) · [下载 Mac 版](https://sozoro.k9i.app/mac?lang=zh) · 自托管 · 免费开源
@@ -47,13 +47,13 @@ Sozoro 可以免费使用。如果它对你的开发流程有帮助，欢迎在�
 
 ## 可以做什么
 
-- **移动优先的聊天式操作。** 每个会话就是一个房间，集中显示指令、回复、审批和问题。支持 Markdown、语音输入和图片附件，在手机上也能高效指挥代理。
-- **跨会话消息与并行 Worker。** 用 `@名称` 提及正在运行的会话（甚至跨项目），即可让代理彼此查看进度、互发消息，或在独立的 git worktree 中启动并行的 Claude、Codex 与 Antigravity Worker。Worker 会以带状态色彩的胶囊栏收纳在父卡片内，并支持按设备过滤通知。
-- **常驻 Bot 与定时任务。** 按项目或职责创建常驻的 Codex 或 Antigravity Bot（支持顶部动态栏或底部标签页展示），汇总多会话进展、将任务委派给 Claude / Codex / Antigravity Worker、在聊天内直接审批、运行定时计划，或与 Codex Bot 进行实验性语音通话。
-- **换个设备，继续工作。** 在手机、平板或 Mac 上恢复 CLI 或应用中的会话。大屏幕可扩展为三栏 ADE，并排显示聊天、文件和 Git 差异。
-- **断网也不丢输入。** 离线消息会暂存，重连后自动发送，并恢复遗漏的回复。执行新请求仍需要网络连接。
-- **生成、查看、播放。** 用 Codex Imagegen 生成图片，在聊天中查看结果。视频和音频文件也能直接在应用内播放。
-- **从审查到提交。** 浏览文件，查看代码和图片差异，执行 stage、commit、push 或 revert。通过 git worktree 分离并行任务。
+- **并行 Worker，组合各家擅长的模型。** 任意会话都能同时启动 Claude、Codex 与 Antigravity Worker，各自运行在独立的 git worktree 中。用自然语言写下 Worker 策略，即可指引代理按任务与剩余用量选择提供商、模型和推理强度。用 `@名称` 提及会话（支持跨项目），代理之间就能查看进度、互发消息。
+- **移动优先的聊天与一键审批。** 每个会话就是一个房间，集中显示指令、回复和问题，并实时呈现任务进度。命令、编辑和计划轻点即可审批，还支持语音输入、Markdown 和图片附件。
+- **断网或触及额度，输入都不丢。** 离线或额度用尽时，消息会自动排队，待重连或额度重置后自动发送，并恢复遗漏的回复。执行新请求仍需要网络连接。
+- **先敲定界面，再动手写代码。** 让代理给出 A、B、C 三版 UI 效果图，在聊天中对比后回复你的选择。视频和音频文件也能直接在应用内播放。
+- **换个设备，继续工作。** 在手机、平板或 Mac 上恢复 CLI 或应用中的会话。在 iPad 和 Mac 上可扩展为三栏 ADE，并排显示聊天、文件和 Git 差异。
+- **从审查到提交。** 查看代码和图片差异，执行 stage、commit、push 或 revert，管理 git worktree，还可直接从 GitHub Issue 和 PR 启动会话。
+- **常驻 Bot 与定时任务（可选）。** 需要定期检查或汇总多会话进度时，可开启常驻的 Codex 或 Antigravity Bot，它也能委派 Worker。不使用 Bot，其他功能也完全不受影响。
 - **在自己的主机上自托管。** 代理通过 Mac、Linux 或 Windows 上的 Bridge Server 本地运行。用二维码、已保存主机或 Tailscale 连接，也可通过 SSH 管理 Bridge。
 
 ## 工作方式

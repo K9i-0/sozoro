@@ -6,7 +6,7 @@
 
 An **Agentic Development Environment (ADE)** for driving the Codex, Claude, and Antigravity that run
 on your own Mac or PC from your phone. It is designed for the phone from the start, not as a companion
-to a desktop app: start tasks, approve actions, and review Git diffs without sitting down at a computer.
+to a desktop app: run parallel workers across all three, approve actions, and review Git diffs without sitting down at a computer.
 Your phone connects straight to your Mac or PC, and session traffic never passes through a Sozoro server.
 
 [Explore Sozoro](https://sozoro.k9i.app/) · [Download for Mac](https://sozoro.k9i.app/mac) · Self-hosted · Free & open source
@@ -50,13 +50,13 @@ New to mobile coding agents? See [How to run Codex from iPhone or Android](https
 
 ## What You Can Do
 
-- **Mobile-first, chat-driven.** Each session is a room for prompts, replies, approvals, and questions. Markdown, voice input, and image attachments make it effortless to direct agents from your phone.
-- **Coordinate sessions & parallel workers.** Mention any running session with `@name`—even across projects—so agents can inspect progress, message each other, or spawn parallel Claude, Codex, and Antigravity workers in isolated git worktrees. Workers group neatly inside their parent card with status-colored pills and per-device notification filters.
-- **Personal bots & schedules.** Keep persistent Codex or Antigravity bots for each project or role (displayed as Stories or Bottom tabs). Ask for cross-session summaries, delegate tasks to Claude, Codex, or Antigravity workers, answer worker approvals inline, run recurring schedules, or talk over optional Codex voice calls.
-- **Continue across devices.** Resume sessions from the CLI or app on your phone, tablet, or Mac. Larger screens scale into a 3-pane ADE showing chat, files, and Git changes side by side.
-- **Keep your place on weak networks.** Outgoing messages wait while you are offline and resend after reconnecting. Missed streaming updates are recovered. New agent requests need a connection.
-- **Create and preview media.** Generate images with Codex Imagegen, open results in chat, and play video or audio files in the app.
-- **Review and ship.** Browse files, inspect code and image diffs, stage changes, commit, push, or revert. Use git worktrees to separate parallel tasks.
+- **Mix the best models with parallel workers.** From any session, spawn Claude, Codex, and Antigravity workers side by side, each in its own git worktree. Worker policies, written in plain language, guide which provider, model, and effort to use based on the task and your remaining usage. Mention a session with `@name`, even across projects, and agents can check progress and message each other.
+- **Mobile-first chat with one-tap approvals.** Each session is a room for prompts, replies, and questions, with live task progress. Approve commands, edits, and plans in a tap, and direct agents with voice input, Markdown, and image attachments.
+- **Keep going through dead zones and rate limits.** Messages sent while you are offline or out of quota are queued, then delivered once you reconnect or the limit resets. Missed streaming updates are recovered. New agent requests need a connection.
+- **Agree on the look before the code.** Ask for UI mockups A, B, and C, compare the generated images in chat, and reply with your pick. Video and audio files play right in the app.
+- **Continue across devices.** Resume sessions from the CLI or app on your phone, tablet, or Mac. On iPad and Mac, Sozoro expands into a 3-pane ADE showing chat, files, and Git changes side by side.
+- **Review and ship.** Inspect code and image diffs, stage, commit, push, or revert, and manage git worktrees. Start sessions straight from GitHub Issues and PRs.
+- **Personal bots & schedules (optional).** Turn on a persistent Codex or Antigravity bot for recurring checks and progress summaries across sessions. Bots can also delegate to workers. Everything else works without them.
 - **Self-hosted on your own Mac or PC.** Agents run locally on your Mac, Linux, or Windows host through the Bridge Server, with no relay server in between. Connect by QR code, saved host, or Tailscale; manage the Bridge over SSH.
 
 ## Why Fork Sozoro?

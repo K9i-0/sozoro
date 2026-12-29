@@ -1,5 +1,5 @@
 ---
-title: Bots, Workers & Session Messaging
+title: Workers, Session Messaging & Bots
 description: Coordinate running sessions with @mentions, spawn parallel Claude/Codex/Antigravity workers, and delegate across projects with personal Bots.
 ---
 
