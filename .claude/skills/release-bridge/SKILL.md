@@ -117,9 +117,10 @@ git push origin bridge/vX.Y.Z
 
 ```bash
 gh run list --workflow=bridge-release.yml --limit 1
+gh run watch <run-id> --exit-status
 ```
 
-成功したら、**両方の名前** で新バージョンが見えることを確認する:
+ワークフローが実行中のままターンを終えず、`gh run watch` で完了まで待つ。成功したら、**両方の名前** で新バージョンが見えることを確認する:
 
 ```bash
 npm view sozoro-bridge@X.Y.Z version
