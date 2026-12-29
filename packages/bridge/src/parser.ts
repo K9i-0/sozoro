@@ -805,6 +805,20 @@ export type ClientMessage =
        */
       refreshAntigravity?: boolean;
     }
+  | {
+      type: "get_worker_policy";
+      requestId?: string;
+    }
+  | {
+      type: "set_worker_policy";
+      requestId?: string;
+      version: number;
+      scope: "global" | "project" | "bot";
+      scopeKey?: string;
+      disabledProviders?: Array<"claude" | "codex" | "antigravity">;
+      autonomy?: "default" | "proactive" | "on_request";
+      rules?: Array<{ id?: string; text: string }>;
+    }
   | { type: "list_recordings" }
   | { type: "get_recording"; sessionId: string }
   | { type: "get_message_images"; claudeSessionId: string; messageUuid: string }
@@ -3275,6 +3289,53 @@ export function parseClientMessage(data: string): ClientMessage | null {
         break;
       case "get_usage":
         if (!isOptionalBoolean(msg.refreshAntigravity)) return null;
+        break;
+      case "get_worker_policy":
+        if (!isOptionalString(msg.requestId)) return null;
+        break;
+      case "set_worker_policy":
+        if (!isOptionalString(msg.requestId)) return null;
+        if (
+          typeof msg.version !== "number" ||
+          !Number.isInteger(msg.version) ||
+          msg.version < 0
+        )
+          return null;
+        if (
+          msg.scope !== "global" &&
+          msg.scope !== "project" &&
+          msg.scope !== "bot"
+        )
+          return null;
+        if (!isOptionalString(msg.scopeKey)) return null;
+        if (
+          msg.disabledProviders !== undefined &&
+          (!Array.isArray(msg.disabledProviders) ||
+            !msg.disabledProviders.every(
+              (p) => p === "claude" || p === "codex" || p === "antigravity",
+            ))
+        )
+          return null;
+        if (
+          msg.autonomy !== undefined &&
+          msg.autonomy !== "default" &&
+          msg.autonomy !== "proactive" &&
+          msg.autonomy !== "on_request"
+        )
+          return null;
+        if (
+          msg.rules !== undefined &&
+          (!Array.isArray(msg.rules) ||
+            !msg.rules.every(
+              (r) =>
+                r &&
+                typeof r === "object" &&
+                typeof (r as { text?: unknown }).text === "string" &&
+                ((r as { id?: unknown }).id === undefined ||
+                  typeof (r as { id?: unknown }).id === "string"),
+            ))
+        )
+          return null;
         break;
       case "list_recordings":
         break;

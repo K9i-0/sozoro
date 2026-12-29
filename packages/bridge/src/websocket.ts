@@ -103,6 +103,7 @@ import { ArchiveStore } from "./archive-store.js";
 import { PinStore } from "./pin-store.js";
 import { SharedStateStore } from "./shared-state-store.js";
 import { SessionWorkers } from "./workers/session-workers.js";
+import { WorkerPolicyStore } from "./workers/worker-policy.js";
 import { WorkerStore } from "./workers/worker-store.js";
 import { WorktreeStore } from "./worktree-store.js";
 import { DebugTraceStore } from "./debug-trace-store.js";
@@ -656,6 +657,7 @@ export class BridgeWebSocketServer {
 
   readonly bots: BotService;
   readonly workerStore = new WorkerStore();
+  readonly workerPolicyStore = new WorkerPolicyStore();
   readonly sessionWorkers: SessionWorkers;
   readonly botPushTokens = new Set<string>();
   readonly botTokensByClient = new WeakMap<WebSocket, string>();
@@ -1876,6 +1878,46 @@ export class BridgeWebSocketServer {
 
       case "get_usage":
         await handleGetUsage(this, msg, ws);
+        break;
+
+      case "get_worker_policy":
+        this.send(ws, {
+          type: "worker_policy_result",
+          ...(msg.requestId ? { requestId: msg.requestId } : {}),
+          policy: this.workerPolicyStore.snapshot(),
+        });
+        break;
+
+      case "set_worker_policy":
+        try {
+          const policy = this.workerPolicyStore.replaceScope({
+            version: msg.version,
+            scope: msg.scope,
+            scopeKey: msg.scopeKey,
+            disabledProviders: msg.disabledProviders,
+            autonomy: msg.autonomy,
+            rules: msg.rules,
+          });
+          this.send(ws, {
+            type: "worker_policy_result",
+            ...(msg.requestId ? { requestId: msg.requestId } : {}),
+            policy,
+          });
+          this.broadcast({
+            type: "worker_policy_updated",
+            scope: msg.scope,
+            ...(msg.scopeKey ? { scopeKey: msg.scopeKey } : {}),
+            version: policy.version,
+          });
+        } catch (err) {
+          const code = err instanceof Error ? err.message : "invalid_arguments";
+          this.send(ws, {
+            type: "error",
+            ...(msg.requestId ? { requestId: msg.requestId } : {}),
+            errorCode: code,
+            message: `Failed to save worker policy: ${code}`,
+          });
+        }
         break;
 
       case "list_recent_sessions":

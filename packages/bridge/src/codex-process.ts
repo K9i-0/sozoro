@@ -87,6 +87,8 @@ export interface CodexStartOptions {
   autoReviewDisabledByPolicy?: boolean | null;
   /** Bridge tools for talking to other sessions (docs/session-messaging.md). */
   sessionTools?: SessionToolHost;
+  /** Additional developer instructions for non-coordinator sessions (e.g. worker policy). */
+  developerInstructions?: string;
   /** Internal, never accepted from a start message. */
   coordinator?: {
     auto?: boolean;
@@ -2356,6 +2358,8 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
           };
         }
         if (options.coordinator.voice || options.coordinator.ephemeral) threadParams.ephemeral = true;
+      } else if (options?.developerInstructions) {
+        threadParams.developerInstructions = options.developerInstructions;
       }
       const writableRoots = await this.resolveWritableRootsConfig(
         projectPath,

@@ -748,6 +748,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   private cwd = "";
   private sessionToolServer: SessionToolServerSpec | null = null;
+  private pendingInitialContext?: string;
   /** `<server>/<tool>` of the Bridge's own tools, approved without asking. */
   private sessionToolKeys = new Set<string>();
   private additionalDirs: string[] = [];
@@ -1058,6 +1059,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (this.rpc) return;
     this.cwd = projectPath;
     this.sessionToolServer = options?.sessionToolServer ?? null;
+    this.pendingInitialContext = options?.initialContext;
     this.sessionToolKeys = new Set(
       (options?.sessionToolServer?.toolNames ?? []).map(
         (tool) => `${options!.sessionToolServer!.name}/${tool}`,
@@ -1459,7 +1461,13 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     for (const [index, attachment] of (attachments ?? []).entries()) {
       prompt.push(buildAcpMediaAttachmentBlock(attachment, index));
     }
-    prompt.push({ type: "text", text });
+    let promptText = text;
+    if (this.pendingInitialContext) {
+      const ctx = this.pendingInitialContext;
+      this.pendingInitialContext = undefined;
+      promptText = `[sozoro worker policy]\n${ctx}\n[/sozoro worker policy]\n\n${text}`;
+    }
+    prompt.push({ type: "text", text: promptText });
     // A prompt sent while a turn runs steers that turn: Antigravity answers
     // the earlier request at once with a bare `end_turn` and the new request
     // owns the rest. The turn ends only when every request has answered.

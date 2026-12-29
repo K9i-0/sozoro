@@ -32,6 +32,7 @@ import { type BotStore, waitingForReply } from "./store.js";
 import type { ImageSelection } from "./worker-images.js";
 import { settleClaudeAutoMode, verifyLaunchedWorker, workerLaunchSettings } from "./worker-settings.js";
 import { maxWorkers } from "../workers/limits.js";
+import { projectScopeKey } from "../workers/worker-policy.js";
 import { validateWatch } from "./watches.js";
 
 const PROPOSAL_LIFETIME = 15 * 60_000;
@@ -135,6 +136,19 @@ export class BotOperations {
       );
       const rootPath = action.kind === "start" ? action.rootPath :
         action.kind === "resume" ? this.scope.resumeRoot(action.provider, action.conversationId, project) : undefined;
+      if (action.kind === "start") {
+        const policyKeys = [
+          projectScopeKey(project.id, undefined),
+          projectScopeKey(undefined, rootPath ?? project.folderPath),
+        ].filter((k): k is string => Boolean(k));
+        const policy = this.server.workerPolicyStore?.resolve({
+          projectKeys: policyKeys,
+          botId: bot.id,
+        });
+        if (policy?.disabledProviders.includes(action.provider)) {
+          throw new BotError("provider_disabled");
+        }
+      }
       if (rootPath !== undefined) op.workerRoot = rootPath;
       op.roots = project.roots;
       op.projectName = workerProjectName(project.name, rootPath);
@@ -570,8 +584,24 @@ export class BotOperations {
       const project = this.scope.project(bot, action.projectId, action.useWorktree, action.rootPath);
       requireBot(this.host.enabled(bot) && op.status === "starting" &&
         sameRoots(op.roots, project.roots), "scope_changed");
+      const policyKeys = [
+        projectScopeKey(project.id, undefined),
+        projectScopeKey(undefined, action.rootPath ?? project.folderPath),
+      ].filter((k): k is string => Boolean(k));
+      const policy = this.server.workerPolicyStore?.resolve({
+        projectKeys: policyKeys,
+        botId: bot.id,
+      });
+      requireBot(!policy?.disabledProviders.includes(action.provider), "provider_disabled");
       const name = this.workerName(bot, action.workerName);
-      const settings = workerLaunchSettings(this.server, action.provider, bot.workerSettings, this.workerDefaults, catalog);
+      const settings = workerLaunchSettings(
+        this.server,
+        action.provider,
+        bot.workerSettings,
+        this.workerDefaults,
+        catalog,
+        action.model || action.effort ? { model: action.model, effort: action.effort } : undefined,
+      );
       // Creating a worktree takes a while. Hold the name meanwhile, so a
       // concurrent start does not pick it too.
       this.pendingNames.set(op, name);

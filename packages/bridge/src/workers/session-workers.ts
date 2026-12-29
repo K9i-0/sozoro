@@ -32,6 +32,11 @@ import { normalizeWorkspaceRoots, workspaceForRuntimeSession } from "../websocke
 import { mainCheckoutOf, worktreesRoot } from "../worktree.js";
 import { holdsHookApprovals, isBridgeDataPath } from "../worktree-hook-trust.js";
 import { maxWorkers } from "./limits.js";
+import {
+  applyWorkerPolicyToolCall,
+  buildWorkerContext,
+} from "./worker-context.js";
+import { projectScopeKey } from "./worker-policy.js";
 import type { WorkerOrigin } from "./worker-origin.js";
 import type { WorkerRecord, WorkerStore } from "./worker-store.js";
 
@@ -255,6 +260,12 @@ export class SessionWorkers implements SessionWorkerHost {
     this.starting.set(key, reservation);
 
     const place = await this.resolvePlace(parent, text(args.project), useWorktree);
+    const projectKeys = this.projectKeysForPlace(place.workspace?.projectId, place.projectPath);
+    const policy = this.server.workerPolicyStore.resolve({ projectKeys });
+    check(
+      !policy.disabledProviders.includes(provider),
+      `Provider "${provider}" is disabled for workers by your worker policy.`,
+    );
     const settings = await this.resolveSettings(
       provider,
       text(args.model),
@@ -648,6 +659,111 @@ export class SessionWorkers implements SessionWorkerHost {
     };
     // Anything unexpected leaves the session open.
     setTimeout(() => void close().catch(() => {}), AUTO_CLOSE_DELAY_MS).unref();
+  }
+
+  private projectKeysForPlace(
+    projectId: string | undefined,
+    projectPath: string | undefined,
+  ): string[] {
+    const keys: string[] = [];
+    const byId = projectScopeKey(projectId, undefined);
+    if (byId) keys.push(byId);
+    const byPath = projectScopeKey(undefined, projectPath);
+    if (byPath && !keys.includes(byPath)) keys.push(byPath);
+    return keys;
+  }
+
+  private resolveSessionProjectKeys(
+    session: SessionInfo,
+    projectArg?: string,
+  ): { projectKeys: string[]; primaryKey?: string } {
+    if (projectArg) {
+      const store = this.server.workspaceStore;
+      const byId = store?.getProject(projectArg);
+      if (byId) {
+        return {
+          projectKeys: this.projectKeysForPlace(byId.id, byId.rootPaths[0]),
+          primaryKey: byId.id,
+        };
+      }
+      const lower = projectArg.toLowerCase();
+      const byName = store
+        ?.listProjects()
+        .filter((p) => p.name.toLowerCase() === lower);
+      if (byName && byName.length === 1) {
+        return {
+          projectKeys: this.projectKeysForPlace(
+            byName[0].id,
+            byName[0].rootPaths[0],
+          ),
+          primaryKey: byName[0].id,
+        };
+      }
+      if (isAbsolute(projectArg)) {
+        const resolvedPath = resolvePlatformPath(
+          projectArg,
+          this.server.platform,
+        );
+        if (isPathAllowed(this.server, resolvedPath)) {
+          const key = projectScopeKey(undefined, resolvedPath);
+          return { projectKeys: key ? [key] : [], primaryKey: key };
+        }
+      }
+      return { projectKeys: [], primaryKey: undefined };
+    }
+    const workspace = workspaceForRuntimeSession(this.server, session);
+    const projectKeys = this.projectKeysForPlace(
+      workspace?.projectId,
+      session.projectPath,
+    );
+    return {
+      projectKeys,
+      primaryKey: projectKeys[0],
+    };
+  }
+
+  async getWorkerContext(
+    sessionId: string,
+    args: Record<string, unknown>,
+  ): Promise<SessionToolResult> {
+    const session = this.server.sessionManager.get(sessionId);
+    if (!session) {
+      return { text: "This session is not running any more.", isError: true };
+    }
+    const projectArg = text(args.project);
+    const { projectKeys, primaryKey } = this.resolveSessionProjectKeys(
+      session,
+      projectArg,
+    );
+    if (projectArg && !primaryKey) {
+      return {
+        text: `Unknown or inaccessible project: ${projectArg}`,
+        isError: true,
+      };
+    }
+    const includeUsage = args.include_usage !== false;
+    const body = await buildWorkerContext(this.server, {
+      projectKeys,
+      projectScopeKey: primaryKey,
+      includeUsage,
+    });
+    return { text: body };
+  }
+
+  updateWorkerPolicy(
+    sessionId: string,
+    args: Record<string, unknown>,
+  ): SessionToolResult {
+    const session = this.server.sessionManager.get(sessionId);
+    if (!session) {
+      return { text: "This session is not running any more.", isError: true };
+    }
+    const result = applyWorkerPolicyToolCall(this.server, args, {
+      allowBotScope: false,
+      resolveProjectScopeKey: (projectArg) =>
+        this.resolveSessionProjectKeys(session, projectArg).primaryKey,
+    });
+    return { text: result.text, isError: result.isError };
   }
 }
 

@@ -406,6 +406,8 @@ export interface StartOptions {
   additionalDirectories?: string[];
   /** Bridge tools for talking to other sessions (docs/session-messaging.md). */
   sessionTools?: SessionToolHost;
+  /** Additional instructions appended to the Claude Code preset system prompt. */
+  systemPromptAppend?: string;
 }
 
 /**
@@ -1445,7 +1447,13 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         ...(sessionEnv && sessionEnv !== process.env ? { env: sessionEnv } : {}),
         // Without this the SDK sends an empty system prompt, so the session
         // misses the Claude Code instructions the `claude` CLI runs with.
-        systemPrompt: { type: "preset", preset: "claude_code" },
+        systemPrompt: {
+          type: "preset",
+          preset: "claude_code",
+          ...(options?.systemPromptAppend
+            ? { append: options.systemPromptAppend }
+            : {}),
+        },
         ...(options?.additionalDirectories?.length
           ? { additionalDirectories: options.additionalDirectories }
           : {}),

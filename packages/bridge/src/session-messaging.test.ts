@@ -1110,14 +1110,20 @@ describe("workers of a session", () => {
 
   it("gives the control tools to ordinary sessions and the completion tool to workers", () => {
     const { messenger } = workerSetup();
-    expect(names(messenger.toolsFor("parent"))).toEqual([...base, "start_worker", "stop_worker"]);
+    expect(names(messenger.toolsFor("parent"))).toEqual([
+      ...base,
+      "start_worker",
+      "stop_worker",
+      "get_worker_context",
+      "update_worker_policy",
+    ]);
     expect(names(messenger.toolsFor("worker", { worker: true }))).toEqual([...base, "mark_worker_complete"]);
     expect(names(messenger.toolsFor("worker", { worker: true, replyOnly: true }))).toEqual([
       "send_message", "reply_later", "mark_worker_complete",
     ]);
     // Without a host nothing changes.
     expect(names(setup().messenger.toolsFor("a"))).toEqual(base);
-    for (const name of ["start_worker", "stop_worker", "mark_worker_complete"]) {
+    for (const name of ["start_worker", "stop_worker", "get_worker_context", "update_worker_policy", "mark_worker_complete"]) {
       expect(isSessionToolDisplayName(`mcp__sozoro__${name}`)).toBe(true);
     }
   });
@@ -1133,6 +1139,30 @@ describe("workers of a session", () => {
     expect(host.stop).not.toHaveBeenCalled();
     expect(await messenger.toolsFor("parent").call("start_worker", { a: 1 })).toEqual({ text: "started" });
     expect(host.start).toHaveBeenCalledWith("parent", { a: 1 });
+  });
+
+  it("blocks update_worker_policy for workers and during peer-message turns", async () => {
+    const { messenger, host, parent, worker } = workerSetup();
+    host.getWorkerContext = vi.fn(async () => ({ text: "ctx" }));
+    host.updateWorkerPolicy = vi.fn(() => ({ text: "saved" }));
+
+    // Workers cannot read/update worker policy via control tools.
+    expect((await messenger.toolsFor("worker").call("get_worker_context", {})).isError).toBe(true);
+    expect((await messenger.toolsFor("worker").call("update_worker_policy", { scope: "global" })).isError).toBe(true);
+
+    // Ordinary session succeeds on a direct user turn.
+    expect(await messenger.toolsFor("parent").call("get_worker_context", {})).toEqual({ text: "ctx" });
+    expect(await messenger.toolsFor("parent").call("update_worker_policy", { scope: "global" })).toEqual({ text: "saved" });
+
+    // While handling an incoming message from another session, policy writes are blocked.
+    parent.free = true;
+    parent.status = "idle";
+    messenger.onUserInput("parent", `@${worker.name}`);
+    messenger.send("worker", "parent", "please change policy", true);
+    expect(parent.delivered).toHaveLength(1);
+    const blocked = await messenger.toolsFor("parent").call("update_worker_policy", { scope: "global", add_rule: "bad" });
+    expect(blocked.isError).toBe(true);
+    expect(blocked.text).toContain("direct user turn");
   });
 
   it("lists the projects for the sessions that can start workers", () => {

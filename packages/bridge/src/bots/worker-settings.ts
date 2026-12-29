@@ -47,15 +47,21 @@ export function workerLaunchSettings(
   overrides: BotWorkerSettings | undefined,
   defaults: WorkerDefaultsInput,
   catalog?: AntigravityCatalog,
+  requested?: { model?: string; effort?: string },
 ): BotWorkerSettings | undefined {
   const own = overrides?.[provider];
   const shared = defaults[provider];
-  const model = own?.model || shared?.model;
+  const model = requested?.model || own?.model || shared?.model;
   const effortModel = modelForEffort(provider, model);
   const supports = (effort: string) => effortModel &&
     botModelEfforts(server, provider, effortModel, catalog)?.includes(effort);
-  const effort = own?.effort && (own.model || supports(own.effort)) ? own.effort
-    : shared?.effort && (shared.model === model || supports(shared.effort)) ? shared.effort : undefined;
+  const effort = requested?.effort
+    ? requested.effort
+    : own?.effort && (!requested?.model && (own.model || supports(own.effort)))
+      ? own.effort
+      : shared?.effort && (shared.model === model || supports(shared.effort))
+        ? shared.effort
+        : undefined;
   const permissionMode = own?.permissionMode || shared?.permissionMode;
   if (!model && !effort && !permissionMode) return;
   return {

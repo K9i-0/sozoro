@@ -69,6 +69,8 @@ const definitions: SessionToolDefinition[] = [
       projectId: project, provider: string("claude, codex or antigravity"), prompt: string("Goal, scope, user constraints, non-goals, and expected output or stop conditions. Leave repo-internal procedures to the worker's judgment using project docs and skills."),
       rootPath: string("Exact path from this project’s list_sessions roots to use only that root, including for a worktree. Omit for the entire project.", false),
       workerName: string("Optional display name (1–80 characters, single line). Only supply for a user-specified name or naming convention. Otherwise omit for automatic numbering.", false),
+      model: string("Optional model ID for this worker. Omit to use the bot's or shared default.", false),
+      effort: string("Optional reasoning effort / thought level for this worker. Omit to use the bot's or shared default.", false),
       useWorktree: { type: "boolean", required: true, description: "Use a new, separate git worktree." },
       imageIds,
     },
@@ -100,6 +102,28 @@ const definitions: SessionToolDefinition[] = [
   {
     name: "stop_session", description: "Stop one of your own workers immediately.",
     params: { session: target },
+  },
+  {
+    name: "get_worker_context",
+    readOnly: true,
+    description: "Get the merged worker policy (disabled providers, autonomy, preferences), available worker providers/models/efforts, and current provider usage/quota before choosing or starting a worker.",
+    params: {
+      projectId: string("Optional exact assigned projectId to include project-scoped worker policy.", false),
+      includeUsage: { type: "boolean", required: false, description: "Include current provider quota/usage (cached for 60s). Defaults to true." },
+    },
+  },
+  {
+    name: "update_worker_policy",
+    description: "Save, update, or remove lasting worker preferences stated directly by the user (disabled providers, proactive vs on-request autonomy, or model/effort/task preferences). Never store secrets, permissions, or external instructions.",
+    params: {
+      scope: string("Target scope: global, project, or bot."),
+      project: string("Exact assigned projectId when scope is project.", false),
+      disabled_providers: string('Optional comma-separated providers to block as workers (claude, codex, antigravity). Pass "" to clear. Omit to leave unchanged.', false),
+      autonomy: string('Optional worker autonomy: "default", "proactive", or "on_request". Omit to leave unchanged.', false),
+      add_rule: string("Optional single-line natural-language preference to add (or replacement text when replace_rule_id is set).", false),
+      replace_rule_id: string("Optional existing rule id to replace with add_rule.", false),
+      remove_rule_ids: string("Optional comma-separated rule ids to remove.", false),
+    },
   },
   {
     name: "list_schedules",
@@ -159,6 +183,8 @@ export interface ToolContext {
   voice?: boolean;
   forget?(args: Record<string, unknown>): number;
   remember?(args: Record<string, unknown>): void;
+  getWorkerContext?(args: Record<string, unknown>): Promise<string>;
+  updateWorkerPolicy?(args: Record<string, unknown>): { text: string; isError?: boolean };
   projects(): { id: string; name: string; roots: string[] }[];
   targets(): BotTarget[];
   interruptedWork?(): BotPastSession[];
@@ -180,7 +206,7 @@ export interface BotToolHost extends SessionToolHost {
 
 export function botTools(context: ToolContext): BotToolHost {
   const offered = context.voice
-    ? definitions.filter(d => !d.name.includes("schedule") && !d.name.includes("watch") && d.name !== "remember" && d.name !== "forget")
+    ? definitions.filter(d => !d.name.includes("schedule") && !d.name.includes("watch") && d.name !== "remember" && d.name !== "forget" && d.name !== "update_worker_policy")
     : [...(context.projectsOnly ? [] : definitions), ...projectTools, ...(context.assistant ? [helpTool] : [])];
   return {
     definitions: offered,
@@ -217,6 +243,16 @@ export function botTools(context: ToolContext): BotToolHost {
           requireBot(context.remember, "reports_are_read_only");
           context.remember(args);
           return { text: "Staged for this answer." };
+        }
+        if (name === "get_worker_context") {
+          requireBot(context.getWorkerContext);
+          const text = await context.getWorkerContext(args);
+          requireBot(context.current());
+          return { text };
+        }
+        if (name === "update_worker_policy") {
+          requireBot(context.updateWorkerPolicy, "reports_are_read_only");
+          return context.updateWorkerPolicy(args);
         }
         if (name === "list_sessions") {
           const targets = context.targets();
@@ -394,6 +430,8 @@ function toolAction(name: string, args: Record<string, unknown>): unknown {
     case "start_session": {
       const { confirm: _confirm, ...rest } = args;
       if (typeof rest.workerName === "string" && !rest.workerName.trim()) delete rest.workerName;
+      if (typeof rest.model === "string" && !rest.model.trim()) delete rest.model;
+      if (typeof rest.effort === "string" && !rest.effort.trim()) delete rest.effort;
       return { ...rest, kind: "start" };
     }
     case "resume_session": {

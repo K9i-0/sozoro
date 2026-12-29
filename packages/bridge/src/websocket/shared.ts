@@ -173,6 +173,9 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   // `workerOrigin`, bot settings hold `workerDefaults.claude` and
   // `autoCloseWorkers`, and `push_register` takes `workerNotifications`.
   "worker_sessions_v2",
+  // Unified worker policy (`get_worker_policy` / `set_worker_policy`,
+  // `get_worker_context` / `update_worker_policy` tools, and bot model/effort).
+  "worker_policy_v1",
 ];
 /**
  * `list_recent_sessions.excludeHiddenProjects` leaves out the projects in the

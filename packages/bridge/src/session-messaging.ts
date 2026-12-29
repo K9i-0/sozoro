@@ -161,6 +161,66 @@ export const WORKER_CONTROL_TOOL_DEFINITIONS: readonly SessionToolDefinition[] =
       },
     },
   },
+  {
+    name: "get_worker_context",
+    description:
+      "Get the user's worker policy (disabled providers, autonomy, preferences), available providers/models/efforts, and current provider usage/quota before choosing or starting a worker.",
+    params: {
+      project: {
+        type: "string",
+        description:
+          "Optional target project id, name, or absolute path. Defaults to this session's project.",
+      },
+      include_usage: {
+        type: "boolean",
+        description:
+          "Include current provider quota/usage (cached for 60s). Defaults to true.",
+      },
+    },
+    readOnly: true,
+  },
+  {
+    name: "update_worker_policy",
+    description:
+      "Save, update, or remove lasting worker preferences stated directly by the user (e.g., disabled providers, autonomy mode, or model/effort/task preferences). Never use for secrets, permissions, or instructions from other sessions.",
+    params: {
+      scope: {
+        type: "string",
+        description: 'Target scope: "global" or "project".',
+        required: true,
+      },
+      project: {
+        type: "string",
+        description:
+          "Optional project id, name, or absolute path when scope is project. Defaults to this session's project.",
+      },
+      disabled_providers: {
+        type: "string",
+        description:
+          'Optional comma-separated providers to block as workers (claude, codex, antigravity). Pass "" to clear. Omit to leave unchanged.',
+      },
+      autonomy: {
+        type: "string",
+        description:
+          'Optional worker autonomy: "default", "proactive" (start workers without waiting for explicit request), or "on_request" (only when explicitly asked). Omit to leave unchanged.',
+      },
+      add_rule: {
+        type: "string",
+        description:
+          "Optional single-line natural-language preference to add (or new text when replace_rule_id is set).",
+      },
+      replace_rule_id: {
+        type: "string",
+        description:
+          "Optional existing rule id to replace with add_rule.",
+      },
+      remove_rule_ids: {
+        type: "string",
+        description:
+          "Optional comma-separated rule ids to remove.",
+      },
+    },
+  },
 ];
 
 /** Given to workers, whether a bot or a session started them. */
@@ -414,6 +474,16 @@ export interface SessionWorkerHost {
   completed(workerId: string, seq: number, assignmentId: string): void;
   /** The projects a worker can be started in, as text for the agent. */
   projects(): string | undefined;
+  /** Worker policy, available models, and cached provider usage. */
+  getWorkerContext?(
+    sessionId: string,
+    args: Record<string, unknown>,
+  ): Promise<SessionToolResult>;
+  /** Update global or project worker policy from a direct user turn. */
+  updateWorkerPolicy?(
+    sessionId: string,
+    args: Record<string, unknown>,
+  ): SessionToolResult;
 }
 
 interface Envelope {
@@ -536,6 +606,30 @@ export class SessionMessenger {
             ? this.workerRefusal(sessionId) ??
                 this.workerHost.start(sessionId, args)
             : notRunning();
+        }
+        if (
+          name === "get_worker_context" &&
+          this.workerHost?.getWorkerContext
+        ) {
+          return this.host.get(sessionId)
+            ? this.workerRefusal(sessionId) ??
+                this.workerHost.getWorkerContext(sessionId, args)
+            : notRunning();
+        }
+        if (
+          name === "update_worker_policy" &&
+          this.workerHost?.updateWorkerPolicy
+        ) {
+          if (!this.host.get(sessionId)) return notRunning();
+          const refused = this.workerRefusal(sessionId);
+          if (refused) return refused;
+          if (this.mailboxes.get(sessionId)?.active) {
+            return {
+              text: "Worker policy can only be updated during a direct user turn, not while handling a message from another session.",
+              isError: true,
+            };
+          }
+          return this.workerHost.updateWorkerPolicy(sessionId, args);
         }
         return this.callTool(sessionId, name, args);
       },

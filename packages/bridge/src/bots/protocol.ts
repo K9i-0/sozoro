@@ -186,6 +186,8 @@ export const actionSpec = z.discriminatedUnion("kind", [
     useWorktree: z.boolean(),
     rootPath: z.string().min(1).max(4096).optional(),
     workerName: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u).optional(),
+    model: z.string().trim().min(1).max(160).optional(),
+    effort: z.string().trim().min(1).max(64).optional(),
   }),
   z.strictObject({
     kind: z.literal("resume"), projectId: id, provider: workerProvider, conversationId: id,

@@ -40,6 +40,10 @@ import {
 import { codexServiceTierError, withCodexAutoReviewPolicy } from "../models.js";
 import { getCodexThreadHistory } from "../session-history.js";
 import { getSessionHistory } from "../../sessions-index.js";
+import {
+  formatWorkerPolicyPrompt,
+  projectScopeKey,
+} from "../../workers/worker-policy.js";
 
 /** Options of a start the Bridge issues itself; clients cannot send them. */
 export interface InternalStartOptions {
@@ -260,6 +264,17 @@ function createFromStart(
       : internal.sessionWorker
         ? { sessionWorker: true, deferProcessMessages: true }
         : undefined;
+    const workerPolicyPrompt =
+      !workerOptions && server.sessionManager.sessionMessenger
+        ? formatWorkerPolicyPrompt(
+            server.workerPolicyStore.resolve({
+              projectKeys: [
+                projectScopeKey(resolvedWorkspace?.projectId, undefined),
+                projectScopeKey(undefined, projectPath),
+              ].filter((k): k is string => Boolean(k)),
+            }),
+          )
+        : undefined;
     const worktreeOptions: WorktreeOptions = preparedWorktree ?? {
       useWorktree: msg.useWorktree,
       worktreeBranch: msg.worktreeBranch,
@@ -298,6 +313,9 @@ function createFromStart(
                 ? { sandboxEnabled: msg.sandboxMode === "on" }
                 : {}),
               additionalDirectories: additionalWritableRoots.roots,
+              ...(workerPolicyPrompt
+                ? { systemPromptAppend: workerPolicyPrompt }
+                : {}),
             },
             pastMessages: internal.pastMessages,
             worktreeOptions,
@@ -325,6 +343,9 @@ function createFromStart(
                   thoughtLevel: internal.acpThoughtLevel ?? msg.thoughtLevel ?? msg.effort,
                   permissionMode: acpPermissionMode,
                   additionalDirectories: additionalWritableRoots.roots,
+                  ...(workerPolicyPrompt
+                    ? { initialContext: workerPolicyPrompt }
+                    : {}),
                 },
               ),
               permissionMode: acpPermissionMode,
@@ -376,6 +397,9 @@ function createFromStart(
                 collaborationMode: planMode
                   ? ("plan" as const)
                   : ("default" as const),
+                ...(workerPolicyPrompt
+                  ? { developerInstructions: workerPolicyPrompt }
+                  : {}),
               }),
               workerOptions,
             ),
