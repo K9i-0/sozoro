@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.168.0] - 2026-12-30
+
+### Added
+
+- Check for the GitHub Copilot CLI in the bridge tool list and `doctor` diagnostics (#421).
+
 ## [1.167.0] - 2026-12-29
 
 ### Added
