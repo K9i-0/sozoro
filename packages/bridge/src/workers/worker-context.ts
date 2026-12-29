@@ -72,7 +72,10 @@ export async function buildWorkerContext(
   const defaults = server.workerStore.defaults;
   const disabledSet = new Set<WorkerProvider>(resolved.disabledProviders);
 
-  const providers: WorkerContextProviderCatalog[] = WORKER_PROVIDERS.map(
+  const offered = WORKER_PROVIDERS.filter(
+    (provider) => provider !== "copilot" || server.isAcpAvailable(provider),
+  );
+  const providers: WorkerContextProviderCatalog[] = offered.map(
     (provider) => {
       const own = options.botWorkerSettings?.[provider];
       const shared = defaults[provider];
@@ -107,7 +110,7 @@ export async function buildWorkerContext(
   // Copilot's is only what an app with Copilot turned on has asked for.
   const usage =
     options.includeUsage !== false
-      ? [...(await getCachedUsage(server)), ...copilotUsage(server).last]
+      ? [...(await getCachedUsage(server)), ...copilotUsage(server).recent]
       : undefined;
 
   return formatWorkerContextText({

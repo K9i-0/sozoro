@@ -32,7 +32,7 @@ export function parseCopilotQuota(result: unknown): UsageInfo[] {
 /** The plan's usage as one Bridge has read it. A reading sends no prompt. */
 export class CopilotUsageCache {
   private reading: Promise<UsageInfo[]> | undefined;
-  private lastRead: { at: number; usage: UsageInfo[] } | undefined;
+  private lastRead: { at: number; usage: UsageInfo[]; usageAt: number } | undefined;
 
   constructor(
     private readonly readQuota: () => Promise<unknown> = () => copilotServerRequest("account.getQuota", {}),
@@ -40,6 +40,11 @@ export class CopilotUsageCache {
 
   get last(): UsageInfo[] {
     return this.lastRead?.usage ?? [];
+  }
+
+  /** Only a reading that is still fresh. Does not start the CLI. */
+  get recent(): UsageInfo[] {
+    return this.lastRead && Date.now() - this.lastRead.usageAt < MAX_AGE_MS ? this.lastRead.usage : [];
   }
 
   /** `refresh`: a person asked for it, so a recent reading is not enough. */
@@ -53,12 +58,15 @@ export class CopilotUsageCache {
       .catch((err: unknown) => {
         console.warn(`[ws] Failed to read GitHub Copilot usage: ${err instanceof Error ? err.message : err}`);
         // The last one stands, and the CLI is not asked again right away.
-        return this.last;
+        return undefined;
       })
       .then((usage) => {
-        this.lastRead = { at: Date.now(), usage };
+        const at = Date.now();
+        this.lastRead = usage
+          ? { at, usage, usageAt: at }
+          : { at, usage: this.last, usageAt: this.lastRead?.usageAt ?? 0 };
         this.reading = undefined;
-        return usage;
+        return this.last;
       });
     return this.reading;
   }

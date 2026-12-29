@@ -74,10 +74,13 @@ describe("CopilotUsageCache", () => {
     const readQuota = vi.fn(async () => quota({}));
     const cache = new CopilotUsageCache(readQuota);
     const [first] = await cache.read(false);
+    expect(cache.recent).toEqual([first]);
     readQuota.mockRejectedValue(new Error("offline"));
     vi.advanceTimersByTime(16 * 60_000);
     expect(await cache.read(false)).toEqual([first]);
     expect(await cache.read(true)).toEqual([first]);
+    // But it is too old for an agent that plans with it.
+    expect(cache.recent).toEqual([]);
     expect(readQuota).toHaveBeenCalledTimes(2);
   });
 });

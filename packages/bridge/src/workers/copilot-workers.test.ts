@@ -167,6 +167,10 @@ describe.skipIf(process.platform === "win32")("Copilot among the other agents", 
     expect(await call("start_worker", { provider: "copilot", prompt: "Check it" }))
       .toMatchObject({ isError: true, text: expect.stringContaining("disabled for workers") });
     expect(workers()).toEqual([]);
+
+    // An agent is not told about a CLI that is not there.
+    (bridge as any).availableAcpProviders.delete("copilot");
+    expect(await context()).not.toMatchObject({ text: expect.stringContaining("- copilot:") });
   });
 
   it("can only ask the user while session messaging is off", async () => {
