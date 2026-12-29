@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../services/bridge_service.dart';
 import '../../theme/provider_style.dart';
 import 'bot_advanced_settings.dart';
 import 'bot_avatar.dart';
@@ -16,6 +17,7 @@ import 'bot_models.dart';
 import 'bot_project_picker.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
+import 'worker_policy_section.dart';
 
 Future<void> editBot(
   BuildContext context, {
@@ -620,6 +622,31 @@ class _BotEditorState extends State<BotEditor> {
                               _error = null;
                             }),
                           ),
+                        if (bot != null &&
+                            context
+                                    .read<BridgeService?>()
+                                    ?.supportsWorkerPolicy ==
+                                true) ...[
+                          const SizedBox(height: 12),
+                          ListTile(
+                            key: const ValueKey('bot_editor_worker_policy'),
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.rule_rounded),
+                            title: const Text('この Bot のワーカーポリシー'),
+                            subtitle: const Text('会話で保存された好み・禁止ツール・積極性を確認・編集'),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: enabled
+                                ? () => showBotEditor<void>(
+                                    context,
+                                    WorkerPolicyEditorSheet(
+                                      scope: 'bot',
+                                      scopeKey: bot.id,
+                                      title: '${bot.name} のワーカーポリシー',
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ],
                         if (bot != null &&
                             !setEquals(selected, bot.projectIds.toSet())) ...[
                           const SizedBox(height: 10),

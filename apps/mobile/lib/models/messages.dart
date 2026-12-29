@@ -2152,6 +2152,18 @@ sealed class ServerMessage {
             .map((p) => UsageInfo.fromJson(p as Map<String, dynamic>))
             .toList(),
       ),
+      'worker_policy_result' => WorkerPolicyResultMessage(
+        requestId: json['requestId'] as String?,
+        policy:
+            (json['policy'] as Map?)?.cast<String, dynamic>() ??
+            const <String, dynamic>{},
+      ),
+      'worker_policy_updated' => WorkerPolicyUpdatedMessage(
+        scope: json['scope'] as String? ?? 'global',
+        scopeKey: json['scopeKey'] as String?,
+        summary: json['summary'] as String?,
+        version: (json['version'] as num?)?.toInt() ?? 0,
+      ),
       'recording_list' => RecordingListMessage(
         recordings: (json['recordings'] as List)
             .map((r) => RecordingInfo.fromJson(r as Map<String, dynamic>))
@@ -5426,6 +5438,25 @@ class UsageResultMessage implements ServerMessage {
   const UsageResultMessage({required this.providers});
 }
 
+class WorkerPolicyResultMessage implements ServerMessage {
+  final String? requestId;
+  final Map<String, dynamic> policy;
+  const WorkerPolicyResultMessage({this.requestId, required this.policy});
+}
+
+class WorkerPolicyUpdatedMessage implements ServerMessage {
+  final String scope;
+  final String? scopeKey;
+  final String? summary;
+  final int version;
+  const WorkerPolicyUpdatedMessage({
+    required this.scope,
+    this.scopeKey,
+    this.summary,
+    required this.version,
+  });
+}
+
 /// A null provider denotes an ID unknown to this app. Never map it to Claude.
 class ProviderCatalogMessage implements ServerMessage {
   final Provider? provider;
@@ -8644,6 +8675,28 @@ class ClientMessage {
         'type': 'get_usage',
         if (refreshAntigravity) 'refreshAntigravity': true,
       });
+
+  factory ClientMessage.getWorkerPolicy({String? requestId}) =>
+      ClientMessage._({'type': 'get_worker_policy', 'requestId': ?requestId});
+
+  factory ClientMessage.setWorkerPolicy({
+    String? requestId,
+    required int version,
+    required String scope,
+    String? scopeKey,
+    List<String>? disabledProviders,
+    String? autonomy,
+    List<Map<String, dynamic>>? rules,
+  }) => ClientMessage._({
+    'type': 'set_worker_policy',
+    'requestId': ?requestId,
+    'version': version,
+    'scope': scope,
+    'scopeKey': ?scopeKey,
+    'disabledProviders': ?disabledProviders,
+    'autonomy': ?autonomy,
+    'rules': ?rules,
+  });
 
   factory ClientMessage.listRecordings() =>
       ClientMessage._({'type': 'list_recordings'});

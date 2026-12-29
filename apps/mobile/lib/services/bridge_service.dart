@@ -223,6 +223,9 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsHiddenProjects =>
       _protocolCapabilities.contains('hidden_projects_v1');
 
+  bool get supportsWorkerPolicy =>
+      _protocolCapabilities.contains('worker_policy_v1');
+
   /// Whether list requests include the projects hidden on the Bridge.
   /// Device-local and not persisted: a temporary look at hidden history.
   bool showHiddenProjects = false;

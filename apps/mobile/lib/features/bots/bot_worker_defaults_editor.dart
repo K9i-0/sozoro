@@ -9,6 +9,7 @@ import 'bot_client.dart';
 import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
+import 'worker_policy_section.dart';
 
 class BotWorkerDefaultsEditor extends StatefulWidget {
   const BotWorkerDefaultsEditor({
@@ -188,6 +189,28 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
                 enabled: enabled,
                 codexAutoReviewDisabled: disabledAutoReview,
                 onChanged: (next) => _change(provider, next),
+              ),
+            ],
+            if (context.read<BridgeService?>()?.supportsWorkerPolicy ==
+                true) ...[
+              const SizedBox(height: 24),
+              const Divider(),
+              ListTile(
+                key: const ValueKey('bot_defaults_worker_policy'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.rule_rounded),
+                title: const Text('ワーカーポリシー（全体）'),
+                subtitle: const Text('会話で保存された好み・禁止ツール・積極性を確認・編集'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: enabled
+                    ? () => showBotEditor<void>(
+                        context,
+                        const WorkerPolicyEditorSheet(
+                          scope: 'global',
+                          title: 'ワーカーポリシー（全体）',
+                        ),
+                      )
+                    : null,
               ),
             ],
           ],
