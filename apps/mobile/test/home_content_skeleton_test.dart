@@ -1151,6 +1151,92 @@ void main() {
       },
     );
 
+    for (final prioritize in [false, true]) {
+      testWidgets('pending cards follow running cards within launch order '
+          '(pin priority $prioritize)', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        OfflinePendingAction pending(
+          String id, {
+          String? projectId,
+          bool queued = false,
+        }) => OfflinePendingAction(
+          id: id,
+          kind: queued
+              ? OfflinePendingActionKind.start
+              : OfflinePendingActionKind.resume,
+          state: queued
+              ? OfflinePendingActionState.queuedForReconnect
+              : OfflinePendingActionState.processing,
+          sessionId: queued ? null : id,
+          projectPath: '/work/$id',
+          projectId: projectId,
+          provider: 'claude',
+          createdAt: DateTime.utc(2026),
+        );
+        await tester.pumpWidget(
+          _buildHomeContent(
+            sessions: [
+              _runningSession(id: 'other'),
+              _runningSession(
+                id: 'project',
+                projectId: 'fav',
+                projectName: 'Favorite',
+              ),
+              _runningSession(id: 'pinned', claudeSessionId: 'active'),
+            ],
+            offlinePendingActions: [
+              pending('plain'),
+              pending('restore'),
+              pending('queued', projectId: 'fav', queued: true),
+              pending('path'),
+            ],
+            pinnedProjectPaths: const {'project:fav', '/work/path'},
+            pinnedSessionKeys: {
+              for (final id in ['active', 'restore'])
+                sessionPinKey(
+                  provider: 'claude',
+                  projectPath: '/work/$id',
+                  sessionId: id,
+                ),
+            },
+            prioritizePinnedRunningSessions: prioritize,
+            cubit: cubit,
+            draftService: draftService,
+            revenueCatService: revenueCatService,
+            supportBannerService: supportBannerService,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(OfflinePendingSessionCard), findsNWidgets(4));
+        final order = prioritize
+            ? [
+                'running_session_pinned',
+                'pending_session_restore',
+                'running_session_project',
+                'pending_session_queued',
+                'pending_session_path',
+                'running_session_other',
+                'pending_session_plain',
+              ]
+            : [
+                'running_session_other',
+                'running_session_project',
+                'running_session_pinned',
+                'pending_session_plain',
+                'pending_session_restore',
+                'pending_session_queued',
+                'pending_session_path',
+              ];
+        var previous = double.negativeInfinity;
+        for (final key in order) {
+          final top = tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+          expect(top, greaterThan(previous), reason: key);
+          previous = top;
+        }
+      });
+    }
+
     testWidgets('keeps running sessions in the given order unless pinned '
         'priority is on', (tester) async {
       Widget build({required bool prioritize}) => _buildHomeContent(

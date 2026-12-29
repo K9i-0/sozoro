@@ -1014,10 +1014,38 @@ class HomeContentState extends State<HomeContent> {
       }
     }
 
-    final pendingActionCount = hasRunningSessions
-        ? widget.offlinePendingActions.length
-        : 0;
-    final runningCount = hasRunningSessions ? groups.length : 0;
+    // Keep launch order within each pin tier, including while restoring.
+    List<Object> runningRows = groups;
+    if (hasPendingActions) {
+      runningRows = [...groups, ...widget.offlinePendingActions];
+      if (widget.prioritizePinnedRunningSessions) {
+        runningRows = prioritizePinned(
+          runningRows,
+          isPinned: (row) {
+            if (row is RunningGroup) return row.members.any(isRunningPinned);
+            final action = row as OfflinePendingAction;
+            return action.sessionId?.isNotEmpty == true &&
+                pinnedIdentities.contains(
+                  '${action.provider}:${action.sessionId}',
+                );
+          },
+          isProjectPinned: (row) {
+            final paths = widget.pinnedProjectPaths;
+            if (row is RunningGroup) {
+              return row.members.any(
+                (s) => paths.contains(s.workspaceGroupKey),
+              );
+            }
+            final action = row as OfflinePendingAction;
+            return paths.contains(
+              action.projectId == null
+                  ? action.projectPath
+                  : 'project:${action.projectId}',
+            );
+          },
+        );
+      }
+    }
 
     void openRunning(SessionInfo session) => widget.onTapRunning(
       session.id,
@@ -1126,12 +1154,12 @@ class HomeContentState extends State<HomeContent> {
                   runningSessionsHeader,
                 ],
               ),
-              if (pendingActionCount + runningCount > 0)
+              if (runningRows.isNotEmpty)
                 SliverList.builder(
-                  itemCount: pendingActionCount + runningCount,
+                  itemCount: runningRows.length,
                   itemBuilder: (context, index) {
-                    if (index < pendingActionCount) {
-                      final action = widget.offlinePendingActions[index];
+                    final row = runningRows[index];
+                    if (row case OfflinePendingAction action) {
                       return OfflinePendingSessionCard(
                         key: ValueKey('pending_session_${action.id}'),
                         action: action,
@@ -1144,7 +1172,7 @@ class HomeContentState extends State<HomeContent> {
                               ),
                       );
                     }
-                    final group = groups[index - pendingActionCount];
+                    final group = row as RunningGroup;
                     if (group.workers.isEmpty) {
                       return runningCard(group.parent!);
                     }
