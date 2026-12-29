@@ -295,16 +295,22 @@ class BridgeService implements BridgeServiceBase {
     final usage = _lastUsageResult;
     if (usage != null) _publishUsage(usage);
     // A request that still waits to be sent names the CLIs from before.
-    if (_messageQueue.any(_isUsageRequest)) requestUsage();
-    if (!isConnected) return;
+    final isUsageWaiting = _waitingUsageRequests.isNotEmpty;
+    if (!isConnected) {
+      if (isUsageWaiting) requestUsage();
+      return;
+    }
     _updateProviderCatalogs(const {});
     _publishProviderAvailability();
     // Before the first request the owner of the usage display asks itself.
-    if (_usageRequested) requestUsage();
+    if (isUsageWaiting || _usageRequested) requestUsage();
   }
 
   static bool _isUsageRequest(ClientMessage message) =>
       message.type == 'get_usage';
+
+  Iterable<ClientMessage> get _waitingUsageRequests =>
+      [..._messageQueue, ..._flushingMessageQueue].where(_isUsageRequest);
 
   /// Without the CLIs that are turned off: the answer to a request from before
   /// the switch can still name them.
@@ -5167,11 +5173,12 @@ class BridgeService implements BridgeServiceBase {
   /// Reading the usage of an opt-in CLI starts it, so it is asked for only
   /// while that CLI is turned on. A Bridge that cannot read it leaves it out.
   void requestUsage({bool refreshAntigravity = false}) {
-    for (final waiting in _messageQueue.where(_isUsageRequest)) {
+    for (final waiting in _waitingUsageRequests) {
       final request = jsonDecode(waiting.toJson()) as Map<String, dynamic>;
       refreshAntigravity |= request['refreshAntigravity'] == true;
     }
     _messageQueue.removeWhere(_isUsageRequest);
+    _flushingMessageQueue.removeWhere(_isUsageRequest);
     _usageRequested = isConnected;
     send(
       ClientMessage.getUsage(

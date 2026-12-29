@@ -91,6 +91,23 @@ function isSameToolRow(a: SessionHistoryMessage, b: SessionHistoryMessage): bool
   return callId(a) !== undefined && callId(a) === callId(b);
 }
 
+function toolCallIds(row: SessionHistoryMessage): string[] {
+  if (!Array.isArray(row.content)) return [];
+  return row.content.flatMap((block) => (block.type === "tool_use" && block.id ? [block.id] : []));
+}
+
+function withoutToolCallsOf(
+  rows: SessionHistoryMessage[],
+  row: SessionHistoryMessage,
+): SessionHistoryMessage {
+  if (!Array.isArray(row.content) || !toolCallIds(row).length) return row;
+  const ids = new Set(rows.flatMap(toolCallIds));
+  return {
+    ...row,
+    content: row.content.filter((block) => block.type !== "tool_use" || !block.id || !ids.has(block.id)),
+  };
+}
+
 function advanceDigest(digest: string, text: string): string {
   return createHash("sha256").update(digest).update(text).digest("hex");
 }
@@ -152,5 +169,8 @@ export function restoreAcpTranscript(
   const join = anchor === 0
     ? between.length
     : between.findIndex((row) => isSameToolRow(row, retained[0]));
-  return [...stored.slice(0, end + Math.max(join, 0)), ...retained];
+  const prefix = stored.slice(0, end + Math.max(join, 0));
+  // The text of a stored row can share it with a call that is still live.
+  prefix[end - 1] = withoutToolCallsOf(retained, prefix[end - 1]);
+  return [...prefix, ...retained];
 }

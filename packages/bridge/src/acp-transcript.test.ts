@@ -83,6 +83,30 @@ describe("ACP transcript overflow", () => {
     expect(restoreAcpTranscript(whole, live, digest!)).toEqual(whole.slice(0, -1));
   });
 
+  it("shows a call once that is stored in one row with the text before it", () => {
+    const text = { type: "text", text: "Checking" };
+    const call = (id: string) => ({ type: "tool_use", id, name: "Read", input: {} });
+    const live = [
+      { role: "user", content: "start" },
+      { role: "assistant", content: [text] },
+      ...Array.from({ length: 300 }, (_, i) => [
+        { role: "assistant", content: [call(`t${i}`)] },
+        { role: "tool_result", toolUseId: `t${i}`, content: "ok" },
+      ]).flat(),
+    ] as SessionHistoryMessage[];
+    const [start, , , ...rest] = live;
+    const stored = [
+      start,
+      { role: "assistant", content: [text, call("t0")] },
+      ...rest,
+      { role: "assistant", content: [{ type: "text", text: "Done" }] },
+    ] as SessionHistoryMessage[];
+    const whole = [...live];
+    const digest = trimAcpTranscript(live, undefined, 600);
+    expect(live[0]).toEqual(whole[2]);
+    expect(restoreAcpTranscript(stored, live, digest!)).toEqual(whole);
+  });
+
   it("can restore a very long single turn, including an unflushed tail", () => {
     const stored = [prompt("start"), reply("one"), reply("two"), reply("three")];
     const live = [...stored, reply("still in progress")];
