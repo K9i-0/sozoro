@@ -733,6 +733,15 @@ describe("folders outside the project", () => {
     expect(of("result")).toHaveLength(1);
   });
 
+  it.each(["\r", "\n"])("rejects a folder containing %j without sending a prompt", async (separator) => {
+    const agent = withFolders();
+    const { proc } = create(agent);
+    proc.start(tmpdir(), { additionalDirectories: [`/api${separator}/other`] });
+    await expect(proc.waitUntilReady()).rejects.toThrow("line break");
+    expect(agent.prompts()).toEqual([]);
+    expect(proc.isRunning).toBe(false);
+  });
+
   it("opens them again in a resumed session", async () => {
     const agent = withFolders("/api");
     agent.replay = [

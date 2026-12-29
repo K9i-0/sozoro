@@ -133,6 +133,7 @@ export async function handleGetUsage(
       }));
     })
     .catch((err) => {
+      if (latestUsageRequest.get(ws) !== msg) return;
       server.send(ws, {
         type: "error",
         message: `Failed to fetch usage: ${err}`,

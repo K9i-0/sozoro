@@ -51,7 +51,10 @@ export type AcpSpawnSpecFactory = (cwd: string, env?: NodeJS.ProcessEnv) => AcpS
 export class StdioAcpTransport extends AcpTransport {
   private child: ChildProcessWithoutNullStreams | null = null;
 
-  constructor(private readonly launch: AcpSpawnSpec | AcpSpawnSpecFactory) {
+  constructor(
+    private readonly launch: AcpSpawnSpec | AcpSpawnSpecFactory,
+    private readonly stopGraceMs = 1_000,
+  ) {
     super();
   }
 
@@ -118,6 +121,12 @@ export class StdioAcpTransport extends AcpTransport {
     if (!child) return;
     child.stdin.end();
     child.kill();
+    // A successful kill() only means the signal was sent.
+    const timer = setTimeout(() => {
+      if (this.child === child) child.kill("SIGKILL");
+    }, this.stopGraceMs);
+    timer.unref();
+    child.once("exit", () => clearTimeout(timer));
   }
 }
 

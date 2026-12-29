@@ -39,7 +39,14 @@ function run(cwd: string, sessionId: string, prompt: string, options: CopilotAsk
         // An empty list: no tools, so nothing in the prompt can make it act.
         "--available-tools", "",
       ],
-      { cwd, env: copilotEnv(process.env), timeout: TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      {
+        cwd,
+        env: copilotEnv(process.env),
+        timeout: TIMEOUT_MS,
+        // execFile waits for exit after signalling, even after its timeout.
+        killSignal: "SIGKILL",
+        maxBuffer: 1024 * 1024,
+      },
       (err, stdout, stderr) => {
         if (!err) return resolve(stdout);
         if (err.code === "ENOENT") return reject(new Error(COPILOT_CLI_NOT_FOUND_MESSAGE));

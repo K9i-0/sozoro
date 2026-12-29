@@ -59,6 +59,27 @@ describe("StdioAcpTransport", () => {
     expect(onExit).toHaveBeenCalledWith(0);
   });
 
+  it.skipIf(process.platform === "win32")("forces an agent ignoring SIGTERM to exit", async () => {
+    const real = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    spawn.mockImplementationOnce(real.spawn);
+    const transport = new StdioAcpTransport({
+      command: process.execPath,
+      args: ["-e", `
+        process.on("SIGTERM", () => {});
+        setTimeout(() => process.exit(1), 3000);
+        console.log("{}");
+      `],
+    }, 50);
+    transport.once("message", () => transport.stop());
+    transport.start();
+    const child = spawn.mock.results.at(-1)!.value;
+    const signal = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("exit", (_code: number | null, signal: string | null) => resolve(signal));
+    });
+    expect(signal).toBe("SIGKILL");
+  });
+
   it("uses the factory's filtered session environment at launch", () => {
     mockChild();
     const transport = new StdioAcpTransport((cwd, env) => ({

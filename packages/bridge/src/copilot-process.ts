@@ -488,6 +488,10 @@ export class CopilotProcess
     // Without the command, its text would be a prompt for the model.
     if (await this.hasCommand("add-dir")) {
       for (const folder of folders) {
+        if (/[\r\n]/.test(folder)) {
+          failures.push("GitHub Copilot cannot add a folder whose path contains a line break");
+          continue;
+        }
         const answer = await this.runCommand(`/add-dir "${folder}"`);
         if (!answer.startsWith("Added directory")) {
           failures.push(`GitHub Copilot cannot work in ${folder}: ${answer || "no answer"}`);

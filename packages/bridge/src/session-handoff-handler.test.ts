@@ -242,6 +242,28 @@ describe("handleHandoffSession", () => {
     expect(start.additionalWritableRoots).toBeUndefined();
   });
 
+  it.each(["normal", "queued"])("keeps the source when %s input arrives during interruption", async (kind) => {
+    const { server, ws, session, sent } = setup({ status: "running" });
+    waitIdleMock.mockImplementationOnce(async () => {
+      if (kind === "queued") session.queuedInput = { itemId: "q", text: "Wait" };
+      else session.userInputRevision = 1;
+      session.status = "idle";
+      return true;
+    });
+
+    await handleHandoffSession(
+      server,
+      { type: "handoff_session", sessionId: "s-1", targetProvider: "codex" },
+      ws,
+    );
+
+    expect(session.process.interrupt).toHaveBeenCalledOnce();
+    expect(transcriptMock).not.toHaveBeenCalled();
+    expect(handleStartMock).not.toHaveBeenCalled();
+    expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+    expect(sent).toEqual([expect.objectContaining({ sessionId: "s-1", errorCode: "handoff_failed" })]);
+  });
+
   it("interrupts a running turn before asking for the note", async () => {
     const { server, ws, session } = setup({ status: "running" });
     session.process.interrupt = vi.fn(() => {

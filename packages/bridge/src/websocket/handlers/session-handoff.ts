@@ -107,11 +107,16 @@ export async function handleHandoffSession(
 
   handoffsInProgress.add(sourceSessionId);
   try {
+    const before = inputVersion(session);
     // A running turn is stopped first: the note has to be a turn of its own,
     // and Antigravity would steer the running turn with the request instead.
     if (!isSessionIdle(session)) {
       session.process.interrupt();
       await waitForSessionIdle(session, handoffTimings.interruptWaitMs);
+      if (gotInputSince(session, before)) {
+        fail(NEW_MESSAGE_MESSAGE);
+        return;
+      }
     }
     if (server.sessionManager.get(sourceSessionId) !== session) {
       fail("The session stopped before it could be handed off");
@@ -121,7 +126,6 @@ export async function handleHandoffSession(
     // Read while the source is alive: Codex history comes from its
     // app-server. Reading before the note turn also keeps the note request
     // and its reply out of the conversation given to the target.
-    const before = inputVersion(session);
     let history: SessionHistoryMessage[] = [];
     try {
       history = await sessionTranscriptMessages(server, session);
