@@ -52,7 +52,7 @@ describe("getToolsReport", () => {
     expect(report.ready).toBe(true);
     const byId = Object.fromEntries(report.tools.map((t) => [t.id, t]));
     expect(report.tools.map((t) => t.id)).toEqual([
-      "node", "git", "claude", "codex", "antigravity", "gh", "tailscale",
+      "node", "git", "claude", "codex", "antigravity", "copilot", "gh", "tailscale",
     ]);
     expect(byId.node).toMatchObject({
       installed: true, ready: true, version: "v24.1.0", requirement: "required",
@@ -69,6 +69,12 @@ describe("getToolsReport", () => {
       "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     );
     expect(byId.antigravity.docsUrl).toContain("antigravity.google");
+    expect(byId.copilot).toMatchObject({
+      installed: false, ready: false, requirement: "optional",
+    });
+    expect(byId.copilot.installCommands[0].command).toBe(
+      "brew install --cask copilot-cli",
+    );
     expect(byId.gh).toMatchObject({ installed: false, ready: false });
     expect(byId.gh.installCommands).toEqual([
       { label: "Homebrew", command: "brew install gh" },
@@ -80,6 +86,24 @@ describe("getToolsReport", () => {
     expect(byId.git.message).toBeUndefined();
     expect(byId.tailscale).toMatchObject({
       installed: true, ready: false, setupCommand: "tailscale up",
+    });
+  });
+
+  it("is ready with GitHub Copilot as the only agent", async () => {
+    const report = await getToolsReport(
+      "linux",
+      checks({
+        providers: async () => ({
+          providers: [{
+            name: "GitHub Copilot CLI", installed: true, version: "1.0.129", authenticated: true,
+            authMessage: "Uses the login from `copilot`",
+          }],
+        }),
+      }),
+    );
+    expect(report.ready).toBe(true);
+    expect(report.tools.find((tool) => tool.id === "copilot")).toMatchObject({
+      requirement: "agent", ready: true, version: "1.0.129",
     });
   });
 
@@ -112,6 +136,10 @@ describe("installCommandsFor", () => {
     );
     expect(installCommandsFor("claude", "win32").map((c) => c.label)).toEqual([
       "PowerShell",
+      "winget",
+    ]);
+    // An npm install could not be started on Windows.
+    expect(installCommandsFor("copilot", "win32").map((c) => c.label)).toEqual([
       "winget",
     ]);
     expect(installCommandsFor("tailscale", "darwin")[0].command).toBe(

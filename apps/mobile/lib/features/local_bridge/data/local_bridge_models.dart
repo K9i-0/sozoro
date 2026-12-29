@@ -290,7 +290,8 @@ class LocalBridgeTool {
         setupCommand: _string(json['setupCommand']),
       );
 
-  /// `node`, `git`, `claude`, `codex`, `antigravity`, `gh`, `tailscale`.
+  /// `node`, `git`, `claude`, `codex`, `antigravity`, `copilot`, `gh`,
+  /// `tailscale`.
   final String id;
   final String name;
   final LocalBridgeToolRequirement requirement;

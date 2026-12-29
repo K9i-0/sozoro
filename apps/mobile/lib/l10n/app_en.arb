@@ -1829,6 +1829,7 @@
   "localBridgeToolDescClaude": "Used for Claude Code sessions",
   "localBridgeToolDescCodex": "Used for Codex sessions",
   "localBridgeToolDescAntigravity": "Used for Antigravity sessions",
+  "localBridgeToolDescCopilot": "Used for GitHub Copilot sessions (experimental). Run “copilot login”, restart the Bridge, then turn Copilot on in Settings > Agents",
   "localBridgeToolDescGh": "Used to show GitHub issues and pull requests",
   "localBridgeToolDescTailscale": "Lets you connect securely from anywhere",
   "localBridgeGroupNetwork": "Network",

@@ -26,7 +26,7 @@ import {
   usesLegacyBridgePackage,
   usesUnboundedBridgeLatest,
 } from "./distribution.js";
-import { copilotBin, speaksCopilotAcp } from "./copilot-cli.js";
+import { copilotBin, isCopilotCliAvailable } from "./copilot-cli.js";
 import { activeBrandEnvName } from "./env.js";
 import { probeTerminalAvailability } from "./terminal-manager.js";
 
@@ -249,10 +249,10 @@ export async function checkCliProviders(): Promise<
 
   // --- GitHub Copilot CLI (optional: listed only when installed) ---
   try {
-    const bin = `"${copilotBin()}"`;
-    // AWS ships an unrelated CLI under the same name.
-    if (speaksCopilotAcp(execQuiet(`${bin} --help`))) {
-      const output = execQuiet(`${bin} --version`);
+    // The check that decides whether Copilot sessions are offered. A shell would
+    // also find what the Bridge cannot start, such as npm's copilot.cmd.
+    if (await isCopilotCliAvailable()) {
+      const output = execQuiet(`"${copilotBin()}" --version`);
       providers.push({
         name: "GitHub Copilot CLI",
         installed: true,

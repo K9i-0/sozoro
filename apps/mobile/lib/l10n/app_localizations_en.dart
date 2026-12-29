@@ -4866,6 +4866,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localBridgeToolDescAntigravity => 'Used for Antigravity sessions';
 
   @override
+  String get localBridgeToolDescCopilot =>
+      'Used for GitHub Copilot sessions (experimental). Run “copilot login”, restart the Bridge, then turn Copilot on in Settings > Agents';
+
+  @override
   String get localBridgeToolDescGh =>
       'Used to show GitHub issues and pull requests';
 

@@ -8663,6 +8663,12 @@ abstract class AppLocalizations {
   /// **'Antigravityのセッションに使います'**
   String get localBridgeToolDescAntigravity;
 
+  /// No description provided for @localBridgeToolDescCopilot.
+  ///
+  /// In ja, this message translates to:
+  /// **'GitHub Copilotのセッションに使います（実験的）。「copilot login」を実行してBridgeを再起動し、「設定 > エージェント」でCopilotをオンにしてください'**
+  String get localBridgeToolDescCopilot;
+
   /// No description provided for @localBridgeToolDescGh.
   ///
   /// In ja, this message translates to:

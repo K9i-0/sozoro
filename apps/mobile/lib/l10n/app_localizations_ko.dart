@@ -4723,6 +4723,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get localBridgeToolDescAntigravity => 'Antigravity 세션에 사용합니다';
 
   @override
+  String get localBridgeToolDescCopilot =>
+      'GitHub Copilot 세션에 사용합니다(실험적). “copilot login”을 실행하고 Bridge를 다시 시작한 뒤 설정 > 에이전트에서 Copilot을 켜세요';
+
+  @override
   String get localBridgeToolDescGh => 'GitHub 이슈 · PR 표시에 사용합니다';
 
   @override
