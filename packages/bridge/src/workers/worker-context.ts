@@ -1,5 +1,5 @@
 import type { BotWorkerSettings, WorkerProvider } from "../bots/protocol.js";
-import { BotError, requireBot } from "../bots/protocol.js";
+import { BotError, requireBot, WORKER_PROVIDERS } from "../bots/protocol.js";
 import { cachedCopilotCatalog } from "../copilot-sessions.js";
 import { copilotUsage } from "../copilot-usage.js";
 import { fetchAllUsage, type UsageInfo } from "../usage.js";
@@ -8,7 +8,6 @@ import {
   formatWorkerContextText,
   parseProviderListArg,
   WORKER_AUTONOMY_VALUES,
-  WORKER_PROVIDERS,
   type WorkerAutonomy,
   type WorkerContextProviderCatalog,
   type WorkerPolicyScopeKind,

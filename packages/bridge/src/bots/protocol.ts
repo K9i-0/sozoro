@@ -6,10 +6,10 @@ const botId = z.uuid();
 /** What a bot itself runs on. */
 const provider = z.enum(["antigravity", "codex", "copilot"]);
 /** What a bot can start, resume and message. */
-const workerProvider = z.enum(["antigravity", "codex", "claude", "copilot"]);
+const workerProvider = z.enum(["claude", "codex", "antigravity", "copilot"]);
 /** Registering a new CLI does not authorize it to run as a worker. */
 export type WorkerProvider = z.infer<typeof workerProvider>;
-export const WORKER_PROVIDERS: readonly WorkerProvider[] = workerProvider.options;
+export const WORKER_PROVIDERS = workerProvider.options;
 export function isWorkerProvider(value: unknown): value is WorkerProvider {
   return workerProvider.options.some((provider) => provider === value);
 }

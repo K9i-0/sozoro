@@ -91,8 +91,9 @@ describe.skipIf(process.platform === "win32")("Copilot among the other agents", 
     // The tools are handed out by a listener of their own.
     await vi.waitFor(() => expect((bridge.sessionManager as any).sessionToolRelay.isReady).toBe(true), { timeout: 4_000 });
   });
-  afterEach(() => {
+  afterEach(async () => {
     bridge.close();
+    await bridge.debugTraceStore.flush();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     rmSync(dir, { recursive: true, force: true });

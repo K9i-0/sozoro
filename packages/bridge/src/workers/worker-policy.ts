@@ -7,17 +7,11 @@ import {
   BotError,
   isWorkerProvider,
   requireBot,
+  WORKER_PROVIDERS,
   type WorkerProvider,
 } from "../bots/protocol.js";
 import { atomicWrite } from "../bots/store.js";
 import type { UsageInfo } from "../usage.js";
-
-export const WORKER_PROVIDERS = [
-  "claude",
-  "codex",
-  "antigravity",
-  "copilot",
-] as const satisfies readonly WorkerProvider[];
 
 export const WORKER_AUTONOMY_VALUES = [
   "default",
