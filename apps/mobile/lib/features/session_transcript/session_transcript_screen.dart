@@ -414,6 +414,10 @@ class _TranscriptListState extends State<_TranscriptList> {
       ],
       8,
       safeBottom: safeBottom,
+      allowCompactClearance: switch (rows.lastOrNull) {
+        _TranscriptEntryRow(showSuccessResultText: false) => true,
+        _ => false,
+      },
     );
     // Open at the newest loaded row and keep it in place as older pages arrive.
     final list = CcpocketSelectionScope(

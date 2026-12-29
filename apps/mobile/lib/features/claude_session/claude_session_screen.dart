@@ -1656,13 +1656,8 @@ class _ChatScreenBody extends HookWidget {
                         ],
                       ),
                     ),
-                    bars: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        LiteModeActivityBar(sessionId: sessionId),
-                        const SessionBackgroundTasksBar(),
-                      ],
-                    ),
+                    statusPill: LiteModeActivityBar(sessionId: sessionId),
+                    bars: const SessionBackgroundTasksBar(),
                     composer: approval is ApprovalNone
                         ? Column(
                             mainAxisSize: MainAxisSize.min,

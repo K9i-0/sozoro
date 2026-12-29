@@ -189,6 +189,116 @@ void main() {
     },
   );
 
+  testWidgets(
+    'completed transcript leaves only the copy and result rows beside buttons',
+    (tester) async {
+      final entries = [
+        for (var i = 0; i < 40; i++) UserChatEntry('line $i'),
+        ServerChatEntry(
+          AssistantServerMessage(
+            message: AssistantMessage(
+              id: 'answer',
+              role: 'assistant',
+              content: [TextContent(text: 'Answer')],
+              model: 'claude',
+            ),
+          ),
+        ),
+        ServerChatEntry(
+          const ResultMessage(subtype: 'success', result: 'Answer'),
+        ),
+      ];
+      final cubit = _TestTranscriptCubit(
+        SessionTranscriptState(
+          status: SessionTranscriptStatus.loaded,
+          entries: entries,
+        ),
+      );
+      addTearDown(cubit.close);
+      await tester.pumpWidget(
+        _wrapApp(
+          BlocProvider<SessionTranscriptCubit>.value(
+            value: cubit,
+            child: const SessionTranscriptScreen(
+              httpBaseUrl: null,
+              isCodex: true,
+              liteMode: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ListView>(
+              find.byKey(const ValueKey('session_transcript_list')),
+            )
+            .padding!
+            .resolve(TextDirection.ltr)
+            .bottom,
+        36,
+      );
+      final nav = tester
+          .widget<MessageNavigationButtons>(
+            find.byType(MessageNavigationButtons),
+          )
+          .navigation;
+      expect(
+        nav.configure(
+          entries,
+          0,
+          allowCompactClearance: true,
+          statusPillHeight: 30,
+        ),
+        8,
+      );
+      expect(nav.configure(entries, 0, statusPillHeight: 30), 78);
+      expect(
+        nav.configure(entries, 0, allowCompactClearance: true, safeBottom: 20),
+        56,
+      );
+      expect(
+        nav.configure(
+          [...entries, UserChatEntry('next')],
+          0,
+          allowCompactClearance: true,
+        ),
+        108,
+      );
+    },
+  );
+
+  testWidgets('navigation clearance alone cannot keep buttons visible', (
+    tester,
+  ) async {
+    final controller = IndexedScrollController();
+    final nav = MessageNavigation(controller);
+    addTearDown(controller.dispose);
+    addTearDown(nav.dispose);
+    final entries = [UserChatEntry('last')];
+    Future<void> layout(double height) async {
+      final padding = nav.configure(entries, 0, statusPillHeight: 30);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView(
+            controller: controller,
+            reverse: true,
+            padding: EdgeInsets.only(bottom: padding + 30),
+            children: [SizedBox(height: height)],
+          ),
+        ),
+      );
+    }
+
+    await layout(700);
+    expect(nav.buttonsVisible.value, isTrue);
+    // 562 + 30 for the pill + 8 base padding exactly fills the viewport.
+    await layout(562);
+    expect(controller.position.maxScrollExtent, 70);
+    expect(nav.buttonsVisible.value, isFalse);
+  });
+
   testWidgets('jump buttons skip session messages in both directions', (
     tester,
   ) async {

@@ -65,21 +65,24 @@ class FloatingComposerStatus extends InheritedWidget {
     super.key,
     required this.isFloating,
     this.obscuredBottom = 0,
+    this.statusPillHeight = 0,
     required super.child,
   });
 
   final bool isFloating;
 
-  /// Height covered by the bars and the frosted composer. Scrollables and
-  /// floating buttons use this inset so the newest message stays reachable.
+  /// Height covered by the bars, status pill and frosted composer.
   final double obscuredBottom;
+
+  /// Portion of the inset shared with the navigation buttons.
+  final double statusPillHeight;
+
+  static FloatingComposerStatus? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<FloatingComposerStatus>();
 
   /// [obscuredBottom] of the nearest status, registering a dependency.
   static double obscuredBottomOf(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<FloatingComposerStatus>()
-          ?.obscuredBottom ??
-      0;
+      maybeOf(context)?.obscuredBottom ?? 0;
 
   /// Reads the current value without registering a dependency (for gesture
   /// and notification callbacks).
@@ -92,6 +95,7 @@ class FloatingComposerStatus extends InheritedWidget {
   @override
   bool updateShouldNotify(FloatingComposerStatus oldWidget) =>
       oldWidget.isFloating != isFloating ||
+      oldWidget.statusPillHeight != statusPillHeight ||
       oldWidget.obscuredBottom != obscuredBottom;
 }
 
@@ -115,12 +119,14 @@ class FloatingComposerLayout extends StatefulWidget {
     super.key,
     required this.content,
     required this.bars,
+    this.statusPill,
     this.composer,
     this.keyboardFrame,
   });
 
   final Widget content;
   final Widget bars;
+  final Widget? statusPill;
   final Widget? composer;
 
   /// Overrides the [FloatingKeyboardService] lookup (tests).
@@ -137,13 +143,19 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout> {
   bool _completionVisible = false;
   Offset _origin = Offset.zero;
   double _obscuredBottom = 0;
+  double _statusPillHeight = 0;
 
-  /// Reported by the layout delegate; applied on the next frame.
-  void _onObscuredBottomChanged(double value) {
-    if ((value - _obscuredBottom).abs() <= 0.5) return;
+  void _onObscuredBottomChanged(double value, double pillHeight) {
+    if ((value - _obscuredBottom).abs() <= 0.5 &&
+        (pillHeight - _statusPillHeight).abs() <= 0.5) {
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || (value - _obscuredBottom).abs() <= 0.5) return;
-      setState(() => _obscuredBottom = value);
+      if (!mounted) return;
+      setState(() {
+        _obscuredBottom = value;
+        _statusPillHeight = pillHeight;
+      });
     });
   }
 
@@ -252,6 +264,7 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout> {
             child: FloatingComposerStatus(
               isFloating: floating,
               obscuredBottom: _obscuredBottom,
+              statusPillHeight: _statusPillHeight,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 // Inner taps (buttons, links) win the arena; plain chat area
@@ -261,6 +274,8 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout> {
               ),
             ),
           ),
+          if (widget.statusPill case final pill?)
+            LayoutId(id: _Slot.pill, child: pill),
           LayoutId(id: _Slot.bars, child: widget.bars),
           if (composer != null)
             LayoutId(
@@ -295,7 +310,7 @@ class _FloatingComposerLayoutState extends State<FloatingComposerLayout> {
   }
 }
 
-enum _Slot { content, bars, composer }
+enum _Slot { content, pill, bars, composer }
 
 class _FloatingComposerLayoutDelegate extends MultiChildLayoutDelegate {
   _FloatingComposerLayoutDelegate({
@@ -307,7 +322,7 @@ class _FloatingComposerLayoutDelegate extends MultiChildLayoutDelegate {
   /// Floating keyboard top in local coordinates; null when not floating.
   final double? keyboardTop;
   final double completionReserve;
-  final ValueChanged<double> onObscuredBottomChanged;
+  final void Function(double, double) onObscuredBottomChanged;
 
   @override
   void performLayout(Size size) {
@@ -316,7 +331,11 @@ class _FloatingComposerLayoutDelegate extends MultiChildLayoutDelegate {
       maxWidth: size.width,
       maxHeight: size.height,
     );
-    final barsHeight = layoutChild(_Slot.bars, childConstraints).height;
+    final pillHeight = hasChild(_Slot.pill)
+        ? layoutChild(_Slot.pill, childConstraints).height
+        : 0.0;
+    final barsHeight =
+        layoutChild(_Slot.bars, childConstraints).height + pillHeight;
     final composerHeight = hasChild(_Slot.composer)
         ? layoutChild(_Slot.composer, childConstraints).height
         : 0.0;
@@ -347,14 +366,18 @@ class _FloatingComposerLayoutDelegate extends MultiChildLayoutDelegate {
     // covers the content. While floating this lets the newest message scroll
     // up above the composer, with older ones passing below it (ChatGPT-like).
     final coveredFrom = hasComposer ? math.min(composerTop, barsTop) : barsTop;
-    onObscuredBottomChanged(math.max(0, contentHeight - coveredFrom));
+    onObscuredBottomChanged(
+      math.max(0, contentHeight - coveredFrom),
+      hasComposer && keyboardTop == null ? pillHeight : 0,
+    );
 
     layoutChild(
       _Slot.content,
       BoxConstraints.tightFor(width: size.width, height: contentHeight),
     );
     positionChild(_Slot.content, Offset.zero);
-    positionChild(_Slot.bars, Offset(0, barsTop));
+    if (hasChild(_Slot.pill)) positionChild(_Slot.pill, Offset(0, barsTop));
+    positionChild(_Slot.bars, Offset(0, barsTop + pillHeight));
     if (hasChild(_Slot.composer)) {
       positionChild(_Slot.composer, Offset(0, composerTop));
     }

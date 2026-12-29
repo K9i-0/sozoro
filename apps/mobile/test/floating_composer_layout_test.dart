@@ -1,3 +1,4 @@
+import 'package:ccpocket/features/chat_session/widgets/bottom_overlay_layout.dart';
 import 'package:ccpocket/features/chat_session/widgets/chat_message_list.dart'
     show dismissChatKeyboardOnScroll;
 import 'package:ccpocket/features/chat_session/widgets/floating_composer_layout.dart';
@@ -21,6 +22,44 @@ KeyboardGuideFrame _floatingAt(double top) => KeyboardGuideFrame(
 );
 
 void main() {
+  testWidgets('buttons share the pill row above full-width bars', (
+    tester,
+  ) async {
+    for (final barHeight in [0.0, 40.0]) {
+      double? inset;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FloatingComposerLayout(
+              bars: SizedBox(height: barHeight),
+              statusPill: const SizedBox(height: 30, key: ValueKey('pill')),
+              composer: const SizedBox(height: 70),
+              content: BottomOverlayLayout(
+                content: const SizedBox.expand(),
+                floatingButtonBuilder: (height) {
+                  inset = height;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(inset, 70 + barHeight);
+      expect(
+        tester
+            .widget<FloatingComposerStatus>(find.byType(FloatingComposerStatus))
+            .obscuredBottom,
+        100 + barHeight,
+      );
+      expect(
+        tester.getBottomLeft(find.byKey(const ValueKey('pill'))).dy,
+        530 - barHeight,
+      );
+    }
+  });
+
   group('floatingComposerTop', () {
     test('sits just above the keyboard', () {
       expect(

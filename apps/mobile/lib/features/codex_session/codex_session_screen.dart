@@ -1662,6 +1662,7 @@ class _CodexChatBody extends HookWidget {
                         ],
                       ),
                     ),
+                    statusPill: LiteModeActivityBar(sessionId: sessionId),
                     bars: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1679,7 +1680,6 @@ class _CodexChatBody extends HookWidget {
                                 .cancelCodexRecovery(),
                             onSettings: () => showCodexRecoverySheet(context),
                           ),
-                        LiteModeActivityBar(sessionId: sessionId),
                         const SessionBackgroundTasksBar(),
                         if (approval is ApprovalNone)
                           if (currentGoal != null)

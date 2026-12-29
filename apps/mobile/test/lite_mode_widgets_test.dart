@@ -222,6 +222,21 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(chat.lastAgentActivityAt, isNotNull);
       expect(find.textContaining('Received'), findsOneWidget);
+      final indicator = find.byKey(
+        const ValueKey('lite_mode_activity_indicator'),
+      );
+      expect(
+        tester
+            .widget<Padding>(indicator)
+            .padding
+            .resolve(TextDirection.ltr)
+            .right,
+        64,
+      );
+      expect(
+        tester.widget<Text>(find.textContaining('Received')).overflow,
+        TextOverflow.ellipsis,
+      );
       bridge.emitMessage(const StatusMessage(status: ProcessStatus.idle));
       await tester.pump();
       expect(chat.activityObservedSince, isNull);

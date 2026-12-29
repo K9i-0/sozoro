@@ -103,7 +103,7 @@ void main() {
     );
     bridge.emit(const StatusMessage(status: ProcessStatus.idle));
     await tester.pumpAndSettle();
-    expect(padding(), 116);
+    expect(padding(), 108);
 
     final scrollFuture = controller.scrollToIndex(
       35,

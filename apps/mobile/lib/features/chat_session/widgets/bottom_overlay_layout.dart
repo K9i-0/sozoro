@@ -118,8 +118,12 @@ class _BottomOverlayLayoutState extends State<BottomOverlayLayout> {
             if (widget.floatingButtonBuilder != null)
               Builder(
                 builder: (context) {
+                  final status = FloatingComposerStatus.maybeOf(context);
                   final obscuredBottom =
-                      FloatingComposerStatus.obscuredBottomOf(context);
+                      (status?.obscuredBottom ?? 0.0) -
+                      (bottomObstruction > 0
+                          ? 0.0
+                          : status?.statusPillHeight ?? 0.0);
                   final composerInset =
                       bottomObstruction > 0 || obscuredBottom == 0
                       ? obscuredBottom

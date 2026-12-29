@@ -202,14 +202,15 @@ class _ActivityStatusState extends State<_ActivityStatus> {
       padding: EdgeInsets.fromLTRB(
         10,
         4,
-        10,
+        64, // Right margin, navigation button and gap.
         4 +
             (cubit.state.approval is ApprovalNone
                 ? 0
                 : MediaQuery.paddingOf(context).bottom),
       ),
       child: Align(
-        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        alignment: Alignment.centerLeft,
         // The chat scrolls behind the bars; a translucent pill behind the
         // text keeps it readable without covering the whole width.
         child: DecoratedBox(

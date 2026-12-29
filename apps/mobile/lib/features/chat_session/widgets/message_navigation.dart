@@ -8,11 +8,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../utils/session_message.dart';
+import '../../../utils/structured_error_inference.dart';
+import '../../../widgets/bubbles/browser_completion_notice.dart';
 import '../../../widgets/frosted_action_button.dart';
 import '../../../widgets/indexed_scroll_controller.dart';
 
-const messageNavigationBottomMargin = 12.0;
-const _buttonSpacing = 8.0;
+const messageNavigationBottomMargin = 6.0;
+const _buttonSpacing = 6.0;
+const messageNavigationCompactBottomClearance = 36.0;
 const messageNavigationBottomClearance =
     messageNavigationBottomMargin +
     2 * FrostedActionButton.dimension +
@@ -54,6 +57,23 @@ MessageTargets messageTargets(
 bool _isOwnMessage(ChatEntry? entry) =>
     entry is UserChatEntry && SessionMessage.parseAll(entry.text) == null;
 
+bool _hasCompletionFooter(List<ChatEntry?> entries) {
+  if (entries case [
+    ...,
+    ServerChatEntry(message: AssistantServerMessage(:final message)),
+    ServerChatEntry(message: ResultMessage(subtype: 'success')),
+  ]) {
+    // Structured notices and errors replace the usual copy action row.
+    final blocks = message.content.whereType<TextContent>();
+    final text = blocks.map((c) => c.text).join('\n\n');
+    return text.trim().isNotEmpty &&
+        !blocks.any((c) => c.asyncInput != null) &&
+        browserCompletionTitle(text) == null &&
+        (text.length > 500 || inferStructuredErrorCode(message: text) == null);
+  }
+  return false;
+}
+
 class MessageNavigation extends ValueNotifier<MessageTargets> {
   MessageNavigation(this.controller) : super((up: null, down: null)) {
     controller.addListener(schedule);
@@ -76,9 +96,14 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
     double inset, {
     double bottomPadding = 8,
     double safeBottom = 0,
+    bool allowCompactClearance = false,
+    double statusPillHeight = 0,
   }) {
+    final clearance = allowCompactClearance && _hasCompletionFooter(entries)
+        ? messageNavigationCompactBottomClearance
+        : messageNavigationBottomClearance;
     final padding = value.hasButtons
-        ? math.max(bottomPadding, messageNavigationBottomClearance + safeBottom)
+        ? math.max(bottomPadding, clearance + safeBottom - statusPillHeight)
         : bottomPadding;
     _extraPadding = padding - bottomPadding;
     _inset = inset;

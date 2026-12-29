@@ -1196,13 +1196,6 @@ class _ChatMessageListState extends State<ChatMessageList> {
       olderHistoryAvailable: sessionSlice.olderHistoryAvailable,
       status: sessionSlice.status,
     );
-    final bottomPadding =
-        widget.navigation?.configure(
-          allEntries,
-          widget.topPadding + ChatHeaderInsetScope.of(context),
-          bottomPadding: widget.bottomPadding,
-        ) ??
-        widget.bottomPadding;
     final activePermissionId = sessionSlice.activePermissionId;
 
     // Watch only coarse streaming flags (not the full streaming text or
@@ -1271,7 +1264,22 @@ class _ChatMessageListState extends State<ChatMessageList> {
     }
     _wasStreaming = hasStreaming;
     final streamingDocumentId = 'streaming_turn_$_streamingTurnId';
-    final obscuredBottom = FloatingComposerStatus.obscuredBottomOf(context);
+    final composerStatus = FloatingComposerStatus.maybeOf(context);
+    final bottomPadding =
+        widget.navigation?.configure(
+          allEntries,
+          widget.topPadding + ChatHeaderInsetScope.of(context),
+          bottomPadding: widget.bottomPadding,
+          statusPillHeight: composerStatus?.statusPillHeight ?? 0,
+          allowCompactClearance:
+              !hasStreaming &&
+              !hasActivityBar &&
+              !derivedData.successResultFallbackEntryIndices.contains(
+                allEntries.length - 1,
+              ),
+        ) ??
+        widget.bottomPadding;
+    final obscuredBottom = composerStatus?.obscuredBottom ?? 0.0;
     // The composer changes height when, for example, its stop button turns
     // back into the send button. Space added below the list must not move
     // the text being read.
