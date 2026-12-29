@@ -5931,7 +5931,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get panoramaShowFlat => '以普通图片查看';
 
   @override
-  String get settingsCategoryBot => 'Bot';
+  String get settingsCategoryBot => 'Bot 与工作会话';
 
   @override
   String get settingsCategoryBotSummary => '显示、排序与工作会话默认设置';
@@ -5966,7 +5966,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '工作会话报告完成 1 分钟后会自动关闭，仅限可恢复的会话。各 Bot 的单独设置优先。正在讨论或等待回复的会话会保留。';
 
   @override
-  String get botWorkerInheritHint => '选择“共享”后将使用“设置 → Bot”中的值。未设置的项目沿用原有默认值。';
+  String get botWorkerInheritHint =>
+      '选择“共享”后将使用“设置 → Bot 与工作会话”中的值。未设置的项目沿用原有默认值。';
 
   @override
   String get botWorkerUsesShared => '工作会话使用共享设置';
@@ -6025,7 +6026,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botHiddenHint => '在此设备隐藏入口和报告通知。定时任务和工作会话的审批通知继续运行。';
 
   @override
-  String get botHiddenNotice => '已隐藏 Bot。可在“设置 → Bot”中重新显示。';
+  String get botHiddenNotice => '已隐藏 Bot。可在“设置 → Bot 与工作会话”中重新显示。';
 
   @override
   String get botMentionSession => '提及会话';

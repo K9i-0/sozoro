@@ -6240,7 +6240,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get panoramaShowFlat => 'View as flat image';
 
   @override
-  String get settingsCategoryBot => 'Bot';
+  String get settingsCategoryBot => 'Bot & Workers';
 
   @override
   String get settingsCategoryBotSummary => 'Display, order and worker defaults';
@@ -6279,7 +6279,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botWorkerInheritHint =>
-      'Choose “Shared” to follow Settings → Bot. Unset values use the original defaults.';
+      'Choose “Shared” to follow Settings → Bot & Workers. Unset values use the original defaults.';
 
   @override
   String get botWorkerUsesShared => 'Workers use shared settings';
@@ -6342,7 +6342,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get botHiddenNotice =>
-      'Bots hidden. Show them again in Settings → Bot.';
+      'Bots hidden. Show them again in Settings → Bot & Workers.';
 
   @override
   String get botMentionSession => 'Mention a session';

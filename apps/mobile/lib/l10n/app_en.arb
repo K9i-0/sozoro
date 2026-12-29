@@ -2286,7 +2286,7 @@
   "@panoramaShowFlat": {
     "description": "Tooltip for the button that returns a 360° panorama to the regular image view"
   },
-  "settingsCategoryBot": "Bot",
+  "settingsCategoryBot": "Bot & Workers",
   "settingsCategoryBotSummary": "Display, order and worker defaults",
   "botThisDevice": "This device",
   "botAllBots": "All bots",
@@ -2297,7 +2297,7 @@
   "botWorkerDefaultsSummary": "Permissions, model and reasoning effort",
   "botWorkerDefaultsHint": "These settings apply when a bot or a session starts a worker, or a bot resumes one. Each bot can override individual settings. Running workers are unaffected.",
   "botWorkerDefaultsAutoCloseHint": "One minute after a worker marks its task complete, close its session if it can be resumed. A bot’s own setting takes priority. Keep ongoing discussions and sessions awaiting replies open.",
-  "botWorkerInheritHint": "Choose “Shared” to follow Settings → Bot. Unset values use the original defaults.",
+  "botWorkerInheritHint": "Choose “Shared” to follow Settings → Bot & Workers. Unset values use the original defaults.",
   "botWorkerUsesShared": "Workers use shared settings",
   "botWorkerEffort": "Reasoning effort",
   "botWorkerOverrides": "Custom worker settings",
@@ -2315,7 +2315,7 @@
   "botFirst": "Show Bots on the left",
   "botPaneHint": "Multi-pane layouts use stories.",
   "botHiddenHint": "Hide bot entries and reports on this device. Schedules and worker approvals continue.",
-  "botHiddenNotice": "Bots hidden. Show them again in Settings → Bot.",
+  "botHiddenNotice": "Bots hidden. Show them again in Settings → Bot & Workers.",
   "botMentionSession": "Mention a session",
   "botMentionFile": "Mention a file",
   "botNoMentions": "No sessions to mention. Active sessions in assigned projects appear here.",

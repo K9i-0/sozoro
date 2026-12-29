@@ -6003,7 +6003,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get panoramaShowFlat => '通常の画像で見る';
 
   @override
-  String get settingsCategoryBot => 'Bot';
+  String get settingsCategoryBot => 'Bot・ワーカー';
 
   @override
   String get settingsCategoryBotSummary => '表示方法・並べ替え・ワーカー設定';
@@ -6039,7 +6039,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get botWorkerInheritHint =>
-      '「共通」を選ぶと「設定 → Bot」の値を使います。共通設定がない項目は既定値に戻ります。';
+      '「共通」を選ぶと「設定 → Bot・ワーカー」の値を使います。共通設定がない項目は既定値に戻ります。';
 
   @override
   String get botWorkerUsesShared => 'ワーカーは共通設定を使用';
@@ -6099,7 +6099,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get botHiddenHint => 'この端末の入口と報告通知を隠します。スケジュールと worker の承認通知は継続します。';
 
   @override
-  String get botHiddenNotice => 'Botを非表示にしました。「設定 → Bot」で再表示できます。';
+  String get botHiddenNotice => 'Botを非表示にしました。「設定 → Bot・ワーカー」で再表示できます。';
 
   @override
   String get botMentionSession => 'セッションをメンション';

@@ -11072,7 +11072,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCategoryBot.
   ///
   /// In ja, this message translates to:
-  /// **'Bot'**
+  /// **'Bot・ワーカー'**
   String get settingsCategoryBot;
 
   /// No description provided for @settingsCategoryBotSummary.
@@ -11138,7 +11138,7 @@ abstract class AppLocalizations {
   /// No description provided for @botWorkerInheritHint.
   ///
   /// In ja, this message translates to:
-  /// **'「共通」を選ぶと「設定 → Bot」の値を使います。共通設定がない項目は既定値に戻ります。'**
+  /// **'「共通」を選ぶと「設定 → Bot・ワーカー」の値を使います。共通設定がない項目は既定値に戻ります。'**
   String get botWorkerInheritHint;
 
   /// No description provided for @botWorkerUsesShared.
@@ -11246,7 +11246,7 @@ abstract class AppLocalizations {
   /// No description provided for @botHiddenNotice.
   ///
   /// In ja, this message translates to:
-  /// **'Botを非表示にしました。「設定 → Bot」で再表示できます。'**
+  /// **'Botを非表示にしました。「設定 → Bot・ワーカー」で再表示できます。'**
   String get botHiddenNotice;
 
   /// No description provided for @botMentionSession.

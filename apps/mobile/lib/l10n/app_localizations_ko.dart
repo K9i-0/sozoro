@@ -6042,7 +6042,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get panoramaShowFlat => '일반 이미지로 보기';
 
   @override
-  String get settingsCategoryBot => 'Bot';
+  String get settingsCategoryBot => 'Bot 및 워커';
 
   @override
   String get settingsCategoryBotSummary => '표시, 순서, 워커 기본 설정';
@@ -6079,7 +6079,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get botWorkerInheritHint =>
-      '“공통”을 선택하면 설정 → Bot의 값을 따릅니다. 공통 설정도 없으면 기존 기본값을 사용합니다.';
+      '“공통”을 선택하면 설정 → Bot 및 워커의 값을 따릅니다. 공통 설정도 없으면 기존 기본값을 사용합니다.';
 
   @override
   String get botWorkerUsesShared => '워커에 공통 설정 사용';
@@ -6139,7 +6139,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get botHiddenHint => '이 기기에서 Bot과 보고 알림을 숨깁니다. 스케줄과 작업 승인 알림은 계속됩니다.';
 
   @override
-  String get botHiddenNotice => 'Bot을 숨겼어요. 설정 → Bot에서 다시 표시할 수 있어요.';
+  String get botHiddenNotice => 'Bot을 숨겼어요. 설정 → Bot 및 워커에서 다시 표시할 수 있어요.';
 
   @override
   String get botMentionSession => '세션 멘션';
