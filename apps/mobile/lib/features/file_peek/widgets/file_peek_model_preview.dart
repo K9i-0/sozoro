@@ -12,6 +12,14 @@ import '../../../l10n/app_localizations.dart';
 import '../glb_preview_cache.dart';
 import '../glb_preview_data.dart';
 
+/// Direction from the model center to the camera. Since flutter_scene 0.25,
+/// GLB imports keep the glTF front on +Z, so zero yaw looks along -Z.
+vm.Vector3 glbPreviewOrbitDirection(double yaw, double pitch) => vm.Vector3(
+  math.sin(yaw) * math.cos(pitch),
+  math.sin(pitch),
+  math.cos(yaw) * math.cos(pitch),
+);
+
 class FilePeekModelPreview extends StatefulWidget {
   const FilePeekModelPreview({super.key, required this.modelUrl});
   final String? modelUrl;
@@ -189,13 +197,7 @@ class _FilePeekModelPreviewState extends State<FilePeekModelPreview> {
               final distance = _radius / math.sin(halfFov) * 1.15 * _zoom;
               final camera = fs.PerspectiveCamera(
                 position:
-                    _center +
-                    vm.Vector3(
-                          math.sin(_yaw) * math.cos(_pitch),
-                          math.sin(_pitch),
-                          -math.cos(_yaw) * math.cos(_pitch),
-                        ) *
-                        distance,
+                    _center + glbPreviewOrbitDirection(_yaw, _pitch) * distance,
                 target: _center,
                 fovNear: _radius * 0.001,
                 fovFar: distance + _radius * 3,
