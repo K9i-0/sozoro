@@ -138,11 +138,17 @@ void main() {
     final client = bridge.client(8765);
     final tools = await client.tools(apiKey: 'fixture-api-key');
     expect(tools.ready, isFalse);
-    expect(tools.tools.map((t) => t.id), ['node', 'codex', 'antigravity']);
+    expect(tools.tools.map((t) => t.id), [
+      'node',
+      'codex',
+      'antigravity',
+      'copilot',
+    ]);
     expect(tools.tools[0].installCommands.single.command, 'brew install node');
     expect(tools.tools[1].setupCommand, 'codex login');
     expect(tools.tools[1].requirement, LocalBridgeToolRequirement.agent);
     expect(tools.tools[2].installCommands, isEmpty);
+    expect(tools.tools[3].requirement, LocalBridgeToolRequirement.optional);
 
     bridge.toolsSupported = false;
     await expectLater(

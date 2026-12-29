@@ -99,6 +99,7 @@ class LocalBridgeToolTile extends StatelessWidget {
     'claude' => l.localBridgeToolDescClaude,
     'codex' => l.localBridgeToolDescCodex,
     'antigravity' => l.localBridgeToolDescAntigravity,
+    'copilot' => l.localBridgeToolDescCopilot,
     'gh' => l.localBridgeToolDescGh,
     'tailscale' => l.localBridgeToolDescTailscale,
     _ => '',

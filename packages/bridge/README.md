@@ -150,9 +150,9 @@ loopback connection and the per-start pairing secret in
 A paired phone therefore cannot change what the Bridge may access.
 
 `GET /tools` (API key required) reports the tools Sozoro relies on (Node.js,
-Git, Claude Code, Codex, Antigravity, GitHub CLI, Tailscale) with their install
-state and install commands. To check for GitHub Copilot CLI, use `doctor`.
-Copilot is omitted from the `/tools` list and its readiness check.
+Git, Claude Code, Codex, Antigravity, GitHub Copilot, GitHub CLI, Tailscale) with their
+install state and install commands. GitHub Copilot is optional until its CLI is
+installed, and then counts as an agent.
 
 ## Claude Subscription Authentication (Explicit Opt-In)
 

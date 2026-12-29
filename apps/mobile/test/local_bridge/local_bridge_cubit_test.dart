@@ -25,7 +25,7 @@ void main() {
     expect(cubit.state.phase, LocalBridgePhase.ready);
     expect(cubit.state.status!.version, '1.120.0');
     expect(cubit.state.pairing!.connections, hasLength(2));
-    expect(cubit.state.tools!.tools, hasLength(3));
+    expect(cubit.state.tools!.tools, hasLength(4));
     expect(cubit.state.toolsLoading, isFalse);
     await cubit.close();
   });

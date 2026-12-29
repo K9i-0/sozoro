@@ -1742,6 +1742,7 @@
   "localBridgeToolDescClaude": "Claude Code 세션에 사용합니다",
   "localBridgeToolDescCodex": "Codex 세션에 사용합니다",
   "localBridgeToolDescAntigravity": "Antigravity 세션에 사용합니다",
+  "localBridgeToolDescCopilot": "GitHub Copilot 세션에 사용합니다(실험적). “copilot login”을 실행하고 Bridge를 다시 시작한 뒤 설정 > 에이전트에서 Copilot을 켜세요",
   "localBridgeToolDescGh": "GitHub 이슈 · PR 표시에 사용합니다",
   "localBridgeToolDescTailscale": "외부에서도 안전하게 연결할 수 있습니다",
   "localBridgeGroupNetwork": "네트워크",

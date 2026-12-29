@@ -45,7 +45,10 @@ class CopyableCommand extends StatelessWidget {
                       color: cs.onSurfaceVariant,
                     ),
                   ),
+                // The text scrolls, so it saves an offset. Without a key of its
+                // own it would read what an ExpansionTile above it saved.
                 SelectableText(
+                  key: PageStorageKey<String>('copyable_command:$command'),
                   command,
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontFamily: 'monospace',

@@ -133,6 +133,17 @@ class FakeLocalBridge {
             'installCommands': <Object>[],
             'docsUrl': 'https://antigravity.google/docs/install/',
           },
+          {
+            'id': 'copilot',
+            'name': 'GitHub Copilot',
+            'requirement': 'optional',
+            'installed': false,
+            'ready': false,
+            'installCommands': [
+              {'label': 'npm', 'command': 'npm install -g @github/copilot'},
+            ],
+            'docsUrl': 'https://docs.github.com/en/copilot/',
+          },
         ],
       });
     }

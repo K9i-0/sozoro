@@ -4636,6 +4636,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localBridgeToolDescAntigravity => '用于 Antigravity 会话';
 
   @override
+  String get localBridgeToolDescCopilot =>
+      '用于 GitHub Copilot 会话（实验性）。请运行 “copilot login” 并重启 Bridge，然后在“设置 > 智能体”中开启 Copilot';
+
+  @override
   String get localBridgeToolDescGh => '用于显示 GitHub Issue 和 PR';
 
   @override

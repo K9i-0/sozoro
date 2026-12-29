@@ -19,6 +19,7 @@ export type ToolId =
   | "claude"
   | "codex"
   | "antigravity"
+  | "copilot"
   | "gh"
   | "tailscale";
 
@@ -126,6 +127,21 @@ const INSTALL_COMMANDS: Record<ToolId, PlatformCommands> = {
       },
     ],
   },
+  copilot: {
+    default: [
+      {
+        label: "Installer",
+        command: "curl -fsSL https://gh.io/copilot-install | bash",
+      },
+      { label: "npm", command: "npm install -g @github/copilot" },
+    ],
+    darwin: [
+      { label: BREW, command: "brew install --cask copilot-cli" },
+      { label: "npm", command: "npm install -g @github/copilot" },
+    ],
+    // Not npm: it installs a copilot.cmd, which the Bridge cannot start.
+    win32: [{ label: "winget", command: "winget install GitHub.Copilot" }],
+  },
   gh: {
     darwin: [{ label: BREW, command: "brew install gh" }],
     win32: [{ label: "winget", command: "winget install --id GitHub.cli --source winget" }],
@@ -147,6 +163,7 @@ const DOCS_URLS: Record<ToolId, string> = {
   claude: "https://code.claude.com/docs/en/setup",
   codex: "https://github.com/openai/codex",
   antigravity: "https://antigravity.google/docs/getting-started/?tab=cli",
+  copilot: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
   gh: "https://cli.github.com/",
   tailscale: "https://tailscale.com/download",
 };
@@ -252,6 +269,7 @@ export async function getToolsReport(
   ]);
   const provider = (name: string) =>
     cli.providers.find((p) => p.name === name);
+  const copilot = provider("GitHub Copilot CLI");
 
   const tools: ToolStatus[] = [
     fromCheck("node", "required", node, platform),
@@ -269,6 +287,14 @@ export async function getToolsReport(
       "Antigravity",
       "agent",
       provider("Antigravity CLI"),
+      platform,
+    ),
+    // Experimental, so a missing one is not shown as a problem.
+    fromProvider(
+      "copilot",
+      "GitHub Copilot",
+      copilot ? "agent" : "optional",
+      copilot,
       platform,
     ),
     fromCheck("gh", "optional", gh, platform),
