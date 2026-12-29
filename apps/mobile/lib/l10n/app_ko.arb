@@ -1,4 +1,8 @@
 {
+  "previousOwnMessage": "내 이전 메시지로",
+  "nextOwnMessage": "내 다음 메시지로",
+  "jumpToTop": "맨 위로",
+  "jumpToBottom": "맨 아래로",
   "notifyGoalProgress": "중간 응답 · 목표 진행 중",
   "notifyGoalComplete": "목표 달성",
   "notifyGoalBlocked": "계속하려면 조치가 필요합니다",

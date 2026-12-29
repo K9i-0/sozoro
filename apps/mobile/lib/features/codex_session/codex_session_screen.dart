@@ -52,7 +52,7 @@ import '../chat_session/widgets/fork_confirmation.dart';
 import '../chat_session/widgets/queued_input_panel.dart';
 import '../chat_session/widgets/session_inbox_panel.dart';
 import '../chat_session/widgets/reconnect_banner.dart';
-import '../chat_session/widgets/scroll_to_bottom_button.dart';
+import '../chat_session/widgets/message_navigation.dart';
 import '../chat_session/widgets/session_approval_overlay.dart';
 import '../chat_session/widgets/session_file_list_scope.dart';
 import '../chat_session/widgets/session_mode_bar.dart';
@@ -694,6 +694,10 @@ class _CodexChatBody extends HookWidget {
       isBackgroundRef.value = state != AppLifecycleState.resumed;
     });
     final scroll = useScrollTracking(sessionId);
+    final navigation = useMemoized(() => MessageNavigation(scroll.controller), [
+      scroll.controller,
+    ]);
+    useEffect(() => navigation.dispose, [navigation]);
 
     // Chat input controller
     final chatInputController = useMemoized(ComposerTextEditingController.new);
@@ -1582,12 +1586,9 @@ class _CodexChatBody extends HookWidget {
                         return Positioned(
                           right: 12,
                           bottom: overlayHeight + 12,
-                          child: ValueListenableBuilder<bool>(
-                            valueListenable:
-                                scroll.showScrollToLatestListenable,
-                            builder: (context, show, child) =>
-                                show ? child! : const SizedBox.shrink(),
-                            child: ScrollToBottomButton(onPressed: goToLatest),
+                          child: MessageNavigationButtons(
+                            navigation: navigation,
+                            onBottom: goToLatest,
                           ),
                         );
                       },
@@ -1605,6 +1606,7 @@ class _CodexChatBody extends HookWidget {
                                   ),
                               sessionId: sessionId,
                               scrollController: scroll.controller,
+                              navigation: navigation,
                               httpBaseUrl: context
                                   .read<BridgeService>()
                                   .httpBaseUrl,

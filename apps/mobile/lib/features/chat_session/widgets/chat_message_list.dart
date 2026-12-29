@@ -48,6 +48,7 @@ import '../../../utils/exit_plan_text.dart';
 import '../state/streaming_state_cubit.dart';
 import 'maintain_reading_position_physics.dart';
 import 'floating_composer_layout.dart';
+import 'message_navigation.dart';
 import '../../../widgets/chat_chrome_visibility.dart';
 
 @visibleForTesting
@@ -607,6 +608,7 @@ VoidCallback? debugOnChatListMeasureVisibleAnchor;
 class ChatMessageList extends StatefulWidget {
   final String sessionId;
   final IndexedScrollController scrollController;
+  final MessageNavigation? navigation;
   final String? httpBaseUrl;
   final void Function(UserChatEntry)? onRetryMessage;
   final void Function(UserChatEntry)? onRewindMessage;
@@ -637,6 +639,7 @@ class ChatMessageList extends StatefulWidget {
     super.key,
     required this.sessionId,
     required this.scrollController,
+    this.navigation,
     required this.httpBaseUrl,
     required this.onRetryMessage,
     this.onRewindMessage,
@@ -1177,6 +1180,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
       olderHistoryAvailable: sessionSlice.olderHistoryAvailable,
       status: sessionSlice.status,
     );
+    widget.navigation?.configure(
+      allEntries,
+      widget.topPadding + ChatHeaderInsetScope.of(context),
+    );
     final activePermissionId = sessionSlice.activePermissionId;
 
     // Watch only coarse streaming flags (not the full streaming text or
@@ -1282,6 +1289,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       ],
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (_) {
+          widget.navigation?.schedule();
           widget.onScrollMetricsChanged?.call();
           return false;
         },

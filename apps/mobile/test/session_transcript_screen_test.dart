@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ccpocket/features/chat_session/widgets/message_navigation.dart';
 import 'package:ccpocket/features/chat_session/widgets/context_compaction_card.dart';
 import 'package:ccpocket/features/generated_image_preview/widgets/generated_image_chat_group.dart';
 import 'package:ccpocket/features/media_feedback/media_feedback_scope.dart';
@@ -24,6 +25,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TestTranscriptCubit extends SessionTranscriptCubit {
+  void prepend() => emit(
+    state.copyWith(
+      startIndex: 0,
+      entries: [
+        for (var i = 0; i < 20; i++) UserChatEntry("older $i"),
+        ...state.entries,
+      ],
+    ),
+  );
   _TestTranscriptCubit(SessionTranscriptState initial)
     : super(
         messages: const Stream.empty(),
@@ -64,6 +74,103 @@ Widget _wrapApp(
 }
 
 void main() {
+  test('aligned stop is skipped both ways and last stop leads to bottom', () {
+    expect(
+      messageTargets(
+        [0, 4, 9],
+        4,
+        aligned: true,
+        atTop: false,
+        atBottom: false,
+      ),
+      (up: 0, down: 9),
+    );
+    expect(
+      messageTargets(
+        [0, 4, 9],
+        10,
+        aligned: false,
+        atTop: false,
+        atBottom: false,
+      ),
+      (up: 9, down: -1),
+    );
+  });
+  testWidgets(
+    'jump buttons follow reverse transcript and preserve position on prepend',
+    (tester) async {
+      final cubit = _TestTranscriptCubit(
+        SessionTranscriptState(
+          status: SessionTranscriptStatus.loaded,
+          startIndex: 20,
+          entries: [for (var i = 0; i < 60; i++) UserChatEntry('message $i')],
+        ),
+      );
+      addTearDown(cubit.close);
+      await tester.pumpWidget(
+        _wrapApp(
+          BlocProvider<SessionTranscriptCubit>.value(
+            value: cubit,
+            child: const SessionTranscriptScreen(
+              httpBaseUrl: null,
+              isCodex: true,
+              liteMode: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final up = find.byKey(const ValueKey('scroll_to_top_button'));
+      final down = find.byKey(const ValueKey('scroll_to_bottom_button'));
+      final nav = tester
+          .widget<MessageNavigationButtons>(
+            find.byType(MessageNavigationButtons),
+          )
+          .navigation;
+      expect(nav.value.down, isNull);
+      expect(tester.widget<InkWell>(down).onTap, isNull);
+      expect(tester.widget<InkWell>(down).onLongPress, isNull);
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.ancestor(of: up, matching: find.byType(Tooltip)),
+            )
+            .message,
+        'Previous message from you',
+      );
+      final fixedPosition = tester.getCenter(up);
+      final initial = nav.value.up!;
+      await tester.tap(up);
+      await tester.pumpAndSettle();
+      expect(nav.value.up, initial - 1);
+      await tester.tap(up);
+      await tester.pumpAndSettle();
+      expect(nav.value.down, initial);
+      await tester.tap(down);
+      await tester.pumpAndSettle();
+      expect(nav.value.up, initial - 1);
+      await tester.longPress(up);
+      await tester.pumpAndSettle();
+      expect(nav.value.up, isNull);
+      expect(tester.widget<InkWell>(up).onTap, isNull);
+      expect(tester.widget<InkWell>(up).onLongPress, isNull);
+      expect(tester.getCenter(up), fixedPosition);
+      expect(
+        find
+            .byKey(const ValueKey('transcript_load_older_button'))
+            .hitTestable(),
+        findsOneWidget,
+      );
+      final offset = nav.controller.offset;
+      cubit.prepend();
+      await tester.pumpAndSettle();
+      expect(nav.controller.offset, closeTo(offset, 1));
+      expect(nav.value.up, isNotNull);
+      await tester.longPress(down);
+      await tester.pumpAndSettle();
+      expect(nav.controller.offset, 0);
+    },
+  );
   group('ContextCompactionCard summary links', () {
     testWidgets(
       'opens file links and backtick file paths in compaction summary',
@@ -150,6 +257,14 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('scroll_to_top_button')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('scroll_to_bottom_button')),
+          findsNothing,
+        );
         expect(find.text('Sent to Sozoro PdM'), findsOneWidget);
         expect(find.text('Sent to s-2'), findsOneWidget);
       },

@@ -1,4 +1,8 @@
 {
+  "previousOwnMessage": "跳到我的上一条消息",
+  "nextOwnMessage": "跳到我的下一条消息",
+  "jumpToTop": "回到顶部",
+  "jumpToBottom": "跳到底部",
   "notifyGoalProgress": "中间回复 · 目标进行中",
   "notifyGoalComplete": "目标已达成",
   "notifyGoalBlocked": "需要处理才能继续",

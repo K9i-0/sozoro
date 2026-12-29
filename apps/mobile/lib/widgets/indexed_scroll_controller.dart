@@ -90,11 +90,17 @@ class IndexedScrollController extends ScrollController {
   /// lazy lists (both normal and `reverse: true` / inverted-index layouts).
   /// Cancels cleanly if the user scrolls, another [scrollToIndex] starts,
   /// [cancelAutoScroll] is called, or this controller is disposed.
+  ///
+  /// [topInset] reserves space for overlaid headers. When a single tall row
+  /// fills the viewport, [indicesIncreaseWithOffset] can supply the search
+  /// direction until two mounted indices can be compared.
   Future<void> scrollToIndex(
     int index, {
     Duration duration = const Duration(milliseconds: 250),
     IndexedScrollPosition preferPosition = IndexedScrollPosition.middle,
     Curve curve = Curves.easeOutCubic,
+    double topInset = 0,
+    bool? indicesIncreaseWithOffset,
   }) async {
     if (_disposed || !hasClients || positions.length != 1) return;
 
@@ -117,7 +123,6 @@ class IndexedScrollController extends ScrollController {
           !hasClients ||
           positions.length != 1;
 
-      bool? indicesIncreaseWithOffset;
       int? lastDirection;
       var directionFlips = 0;
       int? previousClosestDistance;
@@ -250,7 +255,11 @@ class IndexedScrollController extends ScrollController {
         final targetState = _tagMap[index];
         if (targetState == null || !targetState.mounted) return;
 
-        final targetOffset = _offsetForTag(targetState, preferPosition);
+        final targetOffset = _offsetForTag(
+          targetState,
+          preferPosition,
+          topInset,
+        );
         if (targetOffset == null) return;
 
         final remaining = (targetOffset - position.pixels).abs();
@@ -316,8 +325,9 @@ class IndexedScrollController extends ScrollController {
 
   double? _offsetForTag(
     IndexedScrollTagState tagState,
-    IndexedScrollPosition preferPosition,
-  ) {
+    IndexedScrollPosition preferPosition, [
+    double topInset = 0,
+  ]) {
     if (!tagState.mounted || !hasClients || positions.length != 1) return null;
     final renderObject = tagState.context.findRenderObject();
     if (renderObject is! RenderBox ||
@@ -341,7 +351,7 @@ class IndexedScrollController extends ScrollController {
     final revealed = viewport.getOffsetToReveal(renderObject, alignment);
     if (!revealed.offset.isFinite) return null;
     return clampDouble(
-      revealed.offset,
+      revealed.offset + (isReversed ? topInset : -topInset),
       position.minScrollExtent,
       position.maxScrollExtent,
     );

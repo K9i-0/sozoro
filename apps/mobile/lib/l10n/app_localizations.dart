@@ -99,6 +99,30 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @previousOwnMessage.
+  ///
+  /// In ja, this message translates to:
+  /// **'自分の前のメッセージへ'**
+  String get previousOwnMessage;
+
+  /// No description provided for @nextOwnMessage.
+  ///
+  /// In ja, this message translates to:
+  /// **'自分の次のメッセージへ'**
+  String get nextOwnMessage;
+
+  /// No description provided for @jumpToTop.
+  ///
+  /// In ja, this message translates to:
+  /// **'最上部へ'**
+  String get jumpToTop;
+
+  /// No description provided for @jumpToBottom.
+  ///
+  /// In ja, this message translates to:
+  /// **'最下部へ'**
+  String get jumpToBottom;
+
   /// No description provided for @notifyGoalProgress.
   ///
   /// In ja, this message translates to:

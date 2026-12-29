@@ -9,6 +9,8 @@ class FrostedActionButton extends StatelessWidget {
     this.label,
     required this.onPressed,
     required this.child,
+    this.enabled = true,
+    this.onLongPress,
     this.active = false,
   });
 
@@ -16,6 +18,8 @@ class FrostedActionButton extends StatelessWidget {
   final String? label;
   final VoidCallback onPressed;
   final Widget child;
+  final bool enabled;
+  final VoidCallback? onLongPress;
   final bool active;
 
   @override
@@ -60,7 +64,8 @@ class FrostedActionButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: tapKey,
-          onTap: onPressed,
+          onTap: enabled ? onPressed : null,
+          onLongPress: enabled ? onLongPress : null,
           borderRadius: BorderRadius.circular(18),
           child: SizedBox(
             width: 44,
@@ -86,6 +91,7 @@ class FrostedActionButton extends StatelessWidget {
     return RepaintBoundary(
       child: Semantics(
         button: true,
+        enabled: enabled,
         label: label,
         child: useBlur
             ? ClipRRect(

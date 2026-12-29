@@ -10,6 +10,18 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get previousOwnMessage => '自分の前のメッセージへ';
+
+  @override
+  String get nextOwnMessage => '自分の次のメッセージへ';
+
+  @override
+  String get jumpToTop => '最上部へ';
+
+  @override
+  String get jumpToBottom => '最下部へ';
+
+  @override
   String get notifyGoalProgress => '中間応答・ゴール進行中';
 
   @override

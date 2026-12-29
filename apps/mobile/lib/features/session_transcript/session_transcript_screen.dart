@@ -10,6 +10,7 @@ import '../../models/chat_display_filter.dart';
 import '../../models/messages.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../services/bridge_service.dart';
+import '../../widgets/indexed_scroll_controller.dart';
 import '../../widgets/markdown/ccpocket_markdown.dart';
 import '../../widgets/bubbles/bot_sender_names.dart';
 import '../../widgets/message_bubble.dart';
@@ -21,6 +22,7 @@ import '../chat_session/widgets/chat_message_list.dart'
         intermediateResultEntryIndices,
         redundantFileChangeToolUseIds,
         successResultFallbackEntryIndices;
+import '../chat_session/widgets/message_navigation.dart';
 import '../file_peek/file_path_syntax.dart';
 import '../file_peek/file_peek_sheet.dart';
 import '../file_peek/local_file_actions.dart';
@@ -183,6 +185,16 @@ class _TranscriptList extends StatefulWidget {
 class _TranscriptListState extends State<_TranscriptList> {
   final _generatedImageItemCache =
       <GeneratedImageItemCacheKey, GeneratedImagePreviewItem>{};
+  final _controller = IndexedScrollController();
+  late final _navigation = MessageNavigation(_controller);
+
+  @override
+  void dispose() {
+    _navigation.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
   List<ChatEntry>? _cachedSourceEntries;
   ChatDisplayFilter? _cachedFilter;
   String? _cachedHttpBaseUrl;
@@ -391,6 +403,10 @@ class _TranscriptListState extends State<_TranscriptList> {
     final onImageTap = _effectiveImageTap();
     final headerCount = widget.state.hasOlder ? 1 : 0;
     final count = rows.length + headerCount;
+    _navigation.configure([
+      if (headerCount > 0) null,
+      for (final row in rows) row is _TranscriptEntryRow ? row.entry : null,
+    ], 8);
     // Open at the newest loaded row and keep it in place as older pages arrive.
     final list = CcpocketSelectionScope(
       allowCrossDocumentSelection: false,
@@ -405,42 +421,67 @@ class _TranscriptListState extends State<_TranscriptList> {
           : null,
       child: ListView.builder(
         key: const ValueKey('session_transcript_list'),
+        controller: _controller,
         reverse: true,
         padding: const EdgeInsets.symmetric(vertical: 8),
         itemCount: count,
         itemBuilder: (context, index) {
           final rowIndex = count - 1 - index - headerCount;
-          if (rowIndex < 0) return _LoadOlderButton(state: widget.state);
-          return switch (rows[rowIndex]) {
-            _TranscriptGeneratedImagesRow(:final items) =>
-              GeneratedImageChatGroup(items: items),
-            _TranscriptEntryRow(
-              :final entry,
-              :final previous,
-              :final resolvedPlanText,
-              :final showSuccessResultText,
-              :final permissionTranscriptStatus,
-            ) =>
-              ChatEntryWidget(
-                entry: entry,
-                previous: previous,
-                httpBaseUrl: widget.httpBaseUrl,
-                resolvedPlanText: resolvedPlanText,
-                showSuccessResultText: showSuccessResultText,
-                permissionTranscriptStatus: permissionTranscriptStatus,
-                hiddenToolUseIds: derived.hiddenToolUseIds,
-                onFileTap: onFileTap,
-                onImageTap: onImageTap,
-                isCodex: widget.isCodex,
-                documentId:
-                    '${entry is UserChatEntry ? 'user_' : 'transcript_'}$rowIndex',
-                documentOrder: rowIndex * 100,
-              ),
-          };
+          return IndexedScrollTag(
+            controller: _controller,
+            index: count - 1 - index,
+            child: rowIndex < 0
+                ? _LoadOlderButton(state: widget.state)
+                : switch (rows[rowIndex]) {
+                    _TranscriptGeneratedImagesRow(:final items) =>
+                      GeneratedImageChatGroup(items: items),
+                    _TranscriptEntryRow(
+                      :final entry,
+                      :final previous,
+                      :final resolvedPlanText,
+                      :final showSuccessResultText,
+                      :final permissionTranscriptStatus,
+                    ) =>
+                      ChatEntryWidget(
+                        entry: entry,
+                        previous: previous,
+                        httpBaseUrl: widget.httpBaseUrl,
+                        resolvedPlanText: resolvedPlanText,
+                        showSuccessResultText: showSuccessResultText,
+                        permissionTranscriptStatus: permissionTranscriptStatus,
+                        hiddenToolUseIds: derived.hiddenToolUseIds,
+                        onFileTap: onFileTap,
+                        onImageTap: onImageTap,
+                        isCodex: widget.isCodex,
+                        documentId:
+                            '${entry is UserChatEntry ? 'user_' : 'transcript_'}$rowIndex',
+                        documentOrder: rowIndex * 100,
+                      ),
+                  },
+          );
         },
       ),
     );
-    return BotSenderNames(names: derived.botSenderNames, child: list);
+    return BotSenderNames(
+      names: derived.botSenderNames,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              _navigation.schedule();
+              return false;
+            },
+            child: list,
+          ),
+          Positioned(
+            right: 12,
+            bottom: 12 + MediaQuery.paddingOf(context).bottom,
+            child: MessageNavigationButtons(navigation: _navigation),
+          ),
+        ],
+      ),
+    );
   }
 }
 

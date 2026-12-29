@@ -10,6 +10,18 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get previousOwnMessage => 'Previous message from you';
+
+  @override
+  String get nextOwnMessage => 'Next message from you';
+
+  @override
+  String get jumpToTop => 'Go to top';
+
+  @override
+  String get jumpToBottom => 'Go to bottom';
+
+  @override
   String get notifyGoalProgress => 'Intermediate response · Goal in progress';
 
   @override

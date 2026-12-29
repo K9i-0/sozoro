@@ -10,6 +10,18 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get previousOwnMessage => '跳到我的上一条消息';
+
+  @override
+  String get nextOwnMessage => '跳到我的下一条消息';
+
+  @override
+  String get jumpToTop => '回到顶部';
+
+  @override
+  String get jumpToBottom => '跳到底部';
+
+  @override
   String get notifyGoalProgress => '中间回复 · 目标进行中';
 
   @override

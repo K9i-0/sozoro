@@ -1,4 +1,8 @@
 {
+  "previousOwnMessage": "自分の前のメッセージへ",
+  "nextOwnMessage": "自分の次のメッセージへ",
+  "jumpToTop": "最上部へ",
+  "jumpToBottom": "最下部へ",
   "notifyGoalProgress": "中間応答・ゴール進行中",
   "notifyGoalComplete": "ゴール達成",
   "notifyGoalBlocked": "続行に対応が必要です",

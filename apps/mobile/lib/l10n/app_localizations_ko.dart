@@ -10,6 +10,18 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get previousOwnMessage => '내 이전 메시지로';
+
+  @override
+  String get nextOwnMessage => '내 다음 메시지로';
+
+  @override
+  String get jumpToTop => '맨 위로';
+
+  @override
+  String get jumpToBottom => '맨 아래로';
+
+  @override
   String get notifyGoalProgress => '중간 응답 · 목표 진행 중';
 
   @override

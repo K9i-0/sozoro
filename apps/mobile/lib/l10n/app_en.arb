@@ -1,4 +1,8 @@
 {
+  "previousOwnMessage": "Previous message from you",
+  "nextOwnMessage": "Next message from you",
+  "jumpToTop": "Go to top",
+  "jumpToBottom": "Go to bottom",
   "notifyGoalProgress": "Intermediate response · Goal in progress",
   "notifyGoalComplete": "Goal achieved",
   "notifyGoalBlocked": "Action needed to continue",
