@@ -335,9 +335,17 @@ export class BotStore {
       privateThreads: [...this.privateThreads],
     };
     // First, so that a failure leaves the registry as it was.
-    if (copilotBots.length || existsSync(this.copilotFile)) {
+    const copy = existsSync(this.copilotFile) ? readFileSync(this.copilotFile, "utf8") : undefined;
+    if (copilotBots.length || copy !== undefined) {
       atomicWrite(this.copilotFile, JSON.stringify(copilotBots));
     }
-    atomicWrite(this.file, JSON.stringify(snapshot));
+    try {
+      atomicWrite(this.file, JSON.stringify(snapshot));
+    } catch (err) {
+      // The copy must not be ahead of the registry.
+      if (copy !== undefined) atomicWrite(this.copilotFile, copy);
+      else rmSync(this.copilotFile, { force: true });
+      throw err;
+    }
   }
 }

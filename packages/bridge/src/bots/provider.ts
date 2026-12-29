@@ -231,7 +231,8 @@ export class ProviderAgent implements BotAgent {
       // family from the picker and full model IDs saved by older clients.
       if (restored) requireBot(model === restored, "agent_failed");
       if (bot.model) requireBot(model === bot.model || baseModel === bot.model, "agent_failed");
-      if (bot.effort) requireBot(thoughtLevel === bot.effort, "unsupported_effort");
+      const expectedLevel = bot.effort || restoredLevel;
+      if (expectedLevel) requireBot(thoughtLevel === expectedLevel, "unsupported_effort");
     }
     this.options.ready(proc.sessionId);
     return proc;

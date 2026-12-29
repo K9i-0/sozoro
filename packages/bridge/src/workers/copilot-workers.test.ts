@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { hasSavedWorkerTurn } from "../bots/past-sessions.js";
 import type { BotRecord } from "../bots/protocol.js";
 import { DebugTraceStore } from "../debug-trace-store.js";
 import { BridgeWebSocketServer } from "../websocket.js";
+import { resumeBotWorker } from "../websocket/handlers/session-start.js";
 import { WorkspaceStore } from "../workspace-store.js";
 
 type Json = Record<string, any>;
@@ -207,6 +209,24 @@ describe.skipIf(process.platform === "win32")("Copilot among the other agents", 
     const past = await readBotPastSession(bridge, store, scope, bot, "copilot", conversationId!);
     expect(past.messages.map(({ role }) => role)).toEqual(["user", "assistant"]);
     expect(past.messages[0].text).toContain("Look around");
+  });
+
+  it("resumes a bot's worker on its branch when the worktree is gone", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: app, encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start");
+    git("branch", "feature");
+    const project = await bridge.workspaceStore!.createProject("App", [app]);
+    const first = await open();
+    const conversationId = conversation(first);
+    manager().destroy(first);
+    vi.spyOn(bridge.worktreeStore, "get").mockReturnValue({
+      worktreePath: join(dir, "gone"), worktreeBranch: "feature", projectPath: app,
+    });
+    vi.spyOn(bridge.worktreeStore, "set").mockImplementation(() => {});
+    const worker = await resumeBotWorker(bridge, { provider: "copilot", projectId: project.id, conversationId });
+    expect(worker.worktreePath).toBeDefined();
+    expect(execFileSync("git", ["branch", "--show-current"], { cwd: worker.worktreePath, encoding: "utf8" }).trim()).toBe("feature");
   });
 
   it("asks before the shared settings let its workers do everything", async () => {

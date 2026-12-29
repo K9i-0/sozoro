@@ -622,7 +622,7 @@ export async function resumeBotWorker(
     worktreeBranch = wtMapping.worktreeBranch;
   } else if (savedWorktreePath && worktreeExists(savedWorktreePath) && isPathAllowed(server, savedWorktreePath)) {
     existingWorktreePath = savedWorktreePath;
-  } else if (wtMapping?.worktreeBranch && !isAcpProvider(action.provider)) {
+  } else if (wtMapping?.worktreeBranch && action.provider !== "antigravity") {
     useWorktree = true;
     worktreeBranch = wtMapping.worktreeBranch;
   }

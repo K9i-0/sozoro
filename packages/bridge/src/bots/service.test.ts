@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -160,6 +160,20 @@ describe("saved Copilot bots", () => {
     expect(names()).toEqual(["Bob", "Copilot", "Alice"]);
     saveOld([]);
     expect(names()).toEqual(["Copilot"]);
+  });
+
+  it("keep their copy when the registry cannot be saved", async () => {
+    const { store, registry, saveOld, names } = await saved();
+    const file = join(store.root, "state.json");
+    const { bots } = registry();
+    renameSync(file, `${file}.kept`);
+    mkdirSync(join(file, "in the way"), { recursive: true });
+    store.bots.splice(1, 1);
+    expect(() => store.save()).toThrow();
+    rmSync(file, { recursive: true });
+    renameSync(`${file}.kept`, file);
+    saveOld(bots);
+    expect(names()).toEqual(["Alice", "Copilot", "Bob"]);
   });
 
   it("follow the registry, which one write saves with its operations", async () => {

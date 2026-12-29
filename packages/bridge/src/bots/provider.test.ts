@@ -300,10 +300,6 @@ it("applies Antigravity Bypass All to chat and schedule reports while keeping re
 function copilotFixture(overrides: Partial<BotRecord> = {}, ephemeral = false, restricted = ephemeral) {
   const { agent } = fixture({ provider: "copilot", model: "gpt", ...overrides }, ephemeral, restricted);
   const proto = CopilotProcess.prototype;
-  const settings = {
-    model: "gpt", baseModel: "gpt", thoughtLevel: "low", thoughtLevels: ["low", "high"],
-    models: [], modelOptions: [], permissionModes: [],
-  };
   const isolated: boolean[] = [];
   const start = vi.spyOn(proto, "start").mockImplementation(function (this: CopilotProcess) {
     isolated.push((this as unknown as { onlySessionTools: boolean }).onlySessionTools);
@@ -311,7 +307,10 @@ function copilotFixture(overrides: Partial<BotRecord> = {}, ephemeral = false, r
   vi.spyOn(proto, "waitUntilReady").mockResolvedValue(undefined);
   vi.spyOn(proto, "sessionId", "get").mockReturnValue("original");
   vi.spyOn(proto, "isWaitingForInput", "get").mockReturnValue(true);
-  vi.spyOn(proto, "settings", "get").mockImplementation(() => settings);
+  const settings = vi.spyOn(proto, "settings", "get").mockReturnValue({
+    model: "gpt", baseModel: "gpt", thoughtLevel: "low", thoughtLevels: ["low", "high"],
+    models: [], modelOptions: [], permissionModes: [],
+  });
   const mode = vi.spyOn(proto, "permissionMode", "get").mockReturnValue("auto");
   const reject = vi.spyOn(proto, "reject").mockReturnValue(true);
   const reply = (...messages: object[]) => vi.spyOn(proto, "sendInput").mockImplementation(function (this: CopilotProcess) {
@@ -319,7 +318,7 @@ function copilotFixture(overrides: Partial<BotRecord> = {}, ephemeral = false, r
     return true;
   });
   const input = reply({ type: "result", subtype: "success", result: "ok" });
-  return { agent, start, isolated, input, mode, reject, reply, run: (host = {}) => agent.run("test", { definitions: reportDefinitions, call: vi.fn(), ...host }) };
+  return { agent, start, isolated, input, mode, settings, reject, reply, run: (host = {}) => agent.run("test", { definitions: reportDefinitions, call: vi.fn(), ...host }) };
 }
 
 it("runs a Copilot bot in its assisted mode and reviews schedules", async () => {
@@ -352,6 +351,15 @@ it("puts back the model and level a Copilot conversation starts with", async () 
   expect(isolated).toEqual([true, false]);
   expect(start.mock.calls[0][1]).toEqual({ model: "gpt", permissionMode: "default" });
   expect(start.mock.calls[1][1]).toMatchObject({ sessionId: "original", model: "gpt", thoughtLevel: "low" });
+});
+
+it("does not start when Copilot keeps the level that should be put back", async () => {
+  const { input, settings, run } = copilotFixture({ restoreModelDefaults: true });
+  // The conversation still has the level the bot had before.
+  const fresh = settings();
+  settings.mockReturnValueOnce(fresh).mockReturnValue({ ...fresh, thoughtLevel: "high" });
+  await expect(run()).rejects.toThrow("unsupported_effort");
+  expect(input).not.toHaveBeenCalled();
 });
 
 it("leaves to the user what Copilot did not approve itself", async () => {
