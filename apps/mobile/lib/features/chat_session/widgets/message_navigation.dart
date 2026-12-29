@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
+import '../../../utils/session_message.dart';
 import '../../../widgets/frosted_action_button.dart';
 import '../../../widgets/indexed_scroll_controller.dart';
 
@@ -49,6 +50,9 @@ MessageTargets messageTargets(
   );
 }
 
+bool _isOwnMessage(ChatEntry? entry) =>
+    entry is UserChatEntry && SessionMessage.parseAll(entry.text) == null;
+
 class MessageNavigation extends ValueNotifier<MessageTargets> {
   MessageNavigation(this.controller) : super((up: null, down: null)) {
     controller.addListener(schedule);
@@ -82,7 +86,7 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
       _stops = [
         for (final (i, e) in entries.indexed)
           if (i == 0 ||
-              e is UserChatEntry ||
+              _isOwnMessage(e) ||
               e is ServerChatEntry &&
                   (e.message is ContextCompactionMessage ||
                       e.message is OlderHistoryMarkerMessage))
@@ -142,7 +146,7 @@ class MessageNavigation extends ValueNotifier<MessageTargets> {
       index != null &&
       index >= 0 &&
       index < _entries.length &&
-      _entries[index] is UserChatEntry;
+      _isOwnMessage(_entries[index]);
 
   void jump(int target, VoidCallback? onBottom) {
     if (!controller.hasClients) return;

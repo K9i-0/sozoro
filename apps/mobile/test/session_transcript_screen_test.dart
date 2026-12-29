@@ -96,6 +96,60 @@ void main() {
       (up: 9, down: -1),
     );
   });
+  testWidgets('jump buttons skip session messages in both directions', (
+    tester,
+  ) async {
+    UserChatEntry incoming(String kind) => UserChatEntry(
+      '[sozoro $kind from "Agent" (codex, session abc)]\n'
+      'Hello\n[sozoro: sent by another agent session]',
+    );
+    final cubit = _TestTranscriptCubit(
+      SessionTranscriptState(
+        status: SessionTranscriptStatus.loaded,
+        startIndex: 0,
+        entries: [
+          incoming('message'),
+          UserChatEntry('first'),
+          incoming('message'),
+          incoming('reply'),
+          for (var i = 0; i < 30; i++) UserChatEntry('message $i'),
+        ],
+      ),
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      _wrapApp(
+        BlocProvider<SessionTranscriptCubit>.value(
+          value: cubit,
+          child: const SessionTranscriptScreen(
+            httpBaseUrl: null,
+            isCodex: true,
+            liteMode: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final up = find.byKey(const ValueKey('scroll_to_top_button'));
+    final down = find.byKey(const ValueKey('scroll_to_bottom_button'));
+    final nav = tester
+        .widget<MessageNavigationButtons>(find.byType(MessageNavigationButtons))
+        .navigation;
+    for (final index in [0, 2, 3]) {
+      expect(nav.isMessage(index), isFalse);
+    }
+    expect(nav.isMessage(1), isTrue);
+    nav.jump(4, null);
+    await tester.pumpAndSettle();
+    expect(nav.value.up, 1);
+    await tester.tap(up);
+    await tester.pumpAndSettle();
+    expect(nav.value, (up: 0, down: 4));
+    await tester.tap(down);
+    await tester.pumpAndSettle();
+    expect(nav.value.up, 1);
+  });
+
   testWidgets(
     'jump buttons follow reverse transcript and preserve position on prepend',
     (tester) async {
