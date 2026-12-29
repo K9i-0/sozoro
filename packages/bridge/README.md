@@ -1,8 +1,8 @@
 # sozoro-bridge
 
-Bridge server that connects Claude sessions powered by the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/product/antigravity-cli) to mobile and desktop clients via WebSocket.
+Bridge server that connects Claude sessions powered by the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), [Codex CLI](https://github.com/openai/codex), [Antigravity CLI](https://antigravity.google/product/antigravity-cli), and [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) (experimental) to mobile and desktop clients via WebSocket.
 
-This is the self-hosted server component of [Sozoro](https://github.com/K9i-0/sozoro) — a self-hosted, mobile-first ADE (Agentic Development Environment) for Claude, Codex and Antigravity.
+This is the self-hosted server component of [Sozoro](https://github.com/K9i-0/sozoro) — a self-hosted, mobile-first ADE (Agentic Development Environment) for Claude, Codex, Antigravity, and GitHub Copilot (experimental).
 
 Website: [sozoro.k9i.app](https://sozoro.k9i.app).
 
@@ -70,6 +70,7 @@ sozoro-bridge --version
 | `BRIDGE_CODEX_APP_SERVER_MODE` | `private` | Experimental Codex app-server mode: `private`, `managed`, or `external` |
 | `BRIDGE_CODEX_SHARED_APP_SERVER_URL` | `ws://127.0.0.1:8767` in `managed` mode | Experimental shared Codex app-server URL for Codex CLI co-presence |
 | `SOZORO_ANTIGRAVITY_API_KEY` | (none) | Gemini API key for Antigravity sessions. Without it they use the Google login from `agy`. See [Antigravity](#antigravity) |
+| `SOZORO_COPILOT_BIN` | `copilot` | Executable name or path for the [GitHub Copilot CLI](#github-copilot-experimental). Set it in the Bridge environment |
 | `BRIDGE_CODEX_ASSIST_MODEL` | `gpt-5.6-luna` | Codex model used for auto-rename and commit-message assist calls |
 | `BRIDGE_CODEX_ASSIST_REASONING_EFFORT` | `none` | Reasoning effort used for Codex assist calls |
 | `BRIDGE_DEMO_MODE` | (none) | Demo mode: hide Tailscale IPs and API key from QR code / logs |
@@ -150,7 +151,8 @@ A paired phone therefore cannot change what the Bridge may access.
 
 `GET /tools` (API key required) reports the tools Sozoro relies on (Node.js,
 Git, Claude Code, Codex, Antigravity, GitHub CLI, Tailscale) with their install
-state and install commands.
+state and install commands. To check for GitHub Copilot CLI, use `doctor`.
+Copilot is omitted from the `/tools` list and its readiness check.
 
 ## Claude Subscription Authentication (Explicit Opt-In)
 
@@ -552,10 +554,46 @@ the Antigravity CLI's Agent Client Protocol server (`agy acp`).
   do not.
 - Not verified on Windows.
 
+## GitHub Copilot (Experimental)
+
+The Bridge runs GitHub Copilot CLI through the Agent Client Protocol
+(`copilot --acp`).
+
+**Setup**
+
+1. Install the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) on the Bridge machine.
+   Put `copilot` on the Bridge's `PATH` or set `SOZORO_COPILOT_BIN` to its path.
+   The Bridge checks for `--acp` in `copilot --help` to distinguish it from AWS Copilot.
+2. Run `copilot login` on that machine.
+3. Restart the Bridge. `npx sozoro-bridge@latest doctor` lists
+   `GitHub Copilot CLI` when it is found.
+4. In the app, turn on GitHub Copilot under Settings > Agents > Enabled agents.
+   It is off by default and appears there only when the Bridge detects the CLI.
+
+**Authentication**
+
+- Sessions use the Copilot plan of the account the Bridge sees. Projects cannot
+  override the Bridge's `COPILOT_*`, `GH_TOKEN`, `GITHUB_TOKEN`, or `GH_HOST`
+  values. The Bridge strips `COPILOT_ALLOW_ALL` to preserve approval prompts.
+- Handoff notes and generated commit messages use the plan when requested.
+  Copilot bots also use it for scheduled reports and summaries of worker replies.
+
+**Capabilities & limits**
+
+- Start and resume sessions, stream replies, answer questions, approve tools,
+  and choose a model, reasoning effort, and permission mode.
+- Only images can be attached. Resuming shows the last 100 history entries
+  without images you sent.
+- Autopilot, `acceptEdits`, rewind, fork, and sandbox settings are unavailable.
+  Session costs and rate limits are not shown.
+
+See [GitHub Copilot over ACP](https://github.com/K9i-0/sozoro/blob/main/docs/copilot-acp-integration.md)
+for details.
+
 ## Requirements
 
 - Node.js v22.19.0+
-- At least one of [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/product/antigravity-cli)
+- At least one of [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code), [Codex CLI](https://github.com/openai/codex), [Antigravity CLI](https://antigravity.google/product/antigravity-cli), or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) (experimental)
 
 Current Codex CLI docs recommend the standalone installer for macOS/Linux:
 
