@@ -1,0 +1,4 @@
+• Inspect and edit unified worker policies (global & per-bot) from Settings → Bot & Workers and the Bot Editor (requires Bridge 1.165.0+)
+• Renamed the Bot settings category to Bot & Workers so shared worker settings are easier to find
+• Fixed removed recent projects reappearing from older sessions (requires Bridge 1.164.1+ to persist across devices)
+• Fixed 3D (GLB) model preview orientation
