@@ -128,8 +128,7 @@ void main() {
           )
           .navigation;
       expect(nav.value.down, isNull);
-      expect(tester.widget<InkWell>(down).onTap, isNull);
-      expect(tester.widget<InkWell>(down).onLongPress, isNull);
+      expect(down, findsNothing);
       expect(
         tester
             .widget<Tooltip>(
@@ -143,6 +142,8 @@ void main() {
       await tester.tap(up);
       await tester.pumpAndSettle();
       expect(nav.value.up, initial - 1);
+      expect(down, findsOneWidget);
+      expect(tester.getCenter(up), fixedPosition);
       await tester.tap(up);
       await tester.pumpAndSettle();
       expect(nav.value.down, initial);
@@ -152,9 +153,8 @@ void main() {
       await tester.longPress(up);
       await tester.pumpAndSettle();
       expect(nav.value.up, isNull);
-      expect(tester.widget<InkWell>(up).onTap, isNull);
-      expect(tester.widget<InkWell>(up).onLongPress, isNull);
-      expect(tester.getCenter(up), fixedPosition);
+      expect(up, findsNothing);
+      expect(down, findsOneWidget);
       expect(
         find
             .byKey(const ValueKey('transcript_load_older_button'))

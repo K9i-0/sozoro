@@ -189,7 +189,11 @@ class _JumpButton extends StatelessWidget {
   final AppLocalizations l;
   @override
   Widget build(BuildContext context) {
-    final message = navigation.isMessage(target);
+    final destination = target;
+    if (destination == null) {
+      return const SizedBox.square(dimension: 44);
+    }
+    final message = navigation.isMessage(destination);
     final label = message
         ? (up ? l.previousOwnMessage : l.nextOwnMessage)
         : (up ? l.jumpToTop : l.jumpToBottom);
@@ -197,21 +201,17 @@ class _JumpButton extends StatelessWidget {
       message: label,
       excludeFromSemantics: true,
       triggerMode: TooltipTriggerMode.manual,
-      child: Opacity(
-        opacity: target == null ? 0.38 : 1,
-        child: FrostedActionButton(
-          tapKey: ValueKey(
-            up ? 'scroll_to_top_button' : 'scroll_to_bottom_button',
-          ),
-          label: label,
-          enabled: target != null,
-          onPressed: () => navigation.jump(target!, onBottom),
-          onLongPress: () => navigation.jump(up ? 0 : -1, onBottom),
-          child: Builder(
-            builder: (context) => CustomPaint(
-              size: const Size.square(24),
-              painter: _JumpIcon(up, message, IconTheme.of(context).color!),
-            ),
+      child: FrostedActionButton(
+        tapKey: ValueKey(
+          up ? 'scroll_to_top_button' : 'scroll_to_bottom_button',
+        ),
+        label: label,
+        onPressed: () => navigation.jump(destination, onBottom),
+        onLongPress: () => navigation.jump(up ? 0 : -1, onBottom),
+        child: Builder(
+          builder: (context) => CustomPaint(
+            size: const Size.square(24),
+            painter: _JumpIcon(up, IconTheme.of(context).color!),
           ),
         ),
       ),
@@ -220,8 +220,8 @@ class _JumpButton extends StatelessWidget {
 }
 
 class _JumpIcon extends CustomPainter {
-  const _JumpIcon(this.up, this.message, this.color);
-  final bool up, message;
+  const _JumpIcon(this.up, this.color);
+  final bool up;
   final Color color;
   @override
   void paint(Canvas canvas, Size size) {
@@ -231,28 +231,25 @@ class _JumpIcon extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round
       ..color = color;
-    if (message) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(12, 5)
-          ..lineTo(4, 5)
-          ..quadraticBezierTo(2, 5, 2, 7)
-          ..lineTo(2, 14)
-          ..quadraticBezierTo(2, 16, 4, 16)
-          ..lineTo(5, 16)
-          ..lineTo(5, 20)
-          ..lineTo(10, 16)
-          ..lineTo(12, 16),
-        pen,
-      );
-    }
+    canvas.drawPath(
+      Path()
+        ..moveTo(12, 5)
+        ..lineTo(4, 5)
+        ..quadraticBezierTo(2, 5, 2, 7)
+        ..lineTo(2, 14)
+        ..quadraticBezierTo(2, 16, 4, 16)
+        ..lineTo(5, 16)
+        ..lineTo(5, 20)
+        ..lineTo(10, 16)
+        ..lineTo(12, 16),
+      pen,
+    );
     if (!up) {
       canvas.translate(0, 24);
       canvas.scale(1, -1);
     }
-    final x = message ? 17.0 : 12.0;
-    final y = message ? 5.0 : 8.0;
-    if (!message) canvas.drawLine(const Offset(5, 3), const Offset(19, 3), pen);
+    const x = 17.0;
+    const y = 5.0;
     canvas.drawPath(
       Path()
         ..moveTo(x, 20)
@@ -265,6 +262,5 @@ class _JumpIcon extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_JumpIcon old) =>
-      up != old.up || message != old.message || color != old.color;
+  bool shouldRepaint(_JumpIcon old) => up != old.up || color != old.color;
 }
