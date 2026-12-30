@@ -99,6 +99,21 @@ const COMMAND_TIMEOUT_MS = 15_000;
 /** Copilot announces its slash commands shortly after a session opens. */
 const COMMANDS_WAIT_MS = 5_000;
 
+/**
+ * Other names the CLI has for its commands. Its server mode reports them
+ * (`session.commands.list`), but ACP leaves them out of the announced list.
+ * Commands of the terminal alone, like `/diff`, do not belong here: over ACP
+ * their text goes to the model.
+ */
+const COMMAND_ALIASES: Readonly<Record<string, { command: string; note?: string }>> = {
+  goal: { command: "autopilot", note: "turns approvals off" },
+  loop: { command: "every" },
+  yolo: { command: "allow-all" },
+  cd: { command: "cwd" },
+  models: { command: "model" },
+  sessions: { command: "session" },
+};
+
 /** Copilot's extension for adding a message to the running turn. */
 const STEERING_METHOD = "_session/steering";
 
@@ -278,6 +293,8 @@ export class CopilotProcess
   private commands: { slashCommands: string[]; slashCommandDescriptions: Record<string, string> } = {
     slashCommands: [], slashCommandDescriptions: {},
   };
+  /** Listed names that Copilot did not announce, with the command they stand for. */
+  private commandAliases = new Map<string, string>();
   /** Resolves with the next list of slash commands. */
   private commandsAnnounced: (() => void) | undefined;
   /** What a slash command of the Bridge has answered so far; not for the chat. */
@@ -790,7 +807,7 @@ export class CopilotProcess
   steer(text: string, images: Images | undefined, settled: (read: boolean) => void): boolean {
     if (!this.ready || this.stopped || !this.turnActive || !this.supportsSteering) return false;
     if (this.steeringRefused || this.cancelRequested || this.denied) return false;
-    if (images?.length && !this.supportsImages) return false;
+    if ((images?.length && !this.supportsImages) || this.isSlashCommand(text)) return false;
     this.outbox.push({ text, ...(images?.length ? { images } : {}), settled });
     this.pump();
     return true;
@@ -829,6 +846,8 @@ export class CopilotProcess
     }
     if (!this.supportsSteering || this.steering || this.steeringRefused) return;
     if (this.cancelRequested || this.denied) return;
+    // Added to a turn, a command would reach the model as text.
+    if (this.isSlashCommand(next.text)) return;
     this.steering = true;
     const { turn, interruptCount } = this;
     void this.request(
@@ -867,11 +886,12 @@ export class CopilotProcess
     this.turnToolCalls = 0;
     this.turnFileEdits = 0;
     this.lastResultText = "";
-    this.prompts.add(input.text.trim());
+    const text = this.resolveAlias(input.text);
+    this.prompts.add(input.text.trim()).add(text.trim());
     this.setStatus("running");
     const context = this.isSlashCommand(input.text) ? undefined : this.initialContext;
     if (context) this.initialContext = undefined;
-    const prompt = promptBlocks(input);
+    const prompt = promptBlocks({ ...input, text });
     if (context) prompt.push({ type: "text", text: initialContextBlock(context) });
     this.request("session/prompt", { sessionId: this._sessionId, prompt }, 0).then(
       (result) => this.handlePromptSettled(result),
@@ -881,6 +901,14 @@ export class CopilotProcess
         this.handlePromptSettled({}, err);
       },
     );
+  }
+
+  /** The chat keeps the name the user typed. */
+  private resolveAlias(text: string): string {
+    return text.replace(/^(\s*\/)([\w-]+)(?=\s|$)/, (typed, slash: string, name: string) => {
+      const command = this.commandAliases.get(name);
+      return command ? slash + command : typed;
+    });
   }
 
   /** It does not reach the model. A message can also start with a path. */
@@ -1374,6 +1402,15 @@ export class CopilotProcess
     const commands = (Array.isArray(available) ? available : []).filter(isRecord)
       .map((command) => [stringOr(command.name), stringOr(command.description).trim()] as const)
       .filter(([name]) => name);
+    const announced = new Map(commands);
+    this.commandAliases = new Map();
+    for (const [alias, { command, note }] of Object.entries(COMMAND_ALIASES)) {
+      const description = announced.get(command);
+      // A command or skill of that name is Copilot's own.
+      if (description === undefined || announced.has(alias)) continue;
+      this.commandAliases.set(alias, command);
+      commands.push([alias, `Same as /${command}${note ? ` (${note})` : ""}. ${description}`.trim()]);
+    }
     const next = {
       slashCommands: commands.map(([name]) => name),
       slashCommandDescriptions: Object.fromEntries(commands.filter(([, description]) => description)),

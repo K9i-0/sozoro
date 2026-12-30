@@ -920,6 +920,66 @@ describe("turns", () => {
     });
   });
 
+  describe("aliases of commands", () => {
+    const withCommands = async (...commands: string[]) => {
+      const session = await started(undefined, Object.assign(new FakeCopilot(), { commands }));
+      await vi.waitFor(() => expect(session.of("system").at(-1)!.slashCommands).not.toEqual([]));
+      const { slashCommands, slashCommandDescriptions } = session.of("system").at(-1)!;
+      return { ...session, slashCommands, slashCommandDescriptions };
+    };
+
+    it("lists the names ACP leaves out, only next to the command they stand for", async () => {
+      const { slashCommands, slashCommandDescriptions } = await withCommands("autopilot", "every", "usage");
+      expect(slashCommands).toEqual(["autopilot", "every", "usage", "goal", "loop"]);
+      expect(slashCommandDescriptions).toMatchObject({
+        autopilot: "autopilot",
+        goal: "Same as /autopilot (turns approvals off). autopilot",
+        loop: "Same as /every. every",
+      });
+      expect((await withCommands("usage")).slashCommands).toEqual(["usage"]);
+    });
+
+    it("sends the command with its arguments and takes neither for a title", async () => {
+      const { agent, proc } = await withCommands("autopilot", "every");
+      const titles: string[] = [];
+      proc.on("title", (title) => titles.push(title));
+      const typed = ["/goal fix /loop\n  and test", "/loop 5m run tests", "/goal", "/goals", "about /goal"];
+      const sent = ["/autopilot fix /loop\n  and test", "/every 5m run tests", "/autopilot", "/goals", "about /goal"];
+      for (const [index, text] of typed.entries()) {
+        proc.sendInput(text);
+        expect(agent.prompts().at(-1)).toBe(sent[index]);
+        agent.update({ sessionUpdate: "session_info_update", title: text });
+        agent.update({ sessionUpdate: "session_info_update", title: sent[index] });
+        agent.endTurn();
+        await vi.waitFor(() => expect(proc.status).toBe("idle"));
+      }
+      expect(titles).toEqual([]);
+    });
+
+    it("leaves a name alone that Copilot has itself or does not know", async () => {
+      const own = await withCommands("autopilot", "goal");
+      expect(own.slashCommands).toEqual(["autopilot", "goal"]);
+      expect(own.slashCommandDescriptions.goal).toBe("goal");
+      own.proc.sendInput("/goal ship it");
+      expect(own.agent.prompts()).toEqual(["/goal ship it"]);
+
+      const { agent, proc } = await withCommands("usage");
+      proc.sendInput("/goal ship it");
+      expect(agent.prompts()).toEqual(["/goal ship it"]);
+    });
+
+    it("shows that the approvals are off once a goal is set", async () => {
+      const { agent, proc, of } = await withCommands("autopilot");
+      proc.sendInput("/goal ship it");
+      agent.mode = "autopilot";
+      agent.approval = "on";
+      agent.update({ sessionUpdate: "config_option_update", configOptions: agent.configOptions() });
+      expect(of("system")).toContainEqual(expect.objectContaining({
+        subtype: "set_permission_mode", permissionMode: "bypassPermissions",
+      }));
+    });
+  });
+
   it("reports the tokens of one turn from Copilot's running totals", async () => {
     const { agent, proc, of } = await started();
     const totals = [
@@ -1141,6 +1201,22 @@ describe("messages during a turn", () => {
     await flush();
     expect(agent.prompts()).toEqual(["first", "second"]);
     expect(proc.status).toBe("running");
+  });
+
+  it("runs a slash command after the turn, since the model would get it as text", async () => {
+    const agent = Object.assign(new FakeCopilot(), { commands: ["usage", "autopilot"] });
+    const { proc, of } = await started(undefined, agent);
+    await vi.waitFor(() => expect(of("system").at(-1)!.slashCommands).not.toEqual([]));
+    proc.sendInput("first");
+    expect(proc.steer("/usage", undefined, () => {})).toBe(false);
+    proc.sendInput("/goal off");
+    proc.sendInput("/tmp has the logs");
+    await flush();
+    expect(agent.sent("_session/steering")).toEqual([]);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["first", "/autopilot off"]);
+    expect(agent.sent("_session/steering").map(({ params }) => params.prompt[0].text)).toEqual(["/tmp has the logs"]);
   });
 
   it("sends a message again that a denial kept the model from reading", async () => {
