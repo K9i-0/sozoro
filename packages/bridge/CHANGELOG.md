@@ -2,6 +2,18 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.169.0] - 2026-12-30
+
+### Added
+
+- Name GitHub Copilot sessions automatically after the first response, and store generated and user-given names with Copilot's own `/rename` so they outlive the session (`copilot_rename_v1`) (#424).
+- List the other names of Copilot's slash commands, such as `/goal`, `/loop`, `/yolo`, `/cd`, `/models`, and `/sessions` (#425).
+
+### Fixed
+
+- Backfill Claude user message UUIDs for plain-text, queued, and failed turns so the edit and restore controls appear on those messages (#423).
+- Run Copilot slash commands sent during a turn after the turn ends instead of passing them to the model as text (#425).
+
 ## [1.168.0] - 2026-12-30
 
 ### Added
