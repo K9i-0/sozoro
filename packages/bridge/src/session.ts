@@ -8,6 +8,8 @@ import { join, resolve } from "node:path";
 import {
   pathToSlug,
   claudeAbandonedBranchUuids,
+  claudeQueuedPromptAsUserEntry,
+  isClaudePromptEntry,
   isCodexUserTurnUuid,
   getClaudeSessionAiTitle,
   renameClaudeSession,
@@ -587,6 +589,11 @@ function recentTranscript(
     });
   }
   return entries;
+}
+
+function needsClaudeUuid(msg: ServerMessage): boolean {
+  return msg.type === "user_input" && !msg.isMeta && !msg.isSynthetic &&
+    !msg.userMessageUuid && !!msg.text;
 }
 
 export class SessionManager {
@@ -1329,12 +1336,20 @@ export class SessionManager {
           this.onSessionUpdated?.(session.id);
         }
 
-        // After a result (turn complete), backfill UUIDs from disk.
-        // The SDK does not echo user messages via the stream, so
-        // in-memory user_input entries lack UUIDs.  The disk
-        // conversation file always has them.
-        if (msg.type === "result") {
+        // SDK failures can terminate a turn without a result. The CLI may
+        // still be flushing the transcript when either event arrives.
+        if (effectiveProvider === "claude" &&
+            (msg.type === "result" || msg.type === "error")) {
           this.backfillUserUuidsFromDisk(session);
+          if (session.history.some(needsClaudeUuid)) {
+            setTimeout(() => {
+              if (this.sessions.get(session.id) === session) {
+                this.backfillUserUuidsFromDisk(session);
+              }
+            }, 1000).unref();
+          }
+        }
+        if (msg.type === "result") {
           this.scheduleAutoRename(session);
           this.scheduleClaudeTitleLookup(session, [0, 5_000]);
         } else if (msg.type === "assistant") {
@@ -3703,12 +3718,13 @@ export class SessionManager {
    *
    * The SDK does not echo user messages via the stream, so in-memory
    * `user_input` entries (pushed by websocket.ts) lack UUIDs.  The disk
-   * file, however, always contains UUIDs.  We match by text content.
+   * file supplies the UUID once the CLI persists the prompt.
    *
    * Also re-broadcasts the updated `user_input` message so the Flutter
    * client can update its UserChatEntry.messageUuid values.
    */
   private backfillUserUuidsFromDisk(session: SessionInfo): void {
+    if (!session.history.some(needsClaudeUuid)) return;
     if (!session.claudeSessionId || !session.projectPath) return;
 
     const historyPath = this.findHistoryJsonlPath(session);
@@ -3731,54 +3747,53 @@ export class SessionManager {
     // Turns removed by a rewind or edit stay in the transcript; resending
     // the same text must not pick up their uuids.
     const abandoned = claudeAbandonedBranchUuids(lines);
+    // Reserve both resumed turns and previously backfilled live turns.
+    const used = new Set<string>();
+    for (const past of (session.pastMessages ?? []) as SessionHistoryMessage[]) {
+      if (past?.uuid) used.add(past.uuid);
+    }
+    for (const msg of session.history) {
+      if (msg.type === "user_input" && msg.userMessageUuid) used.add(msg.userMessageUuid);
+    }
     for (const line of lines) {
       try {
-        const entry = JSON.parse(line) as {
-          type?: string;
-          role?: string;
-          uuid?: string;
-          message?: { content?: unknown[] };
-        };
+        const row = JSON.parse(line) as Record<string, unknown>;
+        if (
+          row.isSidechain || row.isVisibleInTranscriptOnly || row.isMeta ||
+          row.isCompactSummary ||
+          (typeof row.uuid === "string" && abandoned?.has(row.uuid))
+        ) continue;
+        const entry = claudeQueuedPromptAsUserEntry(row) ?? row;
         if (entry.type !== "user" && entry.role !== "user") continue;
-        if (!entry.uuid) continue;
-        if (abandoned?.has(entry.uuid)) continue;
-
-        // Extract text from content array
-        const content = entry.message?.content;
-        if (!Array.isArray(content)) continue;
-        const texts = content
-          .filter(
-            (c: unknown) => (c as Record<string, unknown>).type === "text",
-          )
-          .map((c: unknown) => (c as Record<string, unknown>).text as string);
-        if (texts.length > 0) {
-          const key = texts.join("\n");
-          const arr = diskUuids.get(key) ?? [];
-          arr.push(entry.uuid);
-          diskUuids.set(key, arr);
-        }
+        const uuid = entry.uuid;
+        if (
+          typeof uuid !== "string" || !uuid || used.has(uuid) ||
+          abandoned?.has(uuid) || !isClaudePromptEntry(entry)
+        ) continue;
+        const { content } = entry.message as {
+          content: string | { type: string; text?: string }[];
+        };
+        const text = typeof content === "string" ? content : content
+          .filter(block => block?.type === "text")
+          .map(block => block.text).join("\n");
+        const queue = diskUuids.get(text) ?? [];
+        queue.push(uuid);
+        diskUuids.set(text, queue);
+        used.add(uuid);
       } catch {
-        // skip malformed lines
+        // Ignore malformed or partially written rows.
       }
     }
 
-    // Backfill UUIDs into in-memory history
     for (const msg of session.history) {
-      if (
-        msg.type === "user_input" &&
-        !(
-          "userMessageUuid" in msg &&
-          (msg as Record<string, unknown>).userMessageUuid
-        )
-      ) {
-        const text = (msg as { text?: string }).text;
-        const queue = text ? diskUuids.get(text) : undefined;
-        if (queue && queue.length > 0) {
-          (msg as Record<string, unknown>).userMessageUuid = queue.shift();
-          // Re-broadcast so Flutter can update UserChatEntry.messageUuid
-          this.onMessage(session.id, msg);
-        }
-      }
+      if (msg.type !== "user_input" || !needsClaudeUuid(msg)) continue;
+      const uuid = diskUuids.get(msg.text)?.shift();
+      if (!uuid) continue;
+      msg.userMessageUuid = uuid;
+      // A client disconnected after sending may already have the original
+      // input sequence cached. A result-only delta would omit this update.
+      session.historyResetSeq = session.historyRevision;
+      this.onMessage(session.id, msg);
     }
   }
 

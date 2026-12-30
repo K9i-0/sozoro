@@ -3953,7 +3953,7 @@ export function claudeAbandonedBranchUuids(lines: readonly string[]): Set<string
   return abandoned.size > 0 ? abandoned : null;
 }
 
-function isClaudePromptEntry(entry: Record<string, unknown>): boolean {
+export function isClaudePromptEntry(entry: Record<string, unknown>): boolean {
   if (entry.isMeta === true || entry.isCompactSummary === true) return false;
   const message = entry.message as { content?: unknown } | undefined;
   const content = message?.content;

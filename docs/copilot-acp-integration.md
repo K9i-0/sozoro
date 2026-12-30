@@ -69,6 +69,26 @@ or in a stricter one if only part of the change went through.
 "Always allow" is Copilot's own. It covers the command name (every `touch`, say)
 until the session ends.
 
+### Slash commands
+
+The command list has what Copilot announces over ACP: 36 commands with 1.0.129, plus skills.
+ACP leaves out the other names of these commands, so the Bridge adds them, each only while its
+command is announced and nothing else has that name: `/goal` (`/autopilot`), `/loop`
+(`/every`), `/yolo` (`/allow-all`), `/cd` (`/cwd`), `/models` (`/model`) and `/sessions`
+(`/session`). The Bridge sends the announced name, and the chat shows what was typed.
+
+The remaining commands of `copilot help commands`, such as `/diff`, `/fork`, `/rewind` or
+`/clear`, belong to the terminal. Copilot does not refuse them over ACP: their text goes to
+the model. An announced name is the only reliable sign that a command will run, so the
+Bridge offers no others.
+
+- `/goal` and `/autopilot` set `allow_all` to `on` without asking, and it stays on when the
+  objective is reached. The app shows `bypassPermissions`. `/goal off`, or another permission
+  mode, turns the approvals back on.
+- A schedule (`/loop`, `/every`, `/after`) lasts until the Copilot process ends. ACP can
+  neither list nor stop one. Its runs belong to no prompt, so the Bridge does not show them as
+  a turn and the stop button does not reach them. Stop the session to end them.
+
 ### Commit messages
 
 A Bridge that advertises `copilot_commit_messages_v1` writes the message of a commit in a
@@ -125,7 +145,8 @@ app never sends it, so neither needs a capability.
 
 ## Limitations
 
-- Autopilot is not offered, `acceptEdits` does not exist, and there is no rewind, fork
+- Autopilot is not offered as a permission mode (see [slash commands](#slash-commands) for
+  `/goal`), `acceptEdits` does not exist, and there is no rewind, fork
   or sandbox setting.
 - Images are the only attachments.
 - Bots cannot make voice calls on Copilot; that takes Codex.
@@ -136,7 +157,8 @@ app never sends it, so neither needs a capability.
   recent one in the list.
 - A resumed session shows the last 100 history entries, and no images the user had sent.
 - The transcript of a resumed session has no images and no slash commands, because Copilot
-  does not replay them, and compactions are not marked.
+  does not replay them, and compactions are not marked. An objective comes back as a message
+  "Autopilot objective: …".
 - `namedOnly` lists no Copilot sessions: ACP does not say which titles a user chose.
 - Not verified on Windows or Linux.
 
@@ -202,6 +224,7 @@ is not documented, and ACP gives the same conversation.
 | Copilot CLI | Bridge |
 | --- | --- |
 | A second `session/prompt` cancels the running turn | A message sent during a turn uses Copilot's `_session/steering` extension, or waits for the end of the turn when it cannot be added. Messages go out one at a time, in order |
+| A slash command added to a running turn is not run, its text goes to the model | It waits for the end of the turn |
 | A turn that ends before the model has read a steered message loses it, although it was confirmed as `injected`. A denial ends the turn at once, so this is easy to run into | They are sent as the next prompt. `usage_update`, which starts every model call, shows what has been read |
 | A message steered right after a denial can keep the turn from ever ending | Nothing is steered after a denial; the reason typed for it becomes the next prompt |
 | Sub-agents write into the session of the agent that started them, several at a time, marked with `_meta["github.com/copilot"].agentId` | Their text is left out; the agent reads it with a tool, and that result is shown. Their tool calls are shown, and their approvals asked, like any other |

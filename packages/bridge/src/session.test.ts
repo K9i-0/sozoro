@@ -2923,6 +2923,58 @@ describe("SessionManager claude UUID backfill", () => {
     manager.destroyAll();
   });
 
+  it("matches repeated string and queued prompts after an API error", () => {
+    const thread = randomUUID();
+    const path = `/tmp/claude-${thread}`;
+    const prompt = { type: "user", message: { content: "yes" } };
+    registerHistoryJsonl(path, thread, [
+      { ...prompt, uuid: "old" },
+      { ...prompt, uuid: "meta", isMeta: true },
+      { ...prompt, uuid: "summary", isCompactSummary: true },
+      { ...prompt, uuid: "hidden", isVisibleInTranscriptOnly: true },
+      { ...prompt, uuid: "new" },
+      {
+        type: "attachment", uuid: "wrapper",
+        attachment: { type: "queued_command", commandMode: "prompt", prompt: "yes", source_uuid: "queued" },
+      },
+    ].map(row => JSON.stringify(row)));
+    const forwarded: ServerMessage[] = [];
+    const manager = new SessionManager((_, msg) => forwarded.push(msg));
+    const id = manager.create(path);
+    for (const userMessageUuid of ["old", undefined, undefined]) {
+      manager.appendHistory(id, { type: "user_input", text: "yes", userMessageUuid });
+    }
+    sdkInstances[0].emit("message", {
+      type: "result", subtype: "error", error: "API error", sessionId: thread,
+    });
+    expect(manager.getHistorySince(id, 3)?.kind).toBe("snapshot");
+    expect(forwarded.filter(m => m.type === "user_input").map(m => m.userMessageUuid))
+      .toEqual(["new", "queued"]);
+    expect(manager.get(id)?.history.slice(0, 3)).toMatchObject(
+      ["old", "new", "queued"].map(userMessageUuid => ({ userMessageUuid })),
+    );
+  });
+
+  it("retries a delayed transcript after an SDK error without a result", () => {
+    vi.useFakeTimers();
+    try {
+      const thread = randomUUID();
+      const path = `/tmp/claude-${thread}`;
+      const manager = new SessionManager(() => {});
+      const id = manager.create(path);
+      manager.get(id)!.claudeSessionId = thread;
+      manager.appendHistory(id, { type: "user_input", text: "hello" });
+      sdkInstances[0].emit("message", { type: "error", message: "SDK error" });
+      registerHistoryJsonl(path, thread, [
+        JSON.stringify({ type: "user", uuid: "late", message: { content: "hello" } }),
+      ]);
+      vi.advanceTimersByTime(1000);
+      expect(manager.get(id)?.history[0]).toMatchObject({ userMessageUuid: "late" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("backfills user UUIDs from worktree history jsonl", () => {
     const testId = randomUUID();
     const projectPath = `/tmp/ccpocket-main-${testId}`;

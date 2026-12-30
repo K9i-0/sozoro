@@ -1,0 +1,3 @@
+• Completions: Kept `/`, `$`, and `@` suggestions visible while typing ASCII prefixes during IME composition on Android keyboards, and cleared composing state cleanly on selection.
+• Local Bridge: Added GitHub Copilot CLI detection to the tool list and fixed an error when expanding collapsed tool cards with copyable commands.
+• UI polish: Tightened message jump button spacing and bottom clearance in chat and transcript views.
