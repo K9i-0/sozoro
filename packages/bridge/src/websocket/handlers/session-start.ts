@@ -330,7 +330,7 @@ function createFromStart(
           ? {
               sessionId: server.sessionManager.create(
                 projectPath,
-                {},
+                { autoRename: msg.autoRename },
                 internal.pastMessages,
                 worktreeOptions,
                 provider,

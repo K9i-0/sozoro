@@ -44,6 +44,7 @@ if (process.argv.includes("--headless")) {
 if (!process.argv.includes("--acp")) {
   const input = fs.readFileSync(0, "utf8");
   fs.appendFileSync(path.join(__dirname, "asked.jsonl"), JSON.stringify({ args: process.argv.slice(2), input }) + "\\n");
+  if (input.startsWith("Write a concise name")) { console.log("Say hello"); return; }
   if (flag("broken")) { console.error('Error: Model "m1" is not available.'); process.exit(1); }
   console.log("feat: say hello\\n\\nMore.");
   return;
@@ -54,22 +55,30 @@ const update = (update) => send({ method: "session/update", params: { sessionId:
 const text = (sessionUpdate, text, messageId) => update({ sessionUpdate, messageId, content: { type: "text", text } });
 const select = (id, currentValue, values) => ({ id, category: id, type: "select", name: id, currentValue, options: values.map((value) => ({ value, name: value })) });
 const MODE = "https://agentclientprotocol.com/protocol/session-modes#agent";
+const announce = () => setTimeout(() => update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "rename", description: "" }] }), 5);
+const save = () => fs.writeFileSync(store, JSON.stringify({ ...read(), [session.id]: session }));
 const config = () => ({ configOptions: [select("mode", MODE, [MODE]), select("model", "m1", ["m1"]), select("allow_all", approval, ["off", "auto", "on"])] });
 const handle = {
   initialize: () => ({ agentInfo: { version: "1" }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {} } }, _meta: { steering: { supported: true } } }),
-  "session/new": ({ cwd }) => { session = { id: "c" + process.pid, cwd, turns: [] }; return { sessionId: session.id, ...config() }; },
+  "session/new": ({ cwd }) => { session = { id: "c" + process.pid, cwd, turns: [] }; announce(); return { sessionId: session.id, ...config() }; },
   "session/load": ({ sessionId }) => {
-    session = read()[sessionId]; approval = session.approval;
+    session = read()[sessionId]; approval = session.approval; announce();
     for (const turn of session.turns) { text("user_message_chunk", turn); text("agent_message_chunk", "did " + turn, "m"); }
     return config();
   },
-  "session/list": () => ({ sessions: Object.values(read()).map((s) => ({ sessionId: s.id, cwd: s.cwd, title: s.turns[0], updatedAt: "2026-12-01T00:00:00Z" })) }),
+  "session/list": () => ({ sessions: Object.values(read()).map((s) => ({ sessionId: s.id, cwd: s.cwd, title: s.name ?? s.turns[0], updatedAt: "2026-12-01T00:00:00Z" })) }),
   "session/set_config_option": ({ configId, value }) => { if (configId === "allow_all" && !flag("stuck")) approval = value; return config(); },
   "session/close": () => ({}),
 };
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params, result } = JSON.parse(line);
   if (method === "session/prompt") {
+    const name = /^\\/rename (.+)$/.exec(params.prompt.at(-1).text)?.[1];
+    if (name) {
+      session.name = name; save();
+      text("agent_message_chunk", "Session renamed to: " + name, "r");
+      return send({ id, result: { stopReason: "end_turn" } });
+    }
     prompt = { id, text: params.prompt.at(-1).text };
     if (approval === "on") return finish();
     update({ sessionUpdate: "tool_call", toolCallId: "t1", kind: "execute", title: prompt.text, status: "pending", rawInput: { command: prompt.text } });
@@ -81,7 +90,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 });
 function finish() {
   session.turns.push(prompt.text); session.approval = approval;
-  fs.writeFileSync(store, JSON.stringify({ ...read(), [session.id]: session }));
+  save();
   text("agent_message_chunk", "did " + prompt.text + " env:" + process.env.COPILOT_ALLOW_ALL, "m");
   send({ id: prompt.id, result: { stopReason: "end_turn" } });
 }
@@ -617,6 +626,66 @@ describe.skipIf(process.platform === "win32")("Copilot sessions on the Bridge", 
       expect(await next((message) => message.requestId === "transcript-2", before))
         .toMatchObject({ type: "error", errorCode: "session_transcript_failed" });
     });
+  });
+
+  const storedName = () => Object.values(JSON.parse(readFileSync(join(dir, "sessions.json"), "utf8")) as Record<string, Json>)[0].name;
+  const start = async (options: Json) => {
+    await (bridge as any).refreshAcpAvailability();
+    send({ type: "start", provider: "copilot", projectPath: project, ...options });
+    const { sessionId } = await next(created);
+    await next((message) => message.subtype === "init");
+    return sessionId as string;
+  };
+
+  it("names a new session after the first answer, and the name outlives it", async () => {
+    const sessionId = await start({ permissionMode: "bypassPermissions", autoRename: true });
+    send({ type: "input", sessionId, text: "hello" });
+    await vi.waitFor(() => expect(bridge.sessionManager.get(sessionId)!.name).toBe("Say hello"), { timeout: 4_000 });
+    await vi.waitFor(() => expect(storedName()).toBe("Say hello"));
+    expect(JSON.stringify(bridge.sessionManager.get(sessionId)!.historyEntries)).not.toContain("renamed");
+    send({ type: "stop_session", sessionId });
+    await vi.waitFor(() => expect(bridge.sessionManager.get(sessionId)).toBeUndefined());
+    expect(await recent()).toMatchObject([{ name: "Say hello" }]);
+  });
+
+  it("names no session unless asked to", async () => {
+    const sessionId = await start({ permissionMode: "bypassPermissions", autoRename: false });
+    send({ type: "input", sessionId, text: "hello" });
+    await next((message) => message.type === "result");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(bridge.sessionManager.get(sessionId)!.name).toBeUndefined();
+    expect(existsSync(join(dir, "asked.jsonl"))).toBe(false);
+  });
+
+  it("renames a session that runs, also when it is closed before its turn ends, and one that does not", async () => {
+    const { sessionId, id } = await stored(false);
+    const rename = async (request: Json) => {
+      const from = sent.length;
+      send({ type: "rename_session", ...request });
+      return (await next((message) => message.type === "rename_result", from)).success;
+    };
+    expect(await rename({ sessionId, name: "Running" })).toBe(true);
+    await vi.waitFor(() => expect(storedName()).toBe("Running"));
+    // From a client that still lists it as stored.
+    expect(await rename({ sessionId: id, provider: "copilot", providerSessionId: id, name: "Listed" })).toBe(true);
+    expect(bridge.sessionManager.get(sessionId)!.name).toBe("Listed");
+    await vi.waitFor(() => expect(storedName()).toBe("Listed"));
+
+    send({ type: "set_permission_mode", sessionId, mode: "default" });
+    await vi.waitFor(() => expect(modeOf(sessionId)).toBe("default"));
+    send({ type: "input", sessionId, text: "wait" });
+    await next((message) => message.type === "permission_request");
+    expect(await rename({ sessionId, name: "Closed" })).toBe(true);
+    expect(storedName()).toBe("Listed");
+    send({ type: "stop_session", sessionId });
+    await vi.waitFor(() => expect(storedName()).toBe("Closed"), { timeout: 4_000 });
+
+    const recentSession = { sessionId: id, provider: "copilot", providerSessionId: id, projectPath: project };
+    expect(await rename({ ...recentSession, name: "Stored" })).toBe(true);
+    expect(storedName()).toBe("Stored");
+    expect(await recent()).toMatchObject([{ name: "Stored" }]);
+    // Copilot cannot take a name back.
+    expect(await rename({ ...recentSession, name: "" })).toBe(false);
   });
 
   it("has Copilot write a commit message, and keeps that conversation out of the list", async () => {

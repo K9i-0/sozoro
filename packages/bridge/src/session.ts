@@ -30,6 +30,7 @@ import {
   AntigravityProcess,
   type AntigravitySettings,
 } from "./antigravity-process.js";
+import { copilotNamingOptions } from "./copilot-assist.js";
 import { CopilotProcess } from "./copilot-process.js";
 import {
   acpProvider,
@@ -651,6 +652,9 @@ export class SessionManager {
     null;
   private sessionDeliveryBlocked: ((sessionId: string) => boolean) | null =
     null;
+  private renameStoredCopilot:
+    | ((conversationId: string, name: string) => Promise<boolean>)
+    | undefined;
   private isKnownWorker:
     | ((provider: Provider, conversationId: string) => boolean)
     | null = null;
@@ -898,10 +902,11 @@ export class SessionManager {
       worktreePath: wtPath,
       worktreeBranch: wtBranch,
       // Claude and Antigravity title their own sessions; the Bridge prompts
-      // for a name only for Codex.
+      // for a name only for Codex and Copilot.
       autoRename:
-        effectiveProvider === "codex" &&
+        (effectiveProvider === "codex" || effectiveProvider === "copilot") &&
         options?.autoRename === true &&
+        !acpOptions?.sessionId &&
         !options.sessionId &&
         !options.continueMode &&
         !effectiveCodexOptions?.threadId,
@@ -1436,9 +1441,10 @@ export class SessionManager {
       proc.on("background_wait_changed", () => {
         if (this.sessions.get(id) === session) this.onSessionUpdated?.(id);
       });
-      proc.on("title", (title) => {
-        if (this.sessions.get(id) !== session || session.name) return;
-        session.name = title;
+      proc.on("title", (title, chosen) => {
+        if (this.sessions.get(id) !== session || (session.name && !chosen)) return;
+        if (chosen) this.renameSession(id, title);
+        else session.name = title;
         this.onSessionUpdated?.(session.id);
       });
     }
@@ -1811,6 +1817,13 @@ export class SessionManager {
     resolver: ((session: SessionInfo) => string[]) | null,
   ): void {
     this.sessionProjectRoots = resolver;
+  }
+
+  /** How to name a Copilot conversation that no longer runs. */
+  setStoredCopilotRename(
+    rename: (conversationId: string, name: string) => Promise<boolean>,
+  ): void {
+    this.renameStoredCopilot = rename;
   }
 
   /**
@@ -2831,6 +2844,9 @@ export class SessionManager {
     if (!session.autoRename || session.autoRenamePending || session.name ||
         (session.autoRenameAttempts ?? 0) >= 2) return false;
     if (this.isInternalAutoRenameSession(session)) return false;
+    // A first turn that failed or was stopped is not worth a request.
+    if (session.provider === "copilot" &&
+        !session.history.some((message) => message.type === "assistant")) return false;
     return buildAutoRenameTranscript(session.history) !== null;
   }
 
@@ -2854,15 +2870,35 @@ export class SessionManager {
       provider: session.provider,
       projectPath: session.worktreePath ?? session.projectPath,
       transcript,
+      ...(session.process instanceof CopilotProcess
+        ? { copilot: copilotNamingOptions(session.process.settings) }
+        : {}),
     });
     if (!name || !session.autoRename || session.name) return;
     // The CLI can take a while; skip if the session was destroyed meanwhile.
     if (this.sessions.get(session.id) !== session) return;
 
+    if (session.provider === "copilot") {
+      // Shown at once; it is stored when the turn has ended.
+      session.name = name;
+      this.onSessionUpdated?.(session.id);
+      await this.storeCopilotName(session, name, true);
+      return;
+    }
     const persisted = await this.persistSessionName(session, name);
     if (!persisted || !session.autoRename || session.name) return;
     session.name = name;
     this.onSessionUpdated?.(session.id);
+  }
+
+  /** Stores the name with the conversation, also when the session ends first. */
+  async storeCopilotName(session: SessionInfo, name: string, generated = false): Promise<void> {
+    const copilot = session.process;
+    if (!(copilot instanceof CopilotProcess) || await copilot.rename(name, generated)) return;
+    const ended = !copilot.isRunning;
+    if (ended && session.name === name && session.claudeSessionId) {
+      await this.renameStoredCopilot?.(session.claudeSessionId, name);
+    }
   }
 
   private async persistSessionName(

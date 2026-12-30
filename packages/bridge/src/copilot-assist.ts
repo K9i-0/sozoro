@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stringOr } from "./acp-protocol.js";
+import type { AcpSettings } from "./acp-provider.js";
 import { copilotBin, copilotEnv } from "./copilot-cli.js";
 import { COPILOT_CLI_NOT_FOUND_MESSAGE } from "./copilot-process.js";
 import { copilotServerRequest } from "./copilot-server.js";
@@ -21,6 +22,18 @@ export function lightestCopilotEffort(levels: readonly string[]): string | undef
 export interface CopilotAskOptions {
   model?: string;
   effort?: string;
+}
+
+/** Cheap and quick, and good enough for a short name. */
+const NAMING_MODEL = { model: "gpt-6-luna", effort: "low" };
+
+/** For naming a session. Not every account has the cheap model. */
+export function copilotNamingOptions(
+  { models, model, thoughtLevels }: Pick<AcpSettings, "models" | "model" | "thoughtLevels">,
+): CopilotAskOptions {
+  return models.some(({ id }) => id === NAMING_MODEL.model)
+    ? NAMING_MODEL
+    : { model, effort: lightestCopilotEffort(thoughtLevels) };
 }
 
 function run(cwd: string, sessionId: string, prompt: string, options: CopilotAskOptions): Promise<string> {

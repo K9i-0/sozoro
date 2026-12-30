@@ -1,4 +1,5 @@
 import { envFlagDefaultOn } from "./bridge-config.js";
+import { renameStoredCopilotSession } from "./copilot-sessions.js";
 import {
   HIDDEN_PROJECTS_KEY,
   effectiveHiddenProjectPatterns,
@@ -944,6 +945,8 @@ export class BridgeWebSocketServer {
         this.broadcastSessionList();
       },
     );
+    this.sessionManager.setStoredCopilotRename((conversationId, name) =>
+      renameStoredCopilotSession(this, conversationId, name));
     this.sessionManager.setAssistantImageResolver(this.assistantImageResolver);
     this.bots = new BotService(this);
     if (this.bots.store.available) this.workerStore.adoptBotDefaults(this.bots.store);
@@ -2609,6 +2612,9 @@ export class BridgeWebSocketServer {
         // `agy` cannot rename a conversation, so the Bridge keeps the name.
         await this.antigravityStore.setName(runningSession.claudeSessionId, name);
         this.antigravitySessionsCache = undefined;
+      } else if (runningSession.provider === "copilot" && name) {
+        // Not awaited: the name is stored when the turn has ended.
+        void this.sessionManager.storeCopilotName(runningSession, name);
       }
 
       this.broadcastSessionList();
@@ -2644,6 +2650,18 @@ export class BridgeWebSocketServer {
       await this.antigravityStore.setName(providerSessionId, name);
       this.bots?.store?.renameWorker(provider, providerSessionId, name);
       this.send(ws, { type: "rename_result", sessionId, name, success: true });
+      return;
+    }
+
+    // Copilot cannot take a name back, only replace it.
+    if (provider === "copilot" && providerSessionId && name) {
+      // A client can still list it as stored. Its own process must do it.
+      const running = this.sessionManager.list().find((session) =>
+        session.provider === provider && session.claudeSessionId === providerSessionId);
+      if (running) return this.handleRenameSession(ws, running.id, name, msg);
+      const success = await renameStoredCopilotSession(this, providerSessionId, name);
+      if (success) this.bots?.store?.renameWorker(provider, providerSessionId, name);
+      this.send(ws, { type: "rename_result", sessionId, name, success });
       return;
     }
 

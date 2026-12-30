@@ -214,6 +214,8 @@ export const COPILOT_EXTRA_CAPABILITIES = [
   "copilot_commit_messages_v1",
   // Session messaging, workers and bots.
   "copilot_sozoro_tools_v1",
+  // `rename_session` stores the name, also of a session that is not running.
+  "copilot_rename_v1",
 ];
 /**
  * How long a catalog read is reused. Every read opens an empty conversation

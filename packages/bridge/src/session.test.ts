@@ -40,6 +40,15 @@ const { claudeAiTitleMock, renameClaudeSessionMock } = vi.hoisted(() => ({
   renameClaudeSessionMock: vi.fn(async () => true),
 }));
 
+const { autoRenameNameMock } = vi.hoisted(() => ({
+  autoRenameNameMock: vi.fn(async (): Promise<string | null> => null),
+}));
+
+vi.mock("./auto-rename.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auto-rename.js")>()),
+  generateAutoRenameName: autoRenameNameMock,
+}));
+
 vi.mock("./sessions-index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./sessions-index.js")>()),
   getClaudeSessionAiTitle: claudeAiTitleMock,
@@ -3485,6 +3494,77 @@ describe("SessionManager Claude session title", () => {
     expect(generate).toHaveBeenCalledTimes(2);
     proc.emit("thread_name", "Official title");
     expect(manager.get(id)?.name).toBe("Official title");
+  });
+
+  it.each([
+    ["new", undefined, true],
+    ["resumed", { sessionId: "stored" }, false],
+  ])("lets Copilot name a %s session: %s", (_kind, acp, expected) => {
+    vi.spyOn(CopilotProcess.prototype, "start").mockImplementation(() => {});
+    const manager = new SessionManager(() => {});
+    const id = manager.create("/tmp/title", { autoRename: true }, undefined, undefined, "copilot", undefined, undefined, acp);
+    expect(manager.get(id)!.autoRename).toBe(expected);
+  });
+
+  describe("Copilot names", () => {
+    function startCopilotSession() {
+      vi.spyOn(CopilotProcess.prototype, "start").mockImplementation(() => {});
+      const manager = new SessionManager(() => {});
+      const id = manager.create("/tmp/title", { autoRename: true }, undefined, undefined, "copilot");
+      const session = manager.get(id)!;
+      session.claudeSessionId = "conversation";
+      const stored = vi.fn(async () => true);
+      manager.setStoredCopilotRename(stored);
+      return { manager, session, stored, copilot: session.process as CopilotProcess };
+    }
+
+    it("asks for one after an answer, not after a turn that failed", async () => {
+      const { manager, session, copilot } = startCopilotSession();
+      const generate = vi.spyOn(manager as any, "autoRenameSession").mockResolvedValue(undefined);
+      manager.appendHistory(session.id, { type: "user_input", text: "hello" });
+      copilot.emit("message", { type: "result", subtype: "error", error: "no such model" } as any);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(generate).not.toHaveBeenCalled();
+      copilot.emit("message", assistantMessage as any);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["closed", "exited"])("stores the name of a session that %s first", async (how) => {
+      const { manager, session, stored, copilot } = startCopilotSession();
+      let settle!: (stored: boolean) => void;
+      vi.spyOn(copilot, "rename").mockReturnValue(new Promise((resolve) => (settle = resolve)));
+      session.name = "Login form";
+      const done = manager.storeCopilotName(session, "Login form");
+      // The process does not run in this test, as after an exit.
+      if (how === "closed") manager.destroy(session.id);
+      settle(false);
+      await done;
+      expect(stored).toHaveBeenCalledExactlyOnceWith("conversation", "Login form");
+    });
+
+    it("stores a generated name when the CLI has exited meanwhile", async () => {
+      const { manager, session, stored, copilot } = startCopilotSession();
+      copilot.stop();
+      autoRenameNameMock.mockResolvedValueOnce("Login form");
+      manager.appendHistory(session.id, { type: "user_input", text: "hello" });
+      await (manager as any).autoRenameSession(session);
+      expect(session.name).toBe("Login form");
+      expect(stored).toHaveBeenCalledExactlyOnceWith("conversation", "Login form");
+    });
+
+    it("does not store a name again that was stored, refused or replaced", async () => {
+      const { manager, session, stored, copilot } = startCopilotSession();
+      const running = vi.spyOn(copilot, "isRunning", "get");
+      const rename = vi.spyOn(copilot, "rename");
+      for (const [name, renamed, runs] of [["Mine", true, false], ["Mine", false, true], ["Other", false, false]] as const) {
+        session.name = name;
+        rename.mockResolvedValue(renamed);
+        running.mockReturnValue(runs);
+        await manager.storeCopilotName(session, "Mine");
+      }
+      expect(stored).not.toHaveBeenCalled();
+    });
   });
 
   function startClaudeSession() {
