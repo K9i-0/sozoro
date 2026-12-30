@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.253.0] - 2026-12-30
+
+### Added
+
+- Name GitHub Copilot sessions automatically after the first response, and keep names after the session is closed. "Auto Rename (Codex)" is now "Auto Rename" and covers the agents that are turned on (#424).
+- Rename GitHub Copilot sessions that are not running (#424).
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.169.0`.
+
 ## [1.252.1] - 2026-12-30
 
 ### Fixed
