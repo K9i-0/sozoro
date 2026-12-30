@@ -359,6 +359,97 @@ void main() {
     expect(observedSupport, isTrue);
   });
 
+  for (final (text, candidate, replacement) in [
+    ('/pl', '/plan', '/plan '),
+    (r'$sk', r'$sketch', '/sketch '),
+    ('@re', '@Render', '@Render '),
+  ]) {
+    testWidgets('keeps completion and accepts a tap while composing $text', (
+      tester,
+    ) async {
+      final (:input, :bridge, sessionListController: _) = await pumpComposer(
+        tester,
+        messaging: true,
+      );
+      bridge.emitMessage(
+        const SystemMessage(
+          subtype: 'supported_commands',
+          slashCommands: ['plan', 'sketch'],
+        ),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('message_input')),
+        text[0],
+      );
+      await tester.pump();
+      expect(find.text(candidate), findsOneWidget);
+      input.value = TextEditingValue(
+        text: text,
+        selection: const TextSelection.collapsed(offset: 3),
+        composing: const TextRange(start: 1, end: 3),
+      );
+      await tester.pump();
+      expect(find.text(candidate), findsOneWidget);
+      final sentBefore = bridge.sentMessages.length;
+      await tester.tap(find.text(candidate));
+      await tester.pump();
+      expect(
+        input.value,
+        TextEditingValue(
+          text: replacement,
+          selection: TextSelection.collapsed(offset: replacement.length),
+        ),
+      );
+      expect(find.text(candidate), findsNothing);
+      expect(bridge.sentMessages, hasLength(sentBefore));
+    });
+  }
+
+  testWidgets(
+    'hides completion during conversion or edits inside a composing word',
+    (tester) async {
+      final (:input, bridge: _, sessionListController: _) = await pumpComposer(
+        tester,
+        messaging: true,
+      );
+      for (final text in ['/ぷ', '/co']) {
+        await tester.enterText(
+          find.byKey(const ValueKey('message_input')),
+          '/',
+        );
+        await tester.pump();
+        expect(find.byType(SlashCommandOverlay), findsOneWidget);
+        input.value = TextEditingValue(
+          text: text,
+          selection: const TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 1, end: text.length),
+        );
+        await tester.pump();
+        expect(find.byType(SlashCommandOverlay), findsNothing);
+      }
+    },
+  );
+
+  testWidgets('keeps matching mentions after an ASCII composition commits', (
+    tester,
+  ) async {
+    final (:input, bridge: _, sessionListController: _) = await pumpComposer(
+      tester,
+      messaging: true,
+    );
+    input.value = const TextEditingValue(
+      text: '@re',
+      selection: TextSelection.collapsed(offset: 3),
+      composing: TextRange(start: 1, end: 3),
+    );
+    await tester.pump();
+    expect(find.text('@Render'), findsOneWidget);
+    input.clearComposing();
+    await tester.pump();
+    expect(find.text('@Render'), findsOneWidget);
+  });
+
   testWidgets(
     'skips completion matching while IME is composing and opens after commit',
     (tester) async {

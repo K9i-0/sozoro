@@ -502,26 +502,16 @@ class ChatInputWithOverlays extends HookWidget {
             }
           }
 
-          // Skip trigger scanning and fuzzy file search while an IME preedit
-          // session is active so Japanese conversion does not compete with
-          // completion matching on every keystroke. Remember edits so committing
-          // a composed `/cmd` or `@file` still evaluates once composition ends.
-          if (isImeComposing) {
-            if (rawTextChanged) {
-              hadImeComposingEditRef.value = true;
-            }
-            if (activeCompletion.value != null) {
-              hideAllCompletions();
-            }
-            return;
+          // Remember suppressed edits until the first eligible evaluation,
+          // even if the IME commits without changing the text.
+          if (isImeComposing && rawTextChanged) {
+            hadImeComposingEditRef.value = true;
           }
-
-          final textChanged = rawTextChanged || hadImeComposingEditRef.value;
-          hadImeComposingEditRef.value = false;
 
           // Never keep or open completions while the user has a range
           // selection (e.g. partial copy/paste across `/skill` or `@file`).
           if (!selection.isValid || !selection.isCollapsed) {
+            if (!isImeComposing) hadImeComposingEditRef.value = false;
             if (isInMentionContext.value) {
               isInMentionContext.value = false;
             }
@@ -543,6 +533,22 @@ class ChatInputWithOverlays extends HookWidget {
           final mentionQuery = slashQuery == null && dollarQuery == null
               ? extractFileMentionQuery(text, cursorPos)
               : null;
+
+          // Android keyboards may compose an English word after a committed
+          // trigger. Keep conversion and mid-composition edits out of search.
+          if (isImeComposing) {
+            final query = slashQuery ?? dollarQuery ?? mentionQuery;
+            if (value.composing.end != cursorPos ||
+                query == null ||
+                cursorPos - query.length - 1 >= value.composing.start ||
+                !RegExp(r'^[\x21-\x7E]+$').hasMatch(query)) {
+              hideAllCompletions();
+              return;
+            }
+          }
+
+          final textChanged = rawTextChanged || hadImeComposingEditRef.value;
+          hadImeComposingEditRef.value = false;
 
           // Keep @-mention button state accurate even during cursor movement.
           final inMention = mentionQuery != null;
@@ -811,17 +817,10 @@ class ChatInputWithOverlays extends HookWidget {
           historyProjectPath.isNotEmpty) {
         unawaited(cache.recordMention(bridgeId, historyProjectPath, filePath));
       }
-      final text = inputController.text;
-      final cursorPos = inputController.selection.baseOffset;
-      final beforeCursor = text.substring(0, cursorPos);
-      final atIndex = beforeCursor.lastIndexOf('@');
-      if (atIndex < 0) return;
-      final afterCursor = text.substring(cursorPos);
-      final newText = '${text.substring(0, atIndex)}@$filePath $afterCursor';
-      inputController.text = newText;
-      final newCursor = atIndex + 1 + filePath.length + 1;
-      inputController.selection = TextSelection.fromPosition(
-        TextPosition(offset: newCursor),
+      _replaceActiveTriggerQuery(
+        inputController,
+        trigger: '@',
+        replacement: '@$filePath ',
       );
     }
 
@@ -1544,8 +1543,11 @@ void _replaceActiveTriggerQuery(
   final after = text.substring(pos);
   final nextText = '${before.substring(0, triggerIndex)}$replacement$after';
   final nextOffset = triggerIndex + replacement.length;
-  controller.text = nextText;
-  controller.selection = TextSelection.collapsed(offset: nextOffset);
+  controller.value = TextEditingValue(
+    text: nextText,
+    selection: TextSelection.collapsed(offset: nextOffset),
+    composing: TextRange.empty,
+  );
 }
 
 /// Check if the current cursor line has leading spaces without allocating substrings.
