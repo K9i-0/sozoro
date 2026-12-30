@@ -81,10 +81,10 @@ function withoutInitialContext(text: string): string {
   return start < 0 ? text : text.slice(0, start);
 }
 
-/** The user names the session in the chat. */
 /** From the answer to `/usage`. A total that lacks something reads differently. */
 const AI_CREDITS = /^\s*Requests:\s+(\d+(?:\.\d+)?) AI Credits \(/m;
 const USAGE_ANSWER = /^Session Usage\n[^]*\n\s*Requests:/;
+/** The user names the session in the chat. */
 const USER_RENAME = /^\s*\/rename\s/;
 
 /** Copilot refuses a name with other characters or a longer one. */
