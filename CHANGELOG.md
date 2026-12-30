@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.254.0] - 2026-12-31
+
+### Added
+
+- Show what a GitHub Copilot conversation has cost so far in the bar above the chat, in AI credits and US dollars. Requires Bridge 1.170.0 or later (#426).
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.170.0`.
+
 ## [1.253.0] - 2026-12-30
 
 ### Added
