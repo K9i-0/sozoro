@@ -23,6 +23,7 @@ import 'package:ccpocket/widgets/acp_model_options_panel.dart';
 import 'package:ccpocket/widgets/bubbles/error_bubble.dart';
 import 'package:ccpocket/widgets/fitting_segments.dart';
 import 'package:ccpocket/widgets/new_session_sheet.dart';
+import 'package:ccpocket/widgets/rename_session_dialog.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -629,6 +630,9 @@ void main() {
       expect(settings.state.isProviderEnabled(Provider.copilot), isTrue);
       expect(settings.state.isProviderEnabled(Provider.claude), isTrue);
 
+      final renamed = find.textContaining('Codex / Copilot');
+      expect(renamed, findsOneWidget);
+
       // The order of the tabs names it for as long as the CLI is there.
       final named = find.textContaining(', Copilot');
       expect(named, findsOneWidget);
@@ -636,6 +640,7 @@ void main() {
       fake.publishSessionList();
       await tester.pumpAndSettle();
       expect(named, findsNothing);
+      expect(renamed, findsNothing);
       expect(copilot, findsOneWidget);
     });
   });
@@ -874,6 +879,55 @@ void main() {
     },
   );
 
+  test('a stored session is renamed only by a Bridge that can', () async {
+    bool canRename(String provider) => bridge.canRenameStored(
+      RecentSession.fromJson({
+        'sessionId': 'abc-123',
+        'provider': provider,
+        'projectPath': '/repo',
+      }),
+    );
+    await peer.announce(_copilotBridge);
+    expect(canRename('copilot'), isFalse);
+    expect(canRename('codex'), isTrue);
+    expect(canRename('later_cli'), isTrue);
+    await peer.announce([..._copilotBridge, 'copilot_rename_v1']);
+    expect(canRename('copilot'), isTrue);
+  });
+
+  testWidgets('a name can only be cleared where the CLI allows it', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (inner) {
+            context = inner;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    for (final (provider, canClear) in [('copilot', false), ('codex', true)]) {
+      final result = showRenameSessionDialog(
+        context,
+        currentName: 'Old',
+        provider: provider,
+      );
+      await tester.pumpAndSettle();
+      final save = find.byType(FilledButton);
+      await tester.enterText(find.byType(TextField), ' ');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).enabled, canClear);
+      await tester.enterText(find.byType(TextField), 'New');
+      await tester.pump();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(await result, 'New');
+    }
+  });
+
   group('a chat', () {
     Future<ChatSessionCubit> chat() async {
       await peer.announce(
@@ -1008,13 +1062,25 @@ void main() {
     expect(modeOf([PermissionMode.defaultMode]), isNull);
   });
 
-  test('a stored session can be continued in a terminal, not renamed', () {
+  test('a start asks for a generated name', () {
+    Object? askedFor(bool autoRename) => (jsonDecode(
+      sessionStartMessage(
+        NewSessionParams(projectPath: '/repo', provider: Provider.copilot),
+        autoRename: autoRename,
+        supportsAcpProviders: true,
+        requestId: 'r1',
+      ).toJson(),
+    ) as Map)['autoRename'];
+    expect(askedFor(true), isTrue);
+    expect(askedFor(false), isNull);
+  });
+
+  test('a stored session can be continued in a terminal', () {
     final session = RecentSession.fromJson({
       'sessionId': 'abc-123',
       'provider': 'copilot',
       'projectPath': '/repo',
     });
-    expect(session.canRename, isFalse);
     expect(
       buildResumeCommand(session),
       "cd '/repo' && copilot --resume 'abc-123'",

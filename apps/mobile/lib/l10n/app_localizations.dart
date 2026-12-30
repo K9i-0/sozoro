@@ -5030,17 +5030,17 @@ abstract class AppLocalizations {
   /// **'ピン留めしたセッションと、ピン留めしたプロジェクトのセッションを実行中セッションの先頭に並べます。オフにすると、ピン留めしても並び順は変わりません。'**
   String get prioritizePinnedRunningSessionsSubtitle;
 
-  /// No description provided for @autoRenameCodexSessions.
+  /// No description provided for @autoRenameSessions.
   ///
   /// In ja, this message translates to:
-  /// **'自動Rename (Codex)'**
-  String get autoRenameCodexSessions;
+  /// **'自動Rename'**
+  String get autoRenameSessions;
 
-  /// No description provided for @autoRenameCodexSessionsSubtitle.
+  /// No description provided for @autoRenameSessionsSubtitle.
   ///
   /// In ja, this message translates to:
-  /// **'最初のエージェント応答後に Codex セッションへ自動で名前を付ける'**
-  String get autoRenameCodexSessionsSubtitle;
+  /// **'最初のエージェント応答後に {agents} セッションへ自動で名前を付ける'**
+  String autoRenameSessionsSubtitle(String agents);
 
   /// No description provided for @showCodexPersistent.
   ///

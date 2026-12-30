@@ -115,6 +115,10 @@ SettingsVisibility resolveSettingsVisibility(
     isMobile: isMobilePlatform,
     multipleAgents: agents.length > 1,
     codexEnabled: agents.contains(NewSessionTab.codex),
+    copilotEnabled: detectedAgents(
+      agents,
+      isDetected: bridge.supportsProvider,
+    ).contains(NewSessionTab.copilot),
     claudeEnabled: agents.contains(NewSessionTab.claude),
     fcmEnabled: state.fcmEnabled,
     supportAvailable: catalog.isAvailable || catalog.errorMessage != null,

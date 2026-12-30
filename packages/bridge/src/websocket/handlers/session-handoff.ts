@@ -508,7 +508,7 @@ export async function persistSessionName(
     if (!session || session.name !== name) return;
     // The in-memory name is sufficient for adapters without a name store.
     if (session.provider !== "claude" && session.provider !== "codex" &&
-        session.provider !== "antigravity") return;
+        session.provider !== "antigravity" && session.provider !== "copilot") return;
     const providerSessionId =
       session.claudeSessionId ??
       (session.process instanceof CodexProcess
@@ -516,6 +516,11 @@ export async function persistSessionName(
         : undefined);
     if (providerSessionId) {
       try {
+        if (session.provider === "copilot") {
+          // Waits for the end of the turn by itself.
+          await server.sessionManager.storeCopilotName(session, name);
+          return;
+        }
         if (session.provider === "codex") {
           await (session.process as CodexProcess).renameThread(name);
           return;

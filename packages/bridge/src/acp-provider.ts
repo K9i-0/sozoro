@@ -66,7 +66,8 @@ export interface AcpProcessEvents {
   /** A turn ended, but input that waited has started the next one already. */
   turn_followed: [];
   usage_limit: [retryAt?: number];
-  title: [string];
+  /** `chosen`: the user asked for it with a command of the CLI. */
+  title: [title: string, chosen?: boolean];
   background_wait_changed: [];
 }
 

@@ -1139,8 +1139,13 @@
   "noManualRunning": "手動で起動したセッションはありません",
   "prioritizePinnedRunningSessions": "ピン留めした実行中セッションを上に表示",
   "prioritizePinnedRunningSessionsSubtitle": "ピン留めしたセッションと、ピン留めしたプロジェクトのセッションを実行中セッションの先頭に並べます。オフにすると、ピン留めしても並び順は変わりません。",
-  "autoRenameCodexSessions": "自動Rename (Codex)",
-  "autoRenameCodexSessionsSubtitle": "最初のエージェント応答後に Codex セッションへ自動で名前を付ける",
+  "autoRenameSessions": "自動Rename",
+  "autoRenameSessionsSubtitle": "最初のエージェント応答後に {agents} セッションへ自動で名前を付ける",
+  "@autoRenameSessionsSubtitle": {
+    "placeholders": {
+      "agents": { "type": "String" }
+    }
+  },
   "showCodexPersistent": "Persistent モード",
   "showCodexPersistentSubtitle": "対応モデルのスライダー横に ∞ を表示します。長時間の作業を自律的に続けるため、使用量が大幅に増えることがあります。",
   "showExtendedCodexEfforts": "Effortスライダーに Max / Ultra を表示",

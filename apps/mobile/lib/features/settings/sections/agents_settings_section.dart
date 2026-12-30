@@ -51,12 +51,16 @@ class _AgentsSettingsContent extends StatelessWidget {
     final cubit = context.read<SettingsCubit>();
     final agents = state.enabledSessionTabs;
     final sessions = context.watch<SessionListCubit?>();
-    final hasSessionOptions = visibility.codexEnabled;
     final bridge = _maybeBridge(context);
     bool isDetected(NewSessionTab agent) =>
         bridge?.supportsProvider(agent) ?? false;
     final listed = listedAgents(enabled: agents, isDetected: isDetected);
     final usable = detectedAgents(agents, isDetected: isDetected);
+    // The Bridge names their sessions; the others have titles of their own.
+    final named = [
+      if (visibility.codexEnabled) NewSessionTab.codex,
+      if (usable.contains(NewSessionTab.copilot)) NewSessionTab.copilot,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -191,21 +195,23 @@ class _AgentsSettingsContent extends StatelessWidget {
             ),
           ],
         ),
-        if (hasSessionOptions)
+        if (named.isNotEmpty)
           SettingsGroup(
             title: l.settingsGroupSessions,
             children: [
-              if (visibility.codexEnabled) ...[
-                SettingsItem(
-                  id: SettingsEntryIds.autoRenameCodex,
-                  child: SettingsSwitchTile(
-                    icon: Icons.drive_file_rename_outline_rounded,
-                    title: l.autoRenameCodexSessions,
-                    subtitle: l.autoRenameCodexSessionsSubtitle,
-                    value: state.autoRenameCodexSessions,
-                    onChanged: cubit.setAutoRenameCodexSessions,
+              SettingsItem(
+                id: SettingsEntryIds.autoRenameCodex,
+                child: SettingsSwitchTile(
+                  icon: Icons.drive_file_rename_outline_rounded,
+                  title: l.autoRenameSessions,
+                  subtitle: l.autoRenameSessionsSubtitle(
+                    named.map((agent) => agent.label).join(' / '),
                   ),
+                  value: state.autoRenameCodexSessions,
+                  onChanged: cubit.setAutoRenameCodexSessions,
                 ),
+              ),
+              if (visibility.codexEnabled) ...[
                 SettingsItem(
                   id: SettingsEntryIds.extendedCodexEfforts,
                   child: SettingsSwitchTile(

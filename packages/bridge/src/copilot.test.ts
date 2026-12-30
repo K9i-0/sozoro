@@ -15,6 +15,7 @@ import { applyAcpSettings } from "./acp-provider-registry.js";
 import { AcpTransport } from "./acp-transport.js";
 import { copilotBin, copilotEnv, isCopilotCliAvailable } from "./copilot-cli.js";
 import { copilotPermissionMode, copilotPermissionModes, parseCopilotConfig } from "./copilot-config.js";
+import { copilotNamingOptions } from "./copilot-assist.js";
 import { CopilotProcess } from "./copilot-process.js";
 import {
   CopilotCache,
@@ -22,6 +23,7 @@ import {
   fetchCopilotCatalog,
   listCopilotSessions,
   readCopilotTranscript,
+  renameCopilotSession,
 } from "./copilot-sessions.js";
 
 type Json = Record<string, any>;
@@ -133,6 +135,12 @@ class FakeCopilot extends AcpTransport {
 
   /** Copilot answers a slash command itself, as if the agent had said it. */
   private runCommand(text: string): Json | undefined {
+    const name = this.commands.includes("rename") && /^\/rename (.+)$/s.exec(text)?.[1];
+    if (name) {
+      this.update({ sessionUpdate: "session_info_update", title: name });
+      this.say(/^[^"\p{Cc}]{1,100}$/u.test(name) ? `Session renamed to: ${name}` : "Error: Invalid session name");
+      return { stopReason: "end_turn" };
+    }
     const folder = /^\/add-dir "(.*)"$/.exec(text)?.[1];
     if (folder === undefined) return undefined;
     this.say(this.folders.includes(folder)
@@ -1900,6 +1908,208 @@ describe("stored conversations", () => {
   });
 });
 
+describe("names", () => {
+  const renaming = () => Object.assign(new FakeCopilot(), { commands: ["rename"] });
+
+  it("stores a name between turns, unseen in the chat, after the messages that waited", async () => {
+    const { proc, agent, messages } = await started(undefined, renaming());
+    const titles: unknown[][] = [];
+    proc.on("title", (...title) => titles.push(title));
+    proc.sendInput("one");
+    proc.sendInput("two");
+    const stored = proc.rename("Login form");
+    await flush();
+    // It would cancel the turn.
+    expect(agent.prompts()).toEqual(["one"]);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["one", "two"]);
+    const before = messages.length;
+    agent.endTurn();
+    await expect(stored).resolves.toBe(true);
+    expect(agent.prompts()).toEqual(["one", "two", "/rename Login form"]);
+    expect(JSON.stringify(messages.slice(before))).not.toContain("renamed");
+    // Not a choice made in the chat.
+    expect(titles).toEqual([["Login form", false]]);
+    proc.sendInput("three");
+    expect(agent.prompts().at(-1)).toBe("three");
+  });
+
+  it("holds a message back until the name is stored", async () => {
+    const { proc, agent } = await started(undefined, renaming());
+    const stored = proc.rename("Login form");
+    proc.sendInput("one");
+    expect(agent.prompts()).not.toContain("one");
+    await stored;
+    await flush();
+    expect(agent.prompts()).toEqual(["/rename Login form", "one"]);
+  });
+
+  it("stores the last of several names", async () => {
+    const { proc, agent } = await started(undefined, renaming());
+    proc.sendInput("one");
+    const names = [proc.rename("First"), proc.rename("Second")];
+    agent.endTurn();
+    await expect(Promise.all(names)).resolves.toEqual([false, true]);
+    expect(agent.prompts()).toEqual(["one", "/rename Second"]);
+  });
+
+  it.each([
+    ['Fix "login"\nform\t now ', "Fix 'login' form now"],
+    ["a".repeat(99) + "😀", "a".repeat(99)],
+  ])("makes %j a name Copilot takes", async (name, storable) => {
+    const { proc, agent } = await started(undefined, renaming());
+    await expect(proc.rename(name)).resolves.toBe(true);
+    expect(agent.prompts()).toEqual([`/rename ${storable}`]);
+  });
+
+  it("does not send the command to a Copilot without it", async () => {
+    const { proc, agent } = await started(undefined, Object.assign(new FakeCopilot(), { commands: ["compact"] }));
+    await expect(proc.rename(" ")).resolves.toBe(false);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const stored = expect(proc.rename("Login form")).resolves.toBe(false);
+      // It could still announce the command.
+      await vi.advanceTimersByTimeAsync(5_000);
+      await stored;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(agent.prompts()).toEqual([]);
+  });
+
+  it("gives up a waiting name when the session stops", async () => {
+    const { proc } = await started(undefined, renaming());
+    proc.sendInput("one");
+    const stored = proc.rename("Login form");
+    proc.stop();
+    await expect(stored).resolves.toBe(false);
+    await expect(proc.rename("Later")).resolves.toBe(false);
+  });
+
+  it("keeps the name the user gave with the command, not one that waited", async () => {
+    const { proc, agent } = await started(undefined, renaming());
+    const titles: unknown[][] = [];
+    proc.on("title", (...title) => titles.push(title));
+    proc.sendInput("one");
+    const generated = proc.rename("Generated");
+    proc.sendInput("/rename Login form");
+    agent.endTurn();
+    await expect(generated).resolves.toBe(false);
+    await flush();
+    expect(titles).toEqual([["Login form", true]]);
+    expect(agent.prompts()).toEqual(["one", "/rename Login form"]);
+  });
+
+  it("takes the text of an earlier prompt as the user's name", async () => {
+    const { proc, agent } = await started(undefined, renaming());
+    const titles: unknown[][] = [];
+    proc.on("title", (...title) => titles.push(title));
+    proc.sendInput("Login form");
+    const waiting = proc.rename("Waiting");
+    proc.sendInput("/rename Login form");
+    agent.endTurn();
+    await expect(waiting).resolves.toBe(false);
+    await flush();
+    expect(titles).toEqual([["Login form", true]]);
+    expect(agent.prompts()).toEqual(["Login form", "/rename Login form"]);
+  });
+
+  it.each(["waits", "runs"])("lets a generated name give way to the user's command that %s", async (when) => {
+    const agent = Object.assign(renaming(), { steering: undefined });
+    const { proc } = await started(undefined, agent);
+    const titles: unknown[][] = [];
+    proc.on("title", (...title) => titles.push(title));
+    if (when === "waits") proc.sendInput("one");
+    else agent.answering = false;
+    proc.sendInput("/rename Mine");
+    const generated = proc.rename("Generated", true);
+    if (when === "runs") agent.update({ sessionUpdate: "session_info_update", title: "Mine" });
+    agent.endTurn();
+    await expect(generated).resolves.toBe(false);
+    await flush();
+    expect(titles).toEqual([["Mine", true]]);
+    expect(agent.prompts().at(-1)).toBe("/rename Mine");
+  });
+
+  it("still stores the waiting name when Copilot refuses the user's", async () => {
+    const { proc, agent } = await started(undefined, renaming());
+    proc.sendInput("one");
+    const waiting = proc.rename("Waiting");
+    proc.sendInput('/rename "Quoted"');
+    proc.interrupt();
+    agent.endTurn({ stopReason: "cancelled" });
+    await expect(waiting).resolves.toBe(true);
+    expect(agent.prompts().at(-1)).toBe("/rename Waiting");
+  });
+
+  it("keeps a name given after the user's command", async () => {
+    const agent = Object.assign(renaming(), { steering: undefined });
+    const { proc } = await started(undefined, agent);
+    const titles: unknown[][] = [];
+    proc.on("title", (...title) => titles.push(title));
+    proc.sendInput("one");
+    proc.sendInput("/rename Typed");
+    const later = proc.rename("Later");
+    agent.endTurn();
+    await expect(later).resolves.toBe(true);
+    expect(agent.prompts()).toEqual(["one", "/rename Typed", "/rename Later"]);
+    expect(titles).toEqual([["Typed", false], ["Later", false]]);
+  });
+
+  it("lets a message go first that a settings change held back", async () => {
+    const { proc, agent } = await started(undefined, renaming());
+    const change = proc.setPermissionMode("plan");
+    proc.sendInput("one");
+    const stored = proc.rename("Login form");
+    await change;
+    await flush();
+    expect(agent.prompts()).toEqual(["one"]);
+    agent.endTurn();
+    await expect(stored).resolves.toBe(true);
+    // Also when the message was taken back.
+    const again = proc.setPermissionMode("default");
+    proc.sendInput("two");
+    const other = proc.rename("Other");
+    proc.interrupt();
+    await again;
+    await expect(other).resolves.toBe(true);
+    expect(agent.prompts()).toEqual(["one", "/rename Login form", "/rename Other"]);
+  });
+
+  it("names a stored conversation with a process of its own", async () => {
+    const agent = renaming();
+    const createTransport = (args: readonly string[]) => { agent.args = args; return agent; };
+    await expect(renameCopilotSession("s1", tmpdir(), "Login form", { createTransport })).resolves.toBe(true);
+    expect(agent.sent("session/load")[0].params.sessionId).toBe("s1");
+    expect(agent.prompts()).toEqual(["/rename Login form"]);
+    expect(agent.stopped).toBe(true);
+  });
+
+  it("names a stored conversation whose folder is gone", async () => {
+    const agent = renaming();
+    await expect(renameCopilotSession("s1", join(tmpdir(), "removed-worktree"), "Name", { createTransport: () => agent }))
+      .resolves.toBe(true);
+    expect(agent.cwd).toBe(tmpdir());
+  });
+
+  it.each([true, false])("does not wait forever for a stored conversation (answering: %s)", async (answering) => {
+    const agent = Object.assign(renaming(), { answering });
+    // Never answers the command.
+    if (answering) (agent as any).runCommand = () => undefined;
+    await expect(renameCopilotSession("s1", tmpdir(), "Name", { createTransport: () => agent, timeoutMs: 60 })).resolves.toBe(false);
+    expect(agent.stopped).toBe(true);
+  });
+
+  it("names with the cheap model, or lightly with the session's own", () => {
+    const settings = { model: "sonnet", thoughtLevels: ["high", "low"] };
+    const models = [{ id: "sonnet", name: "sonnet" }];
+    expect(copilotNamingOptions({ ...settings, models })).toEqual({ model: "sonnet", effort: "low" });
+    expect(copilotNamingOptions({ ...settings, models: [...models, { id: "gpt-6-luna", name: "" }] }))
+      .toEqual({ model: "gpt-6-luna", effort: "low" });
+  });
+});
+
 describe("CopilotCache", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -1940,5 +2150,40 @@ describe("CopilotCache", () => {
     cache.forgetSessions();
     await cache.sessions();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a new name while it is being stored", async () => {
+    const entry = { sessionId: "a", projectPath: "/p", title: "prompt" };
+    const read = vi.fn().mockResolvedValueOnce([entry]).mockResolvedValue([{ ...entry, title: "First" }]);
+    const settle: ((stored: boolean) => void)[] = [];
+    const store = vi.fn(() => new Promise<boolean>((resolve) => settle.push(resolve)));
+    const cache = new CopilotCache(undefined, read as never, store);
+    const titles = async () => (await cache.sessions()).map(({ title }) => title);
+    const first = cache.rename("a", "First");
+    expect(await titles()).toEqual(["First"]);
+    const skipped = cache.rename("a", "Second");
+    const second = cache.rename("a", "Second");
+    await vi.waitFor(() => expect(settle).toHaveLength(1));
+    settle[0](true);
+    expect(await first).toBe(true);
+    // The older one does not come back.
+    expect(await titles()).toEqual(["Second"]);
+    expect(await skipped).toBe(false);
+    // One at a time, or the older one could be stored last.
+    await vi.waitFor(() => expect(settle).toHaveLength(2));
+    settle[1](false);
+    expect(await second).toBe(false);
+    expect(await titles()).toEqual(["First"]);
+    expect(store.mock.calls).toEqual([["a", "/p", "First"], ["a", "/p", "Second"]]);
+    expect(await cache.rename("gone", "Name")).toBe(false);
+  });
+
+  it("names a conversation that is newer than its list", async () => {
+    const read = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ sessionId: "a", projectPath: "/p", title: "prompt" }]);
+    const store = vi.fn().mockResolvedValue(true);
+    const cache = new CopilotCache(undefined, read as never, store);
+    await cache.sessions();
+    expect(await cache.rename("a", "Name")).toBe(true);
+    expect(store).toHaveBeenCalledExactlyOnceWith("a", "/p", "Name");
   });
 });

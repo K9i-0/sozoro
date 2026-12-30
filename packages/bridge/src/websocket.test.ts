@@ -172,6 +172,7 @@ vi.mock("./session.js", async (importOriginal) => ({
     private onMessage: (sessionId: string, msg: any) => void;
 
     setKnownWorkers(): void {}
+    setStoredCopilotRename(): void {}
     isWorker(): boolean {
       return false;
     }

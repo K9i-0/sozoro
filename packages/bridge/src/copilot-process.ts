@@ -81,6 +81,22 @@ function withoutInitialContext(text: string): string {
   return start < 0 ? text : text.slice(0, start);
 }
 
+/** The user names the session in the chat. */
+const USER_RENAME = /^\s*\/rename\s/;
+
+/** Copilot refuses a name with other characters or a longer one. */
+const MAX_NAME_LENGTH = 100;
+
+function storableName(name: string): string {
+  const clean = name.replace(/"/g, "'").replace(/[\p{Cc}\s]+/gu, " ").trim();
+  let short = "";
+  for (const char of clean) {
+    if (short.length + char.length > MAX_NAME_LENGTH) break;
+    short += char;
+  }
+  return short.trim();
+}
+
 /** Copilot may have cut a title anywhere. */
 export function titleWithoutInitialContext(title: string): string {
   const start = title.indexOf(CONTEXT_START);
@@ -309,6 +325,15 @@ export class CopilotProcess
   private initialContext: string | undefined;
 
   private turnActive = false;
+  /** A name that waits until no turn runs. */
+  private newName: {
+    name: string;
+    settled: (stored: boolean) => void;
+    /** If the `/rename` works that the user has sent, this name is outdated. */
+    outdated?: boolean;
+  } | undefined;
+  /** The name the user asks for, if the turn is a `/rename` of theirs. */
+  private userRename: string | undefined;
   private cancelRequested = false;
   private turnStartedAt = 0;
   private turnToolCalls = 0;
@@ -572,6 +597,7 @@ export class CopilotProcess
     this.setStatus("idle");
     this.resolveReady();
     this.pump();
+    this.storeName();
   }
 
   /**
@@ -627,7 +653,48 @@ export class CopilotProcess
     return listed();
   }
 
-  /** Runs a slash command before the first turn and returns what it answers. */
+  /**
+   * Stores a name with the conversation, so that it also shows after the
+   * session has ended and in Copilot's own terminal. ACP has no method for it,
+   * but Copilot runs `/rename` sent as a prompt, without calling a model. That
+   * would cancel a running turn, so the name waits for its end. Resolves to
+   * false when Copilot did not store it, also when a newer name replaced it.
+   * A `generated` name gives way to a `/rename` of the user that is under way.
+   */
+  rename(name: string, generated = false): Promise<boolean> {
+    const storable = storableName(name);
+    this.dropNewName();
+    if (!storable || this.stopped) return Promise.resolve(false);
+    return new Promise((settled) => {
+      const outdated = generated && (this.outbox.some(({ text }) => USER_RENAME.test(text)) ||
+        (this.turnActive && this.userRename !== undefined));
+      this.newName = { name: storable, settled, outdated };
+      this.storeName();
+    });
+  }
+
+  private storeName(): void {
+    if (!this.newName || !this.ready || this.stopped || this.turnActive) return;
+    // Both go first, and call this again.
+    if (this.pendingChanges > 0 || this.outbox.length > 0) return;
+    const { name, settled } = this.newName;
+    this.newName = undefined;
+    // While this is under way no turn starts; see pump().
+    this.changeSettings(async () => {
+      // Without the command, its text would be a prompt for the model.
+      const answer = await this.hasCommand("rename") && await this.runCommand(`/rename ${name}`);
+      const stored = typeof answer === "string" && answer.startsWith("Session renamed");
+      if (!stored) console.warn(`[copilot] The session name was not stored: ${answer || "no answer"}`);
+      settled(stored);
+    }).catch(() => settled(false));
+  }
+
+  private dropNewName(): void {
+    this.newName?.settled(false);
+    this.newName = undefined;
+  }
+
+  /** Runs a slash command while no turn runs and returns what it answers. */
   private async runCommand(command: string): Promise<string> {
     this.commandOutput = "";
     try {
@@ -720,6 +787,7 @@ export class CopilotProcess
     this.openSettings();
     this.commandsAnnounced?.();
     this.clearTurn();
+    this.dropNewName();
     this.outbox = [];
     const rpc = this.rpc;
     this.rpc = null;
@@ -764,6 +832,7 @@ export class CopilotProcess
     this.ready = false;
     this.outbox = [];
     this.clearTurn();
+    this.dropNewName();
     if (interrupted) {
       this.emitMessage({
         type: "result",
@@ -794,6 +863,7 @@ export class CopilotProcess
       });
       return true;
     }
+    if (this.newName && USER_RENAME.test(text)) this.newName.outdated = true;
     this.outbox.push({ text, ...(images?.length ? { images } : {}) });
     this.pump();
     return true;
@@ -888,6 +958,7 @@ export class CopilotProcess
     this.lastResultText = "";
     const text = this.resolveAlias(input.text);
     this.prompts.add(input.text.trim()).add(text.trim());
+    this.userRename = USER_RENAME.test(text) ? text.replace(USER_RENAME, "").trim() : undefined;
     this.setStatus("running");
     const context = this.isSlashCommand(input.text) ? undefined : this.initialContext;
     if (context) this.initialContext = undefined;
@@ -978,6 +1049,7 @@ export class CopilotProcess
     }
     this.setStatus("idle");
     this.emit("input_ready");
+    this.storeName();
   }
 
   /** Copilot counts from the start of its process; clients show one turn. */
@@ -1385,6 +1457,7 @@ export class CopilotProcess
     this.settingsQueue = run.catch(() => {}).then(() => {
       this.pendingChanges--;
       this.pump();
+      this.storeName();
     });
     return run;
   }
@@ -1504,10 +1577,16 @@ export class CopilotProcess
         this.handleToolCall(update);
         return;
       case "session_info_update": {
-        // Until Copilot has a real title it reports the prompt, and the
-        // first title a session gets is the one it keeps.
+        // Until Copilot has a real title it reports the prompt. Over ACP it
+        // hardly ever makes one, so the Bridge does (auto-rename.ts).
         const title = titleWithoutInitialContext(stringOr(update.title)).trim();
-        if (title && !this.prompts.has(title)) this.emit("title", title);
+        const byUser = this.turnActive && this.userRename !== undefined;
+        // The user can choose the text of an earlier prompt.
+        if (title && (!this.prompts.has(title) || (byUser && title === this.userRename))) {
+          if (byUser && this.newName?.outdated) this.dropNewName();
+          // A name that still waits was given later than the command.
+          this.emit("title", title, byUser && !this.newName);
+        }
         return;
       }
       case "config_option_update":

@@ -2657,10 +2657,12 @@ class AppLocalizationsZh extends AppLocalizations {
       '将置顶的会话以及置顶项目的会话排在运行中会话列表的最前面。关闭后，置顶不会改变排列顺序。';
 
   @override
-  String get autoRenameCodexSessions => '自动 Rename (Codex)';
+  String get autoRenameSessions => '自动 Rename';
 
   @override
-  String get autoRenameCodexSessionsSubtitle => '在首次智能体回复后自动为 Codex 会话命名';
+  String autoRenameSessionsSubtitle(String agents) {
+    return '在首次智能体回复后自动为 $agents 会话命名';
+  }
 
   @override
   String get showCodexPersistent => 'Persistent 模式';

@@ -2703,11 +2703,12 @@ class AppLocalizationsKo extends AppLocalizations {
       '고정한 세션과 고정한 프로젝트의 세션을 실행 중 세션 목록의 맨 위에 표시합니다. 끄면 고정해도 순서가 바뀌지 않습니다.';
 
   @override
-  String get autoRenameCodexSessions => '자동 Rename (Codex)';
+  String get autoRenameSessions => '자동 Rename';
 
   @override
-  String get autoRenameCodexSessionsSubtitle =>
-      '첫 에이전트 응답 후 Codex 세션 이름을 자동으로 지정합니다';
+  String autoRenameSessionsSubtitle(String agents) {
+    return '첫 에이전트 응답 후 $agents 세션 이름을 자동으로 지정합니다';
+  }
 
   @override
   String get showCodexPersistent => 'Persistent 모드';

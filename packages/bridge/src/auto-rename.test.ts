@@ -48,7 +48,9 @@ import {
   AUTO_RENAME_TIMEOUT_MS,
   buildAutoRenamePrompt,
   buildAutoRenameTranscript,
+  buildCopilotRenamePrompt,
   generateAutoRenameName,
+  isAutoRenamePromptText,
   sanitizeAutoRenameName,
   resolveCodexAutoRenameCommand,
 } from "./auto-rename.js";
@@ -122,6 +124,15 @@ describe("auto rename", () => {
     expect(prompt).not.toContain("secret tool output");
     expect(prompt).not.toContain("tool_use");
     expect(prompt).not.toContain("second turn should be ignored");
+  });
+
+  it("words the request for Copilot without other languages in it", () => {
+    const prompt = buildCopilotRenamePrompt({ userText: "Fix the login" });
+    expect(prompt).toMatch(/USER:\nFix the login\n\nEND OF USER TEXT\./);
+    // They made its small model answer English requests in Japanese.
+    expect(prompt).toMatch(/^[\x20-\x7e\n]*$/);
+    expect(prompt).not.toContain("Japanese");
+    expect(isAutoRenamePromptText(prompt)).toBe(true);
   });
 
   it("returns null when no user input exists", () => {

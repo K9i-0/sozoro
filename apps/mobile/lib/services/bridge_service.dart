@@ -265,6 +265,13 @@ class BridgeService implements BridgeServiceBase {
   bool providerSupports(Provider provider, ProviderFeature feature) =>
       provider.supportsFeature(feature, _lastProtocolCapabilities);
 
+  /// A CLI unknown to this app is left to the Bridge.
+  bool canRenameStored(RecentSession session) {
+    final provider = Provider.fromValue(session.provider);
+    return provider == null ||
+        providerSupports(provider, ProviderFeature.renameStoredSessions);
+  }
+
   /// Revalidate a provider already selected in a sheet or recent session.
   /// Disconnection clears capabilities, but starts and resumes can be queued.
   bool canStartOrQueueSession(Provider provider) =>

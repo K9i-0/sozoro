@@ -24,9 +24,10 @@ The Bridge announces `copilot_v1` only when `copilot --help` lists `--acp`. AWS 
 an unrelated CLI that is also called `copilot`.
 
 Sessions use the user's Copilot plan. The model list and the recent sessions are read
-without a prompt, and opening extra folders does not use the model. The Bridge itself makes
-two requests to the model, both when the user asks for the result: for a handoff note, and
-for a commit message. A Copilot bot also uses the plan without a new message: for its
+without a prompt, and opening extra folders or storing a name does not use the model. The
+Bridge itself makes three requests to the model: for a handoff note and for a commit
+message, both when the user asks for them, and for the name of a new session, which a
+setting turns off. A Copilot bot also uses the plan without a new message: for its
 scheduled reports, and to report what its workers answered.
 
 The account is the one the Bridge sees. `COPILOT_*`, `GH_TOKEN`, `GITHUB_TOKEN` and
@@ -106,6 +107,22 @@ mode (`copilot --headless --stdio`), the interface of GitHub's
 it directly, without the SDK. If it fails, the conversation stays in the list of recent
 sessions, and the commit goes on.
 
+### Names
+
+New sessions get a generated name; see [session-titles.md](session-titles.md#copilot).
+
+ACP cannot rename a session. The Bridge sends Copilot's own `/rename <name>` as a prompt,
+which Copilot runs without calling a model and leaves out of the conversation. The answer
+is not shown. The prompt would cancel a running turn, so the name is stored once no turn
+runs and no message waits; until then only the Bridge knows it. For a session that is not
+running, and for one that ends before its name is stored, the Bridge opens the
+conversation in a process of its own, renames it and closes it again, one at a time. `copilot_rename_v1`
+announces that `rename_session` works for sessions that are not running.
+
+Copilot refuses double quotes, control characters and more than 100 characters, so the
+Bridge replaces the quotes and shortens the name. A `/rename` the user types in the chat
+changes the name in the session list too.
+
 ### Plan usage
 
 While Copilot is turned on in the app, the usage display shows how much of the plan's
@@ -135,7 +152,9 @@ app never sends it, so neither needs a capability.
 - Bots cannot make voice calls on Copilot; that takes Codex.
 - The cost of a session is not shown, nor are the session and weekly rate limits that the
   terminal's `/usage` lists: `account.getQuota` does not report them.
-- Renaming lasts only while a session runs: ACP cannot rename a stored session.
+- A name can be replaced but not removed: `/rename` needs one. The app takes no empty
+  name for a Copilot session. Naming a session that is not running makes it the most
+  recent one in the list.
 - A resumed session shows the last 100 history entries, and no images the user had sent.
 - The transcript of a resumed session has no images and no slash commands, because Copilot
   does not replay them, and compactions are not marked. An objective comes back as a message

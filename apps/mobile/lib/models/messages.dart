@@ -6629,9 +6629,6 @@ class RecentSession {
 
   bool get isWorker => workerOrigin != null || botOrigin != null;
 
-  bool get canRename =>
-      Provider.fromValue(provider)?.renamesStoredSessions ?? true;
-
   /// Extract project name from path (last segment)
   String get projectName {
     return workspace?.projectName ?? pathBasename(projectPath);

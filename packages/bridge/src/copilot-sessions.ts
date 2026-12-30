@@ -189,6 +189,30 @@ export async function readCopilotTranscript(
   }
 }
 
+/** Names a stored conversation; see CopilotProcess.rename(). */
+export async function renameCopilotSession(
+  sessionId: string,
+  cwd: string,
+  name: string,
+  options: ShortLivedOptions = {},
+): Promise<boolean> {
+  const copilot = new CopilotProcess(options);
+  // Stopping it settles the name.
+  const timer = setTimeout(() => copilot.stop(), options.timeoutMs ?? TRANSCRIPT_TIMEOUT_MS);
+  try {
+    // A removed worktree, say. The conversation keeps its own folder.
+    copilot.start(existsSync(cwd) ? cwd : tmpdir(), { sessionId });
+    await copilot.waitUntilReady();
+    return await copilot.rename(name);
+  } catch (err) {
+    console.warn(`[copilot] Could not rename a session: ${err instanceof Error ? err.message : err}`);
+    return false;
+  } finally {
+    clearTimeout(timer);
+    copilot.stop();
+  }
+}
+
 /** Recent-session row in the shape the session list sends to clients. */
 export interface CopilotRecentSession extends AcpRecentSession {
   provider: "copilot";
@@ -259,11 +283,15 @@ export function copilotRecentSessions(
 export class CopilotCache {
   private catalogRead: Promise<AcpCatalog> | undefined;
   private lastCatalog: { at: number; value: AcpCatalog } | undefined;
+  /** Names being stored, which the CLI does not list yet. */
+  private readonly newNames = new Map<string, { name: string }>();
+  private lastRename: Promise<unknown> = Promise.resolve();
   private listRead: { at: number; value: Promise<CopilotSessionEntry[]> } | undefined;
 
   constructor(
     private readonly readCatalog: () => Promise<AcpCatalog> = fetchCopilotCatalog,
     private readonly readSessions: () => Promise<CopilotSessionEntry[]> = listCopilotSessions,
+    private readonly storeName: typeof renameCopilotSession = renameCopilotSession,
   ) {}
 
   cachedCatalog(maxAgeMs = CATALOG_SHOWN_MS): AcpCatalog | undefined {
@@ -292,7 +320,46 @@ export class CopilotCache {
     return this.catalogRead;
   }
 
-  sessions(): Promise<CopilotSessionEntry[]> {
+  async sessions(): Promise<CopilotSessionEntry[]> {
+    const entries = await this.storedSessions();
+    if (this.newNames.size === 0) return entries;
+    return entries.map((entry) => {
+      const title = this.newNames.get(entry.sessionId)?.name;
+      return title ? { ...entry, title } : entry;
+    });
+  }
+
+  /**
+   * The list shows the new name at once: a client asks for it right away.
+   * Names are stored one after the other, so that the last one stays.
+   */
+  rename(sessionId: string, name: string): Promise<boolean> {
+    const newName = { name };
+    this.newNames.set(sessionId, newName);
+    const stored = this.lastRename.then(() => this.storeNewName(sessionId, newName));
+    this.lastRename = stored.catch(() => {});
+    return stored;
+  }
+
+  private async storeNewName(sessionId: string, newName: { name: string }): Promise<boolean> {
+    // A newer name is on its way.
+    if (this.newNames.get(sessionId) !== newName) return false;
+    try {
+      const find = async () => (await this.storedSessions()).find((item) => item.sessionId === sessionId);
+      let entry = await find();
+      if (!entry) {
+        // The list can be older than the conversation.
+        this.forgetSessions();
+        entry = await find();
+      }
+      return entry ? await this.storeName(sessionId, entry.projectPath, newName.name) : false;
+    } finally {
+      if (this.newNames.get(sessionId) === newName) this.newNames.delete(sessionId);
+      this.forgetSessions();
+    }
+  }
+
+  private storedSessions(): Promise<CopilotSessionEntry[]> {
     if (!this.listRead || Date.now() - this.listRead.at > LIST_TTL_MS) {
       this.listRead = {
         at: Date.now(),
@@ -327,6 +394,14 @@ export function cachedCopilotCatalog(server: BridgeWebSocketServer): AcpCatalog 
 
 export function forgetCopilotSessions(server: BridgeWebSocketServer): void {
   cacheOf(server).forgetSessions();
+}
+
+export function renameStoredCopilotSession(
+  server: BridgeWebSocketServer,
+  sessionId: string,
+  name: string,
+): Promise<boolean> {
+  return cacheOf(server).rename(sessionId, name);
 }
 
 /** Not taken from a running session: that one reports its own model, not the default. */

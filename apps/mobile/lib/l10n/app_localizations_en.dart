@@ -2789,11 +2789,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Move pinned sessions and sessions of pinned projects to the top of the running sessions list. When off, pinning does not change their order.';
 
   @override
-  String get autoRenameCodexSessions => 'Auto Rename (Codex)';
+  String get autoRenameSessions => 'Auto Rename';
 
   @override
-  String get autoRenameCodexSessionsSubtitle =>
-      'Name Codex sessions automatically after the first agent response';
+  String autoRenameSessionsSubtitle(String agents) {
+    return 'Name $agents sessions automatically after the first agent response';
+  }
 
   @override
   String get showCodexPersistent => 'Persistent mode';

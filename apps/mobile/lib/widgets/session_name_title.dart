@@ -59,6 +59,7 @@ class SessionNameTitle extends StatelessWidget {
               final newName = await showRenameSessionDialog(
                 context,
                 currentName: name,
+                provider: provider.value,
               );
               if (newName == null || !context.mounted) return;
               bridge.renameSession(
