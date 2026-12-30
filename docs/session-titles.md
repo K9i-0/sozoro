@@ -6,9 +6,34 @@ How a session gets the name shown in the session list, per agent.
 | --- | --- | --- |
 | Claude | `ai-title` lines in the session transcript | Claude Code itself |
 | Antigravity | the conversation title `agy` reports | Antigravity itself |
-| Codex | a name the Bridge asks Codex for after the first turn (`auto-rename.ts`), if the app's "Auto Rename (Codex)" switch is on | the Bridge |
+| Codex | a name the Bridge asks Codex for after the first turn (`auto-rename.ts`), if the app's "Auto Rename" switch is on | the Bridge |
+| Copilot | the same, asked of Copilot | the Bridge |
 
 A name the user gives a session always wins over these.
+
+## Copilot
+
+Copilot has titles of its own, but over ACP (CLI 1.0.129) it hardly ever makes one: it
+reports the start of the first prompt instead, which the Bridge does not take for a title.
+So the Bridge asks for a name after the first answer, like for Codex; a first turn that
+fails or is stopped before Copilot answers does not lead to a request. It uses a `copilot`
+process of its own, as for [commit messages](copilot-acp-integration.md#commit-messages),
+and `gpt-6-luna` with low effort. An account without that model uses the model of the
+session with a light effort. The request has a wording of its own, because the small model
+often answered the one for Codex in Japanese, or did what the user had asked. A name takes about 5 seconds and 0.04 AI credits.
+
+The Bridge stores this name, and every name the user gives, with Copilot's own `/rename`
+([how](copilot-acp-integration.md#names)). It then also shows in Copilot's terminal, and
+in the list after the session has ended.
+
+The switch is the one for Codex, with the shared-state key `auto_rename.codex`. Its text
+names the agents that are turned on. A resumed session gets no generated name.
+
+- **Old app, new Bridge.** The app does not ask for names of Copilot sessions, so none
+  are generated. Names the user gives are stored.
+- **New app, old Bridge.** The Bridge ignores `autoRename` for Copilot. Without
+  `copilot_rename_v1` the app does not offer to rename a session that is not running, and
+  the new name of a running one lasts until it ends.
 
 ## Claude
 
