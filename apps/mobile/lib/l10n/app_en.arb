@@ -1027,8 +1027,13 @@
   "noManualRunning": "No manually started sessions are running",
   "prioritizePinnedRunningSessions": "Pinned running sessions first",
   "prioritizePinnedRunningSessionsSubtitle": "Move pinned sessions and sessions of pinned projects to the top of the running sessions list. When off, pinning does not change their order.",
-  "autoRenameCodexSessions": "Auto Rename (Codex)",
-  "autoRenameCodexSessionsSubtitle": "Name Codex sessions automatically after the first agent response",
+  "autoRenameSessions": "Auto Rename",
+  "autoRenameSessionsSubtitle": "Name {agents} sessions automatically after the first agent response",
+  "@autoRenameSessionsSubtitle": {
+    "placeholders": {
+      "agents": { "type": "String" }
+    }
+  },
   "showCodexPersistent": "Persistent mode",
   "showCodexPersistentSubtitle": "Show ∞ next to the slider on supported models. Codex can work for hours and may use substantially more tokens.",
   "showExtendedCodexEfforts": "Max / Ultra in Effort slider",

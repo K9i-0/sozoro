@@ -1062,7 +1062,7 @@ void main() {
         find.byKey(const ValueKey('show_hidden_directories_toggle')),
         findsOneWidget,
       );
-      expect(find.text(l.autoRenameCodexSessions), findsOneWidget);
+      expect(find.text(l.autoRenameSessions), findsOneWidget);
       expect(find.text(l.showExtendedCodexEfforts), findsOneWidget);
 
       await settingsCubit.close();
@@ -1147,6 +1147,44 @@ void main() {
       bridge.dispose();
     });
 
+    testWidgets('offers automatic names without Codex when Copilot is on', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'settings_new_session_tabs': tabsToJson(const [NewSessionTab.copilot]),
+        'settings_show_copilot_tab': true,
+        'settings_show_antigravity_tab': false,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final settingsCubit = _SeededSettingsCubit(prefs, activeMachineId: null);
+      final manager = MachineManagerService(prefs, _FakeSecureStorage());
+      final machineManagerCubit = _createMachineManagerCubit(manager);
+      final bridge = _FakeBridgeService(connected: false);
+
+      await tester.pumpWidget(
+        await _buildScreen(
+          bridge: bridge,
+          settingsCubit: settingsCubit,
+          machineManagerCubit: machineManagerCubit,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openCategory(tester, SettingsCategory.agents);
+
+      final l = AppLocalizations.of(tester.element(find.byType(Scaffold)));
+      await tester.scrollUntilVisible(find.text(l.autoRenameSessions), 180);
+      expect(find.text(l.autoRenameSessions), findsOneWidget);
+      expect(
+        find.text(l.autoRenameSessionsSubtitle('Copilot')),
+        findsOneWidget,
+      );
+      expect(find.text(l.showExtendedCodexEfforts), findsNothing);
+
+      await settingsCubit.close();
+      await machineManagerCubit.close();
+      bridge.dispose();
+    });
+
     testWidgets('hides Claude agent controls when only Codex is enabled', (
       tester,
     ) async {
@@ -1180,7 +1218,7 @@ void main() {
         find.byKey(const ValueKey('enabled_agents_selector')),
         findsOneWidget,
       );
-      expect(find.text(l.autoRenameCodexSessions), findsOneWidget);
+      expect(find.text(l.autoRenameSessions), findsOneWidget);
       expect(find.text(l.showExtendedCodexEfforts), findsOneWidget);
       expect(find.text(l.settingsNewSessionTabs), findsNothing);
 

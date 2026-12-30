@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import '../models/provider_descriptor.dart';
 
 /// Shows a dialog to rename a session. Returns the new name, empty string
-/// to clear the name, or null if cancelled.
+/// to clear the name, or null if cancelled. A [provider] that cannot clear
+/// names gets no empty one.
 Future<String?> showRenameSessionDialog(
   BuildContext context, {
   String? currentName,
+  String? provider,
 }) async {
+  final canClear = Provider.fromValue(provider)?.clearsNames ?? true;
   final l = AppLocalizations.of(context);
   final controller = TextEditingController(text: currentName ?? '');
   // Select all text for easy replacement
@@ -31,12 +35,20 @@ Future<String?> showRenameSessionDialog(
             onPressed: () => controller.clear(),
           ),
         ),
-        onSubmitted: (v) => Navigator.pop(ctx, v),
+        onSubmitted: (v) {
+          if (canClear || v.trim().isNotEmpty) Navigator.pop(ctx, v);
+        },
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.cancel)),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, controller.text),
+        ValueListenableBuilder(
+          valueListenable: controller,
+          builder: (_, value, child) => FilledButton(
+            onPressed: canClear || value.text.trim().isNotEmpty
+                ? () => Navigator.pop(ctx, value.text)
+                : null,
+            child: child,
+          ),
           child: Text(l.save),
         ),
       ],

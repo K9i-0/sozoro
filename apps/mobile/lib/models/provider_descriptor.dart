@@ -11,6 +11,9 @@ enum ProviderFeature {
 
   /// Write a commit message.
   commitMessages,
+
+  /// Rename a session that is not running.
+  renameStoredSessions,
 }
 
 /// The provider ID is shared by the protocol, saved settings and session tabs.
@@ -38,8 +41,9 @@ enum Provider {
       ProviderFeature.extraDirectories: 'copilot_folders_v1',
       ProviderFeature.sozoroTools: 'copilot_sozoro_tools_v1',
       ProviderFeature.commitMessages: 'copilot_commit_messages_v1',
+      ProviderFeature.renameStoredSessions: 'copilot_rename_v1',
     },
-    renamesStoredSessions: false,
+    clearsNames: false,
   );
 
   final String value;
@@ -65,8 +69,8 @@ enum Provider {
   /// it started to support this CLI. A feature that is not listed needs none.
   final Map<ProviderFeature, String> featureCapabilities;
 
-  /// Whether a session can be renamed while it is not running.
-  final bool renamesStoredSessions;
+  /// Whether a session can lose its name again, not only get another one.
+  final bool clearsNames;
 
   const Provider(
     this.value,
@@ -78,7 +82,7 @@ enum Provider {
     this.resumeArgument,
     this.optIn = false,
     this.featureCapabilities = const {},
-    this.renamesStoredSessions = true,
+    this.clearsNames = true,
   }) : executable = executable ?? value;
 
   bool get isOptional => requiredBridgeCapability != null;

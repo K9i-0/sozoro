@@ -146,9 +146,11 @@ String shortenPath(String path) {
   return path;
 }
 
-/// Only Codex opts into the extra auto-rename prompt.
+/// Claude and Antigravity title their own sessions. For the others the Bridge
+/// asks for a name, which one setting turns off.
 bool autoRenameForProvider(SettingsState settings, Provider provider) =>
-    provider == Provider.codex && settings.autoRenameCodexSessions;
+    (provider == Provider.codex || provider == Provider.copilot) &&
+    settings.autoRenameCodexSessions;
 
 /// The model to resume a stored session on after its settings were edited.
 /// The thinking level goes in the id, which every Bridge applies on resume.
@@ -185,6 +187,7 @@ ClientMessage _optionalCliStartMessage(
   String? initialPrompt,
   String? projectName,
   List<PermissionMode>? permissionModes,
+  required bool autoRename,
   required bool supportsAcpProviders,
   required String requestId,
 }) {
@@ -204,6 +207,8 @@ ClientMessage _optionalCliStartMessage(
     worktreeBranch: params.worktreeBranch,
     existingWorktreePath: params.existingWorktreePath,
     provider: params.provider.value,
+    // Antigravity titles its own sessions.
+    autoRename: autoRename && params.provider == Provider.copilot ? true : null,
     requestId: requestId,
   );
   return supportsAcpProviders ? message : message.forLegacyAntigravityStart();
@@ -235,6 +240,7 @@ ClientMessage sessionStartMessage(
           result,
           initialPrompt: initialPrompt,
           projectName: projectName,
+          autoRename: autoRename,
           supportsAcpProviders: supportsAcpProviders,
           permissionModes:
               acpPermissionModes ??
@@ -1867,6 +1873,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     final newName = await showRenameSessionDialog(
       context,
       currentName: session.name,
+      provider: session.provider,
     );
     if (newName == null || !mounted) return;
     context.read<BridgeService>().renameSession(
@@ -1880,6 +1887,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     final newName = await showRenameSessionDialog(
       context,
       currentName: session.name,
+      provider: session.provider,
     );
     if (newName == null || !mounted) return;
     final effectiveName = newName.isEmpty ? null : newName;
@@ -1916,7 +1924,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       context: context,
       position: position,
       items: [
-        if (session.canRename)
+        if (bridge.canRenameStored(session))
           AdaptiveActionMenuItem(
             value: 'rename',
             icon: Icons.label_outline,

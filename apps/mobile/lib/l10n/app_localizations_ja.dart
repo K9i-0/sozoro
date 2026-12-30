@@ -2687,11 +2687,12 @@ class AppLocalizationsJa extends AppLocalizations {
       'ピン留めしたセッションと、ピン留めしたプロジェクトのセッションを実行中セッションの先頭に並べます。オフにすると、ピン留めしても並び順は変わりません。';
 
   @override
-  String get autoRenameCodexSessions => '自動Rename (Codex)';
+  String get autoRenameSessions => '自動Rename';
 
   @override
-  String get autoRenameCodexSessionsSubtitle =>
-      '最初のエージェント応答後に Codex セッションへ自動で名前を付ける';
+  String autoRenameSessionsSubtitle(String agents) {
+    return '最初のエージェント応答後に $agents セッションへ自動で名前を付ける';
+  }
 
   @override
   String get showCodexPersistent => 'Persistent モード';

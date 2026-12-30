@@ -375,6 +375,7 @@ Future<void> renameSessionFromScreen(
   final newName = await showRenameSessionDialog(
     context,
     currentName: session?.name,
+    provider: session?.provider,
   );
   if (newName == null || !context.mounted) return;
   bridge.renameSession(

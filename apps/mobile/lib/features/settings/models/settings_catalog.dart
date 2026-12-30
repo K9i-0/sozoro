@@ -42,6 +42,7 @@ class SettingsVisibility {
     bool? isDesktop,
     this.multipleAgents = true,
     this.codexEnabled = true,
+    this.copilotEnabled = false,
     this.claudeEnabled = true,
     this.fcmEnabled = false,
     this.supportAvailable = false,
@@ -64,6 +65,7 @@ class SettingsVisibility {
   final bool? isDesktopOverride;
   final bool multipleAgents;
   final bool codexEnabled;
+  final bool copilotEnabled;
   final bool claudeEnabled;
   final bool fcmEnabled;
   final bool supportAvailable;
@@ -73,6 +75,9 @@ class SettingsVisibility {
   /// SSH tunnel). Follows the target, not whether the connection is open
   /// right now, so restarting the Bridge on this Mac changes nothing here.
   final bool remoteBridgeTarget;
+
+  /// An agent is on whose sessions the Bridge names.
+  bool get autoRenames => codexEnabled || copilotEnabled;
 
   /// "Bridge on this Mac" is a page of its own: this Mac is managing one
   /// Bridge while the app uses another.
@@ -462,9 +467,9 @@ final List<SettingsEntry> settingsEntries = [
   SettingsEntry(
     id: SettingsEntryIds.autoRenameCodex,
     category: SettingsCategory.agents,
-    title: (l) => l.autoRenameCodexSessions,
-    keywords: 'codex rename title 名前',
-    visibleWhen: (v) => v.codexEnabled,
+    title: (l) => l.autoRenameSessions,
+    keywords: 'codex copilot rename title 名前',
+    visibleWhen: (v) => v.autoRenames,
   ),
   SettingsEntry(
     id: SettingsEntryIds.extendedCodexEfforts,
