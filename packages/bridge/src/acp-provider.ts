@@ -53,6 +53,8 @@ export interface AcpSettings extends AcpCatalog {
   thoughtLevels: string[];
   permissionMode?: PermissionMode;
   contextUsage?: { used: number; size: number };
+  /** What the conversation has cost so far, in GitHub AI Credits (Copilot). */
+  aiCredits?: number;
   supportsFork?: boolean;
   supportsMediaAttachments?: boolean;
 }

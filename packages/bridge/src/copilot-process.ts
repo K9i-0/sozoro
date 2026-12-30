@@ -81,6 +81,9 @@ function withoutInitialContext(text: string): string {
   return start < 0 ? text : text.slice(0, start);
 }
 
+/** From the answer to `/usage`. A total that lacks something reads differently. */
+const AI_CREDITS = /^\s*Requests:\s+(\d+(?:\.\d+)?) AI Credits \(/m;
+const USAGE_ANSWER = /^Session Usage\n[^]*\n\s*Requests:/;
 /** The user names the session in the chat. */
 const USER_RENAME = /^\s*\/rename\s/;
 
@@ -302,6 +305,12 @@ export class CopilotProcess
   private agentVersion: string | undefined;
   private contextUsage: { used: number; size: number } | undefined;
   private contextUsageDirty = false;
+  private aiCredits: number | undefined;
+  private aiCreditsOutdated = false;
+  /** `/usage` got no answer in time. */
+  private usageStalled = false;
+  /** That answer can still come, and is not for the chat. */
+  private usageExpected = false;
   private _supportsImages = false;
   private supportsSteering = false;
   private ready = false;
@@ -422,7 +431,8 @@ export class CopilotProcess
   }
 
   get isWaitingForInput(): boolean {
-    return this.ready && !this.turnActive;
+    // A message that waits for a command of the Bridge starts the next turn.
+    return this.ready && !this.turnActive && this.outbox.length === 0;
   }
 
   get supportsImages(): boolean {
@@ -450,6 +460,7 @@ export class CopilotProcess
       thoughtLevels: [...(this.state?.config.thoughtLevels ?? [])],
       ...(permissionMode ? { permissionMode } : {}),
       ...(this.contextUsage ? { contextUsage: { ...this.contextUsage } } : {}),
+      ...(this.aiCredits ? { aiCredits: this.aiCredits } : {}),
       supportsFork: false,
       supportsMediaAttachments: false,
     };
@@ -596,8 +607,10 @@ export class CopilotProcess
     });
     this.setStatus("idle");
     this.resolveReady();
+    this.aiCreditsOutdated = this.resumed;
     this.pump();
     this.storeName();
+    this.scheduleAiCredits();
   }
 
   /**
@@ -692,6 +705,38 @@ export class CopilotProcess
   private dropNewName(): void {
     this.newName?.settled(false);
     this.newName = undefined;
+  }
+
+  /** Input that waited for the same thing, but is not in the outbox yet, goes first. */
+  private scheduleAiCredits(): void {
+    if (this.aiCreditsOutdated) setImmediate(() => this.readAiCredits());
+  }
+
+  /**
+   * ACP does not report what a conversation costs. Copilot answers `/usage`
+   * at once, without calling a model or storing anything. Like a name it must
+   * not cancel a turn or hold up a message.
+   */
+  private readAiCredits(): void {
+    if (!this.aiCreditsOutdated || !this.ready || this.stopped || this.turnActive) return;
+    // It would hold up a message after every turn.
+    if (this.usageStalled) return;
+    // All of these schedule this again.
+    if (this.pendingChanges > 0 || this.outbox.length > 0) return;
+    if (!this.commands.slashCommands.includes("usage")) return;
+    this.aiCreditsOutdated = false;
+    this.changeSettings(async () => {
+      // Without an answer the last total would be too low.
+      const answer = await this.runCommand("/usage").catch((err: unknown) => {
+        this.usageStalled = this.usageExpected = !(err instanceof AcpError);
+        return "";
+      });
+      if (this.stopped) return;
+      const credits = Number(AI_CREDITS.exec(answer)?.[1]) || undefined;
+      if (credits === this.aiCredits) return;
+      this.aiCredits = credits;
+      this.emitSettings();
+    }).catch(() => {});
   }
 
   /** Runs a slash command while no turn runs and returns what it answers. */
@@ -824,7 +869,8 @@ export class CopilotProcess
       this.failStart(`GitHub Copilot exited before the session was ready (code ${code})`);
       return;
     }
-    const interrupted = !this.stopped && this.turnActive;
+    // A message can also wait for a command of the Bridge.
+    const interrupted = !this.stopped && (this.turnActive || this.outbox.length > 0);
     if (interrupted) this.flushAssistant();
     this.refuseSteers();
     this.rpc = null;
@@ -958,6 +1004,8 @@ export class CopilotProcess
     this.lastResultText = "";
     const text = this.resolveAlias(input.text);
     this.prompts.add(input.text.trim()).add(text.trim());
+    // The user asks for the same answer.
+    if (text.trim() === "/usage") this.usageExpected = false;
     this.userRename = USER_RENAME.test(text) ? text.replace(USER_RENAME, "").trim() : undefined;
     this.setStatus("running");
     const context = this.isSlashCommand(input.text) ? undefined : this.initialContext;
@@ -1001,6 +1049,7 @@ export class CopilotProcess
     this.refuseSteers();
     this.outbox.unshift(...this.unread);
     this.clearTurn();
+    this.aiCreditsOutdated = true;
     if (this.contextUsageDirty) this.emitSettings();
     // Also for a turn that is reported as interrupted: when the stop came too
     // late, its tokens would otherwise be counted for the next one.
@@ -1050,6 +1099,7 @@ export class CopilotProcess
     this.setStatus("idle");
     this.emit("input_ready");
     this.storeName();
+    this.scheduleAiCredits();
   }
 
   /** Copilot counts from the start of its process; clients show one turn. */
@@ -1070,6 +1120,7 @@ export class CopilotProcess
       this.emitMessage({
         type: "result", subtype: "interrupted", sessionId: this._sessionId ?? undefined,
       });
+      if (this.ready) this.emit("input_ready");
       return;
     }
     this.cancelRequested = true;
@@ -1458,6 +1509,7 @@ export class CopilotProcess
       this.pendingChanges--;
       this.pump();
       this.storeName();
+      this.scheduleAiCredits();
     });
     return run;
   }
@@ -1494,6 +1546,7 @@ export class CopilotProcess
     this.commandsAnnounced?.();
     if (!this.ready) return;
     this.emitMessage({ type: "system", subtype: "supported_commands", provider: "copilot", ...next });
+    this.scheduleAiCredits();
   }
 
   /** Copilot also reports changes made by the agent or a slash command. */
@@ -1544,6 +1597,10 @@ export class CopilotProcess
     const text = isRecord(update.content) ? stringOr(update.content.text) : "";
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
+        if (this.usageExpected && USAGE_ANSWER.test(text)) {
+          this.usageExpected = false;
+          return;
+        }
         if (this.commandOutput !== undefined) {
           this.commandOutput += text;
           return;

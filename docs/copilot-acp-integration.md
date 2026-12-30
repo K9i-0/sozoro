@@ -143,6 +143,29 @@ tap on refresh, and nothing runs on a timer in the Bridge. The result is the `mo
 window of a `usage_result` entry. An older Bridge ignores `includeProviders`, and an older
 app never sends it, so neither needs a capability.
 
+### Cost of a conversation
+
+The bar above the chat shows what the conversation has cost so far, in AI credits and in
+dollars. GitHub's price is
+[0.01 USD for one credit](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing).
+Credits come first because a plan includes a number of them, so the amount is not
+necessarily an extra charge.
+
+ACP does not report it. When a turn has ended and no message waits, and once after a
+resume, the Bridge sends Copilot's own `/usage` as a prompt and takes the total from the
+line `Requests: 0.12 AI Credits (9s)`. Copilot answers within milliseconds, calls no model
+and stores nothing, and the answer is not shown. It includes sub-agents and everything
+from before a resume. The total goes into `aiCredits` of the settings snapshot; an older
+app ignores it. The line is text and not an interface, so any other wording shows no cost:
+a plan billed in premium requests, a total that Copilot marks as partial, or a later
+format. If no answer comes within 15 seconds, the session shows no cost and does not ask
+again, because a message would have to wait each time. Checked with CLI 1.0.129.
+
+The CLI's server mode has `session.usage.getMetrics`, which gives the same total as a
+number. It has to open the conversation in a second process first, and doing that while
+the session was running added entries to its stored history. So it is not used here; for
+conversations that are not running it would work.
+
 ## Limitations
 
 - Autopilot is not offered as a permission mode (see [slash commands](#slash-commands) for
@@ -150,8 +173,9 @@ app never sends it, so neither needs a capability.
   or sandbox setting.
 - Images are the only attachments.
 - Bots cannot make voice calls on Copilot; that takes Codex.
-- The cost of a session is not shown, nor are the session and weekly rate limits that the
-  terminal's `/usage` lists: `account.getQuota` does not report them.
+- The session and weekly rate limits that the terminal's `/usage` lists are not shown:
+  `account.getQuota` does not report them.
+- The cost of a conversation is only known while its session runs, and is not split by turn.
 - A name can be replaced but not removed: `/rename` needs one. The app takes no empty
   name for a Copilot session. Naming a session that is not running makes it the most
   recent one in the list.

@@ -1730,6 +1730,7 @@ class _SessionUsageSummaryBar extends StatelessWidget {
             Duration? totalDuration,
             int? contextUsed,
             int? contextSize,
+            double? aiCredits,
           })
         >(
           (cubit) => (
@@ -1738,6 +1739,7 @@ class _SessionUsageSummaryBar extends StatelessWidget {
             totalDuration: cubit.state.totalDuration,
             contextUsed: cubit.state.acpSettings?.contextUsage?.used,
             contextSize: cubit.state.acpSettings?.contextUsage?.size,
+            aiCredits: cubit.state.acpSettings?.aiCredits,
           ),
         );
     final tokenUsage = _collectTokenUsage(data.entries);
@@ -1753,6 +1755,7 @@ class _SessionUsageSummaryBar extends StatelessWidget {
       fileEdits: toolUsage.fileEdits,
       contextUsed: data.contextUsed,
       contextSize: data.contextSize,
+      aiCredits: data.aiCredits,
     );
   }
 }
