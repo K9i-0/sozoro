@@ -1,0 +1,2 @@
+• Session names for GitHub Copilot: Sessions are now named automatically after the first response, and names stay after a session is closed. You can also rename sessions that are not running. The "Auto Rename" setting now covers Copilot as well as Codex (Bridge 1.169.0 or later).
+• With Bridge 1.169.0 or later: More Copilot slash commands such as /goal and /loop appear in suggestions, and Edit and Restore no longer go missing on some sent Claude messages.

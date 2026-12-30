@@ -1,0 +1,2 @@
+• GitHub Copilot 会话名称：首次回复后会自动命名，关闭会话后名称仍会保留，也可以重命名未在运行的会话。设置中的“自动 Rename”现已同时支持 Codex 和 Copilot（需要 Bridge 1.169.0 或更高版本）。
+• Bridge 1.169.0 或更高版本的改进：新增 /goal、/loop 等 Copilot 命令候选，并修复了部分已发送的 Claude 消息不显示编辑和恢复操作的问题。
