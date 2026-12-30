@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.252.1] - 2026-12-30
+
+### Fixed
+
+- Keep `/`, `$`, and `@` completion suggestions visible while typing ASCII prefixes with an active IME composition on Android keyboards, and clear composing state cleanly when selecting a suggestion (#422).
+
 ## [1.252.0] - 2026-12-30
 
 ### Added
