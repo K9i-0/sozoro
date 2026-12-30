@@ -166,6 +166,52 @@ void main() {
       expect(find.text('in 1.5k / out 300 / thought 1.2k'), findsOneWidget);
     });
 
+    testWidgets('UsageSummaryBar displays AI credits, also on their own', (
+      tester,
+    ) async {
+      Future<void> show(double? credits) => tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: UsageSummaryBar(
+              totalCost: 0,
+              totalDuration: null,
+              inputTokens: 0,
+              cachedInputTokens: 0,
+              outputTokens: 0,
+              toolCalls: 0,
+              fileEdits: 0,
+              aiCredits: credits,
+            ),
+          ),
+        ),
+      );
+
+      for (final (credits, text) in [
+        (0.1, r'0.10 credits ($0.0010)'),
+        (12.3, r'12.3 credits ($0.1230)'),
+        (1235.0, r'1235 credits ($12.35)'),
+      ]) {
+        await show(credits);
+        expect(find.text(text), findsOneWidget);
+      }
+      await show(null);
+      expect(find.byKey(const ValueKey('usage_summary_bar')), findsNothing);
+    });
+
+    test('AcpSettings keeps the AI credits', () {
+      final settings = AcpSettings.fromJsonOrNull({'aiCredits': 2})!;
+      expect(settings.aiCredits, 2.0);
+      expect(settings.copyWith(model: 'other').aiCredits, 2.0);
+      expect(settings, isNot(AcpSettings.fromJsonOrNull({'aiCredits': 3})));
+      for (final none in [null, 0, '2']) {
+        expect(
+          AcpSettings.fromJsonOrNull({'aiCredits': none})!.aiCredits,
+          null,
+        );
+      }
+    });
+
     testWidgets('ResultChip displays thoughtTokens when positive', (
       tester,
     ) async {

@@ -415,6 +415,9 @@ class AcpSettings {
   final String? tierName;
   final AcpContextUsage? contextUsage;
 
+  /// What the conversation has cost so far, in GitHub AI Credits (Copilot).
+  final double? aiCredits;
+
   /// Version of the provider CLI on the Bridge machine.
   final String? agentVersion;
 
@@ -438,6 +441,7 @@ class AcpSettings {
     this.authMode,
     this.tierName,
     this.contextUsage,
+    this.aiCredits,
     this.agentVersion,
     this.supportsFork,
     this.supportsMediaAttachments,
@@ -472,6 +476,10 @@ class AcpSettings {
       authMode: text(json['authMode']),
       tierName: tier is Map ? text(tier['name']) : null,
       contextUsage: AcpContextUsage.fromJsonOrNull(json['contextUsage']),
+      aiCredits: switch (json['aiCredits']) {
+        final num credits when credits > 0 => credits.toDouble(),
+        _ => null,
+      },
       agentVersion: text(json['agentVersion']),
       supportsFork: json['supportsFork'] is bool
           ? json['supportsFork'] as bool
@@ -621,6 +629,7 @@ class AcpSettings {
     authMode: authMode,
     tierName: tierName,
     contextUsage: contextUsage,
+    aiCredits: aiCredits,
     agentVersion: agentVersion,
     supportsMediaAttachments: supportsMediaAttachments,
     supportsFork: identical(supportsFork, _unset)
@@ -638,6 +647,7 @@ class AcpSettings {
       other.authMode == authMode &&
       other.tierName == tierName &&
       other.contextUsage == contextUsage &&
+      other.aiCredits == aiCredits &&
       other.agentVersion == agentVersion &&
       other.supportsFork == supportsFork &&
       other.supportsMediaAttachments == supportsMediaAttachments &&
@@ -655,6 +665,7 @@ class AcpSettings {
     authMode,
     tierName,
     contextUsage,
+    aiCredits,
     agentVersion,
     supportsFork,
     supportsMediaAttachments,

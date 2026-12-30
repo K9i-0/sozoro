@@ -18,6 +18,9 @@ class UsageSummaryBar extends StatelessWidget {
   final int? contextUsed;
   final int? contextSize;
 
+  /// Cost of the whole conversation in GitHub AI Credits (Copilot).
+  final double? aiCredits;
+
   const UsageSummaryBar({
     super.key,
     required this.totalCost,
@@ -30,6 +33,7 @@ class UsageSummaryBar extends StatelessWidget {
     required this.fileEdits,
     this.contextUsed,
     this.contextSize,
+    this.aiCredits,
   });
 
   // Nothing is in the window before the first turn; `0%` says nothing.
@@ -37,6 +41,7 @@ class UsageSummaryBar extends StatelessWidget {
       (contextUsed ?? 0) > 0 && contextSize != null && contextSize! > 0;
 
   bool get _hasCost => totalCost > 0;
+  bool get _hasCredits => (aiCredits ?? 0) > 0;
   bool get _hasDuration =>
       totalDuration != null && totalDuration! > Duration.zero;
   bool get _hasTokenUsage =>
@@ -48,7 +53,11 @@ class UsageSummaryBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_hasCost && !_hasDuration && !_hasTokenUsage && !_hasContext) {
+    if (!_hasCost &&
+        !_hasCredits &&
+        !_hasDuration &&
+        !_hasTokenUsage &&
+        !_hasContext) {
       return const SizedBox.shrink();
     }
 
@@ -61,6 +70,15 @@ class UsageSummaryBar extends StatelessWidget {
         _UsageStat(
           icon: Icons.attach_money,
           text: '\$${totalCost.toStringAsFixed(4)}',
+        ),
+      );
+    }
+    if (_hasCredits) {
+      items.add(
+        _UsageStat(
+          key: const ValueKey('usage_summary_credits'),
+          icon: Icons.toll_outlined,
+          text: formatAiCredits(aiCredits!),
         ),
       );
     }
@@ -140,6 +158,18 @@ class UsageSummaryBar extends StatelessWidget {
     final percent = used <= 0 ? 0 : (used / size * 100).round().clamp(1, 100);
     return 'ctx $percent% (${_formatCompactNumber(used)} / '
         '${_formatCompactNumber(size)})';
+  }
+
+  /// `0.12 credits ($0.0012)`: GitHub's price is 0.01 USD for one credit.
+  static String formatAiCredits(double credits) {
+    final decimals = credits < 10
+        ? 2
+        : credits < 100
+        ? 1
+        : 0;
+    final dollars = credits / 100;
+    return '${credits.toStringAsFixed(decimals)} credits '
+        '(\$${dollars.toStringAsFixed(dollars < 1 ? 4 : 2)})';
   }
 
   static String _formatDuration(Duration duration) {
