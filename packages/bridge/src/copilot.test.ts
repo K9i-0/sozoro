@@ -61,6 +61,8 @@ class FakeCopilot extends AcpTransport {
   answering = true;
   /** Slash commands announced once a session is open. */
   commands: string[] = [];
+  /** The cost in the answer to `/usage`. */
+  credits = "0 AI Credits";
   /** Folders `/add-dir` can open. */
   folders: string[] = [];
 
@@ -139,6 +141,10 @@ class FakeCopilot extends AcpTransport {
     if (name) {
       this.update({ sessionUpdate: "session_info_update", title: name });
       this.say(/^[^"\p{Cc}]{1,100}$/u.test(name) ? `Session renamed to: ${name}` : "Error: Invalid session name");
+      return { stopReason: "end_turn" };
+    }
+    if (text === "/usage" && this.commands.includes("usage")) {
+      this.say(`Session Usage\n\nChanges:   +0 -0\nRequests:  ${this.credits} (5s)\nTokens:    input 16.5k, output 5`);
       return { stopReason: "end_turn" };
     }
     const folder = /^\/add-dir "(.*)"$/.exec(text)?.[1];
@@ -1071,12 +1077,12 @@ describe("turns", () => {
 
   it("tells a path from a slash command", async () => {
     const agent = new FakeCopilot();
-    agent.commands = ["usage"];
+    agent.commands = ["context"];
     const { proc, of } = create(agent);
     proc.start(tmpdir(), { initialContext: "Never use Codex" });
     await proc.waitUntilReady();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    for (const text of ["/usage", "/tmp has the logs"]) {
+    for (const text of ["/context", "/tmp has the logs"]) {
       proc.sendInput(text);
       agent.endTurn();
       await vi.waitFor(() => expect(of("result")).toHaveLength(agent.sent("session/prompt").length));
@@ -1905,6 +1911,198 @@ describe("stored conversations", () => {
     await expect(readCopilotTranscript("s9", "/work", { createTransport: () => silent, timeoutMs: 10 }))
       .rejects.toThrow();
     expect(silent.stopped).toBe(true);
+  });
+});
+
+describe("credits", () => {
+  const counting = (credits: string) =>
+    Object.assign(new FakeCopilot(), { commands: ["usage", "rename"], credits: `${credits} AI Credits` });
+  const ended = async (agent: FakeCopilot) => {
+    agent.endTurn();
+    await flush();
+    await flush();
+  };
+
+  it("reports what the conversation has cost after each turn, unseen in the chat", async () => {
+    const { proc, agent, messages, of } = await started(undefined, counting("0.12"));
+    // A new conversation has cost nothing.
+    expect(agent.prompts()).toEqual([]);
+    proc.sendInput("one");
+    await flush();
+    expect(agent.prompts()).toEqual(["one"]);
+    await ended(agent);
+    expect(agent.prompts()).toEqual(["one", "/usage"]);
+    expect(of("system").at(-1)!.acpSettings.aiCredits).toBe(0.12);
+    expect(proc.status).toBe("idle");
+    expect(JSON.stringify(messages)).not.toContain("Session Usage");
+    agent.credits = "1235 AI Credits";
+    proc.sendInput("two");
+    await ended(agent);
+    expect(proc.settings.aiCredits).toBe(1235);
+  });
+
+  it("reads them once when a conversation is resumed", async () => {
+    const { proc, agent } = await started({ sessionId: "s1" }, counting("3.5"));
+    await flush();
+    await flush();
+    expect(proc.settings.aiCredits).toBe(3.5);
+    expect(agent.prompts()).toEqual(["/usage"]);
+  });
+
+  it("waits for the messages that wait, and holds a new one back meanwhile", async () => {
+    const { proc, agent } = await started(undefined, Object.assign(counting("1"), { steering: undefined }));
+    proc.sendInput("one");
+    proc.sendInput("two");
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["one", "two"]);
+    agent.answering = false;
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["one", "two", "/usage"]);
+    proc.sendInput("three");
+    expect(agent.prompts()).toHaveLength(3);
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["one", "two", "/usage", "three"]);
+  });
+
+  it("is ready for the next message when the waiting one is stopped", async () => {
+    const { proc, agent } = await started(undefined, counting("0.12"));
+    proc.sendInput("one");
+    agent.answering = false;
+    agent.endTurn();
+    await flush();
+    proc.sendInput("two");
+    let ready: boolean | undefined;
+    proc.on("input_ready", () => { ready = proc.isWaitingForInput; });
+    proc.interrupt();
+    expect(ready).toBe(true);
+    expect(agent.prompts()).toEqual(["one", "/usage"]);
+  });
+
+  it("shows no cost when the command fails", async () => {
+    const { proc, agent, of } = await started(undefined, counting("0.12"));
+    proc.sendInput("one");
+    await ended(agent);
+    proc.sendInput("two");
+    agent.failures["session/prompt"] = { code: -32603, message: "no" };
+    await ended(agent);
+    expect(agent.prompts().at(-1)).toBe("/usage");
+    expect(of("system").at(-1)).toMatchObject({ subtype: "acp_settings" });
+    expect(of("system").at(-1)!.acpSettings.aiCredits).toBeUndefined();
+  });
+
+  it("lets input go first that still waits for a settings change", async () => {
+    const { proc, agent } = await started(undefined, counting("1"));
+    proc.sendInput("one");
+    await flush();
+    const change = proc.applySettings({ thoughtLevel: "low" });
+    void proc.admitInput().pending!.then(() => proc.sendInput("next"));
+    agent.endTurn();
+    await change;
+    await flush();
+    expect(agent.prompts()).toEqual(["one", "next"]);
+    await ended(agent);
+    expect(agent.prompts()).toEqual(["one", "next", "/usage"]);
+  });
+
+  /** The answer to `/usage` is late, and the message "next" goes out without it. */
+  const stalled = async (...before: string[]) => {
+    const { proc, agent, messages } = await started(undefined, counting("0.12"));
+    for (const text of before) {
+      proc.sendInput(text);
+      await ended(agent);
+    }
+    const sent = agent.prompts().length;
+    proc.sendInput("one");
+    agent.answering = false;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      agent.endTurn();
+      // Not vi.waitFor: it would move the clock.
+      while (agent.prompts().length < sent + 2) await new Promise((resolve) => setImmediate(resolve));
+      proc.sendInput("next");
+      await vi.advanceTimersByTimeAsync(15_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    agent.answering = true;
+    expect(agent.prompts().slice(sent)).toEqual(["one", "/usage", "next"]);
+    const shown = messages.length;
+    return { proc, agent, chat: () => JSON.stringify(messages.slice(shown)) };
+  };
+
+  it.each([[[]], [["/usage"]]])("keeps one late answer out of the chat and does not ask again, after %j", async (before) => {
+    const { proc, agent, chat } = await stalled(...before);
+    agent.say("For example:\nSession Usage\n\nRequests:  quoted");
+    expect(chat()).toContain("quoted");
+    agent.say("Session Usage\n\nRequests:  0.12 AI Credits (5s)");
+    agent.say("Next");
+    await ended(agent);
+    expect(chat()).toContain("Next");
+    expect(chat()).not.toContain("0.12 AI Credits");
+    expect(agent.prompts().at(-1)).toBe("next");
+    expect(proc.settings.aiCredits).toBeUndefined();
+  });
+
+  it("keeps a late answer out of the answer to the next command", async () => {
+    const { proc, agent } = await stalled();
+    await ended(agent);
+    agent.answering = false;
+    const stored = proc.rename("Login form");
+    await vi.waitFor(() => expect(agent.prompts().at(-1)).toBe("/rename Login form"));
+    agent.say("Session Usage\n\nRequests:  0.12 AI Credits (5s)");
+    agent.say("Session renamed to: Login form");
+    agent.endTurn();
+    await expect(stored).resolves.toBe(true);
+  });
+
+  it("shows the answer to the user's own command after one that is late", async () => {
+    const { proc, agent, chat } = await stalled();
+    await ended(agent);
+    proc.sendInput("/usage");
+    await ended(agent);
+    expect(chat()).toContain("Session Usage");
+  });
+
+  it("reports a message that waited when the CLI exits meanwhile", async () => {
+    const { proc, agent, messages, of } = await started(undefined, counting("0.12"));
+    proc.sendInput("one");
+    await ended(agent);
+    proc.sendInput("two");
+    agent.answering = false;
+    agent.endTurn();
+    await flush();
+    expect(agent.prompts()).toEqual(["one", "/usage", "two", "/usage"]);
+    expect(proc.isWaitingForInput).toBe(true);
+    proc.sendInput("three");
+    expect(proc.isWaitingForInput).toBe(false);
+    agent.emit("exit", 1);
+    const atExit = messages.length;
+    await flush();
+    expect(messages).toHaveLength(atExit);
+    expect(of("result").map((message) => message.subtype)).toEqual(["success", "success", "error"]);
+  });
+
+  it.each(["<0.01 AI Credits", "0 AI Credits", "0.4 AI Credits reported (partial)", "2 Premium", "NaN AI Credits"])(
+    "shows no cost for %s", async (answer) => {
+      const { proc, agent } = await started(undefined, counting("0.12"));
+      proc.sendInput("one");
+      await ended(agent);
+      agent.credits = answer;
+      proc.sendInput("two");
+      await ended(agent);
+      expect(agent.prompts().at(-1)).toBe("/usage");
+      expect(proc.settings.aiCredits).toBeUndefined();
+    },
+  );
+
+  it("does not send the command to a CLI without it: the model would read it", async () => {
+    const { proc, agent } = await started();
+    proc.sendInput("one");
+    await ended(agent);
+    expect(agent.prompts()).toEqual(["one"]);
   });
 });
 
