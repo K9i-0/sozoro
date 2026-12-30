@@ -2,6 +2,17 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.170.0] - 2026-12-31
+
+### Added
+
+- Report what a running GitHub Copilot conversation has cost so far in AI credits, after each turn and after a resume (#426).
+
+### Fixed
+
+- Show an error when GitHub Copilot exits while a message waits for a bridge command or a settings change, instead of dropping the message silently (#426).
+- Count a message waiting for such a command as the next Copilot turn, so messages from other sessions are not mixed up with it (#426).
+
 ## [1.169.0] - 2026-12-30
 
 ### Added
