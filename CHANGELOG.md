@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.257.0] - 2027-01-01
+
+### Added
+
+- Edit a message that the model declined, send it again to another model, or hand it off to another agent, right from the error in the chat. Requires Bridge 1.173.0 or later (#436).
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.173.0`.
+
+### Fixed
+
+- Android: keep the original names of picked files, and no longer crash when picking large ones (#434).
+- Android: recognize picked PDF, audio, and video files whose name has no extension (#436).
+- Translate the worker policy page, which was always shown in Japanese (#435).
+
 ## [1.256.0] - 2026-12-31
 
 ### Added
