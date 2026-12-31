@@ -16,6 +16,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/structured_error_inference.dart';
 import '../google_search_text_selection.dart';
 import '../app_toast.dart';
+import 'declined_message_actions.dart';
 
 /// Maps errorCode to a localized title for the error bubble header.
 String? _errorTitle(String? errorCode, AppLocalizations l) {
@@ -169,6 +170,14 @@ class ErrorBubble extends StatelessWidget {
                   : _isClaudeOAuthOptInRequired(resolvedErrorCode)
                   ? _ClaudeOAuthOptInCard(textColor: textColor)
                   : _buildStructured(context, title, hint, textColor, isWarn)
+            : resolvedErrorCode == 'request_refused'
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildSimple(textColor),
+                  DeclinedMessageActions(refusal: message),
+                ],
+              )
             : _buildSimple(textColor),
       ),
     );

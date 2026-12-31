@@ -18,6 +18,7 @@ import '../../../widgets/acp_model_options_panel.dart';
 import '../../../widgets/frosted_composer.dart';
 import '../../../theme/app_theme.dart';
 import '../../../theme/provider_style.dart';
+import '../../../widgets/model_picker.dart';
 import '../../../widgets/claude_settings_panel.dart';
 import '../../../widgets/codex_effort_slider.dart';
 import '../../../widgets/shared_low_fps_clock.dart';
@@ -707,6 +708,75 @@ List<ClaudeModelOption> _claudeModelOptions(ChatSessionCubit chatCubit) {
   final models = chatCubit.claudeModels;
   if (models.isEmpty) return defaultClaudeModelOptions;
   return [for (final model in models) ClaudeModelOption(value: model)];
+}
+
+/// Whether [pickSessionModel] has models to choose from.
+bool canPickSessionModel(ChatSessionCubit chatCubit) => chatCubit.isCodex
+    ? true
+    : chatCubit.isAcp
+    ? chatCubit.supportsAcpSettings &&
+          !chatCubit.acpSettingsProvisional &&
+          (chatCubit.state.acpSettings?.hasModels ?? false)
+    : chatCubit.supportsClaudeSessionSettings;
+
+/// Let the user pick another model for the session. Null when they keep the
+/// current one.
+Future<String?> pickSessionModel(
+  BuildContext context,
+  ChatSessionCubit chatCubit,
+) async {
+  final provider = chatCubit.effectiveProvider;
+  final enabled = context.read<SettingsCubit>().state.enabledModelsForProvider(
+    provider,
+  );
+  final state = chatCubit.state;
+  final acp = state.acpSettings;
+  final claudeOptions = _claudeModelOptions(chatCubit);
+  final (List<String> models, String? current) = switch (chatCubit) {
+    _ when chatCubit.isCodex => (
+      chatCubit.codexModels.isNotEmpty
+          ? chatCubit.codexModels
+          : defaultCodexModels,
+      _currentCodexModel(chatCubit),
+    ),
+    _ when acp != null && acp.hasModelOptions => (
+      [for (final option in acp.modelOptions) option.id],
+      acp.baseModel ?? acp.model,
+    ),
+    _ when acp != null => (
+      [for (final model in acp.models) model.id],
+      acp.model,
+    ),
+    _ => (
+      [for (final option in claudeOptions) option.value],
+      state.claudeModel ?? 'default',
+    ),
+  };
+  String label(String id) {
+    if (chatCubit.isCodex) return codexModelDisplayName(id);
+    if (acp == null) return claudeModelLabel(claudeOptions, id);
+    return acp.modelOptions.where((o) => o.id == id).firstOrNull?.name ??
+        acp.models.where((m) => m.id == id).firstOrNull?.name ??
+        id;
+  }
+
+  String? picked;
+  await showModelPicker<String>(
+    context: context,
+    style: ModelPickerStyle.bottomSheet,
+    title: AppLocalizations.of(context).model,
+    values: filterEnabledModels<String>(
+      models: models,
+      enabledIds: enabled,
+      idOf: (id) => id,
+      currentId: current,
+    ),
+    selected: current,
+    label: label,
+    optionKey: (id) => 'pick_model_$id',
+    onSelected: (id) => picked = id,
+  );
+  return picked;
 }
 
 void showClaudeSettingsMenu(

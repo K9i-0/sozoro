@@ -1617,6 +1617,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get editMessage => '메시지 편집';
 
   @override
+  String get switchModel => '모델 전환';
+
+  @override
+  String get sendingStopsRunningWork => '보내면 실행 중인 작업이 중지됩니다.';
+
+  @override
+  String get declinedMessageNotSent => '메시지를 보내지 못했습니다. 다시 시도해 주세요.';
+
+  @override
   String get restoreFilesToHere => '이 시점의 파일로 되돌리기';
 
   @override
