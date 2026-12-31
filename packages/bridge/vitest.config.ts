@@ -6,6 +6,9 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // The tests get an empty home folder, so that they never change what the
+    // developer's Bridge keeps there, such as the list of archived sessions.
+    globalSetup: ["./vitest.global-setup.ts"],
     // Session messaging is on by default and gives every session extra tools.
     // The suites are written without it; the ones that cover it turn it on.
     // Reading the session environment starts the developer's login shell; the
