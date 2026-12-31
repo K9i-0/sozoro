@@ -48,7 +48,7 @@ it("counts each Claude message once, only those of the Agent SDK", async () => {
   await log("claude/projects/p/a.jsonl", [text, line("a", 29, 1), line("a", 29, 100), line("cli", 29, 1, "cli")]);
   await log("claude/projects/p/a/subagents/b.jsonl", [line("a", 29, 100), line("b", 30, 100), line("new", 31, 1)]);
   const record = {
-    inputTokens: 3_000, cachedInputTokens: 10_000, outputTokens: 100,
+    model: "claude-haiku-4-5", inputTokens: 3_000, cachedInputTokens: 10_000, outputTokens: 100,
     // 1 / 0.1 / 5 USD, and 2 to keep it cached for an hour.
     usd: expect.closeTo((1_000 + 10_000 * 0.1 + 2_000 * 2 + 100 * 5) / 1e6, 9),
   };
@@ -70,6 +70,6 @@ it("counts each request of the Codex threads the Bridge started", async () => {
   await log("codex/sessions/2026/12/29/a.jsonl", lines("ccpocket_bridge"));
   await log("codex/sessions/2026/12/29/b.jsonl", lines("codex_exec"));
   const record = (n: number) =>
-    ({ inputTokens: n, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(n * 2 / 1e6, 9) });
+    ({ model: "gpt-6.2-sol", inputTokens: n, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(n * 2 / 1e6, 9) });
   expect(await scan()).toEqual([["codex", "2026-12-29", record(100)], ["codex", "2026-12-30", record(200)]]);
 });

@@ -56,13 +56,14 @@ async function scanClaude(dir: string, before: Date, onUsed: OnUsed): Promise<vo
         if (typeof message?.id !== "string" || !message.usage) continue;
         const at = new Date(String(line.timestamp));
         if (!(at < before)) continue;
-        messages.set(message.id, { at, model: String(message.model), usage: message.usage as Json });
+        messages.set(message.id, { at, model: typeof message.model === "string" ? message.model : "", usage: message.usage as Json });
       }
     } catch {
       // Removed or unreadable: the others still count.
     }
   }
-  for (const { at, model, usage } of messages.values()) {
+  for (const { at, model: datedModel, usage } of messages.values()) {
+    const model = datedModel.replace(/-\d{8}$/, "");
     const input = count(usage.input_tokens);
     const cachedInput = count(usage.cache_read_input_tokens);
     const cacheWrite = count(usage.cache_creation_input_tokens);
@@ -70,11 +71,12 @@ async function scanClaude(dir: string, before: Date, onUsed: OnUsed): Promise<vo
     if (input + cachedInput + cacheWrite + output === 0) continue;
     const hour = count((usage.cache_creation as Json | undefined)?.ephemeral_1h_input_tokens);
     onUsed("claude", at, {
+      model: model || undefined,
       inputTokens: input + cacheWrite,
       cachedInputTokens: cachedInput,
       outputTokens: output,
       usd: estimateCostUsd(
-        model.replace(/-\d{8}$/, ""),
+        model,
         { input, cachedInput, cacheWrite, cacheWrite1h: Math.min(hour, cacheWrite), output },
         { fast: usage.speed === "fast" },
       ),

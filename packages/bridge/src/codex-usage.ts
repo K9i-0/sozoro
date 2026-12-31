@@ -83,6 +83,7 @@ export class CodexUsageTracker {
       this.usd = cost === undefined || this.usd === undefined ? undefined : this.usd + cost;
       if (!aggregate) {
         this.onUsed?.({
+          model,
           inputTokens: Math.max(0, added.input - added.cachedInput),
           cachedInputTokens: added.cachedInput,
           outputTokens: added.output,

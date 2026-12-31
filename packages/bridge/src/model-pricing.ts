@@ -96,8 +96,12 @@ const PRICES: Readonly<Record<string, ModelPrice>> = {
 /** Antigravity's model ids end in the thinking level, which has no price of its own. */
 const THINKING_LEVEL = /-(?:minimal|low|medium|high|xhigh|max)$/;
 
+export function withoutThinkingLevel(model: string): string {
+  return model.replace(THINKING_LEVEL, "");
+}
+
 function priceOf(model: string): ModelPrice | undefined {
-  for (const id of [model, model.replace(THINKING_LEVEL, "")]) {
+  for (const id of [model, withoutThinkingLevel(model)]) {
     if (Object.hasOwn(PRICES, id)) return PRICES[id];
   }
   return undefined;

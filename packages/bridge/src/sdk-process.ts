@@ -1058,33 +1058,52 @@ export interface SdkProcessEvents {
   token_usage: [TokenUsageRecord];
 }
 
-type UsageTotals = Required<TokenUsageRecord>;
+type Totals = Required<Omit<TokenUsageRecord, "model" | "models">>;
 
-/** All models of a session, sub-agents included. */
+/** Of a session, sub-agents included. */
+interface UsageTotals extends Totals {
+  /** By the name Claude Code lists them under. */
+  models: Map<string, Totals & { model: string }>;
+}
+
 function usageTotals(models: unknown, usd: unknown): UsageTotals | undefined {
   if (typeof models !== "object" || models === null) return undefined;
-  const sum: UsageTotals = {
-    inputTokens: 0,
-    cachedInputTokens: 0,
-    outputTokens: 0,
-    usd: typeof usd === "number" && Number.isFinite(usd) ? usd : 0,
-  };
   const count = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value) ? value : 0;
-  for (const model of Object.values(models) as Array<Record<string, unknown> | undefined>) {
-    sum.inputTokens += count(model?.inputTokens) + count(model?.cacheCreationInputTokens);
-    sum.cachedInputTokens += count(model?.cacheReadInputTokens);
-    sum.outputTokens += count(model?.outputTokens);
+  const sum: UsageTotals = { ...NO_USAGE, usd: count(usd), models: new Map() };
+  for (const [name, used] of Object.entries(models as Record<string, Record<string, unknown> | undefined>)) {
+    const model = {
+      // The name can be an alias, or end in the size of the context window.
+      model: typeof used?.canonicalModel === "string" ? used.canonicalModel : name,
+      inputTokens: count(used?.inputTokens) + count(used?.cacheCreationInputTokens),
+      cachedInputTokens: count(used?.cacheReadInputTokens),
+      outputTokens: count(used?.outputTokens),
+      usd: count(used?.costUSD),
+    };
+    sum.models.set(name, model);
+    sum.inputTokens += model.inputTokens;
+    sum.cachedInputTokens += model.cachedInputTokens;
+    sum.outputTokens += model.outputTokens;
   }
   return sum;
 }
 
-const allTokens = (usage: UsageTotals): number =>
+const allTokens = (usage: Totals): number =>
   usage.inputTokens + usage.cachedInputTokens + usage.outputTokens;
 
 const NO_USAGE: UsageTotals = {
-  inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: 0,
+  inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: 0, models: new Map(),
 };
+
+function addedUsage(now: Totals, before: Totals): Omit<Totals, "usd"> & { usd?: number } {
+  const usd = now.usd - before.usd;
+  return {
+    inputTokens: Math.max(0, now.inputTokens - before.inputTokens),
+    cachedInputTokens: Math.max(0, now.cachedInputTokens - before.cachedInputTokens),
+    outputTokens: Math.max(0, now.outputTokens - before.outputTokens),
+    ...(usd > 0 ? { usd } : {}),
+  };
+}
 
 interface PendingPermission {
   resolve: (result: PermissionResult) => void;
@@ -2739,12 +2758,11 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     if (!before) return;
     // Less than before: /clear started the totals again.
     const from = allTokens(total) < allTokens(before) ? NO_USAGE : before;
-    const usd = total.usd - from.usd;
     this.emit("token_usage", {
-      inputTokens: Math.max(0, total.inputTokens - from.inputTokens),
-      cachedInputTokens: Math.max(0, total.cachedInputTokens - from.cachedInputTokens),
-      outputTokens: Math.max(0, total.outputTokens - from.outputTokens),
-      ...(usd > 0 ? { usd } : {}),
+      ...addedUsage(total, from),
+      models: [...total.models]
+        .map(([name, now]) => ({ model: now.model, ...addedUsage(now, from.models.get(name) ?? NO_USAGE) }))
+        .filter((used) => used.usd || used.inputTokens + used.cachedInputTokens + used.outputTokens > 0),
     });
   }
 

@@ -743,6 +743,7 @@ describe("CodexProcess (app-server)", () => {
     notify("child-2", 9_500, 500);
     notify("stranger", 7_000, 7_000);
     expect(used).toEqual([1_000, 2_000, 500].map((inputTokens) => ({
+      model: "gpt-6.2-sol",
       inputTokens, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(inputTokens * 2 / 1e6, 9),
     })));
   });
