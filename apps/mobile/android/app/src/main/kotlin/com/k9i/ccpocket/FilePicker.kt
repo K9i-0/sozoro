@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -97,7 +98,7 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
         val safeName = name?.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_")
             ?.trimEnd('.', ' ')?.ifBlank { null } ?: "file"
         if (!folder.mkdirs()) throw IOException("No room for the picked file")
-        val target = File(folder, safeName)
+        val target = File(folder, withMediaExtension(safeName, resolver.getType(uri)))
         val input = resolver.openInputStream(uri) ?: throw IOException("The file cannot be read")
         input.use { source ->
             target.outputStream().use { sink ->
@@ -117,11 +118,21 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
         return null
     }
 
+    /** The app tells PDF, audio and video by the extension, which can be missing. */
+    private fun withMediaExtension(name: String, type: String?): String {
+        if (type == null || !MEDIA_TYPE.matches(type)) return name
+        val types = MimeTypeMap.getSingleton()
+        if (types.hasExtension(name.substringAfterLast('.', "").lowercase())) return name
+        val extension = types.getExtensionFromMimeType(type) ?: return name
+        return "$name.$extension"
+    }
+
     // Shared, because the Flutter engine can outlive the activity. A recreated
     // activity then gets the result for the call the first one received.
     companion object {
         const val CHANNEL = "ccpocket/file_picker"
         private const val REQUEST_CODE = 0x5F11
+        private val MEDIA_TYPE = Regex("application/pdf|(audio|video)/.+")
         private val executor = Executors.newSingleThreadExecutor()
         private val main = Handler(Looper.getMainLooper())
         private var pending: MethodChannel.Result? = null
