@@ -7057,6 +7057,38 @@ class AppLocalizationsJa extends AppLocalizations {
   String get usageDetailsCost => 'コスト';
 
   @override
+  String get tokenUsageTitle => 'Sozoroで使ったトークン';
+
+  @override
+  String get tokenUsageToday => '今日';
+
+  @override
+  String get tokenUsageThisWeek => '今週';
+
+  @override
+  String get tokenUsageThisMonth => '今月';
+
+  @override
+  String tokenUsageTokens(String count) {
+    return '$countトークン';
+  }
+
+  @override
+  String tokenUsageCached(String percent) {
+    return 'うちキャッシュ読み取り $percent';
+  }
+
+  @override
+  String get tokenUsageEmpty => '記録はこれから始まります。次のターンからここに表示されます。';
+
+  @override
+  String get tokenUsageNote =>
+      '金額はAPIの標準価格で換算した目安で、請求額ではありません。このBridge経由の分だけを数えています。';
+
+  @override
+  String get tokenUsageUnpriced => '価格が分からないモデルの分は、金額に含まれていません。';
+
+  @override
   String get usageDetailsEstimatedCost => '推定コスト';
 
   @override

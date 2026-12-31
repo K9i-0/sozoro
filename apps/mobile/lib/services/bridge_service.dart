@@ -98,6 +98,8 @@ class BridgeService implements BridgeServiceBase {
   final _debugBundleController =
       StreamController<DebugBundleMessage>.broadcast();
   final _usageController = StreamController<UsageResultMessage>.broadcast();
+  final _tokenUsageController =
+      StreamController<TokenUsageResultMessage>.broadcast();
   final _recordingListController =
       StreamController<RecordingListMessage>.broadcast();
   final _recordingContentController =
@@ -1010,6 +1012,8 @@ class BridgeService implements BridgeServiceBase {
       _offlinePendingActionsController.stream;
   Stream<DebugBundleMessage> get debugBundles => _debugBundleController.stream;
   Stream<UsageResultMessage> get usageResults => _usageController.stream;
+  Stream<TokenUsageResultMessage> get tokenUsageResults =>
+      _tokenUsageController.stream;
   Stream<RecordingListMessage> get recordingList =>
       _recordingListController.stream;
   Stream<RecordingContentMessage> get recordingContent =>
@@ -1769,6 +1773,8 @@ class BridgeService implements BridgeServiceBase {
                 _debugBundleController.add(msg);
               case UsageResultMessage():
                 _publishUsage(msg);
+              case TokenUsageResultMessage():
+                _tokenUsageController.add(msg);
               case ProviderCatalogMessage():
                 _receiveProviderCatalog(msg);
               case RecordingListMessage():
@@ -5191,6 +5197,13 @@ class BridgeService implements BridgeServiceBase {
     );
   }
 
+  /// Answered through [tokenUsageResults]. An older Bridge is not asked.
+  void requestTokenUsage() {
+    if (isConnected && _protocolCapabilities.contains('token_usage_v1')) {
+      send(ClientMessage.getTokenUsage());
+    }
+  }
+
   /// Reading the usage of an opt-in CLI starts it, so it is asked for only
   /// while that CLI is turned on. A Bridge that cannot read it leaves it out.
   void requestUsage({bool refreshAntigravity = false}) {
@@ -6832,6 +6845,7 @@ class BridgeService implements BridgeServiceBase {
     _offlinePendingActionsController.close();
     _debugBundleController.close();
     _usageController.close();
+    _tokenUsageController.close();
     _providerCatalogController.close();
     _backupResultController.close();
     _restoreResultController.close();

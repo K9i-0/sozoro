@@ -7101,6 +7101,38 @@ class AppLocalizationsKo extends AppLocalizations {
   String get usageDetailsCost => '비용';
 
   @override
+  String get tokenUsageTitle => 'Sozoro에서 사용한 토큰';
+
+  @override
+  String get tokenUsageToday => '오늘';
+
+  @override
+  String get tokenUsageThisWeek => '이번 주';
+
+  @override
+  String get tokenUsageThisMonth => '이번 달';
+
+  @override
+  String tokenUsageTokens(String count) {
+    return '$count 토큰';
+  }
+
+  @override
+  String tokenUsageCached(String percent) {
+    return '이 중 캐시 읽기 $percent';
+  }
+
+  @override
+  String get tokenUsageEmpty => '지금부터 기록합니다. 다음 턴부터 여기에 표시됩니다.';
+
+  @override
+  String get tokenUsageNote =>
+      '금액은 API 표준 가격으로 환산한 추정치이며 청구 금액이 아닙니다. 이 Bridge를 통한 사용량만 집계합니다.';
+
+  @override
+  String get tokenUsageUnpriced => '가격을 알 수 없는 모델의 사용량은 금액에 포함되지 않습니다.';
+
+  @override
   String get usageDetailsEstimatedCost => '추정 비용';
 
   @override

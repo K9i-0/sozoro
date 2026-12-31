@@ -457,6 +457,7 @@ class ServerMessageWidget extends StatelessWidget {
       GoalStateMessage() => const SizedBox.shrink(),
       CodexRecoveryStateMessage() => const SizedBox.shrink(),
       UsageResultMessage() => const SizedBox.shrink(),
+      TokenUsageResultMessage() => const SizedBox.shrink(),
       WorkerPolicyResultMessage() => const SizedBox.shrink(),
       WorkerPolicyUpdatedMessage() => const SizedBox.shrink(),
       ProviderCatalogMessage() => const SizedBox.shrink(),

@@ -2166,6 +2166,7 @@ sealed class ServerMessage {
             : null,
         error: json['error'] as String?,
       ),
+      'token_usage_result' => TokenUsageResultMessage.fromJson(json),
       'usage_result' => UsageResultMessage(
         providers: (json['providers'] as List)
             .map((p) => UsageInfo.fromJson(p as Map<String, dynamic>))
@@ -5512,6 +5513,81 @@ class UsageResultMessage implements ServerMessage {
   const UsageResultMessage({required this.providers});
 }
 
+/// Tokens used through the Bridge. None is counted twice.
+class TokenUsageTotals {
+  /// Without [cachedInputTokens].
+  final int inputTokens;
+  final int cachedInputTokens;
+  final int outputTokens;
+
+  /// At the list prices of the API; not a charge.
+  final double usd;
+
+  /// Some tokens had no known price, so [usd] is too low.
+  final bool unpriced;
+
+  const TokenUsageTotals({
+    this.inputTokens = 0,
+    this.cachedInputTokens = 0,
+    this.outputTokens = 0,
+    this.usd = 0,
+    this.unpriced = false,
+  });
+
+  factory TokenUsageTotals.fromJson(Map<String, dynamic> json) =>
+      TokenUsageTotals(
+        inputTokens: (json['inputTokens'] as num?)?.toInt() ?? 0,
+        cachedInputTokens: (json['cachedInputTokens'] as num?)?.toInt() ?? 0,
+        outputTokens: (json['outputTokens'] as num?)?.toInt() ?? 0,
+        usd: (json['usd'] as num?)?.toDouble() ?? 0,
+        unpriced: json['unpriced'] == true,
+      );
+
+  int get tokens => inputTokens + cachedInputTokens + outputTokens;
+
+  TokenUsageTotals operator +(TokenUsageTotals other) => TokenUsageTotals(
+    inputTokens: inputTokens + other.inputTokens,
+    cachedInputTokens: cachedInputTokens + other.cachedInputTokens,
+    outputTokens: outputTokens + other.outputTokens,
+    usd: usd + other.usd,
+    unpriced: unpriced || other.unpriced,
+  );
+}
+
+/// Tokens used through the Bridge per day. Dates are in the time zone of the
+/// Bridge, held as midnight UTC. Days without usage are left out.
+class TokenUsageResultMessage implements ServerMessage {
+  final DateTime today;
+  final Map<DateTime, Map<Provider, TokenUsageTotals>> days;
+
+  const TokenUsageResultMessage({required this.today, required this.days});
+
+  factory TokenUsageResultMessage.fromJson(Map<String, dynamic> json) {
+    final now = DateTime.now();
+    return TokenUsageResultMessage(
+      today:
+          _parseDay(json['today']) ??
+          DateTime.utc(now.year, now.month, now.day),
+      days: {
+        for (final day in (json['days'] as List? ?? const []).whereType<Map>())
+          if (_parseDay(day['date']) case final date?)
+            date: {
+              for (final MapEntry(:key, :value)
+                  in (day['providers'] as Map? ?? const {}).entries)
+                if ((Provider.fromValue('$key'), value) case (
+                  final provider?,
+                  final Map totals,
+                ))
+                  provider: TokenUsageTotals.fromJson(totals.cast()),
+            },
+      },
+    );
+  }
+
+  static DateTime? _parseDay(Object? value) =>
+      value is String ? DateTime.tryParse('${value}T00:00:00Z') : null;
+}
+
 class WorkerPolicyResultMessage implements ServerMessage {
   final String? requestId;
   final Map<String, dynamic> policy;
@@ -8752,6 +8828,9 @@ class ClientMessage {
     if (refreshAntigravity) 'refreshAntigravity': true,
     if (includeProviders.isNotEmpty) 'includeProviders': includeProviders,
   });
+
+  factory ClientMessage.getTokenUsage() =>
+      ClientMessage._({'type': 'get_token_usage'});
 
   factory ClientMessage.getWorkerPolicy({String? requestId}) =>
       ClientMessage._({'type': 'get_worker_policy', 'requestId': ?requestId});

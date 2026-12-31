@@ -7335,6 +7335,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usageDetailsCost => 'Cost';
 
   @override
+  String get tokenUsageTitle => 'Tokens used with Sozoro';
+
+  @override
+  String get tokenUsageToday => 'Today';
+
+  @override
+  String get tokenUsageThisWeek => 'This week';
+
+  @override
+  String get tokenUsageThisMonth => 'This month';
+
+  @override
+  String tokenUsageTokens(String count) {
+    return '$count tokens';
+  }
+
+  @override
+  String tokenUsageCached(String percent) {
+    return '$percent of them read from the cache';
+  }
+
+  @override
+  String get tokenUsageEmpty =>
+      'Recording starts now. Your next turn will show up here.';
+
+  @override
+  String get tokenUsageNote =>
+      'Cost is an estimate at API list prices, not a charge. Counts what ran through this Bridge.';
+
+  @override
+  String get tokenUsageUnpriced =>
+      'Tokens of models without a known price are not in the cost.';
+
+  @override
   String get usageDetailsEstimatedCost => 'Estimated cost';
 
   @override

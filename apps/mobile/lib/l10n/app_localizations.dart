@@ -13049,6 +13049,60 @@ abstract class AppLocalizations {
   /// **'コスト'**
   String get usageDetailsCost;
 
+  /// No description provided for @tokenUsageTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'Sozoroで使ったトークン'**
+  String get tokenUsageTitle;
+
+  /// No description provided for @tokenUsageToday.
+  ///
+  /// In ja, this message translates to:
+  /// **'今日'**
+  String get tokenUsageToday;
+
+  /// No description provided for @tokenUsageThisWeek.
+  ///
+  /// In ja, this message translates to:
+  /// **'今週'**
+  String get tokenUsageThisWeek;
+
+  /// No description provided for @tokenUsageThisMonth.
+  ///
+  /// In ja, this message translates to:
+  /// **'今月'**
+  String get tokenUsageThisMonth;
+
+  /// No description provided for @tokenUsageTokens.
+  ///
+  /// In ja, this message translates to:
+  /// **'{count}トークン'**
+  String tokenUsageTokens(String count);
+
+  /// No description provided for @tokenUsageCached.
+  ///
+  /// In ja, this message translates to:
+  /// **'うちキャッシュ読み取り {percent}'**
+  String tokenUsageCached(String percent);
+
+  /// No description provided for @tokenUsageEmpty.
+  ///
+  /// In ja, this message translates to:
+  /// **'記録はこれから始まります。次のターンからここに表示されます。'**
+  String get tokenUsageEmpty;
+
+  /// No description provided for @tokenUsageNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'金額はAPIの標準価格で換算した目安で、請求額ではありません。このBridge経由の分だけを数えています。'**
+  String get tokenUsageNote;
+
+  /// No description provided for @tokenUsageUnpriced.
+  ///
+  /// In ja, this message translates to:
+  /// **'価格が分からないモデルの分は、金額に含まれていません。'**
+  String get tokenUsageUnpriced;
+
   /// No description provided for @usageDetailsEstimatedCost.
   ///
   /// In ja, this message translates to:

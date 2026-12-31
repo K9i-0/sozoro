@@ -14,6 +14,7 @@ import '../../../theme/usage_level_color.dart';
 import '../models/usage_pace.dart';
 import '../state/settings_cubit.dart';
 import '../state/settings_state.dart';
+import 'token_usage_card.dart';
 import 'usage_summary_items_bottom_sheet.dart';
 import 'usage_visibility_bottom_sheet.dart';
 
@@ -121,6 +122,7 @@ class _UsageSectionState extends State<UsageSection> {
     // person taps refresh; otherwise the Bridge returns its last reading.
     widget.bridgeService.requestUsage(refreshAntigravity: force);
     widget.bridgeService.requestAntigravityCatalog();
+    if (force) widget.bridgeService.requestTokenUsage();
   }
 
   @override
@@ -358,6 +360,10 @@ class _UsageSectionState extends State<UsageSection> {
             ),
           ),
         ],
+        TokenUsageCard(
+          bridgeService: widget.bridgeService,
+          embedded: widget.embedded,
+        ),
       ],
     );
   }

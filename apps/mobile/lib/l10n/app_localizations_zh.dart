@@ -6969,6 +6969,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usageDetailsCost => '费用';
 
   @override
+  String get tokenUsageTitle => '通过 Sozoro 使用的令牌';
+
+  @override
+  String get tokenUsageToday => '今天';
+
+  @override
+  String get tokenUsageThisWeek => '本周';
+
+  @override
+  String get tokenUsageThisMonth => '本月';
+
+  @override
+  String tokenUsageTokens(String count) {
+    return '$count 令牌';
+  }
+
+  @override
+  String tokenUsageCached(String percent) {
+    return '其中缓存读取 $percent';
+  }
+
+  @override
+  String get tokenUsageEmpty => '从现在开始记录，下一轮对话起将显示在这里。';
+
+  @override
+  String get tokenUsageNote => '金额按 API 标准价格估算，并非实际收费。仅统计通过此 Bridge 的用量。';
+
+  @override
+  String get tokenUsageUnpriced => '价格未知的模型用量未计入金额。';
+
+  @override
   String get usageDetailsEstimatedCost => '估算费用';
 
   @override
