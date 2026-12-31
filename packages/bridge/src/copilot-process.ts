@@ -744,7 +744,7 @@ export class CopilotProcess
     }).catch(() => {});
   }
 
-  /** Copilot reports its tokens only rounded, so the day gets the amount alone. */
+  /** The amount alone: the tokens are recorded as each turn ends. */
   private recordCredits(total: number): void {
     const added = total - (this.recordedCredits ?? total);
     this.recordedCredits = total;
@@ -758,11 +758,13 @@ export class CopilotProcess
   private async runCommand(command: string): Promise<string> {
     this.commandOutput = "";
     try {
-      await this.request(
+      const result = await this.request(
         "session/prompt",
         { sessionId: this._sessionId, prompt: promptBlocks({ text: command }) },
         COMMAND_TIMEOUT_MS,
       );
+      // It uses none itself, but knows those of a turn that failed.
+      this.takeTokens(result);
       return this.commandOutput.trim();
     } finally {
       this.commandOutput = undefined;
@@ -1068,15 +1070,7 @@ export class CopilotProcess
     if (this.contextUsageDirty) this.emitSettings();
     // Also for a turn that is reported as interrupted: when the stop came too
     // late, its tokens would otherwise be counted for the next one.
-    const usage = isRecord(result.usage) ? result.usage : {};
-    const allInputTokens = this.tokensOfTurn(usage, "inputTokens");
-    const cachedInputTokens = this.tokensOfTurn(usage, "cachedReadTokens");
-    const outputTokens = this.tokensOfTurn(usage, "outputTokens");
-    const thoughtTokens = this.tokensOfTurn(usage, "thoughtTokens");
-    // Copilot's input includes what came from the cache; clients add the two.
-    const inputTokens = allInputTokens === undefined
-      ? undefined
-      : Math.max(0, allInputTokens - (cachedInputTokens ?? 0));
+    const { inputTokens, cachedInputTokens, outputTokens, thoughtTokens } = this.takeTokens(result);
     if (err && !cancelled) {
       this.emitMessage({
         type: "result",
@@ -1115,6 +1109,30 @@ export class CopilotProcess
     this.emit("input_ready");
     this.storeName();
     this.scheduleAiCredits();
+  }
+
+  /** The tokens since the last answer, which are recorded for the day too. */
+  private takeTokens(result: JsonObject) {
+    const usage = isRecord(result.usage) ? result.usage : {};
+    const allInputTokens = this.tokensOfTurn(usage, "inputTokens");
+    const cachedInputTokens = this.tokensOfTurn(usage, "cachedReadTokens");
+    const outputTokens = this.tokensOfTurn(usage, "outputTokens");
+    const thoughtTokens = this.tokensOfTurn(usage, "thoughtTokens");
+    // Copilot's input includes what came from the cache; clients add the two.
+    const inputTokens = allInputTokens === undefined
+      ? undefined
+      : Math.max(0, allInputTokens - (cachedInputTokens ?? 0));
+    if (allInputTokens || outputTokens) {
+      // The amount follows from `/usage`, see recordCredits.
+      this.emit("token_usage", {
+        inputTokens: inputTokens ?? 0,
+        cachedInputTokens: cachedInputTokens ?? 0,
+        // Includes reasoning.
+        outputTokens: outputTokens ?? 0,
+        usd: 0,
+      });
+    }
+    return { inputTokens, cachedInputTokens, outputTokens, thoughtTokens };
   }
 
   /** Copilot counts from the start of its process; clients show one turn. */
