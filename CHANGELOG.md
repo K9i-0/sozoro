@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.256.0] - 2026-12-31
+
+### Added
+
+- Attach files of any type to a chat with any AI tool, up to 10 per message and 512 MB each. They are kept outside the project on the computer for 30 days, and the agent opens them with its own tools. Requires Bridge 1.172.0 or later (#430).
+- Open the conversation of a sub-agent. Requires Bridge 1.172.0 or later (#431).
+- Count the tokens of GitHub Copilot on the Usage screen. Requires Bridge 1.172.0 or later (#429).
+
+### Changed
+
+- Updated `expectedBridgeVersion` to `1.172.0`.
+
+### Fixed
+
+- Keep only the typed text in the prompt history, without the attached issues, pull requests, diffs, and media feedback.
+- Android: remove the empty space of a closed keyboard after returning to the app (#432).
+
 ## [1.255.0] - 2026-12-31
 
 ### Added
