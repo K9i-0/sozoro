@@ -63,6 +63,8 @@ class FakeCopilot extends AcpTransport {
   commands: string[] = [];
   /** The cost in the answer to `/usage`. */
   credits = "0 AI Credits";
+  /** The token totals every answer repeats, also that to `/usage`. */
+  totals: Json | undefined;
   /** Folders `/add-dir` can open. */
   folders: string[] = [];
 
@@ -145,7 +147,7 @@ class FakeCopilot extends AcpTransport {
     }
     if (text === "/usage" && this.commands.includes("usage")) {
       this.say(`Session Usage\n\nChanges:   +0 -0\nRequests:  ${this.credits} (5s)\nTokens:    input 16.5k, output 5`);
-      return { stopReason: "end_turn" };
+      return { stopReason: "end_turn", usage: this.totals };
     }
     const folder = /^\/add-dir "(.*)"$/.exec(text)?.[1];
     if (folder === undefined) return undefined;
@@ -1347,23 +1349,31 @@ describe("turns", () => {
 
   it("does not count a turn that was stopped too late for the next one", async () => {
     const { agent, proc, of } = await started();
+    const used: unknown[] = [];
+    proc.on("token_usage", (record) => used.push(record));
     const turn = async (total: number, stop = false) => {
       proc.sendInput("go");
       if (stop) proc.interrupt();
       agent.endTurn({
         stopReason: "end_turn",
-        usage: { inputTokens: total * 2, outputTokens: total, cachedReadTokens: total, thoughtTokens: total },
+        usage: { inputTokens: total * 5, outputTokens: total * 2, cachedReadTokens: total * 4, thoughtTokens: total },
       });
       await flush();
     };
     await turn(100);
     await turn(180, true);
     await turn(215);
+    await turn(215, true);
     expect(of("result").map((m) => [m.subtype, m.inputTokens, m.outputTokens, m.cachedInputTokens, m.thoughtTokens])).toEqual([
-      ["success", 100, 100, 100, 100],
+      ["success", 100, 200, 400, 100],
       ["interrupted", undefined, undefined, undefined, undefined],
-      ["success", 35, 35, 35, 35],
+      ["success", 35, 70, 140, 35],
+      ["interrupted", undefined, undefined, undefined, undefined],
     ]);
+    // The day counts the stopped turn too, and nothing twice.
+    expect(used).toEqual([100, 80, 35].map((tokens) => ({
+      inputTokens: tokens, cachedInputTokens: tokens * 4, outputTokens: tokens * 2, usd: 0,
+    })));
   });
 
   it("hides status lines that repeat what the chat shows, and keeps the others", async () => {
@@ -2276,6 +2286,29 @@ describe("credits", () => {
     expect(used).toEqual([{
       inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(12.3488),
     }]);
+  });
+
+  it("finds the tokens of a failed turn there, and counts them once", async () => {
+    const { proc, agent, of } = await started(undefined, counting("1"));
+    const used: Json[] = [];
+    proc.on("token_usage", (record) => { if (!record.usd) used.push(record); });
+    proc.sendInput("one");
+    agent.totals = { inputTokens: 50, cachedReadTokens: 40, outputTokens: 5 };
+    agent.emit("message", {
+      jsonrpc: "2.0", id: agent.sent("session/prompt").at(-1)!.id, error: { code: -32603, message: "Lost connection" },
+    });
+    await flush();
+    await flush();
+    expect(agent.prompts()).toEqual(["one", "/usage"]);
+    expect(used).toEqual([{ inputTokens: 10, cachedInputTokens: 40, outputTokens: 5, usd: 0 }]);
+    proc.sendInput("two");
+    agent.totals = { inputTokens: 80, cachedReadTokens: 60, outputTokens: 7 };
+    agent.endTurn({ stopReason: "end_turn", usage: agent.totals });
+    await flush();
+    await flush();
+    expect(used.slice(1)).toEqual([{ inputTokens: 10, cachedInputTokens: 20, outputTokens: 2, usd: 0 }]);
+    // The chat shows the second turn without those of the first.
+    expect(of("result").at(-1)).toMatchObject({ inputTokens: 10, cachedInputTokens: 20, outputTokens: 2 });
   });
 
   it("reads them once when a conversation is resumed", async () => {

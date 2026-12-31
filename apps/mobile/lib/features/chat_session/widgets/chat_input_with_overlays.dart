@@ -1103,11 +1103,12 @@ class ChatInputWithOverlays extends HookWidget {
 
         onGoToLatest();
 
-        // Record prompt in history (skip auto-generated fallback text)
-        if (finalText.isNotEmpty) {
+        // Record only what the user typed: attached Issue / PR URLs, diffs and
+        // media feedback belong to this message, not to a reusable prompt.
+        if (text.isNotEmpty) {
           final projectPath = cubit.state.projectPath ?? '';
           context.read<PromptHistoryService>().recordPrompt(
-            finalText,
+            text,
             projectPath: projectPath,
             workspace: workspace,
             bridgeService: context.read<BridgeService>(),

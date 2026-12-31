@@ -69,6 +69,7 @@ bash scripts/mutation-bridge.sh src/parser.ts:100-250   # 行範囲を絞る
 - テストファイルはソースと同じディレクトリに `<module>.test.ts` として配置
   - 例: `src/parser.ts` → `src/parser.test.ts`
 - vitest.config.ts の include パターン: `src/**/*.test.ts`
+- `HOME` / `USERPROFILE` は `vitest.global-setup.ts` が一時フォルダへ差し替え、終了時に消す。テストは開発者の `~/.ccpocket` や `~/.claude` を読み書きしない
 
 ### import
 

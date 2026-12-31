@@ -11,7 +11,7 @@ Bridge 経由で使ったトークン数と、APIの標準価格に換算した�
 | Claude | 結果の `modelUsage` と `total_cost_usd`（会話の累計）の増分。サブエージェントを含む | 結果を返す前に停止したターン |
 | Codex | `thread/tokenUsage/updated` の増分。サブエージェントのスレッドも同じ通知で数える | 他のクライアントのスレッド |
 | Antigravity | `session/prompt` の `usage` | `usage` を返さないターン |
-| Copilot | `/usage` の AI credits の増分。金額だけ | トークン数（丸めた値しか取れない） |
+| Copilot | トークン数は `session/prompt` の `usage`（プロセス起動からの累計）の増分。金額は `/usage` の AI credits の増分 | Copilot 自身が累計に入れないトークン数（途中で止めたターンなど）。エラーで終わったターンの分は、直後の `/usage` か次のターンの結果から拾う |
 
 - 再開した会話の、再開前の分は数えない。
 - コミットメッセージの生成など、セッションの外の呼び出しは含まない。

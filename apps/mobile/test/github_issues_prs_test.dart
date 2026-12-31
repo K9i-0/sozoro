@@ -41,6 +41,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_screen/helpers/chat_test_helpers.dart' as helpers;
 
+/// Keeps the prompts the composer adds to the history.
+class _PromptHistory extends PromptHistoryService {
+  _PromptHistory() : super(DatabaseService());
+
+  final recorded = <String>[];
+
+  @override
+  Future<void> recordPrompt(
+    String text, {
+    String projectPath = '',
+    SessionWorkspaceInfo? workspace,
+    BridgeService? bridgeService,
+    String? sessionId,
+  }) async => recorded.add(text);
+}
+
 /// Records what the app sends and lets a test answer by hand.
 class _Bridge extends BridgeService {
   final responses = StreamController<ServerMessage>.broadcast(sync: true);
@@ -979,6 +995,7 @@ void main() {
     late helpers.MockBridgeService service;
     late StreamingStateCubit streaming;
     late TextEditingController input;
+    late _PromptHistory history;
 
     const first = GitHubSelectedItem(
       number: 342,
@@ -999,6 +1016,7 @@ void main() {
       service = helpers.MockBridgeService();
       streaming = StreamingStateCubit();
       input = TextEditingController();
+      history = _PromptHistory();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             const MethodChannel('ccpocket/native_paste_bridge'),
@@ -1035,9 +1053,7 @@ void main() {
             providers: [
               RepositoryProvider<BridgeService>.value(value: service),
               RepositoryProvider<DraftService>.value(value: drafts),
-              RepositoryProvider<PromptHistoryService>.value(
-                value: PromptHistoryService(DatabaseService()),
-              ),
+              RepositoryProvider<PromptHistoryService>.value(value: history),
             ],
             child: MultiBlocProvider(
               providers: [
@@ -1123,6 +1139,7 @@ void main() {
             'https://github.com/owner/app/pull/342\n'
             'https://github.com/owner/app/issues/327',
       ]);
+      expect(history.recorded, ['/review these']);
       expect(drafts.githubSelection.items('s1'), isEmpty);
       expect(input.text, isEmpty);
     });
@@ -1136,6 +1153,7 @@ void main() {
       await tapSend(tester);
 
       expect(sentTexts(), ['https://github.com/owner/app/pull/342']);
+      expect(history.recorded, isEmpty);
       expect(drafts.githubSelection.items('s1'), isEmpty);
     });
 
