@@ -818,6 +818,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsInterruptTarget =>
       _protocolCapabilities.contains('interrupt_target_v1');
 
+  /// Bridge sends the conversation of a sub-agent (`get_subagent_transcript`).
+  bool get supportsSubagentTranscript =>
+      _protocolCapabilities.contains('subagent_transcript_v1');
+
   String? projectRequestIdForWire(String requestId) =>
       supportsProjectRequestCorrelation ? requestId : null;
 

@@ -4,7 +4,15 @@ import '../../../models/messages.dart';
 
 part 'session_transcript_state.freezed.dart';
 
-enum SessionTranscriptStatus { loading, loaded, failed, bridgeUpdateRequired }
+enum SessionTranscriptStatus {
+  loading,
+  loaded,
+  failed,
+  bridgeUpdateRequired,
+
+  /// A sub-agent the Bridge does not know, or not yet.
+  subagentNotFound,
+}
 
 /// Read-only transcript pages loaded from the Bridge, oldest first.
 @freezed

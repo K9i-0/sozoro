@@ -4094,6 +4094,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transcriptBridgeUpdate => '需要更新 Bridge 才能查看之前的消息。';
 
   @override
+  String get subagentTitle => '子代理';
+
+  @override
+  String get subagentNotFound => '此子代理的对话暂不可用。';
+
+  @override
+  String get subagentBridgeUpdate => '请更新 Bridge 以查看子代理。';
+
+  @override
   String get githubIssuesAndPrs => 'Issue / PR';
 
   @override

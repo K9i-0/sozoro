@@ -4170,6 +4170,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get transcriptBridgeUpdate => '이전 대화를 보려면 Bridge를 업데이트해야 합니다.';
 
   @override
+  String get subagentTitle => '서브에이전트';
+
+  @override
+  String get subagentNotFound => '이 서브에이전트의 대화는 아직 볼 수 없습니다.';
+
+  @override
+  String get subagentBridgeUpdate => '서브에이전트를 보려면 Bridge를 업데이트하세요.';
+
+  @override
   String get githubIssuesAndPrs => '이슈 / PR';
 
   @override
