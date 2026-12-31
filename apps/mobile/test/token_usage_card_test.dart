@@ -193,9 +193,20 @@ void main() {
       expect(find.text(r'≈$0.40'), findsOneWidget);
       expect(find.text('Model not recorded'), findsOneWidget);
 
+      // Interrupt the first transition. The final label and cost should
+      // already occupy their settled positions while fading in.
+      await tester.tap(find.text('This week'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
       await tester.tap(find.text('This month'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(find.text('11.1K tokens'), findsOneWidget);
+      final cost = find.byKey(const ValueKey('token_usage_cost'));
+      final costPosition = tester.getTopLeft(cost);
       await tester.pumpAndSettle();
       expect(find.text('11.1K tokens'), findsOneWidget);
+      expect(tester.getTopLeft(cost), costPosition);
       expect(find.byKey(const ValueKey('token_usage_codex')), findsOneWidget);
       expect(find.textContaining('without a known price'), findsOneWidget);
       // It stays open for the other period.

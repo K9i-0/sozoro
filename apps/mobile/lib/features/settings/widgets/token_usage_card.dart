@@ -70,6 +70,9 @@ class _TokenUsageCardState extends State<TokenUsageCard> {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 600);
+    final summaryDuration = duration == Duration.zero
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: cs.onSurfaceVariant,
     );
@@ -101,39 +104,56 @@ class _TokenUsageCardState extends State<TokenUsageCard> {
           ),
         ),
         const SizedBox(height: 14),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.end,
-          spacing: 12,
-          children: [
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: total.tokens.toDouble()),
-              duration: duration,
-              curve: Curves.easeOutCubic,
-              builder: (_, value, _) => Text(
-                l.tokenUsageTokens(formatTokens(value.round(), locale)),
-                key: const ValueKey('token_usage_total'),
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+        // Lay out the final compact units once. Counting through intermediate
+        // values can push the cost onto another line and back mid-transition.
+        AnimatedSize(
+          alignment: AlignmentDirectional.topStart,
+          duration: summaryDuration,
+          curve: Curves.easeOutCubic,
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(_period),
+            tween: Tween(begin: 0, end: 1),
+            duration: summaryDuration,
+            curve: Curves.easeOut,
+            builder: (_, opacity, child) =>
+                Opacity(opacity: opacity, child: child),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      l.tokenUsageTokens(formatTokens(total.tokens, locale)),
+                      key: const ValueKey('token_usage_total'),
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (total.usd > 0)
+                      Text(
+                        formatUsd(total.usd, locale),
+                        key: const ValueKey('token_usage_cost'),
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          color: cs.primary,
+                        ),
+                      ),
+                  ],
                 ),
-              ),
+                if (total.tokens > 0)
+                  Text(
+                    l.tokenUsageCached(
+                      NumberFormat.percentPattern(locale)
+                          .format(total.cachedInputTokens / total.tokens),
+                    ),
+                    style: muted,
+                  ),
+              ],
             ),
-            if (total.usd > 0)
-              Text(
-                formatUsd(total.usd, locale),
-                key: const ValueKey('token_usage_cost'),
-                style: theme.textTheme.titleLarge?.copyWith(color: cs.primary),
-              ),
-          ],
-        ),
-        if (total.tokens > 0)
-          Text(
-            l.tokenUsageCached(
-              NumberFormat.percentPattern(locale)
-                  .format(total.cachedInputTokens / total.tokens),
-            ),
-            style: muted,
           ),
+        ),
         const SizedBox(height: 14),
         ExcludeSemantics(
           // The bars grow; what is below must not move.
