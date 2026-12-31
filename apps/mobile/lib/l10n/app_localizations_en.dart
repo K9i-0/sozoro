@@ -4304,6 +4304,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Update Bridge to view earlier messages.';
 
   @override
+  String get subagentTitle => 'Sub-agent';
+
+  @override
+  String get subagentNotFound =>
+      'This sub-agent\'s conversation isn\'t available yet.';
+
+  @override
+  String get subagentBridgeUpdate => 'Update Bridge to view sub-agents.';
+
+  @override
   String get githubIssuesAndPrs => 'Issues / PRs';
 
   @override

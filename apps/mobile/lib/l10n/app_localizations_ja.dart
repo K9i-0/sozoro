@@ -4139,6 +4139,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get transcriptBridgeUpdate => '以前のやり取りを表示するにはBridgeの更新が必要です。';
 
   @override
+  String get subagentTitle => 'サブエージェント';
+
+  @override
+  String get subagentNotFound => 'このサブエージェントの会話はまだ表示できません。';
+
+  @override
+  String get subagentBridgeUpdate => 'サブエージェントを表示するにはBridgeを更新してください。';
+
+  @override
   String get githubIssuesAndPrs => 'Issue / PR';
 
   @override

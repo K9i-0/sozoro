@@ -3392,6 +3392,24 @@ describe("parseClientMessage field contracts", () => {
     );
   });
 
+  it("get_subagent_transcript", () => {
+    expectContract(
+      { type: "get_subagent_transcript", sessionId: "s1", requestId: "r1", agentId: "a1" },
+      {
+        accept: [{ agentId: undefined, toolUseId: "t1" }, { beforeIndex: 40, limit: 20 }],
+        reject: [
+          { sessionId: undefined },
+          { requestId: undefined },
+          { agentId: undefined },
+          { agentId: "" },
+          { agentId: 5 },
+          { toolUseId: "t1" },
+          { limit: 0 },
+        ],
+      },
+    );
+  });
+
   it("get_message_images", () => {
     expectContract(
       { type: "get_message_images", claudeSessionId: "c1", messageUuid: "u1" },

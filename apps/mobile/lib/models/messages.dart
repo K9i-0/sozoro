@@ -8027,6 +8027,23 @@ class ClientMessage {
     'limit': ?limit,
   });
 
+  factory ClientMessage.getSubagentTranscript({
+    required String sessionId,
+    required String requestId,
+    String? agentId,
+    String? toolUseId,
+    int? beforeIndex,
+    int? limit,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'get_subagent_transcript',
+    'sessionId': sessionId,
+    'requestId': requestId,
+    'agentId': ?agentId,
+    'toolUseId': ?toolUseId,
+    'beforeIndex': ?beforeIndex,
+    'limit': ?limit,
+  });
+
   factory ClientMessage.getHistoryDelta(
     String sessionId, {
     required int sinceSeq,

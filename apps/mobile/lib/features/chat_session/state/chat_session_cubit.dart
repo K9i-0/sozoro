@@ -186,6 +186,15 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// reports neither for Codex.
   bool get showsUsageSummary => !isCodex || state.sessionUsage != null;
 
+  /// Opening the conversation of a sub-agent.
+  bool get supportsSubagentTranscript =>
+      !isAntigravity && _bridge.supportsSubagentTranscript;
+
+  /// Whether a sub-agent may still be working.
+  bool get mayRunSubagents =>
+      state.status != ProcessStatus.idle ||
+      state.backgroundTasks.any((task) => task.isAgent);
+
   /// Stopping background tasks between turns (Claude shells and agents).
   bool get supportsBackgroundTaskStop => isClaude;
 

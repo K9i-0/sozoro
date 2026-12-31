@@ -33,6 +33,7 @@ import {
   type AcpTransport,
 } from "./acp-transport.js";
 import { copilotBin, copilotEnv } from "./copilot-cli.js";
+import { CopilotSubagents } from "./copilot-subagents.js";
 import {
   AGENT_MODE,
   APPROVAL_OPTION,
@@ -55,8 +56,10 @@ import type {
   PermissionMode,
   ProcessStatus,
   ServerMessage,
+  SubagentRef,
 } from "./parser.js";
 import { SESSION_TOOL_SERVER_NAME } from "./session-messaging.js";
+import type { SessionHistoryMessage } from "./sessions-index.js";
 import { resolveBridgeCommand, type SessionEnvResolver } from "./session-shell-env.js";
 import type { SessionToolServerSpec } from "./session-tool-relay.js";
 
@@ -213,6 +216,7 @@ function describeCopilotTool(update: JsonObject, cwd: string): AcpToolDescriptio
       input: questionInput(fields, stringOr(rawInput.message).trim()),
     };
   }
+  if (isSubAgentStart(rawInput)) return { toolName: "Agent", input: { ...rawInput } };
   const known = describeAcpTool(markCreatedFiles(update), cwd);
   if (known?.toolName === "Bash") {
     const description = stringOr(rawInput.description);
@@ -226,13 +230,31 @@ function describeCopilotTool(update: JsonObject, cwd: string): AcpToolDescriptio
   };
 }
 
+function rawToolOutput(update: JsonObject): string {
+  const rawOutput = isRecord(update.rawOutput) ? update.rawOutput : {};
+  return (
+    textFromToolContent(update.content) ||
+    stringOr(rawOutput.content) ||
+    stringOr(rawOutput.message)
+  );
+}
+
+/** Copilot titles its `task` tool with the description of the task. */
+function isSubAgentStart(rawInput: JsonObject): boolean {
+  return Boolean(stringOr(rawInput.agent_type)) && typeof rawInput.prompt === "string";
+}
+
 /**
  * Sub-agents report in the session of the agent that started them, several at
  * a time. What they write goes to that agent, which reads it with a tool.
  */
-function isFromSubAgent(update: JsonObject): boolean {
+function subAgentId(update: JsonObject): string {
   const meta = isRecord(update._meta) ? update._meta["github.com/copilot"] : undefined;
-  return isRecord(meta) && Boolean(stringOr(meta.agentId));
+  return isRecord(meta) ? stringOr(meta.agentId) : "";
+}
+
+function isFromSubAgent(update: JsonObject): boolean {
+  return subAgentId(update) !== "";
 }
 
 /**
@@ -374,6 +396,9 @@ export class CopilotProcess
   private bufferedMessageId: string | undefined;
   /** Tool calls of sub-agents that arrived while Copilot was writing. */
   private heldToolCalls: JsonObject[] = [];
+  private readonly subAgents = new CopilotSubagents();
+  /** Open tool calls, for the conversations of the sub-agents. */
+  private readonly subAgentCalls = new Map<string, AcpToolDescription & { caller: string }>();
   private readonly toolCalls = new Map<string, ToolCallState>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
   private readonly pendingQuestions = new Map<string, PendingQuestion>();
@@ -841,6 +866,7 @@ export class CopilotProcess
       this.flushAssistant();
       this.replaying = false;
       this.toolCalls.clear();
+      this.endSubAgentCalls();
     }
   }
 
@@ -871,6 +897,15 @@ export class CopilotProcess
     this.unread = [];
     this.denied = false;
     this.askedCalls.clear();
+    this.endSubAgentCalls();
+  }
+
+  /** A cancelled call gets no result. */
+  private endSubAgentCalls(): void {
+    const ended = this.subAgents.turnEnded();
+    for (const [id, { caller }] of this.subAgentCalls) {
+      if (ended(caller)) this.subAgentCalls.delete(id);
+    }
   }
 
   private failStart(message: string, errorCode?: string): void {
@@ -1634,8 +1669,69 @@ export class CopilotProcess
 
   // ---- agent output -------------------------------------------------------
 
+  /** The conversation of a sub-agent, or undefined when it is not known (yet). */
+  subagentTranscript(ref: SubagentRef): SessionHistoryMessage[] | undefined {
+    return this.subAgents.transcript(ref);
+  }
+
+  private recordSubAgent(update: JsonObject, text: string): void {
+    const agentId = subAgentId(update);
+    const toolUseId = stringOr(update.toolCallId);
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk":
+      case "agent_thought_chunk": {
+        const kind = update.sessionUpdate === "agent_message_chunk" ? "text" : "thinking";
+        if (agentId && text) {
+          this.subAgents.chunk(agentId, stringOr(update.messageId) || undefined, kind, text);
+        }
+        return;
+      }
+      case "tool_call":
+      case "tool_call_update": {
+        let call = this.subAgentCalls.get(toolUseId);
+        if (!call && update.sessionUpdate === "tool_call" && toolUseId) {
+          call = { ...describeCopilotTool(update, this.cwd), caller: agentId };
+          const starts = isRecord(update.rawInput) && isSubAgentStart(update.rawInput);
+          if (!agentId && !starts) return;
+          this.subAgentCalls.set(toolUseId, call);
+          // The caller first: it is not the agent it starts.
+          if (agentId) this.subAgents.message(agentId, this.toolUseMessage(toolUseId, call));
+          if (starts) this.subAgents.started(toolUseId, call.input, agentId);
+        }
+        if (!call || (update.status !== "completed" && update.status !== "failed")) return;
+        this.subAgentCalls.delete(toolUseId);
+        const content = this.toolResultText(call, update, update.status === "failed");
+        this.subAgents.finished(toolUseId, rawToolOutput(update));
+        if (agentId) {
+          this.subAgents.message(agentId, {
+            type: "tool_result",
+            toolUseId,
+            content,
+            toolName: call.toolName,
+          });
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private toolUseMessage(toolUseId: string, call: AcpToolDescription): ServerMessage {
+    return {
+      type: "assistant",
+      message: {
+        id: toolUseId,
+        role: "assistant",
+        content: [{ type: "tool_use", id: toolUseId, name: call.toolName, input: call.input }],
+        model: this.model ?? "copilot",
+      },
+    };
+  }
+
   private handleUpdate(update: JsonObject): void {
     const text = isRecord(update.content) ? stringOr(update.content.text) : "";
+    this.recordSubAgent(update, text);
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
         if (this.usageExpected && USAGE_ANSWER.test(text)) {
@@ -1662,6 +1758,7 @@ export class CopilotProcess
         // are recorded when they are sent.
         if (!this.replaying || !text) return;
         this.flushAssistant();
+        this.endSubAgentCalls();
         this.prompts.add(withoutInitialContext(text).trim());
         // Without an id, two identical prompts would be merged into one.
         this.emitMessage({
@@ -1745,15 +1842,7 @@ export class CopilotProcess
         this.turnToolCalls++;
         if (call.toolName === "FileChange") this.turnFileEdits++;
       }
-      this.emitMessage({
-        type: "assistant",
-        message: {
-          id: toolUseId,
-          role: "assistant",
-          content: [{ type: "tool_use", id: toolUseId, name: call.toolName, input: call.input }],
-          model: this.model ?? "copilot",
-        },
-      });
+      this.emitMessage(this.toolUseMessage(toolUseId, call));
     }
     if (!finished) return;
     // A denied call takes those next to it down, approvals included.
@@ -1777,17 +1866,12 @@ export class CopilotProcess
     return [...this.toolCalls.values()].some((call) => !call.fromSubAgent && !call.settled);
   }
 
-  private toolResultText(call: ToolCallState, update: JsonObject, failed: boolean): string {
+  private toolResultText(call: AcpToolDescription, update: JsonObject, failed: boolean): string {
     if (call.toolName === "FileChange" && !failed) {
       const changes = fileChangesFromContent(markCreatedFiles(update).content, this.cwd);
       return changes.map((change) => change.diff).join("\n\n") || "File changed";
     }
-    const rawOutput = isRecord(update.rawOutput) ? update.rawOutput : {};
-    const output =
-      textFromToolContent(update.content) ||
-      stringOr(rawOutput.content) ||
-      stringOr(rawOutput.message);
-    return cleanCommandOutput(output) || (failed ? "Failed" : "Done");
+    return cleanCommandOutput(rawToolOutput(update)) || (failed ? "Failed" : "Done");
   }
 
   /** Two messages can follow each other with no tool call in between. */

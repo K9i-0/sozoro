@@ -178,6 +178,8 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "worker_policy_v1",
   // `get_token_usage` reports the tokens used through this Bridge per day.
   "token_usage_v1",
+  // `get_subagent_transcript` reads the conversation of a sub-agent.
+  "subagent_transcript_v1",
 ];
 /**
  * `list_recent_sessions.excludeHiddenProjects` leaves out the projects in the

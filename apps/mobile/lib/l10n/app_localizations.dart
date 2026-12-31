@@ -7700,6 +7700,24 @@ abstract class AppLocalizations {
   /// **'以前のやり取りを表示するにはBridgeの更新が必要です。'**
   String get transcriptBridgeUpdate;
 
+  /// No description provided for @subagentTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'サブエージェント'**
+  String get subagentTitle;
+
+  /// No description provided for @subagentNotFound.
+  ///
+  /// In ja, this message translates to:
+  /// **'このサブエージェントの会話はまだ表示できません。'**
+  String get subagentNotFound;
+
+  /// No description provided for @subagentBridgeUpdate.
+  ///
+  /// In ja, this message translates to:
+  /// **'サブエージェントを表示するにはBridgeを更新してください。'**
+  String get subagentBridgeUpdate;
+
   /// No description provided for @githubIssuesAndPrs.
   ///
   /// In ja, this message translates to:

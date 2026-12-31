@@ -3,8 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
+import '../../../models/subagent_ref.dart';
 import '../../../theme/swarm_colors.dart';
 import '../../../widgets/app_spinner.dart';
+import '../../session_transcript/session_transcript_screen.dart';
 import '../state/chat_session_cubit.dart';
 import '../state/chat_session_state.dart';
 
@@ -58,11 +60,27 @@ class SessionBackgroundTasksBar extends StatelessWidget {
         child: BlocConsumer<ChatSessionCubit, ChatSessionState>(
           listenWhen: (prev, next) =>
               prev.backgroundTasks.isNotEmpty && next.backgroundTasks.isEmpty,
-          listener: (context, _) => Navigator.of(context).maybePop(),
+          // While the sheet closes, a sub-agent may already be open above it.
+          listener: (context, _) {
+            if (ModalRoute.of(context)?.isCurrent ?? false) {
+              Navigator.of(context).maybePop();
+            }
+          },
           buildWhen: (prev, next) =>
               prev.backgroundTasks != next.backgroundTasks,
-          builder: (_, state) =>
-              BackgroundTasksSheet(tasks: state.backgroundTasks),
+          builder: (_, state) => BackgroundTasksSheet(
+            tasks: state.backgroundTasks,
+            onOpenSubagent: cubit.supportsSubagentTranscript
+                ? (subagent) {
+                    Navigator.of(sheetContext).pop();
+                    openSubagentTranscript(
+                      context,
+                      session: cubit,
+                      subagent: subagent,
+                    );
+                  }
+                : null,
+          ),
         ),
       ),
     );
@@ -214,9 +232,14 @@ class BackgroundTasksBar extends StatelessWidget {
 
 /// Plain list of the running background tasks.
 class BackgroundTasksSheet extends StatelessWidget {
-  const BackgroundTasksSheet({super.key, required this.tasks});
+  const BackgroundTasksSheet({
+    super.key,
+    required this.tasks,
+    this.onOpenSubagent,
+  });
 
   final List<BackgroundTaskInfo> tasks;
+  final ValueChanged<SubagentRef>? onOpenSubagent;
 
   @override
   Widget build(BuildContext context) {
@@ -264,7 +287,17 @@ class BackgroundTasksSheet extends StatelessWidget {
               child: ListView(
                 shrinkWrap: true,
                 children: [
-                  for (final task in tasks) _BackgroundTaskTile(task: task),
+                  for (final task in tasks)
+                    _BackgroundTaskTile(
+                      task: task,
+                      onOpen: switch ((
+                        onOpenSubagent,
+                        SubagentRef.fromTask(task),
+                      )) {
+                        (final open?, final subagent?) => () => open(subagent),
+                        _ => null,
+                      },
+                    ),
                 ],
               ),
             ),
@@ -278,7 +311,10 @@ class BackgroundTasksSheet extends StatelessWidget {
 class _BackgroundTaskTile extends StatelessWidget {
   final BackgroundTaskInfo task;
 
-  const _BackgroundTaskTile({required this.task});
+  /// Opens the conversation of a sub-agent.
+  final VoidCallback? onOpen;
+
+  const _BackgroundTaskTile({required this.task, this.onOpen});
 
   @override
   Widget build(BuildContext context) {
@@ -336,6 +372,8 @@ class _BackgroundTaskTile extends StatelessWidget {
             : null,
       ),
       subtitle: subtitleParts.isEmpty ? null : Text(subtitleParts.join(' · ')),
+      trailing: onOpen == null ? null : const Icon(Icons.chevron_right),
+      onTap: onOpen,
     );
   }
 }

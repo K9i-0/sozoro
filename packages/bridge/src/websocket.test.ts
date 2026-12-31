@@ -33,6 +33,7 @@ import { approveHooks, trustHooksCommand } from "./worktree-hook-trust.js";
 
 const {
   getSessionHistoryMock,
+  getClaudeSubagentHistoryMock,
   getCodexSessionHistoryMock,
   codexThreadToSessionHistoryMock,
   extractMessageImagesMock,
@@ -54,6 +55,7 @@ const {
   openFileExternallyMock,
 } = vi.hoisted(() => ({
   getSessionHistoryMock: vi.fn(),
+  getClaudeSubagentHistoryMock: vi.fn(),
   getCodexSessionHistoryMock: vi.fn(),
   codexThreadToSessionHistoryMock: vi.fn(),
   extractMessageImagesMock: vi.fn(),
@@ -92,6 +94,7 @@ vi.mock("./sessions-index.js", () => ({
     p.match(/^(.+)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+$/)?.[1] ??
     p,
   getSessionHistory: getSessionHistoryMock,
+  getClaudeSubagentHistory: getClaudeSubagentHistoryMock,
   getCodexSessionHistory: getCodexSessionHistoryMock,
   codexThreadToSessionHistory: codexThreadToSessionHistoryMock,
   extractMessageImages: extractMessageImagesMock,
@@ -6056,6 +6059,34 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       bridge.close();
     });
 
+    it("pages the conversation of a sub-agent", async () => {
+      const text = (uuid: string) => ({ role: "assistant", uuid, content: [{ type: "text", text: uuid }] });
+      getSessionHistoryMock.mockResolvedValue(compactedHistory);
+      getClaudeSubagentHistoryMock.mockResolvedValueOnce([text("a1"), text("a2"), text("a3")]);
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const sessionId = await resumeClaude(bridge, ws);
+      const read = (requestId: string) => (bridge as any).handleClientMessage(
+        { type: "get_subagent_transcript", sessionId, requestId, toolUseId: "toolu_1", limit: 2 },
+        ws,
+      );
+      await read("t1");
+      expect(sent(ws).at(-1)).toMatchObject({
+        type: "session_transcript", requestId: "t1", startIndex: 1, endIndex: 3, total: 3,
+        messages: [{ uuid: "a2" }, { uuid: "a3" }],
+      });
+      expect(getClaudeSubagentHistoryMock).toHaveBeenLastCalledWith(
+        "claude-session-compact",
+        { toolUseId: "toolu_1" },
+      );
+      getClaudeSubagentHistoryMock.mockResolvedValueOnce(undefined);
+      await read("t2");
+      expect(sent(ws).at(-1)).toMatchObject({
+        type: "error", errorCode: "subagent_not_found", requestId: "t2",
+      });
+      bridge.close();
+    });
+
     it("keeps synthetic result ids stable across overlapping transcript pages", async () => {
       getSessionHistoryMock.mockResolvedValue([
         compactedHistory[0],
@@ -7303,6 +7334,70 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       errorCode: "session_transcript_failed",
       requestId: "t3",
     }));
+    bridge.close();
+  });
+
+  it("reads the sub-agents of a Codex session, and no other thread", async () => {
+    codexThreadToSessionHistoryMock.mockImplementation((thread: any) => thread.rows);
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    await (bridge as any).handleClientMessage(
+      { type: "start", projectPath: "/tmp/project-codex", provider: "codex" },
+      ws,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    const { sessionId } = ws.send.mock.calls
+      .map((c: unknown[]) => JSON.parse(c[0] as string))
+      .find((m: any) => m.type === "system" && m.subtype === "session_created");
+    const session = (bridge as any).sessionManager.get(sessionId);
+    session.claudeSessionId = "thr_main";
+    const parents: Record<string, object> = {
+      child: { parentThreadId: "thr_main" },
+      grandchild: { source: { subAgent: { thread_spawn: { parent_thread_id: "child" } } } },
+      stranger: { parentThreadId: "thr_other" },
+      thr_other: { parentThreadId: null, source: "cli" },
+      loop: { parentThreadId: "loop" },
+    };
+    session.process.readThread.mockImplementation(async (id: string) => ({
+      ...parents[id],
+      rows: [{ role: "assistant", uuid: id, content: [{ type: "text", text: `I am ${id}` }] }],
+    }));
+    const read = async (ref: object) => {
+      ws.send.mockClear();
+      await (bridge as any).handleClientMessage(
+        { type: "get_subagent_transcript", sessionId, requestId: "r1", ...ref },
+        ws,
+      );
+      return ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string)).at(-1);
+    };
+
+    for (const agentId of ["child", "grandchild"]) {
+      expect(await read({ agentId })).toMatchObject({
+        type: "session_transcript", requestId: "r1", provider: "codex", total: 1,
+        messages: [{ uuid: agentId }],
+      });
+    }
+    for (const ref of [{ agentId: "stranger" }, { agentId: "loop" }, { agentId: "thr_main" }, { toolUseId: "t1" }]) {
+      expect(await read(ref)).toMatchObject({
+        type: "error", errorCode: "subagent_not_found", requestId: "r1", sessionId,
+      });
+    }
+
+    // After its process has ended, one other process does all the reading.
+    const { readThread } = session.process;
+    const standalone = { readThread: vi.fn(readThread.getMockImplementation()), stop: vi.fn() };
+    vi.spyOn(bridge as any, "getActiveCodexProcess").mockReturnValue(undefined);
+    const create = vi.spyOn(bridge as any, "createStandaloneCodexProcess").mockResolvedValue(standalone);
+    Object.defineProperty(session.process, "isRunning", { value: false, configurable: true });
+    readThread.mockClear();
+    expect(await read({ agentId: "grandchild" })).toMatchObject({
+      type: "session_transcript", messages: [{ uuid: "grandchild" }],
+    });
+    expect(await read({ agentId: "stranger" })).toMatchObject({ errorCode: "subagent_not_found" });
+    expect(readThread).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(standalone.stop).toHaveBeenCalledTimes(2);
     bridge.close();
   });
 
