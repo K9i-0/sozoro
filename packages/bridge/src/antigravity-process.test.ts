@@ -483,6 +483,23 @@ describe("AntigravityProcess compacted replay", () => {
     expect(ids).toEqual([1, 2, 3, 4, 5, 6].map((n) => `antigravity:replay:${n}`));
   });
 
+  it("adds nothing when the replay ends early or the log is damaged", async () => {
+    const image = { type: "USER_INPUT", content: wrapped(""), media: [png] };
+    const chunks = [user, reply("step-1", "first")];
+    const early = steps([
+      { type: "USER_INPUT", content: wrapped("again") },
+      { type: "PLANNER_RESPONSE", content: "first" },
+      { type: "USER_INPUT", content: wrapped("later") },
+      { type: "PLANNER_RESPONSE", content: "second" },
+      image,
+    ]);
+    const damaged = [{ type: "PLANNER_RESPONSE", content: "first", step_index: 1 }, { ...image, step_index: 2 }];
+    for (const log of [early, damaged]) {
+      expect(outline(await replay(log, chunks)).filter((row) => row !== "compaction"))
+        .toEqual(["user: again", "first"]);
+    }
+  });
+
   it("restores a message without a text from before a checkpoint", async () => {
     const messages = await replay(steps([
       { type: "USER_INPUT", content: wrapped("again") },

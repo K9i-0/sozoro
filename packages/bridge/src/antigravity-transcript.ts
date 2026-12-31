@@ -68,23 +68,25 @@ interface StoredUserTurn {
   toolsBefore: number;
 }
 
+/** Nothing if a step is missing or unreadable: the counts would be off. */
 function parseUserTurns(raw: string): StoredUserTurn[] {
   const turns: StoredUserTurn[] = [];
   let texts = 0;
   let reply = -1;
   let tools = 0;
+  let step = 0;
   for (const line of raw.split("\n")) {
-    if (!line.includes('"USER_INPUT"') && !line.includes('"PLANNER_RESPONSE"')) continue;
+    if (!line.trim()) continue;
     let entry: unknown;
     try {
       entry = JSON.parse(line);
     } catch {
-      continue;
+      return [];
     }
-    if (!isRecord(entry) || typeof entry.step_index !== "number") continue;
+    if (!isRecord(entry) || entry.step_index !== step) return [];
     if (entry.type === "PLANNER_RESPONSE") {
       if (typeof entry.content === "string" && entry.content.trim()) {
-        reply = entry.step_index;
+        reply = step;
         tools = 0;
       }
       if (Array.isArray(entry.tool_calls)) tools += entry.tool_calls.length;
@@ -92,14 +94,16 @@ function parseUserTurns(raw: string): StoredUserTurn[] {
       const request = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(entry.content)?.[1];
       const hasText = (request ?? entry.content) !== "";
       const label = storedUserInputLabel(entry);
-      if (!hasText && !label) continue;
-      turns.push({
-        label, hasText, step: entry.step_index,
-        textsBefore: texts, replyBefore: reply, toolsBefore: tools,
-      });
+      if (hasText || label) {
+        turns.push({
+          label, hasText, step,
+          textsBefore: texts, replyBefore: reply, toolsBefore: tools,
+        });
+      }
       if (hasText) texts++;
       tools = 0;
     }
+    step++;
   }
   return turns;
 }
@@ -158,8 +162,9 @@ export class AntigravityReplayTurns {
     return missing;
   }
 
+  /** Messages at the end, unless the replay stopped before a text above them. */
   rest(): string[] {
-    return this.take(() => true);
+    return this.take((turn) => turn.textsBefore <= this.texts);
   }
 }
 

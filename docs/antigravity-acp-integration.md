@@ -104,7 +104,7 @@ Issue の回答は規約本文ではない。フレームワークがシステ�
 - `session/set_config_option` で設定を変えると `config_option_update` が届く。
 - `session/list` は `cwd` を指定しても他プロジェクトのセッションを返した。Bridge 側で絞り込む必要がある。
 - `session/load` はユーザー発言（`user_message_chunk`）、応答、思考、ツール呼び出しをリプレイする。
-- 本文のない発言（画像やPDFだけ）は、`session/load` で何もリプレイされない（空のチャンクも来ない。agy 1.6.6、2027-01-01 に Google ログインで確認）。表示用ログには空の `USER_REQUEST` と `media` が残り、リプレイの `messageId`（`step-N`）はログの `step_index` と一致する。Bridge（`AntigravityReplayTurns`）はこれで元の位置に `[Image attached]` などを補う。`tool_call` には番号がないため、直前の応答からのツール数で位置を決め、合わなければ次の応答の前に出す。ログがなければ補わない。
+- 本文のない発言（画像やPDFだけ）は、`session/load` で何もリプレイされない（空のチャンクも来ない。agy 1.6.6、2027-01-01 に Google ログインで確認）。表示用ログには空の `USER_REQUEST` と `media` が残り、リプレイの `messageId`（`step-N`）はログの `step_index` と一致する。Bridge（`AntigravityReplayTurns`）はこれで元の位置に `[Image attached]` などを補う。`tool_call` には番号がないため、直前の応答からのツール数で位置を決め、合わなければ次の応答の前に出す。ログがない、または番号が欠けていれば補わない。
 - スラッシュコマンドは `available_commands_update` で届く（`/goal`、`/compact`、`/schedule`、`/browser`、`/plan` など）。
 
 ### ターンの流れ
