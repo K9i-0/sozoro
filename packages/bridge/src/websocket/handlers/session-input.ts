@@ -186,9 +186,9 @@ async function deliverUserInput(
     if (!image) return unavailable("The selected gallery image is unavailable.");
     images = [image];
   }
-  if (msg.fileAttachmentIds?.length) {
+  if (msg.fileAttachments?.length) {
     const files: StoredAttachment[] = [];
-    for (const id of msg.fileAttachmentIds) {
+    for (const { id } of msg.fileAttachments) {
       const file = session.attachmentFolder &&
         await server.attachmentStore.resolve(session.attachmentFolder, id);
       if (!file) return unavailable("An attached file is no longer on the Bridge. Attach it again.");

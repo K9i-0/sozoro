@@ -145,7 +145,7 @@ describe.skipIf(process.platform === "win32")("files attached to a chat", () => 
     const path = realpathSync(join(root, folder(sessionId), attachmentId, "売上 1.csv"));
 
     let from = sent.length;
-    send({ type: "input", sessionId, text: "Sum it up", clientMessageId: "m1", fileAttachmentIds: [attachmentId] });
+    send({ type: "input", sessionId, text: "Sum it up", clientMessageId: "m1", fileAttachments: [{ id: attachmentId }] });
     expect(await next((item) => item.type === "result", from)).toMatchObject({ result: "a,b,1" });
     expect(sent.slice(from).some((item) => item.type === "permission_request")).toBe(false);
     // The sender learns what the message has become.
@@ -177,7 +177,7 @@ describe.skipIf(process.platform === "win32")("files attached to a chat", () => 
     await next((item) => item.type === "permission_request", from);
 
     from = sent.length;
-    send({ type: "input", sessionId, text: "Hi", clientMessageId: "m2", fileAttachmentIds: [attachmentId] });
+    send({ type: "input", sessionId, text: "Hi", clientMessageId: "m2", fileAttachments: [{ id: attachmentId }] });
     expect(await next((item) => item.type === "input_rejected", from)).toMatchObject({ clientMessageId: "m2" });
   });
 
@@ -210,9 +210,9 @@ describe("attachment messages", () => {
 
   it("takes ids only, and a session for an attachment", () => {
     const id = `mjtz0000-${"a".repeat(24)}`;
-    expect(valid({ type: "input", text: "", fileAttachmentIds: [id] })).toBe(true);
-    expect(valid({ type: "input", text: "", fileAttachmentIds: ["../../bridge-api-key"] })).toBe(false);
-    expect(valid({ type: "input", text: "", fileAttachmentIds: Array(11).fill(id) })).toBe(false);
+    expect(valid({ type: "input", text: "", fileAttachments: [{ id }] })).toBe(true);
+    expect(valid({ type: "input", text: "", fileAttachments: [{ id: "../../bridge-api-key" }] })).toBe(false);
+    expect(valid({ type: "input", text: "", fileAttachments: Array(11).fill({ id }) })).toBe(false);
     expect(valid(prepare)).toBe(true);
     expect(valid({ ...prepare, purpose: "attachment", sessionId: "s" })).toBe(true);
     expect(valid({ ...prepare, purpose: "attachment" })).toBe(false);

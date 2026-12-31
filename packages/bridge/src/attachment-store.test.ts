@@ -13,6 +13,7 @@ import {
   keepAttachmentBlock,
   readsOnlyAttachments,
   withoutAttachmentBlock,
+  withoutAttachmentBlocks,
 } from "./attachment-store.js";
 
 const HOUR = 60 * 60_000;
@@ -127,6 +128,15 @@ describe("attachment block", () => {
 
   it("names the files when the message has no text", () => {
     expect(withoutAttachmentBlock(appendAttachmentBlock("", [file]))).toBe("売上 (1).csv");
+  });
+
+  it("comes off a shortened preview", () => {
+    const text = appendAttachmentBlock("Hi", [file]);
+    expect(withoutAttachmentBlock(text.replace(/\s+/g, " "))).toBe("Hi");
+    expect(withoutAttachmentBlock(text.slice(0, 100))).toBe("Hi");
+    expect(withoutAttachmentBlocks({ sessionId: "s", firstPrompt: text, summary: "Done" })).toEqual({
+      sessionId: "s", firstPrompt: "Hi", summary: "Done",
+    });
   });
 
   it("stays when the user edits the text", () => {

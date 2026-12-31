@@ -2043,6 +2043,16 @@ describe("SessionManager codex path", () => {
       manager.destroy(id);
     });
 
+    it("keeps the attached files of a queued message that is edited", () => {
+      const { manager, id, proc, input } = setup("codex");
+      proc.emit("usage_limit", Date.now() + 60000);
+      const block = "[sozoro attachments]\nThe user attached the files below.\n- /a/b.csv (1 bytes, kept until x)";
+      manager.queueInput(id, { ...input, text: `continue\n\n${block}` });
+      manager.updateQueuedInput(id, input.itemId, "edited");
+      expect(manager.get(id)?.queuedInput?.text).toBe(`edited\n\n${block}`);
+      manager.destroy(id);
+    });
+
     it.each(["claude", "codex"] as const)("queues %s steer input and retains a pre-existing queue when the limit arrives", async (provider) => {
       const { manager, id, proc, send, input } = setup(provider);
       manager.queueInput(id, input);

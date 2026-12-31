@@ -4,6 +4,7 @@ import { codexErrorMessage, CodexRpcError } from "../../codex-process.js";
 import { acpProvider, isAcpProvider } from "../../acp-provider-registry.js";
 import type { ClientMessage } from "../../parser.js";
 import { getAllRecentSessions } from "../../sessions-index.js";
+import { withoutAttachmentBlocks } from "../../attachment-store.js";
 import { resolvePlatformPath } from "../../path-utils.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
 import { recordDebugEvent } from "../debug-trace.js";
@@ -192,9 +193,9 @@ export async function handleListRecentSessions(
       if (server.bots?.enabled) server.bots.scope.rememberRecent([...sessions, ...(pinnedSessions ?? [])]);
       server.send(ws, {
         type: "recent_sessions",
-        sessions,
+        sessions: sessions.map(withoutAttachmentBlocks),
         hasMore,
-        ...(pinnedSessions ? { pinnedSessions } : {}),
+        ...(pinnedSessions ? { pinnedSessions: pinnedSessions.map(withoutAttachmentBlocks) } : {}),
         limit: msg.limit,
         offset: msg.offset,
         projectPath: msg.projectPath,

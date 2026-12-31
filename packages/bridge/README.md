@@ -84,6 +84,7 @@ sozoro-bridge --version
 | `BRIDGE_FILE_UPLOAD_MAX_SIZE_MB` | `512` | Maximum size in MiB for one file uploaded from Explorer; non-positive or invalid values use the default |
 | `BRIDGE_FILE_UPLOAD_MAX_RESERVED_MB` | `2048` | Maximum total declared bytes reserved by pending Explorer uploads |
 | `BRIDGE_FILE_UPLOAD_MAX_CONCURRENT` | `4` | Maximum number of Explorer upload bodies received concurrently |
+| `BRIDGE_ATTACHMENTS_MAX_TOTAL_MB` | `5120` | Maximum total size in MiB of the files attached to chats, which are kept for 30 days in `~/.ccpocket/attachments` |
 | `BRIDGE_DELTA_BATCH_MS` | `100` | Milliseconds to batch streaming deltas per connected client; set to `0` to disable batching |
 | `BRIDGE_DELTA_BATCH_MAX_CHARS` | `4096` | Maximum Unicode characters per batched streaming payload; non-positive or invalid values use the default |
 | `DIFF_IMAGE_AUTO_DISPLAY_KB` | `1024` (1 MB) | Auto-display diff images up to this size, in KB |
@@ -582,7 +583,7 @@ The Bridge runs GitHub Copilot CLI through the Agent Client Protocol
 
 - Start and resume sessions, stream replies, answer questions, approve tools,
   and choose a model, reasoning effort, and permission mode.
-- Only images can be attached. Resuming shows the last 100 history entries
+- Images are sent in the message, other files by path. Resuming shows the last 100 history entries
   without images you sent.
 - Autopilot, `acceptEdits`, rewind, fork, and sandbox settings are unavailable.
   Session costs and rate limits are not shown.

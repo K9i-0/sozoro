@@ -272,6 +272,19 @@ export interface MediaAttachmentInput {
   name?: string;
 }
 
+/** An upload made with `prepare_file_upload.purpose: "attachment"`. */
+export interface FileAttachmentRef {
+  id: string;
+  /**
+   * What the app shows while the message waits in its outbox. The Bridge
+   * takes the name, the size and the place from its own folder.
+   */
+  name?: string;
+  mimeType?: string;
+  size?: number;
+  expiresAt?: string;
+}
+
 export interface MediaAttachmentSummary {
   name: string;
   mimeType: string;
@@ -345,8 +358,8 @@ export type ClientMessage =
       images?: Array<{ base64: string; mimeType: string }>;
       /** Non-image media attachments (PDF, audio, video) for Antigravity 1.5.27+. */
       attachments?: MediaAttachmentInput[];
-      /** Uploads made with `prepare_file_upload.purpose: "attachment"`, by `attachmentId`. */
-      fileAttachmentIds?: string[];
+      /** Files of any type, uploaded to the session before (docs/chat-file-attachments.md). */
+      fileAttachments?: FileAttachmentRef[];
       imageId?: string;
       imageBase64?: string;
       mimeType?: string;
@@ -1627,7 +1640,7 @@ export type ServerMessage =
       sizeBytes: number;
       uploadUrl: string;
       uploadToken: string;
-      /** For a chat attachment: what `input.fileAttachmentIds` takes. */
+      /** For a chat attachment: the `id` in `input.fileAttachments`. */
       attachmentId?: string;
       expiresAt?: string;
     }
@@ -2568,10 +2581,10 @@ export function parseClientMessage(data: string): ClientMessage | null {
           }
         }
         if (
-          msg.fileAttachmentIds !== undefined &&
-          (!Array.isArray(msg.fileAttachmentIds) ||
-            msg.fileAttachmentIds.length > MAX_FILE_ATTACHMENTS ||
-            !msg.fileAttachmentIds.every(isAttachmentId))
+          msg.fileAttachments !== undefined &&
+          (!Array.isArray(msg.fileAttachments) ||
+            msg.fileAttachments.length > MAX_FILE_ATTACHMENTS ||
+            !msg.fileAttachments.every((file) => isAttachmentId(file?.id)))
         )
           return null;
         if (msg.skills !== undefined) {

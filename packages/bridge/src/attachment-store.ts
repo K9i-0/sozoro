@@ -223,6 +223,7 @@ export const ATTACHMENT_MARKER = "[sozoro attachments]";
 const ATTACHMENT_NOTE =
   "The user attached the files below. They are outside the project and read-only; open them with your own tools.";
 const BLOCK_START = `${ATTACHMENT_MARKER}\n`;
+const PREVIEW_BLOCK = /\s*\[sozoro attachments\]\s+The user attached the files below\./;
 
 /** Adds the paths of the attached files to the end of a message. */
 export function appendAttachmentBlock(text: string, files: readonly StoredAttachment[]): string {
@@ -249,14 +250,27 @@ export function keepAttachmentBlock(text: string, previous: string): string {
   return block ? `${text}\n\n${block}` : text;
 }
 
-/** The message as the user wrote it, or the names of the files if that is all there is. */
+/**
+ * The message as the user wrote it, or the names of the files if that is all
+ * there is. For previews, so it also takes a text with collapsed whitespace
+ * or a cut off end.
+ */
 export function withoutAttachmentBlock(text: string): string {
-  const block = attachmentBlockOf(text);
-  if (!block) return text;
-  const written = text.slice(0, text.length - block.length);
+  const start = text.search(PREVIEW_BLOCK);
+  if (start < 0) return text;
+  const written = text.slice(0, start);
   if (written.trim()) return written;
-  const names = [...block.matchAll(/^- (.+) \(\d+ bytes, kept until /gm)].map((m) => basename(m[1]!));
+  const names = [...text.matchAll(/- (\S.*?) \(\d+ bytes, kept until /g)].map((m) => basename(m[1]!));
   return names.join(", ");
+}
+
+/** A stored conversation as the session list shows it. */
+export function withoutAttachmentBlocks(session: unknown): unknown {
+  const shown = { ...(session as Record<string, unknown>) };
+  for (const key of ["firstPrompt", "lastPrompt", "summary"]) {
+    if (typeof shown[key] === "string") shown[key] = withoutAttachmentBlock(shown[key]);
+  }
+  return shown;
 }
 
 // ---- What the agent may read ----
