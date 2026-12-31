@@ -5843,6 +5843,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mediaAttachmentUnsupported => '仅支持附加 PDF、音频和视频文件';
 
   @override
+  String get attachFile => '附加文件';
+
+  @override
+  String fileAttachmentLimitReached(int max) {
+    return '最多可附加 $max 个文件';
+  }
+
+  @override
+  String get fileAttachmentNeedsConnection => '发送附件需要连接到 Bridge';
+
+  @override
+  String get fileAttachmentStorageFull => 'Bridge 的附件存储空间已满。旧附件会在 30 天后删除';
+
+  @override
+  String get fileAttachmentExpired => '已过期';
+
+  @override
   String get antigravityPermissionsTitle => 'Antigravity 权限规则';
 
   @override

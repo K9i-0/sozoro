@@ -2239,6 +2239,16 @@
     }
   },
   "mediaAttachmentUnsupported": "Only PDF, audio, and video files can be attached",
+  "attachFile": "Attach files",
+  "fileAttachmentLimitReached": "Up to {max} files can be attached",
+  "@fileAttachmentLimitReached": {
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "fileAttachmentNeedsConnection": "Connect to the Bridge to send attached files",
+  "fileAttachmentStorageFull": "The Bridge has no room left for attachments. Old ones are deleted after 30 days",
+  "fileAttachmentExpired": "Expired",
   "antigravityPermissionsTitle": "Antigravity permissions",
   "antigravityPermissionsSubtitle": "Promote recent approvals to shared allow, ask, and deny rules",
   "antigravityPermissionsMenuAction": "Permission rules",

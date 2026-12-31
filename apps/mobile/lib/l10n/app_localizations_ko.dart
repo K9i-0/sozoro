@@ -5951,6 +5951,24 @@ class AppLocalizationsKo extends AppLocalizations {
   String get mediaAttachmentUnsupported => 'PDF, 오디오, 동영상 파일만 첨부할 수 있습니다';
 
   @override
+  String get attachFile => '파일 첨부';
+
+  @override
+  String fileAttachmentLimitReached(int max) {
+    return '최대 $max개의 파일을 첨부할 수 있습니다';
+  }
+
+  @override
+  String get fileAttachmentNeedsConnection => '첨부 파일을 보내려면 Bridge에 연결해야 합니다';
+
+  @override
+  String get fileAttachmentStorageFull =>
+      'Bridge의 첨부 파일 저장 공간이 가득 찼습니다. 오래된 첨부 파일은 30일 후 삭제됩니다';
+
+  @override
+  String get fileAttachmentExpired => '만료됨';
+
+  @override
   String get antigravityPermissionsTitle => 'Antigravity 권한 규칙';
 
   @override

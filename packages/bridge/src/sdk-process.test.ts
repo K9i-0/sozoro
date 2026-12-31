@@ -1606,6 +1606,7 @@ describe("SdkProcess Claude authentication", () => {
       }),
     });
 
+    proc.attachmentDirectory = "/home/a/.ccpocket/attachments/f";
     proc.start(process.cwd());
     await vi.waitFor(() => expect(exits).toEqual([0]));
 
@@ -1614,6 +1615,9 @@ describe("SdkProcess Claude authentication", () => {
     expect(mockSdkQuery.mock.calls[0][0].options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
+    });
+    expect(mockSdkQuery.mock.calls[0][0].options.settings).toEqual({
+      permissions: { allow: ["Read(//home/a/.ccpocket/attachments/f/**)"] },
     });
     // Armed so the app can switch the running session to bypassPermissions.
     expect(mockSdkQuery.mock.calls[0][0].options.perTaskStopAffordance).toBe(true);

@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { WebSocket } from "ws";
 import type { ClientMessage, ServerMessage } from "../parser.js";
+import { AttachmentCapacityError } from "../attachment-store.js";
 import { isSafeUploadFileName, UploadStoreError } from "../upload-store.js";
 import {
   isPathWithinAllowedDirectory,
@@ -248,6 +249,10 @@ export async function prepareFileUpload(
   ws: WebSocket,
   request: Extract<ClientMessage, { type: "prepare_file_upload" }>,
 ): Promise<void> {
+  if (request.purpose === "attachment") {
+    await prepareAttachmentUpload(server, ws, request);
+    return;
+  }
   const pathApi = server.platform === "win32" ? win32 : posix;
   const projectPath = pathApi.resolve(request.projectPath);
   if (
@@ -327,6 +332,55 @@ export async function prepareFileUpload(
       known?.message ?? "The upload destination was not found or is not allowed.",
       request.directoryPath,
     );
+  }
+}
+
+/** Like an upload to the project, except that the client has no say in the place. */
+async function prepareAttachmentUpload(
+  server: BridgeWebSocketServer,
+  ws: WebSocket,
+  request: Extract<ClientMessage, { type: "prepare_file_upload" }>,
+): Promise<void> {
+  const { fileName, sizeBytes, requestId } = request;
+  const fail = (code: string, message: string) =>
+    sendFileUploadError(server, ws, requestId, code, message, fileName);
+  const session = server.resolveSession(request.sessionId);
+  if (!server.uploadStore || !session?.attachmentFolder) {
+    fail("file_upload_unavailable", "This session cannot take files.");
+    return;
+  }
+  if (!isSafeUploadFileName(fileName)) {
+    fail("file_upload_not_allowed", "The file name is not allowed.");
+    return;
+  }
+  if (sizeBytes > server.fileUploadMaxBytes) {
+    fail("file_upload_too_large", `File is too large to upload. Maximum size is ${Math.ceil(server.fileUploadMaxBytes / 1024 / 1024)} MB.`);
+    return;
+  }
+  try {
+    const { id, directory, expiresAt } = await server.attachmentStore.prepare(session.attachmentFolder, sizeBytes);
+    const ref = await server.uploadStore.register({
+      directoryPath: directory,
+      relativeDirectoryPath: "",
+      fileName,
+      sizeBytes,
+      conflictPolicy: "rename",
+    });
+    server.sessionManager.rememberAttachments(session);
+    server.send(ws, {
+      type: "file_upload_ready",
+      requestId,
+      fileName,
+      sizeBytes,
+      uploadUrl: ref.url,
+      uploadToken: ref.token,
+      attachmentId: id,
+      expiresAt,
+    });
+  } catch (error) {
+    if (error instanceof AttachmentCapacityError) fail("file_upload_capacity_exceeded", error.message);
+    else if (error instanceof UploadStoreError) fail(error.code, error.message);
+    else fail("file_upload_failed", "The file could not be stored on the Bridge.");
   }
 }
 

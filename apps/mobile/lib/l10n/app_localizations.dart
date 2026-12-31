@@ -10913,6 +10913,36 @@ abstract class AppLocalizations {
   /// **'PDF・音声・動画ファイルのみ添付できます'**
   String get mediaAttachmentUnsupported;
 
+  /// No description provided for @attachFile.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを添付'**
+  String get attachFile;
+
+  /// No description provided for @fileAttachmentLimitReached.
+  ///
+  /// In ja, this message translates to:
+  /// **'添付できるファイルは最大{max}件です'**
+  String fileAttachmentLimitReached(int max);
+
+  /// No description provided for @fileAttachmentNeedsConnection.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルを添付して送るには、Bridgeへの接続が必要です'**
+  String get fileAttachmentNeedsConnection;
+
+  /// No description provided for @fileAttachmentStorageFull.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridgeの添付ファイル用の容量がいっぱいです。古い添付は30日で削除されます'**
+  String get fileAttachmentStorageFull;
+
+  /// No description provided for @fileAttachmentExpired.
+  ///
+  /// In ja, this message translates to:
+  /// **'期限切れ'**
+  String get fileAttachmentExpired;
+
   /// No description provided for @antigravityPermissionsTitle.
   ///
   /// In ja, this message translates to:

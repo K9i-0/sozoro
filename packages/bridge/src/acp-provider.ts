@@ -98,6 +98,8 @@ export interface InputAdmission {
  */
 export interface AcpSessionProcess {
   sessionEnvResolver: SessionEnvResolver | null;
+  /** The attachments of this conversation, which the agent may read without asking. */
+  attachmentDirectory?: string;
   readonly sessionId: string | null;
   readonly status: ProcessStatus;
   readonly catalog: AcpCatalog;

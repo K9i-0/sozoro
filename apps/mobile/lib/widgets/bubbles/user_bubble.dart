@@ -19,6 +19,7 @@ import '../../utils/session_message.dart';
 import 'handoff_bubble.dart';
 import 'session_message_bubble.dart';
 import '../app_toast.dart';
+import '../attachment_labels.dart';
 
 enum _UserMessageAction { rewind, restoreFiles }
 
@@ -42,7 +43,7 @@ class UserBubble extends StatefulWidget {
   /// Number of images attached (from history restoration when actual data is unavailable).
   final int imageCount;
 
-  /// Non-image media attachments (PDF, audio, video) metadata.
+  /// Attached files other than images.
   final List<MediaAttachmentSummary> attachments;
   final String? documentId;
   final int documentOrder;
@@ -195,6 +196,7 @@ class _UserBubbleState extends State<UserBubble> {
         if (parsed != null) {
           return _CommandBubble(
             command: parsed,
+            attachments: widget.attachments,
             status: widget.status,
             onRetry: widget.onRetry,
             onRewind: widget.onRewind,
@@ -563,17 +565,9 @@ class _StandardBubble extends StatelessWidget {
                         padding: EdgeInsets.only(
                           bottom: displayText.isNotEmpty ? 8 : 0,
                         ),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          alignment: WrapAlignment.end,
-                          children: [
-                            for (final att in attachments)
-                              _MediaAttachmentChip(
-                                attachment: att,
-                                textColor: appColors.userBubbleText,
-                              ),
-                          ],
+                        child: _AttachmentChips(
+                          attachments: attachments,
+                          textColor: appColors.userBubbleText,
                         ),
                       ),
                     if (displayText.isNotEmpty)
@@ -607,6 +601,7 @@ class _StandardBubble extends StatelessWidget {
 /// CLI-style command bubble: "/command-name args" in a single bubble.
 class _CommandBubble extends StatelessWidget {
   final ParsedCommand command;
+  final List<MediaAttachmentSummary> attachments;
   final MessageStatus status;
   final VoidCallback? onRetry;
   final VoidCallback? onRewind;
@@ -622,6 +617,7 @@ class _CommandBubble extends StatelessWidget {
 
   const _CommandBubble({
     required this.command,
+    required this.attachments,
     required this.status,
     required this.onRetry,
     required this.onRewind,
@@ -673,14 +669,28 @@ class _CommandBubble extends StatelessWidget {
                   color: appColors.userBubble,
                   borderRadius: AppSpacing.userBubbleBorderRadius,
                 ),
-                child: CcpocketSelectableCommandText(
-                  key: selectableTextKey,
-                  commandName: command.commandName,
-                  args: command.args,
-                  textColor: appColors.userBubbleText,
-                  documentId: documentId,
-                  documentOrder: documentOrder,
-                  onSelectionChanged: onSelectionChanged,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (attachments.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _AttachmentChips(
+                          attachments: attachments,
+                          textColor: appColors.userBubbleText,
+                        ),
+                      ),
+                    CcpocketSelectableCommandText(
+                      key: selectableTextKey,
+                      commandName: command.commandName,
+                      args: command.args,
+                      textColor: appColors.userBubbleText,
+                      documentId: documentId,
+                      documentOrder: documentOrder,
+                      onSelectionChanged: onSelectionChanged,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -699,23 +709,38 @@ class _CommandBubble extends StatelessWidget {
   }
 }
 
-class _MediaAttachmentChip extends StatelessWidget {
+class _AttachmentChips extends StatelessWidget {
+  final List<MediaAttachmentSummary> attachments;
+  final Color textColor;
+
+  const _AttachmentChips({required this.attachments, required this.textColor});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 6,
+    runSpacing: 6,
+    alignment: WrapAlignment.end,
+    children: [
+      for (final attachment in attachments)
+        _AttachmentChip(attachment: attachment, textColor: textColor),
+    ],
+  );
+}
+
+class _AttachmentChip extends StatelessWidget {
   final MediaAttachmentSummary attachment;
   final Color textColor;
 
-  const _MediaAttachmentChip({
-    required this.attachment,
-    required this.textColor,
-  });
+  const _AttachmentChip({required this.attachment, required this.textColor});
 
   @override
   Widget build(BuildContext context) {
-    final icon = attachment.isPdf
-        ? Icons.picture_as_pdf_outlined
-        : attachment.isAudio
-        ? Icons.audiotrack_outlined
-        : Icons.videocam_outlined;
-    final sizeLabel = _formatBytes(attachment.size);
+    // The Bridge has deleted the file, so the agent can no longer open it.
+    final expired = attachment.isExpired;
+    final muted = textColor.withValues(alpha: 0.72);
+    final detail = expired
+        ? AppLocalizations.of(context).fileAttachmentExpired
+        : formatAttachmentSize(attachment.size);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -726,41 +751,35 @@ class _MediaAttachmentChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: textColor),
+          Icon(
+            attachmentIcon(attachment),
+            size: 15,
+            color: expired ? muted : textColor,
+          ),
           const SizedBox(width: 5),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
-            child: Text(
-              attachment.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: textColor,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(
+                attachment.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: expired ? muted : textColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  decoration: expired ? TextDecoration.lineThrough : null,
+                ),
               ),
             ),
           ),
-          if (sizeLabel != null) ...[
+          if (detail != null) ...[
             const SizedBox(width: 5),
-            Text(
-              sizeLabel,
-              style: TextStyle(
-                color: textColor.withValues(alpha: 0.72),
-                fontSize: 11,
-              ),
-            ),
+            Text(detail, style: TextStyle(color: muted, fontSize: 11)),
           ],
         ],
       ),
     );
-  }
-
-  static String? _formatBytes(int? bytes) {
-    if (bytes == null || bytes <= 0) return null;
-    if (bytes < 1024) return '${bytes}B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)}KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)}MB';
   }
 }
 

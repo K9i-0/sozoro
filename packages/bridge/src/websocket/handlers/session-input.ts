@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import type { QueuedSessionInput, SessionInfo } from "../../session.js";
+import { appendAttachmentBlock, attachmentBlockOf, type StoredAttachment } from "../../attachment-store.js";
 import { SdkProcess } from "../../sdk-process.js";
 import { CodexProcess } from "../../codex-process.js";
 import { isAcpProcess, providerLabel } from "../../acp-provider-registry.js";
@@ -163,7 +164,7 @@ async function deliverUserInput(
   }
   const provider = providerLabel(session.provider);
   const stopped = `${provider} session is not running. Start it again.`;
-  const text = msg.text;
+  let text = msg.text;
   const baseSeq = msg.baseSeq;
   const codexSkills = msg.skills ?? (msg.skill ? [msg.skill] : []);
   const codexMentions = msg.mentions ?? [];
@@ -184,6 +185,19 @@ async function deliverUserInput(
     const image = await server.galleryStore?.getImageAsBase64(msg.imageId).catch(() => null);
     if (!image) return unavailable("The selected gallery image is unavailable.");
     images = [image];
+  }
+  if (msg.fileAttachments?.length) {
+    const files: StoredAttachment[] = [];
+    for (const { id } of msg.fileAttachments) {
+      const file = session.attachmentFolder &&
+        await server.attachmentStore.resolve(session.attachmentFolder, id);
+      if (!file) return unavailable("An attached file is no longer on the Bridge. Attach it again.");
+      files.push(file);
+    }
+    // Part of the text, as the provider stores it: history then shows the
+    // same message after a resume.
+    text = appendAttachmentBlock(text, files);
+    server.sessionManager.rememberAttachments(session);
   }
   if (isAcpProcess(session.process)) {
     // Nothing may yield here without a reason: an interrupt right behind the
@@ -391,7 +405,7 @@ async function deliverUserInput(
   const acceptedSeq = userEntry?.seq ?? session.historyRevision;
 
   // An ACK cannot populate the sender's cache with image URLs or attachment summaries.
-  if (userEntry && (session.provider === "codex" || echoInput || images.length > 0 || attachments.length > 0)) {
+  if (userEntry && (session.provider === "codex" || echoInput || images.length > 0 || attachments.length > 0 || attachmentBlockOf(text))) {
     server.send(ws, {
       ...userEntry.message,
       sessionId: session.id,

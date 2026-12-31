@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../utils/attachment_block.dart';
 import '../utils/request_user_input.dart';
 import 'github.dart';
 import 'input_delivery.dart';
@@ -1211,16 +1212,18 @@ class QueuedInputItem {
   });
 
   factory QueuedInputItem.fromJson(Map<String, dynamic> json) {
+    final prompt = splitAttachmentBlock(json['text'] as String? ?? '');
     return QueuedInputItem(
       clientMessageId: json['clientMessageId'] as String?,
       attachments: [
         for (final item in json['attachmentSummaries'] as List? ?? const [])
           ?MediaAttachmentSummary.fromJsonOrNull(item),
+        ...prompt.files,
       ],
       waitingForUsageLimit: json['waitingForUsageLimit'] as bool? ?? false,
       retryAt: json['retryAt'] as String?,
       itemId: json['itemId'] as String? ?? '',
-      text: json['text'] as String? ?? '',
+      text: prompt.text,
       createdAt: json['createdAt'] as String? ?? '',
       updatedAt: json['updatedAt'] as String?,
       imageCount: json['imageCount'] as int? ?? 0,
@@ -1837,6 +1840,8 @@ sealed class ServerMessage {
         sizeBytes: json['sizeBytes'] as int? ?? 0,
         uploadUrl: json['uploadUrl'] as String,
         uploadToken: json['uploadToken'] as String,
+        attachmentId: json['attachmentId'] as String?,
+        expiresAt: json['expiresAt'] as String?,
       ),
       'file_upload_complete' => FileUploadCompleteMessage(
         requestId: json['requestId'] as String,
@@ -2093,25 +2098,30 @@ sealed class ServerMessage {
         precedingToolUseIds:
             (json['precedingToolUseIds'] as List?)?.cast<String>() ?? const [],
       ),
-      'user_input' => UserInputMessage(
-        text: json['text'] as String? ?? '',
-        clientMessageId: json['clientMessageId'] as String?,
-        userMessageUuid: json['userMessageUuid'] as String?,
-        isSynthetic: json['isSynthetic'] as bool? ?? false,
-        isMeta: json['isMeta'] as bool? ?? false,
-        imageCount: json['imageCount'] as int? ?? 0,
-        timestamp: json['timestamp'] as String?,
-        imageUrls:
-            (json['images'] as List?)
-                ?.map((e) => (e as Map<String, dynamic>)['url'] as String?)
-                .whereType<String>()
-                .toList() ??
-            const [],
-        attachments: [
-          for (final item in json['attachments'] as List? ?? const [])
-            ?MediaAttachmentSummary.fromJsonOrNull(item),
-        ],
-      ),
+      'user_input' => switch (splitAttachmentBlock(
+        json['text'] as String? ?? '',
+      )) {
+        final prompt => UserInputMessage(
+          text: prompt.text,
+          clientMessageId: json['clientMessageId'] as String?,
+          userMessageUuid: json['userMessageUuid'] as String?,
+          isSynthetic: json['isSynthetic'] as bool? ?? false,
+          isMeta: json['isMeta'] as bool? ?? false,
+          imageCount: json['imageCount'] as int? ?? 0,
+          timestamp: json['timestamp'] as String?,
+          imageUrls:
+              (json['images'] as List?)
+                  ?.map((e) => (e as Map<String, dynamic>)['url'] as String?)
+                  .whereType<String>()
+                  .toList() ??
+              const [],
+          attachments: [
+            for (final item in json['attachments'] as List? ?? const [])
+              ?MediaAttachmentSummary.fromJsonOrNull(item),
+            ...prompt.files,
+          ],
+        ),
+      },
       'rewind_preview' => RewindPreviewMessage(
         canRewind: json['canRewind'] as bool? ?? false,
         filesChanged: (json['filesChanged'] as List?)?.cast<String>(),
@@ -2125,9 +2135,14 @@ sealed class ServerMessage {
         error: json['error'] as String?,
       ),
       'conversation_rewound' => const ConversationRewoundMessage(),
-      'input_retracted' => InputRetractedMessage(
-        text: json['text'] as String? ?? '',
-      ),
+      'input_retracted' => switch (splitAttachmentBlock(
+        json['text'] as String? ?? '',
+      )) {
+        final prompt => InputRetractedMessage(
+          text: prompt.text,
+          files: prompt.files,
+        ),
+      },
       'input_ack' => InputAckMessage(
         sessionId: json['sessionId'] as String?,
         clientMessageId: json['clientMessageId'] as String?,
@@ -4530,12 +4545,19 @@ class FileUploadReadyMessage implements ServerMessage {
   final String uploadUrl;
   final String uploadToken;
 
+  /// Set for a chat attachment: the id to send with the message, and until
+  /// when the Bridge keeps the file.
+  final String? attachmentId;
+  final String? expiresAt;
+
   const FileUploadReadyMessage({
     required this.requestId,
     required this.fileName,
     required this.sizeBytes,
     required this.uploadUrl,
     required this.uploadToken,
+    this.attachmentId,
+    this.expiresAt,
   });
 }
 
@@ -5248,21 +5270,31 @@ class ToolUseSummaryMessage implements ServerMessage {
   });
 }
 
-/// Metadata for a non-image media attachment (PDF, audio, video) sent with a user prompt.
+/// Metadata for a file sent with a user prompt: a PDF, audio or video handed to
+/// the agent directly, or any file the Bridge keeps for the chat ([id]).
 class MediaAttachmentSummary {
   final String name;
   final String mimeType;
   final int? size;
 
+  /// Identifies a file the Bridge keeps for the chat.
+  final String? id;
+
+  /// When the Bridge deletes that file.
+  final DateTime? expiresAt;
+
   const MediaAttachmentSummary({
     required this.name,
     required this.mimeType,
     this.size,
+    this.id,
+    this.expiresAt,
   });
 
   bool get isPdf => mimeType.toLowerCase().startsWith('application/pdf');
   bool get isAudio => mimeType.toLowerCase().startsWith('audio/');
   bool get isVideo => mimeType.toLowerCase().startsWith('video/');
+  bool get isExpired => expiresAt?.isBefore(DateTime.now()) ?? false;
 
   static MediaAttachmentSummary? fromJsonOrNull(Object? raw) {
     if (raw is! Map) return null;
@@ -5275,12 +5307,26 @@ class MediaAttachmentSummary {
       return null;
     }
     final size = raw['size'];
+    final id = raw['id'];
+    final expiresAt = raw['expiresAt'];
     return MediaAttachmentSummary(
       name: name,
       mimeType: mimeType,
       size: size is int ? size : null,
+      id: id is String ? id : null,
+      expiresAt: expiresAt is String ? DateTime.tryParse(expiresAt) : null,
     );
   }
+
+  /// How a message names a file the Bridge keeps. It reads the id only; the
+  /// rest is for showing the message while it waits in the outbox.
+  Map<String, dynamic> toFileAttachmentJson() => {
+    'id': id,
+    'name': name,
+    'mimeType': mimeType,
+    'size': ?size,
+    'expiresAt': ?expiresAt?.toUtc().toIso8601String(),
+  };
 }
 
 /// User text input message (emitted from history replay).
@@ -5308,7 +5354,7 @@ class UserInputMessage implements ServerMessage {
   /// Image URLs (relative, e.g. "/images/{id}") from the bridge image store.
   final List<String> imageUrls;
 
-  /// Non-image media attachments (PDF, audio, video) metadata.
+  /// Attached files other than images.
   final List<MediaAttachmentSummary> attachments;
   const UserInputMessage({
     required this.text,
@@ -5360,7 +5406,10 @@ class ConversationRewoundMessage implements ServerMessage {
 /// `session_created`.
 class InputRetractedMessage implements ServerMessage {
   final String text;
-  const InputRetractedMessage({required this.text});
+
+  /// Files of the prompt that the Bridge still keeps.
+  final List<MediaAttachmentSummary> files;
+  const InputRetractedMessage({required this.text, this.files = const []});
 }
 
 class InputAckMessage implements ServerMessage {
@@ -6492,6 +6541,19 @@ class PastMessage {
           .map((c) => AssistantContent.fromJson(c as Map<String, dynamic>))
           .toList();
     }
+    final files = <MediaAttachmentSummary>[];
+    if (json['role'] == 'user') {
+      for (final (index, item) in contentList.indexed) {
+        if (item is! TextContent) continue;
+        final prompt = splitAttachmentBlock(item.text);
+        if (prompt.files.isEmpty) continue;
+        files.addAll(prompt.files);
+        contentList[index] = TextContent(text: prompt.text);
+      }
+      contentList.removeWhere(
+        (item) => files.isNotEmpty && item is TextContent && item.text.isEmpty,
+      );
+    }
     return PastMessage(
       role: json['role'] as String? ?? '',
       uuid: json['uuid'] as String?,
@@ -6509,6 +6571,7 @@ class PastMessage {
       attachments: [
         for (final item in json['attachments'] as List? ?? const [])
           ?MediaAttachmentSummary.fromJsonOrNull(item),
+        ...files,
       ],
       content: contentList,
       compaction: json['role'] == 'compaction'
@@ -7555,6 +7618,7 @@ class ClientMessage {
     int? baseSeq,
     List<Map<String, String>>? images,
     List<Map<String, String>>? attachments,
+    List<MediaAttachmentSummary> files = const [],
     Map<String, String>? skill,
     List<Map<String, String>>? skills,
     List<Map<String, String>>? mentions,
@@ -7569,6 +7633,10 @@ class ClientMessage {
       if (images != null && images.isNotEmpty) 'images': images,
       if (attachments != null && attachments.isNotEmpty)
         'attachments': attachments,
+      if (files.isNotEmpty)
+        'fileAttachments': [
+          for (final file in files) file.toFileAttachmentJson(),
+        ],
       'skill': ?skill,
       if (skills != null && skills.isNotEmpty) 'skills': skills,
       if (mentions != null && mentions.isNotEmpty) 'mentions': mentions,
@@ -7633,6 +7701,8 @@ class ClientMessage {
       imageCount: (_json['images'] as List?)?.length ?? 0,
       attachments: [
         for (final item in _json['attachments'] as List? ?? const [])
+          ?MediaAttachmentSummary.fromJsonOrNull(item),
+        for (final item in _json['fileAttachments'] as List? ?? const [])
           ?MediaAttachmentSummary.fromJsonOrNull(item),
       ],
       skills: _stringMapList(_json['skills']),
@@ -8368,6 +8438,26 @@ class ClientMessage {
     'fileName': fileName,
     'sizeBytes': sizeBytes,
     'conflictPolicy': conflictPolicy,
+    'requestId': requestId,
+  });
+
+  /// Uploads a file to the chat [sessionId] instead of a project. The Bridge
+  /// decides where it goes, so there is no path.
+  factory ClientMessage.prepareAttachmentUpload({
+    required String sessionId,
+    required String fileName,
+    required int sizeBytes,
+    required String requestId,
+  }) => ClientMessage._(<String, dynamic>{
+    'type': 'prepare_file_upload',
+    'purpose': 'attachment',
+    'sessionId': sessionId,
+    // Required by the message; the Bridge does not use it here.
+    'projectPath': '.',
+    'directoryPath': '',
+    'fileName': fileName,
+    'sizeBytes': sizeBytes,
+    'conflictPolicy': 'rename',
     'requestId': requestId,
   });
 

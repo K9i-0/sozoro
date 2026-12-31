@@ -176,6 +176,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       _bridge.supportsAntigravityMedia &&
       state.acpSettings?.supportsMediaAttachments != false;
 
+  /// Files of any type, which the agent opens with its own tools.
+  bool get supportsFileAttachments => _bridge.supportsFileAttachments;
+
   /// The sandbox chip (Claude restarts the session to toggle it).
   bool get supportsSandboxToggle => isClaude;
 
@@ -767,7 +770,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     if (msg is InputRetractedMessage) {
       if (!_retractedInputsController.isClosed) {
-        _retractedInputsController.add(msg.text);
+        _retractedInputsController.add(msg);
       }
       return;
     }
@@ -2050,11 +2053,13 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Stream of side effects that the UI layer must execute (haptics, etc.).
   Stream<Set<ChatSideEffect>> get sideEffects => _sideEffectsController.stream;
 
-  final _retractedInputsController = StreamController<String>.broadcast();
+  final _retractedInputsController =
+      StreamController<InputRetractedMessage>.broadcast();
 
   /// Prompts the Bridge removed after an interrupt, to put back into the
   /// composer for editing.
-  Stream<String> get retractedInputs => _retractedInputsController.stream;
+  Stream<InputRetractedMessage> get retractedInputs =>
+      _retractedInputsController.stream;
 
   final _promptHistoryRequestsController = StreamController<void>.broadcast();
 
@@ -2139,13 +2144,15 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     String text, {
     List<({Uint8List bytes, String mimeType})>? images,
     List<({Uint8List bytes, String mimeType, String name})>? attachments,
+    List<MediaAttachmentSummary> files = const [],
     Iterable<String>? mentionablePaths,
     InputDelivery? delivery,
     bool isAsyncAnswer = false,
   }) async {
     if (text.trim().isEmpty &&
         (images == null || images.isEmpty) &&
-        (attachments == null || attachments.isEmpty)) {
+        (attachments == null || attachments.isEmpty) &&
+        files.isEmpty) {
       return false;
     }
     // The card sends literal questions and choices, which may mention a
@@ -2207,6 +2214,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             mimeType: file.mimeType,
             size: file.bytes.length,
           ),
+      ...files,
     ];
     if (shouldAddLocalEntry) {
       // Clear any lingering stream buffer from an interrupted/stopped turn so
@@ -2273,6 +2281,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       baseSeq: baseSeq,
       images: imagePayloads,
       attachments: attachmentPayloads,
+      files: files,
       skill: structuredMentions.skills.firstOrNull,
       skills: structuredMentions.skills,
       mentions: structuredMentions.mentions,
@@ -2658,6 +2667,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
             trimmed,
             sessionId: sessionId,
             clientMessageId: clientMessageId,
+            // The Bridge keeps these files with the edited message.
+            attachments: [
+              for (final file in entry.attachments)
+                if (file.id != null) file,
+            ],
             status: MessageStatus.sending,
           ),
         ],

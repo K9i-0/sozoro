@@ -1,3 +1,4 @@
+import { readsOnlyAttachments } from "./attachment-store.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
@@ -309,6 +310,8 @@ export class CopilotProcess
   implements AcpSessionProcess
 {
   sessionEnvResolver: SessionEnvResolver | null = null;
+  /** The attachments of this conversation, which the agent may read without asking. */
+  attachmentDirectory?: string;
   // Copilot reports no work that goes on after a turn.
   readonly waitingForBackground = false;
 
@@ -1250,7 +1253,12 @@ export class CopilotProcess
     const call = this.toolCalls.get(callId);
     const title = stringOr(toolCall.title);
     const allowOnce = options.find((option) => option.kind === "allow_once");
-    if (allowOnce && call && this.isTrustedSessionTool(call, title)) {
+    // The kind of the call decides: for a command that reads outside the project
+    // Copilot asks twice, first as a read of its paths.
+    if (allowOnce && call && (
+      this.isTrustedSessionTool(call, title) ||
+      readsOnlyAttachments(this.attachmentDirectory, call.kind, toolCall)
+    )) {
       this.rpc?.respond(requestId, {
         outcome: { outcome: "selected", optionId: allowOnce.optionId },
       });

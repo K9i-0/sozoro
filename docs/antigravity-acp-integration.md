@@ -519,6 +519,7 @@ Bridge の対応:
 
 - `BridgeService.supportsAntigravityMedia` と `ChatSessionCubit.supportsMediaAttachments`（Antigravity セッション・`antigravity_media_v1`・`supportsMediaAttachments != false`）を追加した。
 - 既存の `file_selector` を使い、添付シート（`ImageAttachmentSheet`）に対応セッション時のみ「PDF・音声・動画を添付」を追加。コンポーザー上部のプレビューチップ（削除可）と送信済み `UserBubble` の添付チップ（PDF / 音声 / 動画アイコン・ファイル名・サイズ）を表示する（`ja` / `en` / `ko` / `zh` 4 言語対応）。
+- `file_attachments_v1` の Bridge では、入口が「ファイルを添付」になる。PDF・音声・動画は引き続き直接送り、それ以外は [Bridge に保存してパスで渡す](chat-file-attachments.md)。
 
 ### 共有許可ルール管理と承認履歴（2026-12-09、`agy` 1.5.27）
 

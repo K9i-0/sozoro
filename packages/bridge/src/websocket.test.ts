@@ -14113,6 +14113,27 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       bridge.close();
     });
 
+    it("keeps the files attached to the edited message", async () => {
+      const bridge = new BridgeWebSocketServer({ server: httpServer });
+      const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+      const sessionId = await start(bridge, ws);
+      const manager = (bridge as any).sessionManager;
+      const block = "[sozoro attachments]\nNote\n- /a/f/i/a.csv (1 bytes, kept until 2027-01-30T00:00:00.000Z)";
+      manager.get(sessionId).history = [{ type: "user_input", text: `typo\n\n${block}`, userMessageUuid: "u2" }];
+      const handle = vi.spyOn(bridge as any, "handleClientMessage");
+
+      await (bridge as any).handleClientMessage(
+        { type: "edit_message", sessionId, targetUuid: "u2", text: "fixed", clientMessageId: "c1" },
+        ws,
+      );
+
+      expect(handle).toHaveBeenCalledWith(
+        { type: "input", sessionId, text: `fixed\n\n${block}`, clientMessageId: "c1" },
+        ws,
+      );
+      bridge.close();
+    });
+
     it("refuses while a turn is running", async () => {
       const bridge = new BridgeWebSocketServer({ server: httpServer });
       const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;

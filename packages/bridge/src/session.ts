@@ -1,4 +1,5 @@
 import type { TokenUsageStore } from "./token-usage-store.js";
+import { keepAttachmentBlock, type AttachmentStore } from "./attachment-store.js";
 import { questionOnlyServer, withAsyncQuestion } from "./async-question.js";
 import { currentGitBranch } from "./git-project-state.js";
 import { randomUUID } from "node:crypto";
@@ -121,6 +122,8 @@ export interface SessionCreationOptions {
   sessionWorker?: boolean;
   /** Goes on with a worker's conversation under a new id. */
   continuesWorker?: boolean;
+  /** Goes on with the attachments of another session (fork, rewind, handoff). */
+  attachmentFolder?: string;
 }
 
 export interface SessionInfo {
@@ -131,6 +134,8 @@ export interface SessionInfo {
   launchedBy?: "bot" | "session";
   /** All provider roots, including ad-hoc roots outside a saved project. */
   additionalRoots?: string[];
+  /** Where the files attached to this conversation are kept; see AttachmentStore. */
+  attachmentFolder?: string;
   process: SdkProcess | CodexProcess | AcpProcess;
   provider: Provider;
   history: ServerMessage[];
@@ -614,6 +619,7 @@ export class SessionManager {
   private worktreeStore: WorktreeStore | null;
   private onSessionUpdated: SessionUpdatedCallback | null;
   tokenUsageStore?: TokenUsageStore;
+  attachmentStore?: AttachmentStore;
   private assistantImageResolver: AssistantImageResolver | null = null;
   private onAntigravityCompaction:
     | ((claudeSessionId: string, record: AntigravityCompactionRecord) => void)
@@ -856,6 +862,16 @@ export class SessionManager {
         : effectiveProvider === "claude"
           ? new SdkProcess()
           : new (acpProvider(effectiveProvider).Process)();
+    const storedId = codexOptions?.threadId ?? acpOptions?.sessionId ?? options?.sessionId;
+    const attachmentFolder = this.attachmentStore && (
+      creationOptions?.attachmentFolder ??
+      (storedId ? this.attachmentStore.folderFor(effectiveProvider, storedId) : undefined) ??
+      this.attachmentStore.newFolder()
+    );
+    if (attachmentFolder) {
+      // A launch fixes what the agent may read, so this is set before one.
+      proc.attachmentDirectory = this.attachmentStore?.folderPath(attachmentFolder);
+    }
     // Probes build their own processes and stay on the Bridge environment.
     proc.sessionEnvResolver = resolveSessionEnv;
     const messageDelivery: ProcessMessageDeliveryState = {
@@ -900,6 +916,7 @@ export class SessionManager {
       provider: effectiveProvider,
       additionalRoots: effectiveCodexOptions?.additionalWritableRoots ??
         acpOptions?.additionalDirectories ?? options?.additionalDirectories,
+      attachmentFolder,
       history: [],
       historyEntries: [],
       historyRevision: 0,
@@ -1126,11 +1143,11 @@ export class SessionManager {
           // Capture Claude session_id from result events
           if (msg.type === "result" && "sessionId" in msg && msg.sessionId) {
             session.claudeSessionId = msg.sessionId;
-            this.saveWorktreeMapping(session);
+            this.saveSessionMappings(session);
           }
           if (msg.type === "system" && "sessionId" in msg && msg.sessionId) {
             session.claudeSessionId = msg.sessionId;
-            this.saveWorktreeMapping(session);
+            this.saveSessionMappings(session);
           }
 
           // Cache tool_use names from assistant messages
@@ -1153,13 +1170,13 @@ export class SessionManager {
         } else if (isAcpProvider(effectiveProvider)) {
           if (msg.type === "system" && "sessionId" in msg && msg.sessionId) {
             session.claudeSessionId = msg.sessionId;
-            this.saveWorktreeMapping(session);
+            this.saveSessionMappings(session);
           }
         } else {
           // Codex: capture thread_id for session tracking and worktree restore.
           if (msg.type === "system" && "sessionId" in msg && msg.sessionId) {
             session.claudeSessionId = msg.sessionId;
-            this.saveWorktreeMapping(session);
+            this.saveSessionMappings(session);
             if (session.codexSettings?.profile) {
               void saveCodexSessionProfile(
                 msg.sessionId,
@@ -1626,7 +1643,7 @@ export class SessionManager {
       // Resume starts know the thread id up front.
       if (effectiveCodexOptions.threadId) {
         session.claudeSessionId = effectiveCodexOptions.threadId;
-        this.saveWorktreeMapping(session);
+        this.saveSessionMappings(session);
         if (effectiveCodexOptions.profile) {
           void saveCodexSessionProfile(
             effectiveCodexOptions.threadId,
@@ -3019,7 +3036,8 @@ export class SessionManager {
     if (!current || current.itemId !== itemId) return false;
     session.queuedInput = {
       ...current,
-      text,
+      // Clients edit what the user wrote; the attached files stay.
+      text: keepAttachmentBlock(text, current.text),
       updatedAt: new Date().toISOString(),
       skills: options?.skills,
       mentions: options?.mentions,
@@ -3367,8 +3385,19 @@ export class SessionManager {
     return this.worktreeStore;
   }
 
-  /** Save worktree mapping when a provider session ID is available. */
-  private saveWorktreeMapping(session: SessionInfo): void {
+  /** Lets a resume of the conversation find its attachments again. */
+  rememberAttachments(session: SessionInfo): void {
+    if (!session.attachmentFolder || !session.claudeSessionId) return;
+    void this.attachmentStore
+      ?.bind(session.provider, session.claudeSessionId, session.attachmentFolder)
+      .catch((err) => {
+        console.warn(`[session] Could not remember the attachments: ${err}`);
+      });
+  }
+
+  /** Save what belongs to a provider session ID once it is available. */
+  private saveSessionMappings(session: SessionInfo): void {
+    this.rememberAttachments(session);
     if (
       this.worktreeStore &&
       session.claudeSessionId &&

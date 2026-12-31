@@ -15,7 +15,8 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$FileUploadItemState {
 
- String get id; String get fileName; int get sizeBytes; int get sentBytes; FileUploadItemStatus get status; String? get uploadedPath; String? get errorCode;
+ String get id; String get fileName; int get sizeBytes; int get sentBytes; FileUploadItemStatus get status; String? get uploadedPath;/// Set for a chat attachment, see [FileUploadCubit.attachToSession].
+ String? get attachmentId; String? get expiresAt; String? get errorCode;
 /// Create a copy of FileUploadItemState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +28,20 @@ $FileUploadItemStateCopyWith<FileUploadItemState> get copyWith => _$FileUploadIt
 @override
 bool operator ==(Object other) {
   final _this = this as FileUploadItemState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is FileUploadItemState&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.fileName, _this.fileName) || other.fileName == _this.fileName)&&(identical(other.sizeBytes, _this.sizeBytes) || other.sizeBytes == _this.sizeBytes)&&(identical(other.sentBytes, _this.sentBytes) || other.sentBytes == _this.sentBytes)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.uploadedPath, _this.uploadedPath) || other.uploadedPath == _this.uploadedPath)&&(identical(other.errorCode, _this.errorCode) || other.errorCode == _this.errorCode));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FileUploadItemState&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.fileName, _this.fileName) || other.fileName == _this.fileName)&&(identical(other.sizeBytes, _this.sizeBytes) || other.sizeBytes == _this.sizeBytes)&&(identical(other.sentBytes, _this.sentBytes) || other.sentBytes == _this.sentBytes)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.uploadedPath, _this.uploadedPath) || other.uploadedPath == _this.uploadedPath)&&(identical(other.attachmentId, _this.attachmentId) || other.attachmentId == _this.attachmentId)&&(identical(other.expiresAt, _this.expiresAt) || other.expiresAt == _this.expiresAt)&&(identical(other.errorCode, _this.errorCode) || other.errorCode == _this.errorCode));
 }
 
 
 @override
 int get hashCode {
   final _this = this as FileUploadItemState;
-  return Object.hash(runtimeType,_this.id,_this.fileName,_this.sizeBytes,_this.sentBytes,_this.status,_this.uploadedPath,_this.errorCode);
+  return Object.hash(runtimeType,_this.id,_this.fileName,_this.sizeBytes,_this.sentBytes,_this.status,_this.uploadedPath,_this.attachmentId,_this.expiresAt,_this.errorCode);
 }
 
 @override
 String toString() {
   final _this = this as FileUploadItemState;
-  return 'FileUploadItemState(id: ${_this.id}, fileName: ${_this.fileName}, sizeBytes: ${_this.sizeBytes}, sentBytes: ${_this.sentBytes}, status: ${_this.status}, uploadedPath: ${_this.uploadedPath}, errorCode: ${_this.errorCode})';
+  return 'FileUploadItemState(id: ${_this.id}, fileName: ${_this.fileName}, sizeBytes: ${_this.sizeBytes}, sentBytes: ${_this.sentBytes}, status: ${_this.status}, uploadedPath: ${_this.uploadedPath}, attachmentId: ${_this.attachmentId}, expiresAt: ${_this.expiresAt}, errorCode: ${_this.errorCode})';
 }
 
 
@@ -51,7 +52,7 @@ abstract mixin class $FileUploadItemStateCopyWith<$Res>  {
   factory $FileUploadItemStateCopyWith(FileUploadItemState value, $Res Function(FileUploadItemState) _then) = _$FileUploadItemStateCopyWithImpl;
 @useResult
 $Res call({
- String id, String fileName, int sizeBytes, int sentBytes, FileUploadItemStatus status, String? uploadedPath, String? errorCode
+ String id, String fileName, int sizeBytes, int sentBytes, FileUploadItemStatus status, String? uploadedPath, String? attachmentId, String? expiresAt, String? errorCode
 });
 
 
@@ -68,7 +69,7 @@ class _$FileUploadItemStateCopyWithImpl<$Res>
 
 /// Create a copy of FileUploadItemState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? fileName = null,Object? sizeBytes = null,Object? sentBytes = null,Object? status = null,Object? uploadedPath = freezed,Object? errorCode = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? fileName = null,Object? sizeBytes = null,Object? sentBytes = null,Object? status = null,Object? uploadedPath = freezed,Object? attachmentId = freezed,Object? expiresAt = freezed,Object? errorCode = freezed,}) {
   return _then(FileUploadItemState(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,fileName: null == fileName ? _self.fileName : fileName // ignore: cast_nullable_to_non_nullable
@@ -76,6 +77,8 @@ as String,sizeBytes: null == sizeBytes ? _self.sizeBytes : sizeBytes // ignore: 
 as int,sentBytes: null == sentBytes ? _self.sentBytes : sentBytes // ignore: cast_nullable_to_non_nullable
 as int,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as FileUploadItemStatus,uploadedPath: freezed == uploadedPath ? _self.uploadedPath : uploadedPath // ignore: cast_nullable_to_non_nullable
+as String?,attachmentId: freezed == attachmentId ? _self.attachmentId : attachmentId // ignore: cast_nullable_to_non_nullable
+as String?,expiresAt: freezed == expiresAt ? _self.expiresAt : expiresAt // ignore: cast_nullable_to_non_nullable
 as String?,errorCode: freezed == errorCode ? _self.errorCode : errorCode // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
@@ -162,10 +165,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String fileName,  int sizeBytes,  int sentBytes,  FileUploadItemStatus status,  String? uploadedPath,  String? errorCode)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String fileName,  int sizeBytes,  int sentBytes,  FileUploadItemStatus status,  String? uploadedPath,  String? attachmentId,  String? expiresAt,  String? errorCode)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _FileUploadItemState() when $default != null:
-return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.status,_that.uploadedPath,_that.errorCode);case _:
+return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.status,_that.uploadedPath,_that.attachmentId,_that.expiresAt,_that.errorCode);case _:
   return orElse();
 
 }
@@ -183,10 +186,10 @@ return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.st
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String fileName,  int sizeBytes,  int sentBytes,  FileUploadItemStatus status,  String? uploadedPath,  String? errorCode)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String fileName,  int sizeBytes,  int sentBytes,  FileUploadItemStatus status,  String? uploadedPath,  String? attachmentId,  String? expiresAt,  String? errorCode)  $default,) {final _that = this;
 switch (_that) {
 case _FileUploadItemState():
-return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.status,_that.uploadedPath,_that.errorCode);case _:
+return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.status,_that.uploadedPath,_that.attachmentId,_that.expiresAt,_that.errorCode);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -203,10 +206,10 @@ return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.st
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String fileName,  int sizeBytes,  int sentBytes,  FileUploadItemStatus status,  String? uploadedPath,  String? errorCode)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String fileName,  int sizeBytes,  int sentBytes,  FileUploadItemStatus status,  String? uploadedPath,  String? attachmentId,  String? expiresAt,  String? errorCode)?  $default,) {final _that = this;
 switch (_that) {
 case _FileUploadItemState() when $default != null:
-return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.status,_that.uploadedPath,_that.errorCode);case _:
+return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.status,_that.uploadedPath,_that.attachmentId,_that.expiresAt,_that.errorCode);case _:
   return null;
 
 }
@@ -218,7 +221,7 @@ return $default(_that.id,_that.fileName,_that.sizeBytes,_that.sentBytes,_that.st
 
 
 class _FileUploadItemState implements FileUploadItemState {
-  const _FileUploadItemState({required this.id, required this.fileName, required this.sizeBytes, this.sentBytes = 0, this.status = FileUploadItemStatus.pending, this.uploadedPath, this.errorCode});
+  const _FileUploadItemState({required this.id, required this.fileName, required this.sizeBytes, this.sentBytes = 0, this.status = FileUploadItemStatus.pending, this.uploadedPath, this.attachmentId, this.expiresAt, this.errorCode});
   
 
 @override final  String id;
@@ -227,6 +230,9 @@ class _FileUploadItemState implements FileUploadItemState {
 @override@JsonKey() final  int sentBytes;
 @override@JsonKey() final  FileUploadItemStatus status;
 @override final  String? uploadedPath;
+/// Set for a chat attachment, see [FileUploadCubit.attachToSession].
+@override final  String? attachmentId;
+@override final  String? expiresAt;
 @override final  String? errorCode;
 
 /// Create a copy of FileUploadItemState
@@ -239,18 +245,18 @@ _$FileUploadItemStateCopyWith<_FileUploadItemState> get copyWith => __$FileUploa
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _FileUploadItemState&&(identical(other.id, id) || other.id == id)&&(identical(other.fileName, fileName) || other.fileName == fileName)&&(identical(other.sizeBytes, sizeBytes) || other.sizeBytes == sizeBytes)&&(identical(other.sentBytes, sentBytes) || other.sentBytes == sentBytes)&&(identical(other.status, status) || other.status == status)&&(identical(other.uploadedPath, uploadedPath) || other.uploadedPath == uploadedPath)&&(identical(other.errorCode, errorCode) || other.errorCode == errorCode));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _FileUploadItemState&&(identical(other.id, id) || other.id == id)&&(identical(other.fileName, fileName) || other.fileName == fileName)&&(identical(other.sizeBytes, sizeBytes) || other.sizeBytes == sizeBytes)&&(identical(other.sentBytes, sentBytes) || other.sentBytes == sentBytes)&&(identical(other.status, status) || other.status == status)&&(identical(other.uploadedPath, uploadedPath) || other.uploadedPath == uploadedPath)&&(identical(other.attachmentId, attachmentId) || other.attachmentId == attachmentId)&&(identical(other.expiresAt, expiresAt) || other.expiresAt == expiresAt)&&(identical(other.errorCode, errorCode) || other.errorCode == errorCode));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,fileName,sizeBytes,sentBytes,status,uploadedPath,errorCode);
+    return Object.hash(runtimeType,id,fileName,sizeBytes,sentBytes,status,uploadedPath,attachmentId,expiresAt,errorCode);
 }
 
 @override
 String toString() {
-    return 'FileUploadItemState(id: $id, fileName: $fileName, sizeBytes: $sizeBytes, sentBytes: $sentBytes, status: $status, uploadedPath: $uploadedPath, errorCode: $errorCode)';
+    return 'FileUploadItemState(id: $id, fileName: $fileName, sizeBytes: $sizeBytes, sentBytes: $sentBytes, status: $status, uploadedPath: $uploadedPath, attachmentId: $attachmentId, expiresAt: $expiresAt, errorCode: $errorCode)';
 }
 
 
@@ -261,7 +267,7 @@ abstract mixin class _$FileUploadItemStateCopyWith<$Res> implements $FileUploadI
   factory _$FileUploadItemStateCopyWith(_FileUploadItemState value, $Res Function(_FileUploadItemState) _then) = __$FileUploadItemStateCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String fileName, int sizeBytes, int sentBytes, FileUploadItemStatus status, String? uploadedPath, String? errorCode
+ String id, String fileName, int sizeBytes, int sentBytes, FileUploadItemStatus status, String? uploadedPath, String? attachmentId, String? expiresAt, String? errorCode
 });
 
 
@@ -278,7 +284,7 @@ class __$FileUploadItemStateCopyWithImpl<$Res>
 
 /// Create a copy of FileUploadItemState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? fileName = null,Object? sizeBytes = null,Object? sentBytes = null,Object? status = null,Object? uploadedPath = freezed,Object? errorCode = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? fileName = null,Object? sizeBytes = null,Object? sentBytes = null,Object? status = null,Object? uploadedPath = freezed,Object? attachmentId = freezed,Object? expiresAt = freezed,Object? errorCode = freezed,}) {
   return _then(_FileUploadItemState(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,fileName: null == fileName ? _self.fileName : fileName // ignore: cast_nullable_to_non_nullable
@@ -286,6 +292,8 @@ as String,sizeBytes: null == sizeBytes ? _self.sizeBytes : sizeBytes // ignore: 
 as int,sentBytes: null == sentBytes ? _self.sentBytes : sentBytes // ignore: cast_nullable_to_non_nullable
 as int,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as FileUploadItemStatus,uploadedPath: freezed == uploadedPath ? _self.uploadedPath : uploadedPath // ignore: cast_nullable_to_non_nullable
+as String?,attachmentId: freezed == attachmentId ? _self.attachmentId : attachmentId // ignore: cast_nullable_to_non_nullable
+as String?,expiresAt: freezed == expiresAt ? _self.expiresAt : expiresAt // ignore: cast_nullable_to_non_nullable
 as String?,errorCode: freezed == errorCode ? _self.errorCode : errorCode // ignore: cast_nullable_to_non_nullable
 as String?,
   ));

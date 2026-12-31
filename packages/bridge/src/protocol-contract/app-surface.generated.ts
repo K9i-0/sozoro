@@ -374,7 +374,7 @@ export type AppSent =
       type: "input";
       from: "ClientMessage.input";
       always: "text" | "type";
-      sometimes: "attachments" | "baseSeq" | "clientMessageId" | "delivery" | "images" | "mentions" | "sessionId" | "skill" | "skills";
+      sometimes: "attachments" | "baseSeq" | "clientMessageId" | "delivery" | "fileAttachments" | "images" | "mentions" | "sessionId" | "skill" | "skills";
     }
   | {
       type: "install_tool_suggestion";
@@ -470,6 +470,12 @@ export type AppSent =
       type: "prepare_file_download";
       from: "ClientMessage.prepareFileDownload";
       always: "filePath" | "projectPath" | "requestId" | "type";
+      sometimes: never;
+    }
+  | {
+      type: "prepare_file_upload";
+      from: "ClientMessage.prepareAttachmentUpload";
+      always: "conflictPolicy" | "directoryPath" | "fileName" | "projectPath" | "purpose" | "requestId" | "sessionId" | "sizeBytes" | "type";
       sometimes: never;
     }
   | {
@@ -940,7 +946,7 @@ export type AppRead =
   | {
       type: "file_upload_ready";
       required: "fileName" | "requestId" | "uploadToken" | "uploadUrl";
-      optional: "sizeBytes";
+      optional: "attachmentId" | "expiresAt" | "sizeBytes";
     }
   | {
       type: "gallery_list";

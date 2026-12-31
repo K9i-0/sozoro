@@ -46,6 +46,7 @@ import '../../../widgets/slash_command_sheet.dart'
         SlashCommandCategory,
         fallbackCodexSlashCommands,
         fallbackSlashCommands;
+import '../chat_file_uploads.dart';
 import '../state/chat_session_cubit.dart';
 import 'composer_attachments.dart';
 import 'queued_input_panel.dart';
@@ -188,6 +189,13 @@ class ChatInputWithOverlays extends HookWidget {
     );
     final attachedMediaFiles =
         useState<List<({Uint8List bytes, String mimeType, String name})>>([]);
+    final attachedFiles = useState<List<ComposerFile>>([]);
+    final fileUploads = useMemoized(
+      () => ChatFileUploads(context.read<BridgeService>(), attachedFiles),
+      [sessionId],
+    );
+    useEffect(() => fileUploads.dispose, [fileUploads]);
+    final uploadProgress = useValueListenable(fileUploads.progress);
     final attachedSketchDocuments = useState<Map<int, String>>({});
     final activeSessionId = useRef(sessionId);
     activeSessionId.value = sessionId;
@@ -199,6 +207,7 @@ class ChatInputWithOverlays extends HookWidget {
       final imageDrafts = draftService.getImageDraft(sessionId);
       attachedImages.value = imageDrafts ?? [];
       attachedMediaFiles.value = [];
+      attachedFiles.value = [];
       attachedSketchDocuments.value = draftService.getSketchDocuments(
         sessionId,
       );
@@ -212,7 +221,13 @@ class ChatInputWithOverlays extends HookWidget {
     final retractCubit = context.read<ChatSessionCubit>();
     final retractDrafts = context.read<DraftService>();
     useEffect(() {
-      final sub = retractCubit.retractedInputs.listen((text) {
+      final sub = retractCubit.retractedInputs.listen((prompt) {
+        attachedFiles.value = [
+          for (final file in prompt.files)
+            if (!file.isExpired) (source: null, info: file),
+          ...attachedFiles.value,
+        ];
+        final text = prompt.text;
         if (text.isEmpty) return;
         final current = inputController.text;
         final restored = current.trim().isEmpty ? text : '$text\n$current';
@@ -292,6 +307,9 @@ class ChatInputWithOverlays extends HookWidget {
     final isAcp = chatCubit.isAcp;
     final canAttachMedia = context.select<ChatSessionCubit, bool>(
       (cubit) => cubit.supportsMediaAttachments,
+    );
+    final canAttachFiles = context.select<ChatSessionCubit, bool>(
+      (cubit) => cubit.supportsFileAttachments,
     );
     // Steer/queue choice is only meaningful while a turn is running and the
     // Bridge understands per-message delivery.
@@ -952,6 +970,7 @@ class ChatInputWithOverlays extends HookWidget {
       saveAttachments: saveAttachments,
       isActive: () => activeSessionId.value == sessionId,
       canAttachMedia: canAttachMedia,
+      attachedFiles: canAttachFiles ? attachedFiles : null,
     );
 
     Future<void> sendMessage({InputDelivery? delivery}) async {
@@ -963,6 +982,7 @@ class ChatInputWithOverlays extends HookWidget {
       if (text.isEmpty &&
           attachedImages.value.isEmpty &&
           attachedMediaFiles.value.isEmpty &&
+          attachedFiles.value.isEmpty &&
           attachedDiffSelection.value == null &&
           feedbackEntries.isEmpty &&
           githubItems.isEmpty) {
@@ -1026,6 +1046,24 @@ class ChatInputWithOverlays extends HookWidget {
         }
         // A preview may finish loading after the originating session was closed.
         if (!context.mounted || activeSessionId.value != sessionId) return;
+        // A command the app handles itself leaves the files where they are.
+        final sendsFiles =
+            attachedFiles.value.isNotEmpty &&
+            !cubit.handlesLocally(text, hasImages: images.isNotEmpty);
+        var files = const <MediaAttachmentSummary>[];
+        if (sendsFiles) {
+          try {
+            files = await fileUploads.upload(sessionId);
+          } on FileUploadException catch (error) {
+            if (context.mounted && error.code != 'cancelled') {
+              AppToast.of(context).show(
+                chatFileUploadError(AppLocalizations.of(context), error.code),
+              );
+            }
+            return;
+          }
+          if (!context.mounted || activeSessionId.value != sessionId) return;
+        }
         finalText = appendMediaFeedback(
           finalText,
           feedbackSnapshot,
@@ -1040,6 +1078,7 @@ class ChatInputWithOverlays extends HookWidget {
           messageToSend,
           images: prepared.images.isEmpty ? null : prepared.images,
           attachments: mediaFiles.isEmpty ? null : mediaFiles,
+          files: files,
           mentionablePaths: projectFiles,
           delivery: delivery ?? busyDelivery,
         );
@@ -1093,6 +1132,14 @@ class ChatInputWithOverlays extends HookWidget {
                 ),
               )
               .toList();
+        }
+
+        if (files.isNotEmpty) {
+          final sent = {for (final file in files) file.id};
+          attachedFiles.value = [
+            for (final file in attachedFiles.value)
+              if (!sent.contains(file.info.id)) file,
+          ];
         }
 
         if (selection != null &&
@@ -1322,13 +1369,36 @@ class ChatInputWithOverlays extends HookWidget {
                             : () =>
                                   onOpenGitScreen!(attachedDiffSelection.value),
                       ),
-                      if (attachedMediaFiles.value.isNotEmpty)
+                      if (attachedMediaFiles.value.isNotEmpty ||
+                          attachedFiles.value.isNotEmpty)
                         AttachedMediaPreviewBar(
-                          files: attachedMediaFiles.value,
+                          files: [
+                            for (final file in attachedMediaFiles.value)
+                              MediaAttachmentSummary(
+                                name: file.name,
+                                mimeType: file.mimeType,
+                                size: file.bytes.length,
+                              ),
+                            for (final file in attachedFiles.value) file.info,
+                          ],
+                          progress: {
+                            for (final (index, file)
+                                in attachedFiles.value.indexed)
+                              if (uploadProgress[file.source] case final value?)
+                                attachedMediaFiles.value.length + index: value,
+                          },
                           onRemove: (index) {
-                            attachedMediaFiles.value = [
-                              ...attachedMediaFiles.value,
-                            ]..removeAt(index);
+                            final media = attachedMediaFiles.value;
+                            if (index < media.length) {
+                              attachedMediaFiles.value = [...media]
+                                ..removeAt(index);
+                              return;
+                            }
+                            // The message waits for all files, so removing one
+                            // during the upload also stops sending it.
+                            fileUploads.cancel();
+                            attachedFiles.value = [...attachedFiles.value]
+                              ..removeAt(index - media.length);
                           },
                         ),
                       ChatInputBar(
@@ -1340,6 +1410,7 @@ class ChatInputWithOverlays extends HookWidget {
                             (hasInputText.value ||
                                 attachedImages.value.isNotEmpty ||
                                 attachedMediaFiles.value.isNotEmpty ||
+                                attachedFiles.value.isNotEmpty ||
                                 attachedDiffSelection.value != null ||
                                 feedbackEntries.isNotEmpty ||
                                 githubItems.isNotEmpty),

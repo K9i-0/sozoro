@@ -23,6 +23,10 @@ abstract class FileUploadItemState with _$FileUploadItemState {
     @Default(0) int sentBytes,
     @Default(FileUploadItemStatus.pending) FileUploadItemStatus status,
     String? uploadedPath,
+
+    /// Set for a chat attachment, see [FileUploadCubit.attachToSession].
+    String? attachmentId,
+    String? expiresAt,
     String? errorCode,
   }) = _FileUploadItemState;
 }

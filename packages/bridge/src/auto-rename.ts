@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, win32 } from "node:path";
+import { withoutAttachmentBlock } from "./attachment-store.js";
 import type { Provider, ServerMessage } from "./parser.js";
 import { askCopilotOnce, type CopilotAskOptions } from "./copilot-assist.js";
 import {
@@ -64,7 +65,7 @@ export function buildAutoRenameTranscript(
 ): AutoRenameTranscript | null {
   const userText = history
     .filter((msg) => msg.type === "user_input")
-    .map((msg) => msg.text.trim())
+    .map((msg) => withoutAttachmentBlock(msg.text).trim())
     .find(Boolean);
   if (!userText) return null;
 

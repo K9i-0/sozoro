@@ -2539,6 +2539,16 @@
     }
   },
   "mediaAttachmentUnsupported": "PDF・音声・動画ファイルのみ添付できます",
+  "attachFile": "ファイルを添付",
+  "fileAttachmentLimitReached": "添付できるファイルは最大{max}件です",
+  "@fileAttachmentLimitReached": {
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "fileAttachmentNeedsConnection": "ファイルを添付して送るには、Bridgeへの接続が必要です",
+  "fileAttachmentStorageFull": "Bridgeの添付ファイル用の容量がいっぱいです。古い添付は30日で削除されます",
+  "fileAttachmentExpired": "期限切れ",
   "antigravityPermissionsTitle": "Antigravity の許可ルール",
   "antigravityPermissionsSubtitle": "承認履歴から共有の許可・確認・拒否ルールを管理",
   "antigravityPermissionsMenuAction": "許可ルール",

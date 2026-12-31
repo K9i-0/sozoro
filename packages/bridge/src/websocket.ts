@@ -1,3 +1,4 @@
+import { AttachmentStore } from "./attachment-store.js";
 import { envFlagDefaultOn } from "./bridge-config.js";
 import { renameStoredCopilotSession } from "./copilot-sessions.js";
 import {
@@ -144,6 +145,7 @@ import {
   fallbackCodexServiceTiers,
   CODEX_RECENT_THREAD_SOURCE_KINDS,
   BRIDGE_PROTOCOL_CAPABILITIES,
+  FILE_ATTACHMENTS_CAPABILITY,
   HIDDEN_PROJECTS_CAPABILITY,
   SESSION_MESSAGING_ANY_PROJECT_CAPABILITY,
   SESSION_MESSAGING_CAPABILITY,
@@ -519,6 +521,8 @@ export class BridgeWebSocketServer {
   imageStore: ImageStore | null;
   mediaStore: MediaStore | null;
   uploadStore: UploadStore | null;
+  readonly attachmentStore = new AttachmentStore();
+  private readonly attachmentPruneTimer: NodeJS.Timeout;
   galleryStore: GalleryStore | null;
   projectHistory: ProjectHistory | null;
   workspaceStore: WorkspaceStore | null;
@@ -950,6 +954,14 @@ export class BridgeWebSocketServer {
       },
     );
     this.sessionManager.tokenUsageStore = options.tokenUsageStore;
+    const pruneAttachments = () =>
+      void this.attachmentStore.prune().catch((err) => {
+        console.warn(`[ws] Could not remove old attachments: ${err}`);
+      });
+    pruneAttachments();
+    this.attachmentPruneTimer = setInterval(pruneAttachments, 24 * 60 * 60_000);
+    this.attachmentPruneTimer.unref();
+    this.sessionManager.attachmentStore = this.attachmentStore;
     this.sessionManager.setStoredCopilotRename((conversationId, name) =>
       renameStoredCopilotSession(this, conversationId, name));
     this.sessionManager.setAssistantImageResolver(this.assistantImageResolver);
@@ -1478,6 +1490,7 @@ export class BridgeWebSocketServer {
   }
 
   close(): void {
+    clearInterval(this.attachmentPruneTimer);
     console.log("[ws] Shutting down...");
     for (const operation of this.resumeOperations.values()) {
       if (operation.timeout) clearTimeout(operation.timeout);
@@ -3367,6 +3380,7 @@ export class BridgeWebSocketServer {
       ...BRIDGE_PROTOCOL_CAPABILITIES,
       ...this.bots.capabilities,
       ...(this.hiddenProjectsEnabled ? [HIDDEN_PROJECTS_CAPABILITY] : []),
+      ...(this.uploadStore ? [FILE_ATTACHMENTS_CAPABILITY] : []),
       ...acpProviderIds.flatMap((id) => this.availableAcpProviders.has(id)
         ? [`${id}_v1`, ...acpProvider(id).extraCapabilities]
         : []),

@@ -914,7 +914,7 @@ void main() {
         final cubit = createCubit('s1');
         addTearDown(cubit.close);
         await Future.microtask(() {});
-        final retracted = <String>[];
+        final retracted = <InputRetractedMessage>[];
         final sub = cubit.retractedInputs.listen(retracted.add);
         addTearDown(sub.cancel);
         final entriesBefore = cubit.state.entries.length;
@@ -925,7 +925,7 @@ void main() {
         );
         await pumpEventQueue();
 
-        expect(retracted, ['tpyo']);
+        expect(retracted.map((message) => message.text), ['tpyo']);
         expect(cubit.state.entries.length, entriesBefore);
       },
     );

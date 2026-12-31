@@ -1,3 +1,4 @@
+import { readsOnlyAttachments } from "./attachment-store.js";
 import { prependWorkerPolicy, stripWorkerPolicy } from "./workers/worker-policy.js";
 import { estimateCostUsd } from "./model-pricing.js";
 import {
@@ -744,6 +745,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
    * Bridge environment.
    */
   sessionEnvResolver: SessionEnvResolver | null = null;
+  /** The attachments of this conversation, which the agent may read without asking. */
+  attachmentDirectory?: string;
   private readonly config: AntigravityConfig;
   private readonly createTransport: (config: AntigravityConfig) => AcpTransport;
   private readonly isImageFile: (path: string) => boolean;
@@ -3121,6 +3124,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       mcp?.sessionServer &&
       this.sessionToolKeys.has(mcp.key)
     ) {
+      this.rpc?.respond(requestId, {
+        outcome: { outcome: "selected", optionId: allowOnce.optionId },
+      });
+      return;
+    }
+    if (allowOnce && !mcp && readsOnlyAttachments(this.attachmentDirectory, kind, toolCall)) {
       this.rpc?.respond(requestId, {
         outcome: { outcome: "selected", optionId: allowOnce.optionId },
       });
