@@ -34,3 +34,12 @@ String? mediaFileExtensionForPath(String path) {
   if (dotIndex <= 0 || dotIndex == fileName.length - 1) return null;
   return fileName.substring(dotIndex + 1);
 }
+
+/// The type of a PDF, audio or video file by its name, for the icon of an
+/// attachment. Everything else is just a file.
+String mimeTypeForFileName(String name) {
+  final extension = mediaFileExtensionForPath(name);
+  if (extension == 'pdf') return 'application/pdf';
+  return mediaFileTypesByExtension[extension]?.mimeType ??
+      'application/octet-stream';
+}

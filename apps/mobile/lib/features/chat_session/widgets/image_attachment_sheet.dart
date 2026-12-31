@@ -14,6 +14,7 @@ class ImageAttachmentSheet extends StatelessWidget {
     required this.onClipboard,
     required this.onSketch,
     this.onPickMediaFile,
+    this.onPickFile,
     this.onNativeImage,
   });
 
@@ -22,11 +23,18 @@ class ImageAttachmentSheet extends StatelessWidget {
   final VoidCallback onClipboard;
   final VoidCallback onSketch;
   final VoidCallback? onPickMediaFile;
+
+  /// Picks files of any type. Takes the place of [onPickMediaFile].
+  final VoidCallback? onPickFile;
   final void Function(Uint8List bytes, String mimeType)? onNativeImage;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final pickKey = ValueKey(
+      onPickFile != null ? 'attach_file' : 'attach_media_file',
+    );
+    final pickLabel = onPickFile != null ? l.attachFile : l.attachMediaFile;
     if (onNativeImage != null) {
       return SafeArea(
         child: Padding(
@@ -54,13 +62,13 @@ class ImageAttachmentSheet extends StatelessWidget {
                 label: l.drawSketch,
                 onPressed: onSketch,
               ),
-              if (onPickMediaFile != null) ...[
+              if (onPickFile ?? onPickMediaFile case final onPick?) ...[
                 const SizedBox(height: 10),
                 IOSAttachmentActionButton(
-                  key: const ValueKey('attach_media_file'),
+                  key: pickKey,
                   icon: CupertinoIcons.doc_on_doc,
-                  label: l.attachMediaFile,
-                  onPressed: onPickMediaFile!,
+                  label: pickLabel,
+                  onPressed: onPick,
                 ),
               ],
             ],
@@ -94,12 +102,12 @@ class ImageAttachmentSheet extends StatelessWidget {
             title: Text(l.drawSketch),
             onTap: onSketch,
           ),
-          if (onPickMediaFile != null)
+          if (onPickFile ?? onPickMediaFile case final onPick?)
             ListTile(
-              key: const ValueKey('attach_media_file'),
+              key: pickKey,
               leading: const Icon(Icons.attach_file),
-              title: Text(l.attachMediaFile),
-              onTap: onPickMediaFile,
+              title: Text(pickLabel),
+              onTap: onPick,
             ),
         ],
       ),

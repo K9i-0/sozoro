@@ -171,7 +171,8 @@ conversations that are not running it would work.
 - Autopilot is not offered as a permission mode (see [slash commands](#slash-commands) for
   `/goal`), `acceptEdits` does not exist, and there is no rewind, fork
   or sandbox setting.
-- Images are the only attachments.
+- Only images are sent inside the message. Other files are
+  [kept on the Bridge](chat-file-attachments.md) and opened by path.
 - Bots cannot make voice calls on Copilot; that takes Codex.
 - The session and weekly rate limits that the terminal's `/usage` lists are not shown:
   `account.getQuota` does not report them.

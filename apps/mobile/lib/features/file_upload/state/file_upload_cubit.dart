@@ -13,6 +13,9 @@ class FileUploadCubit extends Cubit<FileUploadState> {
   final BridgeService bridge;
   final String projectPath;
   final String directoryPath;
+
+  /// Uploads to this chat instead of the project. The Bridge picks the place.
+  final String? attachToSession;
   final FileUploadTransport _transport;
   final String Function() _requestIdFactory;
   final Duration requestTimeout;
@@ -27,7 +30,8 @@ class FileUploadCubit extends Cubit<FileUploadState> {
   FileUploadCubit({
     required this.bridge,
     required this.projectPath,
-    required this.directoryPath,
+    this.directoryPath = '',
+    this.attachToSession,
     required List<XFile> files,
     required List<int> fileSizes,
     FileUploadTransport? transport,
@@ -147,6 +151,12 @@ class FileUploadCubit extends Cubit<FileUploadState> {
         'The Bridge returned upload metadata that does not match the file.',
       );
     }
+    if (attachToSession != null && ready.attachmentId == null) {
+      throw const FileUploadException(
+        'invalid_upload_response',
+        'The Bridge returned no attachment.',
+      );
+    }
     if (_cancelled) {
       _cancelActiveCapability();
       return;
@@ -203,6 +213,8 @@ class FileUploadCubit extends Cubit<FileUploadState> {
             ? FileUploadItemStatus.skipped
             : FileUploadItemStatus.complete,
         uploadedPath: complete.filePath,
+        attachmentId: ready.attachmentId,
+        expiresAt: ready.expiresAt,
       ),
     );
   }
@@ -215,15 +227,23 @@ class FileUploadCubit extends Cubit<FileUploadState> {
       requestId,
       unsupportedType: 'prepare_file_upload',
     );
+    final sessionId = attachToSession;
     bridge.send(
-      ClientMessage.prepareFileUpload(
-        projectPath: projectPath,
-        directoryPath: directoryPath,
-        fileName: item.fileName,
-        sizeBytes: item.sizeBytes,
-        conflictPolicy: state.conflictPolicy.name,
-        requestId: requestId,
-      ),
+      sessionId != null
+          ? ClientMessage.prepareAttachmentUpload(
+              sessionId: sessionId,
+              fileName: item.fileName,
+              sizeBytes: item.sizeBytes,
+              requestId: requestId,
+            )
+          : ClientMessage.prepareFileUpload(
+              projectPath: projectPath,
+              directoryPath: directoryPath,
+              fileName: item.fileName,
+              sizeBytes: item.sizeBytes,
+              conflictPolicy: state.conflictPolicy.name,
+              requestId: requestId,
+            ),
     );
     return switch (await response) {
       final FileUploadReadyMessage ready => ready,

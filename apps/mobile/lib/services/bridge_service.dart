@@ -430,6 +430,11 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsAntigravityMedia =>
       _protocolCapabilities.contains('antigravity_media_v1');
 
+  /// The Bridge keeps files of any type for a chat and tells the agent where
+  /// they are (docs/chat-file-attachments.md).
+  bool get supportsFileAttachments =>
+      _protocolCapabilities.contains('file_attachments_v1');
+
   /// The Bridge manages Antigravity shared permission rules and approval history.
   bool get supportsAntigravityPermissions =>
       _protocolCapabilities.contains('antigravity_permissions_v1');

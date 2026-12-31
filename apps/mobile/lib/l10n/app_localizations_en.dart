@@ -6139,6 +6139,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'Only PDF, audio, and video files can be attached';
 
   @override
+  String get attachFile => 'Attach files';
+
+  @override
+  String fileAttachmentLimitReached(int max) {
+    return 'Up to $max files can be attached';
+  }
+
+  @override
+  String get fileAttachmentNeedsConnection =>
+      'Connect to the Bridge to send attached files';
+
+  @override
+  String get fileAttachmentStorageFull =>
+      'The Bridge has no room left for attachments. Old ones are deleted after 30 days';
+
+  @override
+  String get fileAttachmentExpired => 'Expired';
+
+  @override
   String get antigravityPermissionsTitle => 'Antigravity permissions';
 
   @override

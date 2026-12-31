@@ -4,18 +4,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../models/messages.dart';
 import '../../../utils/media_file_types.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../services/clipboard_image_service.dart';
 import '../../../services/ios_clipboard_image_availability.dart';
+import '../../file_upload/widgets/file_upload_dialog.dart';
 import '../../sketch/sketch_screen.dart';
 import 'image_attachment_sheet.dart';
 import 'ios_image_paste_button.dart';
 import '../../../widgets/app_toast.dart';
+import '../../../widgets/attachment_labels.dart';
 
 typedef ComposerImage = ({Uint8List bytes, String mimeType});
 typedef ComposerMedia = ({Uint8List bytes, String mimeType, String name});
+
+/// A file of any type. [info] has an id once the Bridge keeps the file, so
+/// that sending again does not upload it twice. [source] is null for a file
+/// that came back with a retracted message.
+typedef ComposerFile = ({XFile? source, MediaAttachmentSummary info});
 
 /// Share all attachment sources and editing operations across composers.
 /// The caller owns the draft and decides where it is persisted.
@@ -30,6 +38,7 @@ class ComposerAttachments {
     required this.saveAttachments,
     required this.isActive,
     required this.canAttachMedia,
+    this.attachedFiles,
   });
 
   final BuildContext context;
@@ -41,6 +50,9 @@ class ComposerAttachments {
   final VoidCallback saveAttachments;
   final bool Function() isActive;
   final bool canAttachMedia;
+
+  /// Files the Bridge keeps for the chat. Null where that is not available.
+  final ValueNotifier<List<ComposerFile>>? attachedFiles;
 
   void annotate(Uint8List bytes) {
     if (!context.mounted || !isActive()) return;
@@ -311,13 +323,11 @@ class ComposerAttachments {
   }
 
   Future<void> pickMediaFiles() async {
-    const maxFiles = 5;
-    const maxFileBytes = 20 * 1024 * 1024;
-    const maxTotalBytes = 25 * 1024 * 1024;
-    final l = AppLocalizations.of(context);
-    final remaining = maxFiles - attachedMediaFiles.value.length;
-    if (remaining <= 0) {
-      AppToast.of(context).show(l.mediaAttachmentLimitReached(maxFiles));
+    if (attachedMediaFiles.value.length >= _maxMediaFiles) {
+      AppToast.of(context).show(
+        AppLocalizations.of(context)
+            .mediaAttachmentLimitReached(_maxMediaFiles),
+      );
       return;
     }
 
@@ -348,6 +358,18 @@ class ComposerAttachments {
       ],
     );
     if (picked.isEmpty || !context.mounted || !isActive()) return;
+    await _addMediaFiles(picked);
+  }
+
+  static const _maxMediaFiles = 5;
+
+  /// PDF, audio and video that go to the agent inside the message.
+  Future<void> _addMediaFiles(List<XFile> picked) async {
+    const maxFiles = _maxMediaFiles;
+    const maxFileBytes = 20 * 1024 * 1024;
+    const maxTotalBytes = 25 * 1024 * 1024;
+    final l = AppLocalizations.of(context);
+    final remaining = maxFiles - attachedMediaFiles.value.length;
 
     var currentTotal = attachedMediaFiles.value.fold<int>(
       0,
@@ -358,9 +380,7 @@ class ComposerAttachments {
     var sawTooLarge = false;
 
     for (final file in picked.take(remaining)) {
-      final name = file.name.isNotEmpty
-          ? file.name
-          : file.path.replaceAll('\\', '/').split('/').last;
+      final name = _fileName(file);
       final ext = mediaFileExtensionForPath(name);
       final String? mimeType = ext == 'pdf'
           ? 'application/pdf'
@@ -393,6 +413,57 @@ class ComposerAttachments {
     }
   }
 
+  static String _fileName(XFile file) => file.name.isNotEmpty
+      ? file.name
+      : file.path.replaceAll('\\', '/').split('/').last;
+
+  /// Pick files of any type. An agent that takes PDF, audio and video in the
+  /// message still gets those directly; the rest is uploaded when sending.
+  Future<void> pickFiles() async {
+    const maxFiles = 10;
+    final files = attachedFiles;
+    if (files == null) return;
+    final l = AppLocalizations.of(context);
+    try {
+      final picked = await openFiles();
+      if (picked.isEmpty || !context.mounted || !isActive()) return;
+      bool isDirect(XFile file) =>
+          canAttachMedia &&
+          mimeTypeForFileName(_fileName(file)) != 'application/octet-stream';
+      final direct = picked.where(isDirect).toList();
+      final added = <ComposerFile>[];
+      for (final file in picked) {
+        if (isDirect(file)) continue;
+        final name = _fileName(file);
+        added.add((
+          source: file,
+          info: MediaAttachmentSummary(
+            name: name,
+            mimeType: mimeTypeForFileName(name),
+            size: await file.length(),
+          ),
+        ));
+      }
+      if (!context.mounted || !isActive()) return;
+      final all = [
+        ...files.value,
+        for (final file in added)
+          if (file.info.size! <= maxUploadFileBytes) file,
+      ];
+      files.value = all.take(maxFiles).toList();
+      if (all.length > maxFiles) {
+        AppToast.of(context).show(l.fileAttachmentLimitReached(maxFiles));
+      } else if (added.any((file) => file.info.size! > maxUploadFileBytes)) {
+        AppToast.of(context).show(l.fileUploadFileTooLarge);
+      }
+      if (direct.isNotEmpty) await _addMediaFiles(direct);
+    } catch (_) {
+      if (context.mounted) {
+        AppToast.of(context).show(l.fileUploadSelectionFailed);
+      }
+    }
+  }
+
   Future<void> showAttachOptions() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -417,6 +488,12 @@ class ComposerAttachments {
           Navigator.pop(sheetContext);
           openSketch();
         },
+        onPickFile: attachedFiles == null
+            ? null
+            : () {
+                Navigator.pop(sheetContext);
+                pickFiles();
+              },
         onPickMediaFile: canAttachMedia
             ? () {
                 Navigator.pop(sheetContext);
@@ -493,12 +570,16 @@ String _detectMimeType(Uint8List bytes, String fallbackPath) {
 }
 
 class AttachedMediaPreviewBar extends StatelessWidget {
-  final List<({Uint8List bytes, String mimeType, String name})> files;
+  final List<MediaAttachmentSummary> files;
+
+  /// Upload progress by index, from 0 to 1.
+  final Map<int, double> progress;
   final ValueChanged<int> onRemove;
 
   const AttachedMediaPreviewBar({
     super.key,
     required this.files,
+    this.progress = const {},
     required this.onRemove,
   });
 
@@ -516,18 +597,7 @@ class AttachedMediaPreviewBar extends StatelessWidget {
           separatorBuilder: (_, _) => const SizedBox(width: 6),
           itemBuilder: (context, index) {
             final item = files[index];
-            final lowerMime = item.mimeType.toLowerCase();
-            final icon = lowerMime.startsWith('application/pdf')
-                ? Icons.picture_as_pdf_outlined
-                : lowerMime.startsWith('audio/')
-                ? Icons.audiotrack_outlined
-                : Icons.videocam_outlined;
-            final bytes = item.bytes.length;
-            final sizeLabel = bytes < 1024
-                ? '${bytes}B'
-                : bytes < 1024 * 1024
-                ? '${(bytes / 1024).toStringAsFixed(0)}KB'
-                : '${(bytes / (1024 * 1024)).toStringAsFixed(1)}MB';
+            final sizeLabel = formatAttachmentSize(item.size);
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
@@ -538,7 +608,17 @@ class AttachedMediaPreviewBar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 15, color: cs.primary),
+                  if (progress[index] case final value?)
+                    SizedBox.square(
+                      dimension: 15,
+                      child: CircularProgressIndicator(
+                        key: ValueKey('attachment_progress_$index'),
+                        value: value > 0 && value < 1 ? value : null,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  else
+                    Icon(attachmentIcon(item), size: 15, color: cs.primary),
                   const SizedBox(width: 6),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 160),
@@ -549,12 +629,14 @@ class AttachedMediaPreviewBar extends StatelessWidget {
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    sizeLabel,
-                    style: Theme.of(context).textTheme.labelSmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
+                  if (sizeLabel != null) ...[
+                    const SizedBox(width: 5),
+                    Text(
+                      sizeLabel,
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
                   const SizedBox(width: 4),
                   InkWell(
                     key: ValueKey('remove_media_attachment_$index'),

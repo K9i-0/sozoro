@@ -5903,6 +5903,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get mediaAttachmentUnsupported => 'PDF・音声・動画ファイルのみ添付できます';
 
   @override
+  String get attachFile => 'ファイルを添付';
+
+  @override
+  String fileAttachmentLimitReached(int max) {
+    return '添付できるファイルは最大$max件です';
+  }
+
+  @override
+  String get fileAttachmentNeedsConnection => 'ファイルを添付して送るには、Bridgeへの接続が必要です';
+
+  @override
+  String get fileAttachmentStorageFull =>
+      'Bridgeの添付ファイル用の容量がいっぱいです。古い添付は30日で削除されます';
+
+  @override
+  String get fileAttachmentExpired => '期限切れ';
+
+  @override
   String get antigravityPermissionsTitle => 'Antigravity の許可ルール';
 
   @override

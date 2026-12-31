@@ -8,7 +8,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/image_paste_shortcut.dart';
-import '../../models/messages.dart' show ProcessStatus;
+import '../../models/messages.dart' show MediaAttachmentSummary, ProcessStatus;
 import '../../services/desktop_image_drop_service.dart';
 import '../../widgets/chat_input_bar.dart';
 import '../../widgets/frosted_composer.dart';
@@ -1029,7 +1029,14 @@ class BotComposer extends HookWidget {
                             children: [
                               if (media.isNotEmpty)
                                 AttachedMediaPreviewBar(
-                                  files: media,
+                                  files: [
+                                    for (final file in media)
+                                      MediaAttachmentSummary(
+                                        name: file.name,
+                                        mimeType: file.mimeType,
+                                        size: file.bytes.length,
+                                      ),
+                                  ],
                                   onRemove: (i) =>
                                       draft.media.value = [...media]
                                         ..removeAt(i),
