@@ -11,7 +11,7 @@ import {
   pathToSlug,
   claudeAbandonedBranchUuids,
   claudeQueuedPromptAsUserEntry,
-  imagePlaceholder,
+  attachedOnlyText,
   isClaudePromptEntry,
   isCodexUserTurnUuid,
   getClaudeSessionAiTitle,
@@ -543,15 +543,6 @@ function replyOutcomeSince(
   return failed ? { kind: "error" } : { kind: "empty" };
 }
 
-/** Names what came without a text. */
-function attachedOnly(message: Extract<ServerMessage, { type: "user_input" }>): string {
-  const names = (message.attachments ?? []).map((file) => file.name);
-  return [
-    message.imageCount ? imagePlaceholder(message.imageCount) : "",
-    names.length > 0 ? `[Attached: ${names.join(", ")}]` : "",
-  ].filter(Boolean).join(" ");
-}
-
 /** The latest messages, oldest first, for `read_session`. */
 function recentTranscript(
   session: SessionInfo,
@@ -569,7 +560,7 @@ function recentTranscript(
         .trim();
       if (text) entries.unshift({ role: "assistant", text });
     } else if (message.type === "user_input") {
-      const text = message.text.trim() ? message.text : attachedOnly(message);
+      const text = message.text.trim() ? message.text : attachedOnlyText(message);
       if (message.isMeta || message.isSynthetic || !text) continue;
       entries.unshift({
         role: SESSION_MESSAGE_HEADER.test(text.split("\n", 1)[0])

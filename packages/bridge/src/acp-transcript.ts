@@ -73,8 +73,7 @@ export function acpTranscriptRow(
 function utterance(row: SessionHistoryMessage): string | undefined {
   if (row.role === "user" && typeof row.content === "string") {
     // Sent with only an image: empty when live, a placeholder when stored.
-    if (!row.content.trim() || row.content === imagePlaceholder(1)) return undefined;
-    return "user:" + row.content;
+    return "user:" + (row.content.trim() ? row.content : imagePlaceholder(1));
   }
   if (row.role === "assistant" && Array.isArray(row.content)) {
     const text = row.content.find((block) => block.type === "text")?.text?.trim();

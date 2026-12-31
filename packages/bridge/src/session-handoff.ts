@@ -3,9 +3,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Provider } from "./parser.js";
 import { providerLabel } from "./acp-provider-registry.js";
-import type {
-  SessionHistoryContentItem,
-  SessionHistoryMessage,
+import {
+  attachedOnlyText,
+  type SessionHistoryContentItem,
+  type SessionHistoryMessage,
 } from "./sessions-index.js";
 
 /**
@@ -38,15 +39,19 @@ function truncate(text: string, limit: number): string {
 }
 
 function contentItems(
-  content: SessionHistoryMessage["content"],
+  message: SessionHistoryMessage,
 ): SessionHistoryContentItem[] {
-  if (typeof content === "string") return [{ type: "text", text: content }];
+  const { content } = message;
+  if (typeof content === "string") {
+    const text = message.role === "user" && !content.trim() ? attachedOnlyText(message) : content;
+    return [{ type: "text", text }];
+  }
   return Array.isArray(content) ? content : [];
 }
 
 /** The prose of a message: text blocks only, no thinking and no tool calls. */
 export function handoffMessageText(message: SessionHistoryMessage): string {
-  return contentItems(message.content)
+  return contentItems(message)
     .filter((item) => item.type === "text" && typeof item.text === "string")
     .map((item) => item.text as string)
     .join("\n")
@@ -263,7 +268,7 @@ export function renderHandoffTranscript(
     }
     if (message.isMeta === true) continue;
     const label = message.role === "user" ? "User" : sourceName;
-    for (const item of contentItems(message.content)) {
+    for (const item of contentItems(message)) {
       if (item.type === "text" && item.text?.trim()) {
         lines.push(...transcriptBlock(label, item.text.trim()));
       } else if (item.type === "tool_use") {

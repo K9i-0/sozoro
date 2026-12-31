@@ -12,9 +12,9 @@ const reply = (text: string): SessionHistoryMessage => ({
 });
 
 describe("ACP transcript overflow", () => {
-  it.each([3, 4, 5])("restores earlier messages around one sent with only an image (limit %i)", (limit) => {
+  it.each([1, 2, 3, 4, 5, 6])("restores earlier messages around those sent with only an image (limit %i)", (limit) => {
     const chat = (image: string) =>
-      [prompt("one"), reply("first"), prompt(image), reply("a house"), prompt("two"), reply("second")];
+      [prompt("one"), reply("first"), prompt(image), prompt(image), reply("a house"), prompt("two"), reply("second")];
     const live = chat("");
     const digest = trimAcpTranscript(live, undefined, limit);
     const restored = restoreAcpTranscript(chat("[Image attached]"), live, digest!);
