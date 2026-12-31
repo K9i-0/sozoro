@@ -102,6 +102,7 @@ import {
 } from "./workspace-store.js";
 import { ArchiveStore } from "./archive-store.js";
 import { PinStore } from "./pin-store.js";
+import type { TokenUsageStore } from "./token-usage-store.js";
 import { SharedStateStore } from "./shared-state-store.js";
 import { SessionWorkers } from "./workers/session-workers.js";
 import { WorkerPolicyStore } from "./workers/worker-policy.js";
@@ -426,6 +427,8 @@ export interface BridgeServerOptions {
   antigravityApprovalHistoryStore?: AntigravityApprovalHistoryStore;
   /** Pinned sessions and projects. Tests replace it to avoid `~/.ccpocket`. */
   pinStore?: PinStore;
+  /** Tokens used per day. Nothing is recorded without it. */
+  tokenUsageStore?: TokenUsageStore;
   /** Shared settings. Tests replace it to avoid `~/.ccpocket`. */
   sharedStateStore?: SharedStateStore;
   /**
@@ -945,6 +948,7 @@ export class BridgeWebSocketServer {
         this.broadcastSessionList();
       },
     );
+    this.sessionManager.tokenUsageStore = options.tokenUsageStore;
     this.sessionManager.setStoredCopilotRename((conversationId, name) =>
       renameStoredCopilotSession(this, conversationId, name));
     this.sessionManager.setAssistantImageResolver(this.assistantImageResolver);
@@ -1879,6 +1883,14 @@ export class BridgeWebSocketServer {
 
       case "get_debug_bundle":
         await handleGetDebugBundle(this, msg, ws);
+        break;
+
+      case "get_token_usage":
+        this.send(ws, {
+          type: "token_usage_result",
+          // Enough for the longest month.
+          ...((await this.sessionManager.tokenUsageStore?.recent(31)) ?? { today: "", days: [] }),
+        });
         break;
 
       case "get_usage":

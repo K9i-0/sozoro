@@ -53,6 +53,19 @@ describe("CodexUsageTracker", () => {
     expect(tracker.takeTurn()).toMatchObject({ inputTokens: 300_000 });
   });
 
+  it("hands on what each request used, without the turns before a resume", () => {
+    const used: unknown[] = [];
+    const tracker = new CodexUsageTracker(true, (record) => used.push(record));
+    tracker.update(params(counts(1_000_000, 0, 0)), MODEL, false);
+    tracker.update(params(counts(1_100_000, 80_000, 1_000)), MODEL, false);
+    tracker.update(params(counts(1_100_000, 80_000, 1_000)), MODEL, false);
+    tracker.update(params(counts(1_100_010, 80_000, 1_000)), "unknown", false);
+    expect(used).toEqual([
+      { inputTokens: 20_000, cachedInputTokens: 80_000, outputTokens: 1_000, usd: expect.closeTo(0.058) },
+      { inputTokens: 10, cachedInputTokens: 0, outputTokens: 0, usd: undefined },
+    ]);
+  });
+
   it("sums the requests of a turn, with cached input apart", () => {
     const tracker = new CodexUsageTracker(false);
     tracker.startTurn();

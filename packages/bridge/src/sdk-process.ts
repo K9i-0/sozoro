@@ -1,3 +1,4 @@
+import type { TokenUsageRecord } from "./token-usage-store.js";
 import {
   claudeUsageResetAt,
   futureResetAt,
@@ -1038,7 +1039,37 @@ export interface SdkProcessEvents {
    */
   input_ready: [];
   usage_limit: [retryAt?: number];
+  /** Tokens just used, for the totals per day. */
+  token_usage: [TokenUsageRecord];
 }
+
+type UsageTotals = Required<TokenUsageRecord>;
+
+/** All models of a session, sub-agents included. */
+function usageTotals(models: unknown, usd: unknown): UsageTotals | undefined {
+  if (typeof models !== "object" || models === null) return undefined;
+  const sum: UsageTotals = {
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    usd: typeof usd === "number" && Number.isFinite(usd) ? usd : 0,
+  };
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? value : 0;
+  for (const model of Object.values(models) as Array<Record<string, unknown> | undefined>) {
+    sum.inputTokens += count(model?.inputTokens) + count(model?.cacheCreationInputTokens);
+    sum.cachedInputTokens += count(model?.cacheReadInputTokens);
+    sum.outputTokens += count(model?.outputTokens);
+  }
+  return sum;
+}
+
+const allTokens = (usage: UsageTotals): number =>
+  usage.inputTokens + usage.cachedInputTokens + usage.outputTokens;
+
+const NO_USAGE: UsageTotals = {
+  inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: 0,
+};
 
 interface PendingPermission {
   resolve: (result: PermissionResult) => void;
@@ -1197,6 +1228,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
    * True until that starting total is known.
    */
   private costBaselinePending = false;
+  /** Totals already recorded. Undefined until those of a resumed session are known. */
+  private recordedUsage: UsageTotals | undefined;
   private usageGeneration = 0;
   private totalCostUsd: number | undefined;
   private contextUsage: { used: number; size: number } | undefined;
@@ -1390,6 +1423,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     this.setBackgroundTasks([]);
     this.lastCumulativeCostUsd = null;
     this.costBaselinePending = Boolean(options?.sessionId || options?.continueMode);
+    this.recordedUsage = this.costBaselinePending ? undefined : NO_USAGE;
     this.contextUsage = undefined;
     this.totalCostUsd = undefined;
     this.launchStartedAt = Date.now();
@@ -2303,6 +2337,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
           (message as Record<string, unknown>).error,
         );
       }
+      if (message.type === "result") {
+        this.recordUsage(message as unknown as Record<string, unknown>);
+      }
       for (const rawServerMsg of convertedMsgs) {
         let serverMsg: ServerMessage | null = rawServerMsg;
         if (serverMsg.type === "context_compaction") {
@@ -2588,6 +2625,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
       .then((usage) => {
         if (this.queryInstance !== query || !this.costBaselinePending) return;
         const total = usage?.session?.total_cost_usd;
+        this.recordedUsage ??= usageTotals(usage?.session?.model_usage, total);
         if (typeof total !== "number" || !Number.isFinite(total) || total < 0) return;
         this.lastCumulativeCostUsd = total > 0 ? total : null;
         this.costBaselinePending = false;
@@ -2631,6 +2669,25 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
             : {}),
         });
       });
+  }
+
+  /** The totals of a result are for the whole session; record what is new. */
+  private recordUsage(result: Record<string, unknown>): void {
+    const total = usageTotals(result.modelUsage, result.total_cost_usd);
+    // A crash can report zeros.
+    if (!total || allTokens(total) === 0) return;
+    const before = this.recordedUsage;
+    this.recordedUsage = total;
+    if (!before) return;
+    // Less than before: /clear started the totals again.
+    const from = allTokens(total) < allTokens(before) ? NO_USAGE : before;
+    const usd = total.usd - from.usd;
+    this.emit("token_usage", {
+      inputTokens: Math.max(0, total.inputTokens - from.inputTokens),
+      cachedInputTokens: Math.max(0, total.cachedInputTokens - from.cachedInputTokens),
+      outputTokens: Math.max(0, total.outputTokens - from.outputTokens),
+      ...(usd > 0 ? { usd } : {}),
+    });
   }
 
   private withPerTurnCost<T extends Extract<ServerMessage, { type: "result" }>>(

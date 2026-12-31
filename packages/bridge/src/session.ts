@@ -1,3 +1,4 @@
+import type { TokenUsageStore } from "./token-usage-store.js";
 import { questionOnlyServer, withAsyncQuestion } from "./async-question.js";
 import { currentGitBranch } from "./git-project-state.js";
 import { randomUUID } from "node:crypto";
@@ -612,6 +613,7 @@ export class SessionManager {
   private onGalleryImage: GalleryImageCallback | null;
   private worktreeStore: WorktreeStore | null;
   private onSessionUpdated: SessionUpdatedCallback | null;
+  tokenUsageStore?: TokenUsageStore;
   private assistantImageResolver: AssistantImageResolver | null = null;
   private onAntigravityCompaction:
     | ((claudeSessionId: string, record: AntigravityCompactionRecord) => void)
@@ -1517,6 +1519,10 @@ export class SessionManager {
         this.onSessionUpdated?.(id);
       });
     }
+    proc.on("token_usage", (record) => {
+      void this.tokenUsageStore?.add(session.provider, record);
+    });
+
     proc.on("usage_limit", (retryAt?: number) => {
       if (this.sessions.get(id) !== session) return;
       session.usageLimitRevision = (session.usageLimitRevision ?? 0) + 1;

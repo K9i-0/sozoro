@@ -31,6 +31,7 @@ import {
   type CodexServiceTierMetadata,
 } from "./codex-service-tier.js";
 import { CodexUsageTracker } from "./codex-usage.js";
+import type { TokenUsageRecord } from "./token-usage-store.js";
 import { resolvePlatformPath } from "./path-utils.js";
 import type { CodexRateLimitsResponse } from "./usage.js";
 import { CodexBackgroundTracker } from "./codex-background-tracker.js";
@@ -110,6 +111,8 @@ export interface CodexProcessEvents {
   input_ready: [];
   thread_name: [name: string];
   usage_limit: [retryAt?: number];
+  /** Tokens just used, for the totals per day. */
+  token_usage: [TokenUsageRecord];
 }
 
 interface PendingInput {
@@ -411,6 +414,8 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
   private pendingRequestOrder = new Map<string, number>();
   private nextPendingRequestOrder = 0;
   private usage = new CodexUsageTracker(false);
+  /** Sub-agents have threads of their own. Only for the totals per day. */
+  private childUsage = new Map<string, { model?: string; tracker?: CodexUsageTracker }>();
 
   /** Full skill metadata from the last `skills/list` response. */
   private _skills: CodexSkillMetadata[] = [];
@@ -1366,7 +1371,8 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     this.pendingRequestOrder.clear();
     this.nextPendingRequestOrder = 0;
     this.cleanupSteerTempPaths();
-    this.usage = new CodexUsageTracker(Boolean(options?.threadId));
+    this.usage = new CodexUsageTracker(Boolean(options?.threadId), this.recordUsage);
+    this.childUsage.clear();
     this.startModel = sanitizeCodexModel(options?.model);
     this._runtimeModel = undefined;
     this._runtimeModelReasoningEffort = normalizeCodexReasoningEffortForModel(
@@ -3399,12 +3405,16 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       this.emit("realtime", method, params);
       return;
     }
+    this.learnChildModel(params.item);
     const isChildAgentNotification = this.backgroundTracker.observe(
       method,
       params,
     );
     this.emitBackgroundTasksIfChanged();
-    if (isChildAgentNotification) return;
+    if (isChildAgentNotification) {
+      this.trackChildUsage(method, params);
+      return;
+    }
     if (this.isForeignThreadNotification(method, params)) return;
 
     switch (method) {
@@ -3691,6 +3701,46 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       default:
         break;
     }
+  }
+
+  private readonly recordUsage = (record: TokenUsageRecord): void => {
+    this.emit("token_usage", record);
+  };
+
+  /** The thread itself often starts without the name of its model. */
+  private learnChildModel(value: unknown): void {
+    const item = value as Record<string, unknown> | undefined;
+    if (typeof item?.model !== "string") return;
+    const ids =
+      item.type === "subAgentActivity" ? [item.agentThreadId]
+      : item.type === "collabAgentToolCall" && Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds
+      : [];
+    for (const id of ids) {
+      if (typeof id === "string") this.childUsage.set(id, { ...this.childUsage.get(id), model: item.model });
+    }
+  }
+
+  private trackChildUsage(method: string, params: Record<string, unknown>): void {
+    if (method === "thread/started") {
+      const thread = params.thread as { id?: unknown; model?: unknown } | undefined;
+      if (typeof thread?.id !== "string") return;
+      const child = this.childUsage.get(thread.id) ?? {};
+      if (typeof thread.model === "string") child.model = thread.model;
+      this.childUsage.set(thread.id, child);
+      return;
+    }
+    if (method !== "thread/tokenUsage/updated" || typeof params.threadId !== "string") return;
+    const child = this.childUsage.get(params.threadId) ?? {};
+    this.childUsage.set(params.threadId, child);
+    if (!child.tracker) {
+      const usage = params.tokenUsage as
+        | Record<"total" | "last", { totalTokens?: number } | undefined>
+        | undefined;
+      // A new thread starts with one request; more means it was resumed.
+      const resumed = usage?.total?.totalTokens !== usage?.last?.totalTokens;
+      child.tracker = new CodexUsageTracker(resumed, this.recordUsage);
+    }
+    child.tracker.update(params, sanitizeCodexModel(child.model), this.serviceTier !== "standard");
   }
 
   private isForeignThreadNotification(

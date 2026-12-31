@@ -1935,10 +1935,15 @@ describe("credits", () => {
     expect(of("system").at(-1)!.acpSettings.aiCredits).toBe(0.12);
     expect(proc.status).toBe("idle");
     expect(JSON.stringify(messages)).not.toContain("Session Usage");
+    const used: unknown[] = [];
+    proc.on("token_usage", (record) => used.push(record));
     agent.credits = "1235 AI Credits";
     proc.sendInput("two");
     await ended(agent);
     expect(proc.settings.aiCredits).toBe(1235);
+    expect(used).toEqual([{
+      inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(12.3488),
+    }]);
   });
 
   it("reads them once when a conversation is resumed", async () => {

@@ -23,6 +23,9 @@ import { WorkspaceStore } from "./workspace-store.js";
 import { getPackageName, getVersionInfo } from "./version.js";
 import { legacyPackageDeprecationNotice } from "./distribution.js";
 import { fetchAllUsage } from "./usage.js";
+import { readBrandEnv } from "./env.js";
+import { TokenUsageStore, tokenUsageFileForPort } from "./token-usage-store.js";
+import { scanPastTokenUsage } from "./token-usage-import.js";
 import { runDoctor } from "./doctor.js";
 import { getCachedToolsReport } from "./tools.js";
 import { handleAdminRequest, isSafeMode } from "./admin-api.js";
@@ -435,6 +438,7 @@ export async function startServer() {
 
   // Capture the Antigravity key before any provider child can inherit it.
   getAntigravityConfig();
+  const tokenUsageStore = new TokenUsageStore(tokenUsageFileForPort(PORT));
   wsServer = new BridgeWebSocketServer({
     detectAcpProvider: (id) => acpProvider(id).detect(),
     hiddenProjects: true,
@@ -453,6 +457,7 @@ export async function startServer() {
     firebaseAuth,
     promptHistoryBackup,
     promptHistoryStore,
+    tokenUsageStore,
     terminalDisabled: process.env.BRIDGE_DISABLE_TERMINAL === "1",
     terminalMaxSessions: positiveEnvInt("BRIDGE_TERMINAL_MAX_SESSIONS", 8),
     terminalIdleTtlMinutes: positiveEnvInt(
@@ -483,6 +488,12 @@ export async function startServer() {
   console.log(
     `[bridge] Ready. Listening on http://${HOST}:${PORT} (HTTP + WebSocket)`,
   );
+  // Test Bridges turn it off: each port would read all logs again.
+  if (readBrandEnv("TOKEN_USAGE_IMPORT") !== "0") {
+    tokenUsageStore.importPast(scanPastTokenUsage).catch((err) => {
+      console.warn("[token-usage] Past usage was not read:", err);
+    });
+  }
   const deprecationNotice = legacyPackageDeprecationNotice(getPackageName());
   if (deprecationNotice) {
     console.warn(deprecationNotice);

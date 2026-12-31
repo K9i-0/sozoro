@@ -3316,6 +3316,34 @@ describe("Claude result cost", () => {
     }
   });
 
+  it("records what each result adds to the totals of the session", async () => {
+    const model = (n: number) => ({
+      inputTokens: n, cacheCreationInputTokens: n, cacheReadInputTokens: 10 * n, outputTokens: n,
+    });
+    const results = [
+      { modelUsage: { opus: model(1) }, total_cost_usd: 1 },
+      { modelUsage: { opus: model(2), haiku: model(3) }, total_cost_usd: 3 },
+      // A crash.
+      { modelUsage: {}, total_cost_usd: 0 },
+      // After /clear.
+      { modelUsage: { opus: model(2) }, total_cost_usd: 0.5 },
+    ];
+    const used = (n: number, usd: number) => ({
+      inputTokens: 2 * n, cachedInputTokens: 10 * n, outputTokens: n, usd,
+    });
+    for (const resumed of [false, true]) {
+      const internal = new SdkProcess() as any;
+      const records: unknown[] = [];
+      internal.on("token_usage", (record: unknown) => records.push(record));
+      internal.recordedUsage = resumed
+        ? undefined
+        : { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: 0 };
+      for (const result of results) internal.recordUsage(result);
+      // The first totals of a resumed session contain its earlier turns.
+      expect(records).toEqual([...(resumed ? [] : [used(1, 1)]), used(4, 2), used(2, 0.5)]);
+    }
+  });
+
   it("keeps the total when a result carries no cost", async () => {
     const { usage } = await usageOf("api_key", undefined, [1.5, undefined as unknown as number]);
     expect(usage.at(-1)).toMatchObject({ cost: { usd: 1.5 } });

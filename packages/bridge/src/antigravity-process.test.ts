@@ -1003,10 +1003,14 @@ const settingsOf = (messages: ServerMessage[]) =>
 describe("AntigravityProcess cost", () => {
   const costs = (messages: ServerMessage[]) => ofType(messages, "session_usage").map((m) => m.cost);
 
+  let used: unknown[] = [];
+
   async function twoTurns(model: string, options = {}) {
+    used = [];
     const session = await startSession({}, options);
     const internal = session.proc as unknown as { _model: string };
     internal._model = model;
+    session.proc.on("token_usage", (record) => used.push(record));
     for (const text of ["one", "two"]) {
       session.proc.sendInput(text);
       session.endTurn();
@@ -1022,6 +1026,10 @@ describe("AntigravityProcess cost", () => {
       { usd: expect.closeTo(turn, 9), estimated: true },
       { usd: expect.closeTo(turn * 2, 9), estimated: true },
     ]);
+    const record = {
+      inputTokens: 5, cachedInputTokens: 0, outputTokens: 2, usd: expect.closeTo(turn, 9),
+    };
+    expect(used).toEqual([record, record]);
   });
 
   it("shows none for a model without a price", async () => {

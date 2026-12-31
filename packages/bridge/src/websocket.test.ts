@@ -3987,6 +3987,17 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it("answers with the tokens used per day", async () => {
+    const recent = vi.fn().mockResolvedValue({ today: "2026-12-31", days: [] });
+    const bridge = new BridgeWebSocketServer({ server: httpServer, tokenUsageStore: { recent } as any });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    await (bridge as any).handleClientMessage({ type: "get_token_usage" }, ws);
+    expect(JSON.parse(ws.send.mock.calls.at(-1)[0])).toEqual({
+      type: "token_usage_result", today: "2026-12-31", days: [],
+    });
+    bridge.close();
+  });
+
   it("advertises the supported protocol range in session lists", () => {
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     (bridge as any).promptHistoryStore = { bridgeInstanceId: "bridge-test" };

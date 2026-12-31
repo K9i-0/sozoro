@@ -307,6 +307,8 @@ export class CopilotProcess
   private contextUsageDirty = false;
   private aiCredits: number | undefined;
   private aiCreditsOutdated = false;
+  /** Credits already in the totals per day. Undefined until a resumed session's are read. */
+  private recordedCredits: number | undefined;
   /** `/usage` got no answer in time. */
   private usageStalled = false;
   /** That answer can still come, and is not for the chat. */
@@ -608,6 +610,7 @@ export class CopilotProcess
     this.setStatus("idle");
     this.resolveReady();
     this.aiCreditsOutdated = this.resumed;
+    this.recordedCredits = this.resumed ? undefined : 0;
     this.pump();
     this.storeName();
     this.scheduleAiCredits();
@@ -732,11 +735,23 @@ export class CopilotProcess
         return "";
       });
       if (this.stopped) return;
-      const credits = Number(AI_CREDITS.exec(answer)?.[1]) || undefined;
+      const reported = AI_CREDITS.exec(answer)?.[1];
+      if (reported !== undefined) this.recordCredits(Number(reported));
+      const credits = Number(reported) || undefined;
       if (credits === this.aiCredits) return;
       this.aiCredits = credits;
       this.emitSettings();
     }).catch(() => {});
+  }
+
+  /** Copilot reports its tokens only rounded, so the day gets the amount alone. */
+  private recordCredits(total: number): void {
+    const added = total - (this.recordedCredits ?? total);
+    this.recordedCredits = total;
+    if (added <= 0) return;
+    this.emit("token_usage", {
+      inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: added * 0.01,
+    });
   }
 
   /** Runs a slash command while no turn runs and returns what it answers. */

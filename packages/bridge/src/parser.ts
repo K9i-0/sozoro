@@ -1,3 +1,4 @@
+import type { TokenUsageDay } from "./token-usage-store.js";
 import { isProvider, PROVIDERS, type Provider } from "./providers.js";
 import type { AcpCatalog, AcpSettings } from "./acp-provider.js";
 import type {
@@ -824,6 +825,8 @@ export type ClientMessage =
       traceLimit?: number;
       includeDiff?: boolean;
     }
+  /** Tokens used through this Bridge per day (`token_usage_v1`). */
+  | { type: "get_token_usage" }
   | {
       type: "get_usage";
       /**
@@ -1781,6 +1784,8 @@ export type ServerMessage =
       savedBundlePath?: string;
     }
   | { type: "usage_result"; providers: UsageInfoPayload[] }
+  /** Days without usage are left out. */
+  | { type: "token_usage_result"; today: string; days: TokenUsageDay[] }
   | {
       type: "worker_policy_result";
       requestId?: string;
@@ -3333,6 +3338,8 @@ export function parseClientMessage(data: string): ClientMessage | null {
           typeof msg.includeDiff !== "boolean"
         )
           return null;
+        break;
+      case "get_token_usage":
         break;
       case "get_usage":
         if (!isOptionalBoolean(msg.refreshAntigravity)) return null;

@@ -712,6 +712,41 @@ describe("CodexProcess (app-server)", () => {
     ).toHaveLength(1);
   });
 
+  it("records the tokens of its sub-agents, but not those of other clients' threads", () => {
+    const proc = new CodexProcess();
+    const used: unknown[] = [];
+    proc.on("token_usage", (record) => used.push(record));
+    const internal = proc as any;
+    internal._threadId = "thread-1";
+    const notify = (threadId: string, total: number, last: number) =>
+      internal.handleNotification("thread/tokenUsage/updated", {
+        threadId,
+        tokenUsage: {
+          total: { totalTokens: total, inputTokens: total },
+          last: { totalTokens: last, inputTokens: last },
+        },
+      });
+    for (const id of ["child-1", "child-2"]) {
+      internal.handleNotification("thread/started", {
+        thread: { id, parentThreadId: "thread-1", model: id === "child-1" ? null : "gpt-6.2-sol" },
+      });
+    }
+    // Codex names the model of a new sub-agent here.
+    internal.handleNotification("item/started", {
+      threadId: "thread-1",
+      item: { type: "subAgentActivity", id: "i", kind: "started", agentThreadId: "child-1", model: "gpt-6.2-sol" },
+    });
+    notify("child-1", 1_000, 1_000);
+    notify("child-1", 3_000, 2_000);
+    // It had turns before this process saw it.
+    notify("child-2", 9_000, 1_000);
+    notify("child-2", 9_500, 500);
+    notify("stranger", 7_000, 7_000);
+    expect(used).toEqual([1_000, 2_000, 500].map((inputTokens) => ({
+      inputTokens, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(inputTokens * 2 / 1e6, 9),
+    })));
+  });
+
   it("tracks multi-agent v2 subagents from subAgentActivity without thread/started", () => {
     const proc = new CodexProcess("linux");
     const messages: Array<Record<string, unknown>> = [];

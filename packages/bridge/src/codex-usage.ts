@@ -1,5 +1,6 @@
 import { estimateCostUsd } from "./model-pricing.js";
 import type { SessionCost, SessionUsage } from "./parser.js";
+import type { TokenUsageRecord } from "./token-usage-store.js";
 
 interface Tokens {
   /** Codex counts cached input in it. */
@@ -43,8 +44,11 @@ export class CodexUsageTracker {
   /** Undefined once something could not be priced: a sum would be too low. */
   private usd: number | undefined = 0;
 
-  /** `resumed`: the first totals contain earlier turns. */
-  constructor(private resumed: boolean) {}
+  /** `resumed`: the first totals contain earlier turns, which `onUsed` does not get. */
+  constructor(
+    private resumed: boolean,
+    private readonly onUsed?: (record: TokenUsageRecord) => void,
+  ) {}
 
   update(params: unknown, model: string | undefined, fast: boolean): SessionUsage | undefined {
     const usage = (params as { tokenUsage?: Record<string, unknown> } | undefined)?.tokenUsage;
@@ -77,6 +81,14 @@ export class CodexUsageTracker {
         { aggregate, fast: fast && !aggregate },
       );
       this.usd = cost === undefined || this.usd === undefined ? undefined : this.usd + cost;
+      if (!aggregate) {
+        this.onUsed?.({
+          inputTokens: Math.max(0, added.input - added.cachedInput),
+          cachedInputTokens: added.cachedInput,
+          outputTokens: added.output,
+          usd: cost,
+        });
+      }
     }
 
     const used = breakdown(usage.last)?.all ?? 0;

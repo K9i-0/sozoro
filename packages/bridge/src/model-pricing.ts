@@ -12,6 +12,8 @@ interface Rates {
   cachedInput: number;
   /** Where writing to the cache costs more than plain input. */
   cacheWrite?: number;
+  /** Where keeping it for an hour costs more. */
+  cacheWrite1h?: number;
   /** Includes reasoning. */
   output: number;
 }
@@ -29,6 +31,8 @@ export interface PricedTokens {
   input: number;
   cachedInput: number;
   cacheWrite: number;
+  /** The part of `cacheWrite` that is kept for an hour. */
+  cacheWrite1h?: number;
   /** Includes reasoning. */
   output: number;
 }
@@ -48,6 +52,11 @@ function openAi(input: number, cachedInput: number, cacheWrite: number, output: 
     },
     fast: 2,
   };
+}
+
+/** Claude: writing to the cache costs 1.25x the input for 5 minutes, 2x for an hour. */
+function claude(input: number, cachedInput: number, output: number): Rates {
+  return { input, cachedInput, cacheWrite: input * 1.25, cacheWrite1h: input * 2, output };
 }
 
 /** Checked on 2026-12-31. */
@@ -73,10 +82,15 @@ const PRICES: Readonly<Record<string, ModelPrice>> = {
   // From 2027-01-01; half of it before.
   "gemini-3.8-flash": { input: 1.5, cachedInput: 0.15, output: 7.5 },
 
-  // https://platform.claude.com/docs/en/about-claude/pricing (in Antigravity;
-  // cache write: 5 minutes)
-  "claude-opus-5-5": { input: 4, cachedInput: 0.2, cacheWrite: 5, output: 20 },
-  "claude-sonnet-5-5": { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
+  // https://platform.claude.com/docs/en/about-claude/pricing (in Antigravity,
+  // and in Claude's logs from before the Bridge recorded usage)
+  "claude-fable-5-2": { ...claude(8, 0.2, 40), fast: 2 },
+  "claude-opus-5-6": { ...claude(4, 0.2, 20), fast: 2 },
+  "claude-opus-5-5": claude(4, 0.2, 20),
+  "claude-sonnet-5-6": claude(2, 0.1, 10),
+  "claude-sonnet-5-5": claude(2, 0.1, 10),
+  "claude-haiku-5-5": { ...claude(0.1, 0.01, 0.5), long: { above: 100_000, ...claude(0.5, 0.05, 2.5) } },
+  "claude-haiku-4-5": claude(1, 0.1, 5),
 };
 
 /** Antigravity's model ids end in the thinking level, which has no price of its own. */
@@ -104,10 +118,13 @@ export function estimateCostUsd(
   const allInput = tokens.input + tokens.cachedInput + tokens.cacheWrite;
   const long = !options.aggregate && price.long && allInput > price.long.above;
   const rates = long ? price.long! : price;
+  const hour = tokens.cacheWrite1h ?? 0;
+  const cacheWrite = rates.cacheWrite ?? rates.input;
   const usd =
     (tokens.input * rates.input +
       tokens.cachedInput * rates.cachedInput +
-      tokens.cacheWrite * (rates.cacheWrite ?? rates.input) +
+      (tokens.cacheWrite - hour) * cacheWrite +
+      hour * (rates.cacheWrite1h ?? cacheWrite) +
       tokens.output * rates.output) / 1_000_000;
   return options.fast ? usd * price.fast! : usd;
 }

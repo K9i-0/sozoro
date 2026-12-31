@@ -3768,6 +3768,12 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       // Includes thinking.
       output: numberOr(usage.outputTokens) ?? 0,
     });
+    this.emit("token_usage", {
+      inputTokens: (numberOr(usage.inputTokens) ?? 0) + (numberOr(usage.cachedWriteTokens) ?? 0),
+      cachedInputTokens: numberOr(usage.cachedReadTokens) ?? 0,
+      outputTokens: numberOr(usage.outputTokens) ?? 0,
+      usd: cost,
+    });
     this.costUsd =
       cost === undefined || this.costUsd === undefined ? undefined : this.costUsd + cost;
     this.emitUsage();

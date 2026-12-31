@@ -215,6 +215,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "get_token_usage";
+      from: "ClientMessage.getTokenUsage";
+      always: "type";
+      sometimes: never;
+    }
+  | {
       type: "get_usage";
       from: "ClientMessage.getUsage";
       always: "type";
@@ -1314,6 +1320,11 @@ export type AppRead =
       type: "thinking_delta";
       required: "text";
       optional: never;
+    }
+  | {
+      type: "token_usage_result";
+      required: never;
+      optional: "days" | "today";
     }
   | {
       type: "tool_result";

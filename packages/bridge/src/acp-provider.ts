@@ -1,3 +1,4 @@
+import type { TokenUsageRecord } from "./token-usage-store.js";
 import type { AcpModelInfo, AcpModelOption } from "./acp-protocol.js";
 import type {
   AutoReviewMetadata,
@@ -71,6 +72,8 @@ export interface AcpProcessEvents {
   /** `chosen`: the user asked for it with a command of the CLI. */
   title: [title: string, chosen?: boolean];
   background_wait_changed: [];
+  /** Tokens just used, for the totals per day. */
+  token_usage: [TokenUsageRecord];
 }
 
 type Images = Array<{ base64: string; mimeType: string }>;
