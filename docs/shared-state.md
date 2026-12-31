@@ -19,6 +19,7 @@ they are sets changed one member at a time.
 | `session_start_defaults.last_provider` | provider | `session_start_defaults_last_provider_v1` |
 | `auto_rename.codex` | bool | `autoRenameCodexSessions` |
 | `hidden_projects` | `{ patterns, tempDirs }` | none (not seeded; [hidden-projects.md](hidden-projects.md)) |
+| `completion_use/<kind>:<name>` | `{ score, usedAt }` | none (counted by the Bridge; [completion-ranking.md](completion-ranking.md)) |
 
 `auto_rename.claude` was shared until the Claude switch was removed
 ([session-titles.md](session-titles.md)). Older apps still write it; nothing

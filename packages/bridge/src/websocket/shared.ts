@@ -182,6 +182,8 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "subagent_transcript_v1",
   // `session_usage` reports what a whole session has cost.
   "session_usage_v1",
+  // `record_completion_use` counts a chosen completion in the shared state.
+  "completion_usage_v1",
 ];
 /**
  * `list_recent_sessions.excludeHiddenProjects` leaves out the projects in the

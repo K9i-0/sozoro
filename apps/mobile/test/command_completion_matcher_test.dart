@@ -63,4 +63,58 @@ void main() {
       expect(ranked.first, r'$superpowers:writing-skills');
     });
   });
+
+  group('ranking by usage', () {
+    List<String> rank(
+      List<String> commands,
+      String query,
+      Map<String, double> usage,
+    ) => rankCommandCompletions(
+      commands,
+      query,
+      (command) => command,
+      usageOf: (command) => usage[command] ?? 0,
+    );
+
+    test('puts used commands first for a trigger-only query', () {
+      expect(
+        rank(
+          ['/review', '/compact', '/context', '/cost'],
+          '/',
+          {'/context': 1, '/cost': 3},
+        ),
+        ['/cost', '/context', '/review', '/compact'],
+      );
+    });
+
+    test('lets a habit pass a slightly better match', () {
+      const commands = ['/review', '/self-review'];
+      expect(rank(commands, '/rev', {}), commands);
+      expect(rank(commands, '/rev', {'/self-review': 1}), commands);
+      expect(rank(commands, '/rev', {'/self-review': 5}), [
+        '/self-review',
+        '/review',
+      ]);
+    });
+
+    test('keeps an exact match first', () {
+      expect(
+        rank(['/self-review', '/review'], '/review', {'/self-review': 1000}),
+        ['/review', '/self-review'],
+      );
+    });
+
+    test('never puts a mid-word match before a prefix match', () {
+      expect(rank(['/preview', '/review'], '/rev', {'/preview': 1000}), [
+        '/review',
+        '/preview',
+      ]);
+    });
+
+    test('does not add commands that do not match', () {
+      expect(rank(['/compact', '/review'], '/rev', {'/compact': 1000}), [
+        '/review',
+      ]);
+    });
+  });
 }

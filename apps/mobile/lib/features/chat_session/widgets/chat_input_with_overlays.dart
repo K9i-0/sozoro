@@ -34,6 +34,7 @@ import '../../../widgets/file_mention_overlay.dart';
 import '../../../widgets/slash_command_overlay.dart';
 import '../../settings/state/settings_cubit.dart';
 import '../../../services/desktop_image_drop_service.dart';
+import '../../../services/completion_usage_store.dart';
 import '../../../services/draft_service.dart';
 import '../../../services/file_index_cache_service.dart';
 import '../../../widgets/desktop_palette.dart';
@@ -596,6 +597,7 @@ class ChatInputWithOverlays extends HookWidget {
               skillCommands.isEmpty ? commands : skillCommands,
               query,
               (command) => command.command,
+              usageOf: CompletionUsageStore.instance?.usageOf,
             );
             if (filtered.isNotEmpty) {
               filteredSlash.value = filtered;
@@ -617,6 +619,7 @@ class ChatInputWithOverlays extends HookWidget {
               dollarEntities,
               q,
               (command) => command.command,
+              usageOf: CompletionUsageStore.instance?.usageOf,
             );
             if (filtered.isNotEmpty) {
               filteredDollar.value = filtered;
@@ -650,6 +653,7 @@ class ChatInputWithOverlays extends HookWidget {
                   pluginEntities,
                   '@$q',
                   (command) => command.command,
+                  usageOf: CompletionUsageStore.instance?.usageOf,
                 ),
               ];
               if (projectFiles.isEmpty) {
@@ -797,6 +801,7 @@ class ChatInputWithOverlays extends HookWidget {
     }
 
     void onSlashCommandSelected(SlashCommand command) {
+      CompletionUsageStore.instance?.record(command);
       hideCompletion(_CompletionOverlay.slash, slashPortalController);
       _replaceActiveTriggerQuery(
         inputController,
@@ -806,6 +811,7 @@ class ChatInputWithOverlays extends HookWidget {
     }
 
     void onDollarEntitySelected(SlashCommand command) {
+      CompletionUsageStore.instance?.record(command);
       hideCompletion(_CompletionOverlay.dollar, dollarPortalController);
       _replaceActiveTriggerQuery(
         inputController,
@@ -815,6 +821,7 @@ class ChatInputWithOverlays extends HookWidget {
     }
 
     void onPluginMentionSelected(SlashCommand command) {
+      CompletionUsageStore.instance?.record(command);
       hideCompletion(_CompletionOverlay.file, filePortalController);
       _replaceActiveTriggerQuery(
         inputController,

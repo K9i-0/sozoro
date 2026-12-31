@@ -51,6 +51,7 @@ import 'router/session_route_observer.dart';
 import 'router/session_stack_navigation.dart';
 import 'services/app_icon_service.dart';
 import 'services/bridge_service.dart';
+import 'services/completion_usage_store.dart';
 import 'services/hidden_projects_store.dart';
 import 'services/connect_deep_link_scope.dart';
 import 'services/connection_url_parser.dart';
@@ -224,6 +225,7 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
   );
   HiddenProjectsStore.instance = hiddenProjectsStore;
   sharedStateSync.register(hiddenProjectsStore);
+  CompletionUsageStore.instance = CompletionUsageStore(bridge: bridge);
   final gitStatusCubit = GitStatusCubit(
     bridge: bridge,
     remoteStatusBadgeEnabled: () =>

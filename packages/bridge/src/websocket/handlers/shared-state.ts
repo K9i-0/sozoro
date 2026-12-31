@@ -1,4 +1,5 @@
 import type { WebSocket } from "ws";
+import { addCompletionUse, completionUseKey } from "../../completion-usage.js";
 import type { ClientMessage } from "../../parser.js";
 import type { SharedStateValue } from "../../shared-state-store.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
@@ -56,4 +57,16 @@ export async function handleSeedSharedState(
     storeId: server.sharedStateStore.storeId,
     adopted,
   });
+}
+
+/** The Bridge adds the use, so two devices counting at once both count. */
+export async function handleRecordCompletionUse(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "record_completion_use" }>,
+): Promise<void> {
+  const key = completionUseKey(msg.kind, msg.name);
+  const value = await server.sharedStateStore.update(key, (previous) =>
+    addCompletionUse(previous, Date.now()),
+  );
+  server.broadcast({ type: "shared_state_changed", key, value });
 }

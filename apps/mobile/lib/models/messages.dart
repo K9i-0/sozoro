@@ -9174,6 +9174,18 @@ class ClientMessage {
     });
   }
 
+  /// Counts one use of a composer completion (docs/completion-ranking.md).
+  factory ClientMessage.recordCompletionUse({
+    required String kind,
+    required String name,
+  }) {
+    return ClientMessage._(<String, dynamic>{
+      'type': 'record_completion_use',
+      'kind': kind,
+      'name': name,
+    });
+  }
+
   // ---- Git Operations (Phase 1-3) ----
 
   factory ClientMessage.gitStage(

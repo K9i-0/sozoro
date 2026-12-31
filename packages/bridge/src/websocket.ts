@@ -294,6 +294,7 @@ import {
 } from "./websocket/handlers/pins.js";
 import {
   handleGetSharedState,
+  handleRecordCompletionUse,
   handleSeedSharedState,
   handleSetSharedState,
 } from "./websocket/handlers/shared-state.js";
@@ -1977,6 +1978,10 @@ export class BridgeWebSocketServer {
 
       case "seed_shared_state":
         await handleSeedSharedState(this, msg, ws);
+        break;
+
+      case "record_completion_use":
+        await handleRecordCompletionUse(this, msg);
         break;
 
       case "set_session_pin":

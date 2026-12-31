@@ -4438,6 +4438,19 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
           value: null,
         }),
       );
+
+      // Uses recorded by two devices at once are both counted.
+      expect(first.capabilities.at(-1)).toContain("completion_usage_v1");
+      const use = JSON.stringify({ type: "record_completion_use", kind: "command", name: "review" });
+      first.socket.send(use);
+      second.socket.send(use);
+      await vi.waitFor(() =>
+        expect(second.received.at(-1)).toMatchObject({
+          type: "shared_state_changed",
+          key: "completion_use/command:review",
+          value: { score: expect.closeTo(2, 3), usedAt: expect.any(Number) },
+        }),
+      );
       expect(legacy.received).toEqual([]);
     } finally {
       for (const socket of (bridge as any).wss.clients) socket.terminate();

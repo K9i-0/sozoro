@@ -455,6 +455,17 @@ describe("parseClientMessage", () => {
     expect(parse({ type: "seed_shared_state" })).toBeNull();
   });
 
+  it("validates record_completion_use", () => {
+    const parse = (fields: object) =>
+      parseClientMessage(JSON.stringify({ type: "record_completion_use", ...fields }));
+
+    expect(parse({ kind: "command", name: "review" })).toMatchObject({ name: "review" });
+    expect(parse({ kind: "file", name: "review" })).toBeNull();
+    expect(parse({ kind: "app", name: "" })).toBeNull();
+    expect(parse({ kind: "app" })).toBeNull();
+    expect(parse({ kind: "plugin", name: "n".repeat(257) })).toBeNull();
+  });
+
   it("validates set_antigravity_model", () => {
     expect(
       parseClientMessage(

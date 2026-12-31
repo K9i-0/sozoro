@@ -157,6 +157,23 @@ export class SharedStateStore {
   }
 
   /**
+   * Replace the value under [key] with what [change] makes of it, with no
+   * other write in between. Returns the value now stored.
+   */
+  async update(
+    key: string,
+    change: (value: SharedStateValue | null) => SharedStateValue,
+  ): Promise<SharedStateValue | null> {
+    await this.init();
+    // No await from here on, so nothing lands between the read and the write.
+    if (!this.entries.has(key) && !this.makeRoomFor(key)) return null;
+    const value = change(this.get(key));
+    this.entries.set(key, { value, updatedAt: this.tick() });
+    this.scheduleWrite();
+    return value;
+  }
+
+  /**
    * Adopt the entries whose keys are not stored yet. Never evicts: entries
    * beyond a limit are skipped. Returns the adopted keys.
    */

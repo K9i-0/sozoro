@@ -10,6 +10,7 @@ import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/services/bridge_service.dart';
+import 'package:ccpocket/services/completion_usage_store.dart';
 import 'package:ccpocket/services/database_service.dart';
 import 'package:ccpocket/services/draft_service.dart';
 import 'package:ccpocket/services/prompt_history_service.dart';
@@ -37,6 +38,19 @@ class _Bridge extends MockBridgeService {
 
   @override
   bool get supportsSessionMessagingAnyProject => anyProject;
+}
+
+/// Feeds [CompletionUsageStore] and keeps what it sends.
+class _UsageBridge extends BridgeService {
+  final stateMessages = StreamController<ServerMessage>.broadcast(sync: true);
+  final sent = <Object?>[];
+
+  @override
+  Stream<ServerMessage> get sharedStateMessages => stateMessages.stream;
+  @override
+  bool get supportsCompletionUsage => true;
+  @override
+  void send(ClientMessage message) => sent.add(jsonDecode(message.toJson()));
 }
 
 SessionInfo _session(
@@ -528,4 +542,43 @@ void main() {
       );
     },
   );
+
+  testWidgets('often used commands come first and a choice is counted', (
+    tester,
+  ) async {
+    final usageBridge = _UsageBridge();
+    final store = CompletionUsageStore(bridge: usageBridge);
+    CompletionUsageStore.instance = store;
+    addTearDown(() {
+      store.dispose();
+      usageBridge.dispose();
+    });
+    usageBridge.stateMessages.add(
+      SharedStateChangedMessage(
+        key: 'completion_use/command:context',
+        value: {'score': 3, 'usedAt': DateTime.now().millisecondsSinceEpoch},
+      ),
+    );
+    final composer = await pumpComposer(tester, messaging: false);
+    composer.input.value = const TextEditingValue(
+      text: '/',
+      selection: TextSelection.collapsed(offset: 1),
+    );
+    await tester.pumpAndSettle();
+
+    final overlay = tester.widget<SlashCommandOverlay>(
+      find.byType(SlashCommandOverlay),
+    );
+    expect(overlay.filteredCommands.map((c) => c.command).take(2), [
+      '/context',
+      '/compact',
+    ]);
+
+    overlay.onSelect(overlay.filteredCommands.first);
+    await tester.pumpAndSettle();
+    expect(composer.input.text, '/context ');
+    expect(usageBridge.sent, [
+      {'type': 'record_completion_use', 'kind': 'command', 'name': 'context'},
+    ]);
+  });
 }

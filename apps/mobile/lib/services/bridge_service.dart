@@ -811,6 +811,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsSharedState =>
       _protocolCapabilities.contains('shared_state_v1');
 
+  /// Bridge counts chosen completions (`record_completion_use`).
+  bool get supportsCompletionUsage =>
+      _protocolCapabilities.contains('completion_usage_v1');
+
   /// Bridge accepts `set_claude_settings` and publishes `claude_settings`.
   bool get supportsClaudeSessionSettings =>
       _protocolCapabilities.contains('claude_session_settings_v1');
@@ -2470,6 +2474,7 @@ class BridgeService implements BridgeServiceBase {
     'get_shared_state',
     'set_shared_state',
     'seed_shared_state',
+    'record_completion_use',
   };
 
   static const _pinMessageTypes = {
@@ -3047,7 +3052,7 @@ class BridgeService implements BridgeServiceBase {
       return;
     }
     // SharedStateSync keeps its own pending writes and sends them again
-    // after each reconnect.
+    // after each reconnect. A completion use made offline is not counted.
     if (_sharedStateMessageTypes.contains(message.type)) return;
     // One pending pin request is enough; the latest carries the latest seed.
     if (message.type == 'get_pins') {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 final _commandSegmentSeparator = RegExp(r'[:\-_/]+');
 final _commandCompactSeparator = RegExp(r'[:\-_/\s]+');
 
@@ -42,19 +44,24 @@ int commandCompletionScore(String candidate, String query) {
   return -1;
 }
 
+/// How much [usage] (a decayed number of uses) improves a match score.
+///
+/// Capped at 25, below the distance of 30 between a match at the start of the
+/// name and one in the middle of a word: habit reorders similar matches, but
+/// never puts a weak match before a candidate that starts with the query.
+double completionUsageBonus(double usage) =>
+    usage <= 0 ? 0 : math.min(25, 8 * math.log(1 + usage) / math.ln2);
+
+/// Rank the [candidates] that match [query]. Often used ones ([usageOf], see
+/// docs/completion-ranking.md) come first while only the trigger is typed;
+/// after that usage only adjusts the match score. An exact match stays first.
 List<T> rankCommandCompletions<T>(
   Iterable<T> candidates,
   String query,
-  String Function(T candidate) commandOf,
-) {
-  if (query.length <= 1) {
-    return candidates
-        .where(
-          (candidate) =>
-              commandCompletionScore(commandOf(candidate), query) >= 0,
-        )
-        .toList(growable: false);
-  }
+  String Function(T candidate) commandOf, {
+  double Function(T candidate)? usageOf,
+}) {
+  final triggerOnly = query.length <= 1;
 
   final matches = <_CommandCompletionMatch<T>>[];
   var index = 0;
@@ -66,7 +73,11 @@ List<T> rankCommandCompletions<T>(
         _CommandCompletionMatch(
           candidate: candidate,
           command: command,
-          score: score,
+          score: _rankScore(
+            score,
+            usageOf?.call(candidate) ?? 0,
+            triggerOnly: triggerOnly,
+          ),
           index: index,
         ),
       );
@@ -77,6 +88,7 @@ List<T> rankCommandCompletions<T>(
   matches.sort((a, b) {
     final score = a.score.compareTo(b.score);
     if (score != 0) return score;
+    if (triggerOnly) return a.index.compareTo(b.index);
     final length = a.command.length.compareTo(b.command.length);
     if (length != 0) return length;
     final lexical = a.command.compareTo(b.command);
@@ -84,6 +96,12 @@ List<T> rankCommandCompletions<T>(
     return a.index.compareTo(b.index);
   });
   return matches.map((match) => match.candidate).toList(growable: false);
+}
+
+double _rankScore(int score, double usage, {required bool triggerOnly}) {
+  if (triggerOnly) return -usage;
+  if (score == 0) return double.negativeInfinity;
+  return score - completionUsageBonus(usage);
 }
 
 int _subsequenceScore(String text, String query) {
@@ -115,7 +133,7 @@ int _subsequenceScore(String text, String query) {
 class _CommandCompletionMatch<T> {
   final T candidate;
   final String command;
-  final int score;
+  final double score;
   final int index;
 
   const _CommandCompletionMatch({

@@ -36,6 +36,11 @@ import {
   type PerformanceFilter,
 } from "./performance-mode.js";
 import {
+  COMPLETION_KINDS,
+  COMPLETION_NAME_MAX_LENGTH,
+  type CompletionKind,
+} from "./completion-usage.js";
+import {
   isValidSharedStateKey,
   isValidSharedStateValue,
   SHARED_STATE_MAX_SEED_ENTRIES,
@@ -994,6 +999,15 @@ export type ClientMessage =
       /** Offer local copies; only keys the Bridge does not have are adopted. */
       type: "seed_shared_state";
       entries: Record<string, unknown>;
+    }
+  | {
+      /**
+       * A composer completion was chosen (docs/completion-ranking.md). The
+       * Bridge counts it and broadcasts `shared_state_changed`.
+       */
+      type: "record_completion_use";
+      kind: CompletionKind;
+      name: string;
     }
   // ---- Git Operations (Phase 1-3) ----
   | {
@@ -3781,6 +3795,11 @@ export function parseClientMessage(data: string): ClientMessage | null {
           return null;
         break;
       }
+      case "record_completion_use":
+        if (!isEnum(msg.kind, COMPLETION_KINDS)) return null;
+        if (!isNonEmptyString(msg.name)) return null;
+        if (msg.name.length > COMPLETION_NAME_MAX_LENGTH) return null;
+        break;
       case "get_pins":
         if (!isValidPinSeed(msg.seed)) return null;
         break;

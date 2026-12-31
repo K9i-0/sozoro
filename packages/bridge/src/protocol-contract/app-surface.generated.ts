@@ -521,6 +521,12 @@ export type AppSent =
       sometimes: "requestId";
     }
   | {
+      type: "record_completion_use";
+      from: "ClientMessage.recordCompletionUse";
+      always: "kind" | "name" | "type";
+      sometimes: never;
+    }
+  | {
       type: "record_prompt_history";
       from: "ClientMessage.recordPromptHistory";
       always: "clientId" | "text" | "type";
