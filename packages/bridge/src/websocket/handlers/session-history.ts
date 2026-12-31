@@ -21,6 +21,7 @@ import {
   sendAcpCurrentSettings,
   sendBackgroundTasksState,
   sendCodexGoalState,
+  sendSessionUsage,
 } from "../session-state.js";
 import { runtimeSessionWithWorkspace } from "../workspaces.js";
 
@@ -31,6 +32,7 @@ export async function handleGetHistory(
 ): Promise<void> {
   const session = server.sessionManager.get(msg.sessionId);
   if (session) {
+    sendSessionUsage(server, ws, msg.sessionId, session);
     if (session.provider === "codex") {
       const handled = await sendCodexCanonicalLegacyHistory(
         server,
@@ -193,6 +195,7 @@ export async function handleGetHistoryDelta(
   ws: WebSocket,
 ): Promise<void> {
   const session = server.sessionManager.get(msg.sessionId);
+  if (session) sendSessionUsage(server, ws, msg.sessionId, session);
   if (session?.provider === "codex") {
     const result = server.sessionManager.getHistorySince(
       msg.sessionId,

@@ -180,6 +180,8 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "token_usage_v1",
   // `get_subagent_transcript` reads the conversation of a sub-agent.
   "subagent_transcript_v1",
+  // `session_usage` reports what a whole session has cost.
+  "session_usage_v1",
 ];
 /**
  * `list_recent_sessions.excludeHiddenProjects` leaves out the projects in the

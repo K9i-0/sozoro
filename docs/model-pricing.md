@@ -13,9 +13,9 @@
 
 ## アプリへの送り方
 
-Bridge は会話全体のコンテキスト使用量とコストを `session_usage`（`contextUsage`、`cost: { usd, estimated, partial }`）で送る。毎回それまでの値を置き換える。
+Bridge は会話全体のコンテキスト使用量とコストを `session_usage`（`contextUsage`、`cost: { usd, estimated, partial }`）で送る。毎回それまでの値を置き換える。履歴の同期では履歴より先に送る。アプリは最後の値を覚えておき、次の値が届くまで表示する。Bridge が `session_usage_v1` を通知する場合、読み込んだメッセージの合計は表示しない（会話の一部だけの金額になるため）。
 
-- 履歴には残さず、最新の値をセッションが持ち、履歴の同期のあとに送り直す。
+- 履歴には残さず、最新の値をセッションが持ち、履歴の同期のたびに送り直す。
 - 古いアプリは未知の種別をエラー表示するので、`client_capabilities.supportedServerMessages` で要求したアプリにだけ送る。古い Bridge では届かず、バーは以前の項目のまま。
 - `estimated`: API価格への換算。Claude のサブスクリプション、Codex、Antigravity が該当する。Claude の API キー利用では SDK の計算額をそのまま出す（これも SDK の推定で、請求書の額ではない）。
 - `partial`: 含まれないターンがある。Antigravity は再開前のトークンを報告しないので、再開した会話に付く。

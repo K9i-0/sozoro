@@ -368,10 +368,10 @@ export function sendBackgroundTasksState(
       activity: session.agentActivity,
     });
   }
-  sendSessionUsage(server, ws, sessionId, session);
 }
 
-function sendSessionUsage(
+/** Sent before the history, which can take a while to read and send. */
+export function sendSessionUsage(
   server: BridgeWebSocketServer,
   ws: WebSocket,
   sessionId: string,
