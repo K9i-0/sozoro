@@ -29,6 +29,7 @@ import '../../features/settings/changelog_screen.dart';
 import '../../features/settings/models/settings_catalog.dart';
 import '../../features/settings/sections/shortcuts_settings_section.dart';
 import '../../features/settings/settings_screen.dart';
+import '../../features/settings/usage_screen.dart';
 import '../../features/settings/state/settings_state.dart';
 import '../../features/settings/widgets/check_for_updates_dialog.dart';
 import '../../features/settings/widgets/keyboard_shortcuts_dialog.dart';
@@ -789,15 +790,11 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
     SettingsCategory? initialCategory,
     bool focusSupport = false,
     bool focusConnection = false,
-    bool focusUsage = false,
     bool focusAppUpdate = false,
     bool toggle = true,
   }) {
     final hasSpecificTarget =
-        initialCategory != null ||
-        focusSupport ||
-        focusConnection ||
-        focusUsage;
+        initialCategory != null || focusSupport || focusConnection;
     // The update focus follows the settings badge, so the settings button
     // still toggles the overlay closed when settings is already open.
     if (_centerOverlay == WorkspaceCenterOverlay.settings &&
@@ -821,9 +818,16 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
       settingsInitialCategory: initialCategory,
       focusSupport: focusSupport,
       focusConnection: focusConnection,
-      focusUsage: focusUsage,
       focusAppUpdate: focusAppUpdate,
     );
+  }
+
+  void openUsageCenter() {
+    if (_centerOverlay == WorkspaceCenterOverlay.usage) {
+      popCenterOverlay();
+    } else {
+      _navigation.openOverlay(WorkspaceCenterOverlay.usage);
+    }
   }
 
   void openGlobalGalleryCenter() {
@@ -2195,7 +2199,6 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                   settingsInitialCategory: _state.settingsInitialCategory,
                   settingsFocusSupport: _state.settingsFocusSupport,
                   settingsFocusConnection: _state.settingsFocusConnection,
-                  settingsFocusUsage: _state.settingsFocusUsage,
                   settingsFocusAppUpdate: _state.settingsFocusAppUpdate,
                   settingsPresentationVersion: _state.overlayEntry,
                 ),
@@ -2231,7 +2234,6 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                           settingsInitialCategory: null,
                           settingsFocusSupport: false,
                           settingsFocusConnection: false,
-                          settingsFocusUsage: false,
                           settingsFocusAppUpdate: false,
                           settingsPresentationVersion: 0,
                         ),
@@ -2253,7 +2255,6 @@ class WorkspaceShellScreenState extends State<WorkspaceShellScreen> {
                           settingsInitialCategory: null,
                           settingsFocusSupport: false,
                           settingsFocusConnection: false,
-                          settingsFocusUsage: false,
                           settingsFocusAppUpdate: false,
                           settingsPresentationVersion: 0,
                         ),
@@ -2830,7 +2831,6 @@ class _WorkspaceContentHost extends StatelessWidget {
   final SettingsCategory? settingsInitialCategory;
   final bool settingsFocusSupport;
   final bool settingsFocusConnection;
-  final bool settingsFocusUsage;
   final bool settingsFocusAppUpdate;
   final int settingsPresentationVersion;
   final int? sessionEntry;
@@ -2844,7 +2844,6 @@ class _WorkspaceContentHost extends StatelessWidget {
     required this.settingsInitialCategory,
     required this.settingsFocusSupport,
     required this.settingsFocusConnection,
-    required this.settingsFocusUsage,
     required this.settingsFocusAppUpdate,
     required this.settingsPresentationVersion,
     this.sessionEntry,
@@ -2867,14 +2866,17 @@ class _WorkspaceContentHost extends StatelessWidget {
             '_${settingsInitialCategory?.name ?? ''}'
             '_$settingsFocusSupport'
             '_$settingsFocusConnection'
-            '_$settingsFocusUsage'
             '_$settingsFocusAppUpdate',
           ),
           initialCategory: settingsInitialCategory,
           focusSupport: settingsFocusSupport,
           focusConnection: settingsFocusConnection,
-          focusUsage: settingsFocusUsage,
           focusAppUpdate: settingsFocusAppUpdate,
+          embedded: true,
+          onBack: () => shell?.popCenterOverlay(entry: overlayEntry),
+        );
+      case WorkspaceCenterOverlay.usage:
+        return UsageScreen(
           embedded: true,
           onBack: () => shell?.popCenterOverlay(entry: overlayEntry),
         );

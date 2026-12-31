@@ -17,6 +17,7 @@ import '../features/settings/changelog_screen.dart';
 import '../features/settings/licenses_screen.dart';
 import '../features/settings/models/settings_catalog.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/usage_screen.dart';
 import '../models/messages.dart';
 import '../screens/mock_preview_screen.dart';
 import '../services/connection_url_parser.dart';
@@ -49,6 +50,7 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: GalleryRoute.page, path: '/gallery'),
     AutoRoute(page: GitRoute.page, path: '/git'),
     AutoRoute(page: SettingsRoute.page, path: '/settings'),
+    AutoRoute(page: UsageRoute.page, path: '/usage'),
     AutoRoute(page: LicensesRoute.page, path: '/licenses'),
     AutoRoute(page: ChangelogRoute.page, path: '/changelog'),
     AutoRoute(page: AuthHelpRoute.page, path: '/auth-help'),

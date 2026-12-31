@@ -4013,13 +4013,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCategoryUsage.
   ///
   /// In ja, this message translates to:
-  /// **'利用状況'**
+  /// **'使用量'**
   String get settingsCategoryUsage;
 
   /// No description provided for @settingsCategoryUsageSummary.
   ///
   /// In ja, this message translates to:
-  /// **'Claude・Codexのプラン利用量'**
+  /// **'プランの残量と使用トークン'**
   String get settingsCategoryUsageSummary;
 
   /// No description provided for @settingsCategorySupport.
@@ -4139,7 +4139,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsStatusDisconnectedBody.
   ///
   /// In ja, this message translates to:
-  /// **'Mac / PC に接続すると、状態や利用状況がここに表示されます。'**
+  /// **'Mac / PC に接続すると、状態がここに表示されます。'**
   String get settingsStatusDisconnectedBody;
 
   /// No description provided for @settingsSearchHint.
@@ -4691,7 +4691,7 @@ abstract class AppLocalizations {
   /// No description provided for @usageConnectToView.
   ///
   /// In ja, this message translates to:
-  /// **'Mac / PC に接続すると利用量を表示できます'**
+  /// **'Mac / PC に接続すると使用量を表示できます'**
   String get usageConnectToView;
 
   /// No description provided for @usageFetchFailed.
@@ -4721,25 +4721,25 @@ abstract class AppLocalizations {
   /// No description provided for @settingsUsageSectionTitle.
   ///
   /// In ja, this message translates to:
-  /// **'利用量'**
+  /// **'使用量'**
   String get settingsUsageSectionTitle;
 
   /// No description provided for @settingsUsageNoData.
   ///
   /// In ja, this message translates to:
-  /// **'利用量データが見つかりませんでした。'**
+  /// **'使用量データが見つかりませんでした。'**
   String get settingsUsageNoData;
 
   /// No description provided for @settingsUsageAllHidden.
   ///
   /// In ja, this message translates to:
-  /// **'すべての利用量項目が非表示になっています。'**
+  /// **'すべての使用量項目が非表示になっています。'**
   String get settingsUsageAllHidden;
 
   /// No description provided for @usageVisibilityTitle.
   ///
   /// In ja, this message translates to:
-  /// **'表示する利用量'**
+  /// **'表示する使用量'**
   String get usageVisibilityTitle;
 
   /// No description provided for @usageVisibilityDescription.
@@ -4805,7 +4805,7 @@ abstract class AppLocalizations {
   /// No description provided for @usageOpenSettingsHint.
   ///
   /// In ja, this message translates to:
-  /// **'利用量の詳細を開く'**
+  /// **'使用量の詳細を開く'**
   String get usageOpenSettingsHint;
 
   /// No description provided for @usagePaceOnTrack.

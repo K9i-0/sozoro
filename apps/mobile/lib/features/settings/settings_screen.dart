@@ -18,6 +18,7 @@ import '../local_bridge/state/local_bridge_cubit.dart';
 import '../session_list/workspace_shell_screen.dart';
 import 'models/settings_catalog.dart';
 import 'state/settings_cubit.dart';
+import 'usage_screen.dart';
 import 'widgets/settings_category_body.dart';
 import 'widgets/settings_home.dart';
 import 'widgets/settings_tiles.dart';
@@ -34,7 +35,6 @@ class SettingsScreen extends StatefulWidget {
     this.initialCategory,
     this.focusConnection = false,
     this.focusSupport = false,
-    this.focusUsage = false,
     this.focusAppUpdate = false,
     this.embedded = false,
     this.onBack,
@@ -49,9 +49,6 @@ class SettingsScreen extends StatefulWidget {
 
   /// Opens the support category and highlights the supporter entry.
   final bool focusSupport;
-
-  /// Opens the usage category.
-  final bool focusUsage;
 
   /// Opens the about category and highlights the app update card.
   final bool focusAppUpdate;
@@ -76,9 +73,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Selected category in the two-pane layout.
   SettingsCategory? _selectedCategory;
   SettingsHighlightRequest? _highlight;
-
-  /// Row on the settings home to reveal (usage lives in the status card).
-  SettingsHighlightRequest? _homeHighlight;
 
   /// Category page pushed in the single-pane layout.
   Route<void>? _categoryRoute;
@@ -106,10 +100,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final visibility = _currentVisibility();
-        if (visibleSettingsCategories(
-          visibility,
-          includeInline: _isTwoPane,
-        ).contains(widget.initialCategory)) {
+        if (visibleSettingsCategories(visibility)
+            .contains(widget.initialCategory)) {
           _openCategory(widget.initialCategory!);
         }
       });
@@ -160,8 +152,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ? (SettingsCategory.about, SettingsEntryIds.appUpdate)
         : widget.focusConnection
         ? (SettingsCategory.connection, SettingsEntryIds.bridgeUpdate)
-        : widget.focusUsage
-        ? (SettingsCategory.usage, SettingsEntryIds.usage)
         : widget.focusSupport
         ? (SettingsCategory.support, SettingsEntryIds.supporter)
         : widget.initialCategory != null
@@ -169,10 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : (null, null);
     if (category == null) return;
     if (entryId == null) {
-      if (visibleSettingsCategories(
-        visibility,
-        includeInline: _isTwoPane,
-      ).contains(category)) {
+      if (visibleSettingsCategories(visibility).contains(category)) {
         _openCategory(category);
       }
       return;
@@ -188,22 +175,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _openCategory(SettingsCategory category, {String? entryId}) {
-    if (!_isTwoPane && inlineSettingsCategories.contains(category)) {
-      // Inline categories live on the home in single-pane layouts: close any
-      // open page so a single back gesture leaves settings, and reveal the row
-      // in place.
-      final route = _categoryRoute;
-      if (route != null && route.isActive) {
-        Navigator.of(context).removeRoute(route);
-        _categoryRoute = null;
-      }
-      setState(() {
-        _homeHighlight = SettingsHighlightRequest(
-          entryId ?? SettingsEntryIds.usage,
-        );
-      });
-      return;
-    }
     final highlight = entryId == null
         ? null
         : SettingsHighlightRequest(entryId);
@@ -215,20 +186,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final route = MaterialPageRoute<void>(
-      builder: (_) => category == SettingsCategory.gallery
-          ? const SettingsItem(
-              id: SettingsEntryIds.gallery,
-              framed: true,
-              child: GalleryScreen(),
-            )
-          : SettingsCategoryPage(
-              category: category,
-              environment: _environment,
-              onUpdateBridge: _updateBridgeFromSettings,
-              onOpenCategory: _openCategory,
-              createLocalBridgeCubit: widget.createLocalBridgeCubit,
-              highlight: highlight,
-            ),
+      builder: (_) => switch (category) {
+        SettingsCategory.gallery => const SettingsItem(
+          id: SettingsEntryIds.gallery,
+          framed: true,
+          child: GalleryScreen(),
+        ),
+        SettingsCategory.usage => const SettingsItem(
+          id: SettingsEntryIds.usage,
+          framed: true,
+          child: UsageScreen(),
+        ),
+        _ => SettingsCategoryPage(
+          category: category,
+          environment: _environment,
+          onUpdateBridge: _updateBridgeFromSettings,
+          onOpenCategory: _openCategory,
+          createLocalBridgeCubit: widget.createLocalBridgeCubit,
+          highlight: highlight,
+        ),
+      },
     );
     _categoryRoute = route;
     unawaited(
@@ -289,7 +266,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (!_isTwoPane) {
             return SettingsHome(
               environment: _environment,
-              highlight: _homeHighlight,
               onOpenCategory: _openCategory,
               onUpdateBridge: _updateBridgeFromSettings,
             );
@@ -297,10 +273,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           return SettingsVisibilityBuilder(
             environment: _environment,
             builder: (context, state, visibility, env) {
-              final categories = visibleSettingsCategories(
-                visibility,
-                includeInline: true,
-              );
+              final categories = visibleSettingsCategories(visibility);
               final selected = categories.contains(_selectedCategory)
                   ? _selectedCategory!
                   : categories.first;
@@ -312,9 +285,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     width: sidebarWidth,
                     child: SettingsHome(
                       environment: _environment,
-                      highlight: _homeHighlight,
                       selectedCategory: selected,
-                      isTwoPane: true,
                       onOpenCategory: _openCategory,
                       onUpdateBridge: _updateBridgeFromSettings,
                     ),
@@ -337,7 +308,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           createLocalBridgeCubit: widget.createLocalBridgeCubit,
                           highlight: _highlight,
                           showHeader: true,
-                          allowInlineCategories: true,
                         ),
                       ),
                     ),

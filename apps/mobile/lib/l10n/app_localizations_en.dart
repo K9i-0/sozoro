@@ -2225,7 +2225,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsCategoryUsage => 'Usage';
 
   @override
-  String get settingsCategoryUsageSummary => 'Claude and Codex plan limits';
+  String get settingsCategoryUsageSummary => 'Plan limits and tokens used';
 
   @override
   String get settingsCategorySupport => 'Support & Share';
@@ -2287,7 +2287,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsStatusDisconnectedBody =>
-      'Connect to a Mac or PC to see its status and usage here.';
+      'Connect to a Mac or PC to see its status here.';
 
   @override
   String get settingsSearchHint => 'Search settings';

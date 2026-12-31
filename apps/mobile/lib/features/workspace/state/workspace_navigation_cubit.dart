@@ -126,7 +126,6 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
     SettingsCategory? settingsInitialCategory,
     bool focusSupport = false,
     bool focusConnection = false,
-    bool focusUsage = false,
     bool focusAppUpdate = false,
   }) {
     final retainBot =
@@ -142,7 +141,6 @@ class WorkspaceNavigationCubit extends Cubit<WorkspaceNavigationState> {
         settingsInitialCategory: settingsInitialCategory,
         settingsFocusSupport: focusSupport,
         settingsFocusConnection: focusConnection,
-        settingsFocusUsage: focusUsage,
         settingsFocusAppUpdate: focusAppUpdate,
         centerInFront: true,
         terminalInFront: false,

@@ -8,11 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Added
 
-- Show the tokens used through the Bridge today, this week, and this month under Usage, with an estimated cost, a chart per day, and the share of each AI tool. Earlier usage of Claude and Codex is filled in once from the logs on the computer. Requires Bridge 1.171.0 or later.
+- Show the tokens used through the Bridge today, this week, and this month on the Usage screen, with an estimated cost, a chart per day, and the share of each AI tool. Earlier usage of Claude and Codex is filled in once from the logs on the computer. Requires Bridge 1.171.0 or later.
 - Show the context window and the cost so far above Codex chats. Requires Bridge 1.171.0 or later.
 
 ### Changed
 
+- Usage is now a screen of its own, opened from the summary next to "Running" on the home screen or from the Usage item in Settings. The top of Settings no longer shows plan limits.
 - The bar above the chat now shows the same values for every AI tool: the context window and the cost. Tap it for the tokens, the duration, and the rest. A cost marked with "≈" is an estimate at API list prices, not a charge.
 - Updated `expectedBridgeVersion` to `1.171.0`.
 

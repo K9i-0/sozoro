@@ -2114,7 +2114,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsCategoryUsage => '用量';
 
   @override
-  String get settingsCategoryUsageSummary => 'Claude 与 Codex 套餐用量';
+  String get settingsCategoryUsageSummary => '套餐额度与已用令牌';
 
   @override
   String get settingsCategorySupport => '支持与分享';
@@ -2174,7 +2174,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsStatusDisconnectedTitle => '未连接 Mac / PC';
 
   @override
-  String get settingsStatusDisconnectedBody => '连接到 Mac 或 PC 后，此处会显示状态和用量。';
+  String get settingsStatusDisconnectedBody => '连接到 Mac 或 PC 后，此处会显示状态。';
 
   @override
   String get settingsSearchHint => '搜索设置';

@@ -1344,6 +1344,43 @@ void main() {
     );
   });
 
+  testWidgets('usage overlay back restores offline landing root', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final bridge = _MockBridgeService();
+    final settingsCubit = await _createSettingsCubit(bridge);
+    final draftService = DraftService(await SharedPreferences.getInstance());
+    final revenueCatService = _FakeRevenueCatService();
+    final supportBannerService = await _createSupportBannerService();
+    final shellKey = GlobalKey<WorkspaceShellScreenState>();
+
+    await tester.pumpWidget(
+      _buildWorkspaceApp(
+        bridge: bridge,
+        settingsCubit: settingsCubit,
+        draftService: draftService,
+        revenueCatService: revenueCatService,
+        supportBannerService: supportBannerService,
+        shellKey: shellKey,
+      ),
+    );
+    await _pumpUi(tester);
+
+    shellKey.currentState!.openUsageCenter();
+    await _pumpUi(tester);
+
+    expect(find.text('Usage'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('usage_back_button')));
+    await _pumpUi(tester);
+
+    expect(
+      find.text('Create a session from New in the left pane.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'opening gallery overlay replaces settings and back restores session root',
     (tester) async {

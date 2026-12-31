@@ -5,6 +5,7 @@ import 'package:ccpocket/features/bots/state/bot_cubit.dart';
 import 'package:ccpocket/features/local_bridge/state/local_bridge_cubit.dart';
 import 'package:ccpocket/features/settings/models/settings_catalog.dart';
 import 'package:ccpocket/features/settings/settings_screen.dart';
+import 'package:ccpocket/features/settings/usage_screen.dart';
 import 'package:ccpocket/features/settings/widgets/settings_home.dart';
 import 'package:ccpocket/features/settings/widgets/settings_tiles.dart';
 import 'package:ccpocket/features/settings/widgets/settings_visibility_builder.dart';
@@ -354,7 +355,6 @@ Future<Widget> _buildScreen({
   SupportBannerService? supportBannerService,
   bool focusConnection = false,
   bool focusSupport = false,
-  bool focusUsage = false,
   bool focusAppUpdate = false,
   bool embedded = false,
   bool wide = false,
@@ -364,7 +364,6 @@ Future<Widget> _buildScreen({
   final settingsScreen = SettingsScreen(
     focusConnection: focusConnection,
     focusSupport: focusSupport,
-    focusUsage: focusUsage,
     focusAppUpdate: focusAppUpdate,
     embedded: embedded,
     createLocalBridgeCubit: () => LocalBridgeCubit(
@@ -434,6 +433,16 @@ Future<void> _openCategory(
   await tester.pumpAndSettle();
   await tester.tap(tile);
   await tester.pumpAndSettle();
+}
+
+/// Opens the usage screen from the settings list, at a phone width.
+Future<void> _openUsage(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(500, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await _openCategory(tester, SettingsCategory.usage);
+  expect(find.byType(UsageScreen), findsOneWidget);
 }
 
 BridgeLatestVersionService _recommendedLatestVersionService() {
@@ -1272,6 +1281,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openUsage(tester);
 
         final gemini = find.byKey(
           const ValueKey('usage_card_antigravity:Gemini Models'),
@@ -1352,6 +1362,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openUsage(tester);
 
         final hint = find.byKey(const ValueKey('usage_antigravity_hint'));
         await tester.scrollUntilVisible(
@@ -1426,6 +1437,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _openUsage(tester);
 
         expect(find.byKey(const ValueKey('usage_card_claude')), findsOneWidget);
         expect(find.byKey(const ValueKey('usage_card_codex')), findsOneWidget);
@@ -1569,6 +1581,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _openUsage(tester);
       final l = AppLocalizations.of(tester.element(find.byType(Scaffold)));
 
       await tester.scrollUntilVisible(
@@ -1643,6 +1656,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _openUsage(tester);
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('usage_card_codex')),
@@ -1754,6 +1768,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _openUsage(tester);
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('usage_card_claude')),
@@ -1771,7 +1786,7 @@ void main() {
       bridge.dispose();
     });
 
-    testWidgets('focuses usage and shows pace guidance', (tester) async {
+    testWidgets('shows pace guidance on the usage screen', (tester) async {
       tester.view.physicalSize = const Size(390, 560);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1803,29 +1818,11 @@ void main() {
           bridge: bridge,
           settingsCubit: settingsCubit,
           machineManagerCubit: machineManagerCubit,
-          focusUsage: true,
         ),
       );
       await tester.pumpAndSettle();
+      await _openUsage(tester);
 
-      // The whole status card glows instead of a rectangular tint.
-      expect(
-        tester
-            .widget<SettingsItem>(
-              find.byWidgetPredicate(
-                (w) => w is SettingsItem && w.id == 'usage',
-              ),
-            )
-            .framed,
-        isTrue,
-      );
-      // Usage is on the settings home, so no extra page is pushed and a
-      // single back leaves settings.
-      expect(find.byType(SettingsHome), findsOneWidget);
-      expect(
-        tester.state<NavigatorState>(find.byType(Navigator).first).canPop(),
-        isFalse,
-      );
       expect(find.byKey(const ValueKey('usage_card_codex')), findsOneWidget);
       // Compact card: pace label inline, expected usage as a bar marker,
       // and no "will last" sentence.
@@ -1838,20 +1835,14 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('On track to last until reset'), findsNothing);
-      final usageRect = tester.getRect(
-        find.byKey(const ValueKey('usage_card_codex')),
-      );
-      final listRect = tester.getRect(
-        find.byKey(const PageStorageKey('settings_list')),
-      );
-      expect(usageRect.overlaps(listRect), isTrue);
-
       await settingsCubit.close();
       await machineManagerCubit.close();
       bridge.dispose();
     });
 
-    testWidgets('focusUsage glows the status card then fades', (tester) async {
+    testWidgets('settings keep only a link to the usage screen', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final settingsCubit = _SeededSettingsCubit(prefs, activeMachineId: null);
@@ -1860,6 +1851,14 @@ void main() {
       final bridge = _FakeBridgeService(
         connected: true,
         fakeLastUrl: 'ws://127.0.0.1:8765',
+        cachedUsage: const UsageResultMessage(
+          providers: [
+            UsageInfo(
+              provider: 'codex',
+              fiveHour: UsageWindow(utilization: 14, resetsAt: ''),
+            ),
+          ],
+        ),
       );
 
       await tester.pumpWidget(
@@ -1867,29 +1866,43 @@ void main() {
           bridge: bridge,
           settingsCubit: settingsCubit,
           machineManagerCubit: machineManagerCubit,
-          focusUsage: true,
         ),
       );
-      bool glowing() => tester
-          .widget<SettingsItemHighlight>(
-            find.descendant(
-              of: find.byKey(const ValueKey('settings_item_usage')),
-              matching: find.byType(SettingsItemHighlight),
-            ),
-          )
-          .highlighted;
-
-      expect(glowing(), isFalse);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(glowing(), isTrue);
-      expect(find.byType(SettingsHighlightFrame), findsWidgets);
-      await tester.pump(const Duration(milliseconds: 2500));
       await tester.pumpAndSettle();
-      expect(glowing(), isFalse);
+      expect(find.byKey(const ValueKey('usage_card_codex')), findsNothing);
+
+      await _openUsage(tester);
+      expect(find.byKey(const ValueKey('usage_card_codex')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('usage_back_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(UsageScreen), findsNothing);
+      expect(find.byType(SettingsHome), findsOneWidget);
 
       await settingsCubit.close();
       await machineManagerCubit.close();
+      bridge.dispose();
+    });
+
+    testWidgets('the usage screen says so when the Bridge is not connected', (
+      tester,
+    ) async {
+      final bridge = _FakeBridgeService(connected: false);
+      await tester.pumpWidget(
+        RepositoryProvider<BridgeService>.value(
+          value: bridge,
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const UsageScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings_category_unavailable')),
+        findsOneWidget,
+      );
       bridge.dispose();
     });
 
@@ -1928,6 +1941,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _openUsage(tester);
       final l = AppLocalizations.of(tester.element(find.byType(Scaffold)));
 
       await tester.scrollUntilVisible(
@@ -2745,12 +2759,7 @@ void main() {
           categories.contains(SettingsCategory.connection),
           connected || visibility.isMacOS,
         );
-        expect(categories, isNot(contains(SettingsCategory.usage)));
-        // Usage is part of the status card on the home instead.
-        expect(
-          find.byKey(const ValueKey('settings_item_usage')),
-          connected ? findsOneWidget : findsNothing,
-        );
+        expect(categories.contains(SettingsCategory.usage), connected);
         expect(categories, contains(SettingsCategory.appearance));
 
         for (final category in categories) {
@@ -3102,7 +3111,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('settings_item_usage')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('settings_status_update_button')),
         findsOneWidget,

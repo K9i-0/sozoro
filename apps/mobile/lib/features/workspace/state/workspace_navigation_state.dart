@@ -10,6 +10,7 @@ enum WorkspaceCenterRoot { session, offline }
 enum WorkspaceCenterOverlay {
   none,
   settings,
+  usage,
   globalGallery,
   setupGuide,
   localBridge,
@@ -38,7 +39,6 @@ abstract class WorkspaceNavigationState with _$WorkspaceNavigationState {
     SettingsCategory? settingsInitialCategory,
     @Default(false) bool settingsFocusSupport,
     @Default(false) bool settingsFocusConnection,
-    @Default(false) bool settingsFocusUsage,
     @Default(false) bool settingsFocusAppUpdate,
     @Default(false) bool isSidebarCollapsed,
     @Default(false) bool centerInFront,

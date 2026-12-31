@@ -2154,7 +2154,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsCategoryUsage => '사용량';
 
   @override
-  String get settingsCategoryUsageSummary => 'Claude·Codex 플랜 사용량';
+  String get settingsCategoryUsageSummary => '플랜 한도와 사용한 토큰';
 
   @override
   String get settingsCategorySupport => '응원 및 공유';
@@ -2214,8 +2214,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsStatusDisconnectedTitle => 'Mac / PC에 연결되지 않음';
 
   @override
-  String get settingsStatusDisconnectedBody =>
-      'Mac 또는 PC에 연결하면 상태와 사용량이 여기에 표시됩니다.';
+  String get settingsStatusDisconnectedBody => 'Mac 또는 PC에 연결하면 상태가 여기에 표시됩니다.';
 
   @override
   String get settingsSearchHint => '설정 검색';

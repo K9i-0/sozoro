@@ -50,10 +50,10 @@ class UsageStreamSummary extends StatelessWidget {
 /// Compact usage summary on a single line
 /// ("[Claude] 5h 80% ▬ Fable 72% ▬  [Codex] 1w 42% ▬"). Which windows appear
 /// is resolved by [resolveUsageSummary] from the saved [items]; tapping opens
-/// the settings card with every window. The mode (remaining or used) is not
+/// the usage screen with every window. The mode (remaining or used) is not
 /// written out: the bars and the low-quota colors carry it, and screen readers
-/// still hear it. The line scales down when it does not fit. Renders nothing
-/// when no window is shown.
+/// still hear it. The line scales down when it does not fit. When no
+/// window is shown, an icon keeps the way to that screen.
 class UsageSummary extends StatelessWidget {
   final List<UsageInfo> providers;
   final UsageDisplayMode displayMode;
@@ -90,7 +90,20 @@ class UsageSummary extends StatelessWidget {
       hiddenUsageKeys: hiddenUsageKeys,
       providerOrder: providerOrder,
     );
-    if (entries.isEmpty) return const SizedBox.shrink();
+    if (entries.isEmpty) {
+      if (onTap == null) return const SizedBox.shrink();
+      return Align(
+        alignment: Alignment.centerRight,
+        child: IconButton(
+          key: const ValueKey('usage_summary_button'),
+          onPressed: onTap,
+          tooltip: l.usageOpenSettingsHint,
+          iconSize: 18,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          icon: const Icon(Icons.data_usage_rounded),
+        ),
+      );
+    }
     final semanticsLabel = [
       modeLabel,
       for (final entry in entries)

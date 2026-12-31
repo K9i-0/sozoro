@@ -302,7 +302,8 @@ final List<SettingsEntry> settingsEntries = [
     id: SettingsEntryIds.usage,
     category: SettingsCategory.usage,
     title: (l) => l.settingsUsageSectionTitle,
-    keywords: 'usage limit plan quota rate 利用量 制限 プラン',
+    keywords:
+        'usage limit plan quota rate token cost 使用量 利用量 残量 制限 プラン トークン コスト',
     visibleWhen: (v) => v.bridgeConnected,
   ),
 
@@ -669,24 +670,13 @@ List<SettingsEntry> visibleSettingsEntries(
   ];
 }
 
-/// Categories rendered inside the settings home (the status card) rather
-/// than as their own page.
-const Set<SettingsCategory> inlineSettingsCategories = {SettingsCategory.usage};
-
-/// Page categories that have at least one visible entry.
-///
-/// Set [includeInline] to `true` in two-pane layouts where categories such as
-/// [SettingsCategory.usage] are promoted out of the narrow sidebar status card
-/// into the wide detail pane.
+/// Categories that have at least one visible entry.
 List<SettingsCategory> visibleSettingsCategories(
-  SettingsVisibility visibility, {
-  bool includeInline = false,
-}) {
+  SettingsVisibility visibility,
+) {
   return [
     for (final category in SettingsCategory.values)
-      if ((includeInline || !inlineSettingsCategories.contains(category)) &&
-          visibleSettingsEntries(category, visibility).isNotEmpty)
-        category,
+      if (visibleSettingsEntries(category, visibility).isNotEmpty) category,
   ];
 }
 

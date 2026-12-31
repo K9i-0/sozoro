@@ -34,8 +34,6 @@ class SettingsHome extends StatefulWidget {
     required this.onOpenCategory,
     required this.onUpdateBridge,
     this.selectedCategory,
-    this.highlight,
-    this.isTwoPane = false,
   });
 
   final ValueListenable<SettingsEnvironment> environment;
@@ -44,12 +42,6 @@ class SettingsHome extends StatefulWidget {
 
   /// Highlighted category in the two-pane layout.
   final SettingsCategory? selectedCategory;
-
-  /// Row on the home itself (e.g. usage in the status card) to reveal.
-  final SettingsHighlightRequest? highlight;
-
-  /// Whether this home list is rendered as the sidebar of a two-pane layout.
-  final bool isTwoPane;
 
   @override
   State<SettingsHome> createState() => _SettingsHomeState();
@@ -63,14 +55,6 @@ class _SettingsHomeState extends State<SettingsHome> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
-  }
-
-  /// Usage lives in the status card on single-pane layouts, so the whole card
-  /// is its search / deep-link target. In two-pane mode, usage has its own
-  /// detail pane instead.
-  Widget _maybeUsageItem(SettingsVisibility visibility, Widget card) {
-    if (widget.isTwoPane || !visibility.bridgeConnected) return card;
-    return SettingsItem(id: SettingsEntryIds.usage, framed: true, child: card);
   }
 
   void _setQuery(String value) {
@@ -91,7 +75,7 @@ class _SettingsHomeState extends State<SettingsHome> {
       environment: widget.environment,
       builder: (context, state, visibility, env) {
         final query = _query.trim();
-        final list = ListView(
+        return ListView(
           key: const PageStorageKey('settings_list'),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.only(
@@ -102,15 +86,11 @@ class _SettingsHomeState extends State<SettingsHome> {
               color: SettingsCategory.connection.color(
                 Theme.of(context).brightness,
               ),
-              child: _maybeUsageItem(
-                visibility,
-                SettingsStatusCard(
-                  state: state,
-                  visibility: visibility,
-                  showInlineUsage: !widget.isTwoPane,
-                  onOpenCategory: (category) => widget.onOpenCategory(category),
-                  onUpdateBridge: widget.onUpdateBridge,
-                ),
+              child: SettingsStatusCard(
+                state: state,
+                visibility: visibility,
+                onOpenCategory: (category) => widget.onOpenCategory(category),
+                onUpdateBridge: widget.onUpdateBridge,
               ),
             ),
             _SettingsSearchField(
@@ -123,7 +103,6 @@ class _SettingsHomeState extends State<SettingsHome> {
               _CategoryList(
                 state: state,
                 visibility: visibility,
-                isTwoPane: widget.isTwoPane,
                 selectedCategory: widget.selectedCategory,
                 onOpenCategory: widget.onOpenCategory,
               )
@@ -135,7 +114,6 @@ class _SettingsHomeState extends State<SettingsHome> {
               ),
           ],
         );
-        return SettingsHighlightScope(request: widget.highlight, child: list);
       },
     );
   }
@@ -205,14 +183,12 @@ class _CategoryList extends StatelessWidget {
   const _CategoryList({
     required this.state,
     required this.visibility,
-    required this.isTwoPane,
     required this.selectedCategory,
     required this.onOpenCategory,
   });
 
   final SettingsState state;
   final SettingsVisibility visibility;
-  final bool isTwoPane;
   final SettingsCategory? selectedCategory;
   final SettingsOpenCategory onOpenCategory;
 
@@ -237,10 +213,7 @@ class _CategoryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visible = visibleSettingsCategories(
-      visibility,
-      includeInline: isTwoPane,
-    ).toSet();
+    final visible = visibleSettingsCategories(visibility).toSet();
     final machineState = context.watch<MachineManagerCubit>().state;
     final bridge = context.read<BridgeService>();
     final machineName = activeMachineWithStatus(

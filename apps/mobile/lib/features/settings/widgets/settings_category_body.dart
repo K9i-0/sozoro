@@ -38,7 +38,6 @@ class SettingsCategoryBody extends StatelessWidget {
     this.createLocalBridgeCubit,
     this.highlight,
     this.showHeader = false,
-    this.allowInlineCategories = false,
   });
 
   final SettingsCategory category;
@@ -50,9 +49,6 @@ class SettingsCategoryBody extends StatelessWidget {
 
   /// Shows a large title, used in the two-pane layout.
   final bool showHeader;
-
-  /// Allows rendering inline categories (such as Usage) in the detail pane.
-  final bool allowInlineCategories;
 
   void _closeSettings(BuildContext context) {
     final shell = WorkspaceShellScreen.maybeOf(context);
@@ -107,12 +103,9 @@ class SettingsCategoryBody extends StatelessWidget {
                     visibility.localBridgeMerged
                 ? SettingsCategory.connection
                 : this.category;
-            if (!visibleSettingsCategories(
-              visibility,
-              includeInline: allowInlineCategories,
-            ).contains(category)) {
+            if (!visibleSettingsCategories(visibility).contains(category)) {
               // e.g. the Bridge disconnected while this page was open.
-              return const _CategoryUnavailable();
+              return const SettingsCategoryUnavailable();
             }
             if (category == SettingsCategory.gallery) {
               return Column(
@@ -233,8 +226,9 @@ class SettingsCategoryBody extends StatelessWidget {
   }
 }
 
-class _CategoryUnavailable extends StatelessWidget {
-  const _CategoryUnavailable();
+/// Shown when a page needs the Bridge and it is not connected.
+class SettingsCategoryUnavailable extends StatelessWidget {
+  const SettingsCategoryUnavailable({super.key});
 
   @override
   Widget build(BuildContext context) {

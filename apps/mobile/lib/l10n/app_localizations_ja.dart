@@ -2137,10 +2137,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsCategoryNotifications => '通知';
 
   @override
-  String get settingsCategoryUsage => '利用状況';
+  String get settingsCategoryUsage => '使用量';
 
   @override
-  String get settingsCategoryUsageSummary => 'Claude・Codexのプラン利用量';
+  String get settingsCategoryUsageSummary => 'プランの残量と使用トークン';
 
   @override
   String get settingsCategorySupport => '応援・シェア';
@@ -2200,8 +2200,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsStatusDisconnectedTitle => 'Mac / PC に未接続';
 
   @override
-  String get settingsStatusDisconnectedBody =>
-      'Mac / PC に接続すると、状態や利用状況がここに表示されます。';
+  String get settingsStatusDisconnectedBody => 'Mac / PC に接続すると、状態がここに表示されます。';
 
   @override
   String get settingsSearchHint => '設定を検索';
@@ -2497,7 +2496,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get imageAttached => '画像添付';
 
   @override
-  String get usageConnectToView => 'Mac / PC に接続すると利用量を表示できます';
+  String get usageConnectToView => 'Mac / PC に接続すると使用量を表示できます';
 
   @override
   String get usageFetchFailed => '取得に失敗しました';
@@ -2512,16 +2511,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get usageMonth => '1か月';
 
   @override
-  String get settingsUsageSectionTitle => '利用量';
+  String get settingsUsageSectionTitle => '使用量';
 
   @override
-  String get settingsUsageNoData => '利用量データが見つかりませんでした。';
+  String get settingsUsageNoData => '使用量データが見つかりませんでした。';
 
   @override
-  String get settingsUsageAllHidden => 'すべての利用量項目が非表示になっています。';
+  String get settingsUsageAllHidden => 'すべての使用量項目が非表示になっています。';
 
   @override
-  String get usageVisibilityTitle => '表示する利用量';
+  String get usageVisibilityTitle => '表示する使用量';
 
   @override
   String get usageVisibilityDescription => 'セッション一覧と設定画面に表示するツール・枠を選びます。';
@@ -2555,7 +2554,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get usageDisplayModeUsed => '使用量';
 
   @override
-  String get usageOpenSettingsHint => '利用量の詳細を開く';
+  String get usageOpenSettingsHint => '使用量の詳細を開く';
 
   @override
   String get usagePaceOnTrack => '順調';

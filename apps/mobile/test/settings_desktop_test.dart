@@ -1434,7 +1434,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Inline UsageSection is omitted from the narrow sidebar status card.
+        // The status card shows no usage.
         expect(
           find.descendant(
             of: find.byType(SettingsStatusCard),

@@ -173,7 +173,7 @@ void main() {
         tester.getSemantics(find.byKey(const ValueKey('usage_summary'))),
         matchesSemantics(
           label: '残量, Codex 5h 68% 1w 42%',
-          hint: '利用量の詳細を開く',
+          hint: '使用量の詳細を開く',
           isButton: true,
           textDirection: TextDirection.ltr,
         ),
@@ -373,6 +373,26 @@ void main() {
         ),
       );
       expect(find.byKey(const ValueKey('usage_summary')), findsNothing);
+      expect(find.byKey(const ValueKey('usage_summary_button')), findsNothing);
+    });
+
+    testWidgets('keeps the way to the usage screen without any window', (
+      tester,
+    ) async {
+      var tapCount = 0;
+      await tester.pumpWidget(
+        _buildSummary(
+          UsageDisplayMode.remaining,
+          providers: const [],
+          onTap: () => tapCount++,
+        ),
+      );
+
+      final button = find.byKey(const ValueKey('usage_summary_button'));
+      expect(tester.getRect(button).right, closeTo(400, 0.1));
+      await tester.tap(button);
+      expect(tapCount, 1);
+      expect(find.byTooltip('使用量の詳細を開く'), findsOneWidget);
     });
 
     testWidgets('switches to an exhausted weekly window', (tester) async {

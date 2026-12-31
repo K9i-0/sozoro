@@ -630,7 +630,7 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
 - `agy usage --json`（agy 1.5.22 以降。非対応の古い `agy` では `agy -p /usage --output-format json` にフォールバック）は CLI 自身が答えるコマンドで、モデルを呼ばず会話も作らない（`num_turns: 0`、トークン 0）。`command.data.groups[]` に枠のグループ（`Gemini Models`、`Claude and GPT models`）があり、各 `buckets[]` に `window`（`5h` / `weekly`）、`remaining_fraction`、`reset_time` が入る。
 - Bridge は `get_usage` の結果に、グループごとの項目（`provider: "antigravity"`、`label` にグループ名）を足す。Claude / Codex の結果を先に返し、Antigravity の値が変わっていれば同じ `usage_result` をもう一度送る。
 - 読むのは、クライアントが利用量を求めたときに前回から 15 分以上たっている場合と、利用者が更新を押したとき（`get_usage.refreshAntigravity`、1 分に 1 回まで）だけ。タイマーでは動かさない。APIキー認証と `SOZORO_ANTIGRAVITY_REQUIRE_API_KEY` の Bridge では実行しない。
-- アプリは設定の利用量カードに全グループを、セッション一覧ヘッダーには Gemini のグループだけを出す。ヘッダーは 3 つ並ぶと名前の代わりにアイコンを使う。
+- アプリは「使用量」画面に全グループを、セッション一覧ヘッダーには Gemini のグループだけを出す。ヘッダーは 3 つ並ぶと名前の代わりにアイコンを使う。
 - 読める Bridge は capability `antigravity_usage_v1` を出す。ない Bridge（削除していた 1.122.1〜1.123.1 を含む）では、アプリは「更新で取得」の案内の代わりに「Antigravity 側で確認」の案内を出す。値が届けばバーはどの Bridge でも表示する。
 
 経緯と根拠:

@@ -1264,13 +1264,13 @@ class _SessionListScreenState extends State<SessionListScreen>
     context.pushRoute(SettingsRoute(focusConnection: true));
   }
 
-  void _openUsageSettings() {
+  void _openUsage() {
     final shell = WorkspaceShellScreen.maybeOf(context);
     if (shell != null) {
-      shell.openSettingsCenter(focusUsage: true);
+      shell.openUsageCenter();
       return;
     }
-    context.pushRoute(SettingsRoute(focusUsage: true));
+    context.pushRoute(UsageRoute());
   }
 
   void _refresh() {
@@ -2751,7 +2751,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       items: settings.usageSummaryItems,
       smart: settings.usageSummarySmart,
       providerOrder: usageProviderOrder(settings.enabledSessionTabs),
-      onTap: _openUsageSettings,
+      onTap: _openUsage,
     );
     final content = _buildBodyContent(
       usageSummary: usageSummary,

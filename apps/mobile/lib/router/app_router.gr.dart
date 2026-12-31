@@ -613,7 +613,6 @@ class SettingsRoute extends PageRouteInfo<SettingsRouteArgs> {
     SettingsCategory? initialCategory,
     bool focusConnection = false,
     bool focusSupport = false,
-    bool focusUsage = false,
     bool focusAppUpdate = false,
     bool embedded = false,
     VoidCallback? onBack,
@@ -626,7 +625,6 @@ class SettingsRoute extends PageRouteInfo<SettingsRouteArgs> {
            initialCategory: initialCategory,
            focusConnection: focusConnection,
            focusSupport: focusSupport,
-           focusUsage: focusUsage,
            focusAppUpdate: focusAppUpdate,
            embedded: embedded,
            onBack: onBack,
@@ -648,7 +646,6 @@ class SettingsRoute extends PageRouteInfo<SettingsRouteArgs> {
         initialCategory: args.initialCategory,
         focusConnection: args.focusConnection,
         focusSupport: args.focusSupport,
-        focusUsage: args.focusUsage,
         focusAppUpdate: args.focusAppUpdate,
         embedded: args.embedded,
         onBack: args.onBack,
@@ -664,7 +661,6 @@ class SettingsRouteArgs {
     this.initialCategory,
     this.focusConnection = false,
     this.focusSupport = false,
-    this.focusUsage = false,
     this.focusAppUpdate = false,
     this.embedded = false,
     this.onBack,
@@ -679,8 +675,6 @@ class SettingsRouteArgs {
 
   final bool focusSupport;
 
-  final bool focusUsage;
-
   final bool focusAppUpdate;
 
   final bool embedded;
@@ -691,7 +685,7 @@ class SettingsRouteArgs {
 
   @override
   String toString() {
-    return 'SettingsRouteArgs{key: $key, initialCategory: $initialCategory, focusConnection: $focusConnection, focusSupport: $focusSupport, focusUsage: $focusUsage, focusAppUpdate: $focusAppUpdate, embedded: $embedded, onBack: $onBack, createLocalBridgeCubit: $createLocalBridgeCubit}';
+    return 'SettingsRouteArgs{key: $key, initialCategory: $initialCategory, focusConnection: $focusConnection, focusSupport: $focusSupport, focusAppUpdate: $focusAppUpdate, embedded: $embedded, onBack: $onBack, createLocalBridgeCubit: $createLocalBridgeCubit}';
   }
 
   @override
@@ -702,7 +696,6 @@ class SettingsRouteArgs {
         initialCategory == other.initialCategory &&
         focusConnection == other.focusConnection &&
         focusSupport == other.focusSupport &&
-        focusUsage == other.focusUsage &&
         focusAppUpdate == other.focusAppUpdate &&
         embedded == other.embedded &&
         onBack == other.onBack;
@@ -714,7 +707,6 @@ class SettingsRouteArgs {
       initialCategory.hashCode ^
       focusConnection.hashCode ^
       focusSupport.hashCode ^
-      focusUsage.hashCode ^
       focusAppUpdate.hashCode ^
       embedded.hashCode ^
       onBack.hashCode;
@@ -827,6 +819,64 @@ class SupporterRoute extends PageRouteInfo<void> {
       return const SupporterScreen();
     },
   );
+}
+
+/// generated route for
+/// [UsageScreen]
+class UsageRoute extends PageRouteInfo<UsageRouteArgs> {
+  UsageRoute({
+    Key? key,
+    bool embedded = false,
+    VoidCallback? onBack,
+    List<PageRouteInfo>? children,
+  }) : super(
+         UsageRoute.name,
+         args: UsageRouteArgs(key: key, embedded: embedded, onBack: onBack),
+         initialChildren: children,
+       );
+
+  static const String name = 'UsageRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<UsageRouteArgs>(
+        orElse: () => const UsageRouteArgs(),
+      );
+      return UsageScreen(
+        key: args.key,
+        embedded: args.embedded,
+        onBack: args.onBack,
+      );
+    },
+  );
+}
+
+class UsageRouteArgs {
+  const UsageRouteArgs({this.key, this.embedded = false, this.onBack});
+
+  final Key? key;
+
+  final bool embedded;
+
+  final VoidCallback? onBack;
+
+  @override
+  String toString() {
+    return 'UsageRouteArgs{key: $key, embedded: $embedded, onBack: $onBack}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! UsageRouteArgs) return false;
+    return key == other.key &&
+        embedded == other.embedded &&
+        onBack == other.onBack;
+  }
+
+  @override
+  int get hashCode => key.hashCode ^ embedded.hashCode ^ onBack.hashCode;
 }
 
 /// generated route for

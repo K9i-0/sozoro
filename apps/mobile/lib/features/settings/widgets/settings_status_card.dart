@@ -12,9 +12,8 @@ import '../state/settings_state.dart';
 import 'bridge_update_status_tile.dart';
 import 'settings_category_visuals.dart';
 import 'settings_tiles.dart';
-import 'usage_section.dart';
 
-/// Hero card at the top of settings: Bridge status and plan usage at a glance.
+/// Hero card at the top of settings: Bridge status at a glance.
 class SettingsStatusCard extends StatelessWidget {
   const SettingsStatusCard({
     super.key,
@@ -22,17 +21,12 @@ class SettingsStatusCard extends StatelessWidget {
     required this.visibility,
     required this.onOpenCategory,
     required this.onUpdateBridge,
-    this.showInlineUsage = true,
   });
 
   final SettingsState state;
   final SettingsVisibility visibility;
   final ValueChanged<SettingsCategory> onOpenCategory;
   final ValueChanged<MachineWithStatus> onUpdateBridge;
-
-  /// Renders plan usage inline inside the status card (single-pane mobile).
-  /// In two-pane desktop settings, usage opens in the wider detail pane.
-  final bool showInlineUsage;
 
   @override
   Widget build(BuildContext context) {
@@ -66,21 +60,6 @@ class SettingsStatusCard extends StatelessWidget {
                   )
                 else
                   const _DisconnectedStatus(),
-                if (showInlineUsage && visibility.bridgeConnected) ...[
-                  Divider(
-                    height: 1,
-                    indent: 18,
-                    endIndent: 18,
-                    color: cs.outlineVariant.withValues(alpha: 0.45),
-                  ),
-                  // Plan usage lives here instead of on its own page, so the
-                  // usage shortcut on the home screen is a single hop back.
-                  UsageSection(
-                    bridgeService: context.read<BridgeService>(),
-                    embedded: true,
-                  ),
-                  const SizedBox(height: 4),
-                ],
               ],
             ),
           ),
