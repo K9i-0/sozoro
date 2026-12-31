@@ -225,7 +225,11 @@ class FakeCopilot extends AcpTransport {
   }
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
+const flush = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  // On a busy machine every timer is due at once: let what they started finish.
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+};
 
 function create(agent = new FakeCopilot(), onlySessionTools?: boolean) {
   const proc = new CopilotProcess({
