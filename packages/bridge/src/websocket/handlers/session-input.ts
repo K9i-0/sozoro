@@ -186,6 +186,8 @@ async function deliverUserInput(
     if (!image) return unavailable("The selected gallery image is unavailable.");
     images = [image];
   }
+  // Agents get images without a blank text, so the history must not keep one.
+  if (images.length > 0 && !text.trim()) text = "";
   if (msg.fileAttachments?.length) {
     const files: StoredAttachment[] = [];
     for (const { id } of msg.fileAttachments) {

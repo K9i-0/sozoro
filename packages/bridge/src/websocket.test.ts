@@ -13620,6 +13620,24 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     }
   });
 
+  it.each([[" \n", ""], [" look ", " look "]])("records %j sent with an image as %j", async (text, recorded) => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const internal = bridge as any;
+    const sessionId = internal.sessionManager.create("/tmp/p", {}, undefined, undefined, "codex");
+    const session = internal.sessionManager.get(sessionId);
+    session.process.sendInputStructured = vi.fn();
+    try {
+      await internal.handleClientMessage(
+        { type: "input", text, sessionId, images: [{ base64: "AQID", mimeType: "image/png" }], clientMessageId: "cm-blank" },
+        { readyState: OPEN_STATE, send: vi.fn() },
+      );
+      expect(session.history[0]).toMatchObject({ text: recorded, imageCount: 1 });
+      expect(session.process.sendInputStructured.mock.calls[0][0]).toBe(recorded);
+    } finally {
+      bridge.close();
+    }
+  });
+
   it("does not acknowledge a legacy image as a text-only turn when the file is gone", async () => {
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     const internal = bridge as any;
