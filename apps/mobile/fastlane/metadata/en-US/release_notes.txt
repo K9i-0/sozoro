@@ -1,3 +1,3 @@
-• Session names for GitHub Copilot: Sessions are now named automatically after the first response, and names stay after a session is closed. You can also rename sessions that are not running. The "Auto Rename" setting now covers Copilot as well as Codex (Bridge 1.169.0 or later).
-• With Bridge 1.169.0 or later: More Copilot slash commands such as /goal and /loop appear in suggestions, and Edit and Restore no longer go missing on some sent Claude messages.
-• Improvements: Kept /, $, and @ suggestions visible while the keyboard is composing text, and tightened the spacing of the message jump buttons in chat and transcript views.
+• Tokens used: Settings now shows how many tokens you used through the Bridge today, this week, and this month, with an estimated cost and a daily chart for each AI tool. Recent Claude and Codex usage is filled in from logs on your computer.
+• Context and cost: The bar above a chat now shows both for every AI tool, including Codex. Tap it for details.
+• "≈" marks an estimate at API list prices, not a charge. Requires Bridge 1.171.0 or later.
