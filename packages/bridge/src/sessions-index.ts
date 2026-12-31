@@ -16,14 +16,17 @@ import {
 } from "node:fs/promises";
 import { createReadStream, type Dirent } from "node:fs";
 import { createInterface } from "node:readline";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { homedir } from "node:os";
-import { renameSession as renameClaudeSdkSession } from "@anthropic-ai/claude-agent-sdk";
+import {
+  getSubagentMessages,
+  renameSession as renameClaudeSdkSession,
+} from "@anthropic-ai/claude-agent-sdk";
 import { isAutoRenamePromptText } from "./auto-rename.js";
 import { normalizeCodexServiceTierForClient } from "./codex-service-tier.js";
 import { createRepositoryRootResolver } from "./repository-root.js";
 import { isNarrationSignature } from "./claude-narration.js";
-import type { ImageRef, MediaAttachmentSummary } from "./parser.js";
+import type { ImageRef, MediaAttachmentSummary, SubagentRef } from "./parser.js";
 import { sessionToolDisplayName } from "./session-messaging.js";
 import {
   recentSessionMetadataSearchField,
@@ -4149,35 +4152,7 @@ export async function getSessionHistory(
 
     if (!Array.isArray(message.content)) continue;
 
-    // Filter content to only text and tool_use (skip tool_result for cleaner display)
-    const content: SessionHistoryContentItem[] = [];
-    let imageCount = 0;
-    for (const c of message.content) {
-      if (typeof c !== "object" || c === null) continue;
-      const item = c as Record<string, unknown>;
-      const contentType = item.type as string;
-
-      if (contentType === "text" && item.text) {
-        content.push({ type: "text", text: item.text as string });
-      } else if (
-        contentType === "thinking" &&
-        typeof item.thinking === "string" &&
-        item.thinking.trim() &&
-        isNarrationSignature(item.signature)
-      ) {
-        // Narration is shown as assistant text in Claude Code's terminal.
-        content.push({ type: "text", text: item.thinking.trim() });
-      } else if (contentType === "tool_use") {
-        content.push({
-          type: "tool_use",
-          id: item.id as string,
-          name: item.name as string,
-          input: (item.input as Record<string, unknown>) ?? {},
-        });
-      } else if (contentType === "image") {
-        imageCount++;
-      }
-    }
+    const { content, imageCount } = claudeVisibleContent(message.content);
 
     if (content.length > 0 || imageCount > 0) {
       const uuid = entry.uuid as string | undefined;
@@ -4217,6 +4192,122 @@ export async function getSessionHistory(
   }
 
   return messages;
+}
+
+/** Text and tool calls of a message (skips tool results for cleaner display). */
+function claudeVisibleContent(blocks: unknown[]): {
+  content: SessionHistoryContentItem[];
+  imageCount: number;
+} {
+  const content: SessionHistoryContentItem[] = [];
+  let imageCount = 0;
+  for (const c of blocks) {
+    if (typeof c !== "object" || c === null) continue;
+    const item = c as Record<string, unknown>;
+    const contentType = item.type as string;
+
+    if (contentType === "text" && item.text) {
+      content.push({ type: "text", text: item.text as string });
+    } else if (
+      contentType === "thinking" &&
+      typeof item.thinking === "string" &&
+      item.thinking.trim() &&
+      isNarrationSignature(item.signature)
+    ) {
+      // Narration is shown as assistant text in Claude Code's terminal.
+      content.push({ type: "text", text: item.thinking.trim() });
+    } else if (contentType === "tool_use") {
+      content.push({
+        type: "tool_use",
+        id: item.id as string,
+        name: item.name as string,
+        input: (item.input as Record<string, unknown>) ?? {},
+      });
+    } else if (contentType === "image") {
+      imageCount++;
+    }
+  }
+  return { content, imageCount };
+}
+
+// ---- Claude sub-agents ----
+
+/** An id that is safe to use as part of a file name. */
+const SUBAGENT_ID = /^[\w-]+$/;
+
+/**
+ * The sub-agent a tool call started. Claude Code notes the call next to the
+ * sub-agent's transcript; the SDK can list the sub-agents, but not tell which
+ * call started which.
+ */
+async function claudeSubagentIdForToolUse(
+  sessionId: string,
+  toolUseId: string,
+): Promise<string | undefined> {
+  const jsonlPath = await findSessionJsonlPath(sessionId);
+  if (!jsonlPath) return undefined;
+  const dir = join(dirname(jsonlPath), sessionId, "subagents");
+  const names = await readdir(dir).catch(() => [] as string[]);
+  for (const name of names) {
+    const id = /^agent-(.+)\.meta\.json$/.exec(name)?.[1];
+    if (!id) continue;
+    try {
+      const meta = asObject(JSON.parse(await readFile(join(dir, name), "utf-8")));
+      if (meta?.toolUseId === toolUseId) return id;
+    } catch {
+      // Being written.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The conversation of a Claude sub-agent, tool results included, or undefined
+ * when the session has no such sub-agent (yet).
+ */
+export async function getClaudeSubagentHistory(
+  sessionId: string,
+  ref: SubagentRef,
+): Promise<SessionHistoryMessage[] | undefined> {
+  const agentId = ref.agentId
+    ?? (ref.toolUseId ? await claudeSubagentIdForToolUse(sessionId, ref.toolUseId) : undefined);
+  if (!agentId || !SUBAGENT_ID.test(agentId)) return undefined;
+  const entries = await getSubagentMessages(sessionId, agentId);
+  if (entries.length === 0) return undefined;
+
+  const messages: SessionHistoryMessage[] = [];
+  for (const entry of entries as unknown as Record<string, unknown>[]) {
+    const raw = asObject(entry.message)?.content;
+    const blocks = typeof raw === "string" ? [{ type: "text", text: raw }] : arrayValue(raw);
+    const row = {
+      ...(typeof entry.uuid === "string" ? { uuid: entry.uuid } : {}),
+      ...(typeof entry.timestamp === "string" ? { timestamp: entry.timestamp } : {}),
+    };
+    for (const rawBlock of blocks) {
+      const block = asObject(rawBlock);
+      if (block?.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
+      messages.push({
+        ...row,
+        role: "tool_result",
+        toolUseId: block.tool_use_id,
+        content: claudeToolResultText(block.content),
+      });
+    }
+    const role = entry.type === "assistant" ? "assistant" : "user";
+    const { content } = claudeVisibleContent(blocks);
+    if (content.length === 0) continue;
+    const isMeta = role === "user" && isClaudeNonPromptUserEntry(entry, blocks);
+    messages.push({ ...row, role, content, ...(isMeta ? { isMeta } : {}) });
+  }
+  return messages;
+}
+
+function claudeToolResultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  return arrayValue(content)
+    .map((block) => stringValue(asObject(block)?.text) ?? "")
+    .filter(Boolean)
+    .join("\n");
 }
 
 // ---- Extract full image data from JSONL for a specific message ----

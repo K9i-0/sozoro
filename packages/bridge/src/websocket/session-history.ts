@@ -4,14 +4,16 @@ import {
   type HistoryEntry,
   type SessionInfo,
 } from "../session.js";
-import { CodexProcess, codexStubbedItemIds } from "../codex-process.js";
+import { CodexProcess, CodexRpcError, codexStubbedItemIds } from "../codex-process.js";
+import { CopilotProcess } from "../copilot-process.js";
 import { restoreAcpTranscript } from "../acp-transcript.js";
 import { AntigravityProcess } from "../antigravity-process.js";
 import { generatedImageResultPaths } from "../antigravity-images.js";
 import { readAntigravityTranscriptFile } from "../antigravity-sessions.js";
 import { readCopilotTranscript } from "../copilot-sessions.js";
-import type { AssistantContent, ServerMessage } from "../parser.js";
+import type { AssistantContent, ServerMessage, SubagentRef } from "../parser.js";
 import {
+  getClaudeSubagentHistory,
   getCodexSessionHistory,
   getSessionHistory,
   codexThreadToSessionHistory,
@@ -86,6 +88,63 @@ export async function sessionTranscriptMessages(
   return getSessionHistory(session.claudeSessionId);
 }
 
+/** The session has no such sub-agent, or does not know it yet. */
+export class SubagentNotFoundError extends Error {
+  constructor() {
+    super("Sub-agent not found");
+  }
+}
+
+async function subagentTranscriptMessages(
+  session: SessionInfo,
+  ref: SubagentRef,
+): Promise<SessionHistoryMessage[]> {
+  let messages: SessionHistoryMessage[] | undefined;
+  if (session.process instanceof CopilotProcess) {
+    messages = session.process.subagentTranscript(ref);
+  } else if (session.provider === "claude" && session.claudeSessionId) {
+    messages = await getClaudeSubagentHistory(session.claudeSessionId, ref);
+  }
+  if (!messages) throw new SubagentNotFoundError();
+  return messages;
+}
+
+function codexParentThreadId(thread: Record<string, unknown>): string | undefined {
+  if (typeof thread.parentThreadId === "string") return thread.parentThreadId;
+  // Codex versions that only name the parent in the source of the thread.
+  const source = thread.source as
+    | { subAgent?: { thread_spawn?: { parent_thread_id?: unknown } } }
+    | undefined;
+  const parent = source?.subAgent?.thread_spawn?.parent_thread_id;
+  return typeof parent === "string" ? parent : undefined;
+}
+
+/** Sub-agents can start others, but not without end. */
+const MAX_SUBAGENT_DEPTH = 10;
+
+/**
+ * A Codex sub-agent is a thread of its own. Only one that this session or one
+ * of its sub-agents started is read: any other thread is a different session.
+ */
+async function codexSubagentThreadId(
+  session: SessionInfo,
+  ownThreadId: string,
+  ref: SubagentRef,
+): Promise<string> {
+  const process = session.process as CodexProcess;
+  let id: string | undefined = ref.agentId;
+  for (let depth = 0; id && depth < MAX_SUBAGENT_DEPTH; depth++) {
+    const thread = await process.readThread(id, false).catch((err: unknown) => {
+      // Codex answers so for an id it does not know.
+      if (err instanceof CodexRpcError) throw new SubagentNotFoundError();
+      throw err;
+    });
+    id = codexParentThreadId(thread);
+    if (id === ownThreadId) return ref.agentId as string;
+  }
+  throw new SubagentNotFoundError();
+}
+
 /** Puts the stored rows in front of those the live transcript still holds. */
 async function withStoredTranscript(
   session: SessionInfo,
@@ -110,18 +169,22 @@ export async function sessionTranscriptPage(
   server: BridgeWebSocketServer,
   session: SessionInfo,
   range: (roles: SessionHistoryMessage["role"][]) => { start: number; end: number },
+  subagent?: SubagentRef,
 ): Promise<{
   messages: SessionHistoryMessage[];
   start: number;
   end: number;
   total: number;
 }> {
-  const threadId = session.provider === "codex"
+  let threadId = session.provider === "codex"
     ? codexThreadIdForSession(session)
     : undefined;
+  if (threadId && subagent) {
+    threadId = await codexSubagentThreadId(session, threadId, subagent);
+  }
   let transcript: SessionHistoryMessage[];
   let stubbed: ReadonlySet<string> | undefined;
-  if (threadId && !session.codexInitialHistoryPending) {
+  if (threadId && (subagent || !session.codexInitialHistoryPending)) {
     ({ messages: transcript, stubbedItemIds: stubbed } =
       await readCodexThreadHistoryFromRpc(
         server,
@@ -129,6 +192,8 @@ export async function sessionTranscriptPage(
         session.projectPath,
         session.process instanceof CodexProcess ? session.process : undefined,
       ));
+  } else if (subagent) {
+    transcript = await subagentTranscriptMessages(session, subagent);
   } else {
     transcript = await sessionTranscriptMessages(server, session);
   }

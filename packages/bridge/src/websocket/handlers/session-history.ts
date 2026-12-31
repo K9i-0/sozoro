@@ -1,6 +1,9 @@
-import { transcriptPageRange } from "../../context-compaction.js";
+import {
+  transcriptPageRange,
+  type TranscriptPageRequest,
+} from "../../context-compaction.js";
 import { WebSocket } from "ws";
-import type { ClientMessage, ServerMessage } from "../../parser.js";
+import type { ClientMessage, ServerMessage, SubagentRef } from "../../parser.js";
 import { extractMessageImages } from "../../sessions-index.js";
 import { TRANSCRIPT_PAGE_DEFAULT, TRANSCRIPT_PAGE_MAX } from "../shared.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
@@ -9,6 +12,7 @@ import {
   splitPastHistoryMessages,
   sessionTranscriptPage,
   shouldResetCodexHistoryDelta,
+  SubagentNotFoundError,
   sendCodexCanonicalHistorySnapshot,
 } from "../session-history.js";
 import {
@@ -86,10 +90,30 @@ export async function handleGetHistory(
   }
 }
 
-export async function handleGetSessionTranscript(
+export function handleGetSessionTranscript(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "get_session_transcript" }>,
   ws: WebSocket,
+): Promise<void> {
+  return sendTranscriptPage(server, msg, ws);
+}
+
+export function handleGetSubagentTranscript(
+  server: BridgeWebSocketServer,
+  msg: Extract<ClientMessage, { type: "get_subagent_transcript" }>,
+  ws: WebSocket,
+): Promise<void> {
+  return sendTranscriptPage(server, msg, ws, {
+    agentId: msg.agentId,
+    toolUseId: msg.toolUseId,
+  });
+}
+
+async function sendTranscriptPage(
+  server: BridgeWebSocketServer,
+  msg: TranscriptPageRequest & { sessionId: string; requestId: string },
+  ws: WebSocket,
+  subagent?: SubagentRef,
 ): Promise<void> {
   const session = server.sessionManager.get(msg.sessionId);
   if (!session) {
@@ -109,7 +133,7 @@ export async function handleGetSessionTranscript(
         msg,
         TRANSCRIPT_PAGE_DEFAULT,
         TRANSCRIPT_PAGE_MAX,
-      ));
+      ), subagent);
     const { start, end } = page;
     const { pastMessages } = await server.preparePastHistoryMessages(
       session,
@@ -132,7 +156,9 @@ export async function handleGetSessionTranscript(
       message: `Failed to read session transcript: ${
         err instanceof Error ? err.message : String(err)
       }`,
-      errorCode: "session_transcript_failed",
+      errorCode: err instanceof SubagentNotFoundError
+        ? "subagent_not_found"
+        : "session_transcript_failed",
       sessionId: msg.sessionId,
       requestId: msg.requestId,
     });
