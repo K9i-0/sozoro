@@ -1,4 +1,5 @@
 import { prependWorkerPolicy, stripWorkerPolicy } from "./workers/worker-policy.js";
+import { estimateCostUsd } from "./model-pricing.js";
 import {
   AcpStartError,
   type AcpCatalog,
@@ -820,6 +821,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   private _waitingForBackground = false;
   private cancelRequested = false;
   private turnUsage: PromptUsage = {};
+  /** Estimated from list prices; undefined once a turn could not be priced. */
+  private costUsd: number | undefined = 0;
+  private costPartial = false;
   private turnStartedAt = 0;
   private turnToolCalls = 0;
   private turnFileEdits = 0;
@@ -1058,6 +1062,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
 
   start(projectPath: string, options?: AntigravityStartOptions): void {
     if (this.rpc) return;
+    this.costUsd = 0;
+    // The tokens of earlier turns are not reported again.
+    this.costPartial = Boolean(options?.sessionId);
     this.cwd = projectPath;
     this.sessionToolServer = options?.sessionToolServer ?? null;
     this.pendingInitialContext = options?.initialContext;
@@ -1501,6 +1508,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       add("cachedReadTokens");
       add("outputTokens");
       add("thoughtTokens");
+      this.addCost(usage);
     }
     const stopReason = stringOr(result?.stopReason) || undefined;
     if (stopReason) this.lastStopReason = stopReason;
@@ -2113,6 +2121,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       this.emitMessage({ type: "result", subtype: "interrupted", sessionId });
     } else {
       // No prompt answered, so there is no token usage to report.
+      this.costPartial = true;
       this.emitMessage({
         type: "result",
         ...(quota
@@ -3748,6 +3757,36 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     return pendingImages.length > 0
       ? this.settlePendingImageGenerations(pendingImages)
       : false;
+  }
+
+  /** `agy` reports tokens but no amount. Its input is without cached tokens. */
+  private addCost(usage: Record<string, unknown>): void {
+    const cost = estimateCostUsd(this._model ?? "", {
+      input: numberOr(usage.inputTokens) ?? 0,
+      cachedInput: numberOr(usage.cachedReadTokens) ?? 0,
+      cacheWrite: numberOr(usage.cachedWriteTokens) ?? 0,
+      // Includes thinking.
+      output: numberOr(usage.outputTokens) ?? 0,
+    });
+    this.costUsd =
+      cost === undefined || this.costUsd === undefined ? undefined : this.costUsd + cost;
+    this.emitUsage();
+  }
+
+  /** The context window is part of the settings. */
+  private emitUsage(): void {
+    this.emitMessage({
+      type: "session_usage",
+      ...(this.costUsd
+        ? {
+            cost: {
+              usd: this.costUsd,
+              estimated: true,
+              ...(this.costPartial ? { partial: true } : {}),
+            },
+          }
+        : {}),
+    });
   }
 
   private emitSettings(): void {

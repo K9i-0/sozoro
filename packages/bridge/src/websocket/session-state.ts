@@ -368,6 +368,17 @@ export function sendBackgroundTasksState(
       activity: session.agentActivity,
     });
   }
+  sendSessionUsage(server, ws, sessionId, session);
+}
+
+function sendSessionUsage(
+  server: BridgeWebSocketServer,
+  ws: WebSocket,
+  sessionId: string,
+  session: SessionInfo,
+): void {
+  if (!session.usage) return;
+  server.send(ws, { type: "session_usage", ...session.usage, sessionId });
 }
 
 export function sendCodexGoalState(

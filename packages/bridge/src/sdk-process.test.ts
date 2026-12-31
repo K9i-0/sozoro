@@ -3268,6 +3268,59 @@ describe("Claude result cost", () => {
     ).toEqual([1.8774, 0.2409, 0.05]);
   });
 
+  async function usageOf(auth: string, getContextUsage?: unknown, results = [1.5, 2]) {
+    const proc = new SdkProcess();
+    const internal = proc as any;
+    const messages: ServerMessage[] = [];
+    proc.on("message", (message) => messages.push(message));
+    internal.authClassification = auth;
+    internal._status = "running";
+    internal.queryInstance = {
+      getContextUsage,
+      async *[Symbol.asyncIterator]() {
+        for (const total of results) {
+          yield {
+            type: "result", subtype: "success", result: "Done", duration_ms: 1, session_id: "main",
+            total_cost_usd: total,
+          };
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        // The process forgets the query when it ends.
+      },
+    };
+    await internal.processMessages(internal.authGeneration, Promise.resolve());
+    return {
+      usage: messages.filter((m) => m.type === "session_usage"),
+      costs: messages.filter((m) => m.type === "result").map((m) => (m as { cost?: number }).cost),
+    };
+  }
+
+  it("reports the context window and the total cost, as an estimate on a subscription", async () => {
+    const context = vi.fn().mockResolvedValue({ totalTokens: 84_000, rawMaxTokens: 200_000, maxTokens: 1 });
+    const { usage, costs } = await usageOf("subscription", context);
+    expect(context).toHaveBeenCalledWith({ detail: "summary" });
+    const contextUsage = { used: 84_000, size: 200_000 };
+    expect(usage).toEqual([
+      { type: "session_usage", contextUsage, cost: { usd: 1.5, estimated: true } },
+      { type: "session_usage", contextUsage, cost: { usd: 2, estimated: true } },
+    ]);
+    // The result has no cost, so that older apps do not show it as a charge.
+    expect(costs).toEqual([undefined, undefined]);
+  });
+
+  it("reports the cost of an API key as it is, also without the context window", async () => {
+    const failing = vi.fn().mockRejectedValue(new Error("no"));
+    for (const read of [undefined, failing]) {
+      const { usage } = await usageOf("api_key", read, [1.5]);
+      expect(usage).toEqual([{ type: "session_usage", cost: { usd: 1.5, estimated: false } }]);
+    }
+  });
+
+  it("keeps the total when a result carries no cost", async () => {
+    const { usage } = await usageOf("api_key", undefined, [1.5, undefined as unknown as number]);
+    expect(usage.at(-1)).toMatchObject({ cost: { usd: 1.5 } });
+  });
+
   async function runResumed(usage?: () => Promise<unknown>) {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
     const proc = new SdkProcess();

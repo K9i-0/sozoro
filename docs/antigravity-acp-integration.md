@@ -680,7 +680,7 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
 | 途中メッセージからのフォーク | 会話末尾からのフォークは agy 1.5.23 の `session/fork` で対応済み。途中の発言を指定して分岐するパラメータが ACP にない | `session/fork` の仕様・パラメータに基準メッセージの指定が増えていないか | `websocket/rewind-fork.ts` の `targetUuid` 拒否分岐、アプリの `supportsFork` |
 | メッセージ編集・再送 | 巻き戻しと同じ（編集は「その発言まで戻して送り直す」ため） | 同上 | アプリの `supportsMessageEdit`、Bridge の `edit_message` |
 | 停止時の入力の取り消し | 送信済みプロンプトを会話から外す手段 | 同上 | `websocket.ts` の `retract` の分岐 |
-| 費用（USD） | `session/prompt` 応答の `usage` に金額がない。`agy -p` の JSON にもない | `usage` に `cost` 相当の項目が増えていないか | `antigravity-process.ts` の `result` に `cost` を足す（アプリの使用量バーは `cost` があれば表示する） |
+| 費用（USD） | `session/prompt` 応答の `usage` に金額がない。`agy -p` の JSON にもない | `usage` に `cost` 相当の項目が増えていないか | `antigravity-process.ts` の `addCost` で、単価表による推定（[model-pricing.md](model-pricing.md)）の代わりに使う |
 | `agy` 自身の「常に許可」 | 承認の選択肢に `allow_always` が出ない。いまは Bridge がセッション内で代行している | `session/request_permission` の `options` に `allow_always` が出るか | 出れば `approveAlways` がそのまま使う（実装済み） |
 | セッションの改名・削除 | `session/set_title`、`session/delete` が `-32601`。名前はいま Bridge が `~/.ccpocket/antigravity-sessions.json` に持つ | メソッドを直接呼ぶ | `renameSession`、`antigravity-store.ts` |
 | APIキーでの `auto` モード | APIキー認証では `auto` が一覧に出ない（OS のターミナルサンドボックスが必要） | APIキーのプロファイルで `session/new` の `modes` を見る | 対応不要（一覧に出れば自動で選べる） |

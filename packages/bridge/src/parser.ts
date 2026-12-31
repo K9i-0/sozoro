@@ -181,6 +181,33 @@ export interface AgentActivityState {
   phase?: "requesting";
 }
 
+/** What a conversation has cost so far. */
+export type SessionCost = {
+  usd: number;
+  /**
+   * What the same tokens cost at the list prices of the API, for a plan that
+   * is not billed by usage or an agent that reports no amount. Not a charge.
+   */
+  estimated: boolean;
+  /** Turns are missing, for example those from before a resume. */
+  partial?: boolean;
+};
+
+export type SessionUsage = {
+  contextUsage?: { used: number; size: number };
+  cost?: SessionCost;
+};
+
+/**
+ * State of the whole conversation, for the bar above the chat. Each message
+ * replaces the one before. Kept out of chat history and sent again after a
+ * history sync. Opt-in: an older app would show an unknown type as an error.
+ */
+export type SessionUsageMessage = SessionUsage & {
+  type: "session_usage";
+  sessionId?: string;
+};
+
 export type AgentActivityMessage = {
   type: "agent_activity";
   sessionId?: string;
@@ -1410,6 +1437,7 @@ export type ServerMessage =
     }
   | ContextCompactionMessage
   | AgentActivityMessage
+  | SessionUsageMessage
   | SessionRecapMessage
   | {
       type: "session_transcript";

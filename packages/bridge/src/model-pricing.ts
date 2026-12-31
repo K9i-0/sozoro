@@ -93,12 +93,17 @@ function priceOf(model: string): ModelPrice | undefined {
 export function estimateCostUsd(
   model: string,
   tokens: PricedTokens,
-  options: { fast?: boolean } = {},
+  options: {
+    fast?: boolean;
+    /** The tokens of several requests: whether one was long is not known. */
+    aggregate?: boolean;
+  } = {},
 ): number | undefined {
   const price = priceOf(model);
   if (!price || (options.fast && price.fast === undefined)) return undefined;
   const allInput = tokens.input + tokens.cachedInput + tokens.cacheWrite;
-  const rates = price.long && allInput > price.long.above ? price.long : price;
+  const long = !options.aggregate && price.long && allInput > price.long.above;
+  const rates = long ? price.long! : price;
   const usd =
     (tokens.input * rates.input +
       tokens.cachedInput * rates.cachedInput +

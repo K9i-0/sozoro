@@ -62,6 +62,7 @@ import type {
   CodexGoal,
   BackgroundTaskInfo,
   AgentActivityState,
+  SessionUsage,
 } from "./parser.js";
 import { isAgentBackgroundTask } from "./parser.js";
 import type { ImageRef, ImageStore } from "./image-store.js";
@@ -209,6 +210,8 @@ export interface SessionInfo {
   backgroundTasks?: BackgroundTaskInfo[];
   /** Ephemeral mid-turn live agent activity state. Kept out of chat history. */
   agentActivity?: AgentActivityState | null;
+  /** Context window and cost of the conversation. Kept out of chat history. */
+  usage?: SessionUsage;
   /** Synthetic Codex user UUIDs waiting for their app-server echo. */
   pendingCodexUserEchoUuids?: Set<string>;
   /** Raw Codex app-server user item ids mapped to valid Sozoro turn UUIDs. */
@@ -995,6 +998,13 @@ export class SessionManager {
           if (!replaying) {
             deliverProcessMessage({ ...msg, sessionId: session.id });
           }
+          return;
+        }
+
+        if (msg.type === "session_usage") {
+          const { type: _type, sessionId: _sessionId, ...usage } = msg;
+          session.usage = usage;
+          deliverProcessMessage({ ...msg, sessionId: session.id });
           return;
         }
 

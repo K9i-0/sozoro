@@ -1197,6 +1197,9 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
    * True until that starting total is known.
    */
   private costBaselinePending = false;
+  private usageGeneration = 0;
+  private totalCostUsd: number | undefined;
+  private contextUsage: { used: number; size: number } | undefined;
   /** Live background tasks from the SDK's background_tasks_changed level. */
   private _backgroundTasks: BackgroundTaskInfo[] = [];
   get backgroundTasks(): BackgroundTaskInfo[] {
@@ -1387,6 +1390,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     this.setBackgroundTasks([]);
     this.lastCumulativeCostUsd = null;
     this.costBaselinePending = Boolean(options?.sessionId || options?.continueMode);
+    this.contextUsage = undefined;
+    this.totalCostUsd = undefined;
     this.launchStartedAt = Date.now();
     if (options?.initialInput) {
       this.pendingInputQueue.push({ text: options.initialInput });
@@ -2310,6 +2315,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
             await authResolution;
           }
           if (this.stopped || authGeneration !== this.authGeneration) return;
+          this.publishUsage(serverMsg.cost);
           serverMsg = this.withPerTurnCost(serverMsg);
           if (
             this.authClassification !== "api_key" ||
@@ -2585,9 +2591,45 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         if (typeof total !== "number" || !Number.isFinite(total) || total < 0) return;
         this.lastCumulativeCostUsd = total > 0 ? total : null;
         this.costBaselinePending = false;
+        this.publishUsage(total);
       })
       .catch((err) => {
         console.log(`[sdk-process] Resume cost baseline unavailable: ${err instanceof Error ? err.message : String(err)}`);
+      });
+  }
+
+  /**
+   * Context window and total cost for the bar above the chat. The SDK answers
+   * from the last response, without a request to the model.
+   */
+  private publishUsage(totalCostUsd: number | undefined): void {
+    const query = this.queryInstance;
+    const generation = ++this.usageGeneration;
+    // Some error results carry no cost; the total has not changed then.
+    if (typeof totalCostUsd === "number" && Number.isFinite(totalCostUsd) && totalCostUsd > 0) {
+      this.totalCostUsd = totalCostUsd;
+    }
+    const read = query?.getContextUsage;
+    void Promise.resolve()
+      .then(() => (typeof read === "function" ? read.call(query, { detail: "summary" }) : undefined))
+      .catch(() => undefined)
+      .then((context) => {
+        // Also when a later result has asked again.
+        if (this.stopped || generation !== this.usageGeneration || this.queryInstance !== query) return;
+        const used = context?.totalTokens;
+        const size = context?.rawMaxTokens;
+        if (typeof used === "number" && typeof size === "number" && used > 0 && size > 0) {
+          this.contextUsage = { used, size };
+        }
+        const usd = this.totalCostUsd;
+        if (usd === undefined && !this.contextUsage) return;
+        this.emitMessage({
+          type: "session_usage",
+          ...(this.contextUsage ? { contextUsage: this.contextUsage } : {}),
+          ...(usd !== undefined
+            ? { cost: { usd, estimated: this.authClassification !== "api_key" } }
+            : {}),
+        });
       });
   }
 

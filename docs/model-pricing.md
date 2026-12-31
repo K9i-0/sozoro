@@ -1,6 +1,6 @@
 # API価格換算の単価表
 
-サブスクリプションで使った会話を「APIの標準価格ならいくらか」に換算するための単価表。実装は [model-pricing.ts](../packages/bridge/src/model-pricing.ts)。**請求額ではない。** 画面に出すときは `≈` を付け、目安であることを示す。
+サブスクリプションで使った会話を「APIの標準価格ならいくらか」に換算するための単価表。実装は [model-pricing.ts](../packages/bridge/src/model-pricing.ts)。**請求額ではない。** アプリでは `≈$1.23` と表示し、バーをタップした詳細に「推定コスト」と、請求額ではない旨を出す。
 
 ## 金額の出どころ
 
@@ -10,6 +10,23 @@
 | Copilot | `/usage` の AI credits（1 credit = 0.01 USD）。単価表は使わない |
 | Codex | 単価表。`account/usage/read` の `threadUsage` に公式の推定額の欄があるが、0.177.3 で1スレッドを試すと `null` だった |
 | Antigravity | 単価表。`agy` は金額を返さない |
+
+## アプリへの送り方
+
+Bridge は会話全体のコンテキスト使用量とコストを `session_usage`（`contextUsage`、`cost: { usd, estimated, partial }`）で送る。毎回それまでの値を置き換える。
+
+- 履歴には残さず、最新の値をセッションが持ち、履歴の同期のあとに送り直す。
+- 古いアプリは未知の種別をエラー表示するので、`client_capabilities.supportedServerMessages` で要求したアプリにだけ送る。古い Bridge では届かず、バーは以前の項目のまま。
+- `estimated`: API価格への換算。Claude のサブスクリプション、Codex、Antigravity が該当する。Claude の API キー利用では SDK の計算額をそのまま出す（これも SDK の推定で、請求書の額ではない）。
+- `partial`: 含まれないターンがある。Antigravity は再開前のトークンを報告しないので、再開した会話に付く。
+- Claude の `result.cost` は、これまでどおりサブスクリプションでは送らない。古いアプリが推定額を `$` 表示して請求額に見えるため。
+- Antigravity のコンテキスト使用量と、Copilot のコンテキスト使用量・credits は、従来どおり設定のスナップショットに入る。
+
+精度の限界:
+
+- 1回でも価格の分からないモデルを使った会話は、合計が過小になるのでコストを出さない。
+- Codex のサブエージェントは別スレッドなので含まない。
+- 再開した Codex の会話では、再開前の分を現在のモデルの標準単価でまとめて換算する。途中で変えたモデル、Fast、長文の割増は反映されない。
 
 ## 出典（2026-12-31 確認）
 

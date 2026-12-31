@@ -30,6 +30,7 @@ import {
   isCodexServiceTierSupported,
   type CodexServiceTierMetadata,
 } from "./codex-service-tier.js";
+import { CodexUsageTracker } from "./codex-usage.js";
 import { resolvePlatformPath } from "./path-utils.js";
 import type { CodexRateLimitsResponse } from "./usage.js";
 import { CodexBackgroundTracker } from "./codex-background-tracker.js";
@@ -409,11 +410,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
   private pendingUserInputs = new Map<string, PendingUserInputRequest>();
   private pendingRequestOrder = new Map<string, number>();
   private nextPendingRequestOrder = 0;
-  private lastTokenUsage: {
-    input?: number;
-    cachedInput?: number;
-    output?: number;
-  } | null = null;
+  private usage = new CodexUsageTracker(false);
 
   /** Full skill metadata from the last `skills/list` response. */
   private _skills: CodexSkillMetadata[] = [];
@@ -1369,7 +1366,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     this.pendingRequestOrder.clear();
     this.nextPendingRequestOrder = 0;
     this.cleanupSteerTempPaths();
-    this.lastTokenUsage = null;
+    this.usage = new CodexUsageTracker(Boolean(options?.threadId));
     this.startModel = sanitizeCodexModel(options?.model);
     this._runtimeModel = undefined;
     this._runtimeModelReasoningEffort = normalizeCodexReasoningEffortForModel(
@@ -2957,7 +2954,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       }
 
       this.setStatus("running");
-      this.lastTokenUsage = null;
+      this.usage.startTurn();
 
       const completion = await new Promise<void>((resolve, reject) => {
         this.pendingTurnCompletion = { resolve, reject };
@@ -3479,18 +3476,13 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
       }
 
       case "thread/tokenUsage/updated": {
-        const usage = params.usage as Record<string, unknown> | undefined;
-        if (usage) {
-          this.lastTokenUsage = {
-            input: numberOrUndefined(usage.inputTokens ?? usage.input_tokens),
-            cachedInput: numberOrUndefined(
-              usage.cachedInputTokens ?? usage.cached_input_tokens,
-            ),
-            output: numberOrUndefined(
-              usage.outputTokens ?? usage.output_tokens,
-            ),
-          };
-        }
+        const usage = this.usage.update(
+          params,
+          // Not `this.model`: its fallback would price a guess.
+          sanitizeCodexModel(this._runtimeModel) ?? sanitizeCodexModel(this.startModel),
+          this.serviceTier !== "standard",
+        );
+        if (usage) this.emitMessage({ type: "session_usage", ...usage });
         break;
       }
 
@@ -3725,8 +3717,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     this.finalizePendingAgentText();
     this.confirmedAgentTextByItemId.clear();
 
-    const usage = this.lastTokenUsage;
-    this.lastTokenUsage = null;
+    const turnTokens = this.usage.takeTurn();
 
     if (status === "failed") {
       const errorObj = turn?.error as Record<string, unknown> | undefined;
@@ -3760,11 +3751,8 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         subtype: "success",
         sessionId: this._threadId ?? undefined,
         ...(this.lastResultText ? { result: this.lastResultText } : {}),
-        ...(usage?.input != null ? { inputTokens: usage.input } : {}),
-        ...(usage?.cachedInput != null
-          ? { cachedInputTokens: usage.cachedInput }
-          : {}),
-        ...(usage?.output != null ? { outputTokens: usage.output } : {}),
+        ...turnTokens,
+        ...(typeof turn?.durationMs === "number" ? { duration: turn.durationMs } : {}),
       });
     }
 

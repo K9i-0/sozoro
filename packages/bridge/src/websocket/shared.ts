@@ -243,6 +243,7 @@ export const OPT_IN_SERVER_MESSAGE_TYPES = [
   "projects",
   "push_registration_result",
   "session_recap",
+  "session_usage",
   "shared_state",
   "shared_state_changed",
   "shared_state_seeded",

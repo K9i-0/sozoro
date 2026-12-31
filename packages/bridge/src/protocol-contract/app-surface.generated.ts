@@ -1246,6 +1246,11 @@ export type AppRead =
       optional: "endIndex" | "messages" | "provider" | "requestId" | "sessionId" | "startIndex" | "total";
     }
   | {
+      type: "session_usage";
+      required: never;
+      optional: "contextUsage" | "cost" | "sessionId";
+    }
+  | {
       type: "shared_state";
       required: never;
       optional: "entries" | "storeId";
@@ -1383,6 +1388,7 @@ export type AppSupportedServerMessage =
   | "session_activity"
   | "session_context"
   | "session_recap"
+  | "session_usage"
   | "shared_state"
   | "shared_state_changed"
   | "shared_state_seeded"

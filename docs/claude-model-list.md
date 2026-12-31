@@ -16,7 +16,7 @@
 | `claudeModelOptions: {value, displayName?, description?}[]` | 追加。CLI と同じ表示名・説明 |
 | `claudeModelEfforts: Record<string, string[]>` | 既存。モデルごとの effort |
 
-- `description` から `$4/$20 per Mtok` のような料金セグメントを Bridge 側で除く（`stripClaudeModelPricing`）。CLI はサブスクリプション利用時に料金を出さず、Bridge も推定コストを出さない方針のため。
+- `description` から `$4/$20 per Mtok` のような料金セグメントを Bridge 側で除く（`stripClaudeModelPricing`）。CLI はサブスクリプション利用時に料金を出さないため。会話の推定コストは別に表示する（[model-pricing.md](model-pricing.md)）。
 - 互換性: 新しいアプリが古い Bridge に接続した場合、`claudeModelOptions` がないので `claudeModels` から `value` だけの選択肢を作り、従来どおり `value` を表示する。古いアプリは追加フィールドを無視する。
 
 ## フォールバック

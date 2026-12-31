@@ -626,6 +626,7 @@ import {
   recentSessionsCoalescingKey,
   recentSessionsFiltersRequested,
 } from "./websocket.js";
+import { sendBackgroundTasksState } from "./websocket/session-state.js";
 import { CodexProcess, CodexRpcError } from "./codex-process.js";
 import { AntigravityProcess } from "./antigravity-process.js";
 import { acpProvider } from "./acp-provider-registry.js";
@@ -3962,6 +3963,27 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     (bridge as any).send(ws, msg);
     expect(ws.send).toHaveBeenCalledWith(JSON.stringify(msg));
 
+    bridge.close();
+  });
+
+  it("sends the usage of a session again after a history sync, to clients that know it", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    const usage = {
+      contextUsage: { used: 84_000, size: 200_000 },
+      cost: { usd: 1.23, estimated: true },
+    };
+    const sync = () => {
+      ws.send.mockClear();
+      sendBackgroundTasksState(bridge, ws, "s-1", { usage } as any);
+      return ws.send.mock.calls.map(([raw]: [string]) => JSON.parse(raw));
+    };
+    expect(sync()).toEqual([]);
+    await (bridge as any).handleClientMessage(
+      { type: "client_capabilities", supportedServerMessages: ["session_usage"] },
+      ws,
+    );
+    expect(sync()).toEqual([{ type: "session_usage", sessionId: "s-1", ...usage }]);
     bridge.close();
   });
 

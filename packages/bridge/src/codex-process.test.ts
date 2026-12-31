@@ -5944,6 +5944,35 @@ describe("CodexProcess (app-server)", () => {
     ]);
   });
 
+  it("reports the usage of the conversation and the tokens of the turn", () => {
+    const proc = new CodexProcess();
+    const internal = proc as any;
+    const messages: any[] = [];
+    proc.on("message", (m) => messages.push(m));
+    internal._threadId = "t1";
+    internal.startModel = "gpt-6.2-sol";
+    const total = {
+      totalTokens: 101_000, inputTokens: 100_000, cachedInputTokens: 80_000,
+      cacheWriteInputTokens: 0, outputTokens: 1_000, reasoningOutputTokens: 400,
+    };
+    const params = { turnId: "u1", tokenUsage: { total, last: total, modelContextWindow: 258_400 } };
+    // A sub-agent has its own thread.
+    internal.handleNotification("thread/tokenUsage/updated", { threadId: "other", ...params });
+    expect(messages).toEqual([]);
+    internal.handleNotification("thread/tokenUsage/updated", { threadId: "t1", ...params });
+    internal.handleNotification("turn/completed", {
+      threadId: "t1", turn: { id: "u1", status: "completed", durationMs: 2_100 },
+    });
+    expect(messages.filter((m) => m.type === "session_usage")).toEqual([{
+      type: "session_usage",
+      contextUsage: { used: 101_000, size: 258_400 },
+      cost: { usd: expect.closeTo(0.058), estimated: true },
+    }]);
+    expect(messages.find((m) => m.type === "result")).toMatchObject({
+      inputTokens: 20_000, cachedInputTokens: 80_000, outputTokens: 1_000, thoughtTokens: 400, duration: 2_100,
+    });
+  });
+
   it("deduplicates streamed reasoning on item/completed and supports summaryPartAdded and string summaries", () => {
     const proc = new CodexProcess();
     const internal = proc as any;

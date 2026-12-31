@@ -1000,6 +1000,35 @@ async function startSession(
 const settingsOf = (messages: ServerMessage[]) =>
   ofType(messages, "system").at(-1)?.antigravity;
 
+describe("AntigravityProcess cost", () => {
+  const costs = (messages: ServerMessage[]) => ofType(messages, "session_usage").map((m) => m.cost);
+
+  async function twoTurns(model: string, options = {}) {
+    const session = await startSession({}, options);
+    const internal = session.proc as unknown as { _model: string };
+    internal._model = model;
+    for (const text of ["one", "two"]) {
+      session.proc.sendInput(text);
+      session.endTurn();
+      await until(() => session.proc.status === "idle", text);
+    }
+    return costs(session.messages);
+  }
+
+  it("adds up the estimated price of each turn", async () => {
+    // 5 in, 2 out (thinking is part of it) at 1.5 and 7.5 USD.
+    const turn = (5 * 1.5 + 2 * 7.5) / 1e6;
+    expect(await twoTurns("gemini-helium-low")).toEqual([
+      { usd: expect.closeTo(turn, 9), estimated: true },
+      { usd: expect.closeTo(turn * 2, 9), estimated: true },
+    ]);
+  });
+
+  it("shows none for a model without a price", async () => {
+    expect(await twoTurns("gemini-pro-orchestrator")).toEqual([undefined, undefined]);
+  });
+});
+
 describe("AntigravityProcess plan quota", () => {
   // Recorded from agy 1.6.4: one chunk of its own, then a normal end_turn.
   const NOTICE =
