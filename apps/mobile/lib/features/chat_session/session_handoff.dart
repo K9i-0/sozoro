@@ -39,13 +39,12 @@ List<Provider> handoffTargets({
       .toList();
 }
 
-/// "Hand off to …" entries of a chat's overflow menu, one per other agent.
-List<PopupMenuItem<String>> handoffSessionMenuItems(
+/// Agents the session [sessionId] of [current] can be handed over to now.
+List<Provider> sessionHandoffTargets(
   BuildContext context, {
   required String sessionId,
   required Provider current,
 }) {
-  final l = AppLocalizations.of(context);
   final bridge = context.read<BridgeService>();
   final settings = context.read<SettingsCubit>().state;
   final session = bridge.sessions.where((s) => s.id == sessionId).firstOrNull;
@@ -53,7 +52,7 @@ List<PopupMenuItem<String>> handoffSessionMenuItems(
       session != null &&
       (session.workspaceRootPaths.length > 1 ||
           session.codexAdditionalWritableRoots.isNotEmpty);
-  final targets = handoffTargets(
+  return handoffTargets(
     current: current,
     supportsHandoff: bridge.supportsSessionHandoff,
     visibleTabs: settings.visibleSessionTabs(bridge.availableOptionalProviders),
@@ -63,6 +62,20 @@ List<PopupMenuItem<String>> handoffSessionMenuItems(
             ProviderFeature.extraDirectories,
           )
         : null,
+  );
+}
+
+/// "Hand off to …" entries of a chat's overflow menu, one per other agent.
+List<PopupMenuItem<String>> handoffSessionMenuItems(
+  BuildContext context, {
+  required String sessionId,
+  required Provider current,
+}) {
+  final l = AppLocalizations.of(context);
+  final targets = sessionHandoffTargets(
+    context,
+    sessionId: sessionId,
+    current: current,
   );
   return [
     for (final target in targets)
@@ -86,6 +99,7 @@ Provider? handoffTargetFromMenuValue(String value) {
 }
 
 /// Confirm and request the handoff of [sessionId] from [source] to [target].
+/// The dialog starts with [instruction].
 ///
 /// The Bridge answers with `session_created` carrying `handoff`; the chat
 /// screen then opens the new session with [openHandoffSession].
@@ -94,13 +108,15 @@ Future<void> handoffSessionFromScreen(
   required String sessionId,
   required Provider source,
   required Provider target,
+  String instruction = '',
 }) async {
-  final instruction = await showHandoffDialog(
+  final edited = await showHandoffDialog(
     context,
     source: source,
     target: target,
+    instruction: instruction,
   );
-  if (instruction == null || !context.mounted) return;
+  if (edited == null || !context.mounted) return;
   final bridge = context.read<BridgeService>();
   final start = await rememberedStartOptions(
     target,
@@ -114,7 +130,7 @@ Future<void> handoffSessionFromScreen(
     ClientMessage.handoffSession(
       sessionId,
       target: target,
-      instruction: instruction.trim(),
+      instruction: edited.trim(),
       start: start,
     ),
   );
@@ -151,25 +167,35 @@ Future<String?> showHandoffDialog(
   BuildContext context, {
   required Provider source,
   required Provider target,
+  String instruction = '',
 }) {
   return showDialog<String>(
     context: context,
-    builder: (ctx) => _HandoffDialog(source: source, target: target),
+    builder: (ctx) => _HandoffDialog(
+      source: source,
+      target: target,
+      instruction: instruction,
+    ),
   );
 }
 
 class _HandoffDialog extends StatefulWidget {
   final Provider source;
   final Provider target;
+  final String instruction;
 
-  const _HandoffDialog({required this.source, required this.target});
+  const _HandoffDialog({
+    required this.source,
+    required this.target,
+    required this.instruction,
+  });
 
   @override
   State<_HandoffDialog> createState() => _HandoffDialogState();
 }
 
 class _HandoffDialogState extends State<_HandoffDialog> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.instruction);
 
   @override
   void dispose() {

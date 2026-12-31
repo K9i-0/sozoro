@@ -50,13 +50,14 @@ import {
   rememberCopilotEfforts,
   type CopilotConfigState,
 } from "./copilot-config.js";
-import type {
-  AssistantContent,
-  MediaAttachmentInput,
-  PermissionMode,
-  ProcessStatus,
-  ServerMessage,
-  SubagentRef,
+import {
+  REQUEST_REFUSED,
+  type AssistantContent,
+  type MediaAttachmentInput,
+  type PermissionMode,
+  type ProcessStatus,
+  type ServerMessage,
+  type SubagentRef,
 } from "./parser.js";
 import { SESSION_TOOL_SERVER_NAME } from "./session-messaging.js";
 import type { SessionHistoryMessage } from "./sessions-index.js";
@@ -1123,9 +1124,11 @@ export class CopilotProcess
       this.emitMessage({ type: "result", subtype: "interrupted", sessionId });
     } else {
       const stopReason = stringOr(result.stopReason);
+      const refusal = stopReason === "refusal" ? "Copilot declined this message." : undefined;
+      if (refusal) this.emitMessage({ type: "error", message: refusal, errorCode: REQUEST_REFUSED });
       this.emitMessage({
         type: "result",
-        subtype: "success",
+        ...(refusal ? { subtype: "error", error: refusal } : { subtype: "success" }),
         sessionId,
         ...(this.lastResultText ? { result: this.lastResultText } : {}),
         ...(stopReason ? { stopReason } : {}),

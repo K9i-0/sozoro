@@ -7,11 +7,12 @@ import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { rm, writeFile } from "node:fs/promises";
-import type {
-  CodexGoal,
-  CodexGoalStatus,
-  ServerMessage,
-  ProcessStatus,
+import {
+  REQUEST_REFUSED,
+  type CodexGoal,
+  type CodexGoalStatus,
+  type ServerMessage,
+  type ProcessStatus,
 } from "./parser.js";
 import {
   createCodexTransport,
@@ -3694,7 +3695,10 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         }
         this.emitMessage({
           type: "error",
-          errorCode: "codex_runtime_error",
+          // A sub-agent has a thread of its own.
+          errorCode: CODEX_REFUSALS.has(error?.codexErrorInfo) && [undefined, this._threadId].includes(stringValue(params.threadId))
+            ? REQUEST_REFUSED
+            : "codex_runtime_error",
           message,
         });
         break;
@@ -5248,6 +5252,9 @@ function notificationThreadId(params: Record<string, unknown>): string | null {
 
   return null;
 }
+
+/** `codexErrorInfo` of a message the model declined. */
+const CODEX_REFUSALS = new Set<unknown>(["cyberPolicy", "bioPolicy", "misalignmentPolicyViolation"]);
 
 const CODEX_GOAL_STATUSES = new Set<CodexGoalStatus>([
   "active",

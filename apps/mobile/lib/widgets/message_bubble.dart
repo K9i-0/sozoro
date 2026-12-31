@@ -132,12 +132,7 @@ class ChatEntryWidget extends StatelessWidget {
               onRewind: onRewindMessage != null && user.messageUuid != null
                   ? () => onRewindMessage!(user)
                   : null,
-              onEdit:
-                  onEditMessage != null &&
-                      user.messageUuid != null &&
-                      user.imageCount == 0 &&
-                      user.attachments.isEmpty &&
-                      user.status == MessageStatus.sent
+              onEdit: onEditMessage != null && user.isEditable
                   ? (text) => onEditMessage!(user, text)
                   : null,
               onRestoreFiles:

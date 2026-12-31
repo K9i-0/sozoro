@@ -9356,6 +9356,14 @@ class UserChatEntry implements ChatEntry {
        attachments = attachments ?? const [],
        timestamp = timestamp ?? DateTime.now();
 
+  /// Whether an edit can replace the message: the agent knows it, and there is
+  /// nothing but text, which is all an edit sends again.
+  bool get isEditable =>
+      messageUuid != null &&
+      imageCount == 0 &&
+      attachments.isEmpty &&
+      status == MessageStatus.sent;
+
   /// A copy with the given fields replaced. Everything else, including the
   /// images and attachments, carries over.
   UserChatEntry copyWith({

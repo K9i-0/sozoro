@@ -2061,6 +2061,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   Stream<InputRetractedMessage> get retractedInputs =>
       _retractedInputsController.stream;
 
+  /// Puts [text] that could not be sent into the composer.
+  void returnToComposer(String text) =>
+      _retractedInputsController.add(InputRetractedMessage(text: text));
+
   final _promptHistoryRequestsController = StreamController<void>.broadcast();
 
   /// Requests from a keyboard shortcut to open (or close) the composer's
@@ -2685,6 +2689,89 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         clientMessageId: clientMessageId,
       ),
     );
+  }
+
+  /// The message the model declined with [refusal]. Null once the user has sent
+  /// another one, which sending the declined one again would remove.
+  UserChatEntry? declinedMessage(ErrorMessage refusal) {
+    final entries = state.entries;
+    final at = entries.indexWhere(
+      (e) => e is ServerChatEntry && identical(e.message, refusal),
+    );
+    if (at < 0 || entries.skip(at).any((e) => e is UserChatEntry)) return null;
+    return entries.take(at).whereType<UserChatEntry>().lastOrNull;
+  }
+
+  /// Whether [resendDeclined] ends work that still runs. Claude is restarted
+  /// for it, which also ends the commands an idle session has in the background.
+  bool get resendStopsWork =>
+      state.status != ProcessStatus.idle ||
+      effectiveProvider == Provider.claude && state.backgroundTasks.isNotEmpty;
+
+  /// Send the message declined with [refusal] again, as [text]. Claude and
+  /// Codex forget the declined one; the other agents drop it themselves. Work
+  /// that still runs is stopped first. False when that takes too long, or when
+  /// the chat has gone on since.
+  Future<bool> resendDeclined(ErrorMessage refusal, String text) async {
+    if (declinedMessage(refusal) == null) return false;
+    if (state.status != ProcessStatus.idle) {
+      interrupt();
+      try {
+        await stream
+            .firstWhere((state) => state.status == ProcessStatus.idle)
+            .timeout(const Duration(seconds: 15));
+      } catch (_) {
+        return false;
+      }
+    }
+    final entry = declinedMessage(refusal);
+    if (entry == null) return false;
+    if (!supportsMessageEdit) return sendMessage(text);
+    editMessage(entry, text);
+    return true;
+  }
+
+  static const _modelReplies = {
+    'claude_settings',
+    'set_codex_model',
+    'acp_settings',
+    'antigravity_settings',
+  };
+
+  static final _modelErrors = RegExp(
+    r'^set_[a-z]+_(model|settings)_(rejected|unsupported)$',
+  );
+
+  /// Switch the model of the session. False unless the Bridge confirms it.
+  Future<bool> switchModel(String model) async {
+    final wanted = isCodex ? sanitizeCodexModelName(model) : model;
+    final reply = _bridge
+        .messagesForSession(sessionId)
+        .where(
+          (message) => switch (message) {
+            ErrorMessage(:final errorCode?) => _modelErrors.hasMatch(errorCode),
+            // The settings are also sent for other reasons, with the old model.
+            SystemMessage(:final subtype, :final acpSettings) =>
+              _modelReplies.contains(subtype) &&
+                  (acpSettings?.baseModel ??
+                          acpSettings?.model ??
+                          message.model) ==
+                      wanted,
+            _ => false,
+          },
+        )
+        .map((message) => message is SystemMessage)
+        .first
+        .timeout(const Duration(seconds: 15), onTimeout: () => false)
+        .catchError((_) => false);
+    if (isCodex) {
+      setCodexModel(model);
+    } else if (isAcp) {
+      setProviderSettings(model: model);
+    } else {
+      setClaudeSettings(model: model);
+    }
+    return reply;
   }
 
   /// Interrupt the current operation.

@@ -132,6 +132,7 @@ vi.mock("./codex-process.js", () => ({
 
 vi.mock("./sdk-process.js", () => ({
   SdkProcess: class MockSdkProcess extends EventEmitter {
+    public settingsSettled = vi.fn(async () => {});
     public permissionMode = "default";
     public getPendingPermissions = vi.fn(() => {
       const pending = this.getPendingPermission();
@@ -2647,6 +2648,36 @@ describe("SessionManager prompt retraction", () => {
     expect(session.history.map((m) => m.type)).toEqual(["user_input", "assistant"]);
     expect(manager.getHistorySince(id, session.historyRevision - 1)?.kind).toBe("snapshot");
     expect(forwarded).toHaveBeenCalledWith(id, { type: "conversation_rewound" });
+    manager.destroyAll();
+  });
+
+  it("restarts with a model change that was still being confirmed", async () => {
+    const { manager, id, proc } = setup();
+    idle(proc);
+    manager.appendHistory(id, { type: "user_input", text: "again" } as ServerMessage);
+    let confirm = () => {};
+    const claude = proc as unknown as {
+      settings: unknown;
+      settingsSettled: ReturnType<typeof vi.fn>;
+    };
+    claude.settingsSettled.mockReturnValue(
+      new Promise<void>((resolve) => {
+        confirm = resolve;
+      }),
+    );
+    proc.start.mockClear();
+
+    const rewound = manager.rewindInPlace(id, null);
+    await Promise.resolve();
+    expect(proc.start).not.toHaveBeenCalled();
+    claude.settings = { model: "sonnet" };
+    confirm();
+    await rewound;
+
+    expect(proc.start).toHaveBeenCalledWith(
+      "/tmp/retract",
+      expect.objectContaining({ model: "sonnet" }),
+    );
     manager.destroyAll();
   });
 

@@ -989,17 +989,28 @@ async function startSession(
     });
   const promptId = () =>
     transport.written.filter((m) => m.method === "session/prompt").at(-1)?.id;
-  const endTurn = () =>
+  const endTurn = (stopReason = "end_turn") =>
     transport.emit("message", {
       jsonrpc: "2.0",
       id: promptId(),
-      result: { stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2, thoughtTokens: 1 } },
+      result: { stopReason, usage: { inputTokens: 5, outputTokens: 2, thoughtTokens: 1 } },
     });
   return { ...created, transport, update, endTurn };
 }
 
 const settingsOf = (messages: ServerMessage[]) =>
   ofType(messages, "system").at(-1)?.antigravity;
+
+it("reports a declined message", async () => {
+  const { proc, messages, endTurn } = await startSession();
+  proc.sendInput("one");
+  endTurn("refusal");
+  await until(() => proc.status === "idle", "the end of the turn");
+  expect(ofType(messages, "error")).toEqual([
+    expect.objectContaining({ errorCode: "request_refused" }),
+  ]);
+  expect(ofType(messages, "result")).toEqual([expect.objectContaining({ subtype: "error" })]);
+});
 
 describe("AntigravityProcess cost", () => {
   const costs = (messages: ServerMessage[]) => ofType(messages, "session_usage").map((m) => m.cost);

@@ -16,6 +16,7 @@ import {
   tool,
   type Query,
   type SDKMessage,
+  type SDKAssistantMessage,
   type SDKAssistantMessageError,
   type PermissionResult,
   type PermissionUpdate,
@@ -38,6 +39,7 @@ import {
 } from "./context-compaction.js";
 import {
   normalizeToolResultContent,
+  REQUEST_REFUSED,
   type AgentActivityState,
   type ContextCompactionMessage,
   type SessionRecapMessage,
@@ -543,12 +545,24 @@ const CLAUDE_ASSISTANT_ERRORS = {
   },
 } satisfies Record<SDKAssistantMessageError, ClaudeAssistantErrorDetails>;
 
-function claudeAssistantErrorMessage(error: unknown): ServerMessage | null {
+const SETTINGS_CHANGE_TIMEOUT_MS = 15_000;
+
+function claudeAssistantErrorMessage(message: SDKAssistantMessage): ServerMessage | null {
+  // Its error is an ordinary invalid_request. What a sub-agent is refused is
+  // not the message of the user.
+  if (message.message?.stop_reason === "refusal" && !message.parent_tool_use_id) {
+    return { type: "error", message: "Claude declined this message.", errorCode: REQUEST_REFUSED };
+  }
+  const error: unknown = message.error;
   if (typeof error !== "string" || error.length === 0) return null;
   const details = Object.hasOwn(CLAUDE_ASSISTANT_ERRORS, error)
     ? CLAUDE_ASSISTANT_ERRORS[error as SDKAssistantMessageError]
     : UNKNOWN_CLAUDE_ASSISTANT_ERROR;
   return { type: "error", ...details };
+}
+
+function isRefusal(message: ServerMessage | null): boolean {
+  return message?.type === "error" && message.errorCode === REQUEST_REFUSED;
 }
 
 /** Whether Claude Code accepts allowDangerouslySkipPermissions here. */
@@ -1966,7 +1980,36 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
    * Values that are undefined are left unchanged. Takes effect from the next
    * request; a running turn keeps its current model.
    */
-  async updateSettings(next: ClaudeSessionSettings): Promise<ClaudeSessionSettings> {
+  updateSettings(next: ClaudeSessionSettings): Promise<ClaudeSessionSettings> {
+    const change = this.applySettings(next);
+    this.settingsChange = Promise.allSettled([this.settingsChange, change]);
+    return change;
+  }
+
+  /** A restart keeps the settings only once their change is confirmed. */
+  private settingsChange: Promise<unknown> = Promise.resolve();
+
+  async settingsSettled(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("Claude has not confirmed the change of its settings.")),
+        SETTINGS_CHANGE_TIMEOUT_MS,
+      );
+    });
+    try {
+      let change: Promise<unknown>;
+      do {
+        change = this.settingsChange;
+        await Promise.race([change, late]);
+        // Another change may have started meanwhile.
+      } while (change !== this.settingsChange);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async applySettings(next: ClaudeSessionSettings): Promise<ClaudeSessionSettings> {
     const queryInstance = this.queryInstance;
     if (!queryInstance) throw new Error("No active Claude session.");
     const modelChanged =
@@ -2340,9 +2383,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         });
       }
       if (message.type === "assistant" && this.pendingAssistantError === null) {
-        this.pendingAssistantError = claudeAssistantErrorMessage(
-          (message as Record<string, unknown>).error,
-        );
+        this.pendingAssistantError = claudeAssistantErrorMessage(message);
       }
       if (message.type === "result") {
         this.recordUsage(message as unknown as Record<string, unknown>);
@@ -2383,6 +2424,10 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
           this.fileEditsSinceLastResult = 0;
         }
 
+        if (serverMsg.type === "result" && serverMsg.subtype === "success" && isRefusal(this.pendingAssistantError)) {
+          // Claude Code tried again and got an answer.
+          this.pendingAssistantError = null;
+        }
         if (message.type === "result" && this.pendingAssistantError) {
           const result = message as Record<string, unknown>;
           const hasRealResultError =
@@ -2394,7 +2439,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
                 typeof error === "string" &&
                 !isInternalClaudeResultError(error),
             );
-          if (!hasRealResultError) {
+          if (!hasRealResultError || isRefusal(this.pendingAssistantError)) {
             const typedError = this.pendingAssistantError;
             this.flushPendingAssistantError();
             if (serverMsg.type === "result" && serverMsg.subtype === "error") {

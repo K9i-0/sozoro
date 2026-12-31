@@ -1603,6 +1603,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get editMessage => 'メッセージを編集';
 
   @override
+  String get switchModel => 'モデルを切り替え';
+
+  @override
+  String get sendingStopsRunningWork => '送信すると、実行中の作業は停止します。';
+
+  @override
+  String get declinedMessageNotSent => 'メッセージを送信できませんでした。もう一度お試しください。';
+
+  @override
   String get restoreFilesToHere => 'この時点のファイルに戻す';
 
   @override

@@ -3032,6 +3032,24 @@ abstract class AppLocalizations {
   /// **'メッセージを編集'**
   String get editMessage;
 
+  /// No description provided for @switchModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'モデルを切り替え'**
+  String get switchModel;
+
+  /// No description provided for @sendingStopsRunningWork.
+  ///
+  /// In ja, this message translates to:
+  /// **'送信すると、実行中の作業は停止します。'**
+  String get sendingStopsRunningWork;
+
+  /// No description provided for @declinedMessageNotSent.
+  ///
+  /// In ja, this message translates to:
+  /// **'メッセージを送信できませんでした。もう一度お試しください。'**
+  String get declinedMessageNotSent;
+
   /// No description provided for @restoreFilesToHere.
   ///
   /// In ja, this message translates to:

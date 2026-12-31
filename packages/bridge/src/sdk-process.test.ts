@@ -838,6 +838,68 @@ describe("SdkProcess settings", () => {
     expect(proc.settings).toEqual({ model: "opus", effort: "high" });
   });
 
+  it("settles once every running change has finished, also a failed one", async () => {
+    const proc = new SdkProcess();
+    const pending: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
+    (proc as any).queryInstance = {
+      setModel: vi.fn(
+        () => new Promise<void>((resolve, reject) => pending.push({ resolve, reject })),
+      ),
+      applyFlagSettings: vi.fn(async () => {}),
+    };
+    const failed = proc.updateSettings({ model: "opus" }).catch(() => {});
+    const changed = proc.updateSettings({ model: "sonnet" });
+    let settled = false;
+    const wait = proc.settingsSettled().then(() => {
+      settled = true;
+    });
+
+    pending[1].resolve();
+    await changed;
+    expect(settled).toBe(false);
+    pending[0].reject(new Error("no"));
+    await failed;
+    await wait;
+    expect(proc.settings.model).toBe("sonnet");
+  });
+
+  it("waits also for a change that starts during the wait", async () => {
+    const proc = new SdkProcess();
+    const confirm: Array<() => void> = [];
+    (proc as any).queryInstance = {
+      setModel: () => new Promise<void>((resolve) => confirm.push(resolve)),
+    };
+    const first = proc.updateSettings({ model: "opus" });
+    let settled = false;
+    const wait = proc.settingsSettled().then(() => {
+      settled = true;
+    });
+    const second = proc.updateSettings({ model: "sonnet" });
+
+    confirm[0]();
+    await first;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    confirm[1]();
+    await second;
+    await wait;
+    expect(proc.settings.model).toBe("sonnet");
+  });
+
+  it("does not wait for ever for a change to be confirmed", async () => {
+    vi.useFakeTimers();
+    try {
+      const proc = new SdkProcess();
+      (proc as any).queryInstance = { setModel: () => new Promise(() => {}) };
+      void proc.updateSettings({ model: "opus" });
+      const settled = expect(proc.settingsSettled()).rejects.toThrow("has not confirmed");
+      await vi.advanceTimersByTimeAsync(15_000);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("announces input_ready after a result publishes idle", () => {
     const proc = new SdkProcess();
     const internal = proc as any;
@@ -2634,6 +2696,36 @@ describe("SdkProcess Claude authentication", () => {
       expect(messages.filter((message) => message.type === "error")).toHaveLength(1);
     },
   );
+
+  it.each([
+    ["the message of the user", {}, { is_error: true }, ["request_refused"], "error"],
+    ["not one that Claude Code got answered itself", {}, { is_error: false }, [], "success"],
+    ["not that of a sub-agent", { parent_tool_use_id: "task", error: undefined }, { is_error: false }, [], "success"],
+  ])("reports a refusal: %s", async (_label, assistant, result, errorCodes, subtype) => {
+    const { messages } = await runSdkMessages([
+      {
+        type: "assistant",
+        session_id: "refusal-session",
+        uuid: "refusal",
+        error: "invalid_request",
+        message: {
+          role: "assistant",
+          stop_reason: "refusal",
+          content: [{ type: "text", text: "API Error: safeguards flagged this message." }],
+        },
+        ...assistant,
+      },
+      {
+        type: "result",
+        subtype: "success",
+        result: "Text",
+        session_id: "refusal-session",
+        ...result,
+      },
+    ]);
+    expect(messages.flatMap((message) => message.type === "error" ? [message.errorCode] : [])).toEqual(errorCodes);
+    expect(messages.flatMap((message) => message.type === "result" ? [message.subtype] : [])).toEqual([subtype]);
+  });
 
   it("rejects an unexpected OAuth init when only an API key was configured", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");

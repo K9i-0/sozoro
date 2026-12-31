@@ -1678,6 +1678,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editMessage => 'Edit message';
 
   @override
+  String get switchModel => 'Switch model';
+
+  @override
+  String get sendingStopsRunningWork =>
+      'Sending it stops the work that is still running.';
+
+  @override
+  String get declinedMessageNotSent =>
+      'The message was not sent. Please try again.';
+
+  @override
   String get restoreFilesToHere => 'Restore files to this point';
 
   @override

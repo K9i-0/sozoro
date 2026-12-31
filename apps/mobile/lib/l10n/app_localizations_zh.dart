@@ -1582,6 +1582,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editMessage => '编辑消息';
 
   @override
+  String get switchModel => '切换模型';
+
+  @override
+  String get sendingStopsRunningWork => '发送后会停止仍在运行的工作。';
+
+  @override
+  String get declinedMessageNotSent => '消息未发送，请重试。';
+
+  @override
   String get restoreFilesToHere => '将文件恢复到此时';
 
   @override

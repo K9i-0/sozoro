@@ -1596,6 +1596,15 @@ describe("messages during a turn", () => {
     expect(agent.prompts()).toEqual(["first", "second"]);
   });
 
+  it("reports a declined message", async () => {
+    const { agent, proc, of } = await started();
+    proc.sendInput("first");
+    agent.endTurn({ stopReason: "refusal" });
+    await flush();
+    expect(of("error")).toEqual([expect.objectContaining({ errorCode: "request_refused" })]);
+    expect(of("result")).toEqual([expect.objectContaining({ subtype: "error" })]);
+  });
+
   it("only counts a message as read by a model call after its confirmation", async () => {
     const { agent, proc } = await started();
     const confirm = () => agent.emit("message", {
