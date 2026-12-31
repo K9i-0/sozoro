@@ -4457,6 +4457,27 @@ describe("CodexProcess (app-server)", () => {
     proc.stop();
   });
 
+  it.each([
+    ["cyberPolicy", "request_refused"],
+    ["cyberPolicy", "codex_runtime_error", "thread-of-a-sub-agent"],
+    ["badRequest", "codex_runtime_error"],
+    [{ httpConnectionFailed: { httpStatusCode: 500 } }, "codex_runtime_error"],
+  ])("reports %o as %s", (codexErrorInfo, errorCode, threadId?: string) => {
+    const proc = new CodexProcess("linux");
+    const messages: unknown[] = [];
+    proc.on("message", (message) => messages.push(message));
+    try {
+      (proc as any).handleNotification("error", {
+        error: { message: "No.", codexErrorInfo },
+        willRetry: false,
+        ...(threadId ? { threadId } : {}),
+      });
+      expect(messages).toEqual([{ type: "error", errorCode, message: "No." }]);
+    } finally {
+      proc.stop();
+    }
+  });
+
   it("logs retryable runtime errors without adding transcript warnings", () => {
     const proc = new CodexProcess("linux");
     const messages: unknown[] = [];

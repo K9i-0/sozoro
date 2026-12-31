@@ -3478,6 +3478,9 @@ export class SessionManager {
     id: string,
     targetUuid: string | null,
   ): Promise<{ text: string }> {
+    // The app can switch the model and send a message again right after it.
+    const process = this.sessions.get(id)?.process;
+    if (process instanceof SdkProcess) await process.settingsSettled();
     const session = this.sessions.get(id);
     if (!session) throw new Error(`Session ${id} not found`);
     if (isAcpProcess(session.process)) {

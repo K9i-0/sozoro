@@ -1219,6 +1219,12 @@ export type ContextCompactionMessage = {
   timestamp?: string;
 };
 
+/**
+ * `errorCode` of an `error` when the model declined the last user message. The
+ * app then offers to edit it, to switch the model or to hand the session over.
+ */
+export const REQUEST_REFUSED = "request_refused";
+
 export type ServerMessage =
   | BotResponse
   | {

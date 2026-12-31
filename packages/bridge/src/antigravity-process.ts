@@ -81,14 +81,15 @@ import {
   resolveBridgeCommand,
   type SessionEnvResolver,
 } from "./session-shell-env.js";
-import type {
-  AssistantContent,
-  AutoReviewMetadata,
-  BackgroundTaskInfo,
-  MediaAttachmentInput,
-  PermissionMode,
-  ProcessStatus,
-  ServerMessage,
+import {
+  REQUEST_REFUSED,
+  type AssistantContent,
+  type AutoReviewMetadata,
+  type BackgroundTaskInfo,
+  type MediaAttachmentInput,
+  type PermissionMode,
+  type ProcessStatus,
+  type ServerMessage,
 } from "./parser.js";
 import {
   type AntigravityReplayImages,
@@ -1524,7 +1525,10 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     const sessionId = this._sessionId ?? undefined;
     if (this.contextUsageDirty) this.emitSettings();
     const succeeded =
-      !err && this.lastStopReason !== "cancelled" && !this.cancelRequested;
+      !err &&
+      this.lastStopReason !== "cancelled" &&
+      this.lastStopReason !== "refusal" &&
+      !this.cancelRequested;
     const quota = this.takeQuotaNotice();
     const wasManualCompacting = this.manualCompacting;
     const preTokens = this.compactionPreTokens;
@@ -1555,10 +1559,14 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     } else if (this.lastStopReason === "cancelled" || this.cancelRequested) {
       this.emitMessage({ type: "result", subtype: "interrupted", sessionId });
     } else {
+      const refusal = this.lastStopReason === "refusal" && !quota
+        ? "Antigravity declined this message."
+        : undefined;
+      if (refusal) this.emitMessage({ type: "error", message: refusal, errorCode: REQUEST_REFUSED });
       this.emitMessage({
         type: "result",
-        ...(quota
-          ? { subtype: "error", error: quota.message }
+        ...(quota || refusal
+          ? { subtype: "error", error: quota?.message ?? refusal }
           : {
               subtype: "success",
               ...(this.lastResultText ? { result: this.lastResultText } : {}),
