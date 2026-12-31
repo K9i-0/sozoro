@@ -501,7 +501,7 @@ function isSystemInjectedText(text: string): boolean {
     normalized.startsWith("Base directory for this skill:") ||
     // Where Claude Code stored the image of the message before.
     (normalized.startsWith("[Image: source: ") &&
-      normalized.split("\n").every((line) => /^\[Image: source: .*\]$/.test(line.trim())))
+      normalized.split("\n").every((line) => /^\[Image: source: [^\]]*\]$/.test(line.trim())))
   );
 }
 

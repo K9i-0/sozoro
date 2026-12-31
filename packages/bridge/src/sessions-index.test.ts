@@ -778,8 +778,10 @@ describe("scanJsonlDir", () => {
     expect(entry.lastPrompt).toBeUndefined();
   });
 
-  it("keeps a prompt that quotes the row about a stored image", async () => {
-    const text = "[Image: source: /tmp/1.png]\nWhy do I see this?";
+  it.each([
+    "[Image: source: /tmp/1.png]\nWhy do I see this?",
+    "[Image: source: /tmp/1.png] Why is this [missing]",
+  ])("keeps a prompt that quotes the row about a stored image: %j", async (text) => {
     writeFileSync(join(testDir, "quote.jsonl"), JSON.stringify({
       type: "user", message: { role: "user", content: text }, cwd: "/tmp/project", timestamp: "2026-03-01T00:00:00.000Z",
     }));
