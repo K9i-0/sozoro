@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.258.0] - 2027-01-01
+
+### Added
+
+- Tap a tool on the usage screen to see token counts and estimated costs by model for today, this week, or this month. This requires Bridge 1.174.0 or later (#439).
+
+### Changed
+
+- Token totals and costs now fade in together when switching periods, keeping the amount in place as the number of digits changes.
+
+### Fixed
+
+- Keep the last known session cost visible while chat history loads or the Bridge reconnects, avoiding a brief display of a partial total (#440).
+
 ## [1.257.0] - 2027-01-01
 
 ### Added
