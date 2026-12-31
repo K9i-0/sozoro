@@ -207,7 +207,7 @@ class _ProviderRow extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(child: Text(provider.label)),
-          // Copilot reports an amount but no exact tokens.
+          // An older Bridge records no tokens for Copilot.
           Text(
             totals.tokens > 0 ? formatTokens(totals.tokens, locale) : '–',
             style: numbers,
