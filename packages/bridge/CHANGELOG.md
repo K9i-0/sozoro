@@ -2,6 +2,14 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.172.0] - 2026-12-31
+
+### Added
+
+- Take files of any type for a chat with any agent (`file_attachments_v1`). They are kept outside the project in `~/.ccpocket/attachments` for 30 days, and the agent may read the files of its own conversation without asking. The total is limited to 5 GiB; change it with `BRIDGE_ATTACHMENTS_MAX_TOTAL_MB` (#430).
+- Read the conversation of a sub-agent (#431).
+- Count the tokens of GitHub Copilot in the usage per day (#429).
+
 ## [1.171.0] - 2026-12-31
 
 ### Added
