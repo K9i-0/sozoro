@@ -879,6 +879,18 @@ void main() {
     },
   );
 
+  test('a lost connection keeps whether the Bridge reports the cost', () async {
+    await peer.announce(_copilotBridge);
+    expect(bridge.supportsSessionUsage, isFalse);
+    await peer.announce([..._copilotBridge, 'session_usage_v1']);
+    expect(bridge.supportsSessionUsage, isTrue);
+    await peer.drop();
+    expect(bridge.isConnected, isFalse);
+    expect(bridge.supportsSessionUsage, isTrue);
+    bridge.connect('ws://127.0.0.1:8767');
+    expect(bridge.supportsSessionUsage, isFalse);
+  });
+
   test('a stored session is renamed only by a Bridge that can', () async {
     bool canRename(String provider) => bridge.canRenameStored(
       RecentSession.fromJson({

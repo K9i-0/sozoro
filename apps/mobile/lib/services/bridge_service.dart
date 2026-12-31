@@ -827,9 +827,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsSubagentTranscript =>
       _protocolCapabilities.contains('subagent_transcript_v1');
 
-  /// Bridge reports what a whole session has cost (`session_usage`).
+  /// Bridge reports what a whole session has cost (`session_usage`). Also
+  /// known while the connection is down, when chats can still be opened.
   bool get supportsSessionUsage =>
-      _protocolCapabilities.contains('session_usage_v1');
+      _lastProtocolCapabilities.contains('session_usage_v1');
 
   String? projectRequestIdForWire(String requestId) =>
       supportsProjectRequestCorrelation ? requestId : null;
