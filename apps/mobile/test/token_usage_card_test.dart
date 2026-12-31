@@ -206,4 +206,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('a long name and large text fit on a narrow screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 1200);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final bridge = _Bridge();
+    addTearDown(bridge.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TokenUsageCard(bridgeService: bridge, embedded: false),
+          ),
+        ),
+      ),
+    );
+    const model = 'org/A_model_with_a_long_name:7b';
+    final usage = _tokens(888000, 0, 45);
+    bridge.results.add(
+      ServerMessage.fromJson({
+        'type': 'token_usage_result',
+        'today': '2026-12-31',
+        'days': [
+          {
+            'date': '2026-12-31',
+            'providers': {
+              'claude': {
+                ...usage,
+                'models': {model: usage},
+              },
+            },
+          },
+        ],
+      }) as TokenUsageResultMessage,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Claude'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final cost = find.descendant(
+      of: find.byKey(const ValueKey('token_usage_claude_$model')),
+      matching: find.text(r'≈$45.00'),
+    );
+    expect(
+      tester.getTopLeft(cost).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(find.text(model)).dy),
+    );
+  });
 }

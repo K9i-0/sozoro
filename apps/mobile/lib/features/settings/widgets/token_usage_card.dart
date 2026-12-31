@@ -307,29 +307,48 @@ class _UsageRow extends StatelessWidget {
             child: Align(alignment: Alignment.centerLeft, child: leading),
           ),
           Expanded(
-            child: Row(
+            // The numbers go below a name that leaves no room for them.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
-                Flexible(
-                  child: Text(label, style: TextStyle(color: color)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(label, style: TextStyle(color: color)),
+                    ),
+                    ?trailing,
+                  ],
                 ),
-                ?trailing,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // An older Bridge records no tokens for Copilot.
+                    Text(
+                      totals.tokens > 0
+                          ? formatTokens(totals.tokens, locale)
+                          : '–',
+                      style: numbers,
+                    ),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 84),
+                        child: Text(
+                          totals.usd > 0 ? formatUsd(totals.usd, locale) : '–',
+                          textAlign: TextAlign.end,
+                          style: numbers.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          // An older Bridge records no tokens for Copilot.
-          Text(
-            totals.tokens > 0 ? formatTokens(totals.tokens, locale) : '–',
-            style: numbers,
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 84),
-            child: Text(
-              totals.usd > 0 ? formatUsd(totals.usd, locale) : '–',
-              textAlign: TextAlign.end,
-              style: numbers.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
             ),
           ),
         ],
