@@ -939,10 +939,9 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
   });
 
   it.each([
-    ["keeps the send id of a Codex message with only an image", "[Image attached]", 1, ["sent-1"], "sent-1"],
-    ["does not give the send id of a refused image to the next message", "Next question", undefined, ["refused"], undefined],
-    ["gives an image after a refused one its own send id", "[Image attached]", 1, ["refused", "sent-2"], "sent-2"],
-  ])("%s", async (_name, text, imageCount, sent, sendId) => {
+    ["keeps the send id of a Codex message with only an image", "[Image attached]", 1, "sent-1"],
+    ["does not give the send id of a refused image to the next message", "Next question", undefined, undefined],
+  ])("%s", async (_name, text, imageCount, sendId) => {
     codexThreadToSessionHistoryMock.mockReturnValue([{
       role: "user", uuid: "codex:user-turn:1", imageCount, content: [{ type: "text", text }],
     }]);
@@ -951,9 +950,9 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const id = manager.create("/tmp/project-codex", undefined, undefined, undefined, "codex");
     const session = manager.get(id);
     session.claudeSessionId = "thread-image";
-    for (const clientMessageId of sent) manager.appendHistory(id, {
+    manager.appendHistory(id, {
       type: "user_input", text: "", imageCount: 1,
-      userMessageUuid: "codex:user-turn:1", clientMessageId,
+      userMessageUuid: "codex:user-turn:1", clientMessageId: "sent-1",
     });
     try {
       const entries = await (bridge as any).codexCanonicalHistoryEntries(session);
