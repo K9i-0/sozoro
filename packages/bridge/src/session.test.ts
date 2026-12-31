@@ -1508,6 +1508,17 @@ describe("SessionManager codex path", () => {
       expect(codex.sendInputStructured).toHaveBeenCalledTimes(1);
     });
 
+    it("names images and files that were sent without a text", () => {
+      const { manager, messenger, claudeId, codexId } = setup();
+      for (const sent of [
+        { imageCount: 2 },
+        { attachments: [{ name: "plan.pdf", mimeType: "application/pdf", size: 1 }] },
+      ]) manager.appendHistory(codexId, { type: "user_input", text: "", ...sent } as ServerMessage);
+      const read = messenger.readSession(claudeId, codexId).text;
+      expect(read).toContain("[Image attached x2]");
+      expect(read).toContain("[Attached: plan.pdf]");
+    });
+
     it("delivers user's queued input before waiting agent messages on idle", () => {
       const { manager, messenger, claudeId, codexId, claude, codex } = setup();
       codex.isWaitingForInput = false;

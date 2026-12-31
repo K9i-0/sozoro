@@ -3195,7 +3195,7 @@ export function codexThreadToSessionHistory(
             text.trim().length > 0
               ? text
               : imageCount > 0
-                ? `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`
+                ? imagePlaceholder(imageCount)
                 : "";
           if (displayText.trim().length === 0) break;
           userTurnOrdinal += 1;
@@ -3956,6 +3956,11 @@ export function claudeAbandonedBranchUuids(lines: readonly string[]): Set<string
   return abandoned.size > 0 ? abandoned : null;
 }
 
+/** Stands for the text of a message that has only images. */
+export function imagePlaceholder(imageCount: number): string {
+  return `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`;
+}
+
 export function isClaudePromptEntry(entry: Record<string, unknown>): boolean {
   if (entry.isMeta === true || entry.isCompactSummary === true) return false;
   const message = entry.message as { content?: unknown } | undefined;
@@ -4161,7 +4166,7 @@ export async function getSessionHistory(
       if (content.length === 0 && imageCount > 0) {
         content.push({
           type: "text",
-          text: `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`,
+          text: imagePlaceholder(imageCount),
         });
       }
       if (!isMeta) trailingAwaySummary = null;
@@ -4853,7 +4858,7 @@ export async function getCodexSessionHistory(
         const text = rawMessage.trim().length > 0
           ? rawMessage
           : imageCount > 0
-            ? `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`
+            ? imagePlaceholder(imageCount)
             : "";
         if (imageCount > 0) {
           // Push directly to include imageCount metadata
