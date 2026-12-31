@@ -1,4 +1,5 @@
 import type { TokenUsageDay } from "./token-usage-store.js";
+import { isAttachmentId, MAX_FILE_ATTACHMENTS } from "./attachment-store.js";
 import { isProvider, PROVIDERS, type Provider } from "./providers.js";
 import type { AcpCatalog, AcpSettings } from "./acp-provider.js";
 import type {
@@ -344,6 +345,8 @@ export type ClientMessage =
       images?: Array<{ base64: string; mimeType: string }>;
       /** Non-image media attachments (PDF, audio, video) for Antigravity 1.5.27+. */
       attachments?: MediaAttachmentInput[];
+      /** Uploads made with `prepare_file_upload.purpose: "attachment"`, by `attachmentId`. */
+      fileAttachmentIds?: string[];
       imageId?: string;
       imageBase64?: string;
       mimeType?: string;
@@ -698,6 +701,12 @@ export type ClientMessage =
       sizeBytes: number;
       conflictPolicy: "rename" | "overwrite" | "skip";
       requestId: string;
+      /**
+       * `attachment` stores the file for the chat of `sessionId`, outside the
+       * project. The Bridge picks the place and ignores `directoryPath`.
+       */
+      purpose?: "attachment";
+      sessionId?: string;
     }
   | {
       type: "finalize_file_upload";
@@ -1618,6 +1627,9 @@ export type ServerMessage =
       sizeBytes: number;
       uploadUrl: string;
       uploadToken: string;
+      /** For a chat attachment: what `input.fileAttachmentIds` takes. */
+      attachmentId?: string;
+      expiresAt?: string;
     }
   | {
       type: "file_upload_complete";
@@ -2555,6 +2567,13 @@ export function parseClientMessage(data: string): ClientMessage | null {
               return null;
           }
         }
+        if (
+          msg.fileAttachmentIds !== undefined &&
+          (!Array.isArray(msg.fileAttachmentIds) ||
+            msg.fileAttachmentIds.length > MAX_FILE_ATTACHMENTS ||
+            !msg.fileAttachmentIds.every(isAttachmentId))
+        )
+          return null;
         if (msg.skills !== undefined) {
           if (!Array.isArray(msg.skills)) return null;
           for (const skill of msg.skills) {
@@ -3106,7 +3125,13 @@ export function parseClientMessage(data: string): ClientMessage | null {
             "sizeBytes",
             "conflictPolicy",
             "requestId",
+            "purpose",
+            "sessionId",
           ]) ||
+          (msg.purpose !== undefined && msg.purpose !== "attachment") ||
+          (msg.purpose === "attachment"
+            ? typeof msg.sessionId !== "string" || msg.sessionId.length === 0
+            : msg.sessionId !== undefined) ||
           typeof msg.projectPath !== "string" ||
           msg.projectPath.trim().length === 0 ||
           typeof msg.directoryPath !== "string" ||

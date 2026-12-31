@@ -1,5 +1,5 @@
 import { WebSocket } from "ws";
-import type { SessionInfo, WorktreeOptions } from "../session.js";
+import type { SessionCreationOptions, SessionInfo, WorktreeOptions } from "../session.js";
 import { SdkProcess } from "../sdk-process.js";
 import {
   codexErrorMessage,
@@ -9,7 +9,9 @@ import {
 import { isAcpProcess } from "../acp-provider-registry.js";
 import { AntigravityProcess } from "../antigravity-process.js";
 import type { ClientMessage } from "../parser.js";
-import { getSessionHistory } from "../sessions-index.js";
+import { keepAttachmentBlock } from "../attachment-store.js";
+import { handoffMessageText } from "../session-handoff.js";
+import { getSessionHistory, type SessionHistoryMessage } from "../sessions-index.js";
 import {
   CODEX_SHUTDOWN_WAIT_MS,
   RETRACT_START_TIMEOUT_MS,
@@ -25,6 +27,18 @@ import {
   attachWorkspaceToRuntimeSession,
 } from "./workspaces.js";
 import { withCodexAutoReviewPolicy } from "./models.js";
+
+/** Creation options, if any, for a session that goes on from [session] under a new id. */
+function continuedBy(
+  { attachmentFolder }: SessionInfo,
+  { continuesWorker = false } = {},
+): [SessionCreationOptions?] {
+  if (!continuesWorker && !attachmentFolder) return [];
+  return [{
+    ...(continuesWorker ? { continuesWorker } : {}),
+    ...(attachmentFolder ? { attachmentFolder } : {}),
+  }];
+}
 
 /**
  * Interrupt the running turn and, when the agent has shown no output for
@@ -120,6 +134,8 @@ export async function editUserMessage(
     fail("Cannot edit a message while a turn is in progress.");
     return;
   }
+  // Clients edit what the user wrote; the attached files stay.
+  const text = keepAttachmentBlock(msg.text, userMessageText(session, msg.targetUuid));
   try {
     server.flushSessionDeltaBatches(msg.sessionId);
     await server.sessionManager.rewindInPlace(msg.sessionId, msg.targetUuid);
@@ -131,11 +147,21 @@ export async function editUserMessage(
     {
       type: "input",
       sessionId: msg.sessionId,
-      text: msg.text,
+      text,
       ...(msg.clientMessageId ? { clientMessageId: msg.clientMessageId } : {}),
     },
     ws,
   );
+}
+
+/** The text of a user message still in memory, or "". */
+function userMessageText(session: SessionInfo, uuid: string): string {
+  for (const message of session.history) {
+    if (message.type === "user_input" && message.userMessageUuid === uuid) return message.text;
+  }
+  const past = (session.pastMessages ?? []) as SessionHistoryMessage[];
+  const message = past.find((item) => item?.role === "user" && item.uuid === uuid);
+  return message ? handoffMessageText(message) : "";
 }
 
 export function waitForSessionRunning(
@@ -348,7 +374,7 @@ export async function rewindCodexConversation(
       ...(codexSettings ?? {}),
       threadId: forked?.threadId,
     } as CodexStartOptions),
-    ...(continuesWorker ? [{ continuesWorker }] : []),
+    ...continuedBy(session, { continuesWorker }),
   );
   attachWorkspaceToRuntimeSession(server, newSessionId, workspace);
   const newSession = server.sessionManager.get(newSessionId);
@@ -581,6 +607,7 @@ export async function forkCodexSession(
       ...(codexSettings ?? {}),
       threadId: forkedThreadId,
     } as CodexStartOptions),
+    ...continuedBy(session),
   );
   attachWorkspaceToRuntimeSession(server, newSessionId, workspace);
   const newSession = server.sessionManager.get(newSessionId);
@@ -730,7 +757,7 @@ export async function forkAntigravitySession(
     worktreeOpts,
     "antigravity",
     undefined,
-    undefined,
+    continuedBy(session)[0],
     {
       sessionId: forkedProviderSessionId,
       ...(model ? { model } : {}),

@@ -74,7 +74,7 @@ const DEFAULT_MAX_CONCURRENT_RECEIVES = 4;
 const DEFAULT_RECEIVE_TIMEOUT_MS = 60 * 60 * 1000;
 const DEFAULT_IDLE_TIMEOUT_MS = 60 * 1000;
 const UPLOAD_PATH_PATTERN = /^\/api\/uploads\/([a-f0-9]{48})$/;
-const INTERNAL_PREFIX = ".ccpocket-upload-";
+export const UPLOAD_STAGING_PREFIX = ".ccpocket-upload-";
 
 export class UploadStoreError extends Error {
   constructor(
@@ -193,7 +193,7 @@ export class UploadStore {
       const token = randomBytes(24).toString("hex");
       stagingPath = join(
         directoryPath,
-        `${INTERNAL_PREFIX}${randomBytes(24).toString("hex")}.part`,
+        `${UPLOAD_STAGING_PREFIX}${randomBytes(24).toString("hex")}.part`,
       );
       const noFollow = process.platform === "win32" ? 0 : constants.O_NOFOLLOW;
       fileHandle = await open(
@@ -734,7 +734,7 @@ export class UploadStore {
       names
         .filter(
           (name) =>
-            name.startsWith(INTERNAL_PREFIX) &&
+            name.startsWith(UPLOAD_STAGING_PREFIX) &&
             name.endsWith(".part"),
         )
         .map(async (name) => {
@@ -773,7 +773,7 @@ export function isSafeUploadFileName(fileName: string): boolean {
     fileName === ".." ||
     basename(fileName) !== fileName ||
     Buffer.byteLength(fileName, "utf8") > 255 ||
-    fileName.toLowerCase().startsWith(INTERNAL_PREFIX)
+    fileName.toLowerCase().startsWith(UPLOAD_STAGING_PREFIX)
   ) {
     return false;
   }

@@ -2,6 +2,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -1415,6 +1416,41 @@ describe("AntigravityProcess bypass mode", () => {
     });
     expect(proc.approve("t1")).toBe(false);
     expect(proc.getPendingPermissions()).toHaveLength(1);
+  });
+});
+
+describe("AntigravityProcess attachments", () => {
+  it("allows reading the files of the conversation and still asks for edits", async () => {
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "agy-attachments-")));
+    const Path = join(directory, "a.csv");
+    writeFileSync(Path, "a");
+    try {
+      const { proc, transport, messages } = await startSession();
+      proc.attachmentDirectory = directory;
+      proc.sendInput("read it");
+      const ask = (id: string, kind: string, path: string) => transport.emit("message", {
+        jsonrpc: "2.0",
+        id,
+        method: "session/request_permission",
+        params: {
+          toolCall: { toolCallId: `t${id}`, kind, title: "File", rawInput: { Path: path } },
+          options: [
+            { optionId: "allow", kind: "allow_once" },
+            { optionId: "deny", kind: "reject_once" },
+          ],
+        },
+      });
+      ask("1", "read", Path);
+      expect(transport.written.at(-1)).toMatchObject({
+        id: "1", result: { outcome: { outcome: "selected", optionId: "allow" } },
+      });
+      expect(ofType(messages, "permission_request")).toHaveLength(0);
+      ask("2", "edit", Path);
+      ask("3", "read", join(directory, "..", "elsewhere"));
+      expect(ofType(messages, "permission_request").map((m) => m.toolUseId)).toEqual(["t2", "t3"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

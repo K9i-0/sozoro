@@ -1,4 +1,5 @@
 import type { TokenUsageRecord } from "./token-usage-store.js";
+import { claudeReadRule } from "./attachment-store.js";
 import {
   claudeUsageResetAt,
   futureResetAt,
@@ -1166,6 +1167,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
    * Bridge environment.
    */
   sessionEnvResolver: SessionEnvResolver | null = null;
+  /** The attachments of this conversation, which the agent may read without asking. */
+  attachmentDirectory?: string;
   private queryInstance: Query | null = null;
   private _status: ProcessStatus = "idle";
   private _sessionId: string | null = null;
@@ -1495,6 +1498,10 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         },
         ...(options?.additionalDirectories?.length
           ? { additionalDirectories: options.additionalDirectories }
+          : {}),
+        // Read-only, unlike a working directory, where acceptEdits also edits.
+        ...(this.attachmentDirectory
+          ? { settings: { permissions: { allow: [claudeReadRule(this.attachmentDirectory)] } } }
           : {}),
         resume: options?.sessionId,
         ...(options?.newSessionId && !options.sessionId && !options.continueMode

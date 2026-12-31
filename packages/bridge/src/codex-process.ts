@@ -381,6 +381,8 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
    * Bridge environment.
    */
   sessionEnvResolver: SessionEnvResolver | null = null;
+  /** Unused: Codex reads outside its writable roots without asking, unless every command asks. */
+  attachmentDirectory?: string;
   private stoppedTransport: Promise<void> | null = null;
   private reloadingProject = false;
   private launchOptions: CodexStartOptions | undefined;

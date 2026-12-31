@@ -264,6 +264,13 @@ function createFromStart(
       : internal.sessionWorker
         ? { sessionWorker: true, deferProcessMessages: true }
         : undefined;
+    // The handoff names the files attached to the source.
+    const attachmentFolder = internal.handoffSourceSessionId
+      ? server.sessionManager.get(internal.handoffSourceSessionId)?.attachmentFolder
+      : undefined;
+    const creationOptions = attachmentFolder
+      ? { ...workerOptions, attachmentFolder }
+      : workerOptions;
     const workerPolicyPrompt =
       !workerOptions && server.sessionManager.sessionMessenger
         ? formatWorkerPolicyPrompt(
@@ -319,12 +326,8 @@ function createFromStart(
             },
             pastMessages: internal.pastMessages,
             worktreeOptions,
-            ...(workerOptions
-              ? {
-                  creationOptions: workerOptions,
-                  fallbackMode: "acceptEdits" as const,
-                }
-              : {}),
+            ...(creationOptions ? { creationOptions } : {}),
+            ...(workerOptions ? { fallbackMode: "acceptEdits" as const } : {}),
           })
         : isAcpProvider(provider)
           ? {
@@ -335,7 +338,7 @@ function createFromStart(
                 worktreeOptions,
                 provider,
                 undefined,
-                workerOptions,
+                creationOptions,
                 {
                   ...internal.acpResume,
                   sessionId: msg.sessionId,
@@ -401,7 +404,7 @@ function createFromStart(
                   ? { developerInstructions: workerPolicyPrompt }
                   : {}),
               }),
-              workerOptions,
+              creationOptions,
             ),
             permissionMode: claudePermissionMode,
             executionMode,

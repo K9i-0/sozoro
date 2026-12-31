@@ -184,6 +184,12 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
  * shared `hidden_projects` value (docs/hidden-projects.md).
  */
 export const HIDDEN_PROJECTS_CAPABILITY = "hidden_projects_v1";
+/**
+ * `prepare_file_upload` takes `purpose: "attachment"` and `input` takes
+ * `fileAttachmentIds` (docs/chat-file-attachments.md). Advertised only while
+ * the Bridge can receive uploads.
+ */
+export const FILE_ATTACHMENTS_CAPABILITY = "file_attachments_v1";
 /** Advertised only while session messaging is turned on. */
 export const SESSION_MESSAGING_CAPABILITY = "session_messaging_v1";
 /**
