@@ -2,6 +2,18 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.171.0] - 2026-12-31
+
+### Added
+
+- Send the context window in use and the cost so far of Claude and Codex sessions, and the cost of Antigravity sessions (`session_usage`). Where the agent reports no amount, the cost is an estimate at API list prices, not a charge.
+- Record the tokens used through the Bridge per day and tool, with an estimated cost, including the sub-agents of Claude and Codex (`token_usage_v1`). Stored in `~/.ccpocket/token-usage.json`.
+- Fill in earlier usage once, on the first start, from the logs that Claude and Codex keep on this machine. Set `SOZORO_TOKEN_USAGE_IMPORT=0` to skip it.
+
+### Fixed
+
+- Report the tokens and the duration of Codex turns, which were missing from the results.
+
 ## [1.170.0] - 2026-12-31
 
 ### Added
