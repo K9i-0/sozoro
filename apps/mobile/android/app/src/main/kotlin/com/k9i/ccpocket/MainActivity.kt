@@ -5,6 +5,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
+import androidx.annotation.RequiresApi
 import com.ryanheise.audioservice.AudioServicePlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -80,6 +86,31 @@ private class LazyAudioServiceFlutterEngine(
     }
 }
 
+/**
+ * Asks Android for the current insets once a keyboard animation has ended.
+ *
+ * Flutter can end one with the insets of the animation before it. After a
+ * return to the app that is the height of a keyboard which is closed by now,
+ * and the app leaves room for it (https://github.com/flutter/flutter/issues/197777).
+ * Not needed any more once Flutter includes
+ * https://github.com/flutter/flutter/pull/191453.
+ */
+@RequiresApi(Build.VERSION_CODES.R)
+private class StaleKeyboardInsetsFix(
+    private val decorView: View,
+) : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+    override fun onProgress(
+        insets: WindowInsets,
+        runningAnimations: List<WindowInsetsAnimation>,
+    ): WindowInsets = insets
+
+    override fun onEnd(animation: WindowInsetsAnimation) {
+        if (animation.typeMask and WindowInsets.Type.ime() == 0) return
+        // Posted: Flutter's own callback runs after this one.
+        decorView.post { decorView.requestApplyInsets() }
+    }
+}
+
 class MainActivity : FlutterActivity() {
     private val clipboardExecutor = Executors.newSingleThreadExecutor()
 
@@ -88,6 +119,14 @@ class MainActivity : FlutterActivity() {
     // launcher activity-alias without that meta-data (default: true), so the
     // manifest flag alone doesn't stop Flutter from pushing the URI as a route.
     override fun shouldHandleDeeplinking(): Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val decorView = window.decorView
+            decorView.setWindowInsetsAnimationCallback(StaleKeyboardInsetsFix(decorView))
+        }
+    }
 
     override fun provideFlutterEngine(context: Context): FlutterEngine {
         val cached = FlutterEngineCache.getInstance()
