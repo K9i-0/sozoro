@@ -98,7 +98,8 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
         val safeName = name?.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_")
             ?.trimEnd('.', ' ')?.ifBlank { null } ?: "file"
         if (!folder.mkdirs()) throw IOException("No room for the picked file")
-        val target = File(folder, withMediaExtension(safeName, resolver.getType(uri)))
+        val type = Intent.normalizeMimeType(resolver.getType(uri))
+        val target = File(folder, withMediaExtension(safeName, type))
         val input = resolver.openInputStream(uri) ?: throw IOException("The file cannot be read")
         input.use { source ->
             target.outputStream().use { sink ->
