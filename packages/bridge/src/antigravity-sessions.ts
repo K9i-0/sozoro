@@ -12,11 +12,10 @@ import {
   getAntigravityConfig,
   describeStoredToolCall,
   parseAcpSessionState,
-  storedUserInputText,
   type AntigravityCatalog,
   type AntigravityConfig,
 } from "./antigravity-process.js";
-import { readAntigravityLog } from "./antigravity-transcript.js";
+import { readAntigravityLog, storedUserInputLabel } from "./antigravity-transcript.js";
 import type { AntigravitySessionRecord } from "./antigravity-store.js";
 import type { PermissionMode } from "./parser.js";
 import type { RecentSessionSearchMatch } from "./recent-session-search.js";
@@ -389,7 +388,7 @@ function parseAntigravityPreviewLine(line: string): {
       ? parsed.created_at.trim()
       : undefined;
   if (type === "USER_INPUT" && typeof parsed.content === "string") {
-    const text = storedUserInputText(parsed.content).trim();
+    const text = storedUserInputLabel(parsed).trim();
     return {
       type,
       createdAt,

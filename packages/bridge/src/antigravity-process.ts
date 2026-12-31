@@ -94,6 +94,7 @@ import {
 import {
   type AntigravityReplayImages,
   AntigravityReplayPrefix,
+  AntigravityReplayTurns,
   readAntigravityLog,
 } from "./antigravity-transcript.js";
 export { storedUserInputText } from "./antigravity-transcript.js";
@@ -790,6 +791,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   /** True once at least one prompt has been sent to this OS process. */
   private hasDispatchedPrompt = false;
   private replayedUserTurns = 0;
+  /** Places the messages that `session/load` leaves out. */
+  private replayTurns?: AntigravityReplayTurns;
   /** Cumulative count of user turns (replayed + live), used to anchor compaction boundaries. */
   private userTurnCount = 0;
   private storedCompactions: AntigravityCompactionRecord[] = [];
@@ -1225,6 +1228,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
         this.appDataDir, options.sessionId, describeStoredToolCall, projectPath, "replay",
       ).catch(() => undefined);
       this.replayImages = replay?.images;
+      this.replayTurns = new AntigravityReplayTurns(replay?.userTurns ?? []);
       if (replay?.messages.length) {
         this.replayPrefix = new AntigravityReplayPrefix(replay.messages, this.storedCompactions);
       }
@@ -1242,6 +1246,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
           LOAD_TIMEOUT_MS,
         );
       } finally {
+        this.emitReplayedInputs(this.replayTurns.rest());
+        this.replayTurns = undefined;
         this.flushAssistant();
         this.closePendingImageGenerations("completed");
         this.emitReplayedCompactionsUpTo(this.replayedUserTurns);
@@ -2751,22 +2757,19 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       }
       case "user_message_chunk": {
         // Only `session/load` replays user turns.
-        this.flushAssistant();
-        this.closePendingImageGenerations("completed");
-        if (this.replaying && this.replayedUserTurns > 0) {
-          this.emitReplayedCompactionsUpTo(this.replayedUserTurns);
-        }
         const text = isRecord(update.content) ? stringOr(update.content.text) : "";
-        if (text) {
-          this.replayedUserTurns++;
-          this.userTurnCount = this.replayedUserTurns;
-          // Without an id, two identical prompts would be merged into one.
-          this.emitMessage({
-            type: "user_input",
-            text: stripWorkerPolicy(text),
-            userMessageUuid: `antigravity:replay:${this.replayedUserTurns}`,
-          });
+        if (!text) {
+          this.flushAssistant();
+          this.closePendingImageGenerations("completed");
+          return;
         }
+        const stored = this.replayTurns?.beforeUser();
+        const written = stripWorkerPolicy(text);
+        // Only the worker policy: images or files were sent without a text.
+        this.emitReplayedInputs([
+          ...(stored?.missing ?? []),
+          written.trim() ? written : stored?.label || written,
+        ]);
         return;
       }
       case "tool_call":
@@ -2893,6 +2896,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       }
     }
     if (!call) {
+      this.emitReplayedInputs(this.replayTurns?.beforeTool() ?? []);
       this.flushAssistant();
       const kind = stringOr(update.kind, "other");
       const title = stringOr(update.title);
@@ -3712,6 +3716,9 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   // the intervening tool calls. Only chunks of the same message belong together.
   private beginAssistantChunk(update: Record<string, unknown>): void {
     const id = stringOr(update.messageId);
+    this.emitReplayedInputs(
+      this.replayTurns?.beforeReply(id, update.sessionUpdate === "agent_message_chunk") ?? [],
+    );
     if (!id) return; // Older servers use only user/tool boundaries.
     if (this.bufferedMessageId && this.bufferedMessageId !== id) {
       this.flushAssistant();
@@ -3843,6 +3850,24 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       sessionId: this._sessionId ?? undefined,
     });
     this.emitSettings();
+  }
+
+  private emitReplayedInputs(texts: string[]): void {
+    for (const text of texts) {
+      this.flushAssistant();
+      this.closePendingImageGenerations("completed");
+      if (this.replaying && this.replayedUserTurns > 0) {
+        this.emitReplayedCompactionsUpTo(this.replayedUserTurns);
+      }
+      this.replayedUserTurns++;
+      this.userTurnCount = this.replayedUserTurns;
+      // Without an id, two identical prompts would be merged into one.
+      this.emitMessage({
+        type: "user_input",
+        text,
+        userMessageUuid: `antigravity:replay:${this.replayedUserTurns}`,
+      });
+    }
   }
 
   private emitReplayedCompactionsUpTo(turn: number): void {

@@ -25,6 +25,7 @@ Bridge のPCに保存し、そのパスをメッセージに書き足す。中�
   「What is in this image?」などの既定文を付ける。古い Bridge に空の本文を送ると、Codex が次の入力を受け付けなくなる。
 - 履歴では、画像だけのメッセージの本文が `[Image attached]` になることがある。アプリは画像を表示できればこれを出さない。
 - Copilot は再開時に、画像だけのメッセージを空のテキストとしてリプレイする。Bridge はこれを `[Image attached]` として履歴に残す。
+- Antigravity は再開時に、本文のないメッセージを何もリプレイしない。Bridge は `agy` の表示用ログから位置と添付の種類を補う（[詳細](antigravity-acp-integration.md)）。
 
 ## 保存場所と期限
 

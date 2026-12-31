@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { prependWorkerPolicy } from "./workers/worker-policy.js";
 import {
   AcpTransport,
   AntigravityProcess,
@@ -431,6 +432,80 @@ describe("AntigravityProcess compacted replay", () => {
       rmSync(dir, { force: true, recursive: true });
     }
   }
+
+  // As agy 1.6.6 does: nothing at all is replayed for a message without a text.
+  const wrapped = (text: string) => `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n</ADDITIONAL_METADATA>`;
+  const png = { mime_type: "image/png", uri: "/brain/.user_uploaded/a.png" };
+  const pdf = { mime_type: "application/pdf", uri: "/brain/.user_uploaded/plan.pdf" };
+  const steps = (rows: object[]) => rows.map((row, step_index) => ({ ...row, step_index }));
+  const toolChunk = (toolCallId: string) => ({
+    sessionUpdate: "tool_call", toolCallId, name: "run_command", kind: "execute", title: "ls",
+    status: "completed", rawInput: { CommandLine: "ls" }, content: [],
+  });
+  const outline = (messages: any[]) => messages.flatMap((m) =>
+    m.type === "user_input" ? [`user: ${m.text}`]
+      : m.type === "context_compaction" ? ["compaction"]
+      : m.type === "assistant" ? m.message.content.map((c: any) => c.type === "text" ? c.text : c.type)
+      : []);
+
+  it("puts messages without a text back in their places", async () => {
+    const call = { name: "run_command", args: { CommandLine: "ls" } };
+    const messages = await replay(steps([
+      { type: "USER_INPUT", content: wrapped("again") }, // 0
+      { type: "PLANNER_RESPONSE", tool_calls: [call] }, // 1
+      { type: "GENERIC", content: "" }, // 2
+      { type: "PLANNER_RESPONSE", content: "first" }, // 3
+      { type: "USER_INPUT", content: wrapped(""), media: [png] }, // 4
+      { type: "PLANNER_RESPONSE", tool_calls: [call] }, // 5
+      { type: "GENERIC", content: "" }, // 6
+      { type: "PLANNER_RESPONSE", content: "second" }, // 7
+      { type: "USER_INPUT", content: wrapped(""), media: [png, png] }, // 8
+      { type: "PLANNER_RESPONSE", content: "third" }, // 9
+      { type: "USER_INPUT", content: wrapped(""), media: [pdf] }, // 10, no reply
+      { type: "USER_INPUT", content: wrapped("again"), media: [png] }, // 11
+      { type: "PLANNER_RESPONSE", content: "fourth" }, // 12
+      { type: "USER_INPUT", content: wrapped(""), media: [png] }, // 13, no reply
+    ]), [
+      user, toolChunk("t1"), reply("step-3", "first"),
+      toolChunk("t2"), reply("step-7", "second"), reply("step-9", "\n\nthird"),
+      user, reply("step-12", "fourth"),
+    ]);
+    // The stored compaction comes after the second message, also when that has no text.
+    expect(outline(messages)).toEqual([
+      "user: again", "tool_use", "first",
+      "user: [Image attached]", "tool_use", "second", "compaction",
+      "user: [Image attached x2]", "third",
+      "user: [Attached: plan.pdf]",
+      "user: again", "fourth",
+      "user: [Image attached]",
+    ]);
+    const ids = messages.filter((m) => m.type === "user_input").map((m: any) => m.userMessageUuid);
+    expect(ids).toEqual([1, 2, 3, 4, 5, 6].map((n) => `antigravity:replay:${n}`));
+  });
+
+  it("restores a message without a text from before a checkpoint", async () => {
+    const messages = await replay(steps([
+      { type: "USER_INPUT", content: wrapped("again") },
+      { type: "PLANNER_RESPONSE", content: "first", tool_calls: [{ name: "run_command", id: "cmd", args: { CommandLine: "pwd" } }] },
+      { type: "GENERIC", content: "/workspace" },
+      { type: "USER_INPUT", content: wrapped(""), media: [png] },
+      { type: "PLANNER_RESPONSE", content: "second" },
+      { type: "CHECKPOINT", content: "summary" },
+      { type: "PLANNER_RESPONSE", content: "third" },
+    ]), [user, reply("step-1", "first"), reply("step-4", "second"), reply("step-6", "third")]);
+    expect(outline(messages)).toEqual([
+      "user: again", "first", "tool_use", "user: [Image attached]", "second", "compaction", "third",
+    ]);
+  });
+
+  it("names an image that was sent with only the worker policy", async () => {
+    const policy = prependWorkerPolicy("Prefer small steps.", "");
+    const messages = await replay(steps([
+      { type: "USER_INPUT", content: wrapped(policy), media: [png] },
+      { type: "PLANNER_RESPONSE", content: "first" },
+    ]), [{ ...user, content: { type: "text", text: policy } }, reply("step-1", "first")]);
+    expect(outline(messages)).toEqual(["user: [Image attached]", "first"]);
+  });
 
   it.each([
     { checkpoint: true, role: "illustrator", repeated: false, matched: true },
