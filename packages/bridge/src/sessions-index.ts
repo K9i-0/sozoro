@@ -500,7 +500,8 @@ function isSystemInjectedText(text: string): boolean {
     RE_INTERRUPT_MARKER.test(normalized) ||
     normalized.startsWith("Base directory for this skill:") ||
     // Where Claude Code stored the image of the message before.
-    normalized.startsWith("[Image: source: ")
+    (normalized.startsWith("[Image: source: ") &&
+      normalized.split("\n").every((line) => /^\[Image: source: .*\]$/.test(line.trim())))
   );
 }
 
@@ -1884,11 +1885,11 @@ function parseCodexSessionJsonl(raw: string, fallbackSessionId: string): CodexSe
         typeof payload.message === "string"
       ) {
         hasMessages = true;
-        // Empty with only images: the prompt is then in the response item.
-        if (payload.message.trim()) {
-          if (!firstPrompt) firstPrompt = payload.message;
-          lastPrompt = payload.message;
-        }
+        const images = [payload.images, payload.local_images]
+          .reduce<number>((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0);
+        const prompt = payload.message.trim() || !images ? payload.message : imagePlaceholder(images);
+        if (!firstPrompt) firstPrompt = prompt;
+        lastPrompt = prompt;
       } else if (
         payload?.type === "agent_message"
         && typeof payload.message === "string"
