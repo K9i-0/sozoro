@@ -2739,7 +2739,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   };
 
   static final _modelErrors = RegExp(
-    r'^set_(codex_model|[a-z]+_settings)_(rejected|unsupported)$',
+    r'^set_[a-z]+_(model|settings)_(rejected|unsupported)$',
   );
 
   /// Switch the model of the session. False unless the Bridge confirms it.
