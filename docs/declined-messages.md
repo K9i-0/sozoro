@@ -36,7 +36,8 @@ Switch model sends the message only after the Bridge has confirmed the new model
 agree to stopping work, the model changes only after that.
 
 The buttons go away with the next message of the user, because sending the declined one again would
-remove it. The app checks this once more right before it sends.
+remove it. The app checks this once more right before it sends. An edited text that could not be sent
+goes to the composer.
 
 ## Limits
 

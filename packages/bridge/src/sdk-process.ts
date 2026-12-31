@@ -1997,7 +1997,16 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         SETTINGS_CHANGE_TIMEOUT_MS,
       );
     });
-    await Promise.race([this.settingsChange, late]).finally(() => clearTimeout(timer));
+    try {
+      let change: Promise<unknown>;
+      do {
+        change = this.settingsChange;
+        await Promise.race([change, late]);
+        // Another change may have started meanwhile.
+      } while (change !== this.settingsChange);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async applySettings(next: ClaudeSessionSettings): Promise<ClaudeSessionSettings> {

@@ -863,6 +863,29 @@ describe("SdkProcess settings", () => {
     expect(proc.settings.model).toBe("sonnet");
   });
 
+  it("waits also for a change that starts during the wait", async () => {
+    const proc = new SdkProcess();
+    const confirm: Array<() => void> = [];
+    (proc as any).queryInstance = {
+      setModel: () => new Promise<void>((resolve) => confirm.push(resolve)),
+    };
+    const first = proc.updateSettings({ model: "opus" });
+    let settled = false;
+    const wait = proc.settingsSettled().then(() => {
+      settled = true;
+    });
+    const second = proc.updateSettings({ model: "sonnet" });
+
+    confirm[0]();
+    await first;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    confirm[1]();
+    await second;
+    await wait;
+    expect(proc.settings.model).toBe("sonnet");
+  });
+
   it("does not wait for ever for a change to be confirmed", async () => {
     vi.useFakeTimers();
     try {

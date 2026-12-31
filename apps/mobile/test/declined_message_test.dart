@@ -231,15 +231,44 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
+  testWidgets('waits on when another setting cannot be changed', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tap(tester, model);
+    await tap(tester, find.byKey(const ValueKey('pick_model_haiku')));
+    await receive(
+      tester,
+      const ErrorMessage(
+        message: 'No such mode',
+        errorCode: 'set_permission_mode_rejected',
+      ),
+    );
+    expect(notSent, findsNothing);
+    await settings(tester);
+    expect(bridge.sent('edit_message').single['text'], 'Do it');
+  });
+
   testWidgets('keeps what was said while the message was edited', (
     tester,
   ) async {
     await pump(tester);
+    final returned = <String>[];
+    final sub = chat.retractedInputs.listen(
+      (input) => returned.add(input.text),
+    );
+    addTearDown(sub.cancel);
     await tap(tester, edit);
+    await tester.enterText(
+      find.byKey(const ValueKey('declined_edit_field')),
+      'Do that',
+    );
     await userMessage(tester, 'From another device', 'u3');
     await tap(tester, find.byKey(const ValueKey('declined_send_button')));
     expect(bridge.sent('edit_message'), isEmpty);
     expect(notSent, findsOneWidget);
+    // For the composer.
+    expect(returned, ['Do that']);
     await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
@@ -265,6 +294,8 @@ void main() {
     await tap(tester, handOff);
     await tap(tester, find.byKey(const ValueKey('declined_handoff_codex')));
     expect(find.text('Do it'), findsOneWidget);
+    showCard.value = false;
+    await tester.pumpAndSettle();
     await tap(tester, find.byKey(const ValueKey('handoff_confirm_button')));
     final sent = bridge.sent('handoff_session').single;
     expect(sent['targetProvider'], 'codex');

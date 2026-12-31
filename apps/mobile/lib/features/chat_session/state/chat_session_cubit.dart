@@ -2061,6 +2061,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   Stream<InputRetractedMessage> get retractedInputs =>
       _retractedInputsController.stream;
 
+  /// Puts [text] that could not be sent into the composer.
+  void returnToComposer(String text) =>
+      _retractedInputsController.add(InputRetractedMessage(text: text));
+
   final _promptHistoryRequestsController = StreamController<void>.broadcast();
 
   /// Requests from a keyboard shortcut to open (or close) the composer's
@@ -2734,6 +2738,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     'antigravity_settings',
   };
 
+  static final _modelErrors = RegExp(
+    r'^set_(codex_model|[a-z]+_settings)_(rejected|unsupported)$',
+  );
+
   /// Switch the model of the session. False unless the Bridge confirms it.
   Future<bool> switchModel(String model) async {
     final wanted = isCodex ? sanitizeCodexModelName(model) : model;
@@ -2741,10 +2749,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         .messagesForSession(sessionId)
         .where(
           (message) => switch (message) {
-            ErrorMessage(:final errorCode?) =>
-              errorCode.startsWith('set_') &&
-                  (errorCode.endsWith('_rejected') ||
-                      errorCode.endsWith('_unsupported')),
+            ErrorMessage(:final errorCode?) => _modelErrors.hasMatch(errorCode),
             // The settings are also sent for other reasons, with the old model.
             SystemMessage(:final subtype, :final acpSettings) =>
               _modelReplies.contains(subtype) &&

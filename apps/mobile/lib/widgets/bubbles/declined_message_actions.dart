@@ -84,7 +84,7 @@ class DeclinedMessageActions extends StatelessWidget {
     final screen = Scaffold.of(context).context;
     final text = await _confirm(screen, cubit, entry.text);
     if (text == null || !screen.mounted) return;
-    await _resend(screen, cubit, text);
+    await _resend(screen, cubit, entry, text);
   }
 
   Future<void> _switchModel(
@@ -103,13 +103,13 @@ class DeclinedMessageActions extends StatelessWidget {
         cubit.declinedMessage(refusal) != null &&
         await cubit.switchModel(model);
     if (!screen.mounted || cubit.isClosed) return;
-    if (!switched) return _showNotSent(screen);
+    if (!switched) return _notSent(screen, cubit, entry, text);
     // Work may have started before the model was changed.
     if (!agreed && cubit.resendStopsWork) {
       text = await _confirm(screen, cubit, text);
       if (text == null) return;
     }
-    if (screen.mounted) await _resend(screen, cubit, text);
+    if (screen.mounted) await _resend(screen, cubit, entry, text);
   }
 
   /// The text to send, from a dialog that also says whether sending it stops
@@ -134,15 +134,26 @@ class DeclinedMessageActions extends StatelessWidget {
   Future<void> _resend(
     BuildContext screen,
     ChatSessionCubit cubit,
+    UserChatEntry entry,
     String text,
   ) async {
     final sent = await cubit.resendDeclined(refusal, text);
-    if (!sent && screen.mounted && !cubit.isClosed) _showNotSent(screen);
+    if (!sent && screen.mounted && !cubit.isClosed) {
+      _notSent(screen, cubit, entry, text);
+    }
   }
 
-  void _showNotSent(BuildContext screen) =>
-      AppToast.of(screen)
-          .show(AppLocalizations.of(screen).declinedMessageNotSent);
+  void _notSent(
+    BuildContext screen,
+    ChatSessionCubit cubit,
+    UserChatEntry entry,
+    String text,
+  ) {
+    // The dialog is closed, so what was written there would be lost.
+    if (text != entry.text) cubit.returnToComposer(text);
+    AppToast.of(screen)
+        .show(AppLocalizations.of(screen).declinedMessageNotSent);
+  }
 
   Future<void> _handOff(
     BuildContext context,
@@ -150,6 +161,7 @@ class DeclinedMessageActions extends StatelessWidget {
     UserChatEntry entry,
     List<Provider> targets,
   ) async {
+    final screen = Scaffold.of(context).context;
     Provider? target = targets.length == 1 ? targets.single : null;
     if (target == null) {
       await showModelPicker<Provider>(
@@ -164,9 +176,9 @@ class DeclinedMessageActions extends StatelessWidget {
       );
     }
     final chosen = target;
-    if (chosen == null || !context.mounted) return;
+    if (chosen == null || !screen.mounted || cubit.isClosed) return;
     await handoffSessionFromScreen(
-      context,
+      screen,
       sessionId: cubit.sessionId,
       source: cubit.effectiveProvider,
       target: chosen,
