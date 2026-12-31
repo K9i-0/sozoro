@@ -215,6 +215,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "get_subagent_transcript";
+      from: "ClientMessage.getSubagentTranscript";
+      always: "requestId" | "sessionId" | "type";
+      sometimes: "agentId" | "beforeIndex" | "limit" | "toolUseId";
+    }
+  | {
       type: "get_token_usage";
       from: "ClientMessage.getTokenUsage";
       always: "type";

@@ -277,6 +277,12 @@ export interface MediaAttachmentSummary {
   size?: number;
 }
 
+/** Names a sub-agent by its own id, or by the tool call that started it. */
+export interface SubagentRef {
+  agentId?: string;
+  toolUseId?: string;
+}
+
 export type ClientMessage =
   | BotRequest
   | {
@@ -496,6 +502,21 @@ export type ClientMessage =
       beforeIndex?: number;
       /** First page only: end the page at the latest compaction boundary. */
       untilLatestCompaction?: boolean;
+      limit?: number;
+    }
+  | {
+      /**
+       * Read-only conversation of a sub-agent, paged like
+       * `get_session_transcript` and answered with `session_transcript`.
+       */
+      type: "get_subagent_transcript";
+      sessionId: string;
+      requestId: string;
+      /** The sub-agent's own id, such as the `taskId` of a background task. */
+      agentId?: string;
+      /** The tool call that started it. One of the two is required. */
+      toolUseId?: string;
+      beforeIndex?: number;
       limit?: number;
     }
   | { type: "get_session_context"; sessionId: string }
@@ -3401,7 +3422,12 @@ export function parseClientMessage(data: string): ClientMessage | null {
       case "get_recording":
         if (typeof msg.sessionId !== "string") return null;
         break;
+      case "get_subagent_transcript":
       case "get_session_transcript":
+        if (msg.type === "get_subagent_transcript") {
+          const ids = [msg.agentId, msg.toolUseId].filter((id) => id !== undefined);
+          if (ids.length !== 1 || typeof ids[0] !== "string" || !ids[0]) return null;
+        }
         if (typeof msg.sessionId !== "string") return null;
         if (typeof msg.requestId !== "string") return null;
         if (

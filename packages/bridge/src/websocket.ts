@@ -298,6 +298,7 @@ import {
 import {
   handleGetHistory,
   handleGetSessionTranscript,
+  handleGetSubagentTranscript,
   handleGetSessionContext,
   handleGetHistoryDelta,
   handleListGallery,
@@ -1863,6 +1864,10 @@ export class BridgeWebSocketServer {
 
       case "get_session_transcript":
         await handleGetSessionTranscript(this, msg, ws);
+        break;
+
+      case "get_subagent_transcript":
+        await handleGetSubagentTranscript(this, msg, ws);
         break;
 
       case "get_session_context":

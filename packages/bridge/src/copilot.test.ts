@@ -896,6 +896,334 @@ describe("turns", () => {
     expect(of("result")[0]).toMatchObject({ result: "Both are fine" });
   });
 
+  describe("sub-agent conversations", () => {
+    const from = (agentId: string) => ({ _meta: { "github.com/copilot": { agentId } } });
+    const start = (id: string, mode: string, prompt = `Do ${id}`) => ({
+      sessionUpdate: "tool_call", toolCallId: id, title: "Look around", kind: "other", status: "pending",
+      rawInput: { description: "Look around", prompt, agent_type: "explore", name: id, mode },
+    });
+    const done = (id: string, content: string) => ({
+      sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", rawOutput: { content },
+    });
+    const says = (agentId: string, text: string, messageId = "m1") => ({
+      sessionUpdate: "agent_message_chunk", content: { type: "text", text }, messageId, ...from(agentId),
+    });
+    const inBackground = (agentId: string) =>
+      `Agent started in background with agent_id: ${agentId}. You'll be notified when it completes.`;
+    const words = (rows?: Json[]) => rows?.map(({ role, content }) =>
+      `${role}: ${typeof content === "string" ? content : content[0].text ?? content[0].name}`);
+
+    it("keeps each conversation, in the order things happened", async () => {
+      const { agent, proc, of } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "background"));
+      agent.update(done("t1", inBackground("a-1")));
+      agent.update(start("t2", "background"));
+      agent.update(done("t2", inBackground("a-2")));
+      // The main agent's open text holds back the call in the main chat only.
+      agent.say("Waiting", "main");
+      agent.update({
+        sessionUpdate: "tool_call", toolCallId: "c1", title: "echo hello", kind: "execute", status: "pending",
+        rawInput: { command: "echo hello" }, ...from("a-1"),
+      });
+      agent.update(says("a-2", "Second"));
+      agent.update({ ...done("c1", "hello"), ...from("a-1") });
+      agent.update(says("a-1", "It said "));
+      agent.update(says("a-1", "hello"));
+
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual([
+        "user: Do t1", "assistant: Bash", "tool_result: hello", "assistant: It said hello",
+      ]);
+      expect(words(proc.subagentTranscript({ agentId: "a-2" }))).toEqual(["user: Do t2", "assistant: Second"]);
+      expect(proc.subagentTranscript({ agentId: "other" })).toBeUndefined();
+      expect(proc.subagentTranscript({ toolUseId: "c1" })).toBeUndefined();
+      expect(of("assistant")[0].message.content[0]).toMatchObject({
+        name: "Agent", input: { description: "Look around", agent_type: "explore" },
+      });
+    });
+
+    it("knows the only agent Copilot waits for while it works", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      expect(proc.subagentTranscript({ toolUseId: "t1" })).toBeUndefined();
+      agent.update(says("a-1", "Working"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: Working"]);
+    });
+
+    it("takes a guess back when another agent could be it, and lets the answer decide", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update(says("nested", "Looking"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: Looking"]);
+      agent.update(says("a-1", "First"));
+      expect(proc.subagentTranscript({ toolUseId: "t1" })).toBeUndefined();
+      expect(words(proc.subagentTranscript({ agentId: "nested" }))).toEqual(["assistant: Looking"]);
+      agent.update(done("t1", "First"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: First"]);
+    });
+
+    it("corrects guesses that an answer proves wrong", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update(says("nested", "Looking"));
+      agent.update(start("t2", "sync"));
+      agent.update(says("a-1", "First"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t2" }))).toEqual(["user: Do t2", "assistant: First"]);
+      agent.update(done("t1", "First"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: First"]);
+      expect(proc.subagentTranscript({ toolUseId: "t2" })).toBeUndefined();
+    });
+
+    it("keeps an agent while it starts others", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update(says("a-1", "Working"));
+      agent.update({ ...start("t2", "sync"), ...from("a-1") });
+      agent.update(says("a-2", "Helping"));
+      agent.update({ ...start("t3", "background"), ...from("a-1") });
+      agent.update({ ...done("t3", inBackground("a-3")), ...from("a-1") });
+      agent.update(says("a-3", "Beside"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))!.slice(0, 2)).toEqual(["user: Do t1", "assistant: Working"]);
+      expect(words(proc.subagentTranscript({ toolUseId: "t2" }))).toEqual(["user: Do t2", "assistant: Helping"]);
+      expect(words(proc.subagentTranscript({ toolUseId: "t3" }))).toEqual(["user: Do t3", "assistant: Beside"]);
+    });
+
+    it("knows an agent whose first act is to start another", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update({ ...start("t2", "sync"), ...from("a-1") });
+      agent.update(says("a-2", "Helping"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: Agent"]);
+      expect(words(proc.subagentTranscript({ toolUseId: "t2" }))).toEqual(["user: Do t2", "assistant: Helping"]);
+    });
+
+    it("does not take a forgotten agent that still writes for a new one", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      for (let i = 0; i < 100; i++) {
+        agent.update(start(`t${i}`, "background"));
+        agent.update(done(`t${i}`, inBackground(`a-${i}`)));
+      }
+      agent.update(start("last", "sync"));
+      agent.update(says("a-0", "Still here"));
+      expect(proc.subagentTranscript({ toolUseId: "last" })).toBeUndefined();
+      expect(proc.subagentTranscript({ agentId: "a-0" })).toBeUndefined();
+      agent.update(says("a-last", "Mine"));
+      expect(words(proc.subagentTranscript({ toolUseId: "last" }))).toEqual(["user: Do last", "assistant: Mine"]);
+    });
+
+    it("does not give the agent of a forgotten call to another one", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update(start("t2", "sync"));
+      agent.update(says("a-1", "First"));
+      agent.update(done("t1", "Something else"));
+      for (let i = 0; i < 99; i++) {
+        agent.update(start(`b${i}`, "background"));
+        agent.update(done(`b${i}`, inBackground(`b-${i}`)));
+      }
+      expect(proc.subagentTranscript({ toolUseId: "t2" })).toBeUndefined();
+    });
+
+    it("does not wait for the calls of a cancelled turn", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("bg", "background"));
+      agent.update(done("bg", inBackground("a-bg")));
+      agent.update(start("t1", "sync"));
+      agent.update({ ...start("t2", "sync"), ...from("a-1") });
+      agent.update({ ...start("t3", "sync"), ...from("a-bg") });
+      proc.interrupt();
+      agent.endTurn({ stopReason: "cancelled" });
+      await flush();
+      // The background agent goes on, and so does its call.
+      agent.update(says("a-3", "Helping"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t3" }))).toEqual(["user: Do t3", "assistant: Helping"]);
+      proc.sendInput("again");
+      agent.update(start("t4", "sync"));
+      agent.update(says("a-4", "Working"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t4" }))).toEqual(["user: Do t4", "assistant: Working"]);
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: Agent"]);
+      expect(proc.subagentTranscript({ toolUseId: "t2" })).toBeUndefined();
+    });
+
+    it("ends the calls of agents it could not tell apart when a turn is cancelled", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("bg", "background"));
+      agent.update(done("bg", inBackground("a-bg")));
+      agent.update({ ...start("b1", "sync"), ...from("a-bg") });
+      agent.update({ ...start("b2", "sync"), ...from("a-bg") });
+      agent.update({ ...start("b3", "sync"), ...from("a-b1") });
+      agent.update({ ...start("b4", "sync"), ...from("a-b2") });
+      proc.interrupt();
+      agent.endTurn({ stopReason: "cancelled" });
+      await flush();
+      // They work for the one in the background.
+      agent.update({ ...done("b3", "Third"), ...from("a-b1") });
+      agent.update({ ...done("b4", "Fourth"), ...from("a-b2") });
+      agent.update(says("a-b1", "First"));
+      agent.update({ ...done("b1", "First"), ...from("a-bg") });
+      agent.update({ ...done("b2", "Nothing"), ...from("a-bg") });
+      expect(words(proc.subagentTranscript({ toolUseId: "b1" }))).toEqual([
+        "user: Do b1", "assistant: Agent", "tool_result: Third", "assistant: First",
+      ]);
+
+      proc.sendInput("two");
+      agent.update(start("t1", "sync"));
+      agent.update(start("t2", "sync"));
+      agent.update({ ...start("t3", "sync"), ...from("a-2") });
+      agent.update(start("never", "background"));
+      proc.interrupt();
+      agent.endTurn({ stopReason: "cancelled" });
+      await flush();
+      proc.sendInput("three");
+      agent.update(start("t4", "sync"));
+      agent.update(says("a-4", "Working"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t4" }))).toEqual(["user: Do t4", "assistant: Working"]);
+    });
+
+    it("does not keep a cancelled call for a background agent that has its own", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("bg", "background"));
+      agent.update(done("bg", inBackground("a-bg")));
+      agent.update({ ...start("b1", "sync"), ...from("a-bg") });
+      agent.update(says("a-b1", "Beside"));
+      agent.update(start("t1", "sync"));
+      agent.update(start("t2", "sync"));
+      agent.update({ ...start("t3", "sync"), ...from("a-2") });
+      proc.interrupt();
+      agent.endTurn({ stopReason: "cancelled" });
+      await flush();
+      agent.update(says("a-b1", "Done"));
+      agent.update({ ...done("b1", "Done"), ...from("a-bg") });
+      proc.sendInput("again");
+      agent.update(start("t4", "sync"));
+      agent.update(says("a-4", "Working"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t4" }))).toEqual(["user: Do t4", "assistant: Working"]);
+    });
+
+    it("does not guess between several, and tells them apart by their answers", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update(start("t2", "sync"));
+      agent.update(says("a-2", "Second"));
+      agent.update(says("a-1", "First"));
+      expect(proc.subagentTranscript({ toolUseId: "t1" })).toBeUndefined();
+      agent.update(done("t1", "First"));
+      // Only one is left for the other call.
+      expect(words(proc.subagentTranscript({ toolUseId: "t2" }))).toEqual(["user: Do t2", "assistant: Second"]);
+      agent.update(done("t2", "Second"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: First"]);
+      expect(words(proc.subagentTranscript({ toolUseId: "t2" }))).toEqual(["user: Do t2", "assistant: Second"]);
+    });
+
+    it("has nothing to show when equal answers leave it open which is which", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update(start("t2", "sync"));
+      agent.update(says("a-2", "Done"));
+      agent.update(says("a-1", "Done"));
+      agent.update(done("t1", "Done"));
+      expect(proc.subagentTranscript({ toolUseId: "t1" })).toBeUndefined();
+    });
+
+    it("does not take another agent's answer for an empty one", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      agent.update(start("t2", "sync"));
+      agent.update(says("a-2", "Done"));
+      agent.update(done("t1", ""));
+      expect(proc.subagentTranscript({ toolUseId: "t1" })).toBeUndefined();
+    });
+
+    it("does not take an agent from before the call for its own", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(says("early", "Done"));
+      agent.update(start("t1", "sync"));
+      agent.update(says("a-1", "Done"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: Done"]);
+      agent.update(done("t1", "Done"));
+      agent.update(start("t2", "sync"));
+      agent.update(done("t2", "Done"));
+      expect(proc.subagentTranscript({ toolUseId: "t2" })).toBeUndefined();
+    });
+
+    it("forgets the oldest of many sub-agents", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      for (let i = 0; i <= 100; i++) {
+        agent.update(start(`t${i}`, "background"));
+        agent.update(done(`t${i}`, inBackground(`a-${i}`)));
+      }
+      expect(proc.subagentTranscript({ toolUseId: "t0" })).toBeUndefined();
+      expect(proc.subagentTranscript({ agentId: "a-0" })).toBeUndefined();
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1"]);
+      expect(words(proc.subagentTranscript({ toolUseId: "t100" }))).toEqual(["user: Do t100"]);
+    });
+
+    it("does not take what is left for a call when another candidate is forgotten", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t0", "sync"));
+      agent.update(says("a-x", "One"));
+      agent.update(says("a-y", "Two"));
+      agent.update(done("t0", ""));
+      expect(proc.subagentTranscript({ toolUseId: "t0" })).toBeUndefined();
+      for (let i = 1; i <= 99; i++) {
+        agent.update(start(`t${i}`, "background"));
+        agent.update(done(`t${i}`, inBackground(`a-${i}`)));
+      }
+      expect(proc.subagentTranscript({ agentId: "a-x" })).toBeUndefined();
+      expect(words(proc.subagentTranscript({ agentId: "a-y" }))).toEqual(["assistant: Two"]);
+      expect(proc.subagentTranscript({ toolUseId: "t0" })).toBeUndefined();
+    });
+
+    it("has the conversations of a resumed session", async () => {
+      const agent = new FakeCopilot();
+      agent.replay = [start("t1", "sync"), says("a-1", "First"), done("t1", "First")];
+      const { proc } = await started({ sessionId: "s1" }, agent);
+      expect(words(proc.subagentTranscript({ toolUseId: "t1" }))).toEqual(["user: Do t1", "assistant: First"]);
+    });
+
+    it("does not wait for calls that were cancelled before a resumed session was stored", async () => {
+      const agent = new FakeCopilot();
+      const user = (text: string) => ({ sessionUpdate: "user_message_chunk", content: { type: "text", text } });
+      agent.replay = [
+        user("one"), start("t1", "sync"),
+        user("two"), start("t2", "sync"), says("a-2", "Second"), start("t3", "sync"),
+      ];
+      const { proc } = await started({ sessionId: "s1" }, agent);
+      expect(words(proc.subagentTranscript({ toolUseId: "t2" }))).toEqual(["user: Do t2", "assistant: Second"]);
+      proc.sendInput("three");
+      agent.update(start("t4", "sync"));
+      agent.update(says("a-4", "Working"));
+      expect(words(proc.subagentTranscript({ toolUseId: "t4" }))).toEqual(["user: Do t4", "assistant: Working"]);
+    });
+
+    it("drops the oldest rows of a long conversation, but not its prompt", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t1", "sync"));
+      for (let i = 0; i < 1100; i++) agent.update(says("a-1", `Line ${i}`, `m${i}`));
+      const rows = words(proc.subagentTranscript({ toolUseId: "t1" }))!;
+      // The prompt, 1,000 rows, and the one being written.
+      expect(rows).toHaveLength(1002);
+      expect([rows[0], rows[1], rows.at(-1)]).toEqual(["user: Do t1", "assistant: Line 99", "assistant: Line 1099"]);
+    });
+  });
+
   it("shows a sub-agent's call before asking to approve it", async () => {
     const { agent, proc, messages } = await started();
     const toolCall = { toolCallId: "t1", title: "Run ls", kind: "execute", rawInput: { command: "ls" } };

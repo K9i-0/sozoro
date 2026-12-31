@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/chat_display_filter.dart';
 import '../../models/messages.dart';
+import '../../models/subagent_ref.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../services/bridge_service.dart';
 import '../../widgets/indexed_scroll_controller.dart';
@@ -17,6 +18,7 @@ import '../../widgets/message_bubble.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../chat_session/lite_mode_projection.dart';
 import '../chat_session/permission_transcript.dart';
+import '../chat_session/state/chat_session_cubit.dart';
 import '../chat_session/widgets/chat_message_list.dart'
     show
         intermediateResultEntryIndices,
@@ -54,6 +56,7 @@ void openSessionTranscript(
   final bridge = context.read<BridgeService>();
   final effectiveFileListCubit =
       fileListCubit ?? context.read<FileListCubit?>();
+  final chat = context.read<ChatSessionCubit?>();
   final effectiveMediaFeedback =
       mediaFeedbackBinding ?? MediaFeedbackBinding.maybeOf(context);
   Navigator.of(context).push(
@@ -82,6 +85,7 @@ void openSessionTranscript(
                 send: bridge.send,
                 sessionId: sessionId,
                 untilLatestCompaction: untilLatestCompaction,
+                chat: chat,
               )..load(),
             ),
             if (effectiveFileListCubit != null)
@@ -90,6 +94,43 @@ void openSessionTranscript(
           child: screen,
         );
       },
+    ),
+  );
+}
+
+/// Opens the read-only conversation of a sub-agent of [session].
+void openSubagentTranscript(
+  BuildContext context, {
+  required ChatSessionCubit session,
+  required SubagentRef subagent,
+}) {
+  final bridge = context.read<BridgeService>();
+  final fileListCubit = context.read<FileListCubit?>();
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => MultiBlocProvider(
+        providers: [
+          BlocProvider(
+            create: (_) => SessionTranscriptCubit(
+              messages: bridge.messages,
+              send: bridge.send,
+              sessionId: session.sessionId,
+              untilLatestCompaction: false,
+              chat: session,
+              subagent: subagent,
+              isWorking: () => session.mayRunSubagents,
+            )..load(),
+          ),
+          if (fileListCubit != null)
+            BlocProvider<FileListCubit>.value(value: fileListCubit),
+        ],
+        child: SessionTranscriptScreen(
+          httpBaseUrl: bridge.httpBaseUrl,
+          isCodex: session.isCodex,
+          liteMode: false,
+          projectPath: session.state.projectPath,
+        ),
+      ),
     ),
   );
 }
@@ -121,9 +162,27 @@ class SessionTranscriptScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = resolveStandalonePaneChrome(context);
+    final l = AppLocalizations.of(context);
+    final cubit = context.read<SessionTranscriptCubit>();
+    final subagent = cubit.subagent;
     return Scaffold(
       appBar: chrome.wrapAppBar(
-        AppBar(title: Text(AppLocalizations.of(context).transcriptTitle)),
+        AppBar(
+          title: Text(
+            subagent == null
+                ? l.transcriptTitle
+                : subagent.title ?? l.subagentTitle,
+          ),
+          actions: [
+            if (subagent != null)
+              IconButton(
+                key: const ValueKey('subagent_refresh_button'),
+                icon: const Icon(Icons.refresh),
+                tooltip: l.refresh,
+                onPressed: cubit.refresh,
+              ),
+          ],
+        ),
       ),
       body: BlocBuilder<SessionTranscriptCubit, SessionTranscriptState>(
         builder: (context, state) => switch (state.status) {
@@ -132,10 +191,17 @@ class SessionTranscriptScreen extends StatelessWidget {
           ),
           SessionTranscriptStatus.failed => _TranscriptMessage(
             text: AppLocalizations.of(context).transcriptLoadFailed,
+            task: subagent?.task,
             onRetry: context.read<SessionTranscriptCubit>().load,
           ),
           SessionTranscriptStatus.bridgeUpdateRequired => _TranscriptMessage(
-            text: AppLocalizations.of(context).transcriptBridgeUpdate,
+            text: subagent == null
+                ? l.transcriptBridgeUpdate
+                : l.subagentBridgeUpdate,
+          ),
+          SessionTranscriptStatus.subagentNotFound => _TranscriptMessage(
+            text: l.subagentNotFound,
+            task: subagent?.task,
           ),
           SessionTranscriptStatus.loaded => _TranscriptList(
             state: state,
@@ -190,6 +256,14 @@ class _TranscriptListState extends State<_TranscriptList> {
     ..buttonsVisible.addListener(_onNavigationVisibilityChanged);
 
   void _onNavigationVisibilityChanged() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    final cubit = context.read<SessionTranscriptCubit>();
+    if (cubit.subagent == null) return;
+    _controller.addListener(() => cubit.holdRefresh = _controller.offset > 80);
+  }
 
   @override
   void dispose() {
@@ -570,20 +644,33 @@ class _LoadOlderButton extends StatelessWidget {
 }
 
 class _TranscriptMessage extends StatelessWidget {
-  const _TranscriptMessage({required this.text, this.onRetry});
+  const _TranscriptMessage({required this.text, this.task, this.onRetry});
 
   final String text;
+
+  /// What a sub-agent was asked to do: its card no longer unfolds to show it.
+  final String? task;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(text, textAlign: TextAlign.center),
+            if (task case final task?) ...[
+              const SizedBox(height: 24),
+              SelectableText(
+                task,
+                key: const ValueKey('subagent_task'),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             if (onRetry case final retry?) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(

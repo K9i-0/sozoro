@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/bridge_cubits.dart';
 import '../../models/messages.dart';
+import '../../models/subagent_ref.dart';
 import '../../router/app_router.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_theme.dart';
@@ -18,10 +19,13 @@ import '../../utils/structured_error_inference.dart';
 import '../../utils/diff_parser.dart';
 import '../../utils/tool_categories.dart';
 import '../../utils/codex_plan_update.dart';
+import '../../features/chat_session/state/chat_session_cubit.dart';
 import '../../features/file_peek/file_path_syntax.dart';
 import '../../features/generated_image_preview/generated_image_preview_item.dart';
 import '../../features/generated_image_preview/generated_image_preview_mapper.dart';
 import '../../features/generated_image_preview/widgets/generated_image_chat_group.dart';
+import '../../features/session_transcript/session_transcript_screen.dart';
+import '../../features/session_transcript/state/session_transcript_cubit.dart';
 import 'error_bubble.dart';
 import '../plan_detail_sheet.dart';
 import '../google_search_text_selection.dart';
@@ -551,12 +555,15 @@ class _ToolUseTileState extends State<ToolUseTile> {
       );
     }
 
-    if (_expansion == ToolUseExpansion.collapsed) {
+    // The screen of a sub-agent shows its task, also without a conversation,
+    // so there is no need to unfold the card as well.
+    final openSubagent = _openSubagentCallback(context);
+    if (openSubagent != null || _expansion == ToolUseExpansion.collapsed) {
       return _ToolUseCollapsed(
         name: widget.name,
         category: _category,
         inputSummary: _inputSummary(),
-        onTap: _cycleExpansion,
+        onTap: openSubagent ?? _cycleExpansion,
         onLongPress: _copyContent,
       );
     }
@@ -571,6 +578,24 @@ class _ToolUseTileState extends State<ToolUseTile> {
       onLongPress: _copyContent,
       onOpenGitScreen: _openGitScreen,
     );
+  }
+
+  /// Opens the conversation of the sub-agent this call started. Null when it
+  /// started none, or when the chat's Bridge cannot send it.
+  VoidCallback? _openSubagentCallback(BuildContext context) {
+    final subagent = SubagentRef.fromToolUse(
+      toolUseId: widget.toolUseId,
+      name: widget.name,
+      input: widget.input,
+    );
+    if (subagent == null) return null;
+    // Sub-agents can start others: a transcript knows its chat, too.
+    final session =
+        context.read<ChatSessionCubit?>() ??
+        context.read<SessionTranscriptCubit?>()?.chat;
+    if (session == null || !session.supportsSubagentTranscript) return null;
+    return () =>
+        openSubagentTranscript(context, session: session, subagent: subagent);
   }
 
   void _openGitScreen() {

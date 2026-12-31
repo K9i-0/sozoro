@@ -818,6 +818,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsInterruptTarget =>
       _protocolCapabilities.contains('interrupt_target_v1');
 
+  /// Bridge sends the conversation of a sub-agent (`get_subagent_transcript`).
+  bool get supportsSubagentTranscript =>
+      _protocolCapabilities.contains('subagent_transcript_v1');
+
   String? projectRequestIdForWire(String requestId) =>
       supportsProjectRequestCorrelation ? requestId : null;
 
@@ -3015,6 +3019,8 @@ class BridgeService implements BridgeServiceBase {
     if (message.type == 'git_log' || message.type == 'git_commit_diff') {
       return;
     }
+    // A sub-agent's screen asks again every few seconds.
+    if (message.type == 'get_subagent_transcript') return;
     // The editor fails its pending request on disconnect. A save must never
     // replay later: the file may have changed, and the text would otherwise
     // sit in the persisted queue.
