@@ -587,7 +587,7 @@ class AttachedMediaPreviewBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: SizedBox(
         key: const ValueKey('attached_media_chips'),
         height: 36,

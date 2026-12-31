@@ -73,6 +73,8 @@ Antigravity の `additionalDirectories` も同じ理由で使わない。Bridge 
 | Antigravity（agy 1.6.6） | `default` / `accept-edits` / `plan` | — |
 
 - Copilot は、手元のアカウントで実モデルを使えなかった（403）。公式のオフラインモードと台本どおりに答えるモデルで、実際のCLIの承認要求だけを確かめた。
+- iOS シミュレーターのアプリから添付した CSV を、Claude・Codex・Antigravity が承認なしで読んだ。セッションを再開したあとも読めた。
+- 中身を取り出すのに一般のコマンドが要る形式（zip の `unzip` など）では、そのコマンドの承認が出る。
 - Claude の `auto` と `plan` では、隣のフォルダも承認なしで読めた。モード自体の動作で、この許可によるものではない。`auto` では、頼まれた編集も承認なしで実行した。
 
 ## プロトコルと互換性
