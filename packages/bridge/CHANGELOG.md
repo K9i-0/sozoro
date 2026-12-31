@@ -2,6 +2,18 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.173.0] - 2027-01-01
+
+### Added
+
+- Tell the app when a model declined a message, with the error code `request_refused`, based on what each agent reports (#436).
+
+### Fixed
+
+- Wait for a pending change of the model or settings before an edited message restarts Claude, so the message does not go to the old model (#436).
+- Ask before a tool of another MCP server reads an attachment in GitHub Copilot sessions. A tool with a name like `read_file` was approved without asking (#436).
+- Keep the Bridge responsive when a session preview contains a long run of spaces (#436).
+
 ## [1.172.0] - 2026-12-31
 
 ### Added
