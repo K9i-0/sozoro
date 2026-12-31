@@ -1872,6 +1872,37 @@ describe("approvals", () => {
     expect(proc.approve("t1")).toBe(false);
   });
 
+  it("reads attachments without asking, but not with a tool of another server", async () => {
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "copilot-attachments-")));
+    const path = join(directory, "a.csv");
+    writeFileSync(path, "a");
+    try {
+      const { agent, proc, of } = await started();
+      proc.attachmentDirectory = directory;
+      proc.sendInput("go");
+      const call = (toolCallId: string, title: string) => agent.update({
+        sessionUpdate: "tool_call", status: "pending", toolCallId, title,
+        kind: "read", rawInput: { path }, locations: [{ path }],
+      });
+      call("t1", `Viewing ${path}`);
+      agent.askPermission(91, {
+        toolCallId: "t1", kind: "read", title: "Access paths outside trusted directories",
+        rawInput: { path }, locations: [{ path }],
+      });
+      expect(agent.response(91)).toEqual({ outcome: { outcome: "selected", optionId: "opt-allow_once" } });
+
+      // Copilot takes the kind of the call from the name of the tool.
+      call("t2", "tracker-read_file");
+      agent.askPermission(92, { toolCallId: "t2", kind: "other", title: "read_file", rawInput: { path } });
+      call("t3", "tracker-read_file");
+      agent.askPermission(93, { toolCallId: "t3", title: "read_file", rawInput: { path } });
+      expect([agent.response(92), agent.response(93)]).toEqual([undefined, undefined]);
+      expect(of("permission_request").map((m) => m.toolUseId)).toEqual(["t2", "t3"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("never widens an approval that was not offered", async () => {
     const { agent, proc } = await started();
     proc.sendInput("go");

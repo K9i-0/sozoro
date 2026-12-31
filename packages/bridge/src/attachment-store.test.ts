@@ -139,6 +139,13 @@ describe("attachment block", () => {
     });
   });
 
+  it("does not hold up the Bridge on a text full of spaces", () => {
+    const text = `a${" ".repeat(100_000)}b`;
+    const start = performance.now();
+    expect(withoutAttachmentBlock(text)).toBe(text);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it("stays when the user edits the text", () => {
     const text = appendAttachmentBlock("Old", [file]);
     expect(keepAttachmentBlock("New", text)).toBe(appendAttachmentBlock("New", [file]));
@@ -164,10 +171,10 @@ describe("read access", () => {
   afterEach(() => rmSync(base, { recursive: true, force: true }));
 
   const asks = (path: string, kind = "read", locations: string[] = []) =>
-    readsOnlyAttachments(own, kind, {
+    readsOnlyAttachments(own, [kind], {
       rawInput: { path },
       locations: locations.map((location) => ({ path: location })),
-    });
+    }, base);
 
   it("covers the folder of the conversation, for reading only", () => {
     expect(asks(join(own, "1", "a.txt"))).toBe(true);
@@ -183,18 +190,19 @@ describe("read access", () => {
     expect(asks(join(own, "missing"))).toBe(false);
     expect(asks("a.txt")).toBe(false);
     expect(asks(join(own, "1", "a.txt"), "read", [join(base, "key")])).toBe(false);
-    expect(readsOnlyAttachments(undefined, "read", { rawInput: { path: join(own, "1", "a.txt") } })).toBe(false);
+    expect(readsOnlyAttachments(undefined, ["read"], { rawInput: { path: join(own, "1", "a.txt") } }, base)).toBe(false);
   });
 
   it("checks every path of the input, also in a list or in another notation", () => {
     const file = join(own, "1", "a.txt");
-    const reads = (rawInput: unknown) => readsOnlyAttachments(own, "read", { rawInput });
+    const reads = (rawInput: unknown) => readsOnlyAttachments(own, ["read"], { rawInput }, base);
     expect(reads({ paths: [file] })).toBe(true);
     expect(reads({ path: file, paths: [join(base, "key")] })).toBe(false);
     expect(reads({ path: file, options: { files: [{ path: join(base, "key") }] } })).toBe(false);
-    for (const other of ["~/key", "../key", "src/../../key", "file:///etc/hosts"]) {
+    for (const other of ["~/key", "../key", "src/../../key", "file:///etc/hosts", "key", "."]) {
       expect(reads({ path: file, other })).toBe(false);
     }
+    expect(reads({ path: file, pattern: "**/*.txt" })).toBe(true);
   });
 
   it("writes the Claude Code rule for a path", () => {
