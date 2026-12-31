@@ -7217,6 +7217,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tokenUsageUnpriced => '가격을 알 수 없는 모델의 사용량은 금액에 포함되지 않습니다.';
 
   @override
+  String get tokenUsageUnknownModel => '모델 기록 없음';
+
+  @override
   String get usageDetailsEstimatedCost => '추정 비용';
 
   @override

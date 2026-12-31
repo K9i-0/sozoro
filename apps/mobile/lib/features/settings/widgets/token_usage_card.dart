@@ -8,6 +8,9 @@ import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../services/bridge_service.dart';
 import '../../../theme/provider_style.dart';
+import '../../../widgets/codex_effort_slider.dart' show codexModelDisplayName;
+import '../../../widgets/session_card/settings_summary.dart'
+    show formatCompactModelName;
 import '../models/token_usage_period.dart';
 
 /// Tokens used through the connected Bridge today, this week or this month,
@@ -32,6 +35,7 @@ class TokenUsageCard extends StatefulWidget {
 class _TokenUsageCardState extends State<TokenUsageCard> {
   TokenUsageResultMessage? _usage;
   TokenUsagePeriod _period = TokenUsagePeriod.today;
+  final _open = <Provider>{};
   late final StreamSubscription<TokenUsageResultMessage> _sub;
 
   @override
@@ -146,7 +150,14 @@ class _TokenUsageCardState extends State<TokenUsageCard> {
         ),
         const SizedBox(height: 10),
         for (final (:provider, :totals) in view.providers)
-          _ProviderRow(provider: provider, totals: totals, locale: locale),
+          _ProviderRow(
+            provider: provider,
+            totals: totals,
+            locale: locale,
+            open: _open.contains(provider),
+            onTap: () =>
+                setState(() => _open.remove(provider) || _open.add(provider)),
+          ),
         const SizedBox(height: 6),
         Text(
           [
@@ -181,32 +192,131 @@ String formatTokens(int tokens, String locale) =>
 String formatUsd(double usd, String locale) =>
     '≈${NumberFormat.currency(locale: locale, symbol: r'$', customPattern: '¤#,##0.00', decimalDigits: usd >= 100 ? 0 : 2).format(usd)}';
 
+/// `Opus 5.6`, `GPT-6.2 Sol` or `Gemini 4 Neon`; other ids stay as they are.
+@visibleForTesting
+String tokenUsageModelLabel(String id) {
+  if (id.startsWith('claude-')) {
+    // Copilot writes the version with a dot.
+    return formatCompactModelName(id.replaceAll('.', '-'));
+  }
+  if (!RegExp(r'^[a-z][a-z0-9.-]*$').hasMatch(id)) return id;
+  final name = codexModelDisplayName(id);
+  return id.startsWith('gpt-') ? 'GPT-$name' : name;
+}
+
+/// The totals of a provider. A tap shows its models, if they are known.
 class _ProviderRow extends StatelessWidget {
   final Provider provider;
   final TokenUsageTotals totals;
   final String locale;
+  final bool open;
+  final VoidCallback onTap;
 
   const _ProviderRow({
     required this.provider,
     required this.totals,
     required this.locale,
+    required this.open,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    const numbers = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
-    return Padding(
+    final models = tokenUsageByModel(totals);
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final row = _UsageRow(
       key: ValueKey('token_usage_${provider.value}'),
+      leading: ProviderIcon(
+        provider,
+        size: 16,
+        color: providerStyleFor(context, provider).foreground,
+      ),
+      label: provider.label,
+      totals: totals,
+      locale: locale,
+      trailing: models.isEmpty
+          ? null
+          : Icon(
+              open ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+              color: muted,
+            ),
+    );
+    if (models.isEmpty) return row;
+    return Column(
+      children: [
+        Semantics(
+          button: true,
+          expanded: open,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: row,
+            ),
+          ),
+        ),
+        if (open)
+          for (final (:id, :totals) in models)
+            _UsageRow(
+              key: ValueKey('token_usage_${provider.value}_${id ?? ''}'),
+              label: id == null
+                  ? AppLocalizations.of(context).tokenUsageUnknownModel
+                  : tokenUsageModelLabel(id),
+              totals: totals,
+              locale: locale,
+              color: muted,
+            ),
+      ],
+    );
+  }
+}
+
+/// A name with its tokens and cost.
+class _UsageRow extends StatelessWidget {
+  final Widget? leading;
+  final String label;
+  final Widget? trailing;
+  final TokenUsageTotals totals;
+  final String locale;
+  final Color? color;
+
+  const _UsageRow({
+    super.key,
+    this.leading,
+    required this.label,
+    this.trailing,
+    required this.totals,
+    required this.locale,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final numbers = TextStyle(
+      color: color,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          ProviderIcon(
-            provider,
-            size: 16,
-            color: providerStyleFor(context, provider).foreground,
+          SizedBox(
+            width: 24,
+            child: Align(alignment: Alignment.centerLeft, child: leading),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(label, style: TextStyle(color: color)),
+                ),
+                ?trailing,
+              ],
+            ),
           ),
           const SizedBox(width: 8),
-          Expanded(child: Text(provider.label)),
           // An older Bridge records no tokens for Copilot.
           Text(
             totals.tokens > 0 ? formatTokens(totals.tokens, locale) : '–',

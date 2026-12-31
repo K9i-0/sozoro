@@ -7084,6 +7084,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tokenUsageUnpriced => '价格未知的模型用量未计入金额。';
 
   @override
+  String get tokenUsageUnknownModel => '未记录模型';
+
+  @override
   String get usageDetailsEstimatedCost => '估算费用';
 
   @override
