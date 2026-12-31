@@ -2,6 +2,7 @@ import 'package:ccpocket/features/bots/worker_policy_client.dart';
 import 'package:ccpocket/features/bots/worker_policy_models.dart';
 import 'package:ccpocket/features/bots/worker_policy_section.dart';
 import 'package:ccpocket/features/settings/state/settings_cubit.dart';
+import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -90,6 +91,36 @@ void main() {
   group('WorkerPolicyEditorSheet', () {
     late _FakeWorkerPolicyClient client;
 
+    testWidgets('uses the language of the app', (tester) async {
+      final japanese = RegExp(r'[\u3040-\u30ff\u4e00-\u9fff]');
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: WorkerPolicyEditorSheet(
+            scope: 'global',
+            title: 'Global worker policy',
+            client: _FakeWorkerPolicyClient(
+              const WorkerPolicySnapshot(
+                version: 1,
+                global: WorkerPolicyScope(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Tools not used for workers'), findsOneWidget);
+      expect(find.textContaining(japanese), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('worker_policy_add_rule')));
+      await tester.pumpAndSettle();
+      expect(find.text('Add rule'), findsOneWidget);
+      expect(find.textContaining(japanese), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('loads, edits, and saves global policy', (tester) async {
       final client = _FakeWorkerPolicyClient(
         const WorkerPolicySnapshot(
@@ -104,6 +135,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: WorkerPolicyEditorSheet(
             scope: 'global',
             title: 'ワーカーポリシー（全体）',
@@ -166,6 +199,8 @@ void main() {
           child: BlocProvider<SettingsCubit>.value(
             value: settings,
             child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
               home: WorkerPolicyEditorSheet(
                 scope: 'global',
                 title: 'policy',

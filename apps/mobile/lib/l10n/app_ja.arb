@@ -2634,6 +2634,28 @@
     }
   },
   "botWorkerModelUnavailable": "選んだモデルをこのプロバイダーで利用できません。別のモデルか「既定」を選んでください。",
+  "workerPolicyGlobal": "ワーカーポリシー（全体）",
+  "workerPolicyThisBot": "この Bot のワーカーポリシー",
+  "workerPolicyOfBot": "{name} のワーカーポリシー",
+  "@workerPolicyOfBot": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "workerPolicySummary": "会話で保存された好み・禁止ツール・積極性を確認・編集",
+  "workerPolicyHint": "普段は Bot やセッションとの会話で好みを伝えるだけで自動保存されます。ここでは保存済みの内容を確認・調整できます。",
+  "workerPolicyBlockedTools": "ワーカーに使わないツール",
+  "workerPolicyBlockedToolsHint": "選択したツールはワーカー起動時にブロックされます。",
+  "workerPolicyAutonomy": "ワーカー起動の積極性",
+  "workerPolicyAutonomyProactive": "積極的に起動",
+  "workerPolicyAutonomyOnRequest": "指示時のみ",
+  "workerPolicyRules": "自然言語ルール",
+  "workerPolicyNoRules": "まだルールはありません。チャットで好みを伝えると自動で追加されます。",
+  "workerPolicyAddRule": "ルールを追加",
+  "workerPolicyEditRule": "ルールを編集",
+  "workerPolicyRuleExample": "例: Codexは普段Light、徹底的な作り込みではPersistent",
   "botDisplay": "Bot の表示方法",
   "botBridge": "Bot を有効にする",
   "botBridgeDetail": "担当プロジェクトの相談・委任・スケジュールを許可します。各端末の表示は別に設定します。",

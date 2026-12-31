@@ -6158,6 +6158,55 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 프로바이더에서 선택한 모델을 사용할 수 없어요. 다른 모델이나 기본값을 선택하세요.';
 
   @override
+  String get workerPolicyGlobal => '전체 워커 정책';
+
+  @override
+  String get workerPolicyThisBot => '이 Bot의 워커 정책';
+
+  @override
+  String workerPolicyOfBot(String name) {
+    return '$name의 워커 정책';
+  }
+
+  @override
+  String get workerPolicySummary => '대화에서 저장된 선호, 차단한 도구, 적극성을 확인하고 편집';
+
+  @override
+  String get workerPolicyHint =>
+      '평소에는 Bot이나 세션과의 대화에서 선호를 말하기만 하면 자동으로 저장됩니다. 여기에서 저장된 내용을 확인하고 조정할 수 있습니다.';
+
+  @override
+  String get workerPolicyBlockedTools => '워커에 사용하지 않을 도구';
+
+  @override
+  String get workerPolicyBlockedToolsHint => '선택한 도구로는 워커를 시작할 수 없습니다.';
+
+  @override
+  String get workerPolicyAutonomy => '워커 시작의 적극성';
+
+  @override
+  String get workerPolicyAutonomyProactive => '적극적으로';
+
+  @override
+  String get workerPolicyAutonomyOnRequest => '요청할 때만';
+
+  @override
+  String get workerPolicyRules => '자연어 규칙';
+
+  @override
+  String get workerPolicyNoRules => '아직 규칙이 없습니다. 채팅에서 선호를 말하면 자동으로 추가됩니다.';
+
+  @override
+  String get workerPolicyAddRule => '규칙 추가';
+
+  @override
+  String get workerPolicyEditRule => '규칙 편집';
+
+  @override
+  String get workerPolicyRuleExample =>
+      '예: Codex는 평소 Light, 꼼꼼한 작업에는 Persistent';
+
+  @override
   String get botDisplay => 'Bot 표시 방법';
 
   @override

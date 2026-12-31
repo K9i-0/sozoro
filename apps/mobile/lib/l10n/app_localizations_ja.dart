@@ -6118,6 +6118,54 @@ class AppLocalizationsJa extends AppLocalizations {
       '選んだモデルをこのプロバイダーで利用できません。別のモデルか「既定」を選んでください。';
 
   @override
+  String get workerPolicyGlobal => 'ワーカーポリシー（全体）';
+
+  @override
+  String get workerPolicyThisBot => 'この Bot のワーカーポリシー';
+
+  @override
+  String workerPolicyOfBot(String name) {
+    return '$name のワーカーポリシー';
+  }
+
+  @override
+  String get workerPolicySummary => '会話で保存された好み・禁止ツール・積極性を確認・編集';
+
+  @override
+  String get workerPolicyHint =>
+      '普段は Bot やセッションとの会話で好みを伝えるだけで自動保存されます。ここでは保存済みの内容を確認・調整できます。';
+
+  @override
+  String get workerPolicyBlockedTools => 'ワーカーに使わないツール';
+
+  @override
+  String get workerPolicyBlockedToolsHint => '選択したツールはワーカー起動時にブロックされます。';
+
+  @override
+  String get workerPolicyAutonomy => 'ワーカー起動の積極性';
+
+  @override
+  String get workerPolicyAutonomyProactive => '積極的に起動';
+
+  @override
+  String get workerPolicyAutonomyOnRequest => '指示時のみ';
+
+  @override
+  String get workerPolicyRules => '自然言語ルール';
+
+  @override
+  String get workerPolicyNoRules => 'まだルールはありません。チャットで好みを伝えると自動で追加されます。';
+
+  @override
+  String get workerPolicyAddRule => 'ルールを追加';
+
+  @override
+  String get workerPolicyEditRule => 'ルールを編集';
+
+  @override
+  String get workerPolicyRuleExample => '例: Codexは普段Light、徹底的な作り込みではPersistent';
+
+  @override
   String get botDisplay => 'Bot の表示方法';
 
   @override
