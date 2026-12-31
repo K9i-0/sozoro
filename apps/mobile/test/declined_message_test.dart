@@ -162,6 +162,29 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('restores the edit when the Bridge rejects the resend', (
+    tester,
+  ) async {
+    await pump(tester);
+    final returned = <String>[];
+    final sub = chat.retractedInputs.listen(
+      (input) => returned.add(input.text),
+    );
+    addTearDown(sub.cancel);
+    await tap(tester, edit);
+    await tester.enterText(
+      find.byKey(const ValueKey('declined_edit_field')),
+      'Revised',
+    );
+    await tester.pump();
+    await tap(tester, find.byKey(const ValueKey('declined_send_button')));
+    await receive(
+      tester,
+      const ErrorMessage(message: 'Busy', errorCode: 'edit_message_failed'),
+    );
+    expect(returned, ['Revised']);
+  });
+
   testWidgets('sends the edited message in place of the declined one', (
     tester,
   ) async {

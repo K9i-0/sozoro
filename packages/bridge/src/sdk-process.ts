@@ -2364,6 +2364,12 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         }
       }
 
+      // A main-thread fallback starts a new attempt with its own outcome.
+      if (message.type === "system" && message.subtype === "model_refusal_fallback" &&
+          message.direction === "retry" && message.scope !== "local" && isRefusal(this.pendingAssistantError)) {
+        this.pendingAssistantError = null;
+      }
+
       // Convert SDK message to ServerMessages
       const convertedMsgs = sdkMessageToServerMessages(message);
       if (message.type === "result" && convertedMsgs.length === 0 && this.pendingAssistantError) {

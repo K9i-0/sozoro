@@ -2727,6 +2727,17 @@ describe("SdkProcess Claude authentication", () => {
     expect(messages.flatMap((message) => message.type === "result" ? [message.subtype] : [])).toEqual([subtype]);
   });
 
+  it.each(["session", "local"])("handles a failed %s refusal fallback", async (scope) => {
+    const { messages } = await runSdkMessages([
+      { type: "assistant", session_id: "s", uuid: "r", error: "invalid_request",
+        message: { role: "assistant", stop_reason: "refusal", content: [] } },
+      { type: "system", session_id: "s", subtype: "model_refusal_fallback", direction: "retry", scope },
+      { type: "result", session_id: "s", subtype: "error_max_turns", errors: ["Turn limit reached"] },
+    ]);
+    expect(messages.some(m => m.type === "error" && m.errorCode === "request_refused")).toBe(scope === "local");
+    expect(messages.some(m => m.type === "result" && m.subtype === "error")).toBe(true);
+  });
+
   it("rejects an unexpected OAuth init when only an API key was configured", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
     const proc = new SdkProcess();

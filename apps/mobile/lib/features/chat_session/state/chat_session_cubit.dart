@@ -764,6 +764,15 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     if (msg is ErrorMessage &&
         msg.errorCode == 'edit_message_failed' &&
         _pendingEditClientMessageId != null) {
+      final failed = state.entries
+          .whereType<UserChatEntry>()
+          .where(
+            (entry) =>
+                entry.clientMessageId == _pendingEditClientMessageId &&
+                entry.status == MessageStatus.sending,
+          )
+          .firstOrNull;
+      if (failed != null) returnToComposer(failed.text);
       // Drop the optimistic edit and show the conversation as it is.
       _pendingEditClientMessageId = null;
       _bridge.reloadSessionHistory(sessionId);
