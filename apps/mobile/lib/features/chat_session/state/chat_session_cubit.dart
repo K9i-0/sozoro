@@ -179,8 +179,9 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// The sandbox chip (Claude restarts the session to toggle it).
   bool get supportsSandboxToggle => isClaude;
 
-  /// The usage summary bar above the chat (cost, time, tokens, tool calls).
-  bool get showsUsageSummary => !isCodex;
+  /// The bar above the chat (context window and cost). An older Bridge
+  /// reports neither for Codex.
+  bool get showsUsageSummary => !isCodex || state.sessionUsage != null;
 
   /// Stopping background tasks between turns (Claude shells and agents).
   bool get supportsBackgroundTaskStop => isClaude;
@@ -769,6 +770,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     if (msg is CodexRecoveryStateMessage) {
       emit(state.copyWith(recovery: msg.recovery));
+      return;
+    }
+    if (msg is SessionUsageMessage) {
+      emit(state.copyWith(sessionUsage: msg));
       return;
     }
     if (msg is GoalStateMessage) {

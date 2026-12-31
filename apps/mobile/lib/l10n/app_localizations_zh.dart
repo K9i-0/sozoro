@@ -6958,4 +6958,58 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hiddenProjectsEmpty => '尚未添加路径或模式';
+
+  @override
+  String get usageDetailsTitle => '此对话的用量';
+
+  @override
+  String get usageDetailsContext => '上下文';
+
+  @override
+  String get usageDetailsCost => '费用';
+
+  @override
+  String get usageDetailsEstimatedCost => '估算费用';
+
+  @override
+  String get usageDetailsEstimatedNote =>
+      '按 API 标准价格换算的估算值，并非实际收费。可能不包含子代理的用量。';
+
+  @override
+  String get usageDetailsReportedNote => '由工具计算的估算金额，可能与实际账单不同。';
+
+  @override
+  String get usageDetailsPartialNote => '未包含部分轮次，例如恢复会话之前的轮次。';
+
+  @override
+  String get usageDetailsCreditsNote =>
+      '按 1 credit = 0.01 USD 换算。套餐内包含的额度不会额外收费。';
+
+  @override
+  String get usageDetailsDuration => '用时';
+
+  @override
+  String get usageDetailsInput => '输入 token';
+
+  @override
+  String usageDetailsCached(String count) {
+    return '其中缓存 $count';
+  }
+
+  @override
+  String get usageDetailsOutput => '输出 token';
+
+  @override
+  String usageDetailsThought(String count) {
+    return '其中思考 $count';
+  }
+
+  @override
+  String get usageDetailsToolCalls => '工具调用';
+
+  @override
+  String get usageDetailsFileEdits => '文件编辑';
+
+  @override
+  String get usageDetailsLoadedNote => '用时及以下各项仅统计已加载的历史记录。';
 }

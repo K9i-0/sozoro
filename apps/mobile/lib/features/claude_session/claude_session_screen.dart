@@ -70,7 +70,7 @@ import '../antigravity_permissions/antigravity_permissions_screen.dart';
 import '../workspace/widgets/workspace_pane_navigator.dart';
 import 'widgets/rewind_action_sheet.dart';
 import 'widgets/rewind_message_list_sheet.dart' show UserMessageHistorySheet;
-import 'widgets/usage_summary_bar.dart';
+import '../chat_session/widgets/session_usage_summary_bar.dart';
 import '../chat_session/session_screen_shared.dart';
 import '../chat_session/session_screen_hooks.dart';
 import '../../widgets/app_toast.dart';
@@ -1536,7 +1536,7 @@ class _ChatScreenBody extends HookWidget {
                                             .colorScheme
                                             .surface
                                             .withValues(alpha: 0.92),
-                                        child: const _SessionUsageSummaryBar(),
+                                        child: const SessionUsageSummaryBar(),
                                       ),
                                     if (sessionSlice.sessionContextLoaded)
                                       Center(
@@ -1716,50 +1716,6 @@ class _ChatScreenBody extends HookWidget {
   }
 }
 
-class _SessionUsageSummaryBar extends StatelessWidget {
-  const _SessionUsageSummaryBar();
-
-  @override
-  Widget build(BuildContext context) {
-    final data = context
-        .select<
-          ChatSessionCubit,
-          ({
-            List<ChatEntry> entries,
-            double totalCost,
-            Duration? totalDuration,
-            int? contextUsed,
-            int? contextSize,
-            double? aiCredits,
-          })
-        >(
-          (cubit) => (
-            entries: cubit.state.entries,
-            totalCost: cubit.state.totalCost,
-            totalDuration: cubit.state.totalDuration,
-            contextUsed: cubit.state.acpSettings?.contextUsage?.used,
-            contextSize: cubit.state.acpSettings?.contextUsage?.size,
-            aiCredits: cubit.state.acpSettings?.aiCredits,
-          ),
-        );
-    final tokenUsage = _collectTokenUsage(data.entries);
-    final toolUsage = _collectToolUsage(data.entries);
-    return UsageSummaryBar(
-      totalCost: data.totalCost,
-      totalDuration: data.totalDuration,
-      inputTokens: tokenUsage.inputTokens,
-      cachedInputTokens: tokenUsage.cachedInputTokens,
-      outputTokens: tokenUsage.outputTokens,
-      thoughtTokens: tokenUsage.thoughtTokens,
-      toolCalls: toolUsage.toolCalls,
-      fileEdits: toolUsage.fileEdits,
-      contextUsed: data.contextUsed,
-      contextSize: data.contextSize,
-      aiCredits: data.aiCredits,
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Navigation helpers
 // ---------------------------------------------------------------------------
@@ -1918,46 +1874,6 @@ void _retryFailedMessages(BuildContext context, String sessionId) {
       cubit.retryMessage(entry);
     }
   }
-}
-
-({int inputTokens, int cachedInputTokens, int outputTokens, int thoughtTokens})
-_collectTokenUsage(List<ChatEntry> entries) {
-  var inputTokens = 0;
-  var cachedInputTokens = 0;
-  var outputTokens = 0;
-  var thoughtTokens = 0;
-
-  for (final entry in entries) {
-    if (entry is! ServerChatEntry) continue;
-    final msg = entry.message;
-    if (msg is! ResultMessage) continue;
-    inputTokens += msg.inputTokens ?? 0;
-    cachedInputTokens += msg.cachedInputTokens ?? 0;
-    outputTokens += msg.outputTokens ?? 0;
-    thoughtTokens += msg.thoughtTokens ?? 0;
-  }
-
-  return (
-    inputTokens: inputTokens,
-    cachedInputTokens: cachedInputTokens,
-    outputTokens: outputTokens,
-    thoughtTokens: thoughtTokens,
-  );
-}
-
-({int toolCalls, int fileEdits}) _collectToolUsage(List<ChatEntry> entries) {
-  var toolCalls = 0;
-  var fileEdits = 0;
-
-  for (final entry in entries) {
-    if (entry is! ServerChatEntry) continue;
-    final msg = entry.message;
-    if (msg is! ResultMessage) continue;
-    toolCalls += msg.toolCalls ?? 0;
-    fileEdits += msg.fileEdits ?? 0;
-  }
-
-  return (toolCalls: toolCalls, fileEdits: fileEdits);
 }
 
 /// Fork from the end of the assistant turn that [message] belongs to.

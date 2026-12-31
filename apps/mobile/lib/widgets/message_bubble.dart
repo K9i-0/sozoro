@@ -380,6 +380,7 @@ class ServerMessageWidget extends StatelessWidget {
       ),
       final SessionRecapMessage msg => SessionRecapCard(message: msg),
       AgentActivityMessage() => const SizedBox.shrink(),
+      SessionUsageMessage() => const SizedBox.shrink(),
       OlderHistoryMarkerMessage() => OlderHistoryCard(
         onOpenTranscript: onOpenTranscript,
       ),

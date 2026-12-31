@@ -1,6 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Compact single-line usage summary shown above the chat.
+import '../../../l10n/app_localizations.dart';
+import '../../../models/messages.dart';
+import 'usage_details_sheet.dart';
+
+/// Compact single-line usage summary shown above the chat: the context window
+/// and the cost, the same for every agent. A tap shows the rest. A Bridge that
+/// does not report the context window gets all items in the bar instead.
 ///
 /// Horizontally scrollable so it never wraps, keeping the message list visible.
 class UsageSummaryBar extends StatelessWidget {
@@ -13,10 +19,13 @@ class UsageSummaryBar extends StatelessWidget {
   final int toolCalls;
   final int fileEdits;
 
-  /// Tokens in the context window and its size, where the agent reports them
-  /// (Antigravity).
+  /// Tokens in the context window and its size.
   final int? contextUsed;
   final int? contextSize;
+
+  /// Cost of the whole conversation, from the Bridge. [totalCost] only adds up
+  /// the results in the loaded history.
+  final SessionCost? cost;
 
   /// Cost of the whole conversation in GitHub AI Credits (Copilot).
   final double? aiCredits;
@@ -33,6 +42,7 @@ class UsageSummaryBar extends StatelessWidget {
     required this.fileEdits,
     this.contextUsed,
     this.contextSize,
+    this.cost,
     this.aiCredits,
   });
 
@@ -40,7 +50,9 @@ class UsageSummaryBar extends StatelessWidget {
   bool get _hasContext =>
       (contextUsed ?? 0) > 0 && contextSize != null && contextSize! > 0;
 
-  bool get _hasCost => totalCost > 0;
+  SessionCost? get _cost =>
+      cost ?? (totalCost > 0 ? SessionCost(usd: totalCost) : null);
+  bool get _hasCost => _cost != null;
   bool get _hasCredits => (aiCredits ?? 0) > 0;
   bool get _hasDuration =>
       totalDuration != null && totalDuration! > Duration.zero;
@@ -65,11 +77,21 @@ class UsageSummaryBar extends StatelessWidget {
 
     final items = <Widget>[];
 
-    if (_hasCost) {
+    if (_hasContext) {
       items.add(
         _UsageStat(
-          icon: Icons.attach_money,
-          text: '\$${totalCost.toStringAsFixed(4)}',
+          key: const ValueKey('usage_summary_context'),
+          icon: Icons.donut_large_outlined,
+          text: formatContextUsage(contextUsed!, contextSize!),
+        ),
+      );
+    }
+    if (_cost case final cost?) {
+      items.add(
+        _UsageStat(
+          key: const ValueKey('usage_summary_cost'),
+          icon: Icons.payments_outlined,
+          text: formatCost(cost),
         ),
       );
     }
@@ -82,7 +104,8 @@ class UsageSummaryBar extends StatelessWidget {
         ),
       );
     }
-    if (_hasDuration) {
+    final compact = _hasContext;
+    if (!compact && _hasDuration) {
       items.add(
         _UsageStat(
           icon: Icons.timer_outlined,
@@ -90,7 +113,7 @@ class UsageSummaryBar extends StatelessWidget {
         ),
       );
     }
-    if (_hasTokenUsage) {
+    if (!compact && _hasTokenUsage) {
       items.add(
         _UsageStat(
           icon: Icons.data_usage_outlined,
@@ -103,16 +126,7 @@ class UsageSummaryBar extends StatelessWidget {
         ),
       );
     }
-    if (_hasContext) {
-      items.add(
-        _UsageStat(
-          key: const ValueKey('usage_summary_context'),
-          icon: Icons.donut_large_outlined,
-          text: formatContextUsage(contextUsed!, contextSize!),
-        ),
-      );
-    }
-    if (_hasToolUsage) {
+    if (!compact && _hasToolUsage) {
       items.add(
         _UsageStat(
           icon: Icons.build_circle_outlined,
@@ -145,19 +159,54 @@ class UsageSummaryBar extends StatelessWidget {
       key: const ValueKey('usage_summary_bar'),
       height: 22,
       width: double.infinity,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      child: Semantics(
+        button: true,
+        hint: AppLocalizations.of(context).usageDetailsTitle,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _showDetails(context),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(mainAxisSize: MainAxisSize.min, children: children),
+          ),
+        ),
       ),
     );
   }
 
+  void _showDetails(BuildContext context) => showUsageDetailsSheet(
+    context: context,
+    details: UsageDetails(
+      context: _hasContext
+          ? _formatContextShare(contextUsed!, contextSize!)
+          : null,
+      cost: _cost,
+      aiCredits: _hasCredits ? aiCredits : null,
+      duration: _hasDuration ? _formatDuration(totalDuration!) : null,
+      inputTokens: inputTokens + cachedInputTokens,
+      cachedInputTokens: cachedInputTokens,
+      outputTokens: outputTokens,
+      thoughtTokens: thoughtTokens,
+      toolCalls: toolCalls,
+      fileEdits: fileEdits,
+    ),
+  );
+
+  /// `≈$1.23` for a price converted from tokens, `$1.23` otherwise.
+  static String formatCost(SessionCost cost) {
+    final digits = cost.usd < 0.01 ? 4 : 2;
+    return '${cost.estimated ? '≈' : ''}\$${cost.usd.toStringAsFixed(digits)}';
+  }
+
   /// `ctx 12% (126k / 1.0M)`: share of the context window in use.
-  static String formatContextUsage(int used, int size) {
+  static String formatContextUsage(int used, int size) =>
+      'ctx ${_formatContextShare(used, size)}';
+
+  static String _formatContextShare(int used, int size) {
     final percent = used <= 0 ? 0 : (used / size * 100).round().clamp(1, 100);
-    return 'ctx $percent% (${_formatCompactNumber(used)} / '
-        '${_formatCompactNumber(size)})';
+    return '$percent% (${formatCompactNumber(used)} / '
+        '${formatCompactNumber(size)})';
   }
 
   /// `0.12 credits ($0.0012)`: GitHub's price is 0.01 USD for one credit.
@@ -188,13 +237,13 @@ class UsageSummaryBar extends StatelessWidget {
     int thoughtTokens = 0,
   }) {
     final effectiveInput = inputTokens + cachedInputTokens;
-    final inText = _formatCompactNumber(effectiveInput);
-    final outText = _formatCompactNumber(outputTokens);
+    final inText = formatCompactNumber(effectiveInput);
+    final outText = formatCompactNumber(outputTokens);
     final inPart = cachedInputTokens > 0
-        ? 'in $inText(${_formatCompactNumber(cachedInputTokens)})'
+        ? 'in $inText(${formatCompactNumber(cachedInputTokens)})'
         : 'in $inText';
     final thoughtPart = thoughtTokens > 0
-        ? ' / thought ${_formatCompactNumber(thoughtTokens)}'
+        ? ' / thought ${formatCompactNumber(thoughtTokens)}'
         : '';
     return '$inPart / out $outText$thoughtPart';
   }
@@ -212,7 +261,7 @@ class UsageSummaryBar extends StatelessWidget {
     return 'tools $toolCalls / edits $fileEdits';
   }
 
-  static String _formatCompactNumber(int value) {
+  static String formatCompactNumber(int value) {
     if (value >= 1000000) {
       return '${(value / 1000000).toStringAsFixed(1)}M';
     }

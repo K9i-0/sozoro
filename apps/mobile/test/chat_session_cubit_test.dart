@@ -844,6 +844,35 @@ void main() {
       expect(cubit.state.totalCost, 0.0);
     });
 
+    test(
+      'session_usage replaces the usage and shows the bar of Codex',
+      () async {
+        final cubit = createCubit('s1', provider: Provider.codex);
+        addTearDown(cubit.close);
+        await Future.microtask(() {});
+        expect(cubit.showsUsageSummary, isFalse);
+
+        for (final usd in [0.5, 0.75]) {
+          mockBridge.emitMessage(
+            ServerMessage.fromJson({
+              'type': 'session_usage',
+              'sessionId': 's1',
+              'contextUsage': {'used': 1000, 'size': 258400},
+              'cost': {'usd': usd, 'estimated': true},
+            }),
+            sessionId: 's1',
+          );
+          await Future.microtask(() {});
+        }
+
+        expect(cubit.showsUsageSummary, isTrue);
+        final usage = cubit.state.sessionUsage!;
+        expect(usage.contextUsage!.size, 258400);
+        expect(usage.cost, const SessionCost(usd: 0.75, estimated: true));
+        expect(cubit.state.entries, isEmpty);
+      },
+    );
+
     test('interrupt forwards the retract request to the bridge', () {
       final cubit = createCubit('s1');
       addTearDown(cubit.close);

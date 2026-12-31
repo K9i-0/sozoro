@@ -1563,6 +1563,7 @@ sealed class ServerMessage {
       ),
       'context_compaction' => ContextCompactionMessage.fromJson(json),
       'agent_activity' => AgentActivityMessage.fromJson(json),
+      'session_usage' => SessionUsageMessage.fromJson(json),
       'session_recap' => SessionRecapMessage.fromJson(json),
       'session_transcript' => SessionTranscriptMessage.fromJson(json),
       'history_delta' => HistoryDeltaMessage(
@@ -3009,6 +3010,61 @@ class AgentActivityInfo {
     thinkingTokens,
     phase,
   );
+}
+
+/// What a conversation has cost so far (`session_usage`).
+class SessionCost {
+  final double usd;
+
+  /// Converted at the list prices of the API; not a charge.
+  final bool estimated;
+
+  /// Turns are missing, for example those from before a resume.
+  final bool partial;
+
+  const SessionCost({
+    required this.usd,
+    this.estimated = false,
+    this.partial = false,
+  });
+
+  static SessionCost? fromJsonOrNull(Object? json) {
+    if (json is! Map) return null;
+    final usd = json['usd'];
+    if (usd is! num || usd <= 0) return null;
+    return SessionCost(
+      usd: usd.toDouble(),
+      estimated: json['estimated'] == true,
+      partial: json['partial'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionCost &&
+      other.usd == usd &&
+      other.estimated == estimated &&
+      other.partial == partial;
+
+  @override
+  int get hashCode => Object.hash(usd, estimated, partial);
+}
+
+/// State of the whole conversation for the bar above the chat. Each message
+/// replaces the one before; the Bridge sends it again after a history sync.
+class SessionUsageMessage implements ServerMessage {
+  final String? sessionId;
+  final AcpContextUsage? contextUsage;
+  final SessionCost? cost;
+
+  const SessionUsageMessage({this.sessionId, this.contextUsage, this.cost});
+
+  factory SessionUsageMessage.fromJson(Map<String, dynamic> json) =>
+      SessionUsageMessage(
+        sessionId: json['sessionId'] as String?,
+        contextUsage: AcpContextUsage.fromJsonOrNull(json['contextUsage']),
+        cost: SessionCost.fromJsonOrNull(json['cost']),
+      );
 }
 
 class AgentActivityMessage implements ServerMessage {
@@ -7311,6 +7367,7 @@ class ClientMessage {
       'session_context',
       'session_activity',
       'session_recap',
+      'session_usage',
       'shared_state',
       'shared_state_changed',
       'shared_state_seeded',

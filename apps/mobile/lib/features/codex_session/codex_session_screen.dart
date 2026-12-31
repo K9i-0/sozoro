@@ -56,6 +56,7 @@ import '../chat_session/widgets/message_navigation.dart';
 import '../chat_session/widgets/session_approval_overlay.dart';
 import '../chat_session/widgets/session_file_list_scope.dart';
 import '../chat_session/widgets/session_mode_bar.dart';
+import '../chat_session/widgets/session_usage_summary_bar.dart';
 import '../chat_session/widgets/status_line.dart';
 import '../chat_session/widgets/status_line_flexible_space.dart';
 import '../../widgets/chat_chrome_visibility.dart';
@@ -739,6 +740,7 @@ class _CodexChatBody extends HookWidget {
             CodexRecoveryInfo? recovery,
             bool sessionUnavailable,
             bool sessionContextLoaded,
+            bool showsUsageSummary,
             bool hasSentUserMessage,
             bool showsEmptyGitHubEntry,
             bool supportsMessageEdit,
@@ -757,6 +759,7 @@ class _CodexChatBody extends HookWidget {
             recovery: cubit.state.recovery,
             sessionUnavailable: cubit.state.sessionUnavailable,
             sessionContextLoaded: cubit.state.sessionContextLoaded,
+            showsUsageSummary: cubit.showsUsageSummary,
             hasSentUserMessage: _hasSentUserMessage(cubit.state.entries),
             showsEmptyGitHubEntry: showsEmptyChatGitHubEntry(cubit.state),
             supportsMessageEdit: cubit.supportsMessageEdit,
@@ -1554,30 +1557,47 @@ class _CodexChatBody extends HookWidget {
                               onOpenToolSuggestionUrl: (url) =>
                                   unawaited(openToolSuggestionUrl(url)),
                             ),
-                      topOverlay: sessionSlice.sessionContextLoaded
+                      topOverlay:
+                          sessionSlice.showsUsageSummary ||
+                              sessionSlice.sessionContextLoaded
                           ? ChatHeaderInsetPositioned(
                               child: CollapsibleTopOverlay(
                                 hiddenListenable: chromeVisibility,
-                                child: Center(
-                                  child: SessionModeBar(
-                                    showExtendedCodexEfforts: context
-                                        .select<SettingsCubit, bool>(
-                                          (cubit) => cubit
-                                              .state
-                                              .showExtendedCodexEfforts,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (sessionSlice.showsUsageSummary)
+                                      ColoredBox(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .surface
+                                            .withValues(alpha: 0.92),
+                                        child: const SessionUsageSummaryBar(),
+                                      ),
+                                    if (sessionSlice.sessionContextLoaded)
+                                      Center(
+                                        child: SessionModeBar(
+                                          showExtendedCodexEfforts: context
+                                              .select<SettingsCubit, bool>(
+                                                (cubit) => cubit
+                                                    .state
+                                                    .showExtendedCodexEfforts,
+                                              ),
+                                          showCodexPersistent: context
+                                              .select<SettingsCubit, bool>(
+                                                (cubit) => cubit
+                                                    .state
+                                                    .showCodexPersistent,
+                                              ),
+                                          onBeforeRestart: () async {
+                                            draftService.saveDraft(
+                                              sessionId,
+                                              chatInputController.text,
+                                            );
+                                          },
                                         ),
-                                    showCodexPersistent: context
-                                        .select<SettingsCubit, bool>(
-                                          (cubit) =>
-                                              cubit.state.showCodexPersistent,
-                                        ),
-                                    onBeforeRestart: () async {
-                                      draftService.saveDraft(
-                                        sessionId,
-                                        chatInputController.text,
-                                      );
-                                    },
-                                  ),
+                                      ),
+                                  ],
                                 ),
                               ),
                             )
@@ -1635,6 +1655,9 @@ class _CodexChatBody extends HookWidget {
                                   _forkCodexFromAssistant(context, message),
                                 );
                               },
+                              topPadding: sessionSlice.showsUsageSummary
+                                  ? 58
+                                  : 36,
                               scrollToUserEntry: scrollToUserEntry,
                               collapseToolResults: collapseToolResults,
                               bottomPadding:

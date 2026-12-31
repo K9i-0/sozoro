@@ -2623,5 +2623,21 @@
   "hiddenProjectsTempDirsSubtitle": "/tmp 和 Bridge 所在机器的临时文件夹",
   "hiddenProjectsPatternHint": "路径或模式（例如 ~/Workspace/*-e2e）",
   "hiddenProjectsPatternHelp": "* 匹配文件夹名的一部分，** 匹配其下所有内容。不含 / 的模式只与文件夹名比较。",
-  "hiddenProjectsEmpty": "尚未添加路径或模式"
+  "hiddenProjectsEmpty": "尚未添加路径或模式",
+  "usageDetailsTitle": "此对话的用量",
+  "usageDetailsContext": "上下文",
+  "usageDetailsCost": "费用",
+  "usageDetailsEstimatedCost": "估算费用",
+  "usageDetailsEstimatedNote": "按 API 标准价格换算的估算值，并非实际收费。可能不包含子代理的用量。",
+  "usageDetailsReportedNote": "由工具计算的估算金额，可能与实际账单不同。",
+  "usageDetailsPartialNote": "未包含部分轮次，例如恢复会话之前的轮次。",
+  "usageDetailsCreditsNote": "按 1 credit = 0.01 USD 换算。套餐内包含的额度不会额外收费。",
+  "usageDetailsDuration": "用时",
+  "usageDetailsInput": "输入 token",
+  "usageDetailsCached": "其中缓存 {count}",
+  "usageDetailsOutput": "输出 token",
+  "usageDetailsThought": "其中思考 {count}",
+  "usageDetailsToolCalls": "工具调用",
+  "usageDetailsFileEdits": "文件编辑",
+  "usageDetailsLoadedNote": "用时及以下各项仅统计已加载的历史记录。"
 }

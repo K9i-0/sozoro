@@ -2616,5 +2616,21 @@
   "hiddenProjectsTempDirsSubtitle": "/tmp and the temp folder of the Bridge machine",
   "hiddenProjectsPatternHint": "Path or pattern (e.g. ~/Workspace/*-e2e)",
   "hiddenProjectsPatternHelp": "* matches within a folder name and ** matches everything below. A pattern without / is compared with the folder name only.",
-  "hiddenProjectsEmpty": "No paths or patterns yet"
+  "hiddenProjectsEmpty": "No paths or patterns yet",
+  "usageDetailsTitle": "Usage of this conversation",
+  "usageDetailsContext": "Context",
+  "usageDetailsCost": "Cost",
+  "usageDetailsEstimatedCost": "Estimated cost",
+  "usageDetailsEstimatedNote": "An estimate: the tokens at the API's list prices. This is not a charge. Sub-agents may not be included.",
+  "usageDetailsReportedNote": "An estimate calculated by the tool. The amount you are billed may differ.",
+  "usageDetailsPartialNote": "Some turns are missing, for example those from before the session was resumed.",
+  "usageDetailsCreditsNote": "Converted at 0.01 USD per credit. Credits included in your plan are not an extra charge.",
+  "usageDetailsDuration": "Time",
+  "usageDetailsInput": "Input tokens",
+  "usageDetailsCached": "{count} from cache",
+  "usageDetailsOutput": "Output tokens",
+  "usageDetailsThought": "{count} for thinking",
+  "usageDetailsToolCalls": "Tool calls",
+  "usageDetailsFileEdits": "File edits",
+  "usageDetailsLoadedNote": "The time and everything below it cover the loaded history only."
 }

@@ -700,6 +700,7 @@ void main() {
         'session_context',
         'session_activity',
         'session_recap',
+        'session_usage',
         'shared_state',
         'shared_state_changed',
         'shared_state_seeded',

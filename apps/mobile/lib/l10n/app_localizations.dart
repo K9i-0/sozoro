@@ -13030,6 +13030,102 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'登録したパスやパターンはありません'**
   String get hiddenProjectsEmpty;
+
+  /// No description provided for @usageDetailsTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'この会話の使用量'**
+  String get usageDetailsTitle;
+
+  /// No description provided for @usageDetailsContext.
+  ///
+  /// In ja, this message translates to:
+  /// **'コンテキスト'**
+  String get usageDetailsContext;
+
+  /// No description provided for @usageDetailsCost.
+  ///
+  /// In ja, this message translates to:
+  /// **'コスト'**
+  String get usageDetailsCost;
+
+  /// No description provided for @usageDetailsEstimatedCost.
+  ///
+  /// In ja, this message translates to:
+  /// **'推定コスト'**
+  String get usageDetailsEstimatedCost;
+
+  /// No description provided for @usageDetailsEstimatedNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'トークン数をAPIの標準価格で換算した目安です。請求額ではありません。サブエージェントの分を含まないことがあります。'**
+  String get usageDetailsEstimatedNote;
+
+  /// No description provided for @usageDetailsReportedNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'ツールが計算した推定額です。実際の請求額とは異なる場合があります。'**
+  String get usageDetailsReportedNote;
+
+  /// No description provided for @usageDetailsPartialNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'再開前など、一部のターンは含まれていません。'**
+  String get usageDetailsPartialNote;
+
+  /// No description provided for @usageDetailsCreditsNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'1 credit = 0.01 USD で換算しています。プランに含まれる分は追加請求になりません。'**
+  String get usageDetailsCreditsNote;
+
+  /// No description provided for @usageDetailsDuration.
+  ///
+  /// In ja, this message translates to:
+  /// **'所要時間'**
+  String get usageDetailsDuration;
+
+  /// No description provided for @usageDetailsInput.
+  ///
+  /// In ja, this message translates to:
+  /// **'入力トークン'**
+  String get usageDetailsInput;
+
+  /// No description provided for @usageDetailsCached.
+  ///
+  /// In ja, this message translates to:
+  /// **'うちキャッシュ {count}'**
+  String usageDetailsCached(String count);
+
+  /// No description provided for @usageDetailsOutput.
+  ///
+  /// In ja, this message translates to:
+  /// **'出力トークン'**
+  String get usageDetailsOutput;
+
+  /// No description provided for @usageDetailsThought.
+  ///
+  /// In ja, this message translates to:
+  /// **'うち思考 {count}'**
+  String usageDetailsThought(String count);
+
+  /// No description provided for @usageDetailsToolCalls.
+  ///
+  /// In ja, this message translates to:
+  /// **'ツール実行'**
+  String get usageDetailsToolCalls;
+
+  /// No description provided for @usageDetailsFileEdits.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイル編集'**
+  String get usageDetailsFileEdits;
+
+  /// No description provided for @usageDetailsLoadedNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'所要時間から下は、読み込み済みの履歴の合計です。'**
+  String get usageDetailsLoadedNote;
 }
 
 class _AppLocalizationsDelegate

@@ -7090,4 +7090,59 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get hiddenProjectsEmpty => '등록한 경로나 패턴이 없습니다';
+
+  @override
+  String get usageDetailsTitle => '이 대화의 사용량';
+
+  @override
+  String get usageDetailsContext => '컨텍스트';
+
+  @override
+  String get usageDetailsCost => '비용';
+
+  @override
+  String get usageDetailsEstimatedCost => '추정 비용';
+
+  @override
+  String get usageDetailsEstimatedNote =>
+      '토큰 수를 API 표준 가격으로 환산한 추정치입니다. 청구 금액이 아닙니다. 하위 에이전트 사용량은 포함되지 않을 수 있습니다.';
+
+  @override
+  String get usageDetailsReportedNote =>
+      '도구가 계산한 추정 금액입니다. 실제 청구 금액과 다를 수 있습니다.';
+
+  @override
+  String get usageDetailsPartialNote => '재개 이전 등 일부 턴은 포함되지 않았습니다.';
+
+  @override
+  String get usageDetailsCreditsNote =>
+      '1 credit = 0.01 USD로 환산했습니다. 요금제에 포함된 크레딧은 추가로 청구되지 않습니다.';
+
+  @override
+  String get usageDetailsDuration => '소요 시간';
+
+  @override
+  String get usageDetailsInput => '입력 토큰';
+
+  @override
+  String usageDetailsCached(String count) {
+    return '캐시 $count 포함';
+  }
+
+  @override
+  String get usageDetailsOutput => '출력 토큰';
+
+  @override
+  String usageDetailsThought(String count) {
+    return '사고 $count 포함';
+  }
+
+  @override
+  String get usageDetailsToolCalls => '도구 실행';
+
+  @override
+  String get usageDetailsFileEdits => '파일 편집';
+
+  @override
+  String get usageDetailsLoadedNote => '소요 시간부터 아래 항목은 불러온 기록의 합계입니다.';
 }

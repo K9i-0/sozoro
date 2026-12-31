@@ -7324,4 +7324,61 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hiddenProjectsEmpty => 'No paths or patterns yet';
+
+  @override
+  String get usageDetailsTitle => 'Usage of this conversation';
+
+  @override
+  String get usageDetailsContext => 'Context';
+
+  @override
+  String get usageDetailsCost => 'Cost';
+
+  @override
+  String get usageDetailsEstimatedCost => 'Estimated cost';
+
+  @override
+  String get usageDetailsEstimatedNote =>
+      'An estimate: the tokens at the API\'s list prices. This is not a charge. Sub-agents may not be included.';
+
+  @override
+  String get usageDetailsReportedNote =>
+      'An estimate calculated by the tool. The amount you are billed may differ.';
+
+  @override
+  String get usageDetailsPartialNote =>
+      'Some turns are missing, for example those from before the session was resumed.';
+
+  @override
+  String get usageDetailsCreditsNote =>
+      'Converted at 0.01 USD per credit. Credits included in your plan are not an extra charge.';
+
+  @override
+  String get usageDetailsDuration => 'Time';
+
+  @override
+  String get usageDetailsInput => 'Input tokens';
+
+  @override
+  String usageDetailsCached(String count) {
+    return '$count from cache';
+  }
+
+  @override
+  String get usageDetailsOutput => 'Output tokens';
+
+  @override
+  String usageDetailsThought(String count) {
+    return '$count for thinking';
+  }
+
+  @override
+  String get usageDetailsToolCalls => 'Tool calls';
+
+  @override
+  String get usageDetailsFileEdits => 'File edits';
+
+  @override
+  String get usageDetailsLoadedNote =>
+      'The time and everything below it cover the loaded history only.';
 }

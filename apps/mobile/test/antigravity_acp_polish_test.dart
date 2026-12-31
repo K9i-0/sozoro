@@ -147,6 +147,8 @@ void main() {
     testWidgets('UsageSummaryBar displays thoughtTokens', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: AppTheme.darkTheme,
           home: const Scaffold(
             body: UsageSummaryBar(
@@ -166,11 +168,101 @@ void main() {
       expect(find.text('in 1.5k / out 300 / thought 1.2k'), findsOneWidget);
     });
 
+    Future<void> showBar(
+      WidgetTester tester, {
+      int? contextUsed,
+      SessionCost? cost,
+      double? aiCredits,
+      double totalCost = 0,
+    }) => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('ja'),
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: UsageSummaryBar(
+            totalCost: totalCost,
+            totalDuration: const Duration(seconds: 95),
+            inputTokens: 1200,
+            cachedInputTokens: 300,
+            outputTokens: 450,
+            thoughtTokens: 40,
+            toolCalls: 3,
+            fileEdits: 2,
+            contextUsed: contextUsed,
+            contextSize: contextUsed == null ? null : 200000,
+            cost: cost,
+            aiCredits: aiCredits,
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('UsageSummaryBar shows the context and cost, the rest on tap', (
+      tester,
+    ) async {
+      await showBar(
+        tester,
+        contextUsed: 84000,
+        cost: const SessionCost(usd: 1.234, estimated: true, partial: true),
+        // The loaded history only; the total of the Bridge wins.
+        totalCost: 0.5,
+      );
+      expect(find.text('ctx 42% (84.0k / 200.0k)'), findsOneWidget);
+      expect(find.text(r'≈$1.23'), findsOneWidget);
+      expect(find.textContaining('tools'), findsNothing);
+      expect(find.textContaining('in 1.5k'), findsNothing);
+      expect(find.text('1m 35s'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('usage_summary_bar')));
+      await tester.pumpAndSettle();
+      expect(find.text('推定コスト'), findsOneWidget);
+      expect(find.textContaining('請求額ではありません'), findsOneWidget);
+      expect(find.textContaining('一部のターンは含まれていません'), findsOneWidget);
+      expect(find.text('1m 35s'), findsOneWidget);
+      expect(find.text('1.5k'), findsOneWidget);
+      expect(find.text('うちキャッシュ 300'), findsOneWidget);
+      expect(find.text('うち思考 40'), findsOneWidget);
+      expect(find.textContaining('読み込み済みの履歴の合計'), findsOneWidget);
+    });
+
+    testWidgets('UsageSummaryBar tells a reported cost from an estimate', (
+      tester,
+    ) async {
+      await showBar(
+        tester,
+        contextUsed: 84000,
+        cost: const SessionCost(usd: 0.0042),
+      );
+      expect(find.text(r'$0.0042'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('usage_summary_bar')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('ツールが計算した推定額'), findsOneWidget);
+      expect(find.textContaining('請求額ではありません'), findsNothing);
+    });
+
+    testWidgets('UsageSummaryBar keeps all items without a context window', (
+      tester,
+    ) async {
+      await showBar(tester, totalCost: 0.5);
+      for (final text in [
+        r'$0.50',
+        '1m 35s',
+        'in 1.5k(300) / out 450 / thought 40',
+        'tools 3 / edits 2',
+      ]) {
+        expect(find.text(text), findsOneWidget);
+      }
+    });
+
     testWidgets('UsageSummaryBar displays AI credits, also on their own', (
       tester,
     ) async {
       Future<void> show(double? credits) => tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: AppTheme.darkTheme,
           home: Scaffold(
             body: UsageSummaryBar(

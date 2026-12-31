@@ -7046,4 +7046,58 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get hiddenProjectsEmpty => '登録したパスやパターンはありません';
+
+  @override
+  String get usageDetailsTitle => 'この会話の使用量';
+
+  @override
+  String get usageDetailsContext => 'コンテキスト';
+
+  @override
+  String get usageDetailsCost => 'コスト';
+
+  @override
+  String get usageDetailsEstimatedCost => '推定コスト';
+
+  @override
+  String get usageDetailsEstimatedNote =>
+      'トークン数をAPIの標準価格で換算した目安です。請求額ではありません。サブエージェントの分を含まないことがあります。';
+
+  @override
+  String get usageDetailsReportedNote => 'ツールが計算した推定額です。実際の請求額とは異なる場合があります。';
+
+  @override
+  String get usageDetailsPartialNote => '再開前など、一部のターンは含まれていません。';
+
+  @override
+  String get usageDetailsCreditsNote =>
+      '1 credit = 0.01 USD で換算しています。プランに含まれる分は追加請求になりません。';
+
+  @override
+  String get usageDetailsDuration => '所要時間';
+
+  @override
+  String get usageDetailsInput => '入力トークン';
+
+  @override
+  String usageDetailsCached(String count) {
+    return 'うちキャッシュ $count';
+  }
+
+  @override
+  String get usageDetailsOutput => '出力トークン';
+
+  @override
+  String usageDetailsThought(String count) {
+    return 'うち思考 $count';
+  }
+
+  @override
+  String get usageDetailsToolCalls => 'ツール実行';
+
+  @override
+  String get usageDetailsFileEdits => 'ファイル編集';
+
+  @override
+  String get usageDetailsLoadedNote => '所要時間から下は、読み込み済みの履歴の合計です。';
 }

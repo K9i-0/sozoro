@@ -3024,5 +3024,27 @@
   "hiddenProjectsTempDirsSubtitle": "/tmp と Bridge のマシンの一時フォルダ",
   "hiddenProjectsPatternHint": "パスまたはパターン（例: ~/Workspace/*-e2e）",
   "hiddenProjectsPatternHelp": "* はフォルダ名の一部、** は配下すべてに一致します。/ を含まないパターンはフォルダ名だけと比べます。",
-  "hiddenProjectsEmpty": "登録したパスやパターンはありません"
+  "hiddenProjectsEmpty": "登録したパスやパターンはありません",
+  "usageDetailsTitle": "この会話の使用量",
+  "usageDetailsContext": "コンテキスト",
+  "usageDetailsCost": "コスト",
+  "usageDetailsEstimatedCost": "推定コスト",
+  "usageDetailsEstimatedNote": "トークン数をAPIの標準価格で換算した目安です。請求額ではありません。サブエージェントの分を含まないことがあります。",
+  "usageDetailsReportedNote": "ツールが計算した推定額です。実際の請求額とは異なる場合があります。",
+  "usageDetailsPartialNote": "再開前など、一部のターンは含まれていません。",
+  "usageDetailsCreditsNote": "1 credit = 0.01 USD で換算しています。プランに含まれる分は追加請求になりません。",
+  "usageDetailsDuration": "所要時間",
+  "usageDetailsInput": "入力トークン",
+  "usageDetailsCached": "うちキャッシュ {count}",
+  "@usageDetailsCached": {
+    "placeholders": { "count": { "type": "String" } }
+  },
+  "usageDetailsOutput": "出力トークン",
+  "usageDetailsThought": "うち思考 {count}",
+  "@usageDetailsThought": {
+    "placeholders": { "count": { "type": "String" } }
+  },
+  "usageDetailsToolCalls": "ツール実行",
+  "usageDetailsFileEdits": "ファイル編集",
+  "usageDetailsLoadedNote": "所要時間から下は、読み込み済みの履歴の合計です。"
 }

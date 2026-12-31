@@ -81,6 +81,9 @@ abstract class ChatSessionState with _$ChatSessionState {
     @Default(0.0) double totalCost,
     Duration? totalDuration,
 
+    // Context window and cost of the whole conversation, from the Bridge.
+    SessionUsageMessage? sessionUsage,
+
     // Slash commands available in this session
     @Default([]) List<SlashCommand> slashCommands,
 

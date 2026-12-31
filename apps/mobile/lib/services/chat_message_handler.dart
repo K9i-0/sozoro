@@ -250,6 +250,9 @@ class ChatMessageHandler {
       case AgentActivityMessage():
         // Handled directly by StreamingStateCubit to avoid full state rebuilds.
         return const ChatStateUpdate();
+      case SessionUsageMessage():
+        // Stored by ChatSessionCubit.
+        return const ChatStateUpdate();
       case ProviderCatalogMessage():
         return const ChatStateUpdate();
       case SessionTranscriptMessage():
@@ -718,7 +721,8 @@ class ChatMessageHandler {
         clearQueuedInput = m.items.isEmpty;
       } else if (m is InputAckMessage ||
           m is InputRejectedMessage ||
-          m is AgentActivityMessage) {
+          m is AgentActivityMessage ||
+          m is SessionUsageMessage) {
         // Runtime cache may contain transient acknowledgements. They should
         // not become visible history entries during cache restoration.
         continue;
