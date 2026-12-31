@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.255.0] - 2026-12-31
+
+### Added
+
+- Show the tokens used through the Bridge today, this week, and this month under Usage, with an estimated cost, a chart per day, and the share of each AI tool. Earlier usage of Claude and Codex is filled in once from the logs on the computer. Requires Bridge 1.171.0 or later.
+- Show the context window and the cost so far above Codex chats. Requires Bridge 1.171.0 or later.
+
+### Changed
+
+- The bar above the chat now shows the same values for every AI tool: the context window and the cost. Tap it for the tokens, the duration, and the rest. A cost marked with "≈" is an estimate at API list prices, not a charge.
+- Updated `expectedBridgeVersion` to `1.171.0`.
+
 ## [1.254.0] - 2026-12-31
 
 ### Added
