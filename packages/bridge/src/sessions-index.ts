@@ -3966,7 +3966,7 @@ export function isClaudePromptEntry(entry: Record<string, unknown>): boolean {
   if (!Array.isArray(content)) return false;
   const blocks = content as Array<{ type?: unknown }>;
   if (blocks.some((block) => block?.type === "tool_result")) return false;
-  if (!blocks.some((block) => block?.type === "text")) return false;
+  if (!blocks.some((block) => block?.type === "text" || block?.type === "image")) return false;
   return !isClaudeNonPromptUserEntry(entry, content);
 }
 

@@ -3016,6 +3016,27 @@ describe("SessionManager claude UUID backfill", () => {
     }
   });
 
+  it("backfills the uuid of a message with only an image", () => {
+    const testId = randomUUID();
+    const projectPath = `/tmp/ccpocket-image-${testId}`;
+    const threadId = `thread-${testId}`;
+    registerHistoryJsonl(projectPath, threadId, [
+      JSON.stringify({
+        type: "user",
+        uuid: "image-uuid",
+        message: { content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } }] },
+      }),
+    ]);
+    const manager = new SessionManager(() => {});
+    const session = manager.get(manager.create(projectPath, undefined, undefined, undefined, "claude"))!;
+    session.claudeSessionId = threadId;
+    manager.appendHistory(session.id, { type: "user_input", text: "", imageCount: 1 } as ServerMessage);
+    sdkInstances[0].emit("message", {
+      type: "result", subtype: "success", sessionId: threadId,
+    } satisfies ServerMessage);
+    expect(session.history.find((msg) => msg.type === "user_input")).toMatchObject({ userMessageUuid: "image-uuid" });
+  });
+
   it("backfills user UUIDs from worktree history jsonl", () => {
     const testId = randomUUID();
     const projectPath = `/tmp/ccpocket-main-${testId}`;

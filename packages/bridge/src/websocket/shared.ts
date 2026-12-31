@@ -155,6 +155,8 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "session_context_v1",
   "codex_service_tiers_v1",
   "input_delivery_v1",
+  // `input` with images or files can have an empty `text`.
+  "input_without_text_v1",
   "claude_session_settings_v1",
   "acp_providers_v1",
   "claude_fork_v1",

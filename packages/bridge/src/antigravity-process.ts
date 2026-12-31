@@ -1479,7 +1479,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       this.pendingInitialContext = undefined;
       promptText = prependWorkerPolicy(ctx, text);
     }
-    prompt.push({ type: "text", text: promptText });
+    if (promptText.trim() || prompt.length === 0) prompt.push({ type: "text", text: promptText });
     // A prompt sent while a turn runs steers that turn: Antigravity answers
     // the earlier request at once with a bare `end_turn` and the new request
     // owns the rest. The turn ends only when every request has answered.

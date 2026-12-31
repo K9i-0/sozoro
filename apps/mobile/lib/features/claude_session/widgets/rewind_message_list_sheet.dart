@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/user_message_label.dart';
 
 /// Bottom sheet that lists all user messages as a message history.
 ///
@@ -177,7 +178,7 @@ class _MessageTile extends StatelessWidget {
         ),
       ),
       title: Text(
-        message.text,
+        userMessageLabel(message, AppLocalizations.of(context)),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.bodySmall,

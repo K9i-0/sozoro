@@ -815,6 +815,12 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsClaudeSessionSettings =>
       _protocolCapabilities.contains('claude_session_settings_v1');
 
+  /// Bridge passes on images and files that come without a text. An older one
+  /// needs a text. Also known while the connection is down, when a message is
+  /// kept until the Bridge is back.
+  bool get supportsInputWithoutText =>
+      _lastProtocolCapabilities.contains('input_without_text_v1');
+
   /// Bridge understands the remote terminal protocol (`terminal_*`).
   bool get supportsTerminal => _protocolCapabilities.contains('terminal_v1');
 

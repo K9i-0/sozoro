@@ -1961,6 +1961,6 @@ function promptBlocks(input: HeldInput): JsonObject[] {
       data: image.base64,
       mimeType: image.mimeType,
     })),
-    { type: "text", text: input.text },
+    ...(input.text.trim() || !input.images?.length ? [{ type: "text", text: input.text }] : []),
   ];
 }

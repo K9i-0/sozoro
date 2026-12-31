@@ -344,7 +344,9 @@ export function applyCodexCanonicalHistoryBaseline(
     if (message.type === "user_input" && message.userMessageUuid) {
       canonicalUserUuids.add(message.userMessageUuid);
       const local = localInputs.get(message.userMessageUuid);
-      if (!message.clientMessageId && local && local.text === message.text) {
+      // The thread has a placeholder for the text of a message with only images.
+      const sameText = local && (local.text === message.text || (!local.text.trim() && !!local.imageCount));
+      if (!message.clientMessageId && sameText) {
         entry.message = { ...message, clientMessageId: local.clientMessageId };
       }
     }

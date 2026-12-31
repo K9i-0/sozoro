@@ -9379,6 +9379,12 @@ class UserChatEntry implements ChatEntry {
       attachments.isEmpty &&
       status == MessageStatus.sent;
 
+  /// [text] without the placeholder the Bridge puts into the history of a
+  /// message that has only images.
+  String get writtenText =>
+      imageCount > 0 && _imagePlaceholder.hasMatch(text) ? '' : text;
+  static final _imagePlaceholder = RegExp(r'^\[Image attached(?: x\d+)?\]$');
+
   /// A copy with the given fields replaced. Everything else, including the
   /// images and attachments, carries over.
   UserChatEntry copyWith({

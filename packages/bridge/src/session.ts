@@ -602,7 +602,7 @@ function recentTranscript(
 
 function needsClaudeUuid(msg: ServerMessage): boolean {
   return msg.type === "user_input" && !msg.isMeta && !msg.isSynthetic &&
-    !msg.userMessageUuid && !!msg.text;
+    !msg.userMessageUuid && (!!msg.text || !!msg.imageCount);
 }
 
 export class SessionManager {

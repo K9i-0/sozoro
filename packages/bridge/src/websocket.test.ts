@@ -937,6 +937,28 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     }
   });
 
+  it("keeps the send id of a Codex message with only an image", async () => {
+    codexThreadToSessionHistoryMock.mockReturnValue([{
+      role: "user", uuid: "codex:user-turn:1", imageCount: 1,
+      content: [{ type: "text", text: "[Image attached]" }],
+    }]);
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const manager = (bridge as any).sessionManager;
+    const id = manager.create("/tmp/project-codex", undefined, undefined, undefined, "codex");
+    const session = manager.get(id);
+    session.claudeSessionId = "thread-image";
+    manager.appendHistory(id, {
+      type: "user_input", text: "", imageCount: 1,
+      userMessageUuid: "codex:user-turn:1", clientMessageId: "sent-1",
+    });
+    try {
+      const entries = await (bridge as any).codexCanonicalHistoryEntries(session);
+      expect(entries.map((entry: any) => entry.message.clientMessageId)).toEqual(["sent-1"]);
+    } finally {
+      bridge.close();
+    }
+  });
+
   it("lists a thread split into rollout segments once", async () => {
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     const thread = (id: string, updatedAt: number) => ({

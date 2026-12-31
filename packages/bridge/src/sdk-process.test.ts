@@ -1202,6 +1202,21 @@ describe("SdkProcess input dispatch", () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["", ["image"]],
+    ["inspect", ["image", "text"]],
+  ])("sends an image with the text %j as %j", (text, types) => {
+    const proc = processWithQuery();
+    const resolve = vi.fn();
+    const internal = proc as any;
+    internal._status = "idle";
+    internal.userMessageResolve = resolve;
+
+    proc.dispatchInputWithImages(text, [{ base64: "aW1hZ2U=", mimeType: "image/png" }]);
+    const { content } = resolve.mock.calls[0][0].message;
+    expect(content.map((block: any) => block.type)).toEqual(types);
+  });
+
   it("marks directly delivered image input as running", () => {
     const proc = processWithQuery();
     const resolve = vi.fn();

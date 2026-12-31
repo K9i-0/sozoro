@@ -3903,6 +3903,18 @@ describe("AntigravityProcess session/fork (agy 1.5.23+)", () => {
     loaded.proc.stop();
   });
 
+  it("sends an image without a text", async () => {
+    const { proc, transport } = await startSession({
+      initialize: { result: { agentCapabilities: { promptCapabilities: { image: true } } } },
+    });
+    proc.sendInput("", [{ mimeType: "image/png", base64: "YWJjZA==" }]);
+    expect(transport.written.at(-1)!.params).toMatchObject({
+      prompt: [{ type: "image", data: "YWJjZA==", mimeType: "image/png" }],
+    });
+    expect((transport.written.at(-1)!.params as any).prompt).toHaveLength(1);
+    proc.stop();
+  });
+
   it("reports an image steer rejected while the original ACP prompt is still active", async () => {
     const { proc, transport } = await startSession({
       initialize: { result: { agentCapabilities: { promptCapabilities: { image: true } } } },

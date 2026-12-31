@@ -437,6 +437,14 @@ describe("permission modes", () => {
     expect(proc.permissionMode).toBe("plan");
   });
 
+  it("sends an image without a text", async () => {
+    const { agent, proc } = await started({});
+    proc.sendInput("", [{ base64: "aW1hZ2U=", mimeType: "image/png" }]);
+    await flush();
+    expect(agent.sent("session/prompt").at(-1)!.params.prompt)
+      .toEqual([{ type: "image", data: "aW1hZ2U=", mimeType: "image/png" }]);
+  });
+
   it("applies a mode before the message sent after it", async () => {
     const { agent, proc } = await started({ permissionMode: "bypassPermissions" });
     const approvals: string[] = [];

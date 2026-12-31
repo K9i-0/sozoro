@@ -30,13 +30,20 @@ import 'chat_screen/helpers/chat_test_helpers.dart' show MockBridgeService;
 const _picker = MethodChannel('ccpocket/file_picker');
 const _paste = MethodChannel('ccpocket/native_paste_bridge');
 
+const _pixel =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 String _attachmentId(int n) => 'mjtz0000-${'$n'.padLeft(24, '0')}';
 
 class _Bridge extends MockBridgeService {
   bool filesSupported = true;
   bool mediaSupported = false;
   bool connected = true;
+  bool withoutText = false;
   String? refuseWith;
+
+  @override
+  bool get supportsInputWithoutText => withoutText;
 
   @override
   bool get supportsFileAttachments => filesSupported;
@@ -127,9 +134,16 @@ void main() {
   Future<void> pumpComposer(
     WidgetTester tester, {
     Provider provider = Provider.claude,
+    bool withImage = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
+    final drafts = DraftService(prefs);
+    if (withImage) {
+      drafts.saveImageDraft('me', [
+        (bytes: base64Decode(_pixel), mimeType: 'image/png'),
+      ]);
+    }
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_paste, (_) async => null);
@@ -157,7 +171,7 @@ void main() {
         home: MultiRepositoryProvider(
           providers: [
             RepositoryProvider<BridgeService>.value(value: bridge),
-            RepositoryProvider<DraftService>.value(value: DraftService(prefs)),
+            RepositoryProvider<DraftService>.value(value: drafts),
             RepositoryProvider<PromptHistoryService>.value(
               value: PromptHistoryService(DatabaseService()),
             ),
@@ -261,6 +275,29 @@ void main() {
     final entry = chat.state.entries.whereType<UserChatEntry>().single;
     expect(entry.attachments.map((file) => file.name), ['data.csv', 'notes']);
   });
+
+  for (final (withoutText, image, file) in [
+    (true, '', ''),
+    // An older Bridge needs a text.
+    (false, 'What is in this image?', 'Please check the attached file.'),
+  ]) {
+    testWidgets('adds no text of its own (Bridge can: $withoutText)', (
+      tester,
+    ) async {
+      bridge.withoutText = withoutText;
+      await pumpComposer(tester, withImage: true);
+      await send(tester);
+      final message = bridge.sent('input').single;
+      expect(message['text'], image);
+      expect(message['images'], hasLength(1));
+
+      pickNext([('data.csv', 'a,b')]);
+      await attach(tester);
+      await send(tester);
+      expect(bridge.sent('input').last['text'], file);
+      expect(bridge.sent('input').last['fileAttachments'], hasLength(1));
+    });
+  }
 
   testWidgets('keeps the message when an upload fails', (tester) async {
     await pumpComposer(tester);

@@ -1069,7 +1069,8 @@ class ChatInputWithOverlays extends HookWidget {
           feedbackSnapshot,
           attachmentIndices: prepared.indices,
         );
-        final messageToSend = finalText.isEmpty
+        final messageToSend =
+            finalText.isEmpty && !bridge.supportsInputWithoutText
             ? (prepared.images.isNotEmpty
                   ? 'What is in this image?'
                   : 'Please check the attached file.')
