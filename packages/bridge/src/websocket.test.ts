@@ -629,7 +629,6 @@ import {
   recentSessionsCoalescingKey,
   recentSessionsFiltersRequested,
 } from "./websocket.js";
-import { sendBackgroundTasksState } from "./websocket/session-state.js";
 import { CodexProcess, CodexRpcError } from "./codex-process.js";
 import { AntigravityProcess } from "./antigravity-process.js";
 import { acpProvider } from "./acp-provider-registry.js";
@@ -3969,24 +3968,37 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
-  it("sends the usage of a session again after a history sync, to clients that know it", async () => {
+  it("sends the usage of a session before its history, to clients that know it", async () => {
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
     const usage = {
       contextUsage: { used: 84_000, size: 200_000 },
       cost: { usd: 1.23, estimated: true },
     };
-    const sync = () => {
+    const manager = (bridge as any).sessionManager;
+    const sessionId = manager.create("/tmp/project-usage");
+    manager.get(sessionId).usage = usage;
+    const sync = async (request: object) => {
       ws.send.mockClear();
-      sendBackgroundTasksState(bridge, ws, "s-1", { usage } as any);
-      return ws.send.mock.calls.map(([raw]: [string]) => JSON.parse(raw));
+      await (bridge as any).handleClientMessage({ sessionId, ...request }, ws);
+      return ws.send.mock.calls
+        .map(([raw]: [string]) => JSON.parse(raw))
+        .filter((m: any) => m.type === "session_usage" || m.type.startsWith("history"));
     };
-    expect(sync()).toEqual([]);
+    const requests = [{ type: "get_history" }, { type: "get_history_delta", sinceSeq: 0 }];
+    for (const request of requests) {
+      expect((await sync(request)).map((m: any) => m.type)).not.toContain("session_usage");
+    }
     await (bridge as any).handleClientMessage(
       { type: "client_capabilities", supportedServerMessages: ["session_usage"] },
       ws,
     );
-    expect(sync()).toEqual([{ type: "session_usage", sessionId: "s-1", ...usage }]);
+    for (const request of requests) {
+      const [first, ...rest] = await sync(request);
+      expect(first).toEqual({ type: "session_usage", sessionId, ...usage });
+      expect(rest).toHaveLength(1);
+      expect(rest[0].type).toMatch(/^history/);
+    }
     bridge.close();
   });
 

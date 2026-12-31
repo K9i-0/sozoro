@@ -41,6 +41,16 @@ class MockBridgeService extends BridgeService {
   @override
   bool get supportsInputDelivery => inputDelivery;
 
+  bool sessionUsage = false;
+  final usageBySession = <String, SessionUsageMessage>{};
+
+  @override
+  bool get supportsSessionUsage => sessionUsage;
+
+  @override
+  SessionUsageMessage? cachedSessionUsage(String sessionId) =>
+      usageBySession[sessionId];
+
   bool interruptTarget = false;
 
   @override
@@ -870,6 +880,44 @@ void main() {
         expect(usage.contextUsage!.size, 258400);
         expect(usage.cost, const SessionCost(usd: 0.75, estimated: true));
         expect(cubit.state.entries, isEmpty);
+      },
+    );
+
+    test(
+      'the loaded messages never stand in for a cost the Bridge reports',
+      () async {
+        const history = [
+          ResultMessage(subtype: 'success', cost: 1.2),
+          StatusMessage(status: ProcessStatus.idle),
+        ];
+        mockBridge.cachedMessagesBySession['s1'] = history;
+
+        final older = createCubit('s1', provider: Provider.claude);
+        addTearDown(older.close);
+        expect(older.state.totalCost, 1.2);
+        expect(older.showsUsageSummary, isTrue);
+
+        mockBridge.sessionUsage = true;
+        final cubit = createCubit('s1', provider: Provider.claude);
+        addTearDown(cubit.close);
+        expect(cubit.showsUsageSummary, isFalse);
+        mockBridge.emitMessage(
+          const HistoryMessage(messages: history),
+          sessionId: 's1',
+        );
+        await pumpEventQueue();
+        expect(cubit.showsUsageSummary, isFalse);
+        const usage = SessionUsageMessage(cost: SessionCost(usd: 40));
+        mockBridge.emitMessage(usage, sessionId: 's1');
+        await pumpEventQueue();
+        expect(cubit.showsUsageSummary, isTrue);
+
+        // Opened again: what was reported last, until the next report.
+        mockBridge.usageBySession['s1'] = usage;
+        final reopened = createCubit('s1', provider: Provider.claude);
+        addTearDown(reopened.close);
+        expect(reopened.showsUsageSummary, isTrue);
+        expect(reopened.state.sessionUsage, usage);
       },
     );
 

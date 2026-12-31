@@ -827,6 +827,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsSubagentTranscript =>
       _protocolCapabilities.contains('subagent_transcript_v1');
 
+  /// Bridge reports what a whole session has cost (`session_usage`).
+  bool get supportsSessionUsage =>
+      _protocolCapabilities.contains('session_usage_v1');
+
   String? projectRequestIdForWire(String requestId) =>
       supportsProjectRequestCorrelation ? requestId : null;
 
@@ -5068,6 +5072,10 @@ class BridgeService implements BridgeServiceBase {
     return _runtimeStore.snapshot(sessionId).sessionContext ??
         _sessions.where((session) => session.id == sessionId).firstOrNull;
   }
+
+  /// What the Bridge last reported about the cost and context of the session.
+  SessionUsageMessage? cachedSessionUsage(String sessionId) =>
+      _runtimeStore.sessionUsage(sessionId);
 
   Set<String> respondedToolUseIds(String sessionId) =>
       Set.unmodifiable(_respondedToolUseIds[sessionId] ?? const {});

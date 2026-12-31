@@ -183,8 +183,12 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   bool get supportsSandboxToggle => isClaude;
 
   /// The bar above the chat (context window and cost). An older Bridge
-  /// reports neither for Codex.
-  bool get showsUsageSummary => !isCodex || state.sessionUsage != null;
+  /// reports neither for Codex. For Claude, the loaded messages stand in for
+  /// what such a Bridge does not report; otherwise their sum would be a wrong
+  /// cost until the real one arrives.
+  bool get showsUsageSummary =>
+      state.sessionUsage != null ||
+      !(isCodex || isClaude && _bridge.supportsSessionUsage);
 
   /// Opening the conversation of a sub-agent.
   bool get supportsSubagentTranscript =>
@@ -386,6 +390,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
            gitBranch: initialGitBranch?.trim().isNotEmpty == true
                ? initialGitBranch!.trim()
                : null,
+           sessionUsage: bridge.cachedSessionUsage(sessionId),
            sessionContextLoaded:
                initialProjectPath?.trim().isNotEmpty == true ||
                initialWorktreePath?.trim().isNotEmpty == true ||
@@ -900,6 +905,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         waitingForBackground: context.waitingForBackground,
         approval: approval,
         claudeSessionId: context.claudeSessionId,
+        sessionUsage:
+            state.sessionUsage ?? _bridge.cachedSessionUsage(sessionId),
         projectPath: projectPath.isNotEmpty ? projectPath : null,
         worktreePath: worktreePath?.isNotEmpty == true ? worktreePath : null,
         gitBranch: branch.isNotEmpty ? branch : null,

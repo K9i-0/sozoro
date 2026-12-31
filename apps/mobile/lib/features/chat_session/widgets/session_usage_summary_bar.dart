@@ -25,7 +25,10 @@ class SessionUsageSummaryBar extends StatelessWidget {
         >(
           (cubit) => (
             entries: cubit.state.entries,
-            totalCost: cubit.state.totalCost,
+            // Only the loaded messages, so not next to what the Bridge says.
+            totalCost: cubit.state.sessionUsage == null
+                ? cubit.state.totalCost
+                : 0,
             totalDuration: cubit.state.totalDuration,
             contextUsage:
                 cubit.state.acpSettings?.contextUsage ??

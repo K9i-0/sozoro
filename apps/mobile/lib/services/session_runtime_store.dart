@@ -56,6 +56,7 @@ class SessionRuntimeState {
   bool olderHistoryAvailable = false;
   String? projectPath;
   SessionInfo? sessionContext;
+  SessionUsageMessage? sessionUsage;
   ExplorerHistorySnapshot explorerHistory = const ExplorerHistorySnapshot();
 
   List<ServerMessage> get messages => List.unmodifiable(_messages);
@@ -66,6 +67,10 @@ class SessionRuntimeStore {
 
   final int maxMessagesPerSession;
   final Map<String, SessionRuntimeState> _sessions = {};
+
+  /// Usage by the ID the agent gave the conversation. It stays the same when
+  /// the conversation is resumed as a new session.
+  final Map<String, SessionUsageMessage> _conversationUsage = {};
 
   Iterable<String> get sessionIds => _sessions.keys;
 
@@ -197,6 +202,12 @@ class SessionRuntimeStore {
     _trim(state);
   }
 
+  SessionUsageMessage? sessionUsage(String sessionId) {
+    final state = _sessions[sessionId];
+    return state?.sessionUsage ??
+        _conversationUsage[state?.sessionContext?.claudeSessionId];
+  }
+
   void applySessionContext(SessionInfo context) {
     final state = _stateFor(context.id);
     state.sessionContext = context;
@@ -275,6 +286,7 @@ class SessionRuntimeStore {
 
   void clearAll() {
     _sessions.clear();
+    _conversationUsage.clear();
   }
 
   SessionRuntimeState _stateFor(String sessionId) {
@@ -318,6 +330,12 @@ class SessionRuntimeStore {
         state.sessionContext = context;
         final normalizedPath = context.projectPath.trim();
         if (normalizedPath.isNotEmpty) state.projectPath = normalizedPath;
+      case SessionUsageMessage():
+        state.sessionUsage = message;
+        final conversationId = state.sessionContext?.claudeSessionId;
+        if (conversationId?.isNotEmpty == true) {
+          _conversationUsage[conversationId!] = message;
+        }
       case HistoryMessage(:final messages):
         for (final message in messages) {
           _recordSessionMetadata(state, message);

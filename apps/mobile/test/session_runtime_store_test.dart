@@ -4,6 +4,44 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('SessionRuntimeStore', () {
+    test(
+      'keeps the usage of a conversation that is resumed as a new session',
+      () {
+        final store = SessionRuntimeStore();
+        SessionInfo session(String id, String conversation) =>
+            SessionInfo.fromJson({
+              'id': id,
+              'provider': 'claude',
+              'projectPath': '/p',
+              'claudeSessionId': conversation,
+              'status': 'idle',
+              'createdAt': '',
+              'lastActivityAt': '',
+            });
+        const usage = SessionUsageMessage(cost: SessionCost(usd: 40));
+        store.applySessionContext(session('s', 'conversation'));
+        expect(store.sessionUsage('s'), isNull);
+        store.applyServerMessage('s', usage);
+        store.applyServerMessage('s', const HistoryMessage(messages: []));
+        store.clearHistory('s');
+        expect(store.sessionUsage('s'), usage);
+
+        // The screen moves on to another conversation.
+        store.applySessionContext(session('v', 'new'));
+        store.migrateSession('s', 'v');
+        expect(store.sessionUsage('v'), isNull);
+
+        store.applySessionContext(session('t', 'conversation'));
+        store.applySessionContext(session('u', 'another'));
+        expect(store.sessionUsage('t'), usage);
+        expect(store.sessionUsage('u'), isNull);
+
+        store.clearAll();
+        store.applySessionContext(session('t', 'conversation'));
+        expect(store.sessionUsage('t'), isNull);
+      },
+    );
+
     test('filtered coverage waits for each missing input across migration, delta and live echo', () {
       final store = SessionRuntimeStore();
       const user = UserInputMessage(text: 'photo', imageCount: 1);
