@@ -223,7 +223,7 @@ export const ATTACHMENT_MARKER = "[sozoro attachments]";
 const ATTACHMENT_NOTE =
   "The user attached the files below. They are outside the project and read-only; open them with your own tools.";
 const BLOCK_START = `${ATTACHMENT_MARKER}\n`;
-const PREVIEW_BLOCK = /\s*\[sozoro attachments\]\s+The user attached the files below\./;
+const PREVIEW_BLOCK = /\[sozoro attachments\]\s+The user attached the files below\./;
 
 /** Adds the paths of the attached files to the end of a message. */
 export function appendAttachmentBlock(text: string, files: readonly StoredAttachment[]): string {
@@ -258,8 +258,8 @@ export function keepAttachmentBlock(text: string, previous: string): string {
 export function withoutAttachmentBlock(text: string): string {
   const start = text.search(PREVIEW_BLOCK);
   if (start < 0) return text;
-  const written = text.slice(0, start);
-  if (written.trim()) return written;
+  const written = text.slice(0, start).trimEnd();
+  if (written) return written;
   const names = [...text.matchAll(/- (\S.*?) \(\d+ bytes, kept until /g)].map((m) => basename(m[1]!));
   return names.join(", ");
 }
@@ -289,13 +289,18 @@ export function claudeReadRule(directory: string, platform = process.platform): 
  * Whether an ACP permission request is about reading files in [directory] and
  * nothing else. Every path it names counts. Links are resolved, so that one in
  * the folder does not open what it points to.
+ *
+ * Each of [kinds] has to be a read. Copilot takes the kind of a call from the
+ * name of the tool, so that `read_file` of any MCP server is a "read"; only the
+ * request then says "other".
  */
 export function readsOnlyAttachments(
   directory: string | undefined,
-  kind: string,
+  kinds: readonly string[],
   toolCall: Record<string, unknown>,
+  cwd: string,
 ): boolean {
-  if (!directory || (kind !== "read" && kind !== "search")) return false;
+  if (!directory || !kinds.every((kind) => kind === "read" || kind === "search")) return false;
   const values = [
     ...stringsIn(toolCall.rawInput),
     ...(Array.isArray(toolCall.locations)
@@ -304,7 +309,10 @@ export function readsOnlyAttachments(
   ];
   // Written in a way that is not checked here, so the user decides.
   if (values.some((value) => /^(~|file:)|(^|[\\/])\.\.([\\/]|$)/i.test(value))) return false;
-  const paths = values.filter((value) => isAbsolute(value));
+  // A text that names nothing in the project is not a path, but a pattern say.
+  const paths = values
+    .filter((value) => isAbsolute(value) || (value && existsSync(resolve(cwd, value))))
+    .map((value) => resolve(cwd, value));
   return paths.length > 0 && paths.every((path) => isInside(directory, path));
 }
 

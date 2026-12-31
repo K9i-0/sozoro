@@ -3129,7 +3129,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       });
       return;
     }
-    if (allowOnce && !mcp && readsOnlyAttachments(this.attachmentDirectory, kind, toolCall)) {
+    if (allowOnce && !mcp && readsOnlyAttachments(this.attachmentDirectory, [kind], toolCall, this.cwd)) {
       this.rpc?.respond(requestId, {
         outcome: { outcome: "selected", optionId: allowOnce.optionId },
       });

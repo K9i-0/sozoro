@@ -1257,7 +1257,7 @@ export class CopilotProcess
     // Copilot asks twice, first as a read of its paths.
     if (allowOnce && call && (
       this.isTrustedSessionTool(call, title) ||
-      readsOnlyAttachments(this.attachmentDirectory, call.kind, toolCall)
+      readsOnlyAttachments(this.attachmentDirectory, [call.kind, stringOr(toolCall.kind)], toolCall, this.cwd)
     )) {
       this.rpc?.respond(requestId, {
         outcome: { outcome: "selected", optionId: allowOnce.optionId },
