@@ -3,6 +3,7 @@ package com.k9i.ccpocket
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -113,6 +114,7 @@ private class StaleKeyboardInsetsFix(
 
 class MainActivity : FlutterActivity() {
     private val clipboardExecutor = Executors.newSingleThreadExecutor()
+    private val filePicker by lazy { FilePicker(this) }
 
     // app_links owns URI delivery. FlutterActivity reads
     // `flutter_deeplinking_enabled` from the launching component, which is a
@@ -166,8 +168,17 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (filePicker.onActivityResult(requestCode, resultCode, data)) return
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            FilePicker.CHANNEL,
+        ).setMethodCallHandler(filePicker)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             MEDIA_SERVICE_CHANNEL,

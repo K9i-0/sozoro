@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -9,6 +8,7 @@ import '../../services/draft_service.dart';
 import '../media_feedback/media_feedback_scope.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/bridge_service.dart';
+import '../../services/file_picker_service.dart';
 import '../file_upload/widgets/file_upload_dialog.dart';
 import '../file_browser/file_browser_reference.dart';
 import '../file_browser/file_browser_view.dart';
@@ -143,8 +143,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
   Future<void> _pickAndUploadFiles(FileBrowserCubit cubit) async {
     final l = AppLocalizations.of(context);
     try {
-      final files = await openFiles();
-      if (!mounted || files.isEmpty) return;
+      final (:files, :tooLarge) = await pickFiles(maxBytes: maxUploadFileBytes);
+      if (!mounted) return;
+      if (tooLarge) {
+        AppToast.of(context).show(l.fileUploadFileTooLarge);
+        return;
+      }
+      if (files.isEmpty) return;
       if (files.length > maxUploadFileCount) {
         AppToast.of(context).show(l.fileUploadTooMany);
         return;
