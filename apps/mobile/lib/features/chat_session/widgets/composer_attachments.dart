@@ -9,6 +9,7 @@ import '../../../utils/media_file_types.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../services/clipboard_image_service.dart';
+import '../../../services/file_picker_service.dart';
 import '../../../services/ios_clipboard_image_availability.dart';
 import '../../file_upload/widgets/file_upload_dialog.dart';
 import '../../sketch/sketch_screen.dart';
@@ -352,21 +353,33 @@ class ComposerAttachments {
       'mpg',
       'mpeg',
     ];
-    final picked = await openFiles(
-      acceptedTypeGroups: const [
-        XTypeGroup(label: 'PDF, Audio, Video', extensions: allowedExtensions),
-      ],
-    );
-    if (picked.isEmpty || !context.mounted || !isActive()) return;
-    await _addMediaFiles(picked);
+    try {
+      final (files: picked, :tooLarge) = await pickFiles(
+        maxBytes: _maxMediaFileBytes,
+        types: const XTypeGroup(
+          label: 'PDF, Audio, Video',
+          extensions: allowedExtensions,
+        ),
+        androidTypes: const ['application/pdf', 'audio/*', 'video/*'],
+      );
+      if (!context.mounted || !isActive()) return;
+      await _addMediaFiles(picked, tooLarge: tooLarge);
+    } catch (_) {
+      if (!context.mounted) return;
+      AppToast.of(context)
+          .show(AppLocalizations.of(context).fileUploadSelectionFailed);
+    }
   }
 
   static const _maxMediaFiles = 5;
+  static const _maxMediaFileBytes = 20 * 1024 * 1024;
 
   /// PDF, audio and video that go to the agent inside the message.
-  Future<void> _addMediaFiles(List<XFile> picked) async {
+  Future<void> _addMediaFiles(
+    List<XFile> picked, {
+    bool tooLarge = false,
+  }) async {
     const maxFiles = _maxMediaFiles;
-    const maxFileBytes = 20 * 1024 * 1024;
     const maxTotalBytes = 25 * 1024 * 1024;
     final l = AppLocalizations.of(context);
     final remaining = maxFiles - attachedMediaFiles.value.length;
@@ -377,7 +390,7 @@ class ComposerAttachments {
     );
     final added = <({Uint8List bytes, String mimeType, String name})>[];
     var sawUnsupported = false;
-    var sawTooLarge = false;
+    var sawTooLarge = tooLarge;
 
     for (final file in picked.take(remaining)) {
       final name = _fileName(file);
@@ -389,10 +402,16 @@ class ComposerAttachments {
         sawUnsupported = true;
         continue;
       }
+      final size = await file.length();
+      if (!context.mounted || !isActive()) return;
+      if (size > _maxMediaFileBytes) {
+        sawTooLarge = true;
+        continue;
+      }
       final bytes = await file.readAsBytes();
       if (!context.mounted || !isActive()) return;
       if (bytes.isEmpty ||
-          bytes.length > maxFileBytes ||
+          bytes.length > _maxMediaFileBytes ||
           currentTotal + bytes.length > maxTotalBytes) {
         sawTooLarge = true;
         continue;
@@ -419,14 +438,16 @@ class ComposerAttachments {
 
   /// Pick files of any type. An agent that takes PDF, audio and video in the
   /// message still gets those directly; the rest is uploaded when sending.
-  Future<void> pickFiles() async {
+  Future<void> attachFiles() async {
     const maxFiles = 10;
     final files = attachedFiles;
     if (files == null) return;
     final l = AppLocalizations.of(context);
     try {
-      final picked = await openFiles();
-      if (picked.isEmpty || !context.mounted || !isActive()) return;
+      final (files: picked, :tooLarge) = await pickFiles(
+        maxBytes: maxUploadFileBytes,
+      );
+      if (!context.mounted || !isActive()) return;
       bool isDirect(XFile file) =>
           canAttachMedia &&
           mimeTypeForFileName(_fileName(file)) != 'application/octet-stream';
@@ -453,7 +474,8 @@ class ComposerAttachments {
       files.value = all.take(maxFiles).toList();
       if (all.length > maxFiles) {
         AppToast.of(context).show(l.fileAttachmentLimitReached(maxFiles));
-      } else if (added.any((file) => file.info.size! > maxUploadFileBytes)) {
+      } else if (tooLarge ||
+          added.any((file) => file.info.size! > maxUploadFileBytes)) {
         AppToast.of(context).show(l.fileUploadFileTooLarge);
       }
       if (direct.isNotEmpty) await _addMediaFiles(direct);
@@ -492,7 +514,7 @@ class ComposerAttachments {
             ? null
             : () {
                 Navigator.pop(sheetContext);
-                pickFiles();
+                attachFiles();
               },
         onPickMediaFile: canAttachMedia
             ? () {

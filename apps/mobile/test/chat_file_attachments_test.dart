@@ -27,7 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_screen/helpers/chat_test_helpers.dart' show MockBridgeService;
 
-const _picker = MethodChannel('plugins.flutter.io/file_selector');
+const _picker = MethodChannel('ccpocket/file_picker');
 const _paste = MethodChannel('ccpocket/native_paste_bridge');
 
 String _attachmentId(int n) => 'mjtz0000-${'$n'.padLeft(24, '0')}';
@@ -114,10 +114,11 @@ void main() {
   });
   tearDown(() => temp.deleteSync(recursive: true));
 
-  void pickNext(List<(String, String)> files) {
-    final paths = [
+  void pickNext(List<(String, String)> files, {bool tooLarge = false}) {
+    final paths = <String?>[
       for (final (name, content) in files)
         (File('${temp.path}/$name')..writeAsStringSync(content)).path,
+      if (tooLarge) null,
     ];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_picker, (_) async => paths);
@@ -310,6 +311,19 @@ void main() {
     final message = bridge.sent('input').single;
     expect((message['attachments'] as List).single['name'], 'spec.pdf');
     expect((message['fileAttachments'] as List).single['name'], 'data.csv');
+  });
+
+  testWidgets('keeps the picked files that are not too large', (tester) async {
+    bridge.mediaSupported = true;
+    pickNext([
+      ('server.log', 'log'),
+      ('long.pdf', ''.padRight(21 * 1024 * 1024)),
+    ], tooLarge: true);
+    await pumpComposer(tester, provider: Provider.antigravity);
+    await attach(tester);
+    expect(find.text('server.log'), findsOneWidget);
+    expect(find.text('long.pdf'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('an older Bridge offers no files', (tester) async {
