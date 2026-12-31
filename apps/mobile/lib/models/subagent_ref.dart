@@ -10,14 +10,17 @@ class SubagentRef {
   /// What the sub-agent was asked to do, in a few words.
   final String? title;
 
-  /// The whole task, when the conversation itself leaves it out (Codex).
+  /// The whole task, when the card has it.
   final String? task;
+
+  /// Whether the conversation starts with the task. A Codex thread leaves it
+  /// out.
+  bool get conversationHasTask => toolUseId != null;
 
   const SubagentRef.agent(String this.agentId, {this.title, this.task})
     : toolUseId = null;
-  const SubagentRef.toolUse(String this.toolUseId, {this.title})
-    : agentId = null,
-      task = null;
+  const SubagentRef.toolUse(String this.toolUseId, {this.title, this.task})
+    : agentId = null;
 
   /// The sub-agent a tool call started, or null when it did not start one.
   static SubagentRef? fromToolUse({
@@ -30,6 +33,7 @@ class SubagentRef {
         return SubagentRef.toolUse(
           toolUseId,
           title: _text(input['description']),
+          task: _text(input['prompt']),
         );
       case 'SubAgent':
         // One Codex call can also wait for several sub-agents.

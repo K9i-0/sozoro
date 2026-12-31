@@ -17,6 +17,7 @@ import 'package:ccpocket/widgets/bubbles/assistant_bubble.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_screen/helpers/chat_test_helpers.dart';
 
@@ -230,6 +231,54 @@ void main() {
       await cubit.close();
     });
 
+    testWidgets('drops a refresh that arrives after scrolling up', (
+      tester,
+    ) async {
+      final cubit = create()..load();
+      messages.add(_page(sent.last, texts: ['a']));
+      working = false;
+      await tester.pump(const Duration(seconds: 3));
+      messages.add(_page(sent.last, texts: ['a']));
+      // The last refresh after the work.
+      await tester.pump(const Duration(seconds: 3));
+      expect(sent, hasLength(3));
+      cubit.holdRefresh = true;
+      messages.add(_page(sent.last, texts: ['a', 'b']));
+      expect(texts(cubit), ['a']);
+      await tester.pump(const Duration(seconds: 9));
+      expect(sent, hasLength(3));
+      // Back at the end, the reader still gets the last rows.
+      cubit.holdRefresh = false;
+      await tester.pump(const Duration(seconds: 3));
+      expect(sent, hasLength(4));
+      messages.add(_page(sent.last, texts: ['a', 'b']));
+      expect(texts(cubit), ['a', 'b']);
+      await cubit.close();
+    });
+
+    testWidgets('shows a refresh the reader asked for while scrolled up', (
+      tester,
+    ) async {
+      final cubit = create()..load();
+      messages.add(_page(sent.last, texts: ['a']));
+      cubit
+        ..holdRefresh = true
+        ..refresh();
+      messages.add(_page(sent.last, texts: ['a', 'b']));
+      expect(texts(cubit), ['a', 'b']);
+      // Also when one by the timer is on its way already.
+      cubit.holdRefresh = false;
+      await tester.pump(const Duration(seconds: 3));
+      expect(sent, hasLength(3));
+      cubit
+        ..holdRefresh = true
+        ..refresh();
+      expect(sent, hasLength(3));
+      messages.add(_page(sent.last, texts: ['a', 'b', 'c']));
+      expect(texts(cubit), ['a', 'b', 'c']);
+      await cubit.close();
+    });
+
     testWidgets('loads older rows even while a refresh is on its way', (
       tester,
     ) async {
@@ -364,6 +413,22 @@ void main() {
     });
   });
 
+  test('its reads are not queued for replay while offline', () {
+    SharedPreferences.setMockInitialValues({});
+    final offline = BridgeService();
+    addTearDown(offline.dispose);
+    offline
+      ..send(
+        ClientMessage.getSubagentTranscript(
+          sessionId: 's1',
+          requestId: 'r1',
+          toolUseId: 't1',
+        ),
+      )
+      ..send(ClientMessage.listWorktrees('/p'));
+    expect(offline.debugQueuedMessageTypes, ['list_worktrees']);
+  });
+
   group('opening', () {
     late StreamingStateCubit streaming;
 
@@ -427,6 +492,8 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.textContaining("isn't available yet"), findsOneWidget);
+      // The card does not unfold any more, so the task is shown here.
+      expect(find.text('Read them all'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('subagent_refresh_button')));
       expect(bridge.sent, hasLength(2));

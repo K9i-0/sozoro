@@ -191,6 +191,7 @@ class SessionTranscriptScreen extends StatelessWidget {
           ),
           SessionTranscriptStatus.failed => _TranscriptMessage(
             text: AppLocalizations.of(context).transcriptLoadFailed,
+            task: subagent?.task,
             onRetry: context.read<SessionTranscriptCubit>().load,
           ),
           SessionTranscriptStatus.bridgeUpdateRequired => _TranscriptMessage(
@@ -200,6 +201,7 @@ class SessionTranscriptScreen extends StatelessWidget {
           ),
           SessionTranscriptStatus.subagentNotFound => _TranscriptMessage(
             text: l.subagentNotFound,
+            task: subagent?.task,
           ),
           SessionTranscriptStatus.loaded => _TranscriptList(
             state: state,
@@ -642,20 +644,33 @@ class _LoadOlderButton extends StatelessWidget {
 }
 
 class _TranscriptMessage extends StatelessWidget {
-  const _TranscriptMessage({required this.text, this.onRetry});
+  const _TranscriptMessage({required this.text, this.task, this.onRetry});
 
   final String text;
+
+  /// What a sub-agent was asked to do: its card no longer unfolds to show it.
+  final String? task;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(text, textAlign: TextAlign.center),
+            if (task case final task?) ...[
+              const SizedBox(height: 24),
+              SelectableText(
+                task,
+                key: const ValueKey('subagent_task'),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             if (onRetry case final retry?) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(

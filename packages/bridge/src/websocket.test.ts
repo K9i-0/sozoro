@@ -7383,6 +7383,21 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         type: "error", errorCode: "subagent_not_found", requestId: "r1", sessionId,
       });
     }
+
+    // After its process has ended, one other process does all the reading.
+    const { readThread } = session.process;
+    const standalone = { readThread: vi.fn(readThread.getMockImplementation()), stop: vi.fn() };
+    vi.spyOn(bridge as any, "getActiveCodexProcess").mockReturnValue(undefined);
+    const create = vi.spyOn(bridge as any, "createStandaloneCodexProcess").mockResolvedValue(standalone);
+    Object.defineProperty(session.process, "isRunning", { value: false, configurable: true });
+    readThread.mockClear();
+    expect(await read({ agentId: "grandchild" })).toMatchObject({
+      type: "session_transcript", messages: [{ uuid: "grandchild" }],
+    });
+    expect(await read({ agentId: "stranger" })).toMatchObject({ errorCode: "subagent_not_found" });
+    expect(readThread).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(standalone.stop).toHaveBeenCalledTimes(2);
     bridge.close();
   });
 

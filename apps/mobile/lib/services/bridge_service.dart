@@ -3019,6 +3019,8 @@ class BridgeService implements BridgeServiceBase {
     if (message.type == 'git_log' || message.type == 'git_commit_diff') {
       return;
     }
+    // A sub-agent's screen asks again every few seconds.
+    if (message.type == 'get_subagent_transcript') return;
     // The editor fails its pending request on disconnect. A save must never
     // replay later: the file may have changed, and the text would otherwise
     // sit in the persisted queue.

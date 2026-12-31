@@ -127,11 +127,10 @@ const MAX_SUBAGENT_DEPTH = 10;
  * of its sub-agents started is read: any other thread is a different session.
  */
 async function codexSubagentThreadId(
-  session: SessionInfo,
+  process: CodexProcess,
   ownThreadId: string,
   ref: SubagentRef,
 ): Promise<string> {
-  const process = session.process as CodexProcess;
   let id: string | undefined = ref.agentId;
   for (let depth = 0; id && depth < MAX_SUBAGENT_DEPTH; depth++) {
     const thread = await process.readThread(id, false).catch((err: unknown) => {
@@ -168,19 +167,46 @@ async function withStoredTranscript(
 export async function sessionTranscriptPage(
   server: BridgeWebSocketServer,
   session: SessionInfo,
-  range: (roles: SessionHistoryMessage["role"][]) => { start: number; end: number },
+  range: TranscriptRange,
   subagent?: SubagentRef,
-): Promise<{
+): Promise<TranscriptPage> {
+  const own = session.process instanceof CodexProcess ? session.process : undefined;
+  if (!subagent || session.provider !== "codex" || (own && own.isRunning !== false)) {
+    return readTranscriptPage(server, session, range, own, subagent);
+  }
+  // The session outlives its process, and its sub-agents stay readable.
+  const active = server.getActiveCodexProcess();
+  const process = active ?? (await server.createStandaloneCodexProcess(session.projectPath));
+  try {
+    return await readTranscriptPage(server, session, range, process, subagent);
+  } finally {
+    if (!active) process.stop();
+  }
+}
+
+type TranscriptRange = (
+  roles: SessionHistoryMessage["role"][],
+) => { start: number; end: number };
+
+interface TranscriptPage {
   messages: SessionHistoryMessage[];
   start: number;
   end: number;
   total: number;
-}> {
+}
+
+async function readTranscriptPage(
+  server: BridgeWebSocketServer,
+  session: SessionInfo,
+  range: TranscriptRange,
+  codexProcess: CodexProcess | undefined,
+  subagent?: SubagentRef,
+): Promise<TranscriptPage> {
   let threadId = session.provider === "codex"
     ? codexThreadIdForSession(session)
     : undefined;
-  if (threadId && subagent) {
-    threadId = await codexSubagentThreadId(session, threadId, subagent);
+  if (threadId && subagent && codexProcess) {
+    threadId = await codexSubagentThreadId(codexProcess, threadId, subagent);
   }
   let transcript: SessionHistoryMessage[];
   let stubbed: ReadonlySet<string> | undefined;
@@ -190,7 +216,7 @@ export async function sessionTranscriptPage(
         server,
         threadId,
         session.projectPath,
-        session.process instanceof CodexProcess ? session.process : undefined,
+        codexProcess,
       ));
   } else if (subagent) {
     transcript = await subagentTranscriptMessages(session, subagent);
@@ -207,7 +233,7 @@ export async function sessionTranscriptPage(
       server,
       threadId,
       session.projectPath,
-      session.process instanceof CodexProcess ? session.process : undefined,
+      codexProcess,
       fullItemIds,
     );
     // A running turn may append rows between the reads; only the page itself

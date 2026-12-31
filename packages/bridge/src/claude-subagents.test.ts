@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,6 +56,17 @@ describe("getClaudeSubagentHistory", () => {
       expect.objectContaining({ role: "user", isMeta: true }),
       expect.objectContaining({ role: "assistant", uuid: "a2", content: [{ type: "text", text: "Two files" }] }),
     ]);
+  });
+
+  it("marks injected context, which the SDK flags under another name", async () => {
+    write("abc1", "toolu_1", "Done");
+    appendFileSync(join(dir, "agent-abc1.jsonl"), JSON.stringify({
+      type: "user", uuid: "u3", parentUuid: "a2", isSidechain: true, isMeta: true, agentId: "abc1",
+      sessionId: SESSION, message: { role: "user", content: "Some injected context" },
+    }) + "\n");
+    const rows = await getClaudeSubagentHistory(SESSION, { agentId: "abc1" });
+    expect(rows?.at(-1)).toMatchObject({ uuid: "u3", isMeta: true });
+    expect(rows?.[0]).not.toHaveProperty("isMeta");
   });
 
   it("finds the sub-agent a tool call started", async () => {

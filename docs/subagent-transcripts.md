@@ -57,6 +57,8 @@ what it showed before.
 The app asks for the end of the conversation every 3 seconds while the session
 or one of its background agents works, and twice more after that, because Claude
 Code writes the last rows a moment later. It stops while the reader has scrolled
-up, since new rows would move the text. A push from the Bridge would be faster,
+up, since new rows would move the text; an answer that arrives after that is
+dropped and asked for again later. The refresh button works at any time. These
+reads are never queued while offline. A push from the Bridge would be faster,
 but only Copilot and Codex report the conversation live, and polling costs
 nothing while no such screen is open.

@@ -4296,7 +4296,9 @@ export async function getClaudeSubagentHistory(
     const role = entry.type === "assistant" ? "assistant" : "user";
     const { content } = claudeVisibleContent(blocks);
     if (content.length === 0) continue;
-    const isMeta = role === "user" && isClaudeNonPromptUserEntry(entry, blocks);
+    // The SDK renames the `isMeta` of the stored row.
+    const isMeta = role === "user"
+      && (entry.is_meta === true || isClaudeNonPromptUserEntry(entry, blocks));
     messages.push({ ...row, role, content, ...(isMeta ? { isMeta } : {}) });
   }
   return messages;

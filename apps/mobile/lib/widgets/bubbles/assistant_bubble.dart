@@ -555,8 +555,8 @@ class _ToolUseTileState extends State<ToolUseTile> {
       );
     }
 
-    // A sub-agent's conversation starts with its task, so there is no need to
-    // unfold the card as well.
+    // The screen of a sub-agent shows its task, also without a conversation,
+    // so there is no need to unfold the card as well.
     final openSubagent = _openSubagentCallback(context);
     if (openSubagent != null || _expansion == ToolUseExpansion.collapsed) {
       return _ToolUseCollapsed(

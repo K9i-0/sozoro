@@ -1171,6 +1171,23 @@ describe("turns", () => {
       expect(words(proc.subagentTranscript({ toolUseId: "t100" }))).toEqual(["user: Do t100"]);
     });
 
+    it("does not take what is left for a call when another candidate is forgotten", async () => {
+      const { agent, proc } = await started();
+      proc.sendInput("go");
+      agent.update(start("t0", "sync"));
+      agent.update(says("a-x", "One"));
+      agent.update(says("a-y", "Two"));
+      agent.update(done("t0", ""));
+      expect(proc.subagentTranscript({ toolUseId: "t0" })).toBeUndefined();
+      for (let i = 1; i <= 99; i++) {
+        agent.update(start(`t${i}`, "background"));
+        agent.update(done(`t${i}`, inBackground(`a-${i}`)));
+      }
+      expect(proc.subagentTranscript({ agentId: "a-x" })).toBeUndefined();
+      expect(words(proc.subagentTranscript({ agentId: "a-y" }))).toEqual(["assistant: Two"]);
+      expect(proc.subagentTranscript({ toolUseId: "t0" })).toBeUndefined();
+    });
+
     it("has the conversations of a resumed session", async () => {
       const agent = new FakeCopilot();
       agent.replay = [start("t1", "sync"), says("a-1", "First"), done("t1", "First")];

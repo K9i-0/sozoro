@@ -26,6 +26,8 @@ interface Start {
   caller: string;
   /** Only when Copilot named it or its answer matched. */
   agentId?: string;
+  /** An agent that could be its own was dropped: do not pick from the rest. */
+  unsure?: boolean;
 }
 
 /**
@@ -154,7 +156,7 @@ export class CopilotSubagents {
     const agents = this.unconfirmed().map(([id, agent]) => ({
       id, calls: calls.filter((start) => isDuring(agent, start)),
     })).filter((agent) => agent.calls.length > 0);
-    const unsure = new Set<Start>();
+    const unsure = new Set(calls.filter((start) => start.unsure));
     for (;;) {
       const owners = new Map(confirmed);
       let open = agents;
@@ -184,10 +186,24 @@ export class CopilotSubagents {
     if (this.forgotten.has(id)) return undefined;
     const known = this.agents.get(id);
     if (known) return known;
+    if (this.agents.size >= MAX_AGENTS) this.evictOldest();
     const agent: Agent = { seq: ++this.seq, rows: [], thinking: "", text: "", texts: 0 };
     this.agents.set(id, agent);
-    if (this.agents.size > MAX_AGENTS) this.forget(this.agents.keys().next().value!);
     return agent;
+  }
+
+  /** Without the agent, its call must not look like that of another one. */
+  private evictOldest(): void {
+    const [[id, agent]] = this.agents;
+    const owner = [...this.owners()].find(([, agentId]) => agentId === id)?.[0];
+    if (owner) {
+      owner.agentId = id;
+    } else {
+      for (const start of this.starts.values()) {
+        if (!start.agentId && isDuring(agent, start)) start.unsure = true;
+      }
+    }
+    this.forget(id);
   }
 
   private forget(agentId: string): void {

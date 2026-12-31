@@ -53,6 +53,9 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
   String? _pendingRequestId;
   bool _pendingIsOlder = false;
   bool _pendingIsRefresh = false;
+
+  /// A refresh by the timer, not one the reader asked for.
+  bool _pendingIsAutomatic = false;
   Timer? _refreshTimer;
 
   /// The agents store the end of a conversation a moment after it ended.
@@ -98,12 +101,17 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
     if (holdRefresh || _pendingRequestId != null) return;
     if (!working) _refreshesLeft--;
     refresh();
+    _pendingIsAutomatic = _pendingRequestId != null;
   }
 
   /// Reads the end of the conversation again and keeps what is shown until
   /// the answer arrives.
   void refresh() {
-    if (_pendingRequestId != null) return;
+    if (_pendingRequestId != null) {
+      // The reader now waits for the one on its way.
+      _pendingIsAutomatic = false;
+      return;
+    }
     switch (state.status) {
       case SessionTranscriptStatus.loaded ||
           SessionTranscriptStatus.subagentNotFound:
@@ -119,6 +127,7 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
     _pendingRequestId = requestId;
     _pendingIsOlder = older;
     _pendingIsRefresh = refresh;
+    _pendingIsAutomatic = false;
     _timeoutTimer?.cancel();
     _timeoutTimer = Timer(timeout, _fail);
     if (subagent case final subagent?) {
@@ -179,6 +188,11 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
           }
         }
         _finish();
+        if (_pendingIsAutomatic && holdRefresh) {
+          // The reader has scrolled up since. Ask again once they are back.
+          if (_refreshesLeft == 0) _refreshesLeft = 1;
+          return;
+        }
         _applyPage(message);
       case ErrorMessage(
         errorCode: 'unsupported_message',
@@ -278,7 +292,12 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
           isBackground: true,
         )
         .entriesToPrepend;
-    final task = startIndex == 0 ? subagent?.task : null;
+    final task = switch (subagent) {
+      SubagentRef(conversationHasTask: false, :final task)
+          when startIndex == 0 =>
+        task,
+      _ => null,
+    };
     emit(
       state.copyWith(
         status: SessionTranscriptStatus.loaded,
