@@ -201,15 +201,15 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
                 key: const ValueKey('bot_defaults_worker_policy'),
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.rule_rounded),
-                title: const Text('ワーカーポリシー（全体）'),
-                subtitle: const Text('会話で保存された好み・禁止ツール・積極性を確認・編集'),
+                title: Text(l.workerPolicyGlobal),
+                subtitle: Text(l.workerPolicySummary),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: enabled
                     ? () => showBotEditor<void>(
                         context,
-                        const WorkerPolicyEditorSheet(
+                        WorkerPolicyEditorSheet(
                           scope: 'global',
-                          title: 'ワーカーポリシー（全体）',
+                          title: l.workerPolicyGlobal,
                         ),
                       )
                     : null,

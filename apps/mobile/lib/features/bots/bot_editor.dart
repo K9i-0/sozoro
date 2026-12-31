@@ -633,8 +633,8 @@ class _BotEditorState extends State<BotEditor> {
                             key: const ValueKey('bot_editor_worker_policy'),
                             contentPadding: EdgeInsets.zero,
                             leading: const Icon(Icons.rule_rounded),
-                            title: const Text('この Bot のワーカーポリシー'),
-                            subtitle: const Text('会話で保存された好み・禁止ツール・積極性を確認・編集'),
+                            title: Text(l.workerPolicyThisBot),
+                            subtitle: Text(l.workerPolicySummary),
                             trailing: const Icon(Icons.chevron_right_rounded),
                             onTap: enabled
                                 ? () => showBotEditor<void>(
@@ -642,7 +642,7 @@ class _BotEditorState extends State<BotEditor> {
                                     WorkerPolicyEditorSheet(
                                       scope: 'bot',
                                       scopeKey: bot.id,
-                                      title: '${bot.name} のワーカーポリシー',
+                                      title: l.workerPolicyOfBot(bot.name),
                                     ),
                                   )
                                 : null,

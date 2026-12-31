@@ -11273,6 +11273,96 @@ abstract class AppLocalizations {
   /// **'選んだモデルをこのプロバイダーで利用できません。別のモデルか「既定」を選んでください。'**
   String get botWorkerModelUnavailable;
 
+  /// No description provided for @workerPolicyGlobal.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーポリシー（全体）'**
+  String get workerPolicyGlobal;
+
+  /// No description provided for @workerPolicyThisBot.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Bot のワーカーポリシー'**
+  String get workerPolicyThisBot;
+
+  /// No description provided for @workerPolicyOfBot.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} のワーカーポリシー'**
+  String workerPolicyOfBot(String name);
+
+  /// No description provided for @workerPolicySummary.
+  ///
+  /// In ja, this message translates to:
+  /// **'会話で保存された好み・禁止ツール・積極性を確認・編集'**
+  String get workerPolicySummary;
+
+  /// No description provided for @workerPolicyHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'普段は Bot やセッションとの会話で好みを伝えるだけで自動保存されます。ここでは保存済みの内容を確認・調整できます。'**
+  String get workerPolicyHint;
+
+  /// No description provided for @workerPolicyBlockedTools.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーに使わないツール'**
+  String get workerPolicyBlockedTools;
+
+  /// No description provided for @workerPolicyBlockedToolsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'選択したツールはワーカー起動時にブロックされます。'**
+  String get workerPolicyBlockedToolsHint;
+
+  /// No description provided for @workerPolicyAutonomy.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカー起動の積極性'**
+  String get workerPolicyAutonomy;
+
+  /// No description provided for @workerPolicyAutonomyProactive.
+  ///
+  /// In ja, this message translates to:
+  /// **'積極的に起動'**
+  String get workerPolicyAutonomyProactive;
+
+  /// No description provided for @workerPolicyAutonomyOnRequest.
+  ///
+  /// In ja, this message translates to:
+  /// **'指示時のみ'**
+  String get workerPolicyAutonomyOnRequest;
+
+  /// No description provided for @workerPolicyRules.
+  ///
+  /// In ja, this message translates to:
+  /// **'自然言語ルール'**
+  String get workerPolicyRules;
+
+  /// No description provided for @workerPolicyNoRules.
+  ///
+  /// In ja, this message translates to:
+  /// **'まだルールはありません。チャットで好みを伝えると自動で追加されます。'**
+  String get workerPolicyNoRules;
+
+  /// No description provided for @workerPolicyAddRule.
+  ///
+  /// In ja, this message translates to:
+  /// **'ルールを追加'**
+  String get workerPolicyAddRule;
+
+  /// No description provided for @workerPolicyEditRule.
+  ///
+  /// In ja, this message translates to:
+  /// **'ルールを編集'**
+  String get workerPolicyEditRule;
+
+  /// No description provided for @workerPolicyRuleExample.
+  ///
+  /// In ja, this message translates to:
+  /// **'例: Codexは普段Light、徹底的な作り込みではPersistent'**
+  String get workerPolicyRuleExample;
+
   /// No description provided for @botDisplay.
   ///
   /// In ja, this message translates to:

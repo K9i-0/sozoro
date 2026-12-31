@@ -6361,6 +6361,58 @@ class AppLocalizationsEn extends AppLocalizations {
       'This provider does not offer the selected model. Choose another model or Default.';
 
   @override
+  String get workerPolicyGlobal => 'Global worker policy';
+
+  @override
+  String get workerPolicyThisBot => 'Worker policy of this bot';
+
+  @override
+  String workerPolicyOfBot(String name) {
+    return '$name: worker policy';
+  }
+
+  @override
+  String get workerPolicySummary =>
+      'Preferences saved from chats, blocked tools and how readily workers start';
+
+  @override
+  String get workerPolicyHint =>
+      'Just tell a bot or a session what you prefer, and it is saved automatically. Here you can review and adjust what was saved.';
+
+  @override
+  String get workerPolicyBlockedTools => 'Tools not used for workers';
+
+  @override
+  String get workerPolicyBlockedToolsHint =>
+      'Workers cannot be started with the selected tools.';
+
+  @override
+  String get workerPolicyAutonomy => 'Starting workers';
+
+  @override
+  String get workerPolicyAutonomyProactive => 'Proactively';
+
+  @override
+  String get workerPolicyAutonomyOnRequest => 'When asked';
+
+  @override
+  String get workerPolicyRules => 'Rules in your own words';
+
+  @override
+  String get workerPolicyNoRules =>
+      'No rules yet. They are added when you mention a preference in a chat.';
+
+  @override
+  String get workerPolicyAddRule => 'Add rule';
+
+  @override
+  String get workerPolicyEditRule => 'Edit rule';
+
+  @override
+  String get workerPolicyRuleExample =>
+      'Example: Codex usually on Light, Persistent for thorough work';
+
+  @override
   String get botDisplay => 'Bot display';
 
   @override

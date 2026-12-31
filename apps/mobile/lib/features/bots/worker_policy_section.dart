@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../services/bridge_service.dart';
 import 'bot_client.dart';
@@ -144,6 +145,7 @@ class _WorkerPolicyEditorSheetState extends State<WorkerPolicyEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     final initial = _snapshot?.scopeFor(widget.scope, widget.scopeKey);
     final dirty = initial != null && !_draft.sameAs(initial);
     final enabled = !_loading && !_saving && _snapshot != null;
@@ -160,7 +162,7 @@ class _WorkerPolicyEditorSheetState extends State<WorkerPolicyEditorSheet> {
                     dimension: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('保存'),
+                : Text(l.save),
           ),
         ],
       ),
@@ -176,7 +178,7 @@ class _WorkerPolicyEditorSheetState extends State<WorkerPolicyEditorSheet> {
                       child: BotErrorBanner(error, retry: _load),
                     ),
                   Text(
-                    '普段は Bot やセッションとの会話で好みを伝えるだけで自動保存されます。ここでは保存済みの内容を確認・調整できます。',
+                    l.workerPolicyHint,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 20),
@@ -226,6 +228,7 @@ class _WorkerPolicyProvidersSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     final canUseCopilot =
         context.read<BridgeService?>()?.providerSupports(
           Provider.copilot,
@@ -245,10 +248,13 @@ class _WorkerPolicyProvidersSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('ワーカーに使わないツール', style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          l.workerPolicyBlockedTools,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 4),
         Text(
-          '選択したツールはワーカー起動時にブロックされます。',
+          l.workerPolicyBlockedToolsHint,
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
@@ -283,22 +289,29 @@ class _WorkerPolicyAutonomySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('ワーカー起動の積極性', style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          l.workerPolicyAutonomy,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 8),
         SegmentedButton<WorkerAutonomy>(
           key: const ValueKey('worker_policy_autonomy'),
-          segments: const [
-            ButtonSegment(value: WorkerAutonomy.defaultMode, label: Text('既定')),
+          segments: [
+            ButtonSegment(
+              value: WorkerAutonomy.defaultMode,
+              label: Text(l.botDefault),
+            ),
             ButtonSegment(
               value: WorkerAutonomy.proactive,
-              label: Text('積極的に起動'),
+              label: Text(l.workerPolicyAutonomyProactive),
             ),
             ButtonSegment(
               value: WorkerAutonomy.onRequest,
-              label: Text('指示時のみ'),
+              label: Text(l.workerPolicyAutonomyOnRequest),
             ),
           ],
           selected: {autonomy},
@@ -328,6 +341,7 @@ class _WorkerPolicyRulesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -335,7 +349,7 @@ class _WorkerPolicyRulesSection extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '自然言語ルール',
+                l.workerPolicyRules,
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
@@ -343,7 +357,7 @@ class _WorkerPolicyRulesSection extends StatelessWidget {
               key: const ValueKey('worker_policy_add_rule'),
               onPressed: enabled ? onAdd : null,
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('追加'),
+              label: Text(l.add),
             ),
           ],
         ),
@@ -351,7 +365,7 @@ class _WorkerPolicyRulesSection extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
-              'まだルールはありません。チャットで好みを伝えると自動で追加されます。',
+              l.workerPolicyNoRules,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           )
@@ -400,27 +414,28 @@ class _WorkerPolicyRuleDialogState extends State<_WorkerPolicyRuleDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return AlertDialog(
-      title: Text(widget.isNew ? 'ルールを追加' : 'ルールを編集'),
+      title: Text(
+        widget.isNew ? l.workerPolicyAddRule : l.workerPolicyEditRule,
+      ),
       content: TextField(
         key: const ValueKey('worker_policy_rule_input'),
         controller: _controller,
         autofocus: true,
         maxLines: 3,
         maxLength: 500,
-        decoration: const InputDecoration(
-          hintText: '例: Codexは普段Light、徹底的な作り込みではPersistent',
-        ),
+        decoration: InputDecoration(hintText: l.workerPolicyRuleExample),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('キャンセル'),
+          child: Text(l.cancel),
         ),
         TextButton(
           key: const ValueKey('worker_policy_rule_save'),
           onPressed: () => Navigator.pop(context, _controller.text.trim()),
-          child: const Text('OK'),
+          child: Text(MaterialLocalizations.of(context).okButtonLabel),
         ),
       ],
     );

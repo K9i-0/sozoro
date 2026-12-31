@@ -6046,6 +6046,55 @@ class AppLocalizationsZh extends AppLocalizations {
   String get botWorkerModelUnavailable => '此提供方不支持所选模型。请选择其他模型或默认值。';
 
   @override
+  String get workerPolicyGlobal => '全局工作会话策略';
+
+  @override
+  String get workerPolicyThisBot => '此 Bot 的工作会话策略';
+
+  @override
+  String workerPolicyOfBot(String name) {
+    return '$name 的工作会话策略';
+  }
+
+  @override
+  String get workerPolicySummary => '查看和编辑对话中保存的偏好、禁用的工具和主动程度';
+
+  @override
+  String get workerPolicyHint =>
+      '平时只需在与 Bot 或会话的对话中说出偏好，就会自动保存。可在此查看和调整已保存的内容。';
+
+  @override
+  String get workerPolicyBlockedTools => '工作会话不使用的工具';
+
+  @override
+  String get workerPolicyBlockedToolsHint => '无法使用所选工具启动工作会话。';
+
+  @override
+  String get workerPolicyAutonomy => '启动工作会话的主动程度';
+
+  @override
+  String get workerPolicyAutonomyProactive => '主动启动';
+
+  @override
+  String get workerPolicyAutonomyOnRequest => '仅在要求时';
+
+  @override
+  String get workerPolicyRules => '自然语言规则';
+
+  @override
+  String get workerPolicyNoRules => '还没有规则。在聊天中说出偏好后会自动添加。';
+
+  @override
+  String get workerPolicyAddRule => '添加规则';
+
+  @override
+  String get workerPolicyEditRule => '编辑规则';
+
+  @override
+  String get workerPolicyRuleExample =>
+      '例如：Codex 平时用 Light，需要精雕细琢时用 Persistent';
+
+  @override
   String get botDisplay => 'Bot 显示方式';
 
   @override
