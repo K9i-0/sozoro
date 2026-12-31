@@ -2,6 +2,16 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.174.0] - 2027-01-01
+
+### Added
+
+- Record daily token counts and estimated costs by model for each tool and include them in `token_usage_result` (#438).
+
+### Fixed
+
+- Announce `session_usage_v1` and send available session totals before chat history so clients can avoid displaying partial costs (#440).
+
 ## [1.173.0] - 2027-01-01
 
 ### Added
