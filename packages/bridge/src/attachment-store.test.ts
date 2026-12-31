@@ -186,6 +186,17 @@ describe("read access", () => {
     expect(readsOnlyAttachments(undefined, "read", { rawInput: { path: join(own, "1", "a.txt") } })).toBe(false);
   });
 
+  it("checks every path of the input, also in a list or in another notation", () => {
+    const file = join(own, "1", "a.txt");
+    const reads = (rawInput: unknown) => readsOnlyAttachments(own, "read", { rawInput });
+    expect(reads({ paths: [file] })).toBe(true);
+    expect(reads({ path: file, paths: [join(base, "key")] })).toBe(false);
+    expect(reads({ path: file, options: { files: [{ path: join(base, "key") }] } })).toBe(false);
+    for (const other of ["~/key", "../key", "src/../../key", "file:///etc/hosts"]) {
+      expect(reads({ path: file, other })).toBe(false);
+    }
+  });
+
   it("writes the Claude Code rule for a path", () => {
     expect(claudeReadRule("/Users/a/.ccpocket/attachments/f", "darwin"))
       .toBe("Read(//Users/a/.ccpocket/attachments/f/**)");

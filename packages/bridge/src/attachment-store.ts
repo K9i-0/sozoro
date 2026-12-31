@@ -297,15 +297,22 @@ export function readsOnlyAttachments(
 ): boolean {
   if (!directory || (kind !== "read" && kind !== "search")) return false;
   const values = [
-    ...Object.values((toolCall.rawInput ?? {}) as Record<string, unknown>),
+    ...stringsIn(toolCall.rawInput),
     ...(Array.isArray(toolCall.locations)
-      ? toolCall.locations.map((location) => (location as { path?: unknown } | null)?.path)
+      ? toolCall.locations.flatMap((location) => stringsIn((location as { path?: unknown } | null)?.path))
       : []),
   ];
-  const paths = values.filter(
-    (value): value is string => typeof value === "string" && isAbsolute(value),
-  );
+  // Written in a way that is not checked here, so the user decides.
+  if (values.some((value) => /^(~|file:)|(^|[\\/])\.\.([\\/]|$)/i.test(value))) return false;
+  const paths = values.filter((value) => isAbsolute(value));
   return paths.length > 0 && paths.every((path) => isInside(directory, path));
+}
+
+/** Every string in a tool input, however deep: some tools take a list of paths. */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap(stringsIn);
 }
 
 function isInside(directory: string, path: string): boolean {
