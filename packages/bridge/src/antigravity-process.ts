@@ -1,6 +1,6 @@
 import { readsOnlyAttachments } from "./attachment-store.js";
 import { prependWorkerPolicy, stripWorkerPolicy } from "./workers/worker-policy.js";
-import { estimateCostUsd } from "./model-pricing.js";
+import { estimateCostUsd, withoutThinkingLevel } from "./model-pricing.js";
 import {
   AcpStartError,
   type AcpCatalog,
@@ -3786,6 +3786,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       output: numberOr(usage.outputTokens) ?? 0,
     });
     this.emit("token_usage", {
+      ...(this._model ? { model: withoutThinkingLevel(this._model) } : {}),
       inputTokens: (numberOr(usage.inputTokens) ?? 0) + (numberOr(usage.cachedWriteTokens) ?? 0),
       cachedInputTokens: numberOr(usage.cachedReadTokens) ?? 0,
       outputTokens: numberOr(usage.outputTokens) ?? 0,

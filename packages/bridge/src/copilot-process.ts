@@ -335,6 +335,8 @@ export class CopilotProcess
   private aiCreditsOutdated = false;
   /** Credits already in the totals per day. Undefined until a resumed session's are read. */
   private recordedCredits: number | undefined;
+  /** Of the last turn. Copilot does not say what each model has used. */
+  private usedModel: string | undefined;
   /** `/usage` got no answer in time. */
   private usageStalled = false;
   /** That answer can still come, and is not for the chat. */
@@ -779,7 +781,7 @@ export class CopilotProcess
     this.recordedCredits = total;
     if (added <= 0) return;
     this.emit("token_usage", {
-      inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: added * 0.01,
+      model: this.usedModel, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: added * 0.01,
     });
   }
 
@@ -1055,6 +1057,7 @@ export class CopilotProcess
     this.turnActive = true;
     this.cancelRequested = false;
     this.turnStartedAt = Date.now();
+    this.usedModel = this.model;
     this.turnToolCalls = 0;
     this.turnFileEdits = 0;
     this.lastResultText = "";
@@ -1166,6 +1169,7 @@ export class CopilotProcess
     if (allInputTokens || outputTokens) {
       // The amount follows from `/usage`, see recordCredits.
       this.emit("token_usage", {
+        model: this.usedModel,
         inputTokens: inputTokens ?? 0,
         cachedInputTokens: cachedInputTokens ?? 0,
         // Includes reasoning.

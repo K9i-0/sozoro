@@ -6,6 +6,10 @@ import { readBrandEnv } from "./env.js";
 
 /** Tokens an agent has just used. None is counted twice. */
 export interface TokenUsageRecord {
+  /** Its id, without a thinking level. Undefined when it is not known. */
+  model?: string;
+  /** Instead of `model`, what each of several has used of it. */
+  models?: Array<Omit<TokenUsageRecord, "models">>;
   /** Without `cachedInputTokens`; includes what was written to the cache. */
   inputTokens: number;
   cachedInputTokens: number;
@@ -24,10 +28,15 @@ export type TokenUsageTotals = {
   unpriced?: true;
 };
 
+export type ProviderTokenUsage = TokenUsageTotals & {
+  /** By model. Less than the total where the model was not known or recorded. */
+  models?: Record<string, TokenUsageTotals>;
+};
+
 export type TokenUsageDay = {
   /** `YYYY-MM-DD` in the time zone of the Bridge. */
   date: string;
-  providers: Record<string, TokenUsageTotals>;
+  providers: Record<string, ProviderTokenUsage>;
 };
 
 const MAX_DAYS = 400;
@@ -64,9 +73,33 @@ function totals(value: unknown): TokenUsageTotals {
   };
 }
 
-/** Tokens used through this Bridge, by day and provider (docs/token-usage.md). */
+function providerUsage(value: unknown): ProviderTokenUsage {
+  const models = (value as { models?: unknown } | undefined)?.models;
+  return {
+    ...totals(value),
+    ...(typeof models === "object" && models !== null
+      ? {
+          models: Object.fromEntries(
+            Object.entries(models).map(([model, used]) => [model, totals(used)]),
+          ),
+        }
+      : {}),
+  };
+}
+
+function plus(value: unknown, record: TokenUsageRecord): TokenUsageTotals {
+  const sum = totals(value);
+  sum.inputTokens += amount(record.inputTokens);
+  sum.cachedInputTokens += amount(record.cachedInputTokens);
+  sum.outputTokens += amount(record.outputTokens);
+  sum.usd += amount(record.usd);
+  if (record.usd === undefined) sum.unpriced = true;
+  return sum;
+}
+
+/** Tokens used through this Bridge, by day, provider and model (docs/token-usage.md). */
 export class TokenUsageStore {
-  private days = new Map<string, Record<string, TokenUsageTotals>>();
+  private days = new Map<string, Record<string, ProviderTokenUsage>>();
   private ready: Promise<void> | undefined;
   private writing: Promise<void> | undefined;
   private dirty = false;
@@ -104,7 +137,7 @@ export class TokenUsageStore {
         this.days.set(
           date,
           Object.fromEntries(
-            Object.entries(providers).map(([provider, value]) => [provider, totals(value)]),
+            Object.entries(providers).map(([provider, value]) => [provider, providerUsage(value)]),
           ),
         );
       }
@@ -147,13 +180,14 @@ export class TokenUsageStore {
     const tokens = record.inputTokens + record.cachedInputTokens + record.outputTokens;
     if (!(tokens > 0) && !(record.usd! > 0)) return false;
     const providers = this.days.get(date) ?? {};
-    const day = totals(providers[provider]);
-    day.inputTokens += amount(record.inputTokens);
-    day.cachedInputTokens += amount(record.cachedInputTokens);
-    day.outputTokens += amount(record.outputTokens);
-    day.usd += amount(record.usd);
-    if (record.usd === undefined) day.unpriced = true;
-    providers[provider] = day;
+    const models = { ...providers[provider]?.models };
+    for (const used of record.models ?? [record]) {
+      if (used.model) models[used.model] = plus(models[used.model], used);
+    }
+    providers[provider] = {
+      ...plus(providers[provider], record),
+      ...(Object.keys(models).length > 0 ? { models } : {}),
+    };
     this.days.set(date, providers);
     return true;
   }

@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TokenUsageStore, tokenUsageFileForPort } from "./token-usage-store.js";
 
-const used = (inputTokens: number, usd?: number) => ({
-  inputTokens, cachedInputTokens: 10, outputTokens: 1, usd,
+const used = (inputTokens: number, usd?: number, model?: string) => ({
+  model, inputTokens, cachedInputTokens: 10, outputTokens: 1, usd,
 });
 
 describe("TokenUsageStore", () => {
@@ -59,6 +59,33 @@ describe("TokenUsageStore", () => {
     await store.add("claude", { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 });
     const [day] = (await store.recent(1)).days;
     expect(day.providers).toEqual({ codex: expect.objectContaining({ usd: 0.5, unpriced: true }) });
+  });
+
+  it("keeps the models of a provider apart, and what has none in the total only", async () => {
+    await open().add("codex", used(1, 0.5));
+    await open().add("codex", used(2, 0.25, "sol"));
+    await open().add("codex", used(4, 0.25, "sol"));
+    await open().add("codex", used(8, undefined, "luna"));
+    await open().add("codex", used(16, 1));
+    const { model: _, ...both } = used(7, 0.5);
+    await open().add("claude", { ...both, models: [used(3, 0.25, "opus"), used(4, 0.125, "haiku")] });
+    const [day] = (await open().recent(1)).days;
+    expect(day.providers).toEqual({
+      codex: {
+        inputTokens: 31, cachedInputTokens: 50, outputTokens: 5, usd: 2, unpriced: true,
+        models: {
+          sol: { inputTokens: 6, cachedInputTokens: 20, outputTokens: 2, usd: 0.5 },
+          luna: { inputTokens: 8, cachedInputTokens: 10, outputTokens: 1, usd: 0, unpriced: true },
+        },
+      },
+      claude: {
+        inputTokens: 7, cachedInputTokens: 10, outputTokens: 1, usd: 0.5,
+        models: {
+          opus: { inputTokens: 3, cachedInputTokens: 10, outputTokens: 1, usd: 0.25 },
+          haiku: { inputTokens: 4, cachedInputTokens: 10, outputTokens: 1, usd: 0.125 },
+        },
+      },
+    });
   });
 
   it("adds the past once, up to when it started to record", async () => {

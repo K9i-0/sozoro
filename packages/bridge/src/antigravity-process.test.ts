@@ -1039,7 +1039,7 @@ describe("AntigravityProcess cost", () => {
       { usd: expect.closeTo(turn * 2, 9), estimated: true },
     ]);
     const record = {
-      inputTokens: 5, cachedInputTokens: 0, outputTokens: 2, usd: expect.closeTo(turn, 9),
+      model: "gemini-helium", inputTokens: 5, cachedInputTokens: 0, outputTokens: 2, usd: expect.closeTo(turn, 9),
     };
     expect(used).toEqual([record, record]);
   });

@@ -3424,16 +3424,26 @@ describe("Claude result cost", () => {
   });
 
   it("records what each result adds to the totals of the session", async () => {
-    const model = (n: number) => ({
+    const model = (n: number, costUSD: number, canonicalModel?: string) => ({
       inputTokens: n, cacheCreationInputTokens: n, cacheReadInputTokens: 10 * n, outputTokens: n,
+      costUSD, canonicalModel,
     });
     const results = [
-      { modelUsage: { opus: model(1) }, total_cost_usd: 1 },
-      { modelUsage: { opus: model(2), haiku: model(3) }, total_cost_usd: 3 },
+      { modelUsage: { opus: model(1, 1) }, total_cost_usd: 1 },
+      // The same model under another name counts from its own totals.
+      {
+        modelUsage: { opus: model(2, 1.5), "opus[1m]": model(4, 2, "opus"), haiku: model(3, 0.5) },
+        total_cost_usd: 4.25,
+      },
       // A crash.
       { modelUsage: {}, total_cost_usd: 0 },
+      // Only one of them was used.
+      {
+        modelUsage: { opus: model(2, 1.5), "opus[1m]": model(4, 2, "opus"), haiku: model(4, 0.75) },
+        total_cost_usd: 4.5,
+      },
       // After /clear.
-      { modelUsage: { opus: model(2) }, total_cost_usd: 0.5 },
+      { modelUsage: { opus: model(2, 0.5) }, total_cost_usd: 0.5 },
     ];
     const used = (n: number, usd: number) => ({
       inputTokens: 2 * n, cachedInputTokens: 10 * n, outputTokens: n, usd,
@@ -3444,10 +3454,21 @@ describe("Claude result cost", () => {
       internal.on("token_usage", (record: unknown) => records.push(record));
       internal.recordedUsage = resumed
         ? undefined
-        : { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: 0 };
+        : { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: 0, models: new Map() };
       for (const result of results) internal.recordUsage(result);
       // The first totals of a resumed session contain its earlier turns.
-      expect(records).toEqual([...(resumed ? [] : [used(1, 1)]), used(4, 2), used(2, 0.5)]);
+      expect(records).toEqual([
+        ...(resumed ? [] : [{ ...used(1, 1), models: [{ model: "opus", ...used(1, 1) }] }]),
+        // The amount is the one of the session, also if the models have less.
+        {
+          ...used(8, 3.25),
+          models: [
+            { model: "opus", ...used(1, 0.5) }, { model: "opus", ...used(4, 2) }, { model: "haiku", ...used(3, 0.5) },
+          ],
+        },
+        { ...used(1, 0.25), models: [{ model: "haiku", ...used(1, 0.25) }] },
+        { ...used(2, 0.5), models: [{ model: "opus", ...used(2, 0.5) }] },
+      ]);
     }
   });
 

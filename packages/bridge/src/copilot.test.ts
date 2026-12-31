@@ -1372,7 +1372,7 @@ describe("turns", () => {
     ]);
     // The day counts the stopped turn too, and nothing twice.
     expect(used).toEqual([100, 80, 35].map((tokens) => ({
-      inputTokens: tokens, cachedInputTokens: tokens * 4, outputTokens: tokens * 2, usd: 0,
+      model: "sonnet", inputTokens: tokens, cachedInputTokens: tokens * 4, outputTokens: tokens * 2, usd: 0,
     })));
   });
 
@@ -2324,8 +2324,30 @@ describe("credits", () => {
     await ended(agent);
     expect(proc.settings.aiCredits).toBe(1235);
     expect(used).toEqual([{
-      inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(12.3488),
+      model: "sonnet", inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, usd: expect.closeTo(12.3488),
     }]);
+  });
+
+  it("counts a turn for the model it was sent to", async () => {
+    const { proc, agent } = await started(undefined, counting("1"));
+    const used: Json[] = [];
+    proc.on("token_usage", (record) => used.push(record));
+    const turn = async (inputTokens: number, credits: string) => {
+      proc.sendInput("go");
+      agent.credits = `${credits} AI Credits`;
+      agent.totals = { inputTokens, outputTokens: 1 };
+      agent.endTurn({ stopReason: "end_turn", usage: agent.totals });
+      // Before the credits are read.
+      const change = proc.setModel("haiku");
+      await flush();
+      await flush();
+      await change;
+    };
+    await turn(10, "1");
+    await turn(30, "3");
+    expect(used.map(({ model, inputTokens, usd }) => [model, inputTokens, usd])).toEqual([
+      ["sonnet", 10, 0], ["sonnet", 0, 0.01], ["haiku", 20, 0], ["haiku", 0, 0.02],
+    ]);
   });
 
   it("finds the tokens of a failed turn there, and counts them once", async () => {
@@ -2340,13 +2362,13 @@ describe("credits", () => {
     await flush();
     await flush();
     expect(agent.prompts()).toEqual(["one", "/usage"]);
-    expect(used).toEqual([{ inputTokens: 10, cachedInputTokens: 40, outputTokens: 5, usd: 0 }]);
+    expect(used).toEqual([{ model: "sonnet", inputTokens: 10, cachedInputTokens: 40, outputTokens: 5, usd: 0 }]);
     proc.sendInput("two");
     agent.totals = { inputTokens: 80, cachedReadTokens: 60, outputTokens: 7 };
     agent.endTurn({ stopReason: "end_turn", usage: agent.totals });
     await flush();
     await flush();
-    expect(used.slice(1)).toEqual([{ inputTokens: 10, cachedInputTokens: 20, outputTokens: 2, usd: 0 }]);
+    expect(used.slice(1)).toEqual([{ model: "sonnet", inputTokens: 10, cachedInputTokens: 20, outputTokens: 2, usd: 0 }]);
     // The chat shows the second turn without those of the first.
     expect(of("result").at(-1)).toMatchObject({ inputTokens: 10, cachedInputTokens: 20, outputTokens: 2 });
   });
