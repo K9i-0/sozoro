@@ -545,9 +545,11 @@ function replyOutcomeSince(
 
 /** Names what came without a text. */
 function attachedOnly(message: Extract<ServerMessage, { type: "user_input" }>): string {
-  if (message.imageCount) return imagePlaceholder(message.imageCount);
   const names = (message.attachments ?? []).map((file) => file.name);
-  return names.length > 0 ? `[Attached: ${names.join(", ")}]` : "";
+  return [
+    message.imageCount ? imagePlaceholder(message.imageCount) : "",
+    names.length > 0 ? `[Attached: ${names.join(", ")}]` : "",
+  ].filter(Boolean).join(" ");
 }
 
 /** The latest messages, oldest first, for `read_session`. */

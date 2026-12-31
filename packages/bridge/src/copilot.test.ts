@@ -742,6 +742,18 @@ describe("start", () => {
     const ids = messages.filter((message) => message.type === "user_input").map((message) => message.userMessageUuid);
     expect(new Set(ids).size).toBe(2);
   });
+
+  it("restores a message that had only an image", async () => {
+    const agent = new FakeCopilot();
+    const say = (kind: string, text: string, messageId?: string) =>
+      ({ sessionUpdate: `${kind}_message_chunk`, messageId, content: { type: "text", text } });
+    // What Copilot 1.0 replays: no image, only an empty text.
+    agent.replay = [say("user", "hi"), say("agent", "hello", "m1"), say("user", ""), say("agent", "a house", "m2")];
+    const { messages } = await started({ sessionId: "stored" }, agent);
+    expect(messages.filter((message) => message.type === "user_input").map((message) => message.text))
+      .toEqual(["hi", "[Image attached]"]);
+    expect(messages.filter((message) => message.type === "assistant")).toHaveLength(2);
+  });
 });
 
 describe("folders outside the project", () => {

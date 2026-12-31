@@ -98,6 +98,7 @@ vi.mock("./sessions-index.js", () => ({
   getCodexSessionHistory: getCodexSessionHistoryMock,
   codexThreadToSessionHistory: codexThreadToSessionHistoryMock,
   extractMessageImages: extractMessageImagesMock,
+  imagePlaceholder: () => "[Image attached]",
   codexUserTurnUuid: (ordinal: number) => `codex:user-turn:${ordinal}`,
   getAllRecentSessions: getAllRecentSessionsMock,
   getPinnedCodexSessions: getPinnedCodexSessionsMock,
@@ -937,10 +938,12 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     }
   });
 
-  it("keeps the send id of a Codex message with only an image", async () => {
+  it.each([
+    ["keeps the send id of a Codex message with only an image", "[Image attached]", 1, "sent-1"],
+    ["does not give the send id of a refused image to the next message", "Next question", undefined, undefined],
+  ])("%s", async (_name, text, imageCount, sendId) => {
     codexThreadToSessionHistoryMock.mockReturnValue([{
-      role: "user", uuid: "codex:user-turn:1", imageCount: 1,
-      content: [{ type: "text", text: "[Image attached]" }],
+      role: "user", uuid: "codex:user-turn:1", imageCount, content: [{ type: "text", text }],
     }]);
     const bridge = new BridgeWebSocketServer({ server: httpServer });
     const manager = (bridge as any).sessionManager;
@@ -953,7 +956,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     });
     try {
       const entries = await (bridge as any).codexCanonicalHistoryEntries(session);
-      expect(entries.map((entry: any) => entry.message.clientMessageId)).toEqual(["sent-1"]);
+      expect(entries.map((entry: any) => entry.message.clientMessageId)).toEqual([sendId]);
     } finally {
       bridge.close();
     }

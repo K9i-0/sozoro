@@ -1511,11 +1511,11 @@ describe("SessionManager codex path", () => {
     it("names images and files that were sent without a text", () => {
       const { manager, messenger, claudeId, codexId } = setup();
       for (const sent of [
-        { imageCount: 2 },
+        { imageCount: 2, attachments: [{ name: "notes.pdf", mimeType: "application/pdf", size: 1 }] },
         { attachments: [{ name: "plan.pdf", mimeType: "application/pdf", size: 1 }] },
       ]) manager.appendHistory(codexId, { type: "user_input", text: "", ...sent } as ServerMessage);
       const read = messenger.readSession(claudeId, codexId).text;
-      expect(read).toContain("[Image attached x2]");
+      expect(read).toContain("[Image attached x2] [Attached: notes.pdf]");
       expect(read).toContain("[Attached: plan.pdf]");
     });
 

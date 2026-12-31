@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ServerMessage } from "./parser.js";
-import type { SessionHistoryContentItem, SessionHistoryMessage } from "./sessions-index.js";
+import { imagePlaceholder, type SessionHistoryContentItem, type SessionHistoryMessage } from "./sessions-index.js";
 
 /** What an ACP agent sent, live or as a replay, in the shape of a transcript row. */
 export function acpTranscriptRow(
@@ -72,6 +72,8 @@ export function acpTranscriptRow(
 // common, ordered cursor across those formats.
 function utterance(row: SessionHistoryMessage): string | undefined {
   if (row.role === "user" && typeof row.content === "string") {
+    // Sent with only an image: empty when live, a placeholder when stored.
+    if (!row.content.trim() || row.content === imagePlaceholder(1)) return undefined;
     return "user:" + row.content;
   }
   if (row.role === "assistant" && Array.isArray(row.content)) {

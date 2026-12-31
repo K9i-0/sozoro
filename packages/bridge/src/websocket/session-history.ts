@@ -19,6 +19,7 @@ import {
   codexThreadToSessionHistory,
   type SessionHistoryMessage,
   extractMessageImages,
+  imagePlaceholder,
 } from "../sessions-index.js";
 import type { ImageRef } from "../image-store.js";
 import {
@@ -345,7 +346,8 @@ export function applyCodexCanonicalHistoryBaseline(
       canonicalUserUuids.add(message.userMessageUuid);
       const local = localInputs.get(message.userMessageUuid);
       // The thread has a placeholder for the text of a message with only images.
-      const sameText = local && (local.text === message.text || (!local.text.trim() && !!local.imageCount));
+      const sameText = local && (local.text === message.text ||
+        (!local.text.trim() && !!local.imageCount && message.text === imagePlaceholder(local.imageCount)));
       if (!message.clientMessageId && sameText) {
         entry.message = { ...message, clientMessageId: local.clientMessageId };
       }
