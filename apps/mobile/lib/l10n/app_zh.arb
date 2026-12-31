@@ -2662,6 +2662,7 @@
   "tokenUsageEmpty": "从现在开始记录，下一轮对话起将显示在这里。",
   "tokenUsageNote": "金额按 API 标准价格估算，并非实际收费。仅统计通过此 Bridge 的用量。",
   "tokenUsageUnpriced": "价格未知的模型用量未计入金额。",
+  "tokenUsageUnknownModel": "未记录模型",
   "usageDetailsEstimatedCost": "估算费用",
   "usageDetailsEstimatedNote": "按 API 标准价格换算的估算值，并非实际收费。可能不包含子代理的用量。",
   "usageDetailsReportedNote": "由工具计算的估算金额，可能与实际账单不同。",

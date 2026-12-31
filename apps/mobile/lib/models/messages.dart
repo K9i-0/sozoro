@@ -5575,12 +5575,17 @@ class TokenUsageTotals {
   /// Some tokens had no known price, so [usd] is too low.
   final bool unpriced;
 
+  /// By model id. Less than the total where the model was not recorded, and
+  /// empty from an older Bridge.
+  final Map<String, TokenUsageTotals> models;
+
   const TokenUsageTotals({
     this.inputTokens = 0,
     this.cachedInputTokens = 0,
     this.outputTokens = 0,
     this.usd = 0,
     this.unpriced = false,
+    this.models = const {},
   });
 
   factory TokenUsageTotals.fromJson(Map<String, dynamic> json) =>
@@ -5590,6 +5595,11 @@ class TokenUsageTotals {
         outputTokens: (json['outputTokens'] as num?)?.toInt() ?? 0,
         usd: (json['usd'] as num?)?.toDouble() ?? 0,
         unpriced: json['unpriced'] == true,
+        models: {
+          for (final MapEntry(:key, :value)
+              in (json['models'] as Map? ?? const {}).entries)
+            if (value is Map) '$key': TokenUsageTotals.fromJson(value.cast()),
+        },
       );
 
   int get tokens => inputTokens + cachedInputTokens + outputTokens;
@@ -5600,6 +5610,11 @@ class TokenUsageTotals {
     outputTokens: outputTokens + other.outputTokens,
     usd: usd + other.usd,
     unpriced: unpriced || other.unpriced,
+    models: {
+      ...models,
+      for (final MapEntry(:key, :value) in other.models.entries)
+        key: (models[key] ?? const TokenUsageTotals()) + value,
+    },
   );
 }
 

@@ -2,6 +2,36 @@ import '../../../models/messages.dart';
 
 enum TokenUsagePeriod { today, week, month }
 
+/// The models of a provider, most expensive first. Usage whose model was not
+/// recorded comes last, with null. Empty when no model was.
+List<({String? id, TokenUsageTotals totals})> tokenUsageByModel(
+  TokenUsageTotals provider,
+) {
+  if (provider.models.isEmpty) return const [];
+  final models =
+      [
+        for (final MapEntry(:key, :value) in provider.models.entries)
+          (id: key, totals: value),
+      ]..sort(
+        (a, b) => switch (b.totals.usd.compareTo(a.totals.usd)) {
+          0 => b.totals.tokens.compareTo(a.totals.tokens),
+          final order => order,
+        },
+      );
+  final known = provider.models.values.reduce((sum, model) => sum + model);
+  final rest = TokenUsageTotals(
+    inputTokens: provider.inputTokens - known.inputTokens,
+    cachedInputTokens: provider.cachedInputTokens - known.cachedInputTokens,
+    outputTokens: provider.outputTokens - known.outputTokens,
+    usd: provider.usd - known.usd,
+  );
+  return [
+    ...models,
+    // Less is shown as 0.00, and can be a rounding error.
+    if (rest.tokens > 0 || rest.usd > 0.005) (id: null, totals: rest),
+  ];
+}
+
 /// The part of a [TokenUsageResultMessage] the card shows for a period.
 class TokenUsageView {
   /// Oldest first, without gaps.

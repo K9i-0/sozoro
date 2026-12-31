@@ -7172,6 +7172,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tokenUsageUnpriced => '価格が分からないモデルの分は、金額に含まれていません。';
 
   @override
+  String get tokenUsageUnknownModel => 'モデルの記録なし';
+
+  @override
   String get usageDetailsEstimatedCost => '推定コスト';
 
   @override

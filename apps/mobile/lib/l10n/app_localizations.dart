@@ -13259,6 +13259,12 @@ abstract class AppLocalizations {
   /// **'価格が分からないモデルの分は、金額に含まれていません。'**
   String get tokenUsageUnpriced;
 
+  /// No description provided for @tokenUsageUnknownModel.
+  ///
+  /// In ja, this message translates to:
+  /// **'モデルの記録なし'**
+  String get tokenUsageUnknownModel;
+
   /// No description provided for @usageDetailsEstimatedCost.
   ///
   /// In ja, this message translates to:

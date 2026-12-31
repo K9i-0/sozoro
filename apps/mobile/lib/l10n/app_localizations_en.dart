@@ -7461,6 +7461,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tokens of models without a known price are not in the cost.';
 
   @override
+  String get tokenUsageUnknownModel => 'Model not recorded';
+
+  @override
   String get usageDetailsEstimatedCost => 'Estimated cost';
 
   @override
