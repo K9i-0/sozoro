@@ -204,6 +204,7 @@ class BridgeService implements BridgeServiceBase {
   }
 
   String? _promptHistoryBridgeId;
+  String? _announcedBridgeIdentity;
   final Map<String, String> _knownBridgeIdsByTarget = {};
   UsageResultMessage? _lastUsageResult;
   bool _usageRequested = false;
@@ -1283,8 +1284,26 @@ class BridgeService implements BridgeServiceBase {
   /// The last WebSocket URL used for connection (or reconnection).
   String? get lastUrl => _lastUrl;
 
+  /// Which Bridge the current connection is, known once it has sent
+  /// `session_list`: its instance id, or its endpoint when it is too old to
+  /// announce one. Data the app keeps for one Bridge is bound to this value
+  /// and never synchronised with another (docs/shared-state.md).
+  String? get bridgeIdentity => _announcedBridgeIdentity;
+
+  /// What [bridgeIdentity] is for a Bridge at the current endpoint that
+  /// announces no instance id.
+  String? get endpointBridgeIdentity {
+    final url = _lastUrl;
+    return url == null ? null : bridgeEndpointIdentity(Uri.parse(url));
+  }
+
+  /// An instance id must not read like the endpoint identity of another
+  /// Bridge, which would let its sender pass for that Bridge.
+  bool _isBridgeInstanceId(String value) =>
+      value.isNotEmpty && !value.startsWith('legacy-endpoint:');
+
   void _rememberPromptHistoryBridgeId(String? value) {
-    if (value == null || value.isEmpty) return;
+    if (value == null || !_isBridgeInstanceId(value)) return;
     _promptHistoryBridgeId = value;
     final target = _currentBridgeTarget;
     if (target != null) _knownBridgeIdsByTarget[target] = value;
@@ -1315,7 +1334,7 @@ class BridgeService implements BridgeServiceBase {
             message.originBridgeInstanceId == legacyIdentity);
     for (var index = 0; index < _messageQueue.length; index++) {
       final message = _messageQueue[index];
-      if (message.type == 'input' && needsBinding(message)) {
+      if (isPersistableOfflineMessage(message) && needsBinding(message)) {
         _messageQueue[index] = message.withOriginBridgeInstanceId(
           bridgeInstanceId,
         );
@@ -1496,6 +1515,7 @@ class BridgeService implements BridgeServiceBase {
     _usageRequested = false;
     _clearProviderCatalogs();
     _promptHistoryBridgeId = null;
+    _announcedBridgeIdentity = null;
     if (isBridgeSwitch) {
       _hasConnectedToCurrentBridge = false;
       _clearBridgeScopedState(
@@ -1636,6 +1656,13 @@ class BridgeService implements BridgeServiceBase {
                 final compatibility = announcedCompatibility!;
                 _protocolCompatibility = compatibility;
                 _rememberPromptHistoryBridgeId(bridgeInstanceId);
+                // The first announcement counts: a Bridge does not become
+                // another one while connected.
+                _announcedBridgeIdentity ??=
+                    bridgeInstanceId != null &&
+                        _isBridgeInstanceId(bridgeInstanceId)
+                    ? bridgeInstanceId
+                    : endpointBridgeIdentity;
                 _allowedDirs = allowedDirs;
                 _claudeModels = claudeModels;
                 _claudeModelOptions = claudeModelOptions;
@@ -2571,6 +2598,7 @@ class BridgeService implements BridgeServiceBase {
     _protocolCapabilities = const {};
     _lastProtocolCapabilities = const {};
     _promptHistoryBridgeId = null;
+    _announcedBridgeIdentity = null;
     _lastUsageResult = null;
     _usageRequested = false;
     _clearProviderCatalogs();
@@ -2851,8 +2879,10 @@ class BridgeService implements BridgeServiceBase {
     _flushMessageQueue();
   }
 
+  /// Records the Bridge a message that can outlive the connection (and the
+  /// app run) is meant for, so that it is never sent to another one.
   ClientMessage _scopeInputToBridge(ClientMessage message) {
-    if (message.type != 'input') return message;
+    if (!isPersistableOfflineMessage(message)) return message;
     final origin = message.originBridgeInstanceId;
     if (origin != null && origin != 'legacy-endpoint:$_currentBridgeTarget') {
       return message;
@@ -3405,8 +3435,25 @@ class BridgeService implements BridgeServiceBase {
     if (bridgeInstanceId != null) {
       _bindUnscopedQueuedInputs(bridgeInstanceId);
     }
+    // A start, resume, rename or queued-input edit restored from an earlier
+    // app run may be meant for another Bridge. Once this Bridge has announced
+    // who it is, such a request is dropped, as a Bridge switch does; inputs
+    // wait for their own Bridge.
+    if (_promptHistoryBridgeId != null) {
+      final queued = _messageQueue.length;
+      _messageQueue.removeWhere(
+        (message) =>
+            message.type != 'input' &&
+            isPersistableOfflineMessage(message) &&
+            message.originBridgeInstanceId != bridgeInstanceId,
+      );
+      if (_messageQueue.length != queued) {
+        _publishOfflinePendingActions();
+        unawaited(_persistOfflinePendingMessages());
+      }
+    }
     final readyToSend = _messageQueue.where((message) {
-      if (message.type != 'input') return true;
+      if (!isPersistableOfflineMessage(message)) return true;
       return bridgeInstanceId != null &&
           message.originBridgeInstanceId == bridgeInstanceId;
     }).toList();
@@ -3937,7 +3984,11 @@ class BridgeService implements BridgeServiceBase {
               (messageJson['type'] == 'start' ||
                   messageJson['type'] == 'resume_session') &&
               messageJson['workspaceKind'] == 'projectless';
-          if (isObsoleteWorkspaceStart) continue;
+          // Stored by a version that did not record which Bridge a start,
+          // resume or rename was meant for: it cannot be sent safely.
+          final isUnboundRequest =
+              originBridgeInstanceId == null && messageJson['type'] != 'input';
+          if (isObsoleteWorkspaceStart || isUnboundRequest) continue;
           retainedEncoded.add(raw);
           final message = ClientMessage.raw(
             messageJson,
@@ -4041,9 +4092,7 @@ class BridgeService implements BridgeServiceBase {
   }
 
   String _encodeOfflinePendingMessage(ClientMessage message) {
-    if (message.type != 'input' || message.originBridgeInstanceId == null) {
-      return message.toJson();
-    }
+    if (message.originBridgeInstanceId == null) return message.toJson();
     final json = jsonDecode(message.toJson()) as Map<String, dynamic>;
     json[_offlineOriginBridgeField] = message.originBridgeInstanceId;
     return jsonEncode(json);

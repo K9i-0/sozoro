@@ -4806,6 +4806,7 @@ void main() {
               'type': 'rename_session',
               'sessionId': 's1',
               'name': 'Renamed',
+              '_ccpocketOriginBridgeInstanceId': 'bridge-test',
             }),
           ],
         });
@@ -4815,7 +4816,11 @@ void main() {
 
         server.transform(WebSocketTransformer()).listen((socket) {
           socket.add(
-            jsonEncode({'type': 'session_list', 'sessions': <Object>[]}),
+            jsonEncode({
+              'type': 'session_list',
+              'sessions': <Object>[],
+              'bridgeInstanceId': 'bridge-test',
+            }),
           );
           socket.listen((data) {
             final json = jsonDecode(data as String) as Map<String, dynamic>;

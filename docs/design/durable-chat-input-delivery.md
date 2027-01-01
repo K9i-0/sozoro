@@ -31,6 +31,21 @@ Bridge after restoration completes. Their original destination cannot be
 reconstructed. Binding after restoration also handles storage reads completing
 after the handshake.
 
+An announced instance ID that starts with `legacy-endpoint:` is ignored, so a
+Bridge cannot claim the scope of an older Bridge at another address.
+
+## Other stored requests
+
+`start`, `resume_session`, `rename_session` and the queued-input edits are
+stored in the same outbox and survive an app restart, including a `start` or
+`resume_session` that was sent and not answered yet. They record their
+originating identity in the same way and are sent only to that Bridge. Unlike
+inputs they do not wait: once a Bridge with another instance ID has announced
+itself they are dropped, as an explicit switch to another endpoint already
+does. A stored request of these types without origin metadata is dropped when
+it is restored, because a session must not be started or resumed, with the
+stored permission mode, on a Bridge the request was not made for.
+
 ## Navigation and delivery limits
 
 A selected chat remains visible during disconnection and reconnection to the

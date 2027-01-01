@@ -14,6 +14,10 @@ String bridgeTargetKey(Uri uri) {
   return '${formatUriOrigin(scheme: scheme, host: host, port: port)}$path';
 }
 
+/// Identity of a Bridge that announces no instance id: its endpoint.
+String bridgeEndpointIdentity(Uri uri) =>
+    'legacy-endpoint:${bridgeTargetKey(uri)}';
+
 int? readHistorySeq(Object? value) {
   if (value is int) return value;
   if (value is num) return value.toInt();

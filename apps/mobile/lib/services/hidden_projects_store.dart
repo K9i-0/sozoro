@@ -104,6 +104,11 @@ class HiddenProjectsStore extends SharedStateAdapter {
     setting.value = HiddenProjectsSetting.fromJson(value);
   }
 
+  @override
+  Future<void> clearLocal() async {
+    setting.value = HiddenProjectsSetting.defaults;
+  }
+
   void _write(HiddenProjectsSetting next) {
     setting.value = next;
     _sync()?.set(key, next.toJson());

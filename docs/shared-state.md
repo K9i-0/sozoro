@@ -30,7 +30,8 @@ no per-device override. Everything else in the app's settings stays on the
 device (appearance, list display, connection data, notifications).
 
 The app still reads from the local copies. They are what it shows before the
-Bridge answers and what it uses with a Bridge that has no shared state.
+Bridge answers and what it uses with a Bridge that has no shared state. The
+copies belong to one Bridge at a time ("One Bridge at a time" below).
 
 ## Storage
 
@@ -112,8 +113,32 @@ after writing the local copy.
   again. So for each key the first device to bring a value wins; a value that
   only a later device had, for a key the Bridge already has, is replaced by
   the Bridge's.
-  A Bridge store the device has not met adopts the copies the device last
-  saw, including ones that came from another Bridge.
+  Only copies made with the same Bridge are offered: an older Bridge that
+  gains shared state, or one whose store file was lost.
+- **One Bridge at a time.** The local copies and the pending writes belong to
+  the Bridge the app was connected to when they were made
+  (`shared_state_local_owner_v1`). The Bridge is identified by the
+  `bridgeInstanceId` it announces in `session_list`, or by its endpoint
+  (`legacy-endpoint:` plus scheme, host, port and path) when it announces
+  none; an endpoint owner becomes the instance id once the Bridge at that
+  endpoint announces one. When another Bridge announces itself, the pending
+  writes are dropped and the local copies are removed before anything is
+  exchanged, so a Bridge is never offered, and never receives, what another
+  Bridge sent or caused. Returning to the first Bridge, its snapshot brings
+  the copies back. The session settings and new-session defaults include the
+  permission mode and the sandbox switch, which is why a Bridge the device
+  merely visited must not be able to supply them.
+  - With a Bridge that has no shared state the copies exist only on the
+    device, so connecting to another Bridge in between loses them.
+  - Nothing is applied before `session_list`. A write made while a socket is
+    open and the Bridge has not announced itself is kept if that Bridge turns
+    out to be the owner and dropped otherwise, also when the connection ends
+    first. A write that lands after such a connection has ended, before any
+    Bridge has announced itself, is dropped as well: the save can complete
+    after the close.
+  - Copies made before the owner was recorded are attributed to the endpoint
+    in `bridge_url`, the Bridge connected to last.
+  - Read marks (`seen_at`) stay on the device. They are never offered.
 - **After that the Bridge is the truth.** For a seeded store, a local entry
   the snapshot lacks was removed elsewhere and is removed locally.
 - **Read marks (`seen_at`).** Session IDs do not outlive a Bridge run, so

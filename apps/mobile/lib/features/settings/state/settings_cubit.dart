@@ -804,6 +804,13 @@ class SettingsCubit extends Cubit<SettingsState> {
     emit(state.copyWith(autoRenameCodexSessions: value));
   }
 
+  /// The stored choice was made for another Bridge: back to the default.
+  Future<void> _clearSharedAutoRename() async {
+    if (isClosed || !_prefs.containsKey(_keyAutoRenameCodexSessions)) return;
+    await _prefs.remove(_keyAutoRenameCodexSessions);
+    emit(state.copyWith(autoRenameCodexSessions: true));
+  }
+
   void setDefaultInputDelivery(InputDelivery delivery) {
     if (delivery == state.defaultInputDelivery) return;
     _prefs.setString(_keyDefaultInputDelivery, delivery.value);
@@ -1103,4 +1110,7 @@ class _AutoRenameAdapter extends SharedStateAdapter {
   @override
   Future<void> applyRemote(String key, Object? value) =>
       _cubit._applySharedAutoRename(key, value);
+
+  @override
+  Future<void> clearLocal() => _cubit._clearSharedAutoRename();
 }

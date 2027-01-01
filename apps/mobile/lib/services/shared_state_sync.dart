@@ -24,6 +24,14 @@ abstract class SharedStateAdapter {
   /// Take over the Bridge's value for [key]; null means the key is absent.
   /// Must not call [SharedStateSync.set].
   Future<void> applyRemote(String key, Object? value);
+
+  /// Forget every local entry: they belong to another Bridge than the one
+  /// now connected.
+  Future<void> clearLocal() async {
+    for (final key in (await readLocal()).keys) {
+      await applyRemote(key, null);
+    }
+  }
 }
 
 typedef _PendingWrite = ({String id, Object? value, bool max});
@@ -38,11 +46,20 @@ typedef _PendingWrite = ({String id, Object? value, bool max});
 /// - After each connect the Bridge's snapshot replaces the local copies.
 /// - The first time a Bridge store is seen, local entries it does not have
 ///   are offered to it (the migration from device-only storage).
+/// - The local copies and the pending writes belong to one Bridge
+///   ([localOwnerKey]). They are dropped when another Bridge is connected,
+///   so nothing one Bridge sent, or caused, reaches another.
 class SharedStateSync {
   /// The app-wide instance, for the stores that are plain helpers.
   static SharedStateSync? instance;
 
   static const seededStoreIdsKey = 'shared_state_seeded_store_ids_v1';
+
+  /// [BridgeService.bridgeIdentity] of the Bridge the local copies belong to.
+  static const localOwnerKey = 'shared_state_local_owner_v1';
+
+  /// Where [BridgeService.savePreferences] keeps the URL connected to last.
+  static const _lastBridgeUrlKey = 'bridge_url';
 
   final BridgeService _bridge;
   final SharedPreferences _prefs;
@@ -61,18 +78,45 @@ class SharedStateSync {
   String? _awaitingSeedFor;
   Future<void> _work = Future.value();
 
+  /// The connection whose Bridge has announced itself and owns the copies.
+  int? _boundEpoch;
+
+  /// Keys written while a socket was open to a Bridge that had not announced
+  /// itself yet.
+  final _unattributed = <String>{};
+
+  /// A socket was opened whose Bridge has not announced itself. Stays set
+  /// after that socket has closed, until a Bridge announces itself: a write
+  /// its messages caused can land after the close.
+  bool _unannounced = false;
+
   SharedStateSync({
     required BridgeService bridge,
     required SharedPreferences prefs,
   }) : _bridge = bridge,
        _prefs = prefs {
+    // Copies made before the owner was recorded belong to the Bridge the
+    // app connected to last.
+    final lastUrl = Uri.tryParse(prefs.getString(_lastBridgeUrlKey) ?? '');
+    if (!prefs.containsKey(localOwnerKey) &&
+        lastUrl != null &&
+        lastUrl.host.isNotEmpty) {
+      unawaited(
+        prefs.setString(localOwnerKey, bridgeEndpointIdentity(lastUrl)),
+      );
+    }
     _readySub = bridge.sharedStateReady.listen(_onReady);
     _messageSub = bridge.sharedStateMessages.listen(_onMessage);
     _connectionSub = bridge.connectionStatus.listen((status) {
-      if (status == BridgeConnectionState.connected) return;
+      if (status == BridgeConnectionState.connected) {
+        if (_boundEpoch != _bridge.connectionEpoch) _unannounced = true;
+        return;
+      }
       _active = false;
       _unsupported = false;
       _awaitingSeedFor = null;
+      _boundEpoch = null;
+      _discardUnattributed();
     });
   }
 
@@ -89,6 +133,17 @@ class SharedStateSync {
     if (_disposed || _unsupported) return;
     final id = '${_sequence++}-${_random.nextInt(1 << 32).toRadixString(16)}';
     _pending[key] = (id: id, value: value, max: max);
+    // Whatever is on the other end of an open socket can make the app write
+    // (a session it announces opens a chat). Until it has said which Bridge
+    // it is, the write is not known to be for the owner of the copies.
+    if (_bridge.isConnected
+        ? _boundEpoch != _bridge.connectionEpoch
+        : _unannounced) {
+      _unattributed.add(key);
+      // The socket that could have caused it is gone, so no Bridge will
+      // announce itself for this write.
+      if (!_bridge.isConnected) _discardUnattributed();
+    }
     if (_active) _send(key);
   }
 
@@ -97,7 +152,7 @@ class SharedStateSync {
 
   void _send(String key) {
     final write = _pending[key];
-    if (write == null) return;
+    if (write == null || _boundEpoch != _bridge.connectionEpoch) return;
     _bridge.send(
       ClientMessage.setSharedState(
         key: key,
@@ -110,6 +165,10 @@ class SharedStateSync {
 
   void _onReady(bool supported) {
     if (_disposed) return;
+    // Nothing is exchanged with a Bridge that cannot be told apart.
+    final identity = _bridge.bridgeIdentity;
+    if (identity == null) return;
+    _bind(identity);
     if (!supported) {
       // The data stays on this device, as before shared state existed.
       _active = false;
@@ -122,14 +181,71 @@ class SharedStateSync {
     _bridge.send(ClientMessage.getSharedState());
   }
 
-  void _onMessage(ServerMessage message) {
-    if (_disposed) return;
+  /// The connected Bridge has announced itself as [identity]. Copies and
+  /// pending writes that belong to another Bridge are dropped before
+  /// anything is exchanged with this one.
+  void _bind(String identity) {
+    _boundEpoch = _bridge.connectionEpoch;
+    _unannounced = false;
+    _unattributed.clear();
+    final owner = _prefs.getString(localOwnerKey);
+    if (owner == identity) return;
+    // No owner yet, or the Bridge at this endpoint used to announce no
+    // instance id (an older Bridge, or copies from before the owner was
+    // recorded): still the same Bridge.
+    final sameBridge = owner == null || owner == _bridge.endpointBridgeIdentity;
+    if (!sameBridge) {
+      _pending.clear();
+      // Until the copies are gone they are nobody's, so an interrupted
+      // cleanup starts over with whichever Bridge comes next.
+      unawaited(_prefs.setString(localOwnerKey, ''));
+    }
     _work = _work.then((_) async {
       if (_disposed) return;
+      if (!sameBridge) {
+        for (final adapter in List.of(_adapters)) {
+          try {
+            await adapter.clearLocal();
+          } catch (_) {
+            // One unreadable store must not keep the others.
+          }
+        }
+      }
+      await _prefs.setString(localOwnerKey, identity);
+    });
+  }
+
+  /// Drops the writes made on a connection that ended before its Bridge
+  /// announced itself, and the local values they left.
+  void _discardUnattributed() {
+    if (_unattributed.isEmpty) return;
+    final keys = _unattributed.toList();
+    _unattributed.clear();
+    keys.forEach(_pending.remove);
+    _work = _work.then((_) async {
+      if (_disposed) return;
+      for (final adapter in List.of(_adapters)) {
+        for (final key in keys.where(adapter.owns)) {
+          try {
+            await adapter.applyRemote(key, null);
+          } catch (_) {
+            // The next snapshot replaces the entry anyway.
+          }
+        }
+      }
+    });
+  }
+
+  void _onMessage(ServerMessage message) {
+    if (_disposed) return;
+    final epoch = _bridge.connectionEpoch;
+    _work = _work.then((_) async {
+      // Only a Bridge that has announced itself is synchronised with.
+      if (!_current(epoch)) return;
       try {
         switch (message) {
           case SharedStateMessage():
-            await _applySnapshot(message);
+            await _applySnapshot(message, epoch);
           case SharedStateChangedMessage():
             await _applyChange(message);
           case SharedStateSeededMessage(:final storeId):
@@ -160,7 +276,13 @@ class SharedStateSync {
     );
   }
 
-  Future<void> _applySnapshot(SharedStateMessage message) async {
+  bool _current(int epoch) =>
+      !_disposed &&
+      _active &&
+      _boundEpoch == epoch &&
+      _bridge.connectionEpoch == epoch;
+
+  Future<void> _applySnapshot(SharedStateMessage message, int epoch) async {
     // Writes made for another Bridge do not belong to this one.
     if (_storeId != null && _storeId != message.storeId) _pending.clear();
     _storeId = message.storeId;
@@ -170,11 +292,13 @@ class SharedStateSync {
 
     for (final adapter in List.of(_adapters)) {
       final local = await adapter.readLocal();
+      if (!_current(epoch)) return;
       for (final entry in remote.entries) {
         final key = entry.key;
         if (!adapter.owns(key) || _pending.containsKey(key)) continue;
         if (_sameValue(local[key], entry.value)) continue;
         await adapter.applyRemote(key, entry.value);
+        if (!_current(epoch)) return;
       }
       for (final entry in local.entries) {
         final key = entry.key;
@@ -182,6 +306,7 @@ class SharedStateSync {
         if (seeded) {
           // Removed on another device while this one was away.
           await adapter.applyRemote(key, null);
+          if (!_current(epoch)) return;
         } else if (adapter.seedable) {
           seed[key] = entry.value;
         }
@@ -201,7 +326,7 @@ class SharedStateSync {
 
     // Writes that never reached the Bridge (made offline, or sent on a
     // connection that broke) go out again.
-    if (_active) {
+    if (_current(epoch)) {
       for (final key in _pending.keys.toList()) {
         _send(key);
       }
