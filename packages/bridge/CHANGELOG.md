@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.178.1] - 2027-01-01
+
+### Fixed
+
+- Include the session ID when Codex thread history cannot be read so the affected chat can display the error instead of continuing to load (#446).
+
 ## [1.178.0] - 2027-01-01
 
 ### Added
