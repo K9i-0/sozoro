@@ -579,7 +579,6 @@ const NOT_COUNTED_AS_WORK: ReadonlySet<ClientMessage["type"]> = new Set([
   "resolve_session_link",
   "rewind_dry_run",
   "sync_file_index",
-  "take_screenshot",
 ]);
 
 export class BridgeWebSocketServer {

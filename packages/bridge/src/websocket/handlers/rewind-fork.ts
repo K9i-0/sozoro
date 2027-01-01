@@ -220,7 +220,7 @@ export async function handleFork(
       : forkSource?.provider === "claude"
         ? forkClaudeSession(server, ws, msg.sessionId, msg.targetUuid ?? "")
         : forkCodexSession(server, ws, msg.sessionId, msg.targetUuid ?? "");
-  fork.catch((err) => {
+  await fork.catch((err) => {
     const errMsg = err instanceof Error ? err.message : String(err);
     server.send(ws, {
       type: "error",

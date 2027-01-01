@@ -35,6 +35,7 @@ import { approveHooks, trustHooksCommand } from "./worktree-hook-trust.js";
 const {
   getSessionHistoryMock,
   getClaudeSubagentHistoryMock,
+  takeScreenshotMock,
   getCodexSessionHistoryMock,
   codexThreadToSessionHistoryMock,
   extractMessageImagesMock,
@@ -58,6 +59,7 @@ const {
   getSessionHistoryMock: vi.fn(),
   getClaudeSubagentHistoryMock: vi.fn(),
   getCodexSessionHistoryMock: vi.fn(),
+  takeScreenshotMock: vi.fn(),
   codexThreadToSessionHistoryMock: vi.fn(),
   extractMessageImagesMock: vi.fn(),
   getAllRecentSessionsMock: vi.fn(),
@@ -76,6 +78,11 @@ const {
   verifyFinderSocketProofMock: vi.fn(),
   revealInFinderMock: vi.fn(),
   openFileExternallyMock: vi.fn(),
+}));
+
+vi.mock("./screenshot.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  takeScreenshot: takeScreenshotMock,
 }));
 
 vi.mock("./finder-reveal.js", async (importOriginal) => {
@@ -6678,6 +6685,9 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     const pending = (result: unknown) => () =>
       new Promise<any>((resolve) => { confirm = () => resolve(result); });
     claude.process.setPermissionMode = vi.fn(pending("plan"));
+    claude.claudeSessionId = "claude-1";
+    getSessionHistoryMock.mockImplementationOnce(pending([]));
+    takeScreenshotMock.mockImplementationOnce(pending({ filePath: "/tmp/none.png" }));
     vi.spyOn(manager, "rewindFiles").mockImplementation(pending({ canRewind: true }));
     (bridge as any).archiveStore = { archive: vi.fn(pending(undefined)) };
     (bridge as any).promptHistoryBackup = { save: vi.fn(pending({ backedUpAt: "now" })) };
@@ -6688,6 +6698,8 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       { type: "rewind", sessionId: claude.id, targetUuid: "u-1", mode: "code" },
       { type: "archive_session", sessionId: "old", provider: "claude", projectPath: "/tmp/project-a" },
       { type: "backup_prompt_history", data: "AA==", appVersion: "1", dbVersion: 1 },
+      { type: "fork", sessionId: claude.id, targetUuid: "u-1" },
+      { type: "take_screenshot", mode: "fullscreen", projectPath: "/tmp/project-a" },
       { type: "set_sandbox_mode", sessionId: codex.id, sandboxMode: "off" },
     ]) {
       confirm = () => {};
