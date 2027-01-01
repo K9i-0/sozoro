@@ -35,11 +35,60 @@ import {
   sendCodexGoalState,
 } from "./session-state.js";
 
+/**
+ * The restored messages for this client: the newest ones only when it loads
+ * older ones itself.
+ */
 export async function splitPastHistoryMessages(
   server: BridgeWebSocketServer,
+  ws: WebSocket,
   session: SessionInfo,
-): Promise<{ pastMessages: unknown[]; historyMessages: ServerMessage[] }> {
-  return server.preparePastHistoryMessages(session, session.pastMessages ?? []);
+): Promise<{
+  pastMessages: unknown[];
+  historyMessages: ServerMessage[];
+  olderHistoryAvailable: boolean;
+}> {
+  const { rows, dropped } = newestHistoryRows(
+    server,
+    ws,
+    session.pastMessages ?? [],
+  );
+  return {
+    ...(await server.preparePastHistoryMessages(session, rows, dropped)),
+    olderHistoryAvailable: dropped > 0,
+  };
+}
+
+/**
+ * The newest rows when the client asked for a `historyWindow`, else all.
+ * None of them is before index `from`.
+ */
+function newestHistoryRows<T>(
+  server: BridgeWebSocketServer,
+  ws: WebSocket,
+  rows: readonly T[],
+  from = 0,
+): { rows: readonly T[]; dropped: number } {
+  const limit = server.clientHistoryWindows.get(ws);
+  if (limit === undefined) return { rows, dropped: 0 };
+  const dropped = Math.max(from, rows.length - limit);
+  return { rows: dropped > 0 ? rows.slice(dropped) : rows, dropped };
+}
+
+/**
+ * A Codex thread keeps only the beginning of tool output from before its
+ * latest compaction. A transcript page has all of it, so a client that loads
+ * pages starts at the compaction.
+ */
+function newestCodexEntries(
+  server: BridgeWebSocketServer,
+  ws: WebSocket,
+  entries: readonly HistoryEntry[],
+): { rows: readonly HistoryEntry[]; dropped: number } {
+  const compaction = entries
+    .map((entry) => entry.message.type)
+    .lastIndexOf("context_compaction");
+  return newestHistoryRows(server, ws, entries, Math.max(0, compaction));
 }
 
 /**
@@ -586,16 +635,18 @@ export async function sendCodexCanonicalHistorySnapshot(
   session: SessionInfo,
 ): Promise<boolean> {
   try {
-    const entries = await server.codexCanonicalHistoryEntries(session);
-    if (!entries) return false;
+    const thread = await server.codexCanonicalHistoryEntries(session);
+    if (!thread) return false;
+    const { rows: entries, dropped } = newestCodexEntries(server, ws, thread);
     server.send(ws, {
       type: "history_snapshot",
       sessionId,
       fromSeq: entries[0]?.seq ?? session.historyRevision + 1,
       toSeq: session.historyRevision,
-      messages: entries,
+      messages: [...entries],
       status: session.status,
       reason: "reset",
+      ...(dropped > 0 ? { olderHistoryAvailable: true } : {}),
     } satisfies Extract<ServerMessage, { type: "history_snapshot" }>);
     sendCodexCurrentSettings(server, ws, sessionId, session);
     server.sendQueueState(ws, sessionId, session);
@@ -621,12 +672,14 @@ export async function sendCodexCanonicalLegacyHistory(
   session: SessionInfo,
 ): Promise<boolean> {
   try {
-    const entries = await server.codexCanonicalHistoryEntries(session);
-    if (!entries) return false;
+    const thread = await server.codexCanonicalHistoryEntries(session);
+    if (!thread) return false;
+    const { rows: entries, dropped } = newestCodexEntries(server, ws, thread);
     server.send(ws, {
       type: "history",
       messages: entries.map((entry) => entry.message),
       sessionId,
+      ...(dropped > 0 ? { olderHistoryAvailable: true } : {}),
     } as Record<string, unknown>);
     sendCodexCurrentSettings(server, ws, sessionId, session);
     server.send(ws, {

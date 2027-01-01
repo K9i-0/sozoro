@@ -182,6 +182,18 @@ describe("parseClientMessage", () => {
     ).toBeNull();
   });
 
+  it.each([0, -1, 1.5, "200"])("rejects the history window %s", (historyWindow) => {
+    expect(
+      parseClientMessage(JSON.stringify({ type: "client_capabilities", historyWindow })),
+    ).toBeNull();
+  });
+
+  it("parses the history window", () => {
+    expect(
+      parseClientMessage('{"type":"client_capabilities","historyWindow":200}'),
+    ).toMatchObject({ historyWindow: 200 });
+  });
+
   it("rejects client capabilities with invalid supported messages", () => {
     expect(
       parseClientMessage(

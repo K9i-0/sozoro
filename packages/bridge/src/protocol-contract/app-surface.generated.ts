@@ -80,7 +80,7 @@ export type AppSent =
       type: "client_capabilities";
       from: "ClientMessage.clientCapabilities";
       always: "minimumProtocolVersion" | "performanceMode" | "protocolVersion" | "sessionPerformanceModes" | "type";
-      sometimes: "appVersion" | "deliveryRevision" | "performanceFilter" | "sessionPerformanceFilters" | "supportedServerMessages";
+      sometimes: "appVersion" | "deliveryRevision" | "historyWindow" | "performanceFilter" | "sessionPerformanceFilters" | "supportedServerMessages";
     }
   | {
       type: "create_project";
@@ -206,7 +206,7 @@ export type AppSent =
       type: "get_session_transcript";
       from: "ClientMessage.getSessionTranscript";
       always: "requestId" | "sessionId" | "type";
-      sometimes: "beforeIndex" | "limit" | "untilLatestCompaction";
+      sometimes: "beforeIndex" | "limit";
     }
   | {
       type: "get_shared_state";
@@ -1122,7 +1122,7 @@ export type AppRead =
   | {
       type: "past_history";
       required: "messages";
-      optional: "claudeSessionId";
+      optional: "claudeSessionId" | "olderHistoryAvailable";
     }
   | {
       type: "permission_request";

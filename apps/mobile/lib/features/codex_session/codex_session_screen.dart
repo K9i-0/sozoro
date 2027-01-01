@@ -41,6 +41,7 @@ import '../../widgets/screenshot_sheet.dart';
 import '../../widgets/plan_detail_sheet.dart';
 import '../chat_session/state/chat_session_cubit.dart';
 import '../chat_session/state/chat_session_state.dart';
+import '../chat_session/state/older_history.dart';
 import '../../theme/app_theme.dart';
 import '../chat_session/state/streaming_state_cubit.dart';
 import '../chat_session/widgets/background_tasks_bar.dart';
@@ -761,7 +762,7 @@ class _CodexChatBody extends HookWidget {
             sessionUnavailable: cubit.state.sessionUnavailable,
             sessionContextLoaded: cubit.state.sessionContextLoaded,
             showsUsageSummary: cubit.showsUsageSummary,
-            hasSentUserMessage: _hasSentUserMessage(cubit.state.entries),
+            hasSentUserMessage: _hasSentUserMessage(cubit.state),
             showsEmptyGitHubEntry: showsEmptyChatGitHubEntry(cubit.state),
             supportsMessageEdit: cubit.supportsMessageEdit,
           ),
@@ -1788,27 +1789,36 @@ void _showUserMessageHistory(
   DraftService draftService,
 ) {
   final cubit = context.read<ChatSessionCubit>();
-  final messages = cubit.allUserMessages;
 
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     constraints: macOSModalBottomSheetConstraints(context),
     useSafeArea: true,
-    builder: (_) => UserMessageHistorySheet(
-      messages: messages,
-      onScrollToMessage: (msg) {
-        scrollToUserEntry.value = msg;
-      },
-      onRewindMessage: context.read<ChatSessionCubit>().supportsMessageEdit
-          ? null
-          : (msg) => _showCodexRewindDialog(
-              context,
-              msg,
-              sessionId: sessionId,
-              inputController: inputController,
-              draftService: draftService,
-            ),
+    builder: (_) => BlocBuilder<ChatSessionCubit, ChatSessionState>(
+      bloc: cubit,
+      buildWhen: (previous, current) =>
+          previous.entries != current.entries ||
+          previous.olderHistory != current.olderHistory ||
+          previous.olderHistoryAvailable != current.olderHistoryAvailable,
+      builder: (_, state) => UserMessageHistorySheet(
+        messages: cubit.messageHistory,
+        olderHistory: state.olderHistory.status,
+        onLoadOlder: cubit.canLoadOlderHistory ? cubit.loadOlderHistory : null,
+        onReload: cubit.reloadOlderHistory,
+        onScrollToMessage: (msg) {
+          scrollToUserEntry.value = msg;
+        },
+        onRewindMessage: cubit.supportsMessageEdit
+            ? null
+            : (msg) => _showCodexRewindDialog(
+                context,
+                msg,
+                sessionId: sessionId,
+                inputController: inputController,
+                draftService: draftService,
+              ),
+      ),
     ),
   );
 }
@@ -1851,7 +1861,7 @@ Future<void> _forkCodexFromAssistant(
   final cubit = context.read<ChatSessionCubit>();
   final l = AppLocalizations.of(context);
   final targetUuid = _previousUserUuidForAssistant(
-    cubit.state.entries,
+    cubit.state.loadedEntries,
     message,
   );
   if (targetUuid == null) {
@@ -1876,6 +1886,8 @@ String? _previousUserUuidForAssistant(
 
   for (var i = index - 1; i >= 0; i--) {
     final entry = entries[i];
+    // The question is among messages that are not loaded.
+    if (isDroppedHistory(entry)) return null;
     if (entry is UserChatEntry &&
         entry.messageUuid != null &&
         entry.messageUuid!.isNotEmpty) {
@@ -1992,10 +2004,11 @@ String? _latestCodexCliJoinCommand(List<ServerMessage> messages) {
   return null;
 }
 
-bool _hasSentUserMessage(List<ChatEntry> entries) {
-  return entries.any(
-    (entry) => entry is UserChatEntry && entry.status == MessageStatus.sent,
-  );
+bool _hasSentUserMessage(ChatSessionState state) {
+  return state.olderHistoryAvailable ||
+      state.loadedEntries.any(
+        (entry) => entry is UserChatEntry && entry.status == MessageStatus.sent,
+      );
 }
 
 Future<void> _copyCodexCliJoinCommand(

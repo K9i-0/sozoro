@@ -66,9 +66,6 @@ class ChatEntryWidget extends StatelessWidget {
   /// thinking pulse. Paused while context compaction is active so stale
   /// streams stay readable without driving extra frames.
   final bool animateStreaming;
-
-  /// Opens the full transcript from a compaction or older-history card.
-  final VoidCallback? onOpenTranscript;
   final String? documentId;
   final int documentOrder;
 
@@ -92,7 +89,6 @@ class ChatEntryWidget extends StatelessWidget {
     this.onBeforeStreamingTextUpdate,
     this.isCodex = false,
     this.animateStreaming = true,
-    this.onOpenTranscript,
     this.documentId,
     this.documentOrder = 0,
   });
@@ -118,7 +114,6 @@ class ChatEntryWidget extends StatelessWidget {
               onFileTap: onFileTap,
               onForkMessage: onForkMessage,
               isCodex: isCodex,
-              onOpenTranscript: onOpenTranscript,
               documentId: documentId,
               documentOrder: documentOrder,
             ),
@@ -264,7 +259,6 @@ class ServerMessageWidget extends StatelessWidget {
   final FilePathTapCallback? onFileTap;
   final void Function(AssistantServerMessage)? onForkMessage;
   final bool isCodex;
-  final VoidCallback? onOpenTranscript;
   final String? documentId;
   final int documentOrder;
 
@@ -280,7 +274,6 @@ class ServerMessageWidget extends StatelessWidget {
     this.onFileTap,
     this.onForkMessage,
     this.isCodex = false,
-    this.onOpenTranscript,
     this.documentId,
     this.documentOrder = 0,
   });
@@ -300,6 +293,7 @@ class ServerMessageWidget extends StatelessWidget {
       ContextCompactionMessage() ||
       SessionRecapMessage() ||
       OlderHistoryMarkerMessage() ||
+      DroppedHistoryRowMessage() ||
       ContextCompactingMessage() ||
       ToolUseSummaryMessage() => true,
       ToolResultMessage(
@@ -375,7 +369,6 @@ class ServerMessageWidget extends StatelessWidget {
       HistorySnapshotMessage() => const SizedBox.shrink(),
       final ContextCompactionMessage msg => ContextCompactionCard(
         message: msg,
-        onOpenTranscript: onOpenTranscript,
         onFileTap: onFileTap,
         documentId: documentId,
         documentOrder: documentOrder,
@@ -383,9 +376,9 @@ class ServerMessageWidget extends StatelessWidget {
       final SessionRecapMessage msg => SessionRecapCard(message: msg),
       AgentActivityMessage() => const SizedBox.shrink(),
       SessionUsageMessage() => const SizedBox.shrink(),
-      OlderHistoryMarkerMessage() => OlderHistoryCard(
-        onOpenTranscript: onOpenTranscript,
-      ),
+      // The chat list shows these itself.
+      OlderHistoryMarkerMessage() => const SizedBox.shrink(),
+      DroppedHistoryRowMessage() => const SizedBox.shrink(),
       ContextCompactingMessage() => const CompactingIndicatorRow(),
       SessionTranscriptMessage() => const SizedBox.shrink(),
       final PermissionRequestMessage msg

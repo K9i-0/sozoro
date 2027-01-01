@@ -6039,6 +6039,141 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       bridge.close();
     });
 
+    describe("for a client that loads older messages itself", () => {
+      const capabilities = {
+        type: "client_capabilities",
+        supportedServerMessages: [
+          "context_compaction",
+          "history_delta",
+          "history_snapshot",
+        ],
+      };
+
+      async function claudeClient(historyWindow?: number) {
+        getSessionHistoryMock.mockResolvedValue(compactedHistory);
+        const bridge = new BridgeWebSocketServer({ server: httpServer }) as any;
+        const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        await bridge.handleClientMessage(
+          { ...capabilities, ...(historyWindow ? { historyWindow } : {}) },
+          ws,
+        );
+        const sessionId = await resumeClaude(bridge, ws);
+        return { bridge, ws, sessionId };
+      }
+
+      it.each(["get_history", "get_history_delta"])(
+        "sends only the newest restored messages on %s",
+        async (type) => {
+          const { bridge, ws, sessionId } = await claudeClient(2);
+          await bridge.handleClientMessage({ type, sessionId, sinceSeq: 0 }, ws);
+          const past = sent(ws).find((m) => m.type === "past_history");
+          expect(past.messages.map((m: any) => m.uuid)).toEqual(["u2", "a2"]);
+          expect(past.olderHistoryAvailable).toBe(true);
+          bridge.close();
+        },
+      );
+
+      it("does not announce older messages when all of them fit", async () => {
+        const { bridge, ws, sessionId } = await claudeClient(5);
+        await bridge.handleClientMessage({ type: "get_history", sessionId }, ws);
+        const past = sent(ws).find((m) => m.type === "past_history");
+        expect(past.messages).toHaveLength(5);
+        expect(past).not.toHaveProperty("olderHistoryAvailable");
+        bridge.close();
+      });
+
+      it("sends everything to a client that does not", async () => {
+        const { bridge, ws, sessionId } = await claudeClient();
+        await bridge.handleClientMessage({ type: "get_history", sessionId }, ws);
+        const past = sent(ws).find((m) => m.type === "past_history");
+        expect(past.messages).toHaveLength(5);
+        expect(past).not.toHaveProperty("olderHistoryAvailable");
+        bridge.close();
+      });
+
+      it("names a tool result without an id as its transcript page does", async () => {
+        const rows = [
+          ...compactedHistory.slice(0, 2),
+          { role: "tool_result", content: "done" },
+        ];
+        getSessionHistoryMock.mockResolvedValue(rows);
+        const bridge = new BridgeWebSocketServer({ server: httpServer }) as any;
+        const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        await bridge.handleClientMessage({ ...capabilities, historyWindow: 1 }, ws);
+        const sessionId = await resumeClaude(bridge, ws);
+        await bridge.handleClientMessage({ type: "get_history", sessionId }, ws);
+        const past = sent(ws).find((m) => m.type === "past_history");
+        expect(past.messages[0].toolUseId).toBe("past-tool-result-2");
+        bridge.close();
+      });
+
+      it.each([
+        ["get_history", "history"],
+        ["get_history_delta", "history_snapshot"],
+      ])("sends only the end of a Codex thread on %s", async (type, answer) => {
+        const bridge = new BridgeWebSocketServer({ server: httpServer }) as any;
+        const limited = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        const older = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        await bridge.handleClientMessage({ ...capabilities, historyWindow: 2 }, limited);
+        await bridge.handleClientMessage(capabilities, older);
+        const sessionId = bridge.sessionManager.create(
+          "/tmp/project-codex",
+          undefined,
+          undefined,
+          undefined,
+          "codex",
+        );
+        bridge.sessionManager.get(sessionId).claudeSessionId = "thread-1";
+        bridge.codexCanonicalHistoryEntries = vi.fn(async () =>
+          ["one", "two", "three"].map((text, index) => ({
+            seq: index + 1,
+            message: { type: "user_input", text },
+          })));
+        for (const ws of [limited, older]) {
+          ws.send.mockClear();
+          await bridge.handleClientMessage({ type, sessionId, sinceSeq: 0 }, ws);
+        }
+        const texts = (ws: any) => {
+          const message = sent(ws).find((m) => m.type === answer);
+          return [
+            message.messages.map((m: any) => (m.message ?? m).text),
+            message.olderHistoryAvailable,
+          ];
+        };
+        expect(texts(limited)).toEqual([["two", "three"], true]);
+        expect(texts(older)).toEqual([["one", "two", "three"], undefined]);
+        bridge.close();
+      });
+
+      it("starts a Codex thread at its latest compaction", async () => {
+        const bridge = new BridgeWebSocketServer({ server: httpServer }) as any;
+        const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+        await bridge.handleClientMessage({ ...capabilities, historyWindow: 200 }, ws);
+        const sessionId = bridge.sessionManager.create(
+          "/tmp/project-codex",
+          undefined,
+          undefined,
+          undefined,
+          "codex",
+        );
+        bridge.sessionManager.get(sessionId).claudeSessionId = "thread-1";
+        bridge.codexCanonicalHistoryEntries = vi.fn(async () => [
+          { seq: 1, message: { type: "user_input", text: "one" } },
+          { seq: 2, message: { type: "context_compaction", id: "c1", provider: "codex" } },
+          { seq: 3, message: { type: "user_input", text: "two" } },
+        ]);
+        ws.send.mockClear();
+        await bridge.handleClientMessage({ type: "get_history", sessionId }, ws);
+        const history = sent(ws).find((m) => m.type === "history");
+        expect(history.messages.map((m: any) => m.type)).toEqual([
+          "context_compaction",
+          "user_input",
+        ]);
+        expect(history.olderHistoryAvailable).toBe(true);
+        bridge.close();
+      });
+    });
+
     it("filters live context_compaction for older clients only", () => {
       const bridge = new BridgeWebSocketServer({ server: httpServer });
       const oldWs = { readyState: OPEN_STATE, send: vi.fn() } as any;

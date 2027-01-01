@@ -42,7 +42,6 @@ import '../../utils/exit_plan_text.dart';
 void openSessionTranscript(
   BuildContext context, {
   required String sessionId,
-  required bool untilLatestCompaction,
   required String? httpBaseUrl,
   required bool isCodex,
   required bool liteMode,
@@ -84,7 +83,6 @@ void openSessionTranscript(
                 messages: bridge.messages,
                 send: bridge.send,
                 sessionId: sessionId,
-                untilLatestCompaction: untilLatestCompaction,
                 chat: chat,
               )..load(),
             ),
@@ -115,7 +113,6 @@ void openSubagentTranscript(
               messages: bridge.messages,
               send: bridge.send,
               sessionId: session.sessionId,
-              untilLatestCompaction: false,
               chat: session,
               subagent: subagent,
               isWorking: () => session.mayRunSubagents,

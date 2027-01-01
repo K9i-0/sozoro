@@ -3,6 +3,8 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import '../../../models/messages.dart';
 import '../../../widgets/slash_command_sheet.dart' show SlashCommand;
 
+import 'older_history.dart';
+
 part 'chat_session_state.freezed.dart';
 
 /// Core state for a single chat session, managed by [ChatSessionNotifier].
@@ -12,6 +14,10 @@ abstract class ChatSessionState with _$ChatSessionState {
 
   AntigravitySettings? get antigravitySettings => acpSettings;
 
+  /// Everything the chat has in memory: [olderHistory], then [entries].
+  List<ChatEntry> get loadedEntries =>
+      olderHistory.isEmpty ? entries : [...olderHistory.entries, ...entries];
+
   const factory ChatSessionState({
     // Process status
     @Default(ProcessStatus.starting) ProcessStatus status,
@@ -20,9 +26,11 @@ abstract class ChatSessionState with _$ChatSessionState {
     // Messages
     @Default([]) List<ChatEntry> entries,
 
-    // Older messages were dropped from the live history window; the full
-    // transcript is available from the Bridge.
+    // Messages older than [loadedEntries] exist; the Bridge has all of them.
     @Default(false) bool olderHistoryAvailable,
+
+    // The ones among them the user has scrolled up to.
+    @Default(OlderHistory()) OlderHistory olderHistory,
 
     // Approval / AskUserQuestion
     @Default(ApprovalState.none()) ApprovalState approval,

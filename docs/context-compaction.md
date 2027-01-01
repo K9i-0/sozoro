@@ -1,16 +1,16 @@
-# Context compaction display
+# Context compaction and older messages in the chat
 
 ## Goal
 
 Show context compaction in both the normal and performance chat modes:
 
 - while the provider compacts, a trailing "Compacting context…" row
-- after it, only the latest compaction boundary and later messages; the
-  boundary card shows trigger, token counts, the summary when available, and opens a
-  read-only transcript of the earlier messages
-- the same transcript also covers messages dropped from the live history
-  window (Bridge keeps 100 live messages, the app cache 200), which is the
-  common reason a running session "cannot scroll back"
+- after it, a boundary card between the messages before and after it, with
+  the trigger, the token counts and the summary when available
+- the chat opens with the newest messages and loads older ones while the user
+  scrolls up, across compactions and across messages dropped from the live
+  history window (Bridge keeps 100 live messages, the app cache 200)
+- the app holds a limited number of messages, however long the conversation is
 
 The model's context, the provider's saved conversation and the live chat
 window have different boundaries. A short live window tells us nothing about
@@ -107,7 +107,8 @@ All additions stay within protocol v1.
 | --- | --- | --- |
 | `context_compaction` | Bridge → App | Opt-in via `supportedServerMessages`; filtered from live, `history`, `history_delta`, `history_snapshot` for other clients |
 | `past_history` `role: "compaction"` | Bridge → App | Removed for clients that do not list `context_compaction` |
-| `olderHistoryAvailable` on `history` / `history_snapshot` | Bridge → App | Optional field, ignored by older apps |
+| `olderHistoryAvailable` on `history` / `history_snapshot` / `past_history` | Bridge → App | Optional field, ignored by older apps |
+| `historyWindow` on `client_capabilities` | App → Bridge | Optional field, ignored by older Bridges, which send the whole restored history |
 | `get_session_transcript` → `session_transcript` | App → Bridge | Older Bridges answer `unsupported_message` |
 | `context_compaction_v1` | `protocolCapabilities` | Advertises the above |
 
@@ -123,16 +124,25 @@ and optional media attachment summaries. Ranges are half-open. The default
 page size is 200, with a maximum of 1,000. Errors carry the `requestId`
 (`session_transcript_failed`, `session_not_found`).
 
-| Entry point | First request | Reason |
-| --- | --- | --- |
-| Intact chat, folded at compaction | `untilLatestCompaction: true` | The chat already shows everything after the marker. |
-| Trimmed Bridge window or app cache | No end constraint | A missing interval can follow the latest marker, including when an earlier Claude marker is still in `past_history`. |
-| Load older | `beforeIndex: previous.startIndex + 1`, request one extra row | Verify that the final row is the first already loaded row, then omit the overlap. |
+`historyWindow` is the number of newest rows a client wants of a restored
+conversation: `past_history`, and the `history` / `history_snapshot` of a
+Codex thread, which is otherwise sent whole. The Bridge adds
+`olderHistoryAvailable` when it left rows out. A client that does not send
+the field gets everything, as before. The app sends 200. A Codex thread
+starts at its latest compaction at the earliest, because the thread has only
+the beginning of tool output from before it, while a page has all of it
+([codex-large-history.md](codex-large-history.md)).
 
-For example, a checkpoint at index 344 and a window containing only the
-last 100 of 901 rows would leave all of rows 345–800 inaccessible if the
-reader always stopped at the checkpoint. Reading back from the tail covers
-the entire gap even if the first page only contains work on the last turn.
+| Request | Range | Reason |
+| --- | --- | --- |
+| First older page of a chat | End of the transcript, as many rows as the chat holds plus 200 (at most 1,000) | The chat does not know where its messages are in the transcript, so it looks for them in the answer. If it has messages from before these rows, it continues with the rows before. |
+| Next older page | `beforeIndex: startIndex + 1`, one extra row | Verify that the final row is the first already loaded row, then omit the overlap. |
+| Page that was dropped again | The range it had | Its first and last row must be the ones it had. |
+| Transcript screen | End of the transcript, then as above | Without a known position nothing else is safe. |
+
+`untilLatestCompaction` is only sent by apps released before the chat could
+load older messages.
+
 Ranges come from the provider, never from the number of rendered bubbles.
 The client checks the request and session ids, range length and the raw
 overlapping row before applying any display filters. The overlap detects
@@ -141,10 +151,6 @@ For tool results without a provider id the Bridge uses the absolute row
 index, so the same row has the same fallback id on both pages.
 An inconsistent page leaves loaded messages visible. Retry starts a fresh
 read if the overlap changed or the transcript shrank.
-
-The request fields already existed in v1. Older apps still choose the
-checkpoint for both entry points. Update the app to fix that selection
-and the Bridge to restore agy's compacted detail. No migration is required.
 
 Queued inputs can include optional `attachmentSummaries` (name, MIME type,
 size) alongside `imageCount`. The queue never sends file data back to the
@@ -188,27 +194,66 @@ disk. These paths use existing protocol messages.
 
 ## App display
 
-- `compactionVisibleEntries` (chat list only) keeps the latest boundary and
-  later rows. Session state keeps every entry because rewind, edit and fork
-  use them. A boundary arriving live folds the earlier rows immediately.
-- Without a boundary, `olderHistoryAvailable` (Bridge flag or app cache trim)
-  adds an "Earlier messages" card even if display filters hid every row.
-- The performance-mode projection runs after the fold, so both modes show the
-  same boundary.
+- `chatTimeline` builds the rows of the chat list: a marker while older
+  messages exist, the loaded older pages (`OlderHistory`), then the messages
+  of the session state (`entries`). The boundary card is an ordinary row.
+- Older pages are kept apart from `entries`. Everything that compares,
+  merges or adds live messages works on `entries` alone, as before. What looks
+  at the whole chat (rewind, edit, fork, message history, tool cards) uses
+  `loadedEntries`, which is both.
+- The display filter is applied to each page, so a filter that hides most
+  messages makes the chat load further pages until the screen is filled.
 - A checkpoint closes a group of generated images, even within a turn.
   The transcript therefore keeps earlier previews above the boundary.
 - Acknowledgements match the client message id. Restoring local attachments
   and timestamps uses the client id or provider UUID. Text is a fallback
   only when unique on both sides and consistent with the known ids.
-- A trimmed snapshot can have no user in common with the current chat.
-  Confirmed rows from the previous turn stay ahead of the new tail. The
-  app does not match replies by content alone across that gap. Pending
-  local inputs stay at the end until acknowledged.
+- With an older Bridge, a trimmed snapshot can have no user in common with
+  the current chat. Confirmed rows from the previous turn stay ahead of the
+  new tail. The app does not match replies by content alone across that gap.
+  Pending local inputs stay at the end until acknowledged.
 - `session_transcript` and transcript-request errors (`requestId` prefix
   `transcript-`) are kept out of the chat and the runtime cache.
 - The transcript screen (`features/session_transcript`) opens at the newest
-  loaded message and loads older pages on demand. With an
-  older Bridge it shows the Bridge update notice inside the screen.
+  loaded message and loads older pages on demand. The chat links to it only
+  when it cannot load older messages itself: with an older Bridge, where the
+  screen shows the update notice, or when none of its messages is in the
+  transcript. Sub-agents use the same screen.
+
+### Loading older messages
+
+`OlderHistoryPager` (`features/chat_session/state/older_history.dart`) owns
+the older pages.
+
+- **Finding the place.** The chat and the transcript are two records of one
+  conversation. The first transcript row that the chat also holds (provider
+  message id, tool call id, tool result id) is where the older part ends. A
+  provider that restores messages without ids is matched by three texts in a
+  row, which must occur once. Without a match nothing is joined.
+- **No holes.** `entries` is always one uninterrupted piece of the
+  conversation. After a reconnect the live window is joined where it overlaps
+  the chat, and the messages before that stay. If messages are missing in
+  between, the chat starts anew with the window, and scrolling up loads the
+  missing ones in order.
+- **Limits.** At most five pages of 200 rows are kept. Beyond that, the page
+  farthest from the one being added is dropped. It leaves an empty row for
+  each of its rows: a list that suddenly has 200 rows less below the reader
+  has to lay out everything again and loses the reading position. These rows
+  load their page again shortly before they are on screen. Back at the newest
+  message, all pages but one are let go.
+- **The newest part** is cut to about 200 messages when it has grown beyond
+  400 and nobody is reading above. The cut is at a user message where
+  possible. An input that was not sent is kept, as only the app has it. It needs
+  `session_usage_v1`, because an older Bridge leaves the cost of the session
+  to be summed up from the loaded messages.
+- **What comes back.** An older page has what the provider's transcript has,
+  the same as a resumed conversation. For Claude that is without tool
+  results and without the answers given to its questions.
+- **Gaps.** `loadedEntries` has one row for each dropped page. Code that looks
+  for the question before a reply, or for the latest Codex turn, stops there.
+- **Reading position.** The list is reversed, so rows added at the top do not
+  move anything. For rows added below the reader, the list's existing anchor
+  correction applies.
 
 ## Fallback removal
 
@@ -217,23 +262,28 @@ opt-in exist for apps released before `context_compaction_v1`. Remove them
 when protocol v2 makes `context_compaction` a required server message. The
 app's handling of a missing `olderHistoryAvailable`/`unsupported_message`
 for the transcript can be removed when the minimum supported Bridge
-advertises `context_compaction_v1`.
+advertises `context_compaction_v1`. `historyWindow` can become the default
+when every supported app sends it.
 
 ## Verification
 
 - Bridge unit tests: metadata casing, summary cleanup, page ranges, SDK frame
   pairing (with and without summary), JSONL and Codex thread conversion,
   Codex item lifecycle, opt-in filtering for live/history/past_history,
-  transcript paging and errors, Codex marker dedup key.
-- App tests: parsing, fold/older-history/compacting projection with
-  performance mode, handler restoration, runtime-store flag, transcript
-  cubit paging/errors/old Bridge, card widget.
+  transcript paging and errors, Codex marker dedup key, history window for
+  restored conversations and Codex threads.
+- App tests: parsing, timeline projection with performance mode, handler
+  restoration, runtime-store flag, transcript cubit paging/errors/old Bridge,
+  card widget. `older_history_test.dart` scrolls a conversation of 2,600
+  messages to its start and back and checks that no message is missing, that
+  the text being read does not move when a page arrives or is dropped, and
+  that the number of messages in memory stays limited.
 - Runtime (iOS simulator, test Bridge on 8766): real Claude `/compact` in a
   live session (compacting row, live fold, summary, transcript), the same
   session restored from JSONL, and a second live compaction in performance
   mode (transcript shows both boundaries).
 - On restore, Claude Code's JSONL places the `/compact` command echo after
-  the boundary, so the echo appears below the card. The live view folds it.
+  the boundary, so the echo appears below the card, in the live view above it.
 
 ### Restoring existing conversations
 

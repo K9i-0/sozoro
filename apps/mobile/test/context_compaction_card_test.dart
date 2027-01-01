@@ -19,7 +19,6 @@ void main() {
   testWidgets('shows details, expands the summary and opens the transcript', (
     tester,
   ) async {
-    var opened = 0;
     await tester.pumpWidget(
       _wrap(
         ContextCompactionCard(
@@ -30,7 +29,6 @@ void main() {
             postTokens: 9120,
             summary: 'Earlier work summary',
           ),
-          onOpenTranscript: () => opened++,
         ),
       ),
     );
@@ -47,16 +45,9 @@ void main() {
       find.text('Earlier work summary', findRichText: true),
       findsOneWidget,
     );
-
-    await tester.tap(
-      find.byKey(const ValueKey('context_compaction_transcript_button')),
-    );
-    expect(opened, 1);
   });
 
-  testWidgets('hides summary and transcript actions when unavailable', (
-    tester,
-  ) async {
+  testWidgets('hides the summary action when there is none', (tester) async {
     await tester.pumpWidget(
       _wrap(
         const ContextCompactionCard(
@@ -68,10 +59,6 @@ void main() {
     expect(find.text('Context compacted'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('context_compaction_summary_button')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey('context_compaction_transcript_button')),
       findsNothing,
     );
   });

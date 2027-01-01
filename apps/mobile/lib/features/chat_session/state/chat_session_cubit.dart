@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -20,6 +21,7 @@ import '../async_question_answers.dart';
 import '../question_answer_transcript.dart';
 import 'background_completion_gate.dart';
 import 'chat_session_state.dart';
+import 'older_history.dart';
 import 'streaming_state_cubit.dart';
 import 'chat_entry_helpers.dart';
 
@@ -78,6 +80,32 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// Number of entries prepended from past_history, so that [replaceEntries]
   /// can preserve them while replacing in-memory history entries.
   int _pastEntryCount = 0;
+
+  /// The entries before the live ones are not simply what the last
+  /// past_history contained, so another one must not replace them.
+  bool _pastEntriesMoved = false;
+
+  /// A past_history was not added because of messages missing after it.
+  bool _pastHistorySkipped = false;
+
+  /// Loads what is older than [ChatSessionState.entries] on demand.
+  late final _olderHistoryPager = OlderHistoryPager(
+    sessionId: sessionId,
+    send: _bridge.send,
+    loaded: () => state.entries,
+    onChanged: (history, {required reachedStart}) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          olderHistory: history,
+          // Pages that were loaded before can have been dropped again.
+          olderHistoryAvailable:
+              !reachedStart &&
+              (state.olderHistoryAvailable || !state.olderHistory.isEmpty),
+        ),
+      );
+    },
+  );
 
   /// Tool use IDs that have already been answered locally.
   static const _maxRespondedToolUseIds = 512;
@@ -269,7 +297,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     const prefix = 'codex:user-turn:';
     var count = 0;
     var highest = 0;
-    for (final entry in state.entries.whereType<UserChatEntry>()) {
+    // Turns before messages that are not loaded do not tell the latest one.
+    final entries = state.loadedEntries;
+    final gap = entries.lastIndexWhere(isDroppedHistory);
+    for (final entry in entries.skip(gap + 1).whereType<UserChatEntry>()) {
       if (entry.status == MessageStatus.failed) continue;
       count++;
       final uuid = entry.messageUuid;
@@ -279,7 +310,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
     // A trimmed window may contain only tools. Let the Bridge supply the
     // ordinal instead of reusing an earlier turn's id.
-    if (state.olderHistoryAvailable && highest == 0) return null;
+    if ((state.olderHistoryAvailable || gap != -1) && highest == 0) return null;
     return '$prefix${(highest > count ? highest : count) + 1}';
   }
 
@@ -700,7 +731,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     }
   }
 
+  void _forgetPastEntries() {
+    _pastEntryCount = 0;
+    _pastHistoryLoaded = false;
+    _pastEntriesMoved = false;
+    _pastHistorySkipped = false;
+    _olderHistoryPager.reset();
+  }
+
   void _onMessage(ServerMessage msg) {
+    _olderHistoryPager.onMessage(msg);
     if (msg is SessionHistoryResetMessage) {
       final localUsers = state.entries
           .skip(_pastEntryCount)
@@ -709,10 +749,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
                 entry is UserChatEntry || entry is QuestionAnswerChatEntry,
           )
           .toList();
-      _pastEntryCount = 0;
-      _pastHistoryLoaded = false;
+      _forgetPastEntries();
       // Full histories from different delivery modes must not enrich each other.
-      emit(state.copyWith(entries: localUsers, pastHistoryLoaded: false));
+      emit(
+        state.copyWith(
+          entries: localUsers,
+          pastHistoryLoaded: false,
+          olderHistory: const OlderHistory(),
+          olderHistoryAvailable: false,
+        ),
+      );
       _restoreDeliveryPendingInput();
       return;
     }
@@ -749,10 +795,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     if (msg is ConversationRewoundMessage) {
       // The Bridge removed turns in place; history is about to be refetched.
       // Keep only an edit that is still on its way.
-      _pastEntryCount = 0;
-      _pastHistoryLoaded = false;
+      _forgetPastEntries();
       emit(
         state.copyWith(
+          olderHistory: const OlderHistory(),
+          olderHistoryAvailable: false,
           entries: state.entries
               .where(
                 (e) =>
@@ -1030,12 +1077,32 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     // --- Build new entries list ---
     var entries = current.entries;
     var didModifyEntries = false;
+    var olderHistory = current.olderHistory;
+    var olderHistoryAvailable = current.olderHistoryAvailable;
+    // The chat starts with another message than before.
+    void restartOlderHistory({required bool available}) {
+      _olderHistoryPager.reset();
+      olderHistory = const OlderHistory();
+      olderHistoryAvailable = available;
+    }
 
     // Past history is a snapshot. Replace the previous past slice so a refresh
     // cannot transiently duplicate every old message in the viewport.
-    if (originalMsg is PastHistoryMessage) {
+    if (originalMsg is PastHistoryMessage &&
+        pagesOlderHistory &&
+        entries.isNotEmpty &&
+        (_pastEntriesMoved ||
+            !olderHistory.isEmpty ||
+            olderHistoryAvailable && entries.length > _pastEntryCount)) {
+      // These messages are in the chat already, or others are missing between
+      // them and the live ones. Scrolling up loads them in order.
+      _pastHistorySkipped = true;
+    } else if (originalMsg is PastHistoryMessage) {
       final liveEntries = entries.skip(_pastEntryCount).toList();
       _pastEntryCount = entriesToPrepend.length;
+      if (pagesOlderHistory) {
+        olderHistoryAvailable = originalMsg.olderHistoryAvailable;
+      }
       entries = [...entriesToPrepend, ...liveEntries];
       didModifyEntries = true;
     } else if (entriesToPrepend.isNotEmpty) {
@@ -1126,21 +1193,55 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     if (update.replaceEntries) {
       // History is a full snapshot — replace all non-past-history entries
       // to prevent duplicates when get_history is received multiple times.
+      var dedupedSnapshotEntries = _dedupeSnapshotEntries(nonStreamingEntries);
+      final trimmed =
+          originalMsg is HistoryMessage && originalMsg.olderHistoryAvailable;
+      var existingNonPast = entries.skip(_pastEntryCount).toList();
+      var continued = existingNonPast;
+      if (!pagesOlderHistory) {
+        olderHistoryAvailable = trimmed;
+      } else if (trimmed || _pastEntriesMoved) {
+        final overlap = _overlapWithSnapshot(entries, dedupedSnapshotEntries);
+        // A complete live history follows what was restored before it.
+        var start = overlap?.start ?? (trimmed ? null : _pastEntryCount);
+        if (overlap != null && overlap.startsEarlier) {
+          if (olderHistoryAvailable || !olderHistory.isEmpty) {
+            // Scrolling up loads what the snapshot has before the chat.
+            dedupedSnapshotEntries = dedupedSnapshotEntries.sublist(
+              overlap.snapshotStart,
+            );
+          } else {
+            start = null;
+          }
+        }
+        if (start == null) {
+          restartOlderHistory(
+            available: trimmed || _pastHistorySkipped || _pastEntryCount > 0,
+          );
+          _pastEntryCount = 0;
+          existingNonPast = entries;
+          // Scrolling up loads the others, with those missing in between.
+          continued = entries.where(_isUnsentInput).toList();
+        } else if (start != _pastEntryCount) {
+          // Messages that fell out of the live window stay in the chat.
+          existingNonPast = continued = entries.skip(start).toList();
+          _pastEntryCount = start;
+          _pastEntriesMoved = true;
+        }
+      } else if (_pastEntryCount == 0) {
+        restartOlderHistory(available: _pastHistorySkipped);
+      }
+      _pastHistorySkipped = false;
       final pastEntries = entries.take(_pastEntryCount).toList();
-      final existingNonPast = entries.skip(_pastEntryCount).toList();
-      final dedupedSnapshotEntries = _dedupeSnapshotEntries(
-        nonStreamingEntries,
-      );
       final mergedHistoryEntries = _mergeRicherLiveAssistantEntries(
         existingEntries: existingNonPast,
         historyEntries: dedupedSnapshotEntries,
       );
 
       final reconciledEntries = _reconcileHistoryWithLiveEntries(
-        existingNonPast: existingNonPast,
+        existingNonPast: continued,
         historyEntries: mergedHistoryEntries,
-        trimmed:
-            originalMsg is HistoryMessage && originalMsg.olderHistoryAvailable,
+        trimmed: trimmed,
       );
 
       _restoreLocalUserData(existingNonPast, reconciledEntries);
@@ -1359,6 +1460,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         itemId: current.queuedInput!.itemId,
       );
     }
+    final unneeded = _unneededEntryCount(nextEntries);
+    if (unneeded > 0) {
+      nextEntries = _dropOldestEntries(nextEntries, unneeded);
+      restartOlderHistory(available: true);
+    }
     final usage = calculateUsageTotals(nextEntries);
     // Empty startup snapshots must not overwrite the provisional choice.
     // A complete response supersedes any optimistic model or level.
@@ -1375,9 +1481,8 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       current.copyWith(
         status: update.status ?? current.status,
         entries: nextEntries,
-        olderHistoryAvailable: originalMsg is HistoryMessage
-            ? originalMsg.olderHistoryAvailable
-            : current.olderHistoryAvailable,
+        olderHistory: olderHistory,
+        olderHistoryAvailable: olderHistoryAvailable,
         approval: approval,
         totalCost: usage.totalCost,
         totalDuration: usage.totalDuration,
@@ -1490,6 +1595,120 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     if (!held) return effects;
     return {...effects}..remove(ChatSideEffect.notifySessionComplete);
   }
+
+  /// Whether older messages load into the chat. An older Bridge cannot send
+  /// them, so what it sent stays as it is.
+  bool get pagesOlderHistory => _bridge.supportsSessionTranscript;
+
+  /// Set while the user has scrolled up. Nothing they may look at is dropped.
+  bool isReadingHistory = false;
+
+  bool get canLoadOlderHistory =>
+      pagesOlderHistory &&
+      state.olderHistoryAvailable &&
+      state.olderHistory.status != OlderHistoryStatus.separate;
+
+  void loadOlderHistory() {
+    if (canLoadOlderHistory && _bridge.isConnected) {
+      _olderHistoryPager.loadOlder();
+    }
+  }
+
+  /// Loads a page of [OlderHistory] again that was dropped.
+  void reloadOlderHistory(int pageStart) {
+    if (_bridge.isConnected) _olderHistoryPager.reload(pageStart);
+  }
+
+  /// The user is back at the newest messages: older ones are not needed. A
+  /// single page stays for the next time.
+  void releaseOlderHistory() {
+    if (state.olderHistory.pages.length > 1) _olderHistoryPager.release();
+    final unneeded = _unneededEntryCount(state.entries);
+    if (unneeded == 0) return;
+    _olderHistoryPager.reset();
+    emit(
+      state.copyWith(
+        entries: _dropOldestEntries(state.entries, unneeded),
+        olderHistory: const OlderHistory(),
+        olderHistoryAvailable: true,
+      ),
+    );
+  }
+
+  /// How many of the oldest [entries] can be loaded again when needed. The
+  /// totals of the session are only summed up from them when the Bridge does
+  /// not report any.
+  int _unneededEntryCount(List<ChatEntry> entries) {
+    if (isReadingHistory ||
+        !pagesOlderHistory ||
+        !_bridge.supportsSessionUsage ||
+        entries.length <= 2 * chatHistoryPageSize) {
+      return 0;
+    }
+    bool startsTurn(ChatEntry entry) => entry is UserChatEntry;
+    final end = entries.length - chatHistoryPageSize;
+    // Start with a question rather than in the middle of its answer.
+    final turn = entries.lastIndexWhere(startsTurn, end);
+    return end - turn <= chatHistoryPageSize / 2 ? turn : end;
+  }
+
+  static bool _isUnsentInput(ChatEntry entry) =>
+      entry is UserChatEntry && entry.status != MessageStatus.sent;
+
+  List<ChatEntry> _dropOldestEntries(List<ChatEntry> entries, int count) {
+    _pastEntryCount = math.max(0, _pastEntryCount - count);
+    _pastEntriesMoved = true;
+    return [
+      // Only the chat knows a message that was not sent.
+      ...entries.take(count).where(_isUnsentInput),
+      ...entries.skip(count),
+    ];
+  }
+
+  /// Where the chat and the live history [snapshot] have their first message
+  /// in common, or null. What is before it in [entries] stays in the chat.
+  ({int start, int snapshotStart, bool startsEarlier})? _overlapWithSnapshot(
+    List<ChatEntry> entries,
+    List<ChatEntry> snapshot,
+  ) {
+    final keys = entries.expand(_identityKeys).toSet();
+    var startsEarlier = false;
+    for (final (index, entry) in snapshot.indexed) {
+      final entryKeys = _identityKeys(entry);
+      if (entryKeys.isEmpty) continue;
+      var start = entryKeys.any(keys.contains)
+          ? _indexOfEquivalentEntry(entries, entry)
+          : -1;
+      if (start == -1) {
+        startsEarlier = true;
+        continue;
+      }
+      // Rows without an id, such as results, are in both as well.
+      var snapshotStart = index;
+      while (start > 0 &&
+          snapshotStart > 0 &&
+          _entriesEquivalent(
+            entries[start - 1],
+            snapshot[snapshotStart - 1],
+            allowWeakMatch: true,
+          )) {
+        start--;
+        snapshotStart--;
+      }
+      return (
+        start: start,
+        snapshotStart: snapshotStart,
+        startsEarlier:
+            startsEarlier && entries.take(start).every(_isUnsentInput),
+      );
+    }
+    return null;
+  }
+
+  static Iterable<String> _identityKeys(ChatEntry entry) => [
+    ?entryStableKey(entry),
+    if (entry case UserChatEntry(clientMessageId: final id?)) 'client:$id',
+  ];
 
   List<ChatEntry> _reconcileHistoryWithLiveEntries({
     required List<ChatEntry> existingNonPast,
@@ -2137,7 +2356,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     Map<String, dynamic> input,
     List<Map<String, dynamic>> questions,
   ) => findAsyncAnswer(
-    state.entries,
+    state.loadedEntries,
     itemId,
     input,
     questions,
@@ -3365,10 +3584,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         .toList();
   }
 
-  /// All user messages in the session (for display in message history).
-  List<UserChatEntry> get allUserMessages {
-    return state.entries.whereType<UserChatEntry>().toList();
-  }
+  /// All loaded user messages (for display in message history), with a row for
+  /// each part that is not loaded any more.
+  List<ChatEntry> get messageHistory => state.loadedEntries
+      .where((entry) => entry is UserChatEntry || isDroppedHistory(entry))
+      .toList();
 
   /// Re-fetch session history from the bridge server.
   ///
@@ -3570,6 +3790,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     _deliveryPendingTimers.clear();
     _deliveryPendingInputs.clear();
     _unacceptedInputs.clear();
+    _olderHistoryPager.dispose();
     _bridge.releaseSessionHistory(sessionId);
     _subscription?.cancel();
     _sessionContextSubscription?.cancel();

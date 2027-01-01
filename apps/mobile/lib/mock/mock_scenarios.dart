@@ -3318,7 +3318,7 @@ const _mockCompactionSummary = '''
 final _contextCompaction = MockScenario(
   name: 'Context Compaction',
   icon: Icons.compress,
-  description: 'Auto compaction folds earlier messages into a boundary card with summary',
+  description: 'Auto compaction adds a boundary card with summary after earlier messages',
   steps: [
     MockStep(
       delay: const Duration(milliseconds: 100),

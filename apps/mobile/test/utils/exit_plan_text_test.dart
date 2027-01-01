@@ -47,6 +47,16 @@ void main() {
       expect(exitPlanTextFor(second, plans), 'SECOND');
     });
 
+    test('uses no plan from before messages that are not loaded', () {
+      final call = _exitPlan('plan-1');
+      final plans = resolveExitPlanTexts([
+        _writePlan('1', 'OLD'),
+        ServerChatEntry(const DroppedHistoryRowMessage(pageStart: 0)),
+        call,
+      ]);
+      expect(exitPlanTextFor(call, plans), isNull);
+    });
+
     test('prefers the permission request plan, then the call input', () {
       final requested = _exitPlan('plan-1');
       final own = _exitPlan('plan-2', {'plan': 'OWN'});

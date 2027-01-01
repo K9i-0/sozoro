@@ -38,6 +38,8 @@ Map<String, String> resolveExitPlanTexts(List<ChatEntry> entries) {
   for (final entry in entries) {
     if (entry is! ServerChatEntry) continue;
     final message = entry.message;
+    // A later plan can be among messages that are not loaded.
+    if (message is DroppedHistoryRowMessage) latestWritten = null;
     if (message is! AssistantServerMessage) continue;
     for (final content in message.message.content) {
       if (content is! ToolUseContent) continue;

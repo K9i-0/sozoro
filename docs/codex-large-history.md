@@ -89,7 +89,7 @@ above remain intact; the 100-entry in-memory window is only for live delta sync.
 A 1.6 GB rollout (46 turns, 15,002 items, 35 compactions) failed to reopen with
 the 64 Mi error. 8,170 Bash items averaged about 14 KB, each below the 256 Ki
 per-item threshold, so nothing was shortened. Together they came to 137 Mi after compaction.
-131.8 Mi of that preceded the latest compaction, which the chat folds away.
+131.8 Mi of that preceded the latest compaction, which the chat folded away then.
 No user message followed that compaction.
 
 `CodexHistoryRetainer` (`codex-history.ts`) now retains items for every

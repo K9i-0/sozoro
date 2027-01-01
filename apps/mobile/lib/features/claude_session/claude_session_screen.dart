@@ -1797,27 +1797,36 @@ void _showUserMessageHistory(
   DraftService draftService,
 ) {
   final cubit = context.read<ChatSessionCubit>();
-  final messages = cubit.allUserMessages;
 
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     constraints: macOSModalBottomSheetConstraints(context),
     useSafeArea: true,
-    builder: (_) => UserMessageHistorySheet(
-      messages: messages,
-      onScrollToMessage: (msg) {
-        scrollToUserEntry.value = msg;
-      },
-      onRewindMessage: cubit.supportsMessageEdit || !cubit.supportsRewind
-          ? null
-          : (msg) => _showRewindActionSheet(
-              context,
-              msg,
-              sessionId: sessionId,
-              inputController: inputController,
-              draftService: draftService,
-            ),
+    builder: (_) => BlocBuilder<ChatSessionCubit, ChatSessionState>(
+      bloc: cubit,
+      buildWhen: (previous, current) =>
+          previous.entries != current.entries ||
+          previous.olderHistory != current.olderHistory ||
+          previous.olderHistoryAvailable != current.olderHistoryAvailable,
+      builder: (_, state) => UserMessageHistorySheet(
+        messages: cubit.messageHistory,
+        olderHistory: state.olderHistory.status,
+        onLoadOlder: cubit.canLoadOlderHistory ? cubit.loadOlderHistory : null,
+        onReload: cubit.reloadOlderHistory,
+        onScrollToMessage: (msg) {
+          scrollToUserEntry.value = msg;
+        },
+        onRewindMessage: cubit.supportsMessageEdit || !cubit.supportsRewind
+            ? null
+            : (msg) => _showRewindActionSheet(
+                context,
+                msg,
+                sessionId: sessionId,
+                inputController: inputController,
+                draftService: draftService,
+              ),
+      ),
     ),
   );
 }

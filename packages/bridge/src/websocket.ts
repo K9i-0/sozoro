@@ -674,6 +674,8 @@ export class BridgeWebSocketServer {
   readonly botPushTokens = new Set<string>();
   readonly botTokensByClient = new WeakMap<WebSocket, string>();
   clientSupportedServerMessages = new WeakMap<WebSocket, Set<string>>();
+  /** How many restored rows a client that loads older ones itself wants. */
+  readonly clientHistoryWindows = new WeakMap<WebSocket, number>();
   private clientProtocolVersions = new WeakMap<WebSocket, number>();
   private rejectedProtocolClients = new WeakSet<WebSocket>();
   pendingClaudeResumeInputs = new WeakMap<
@@ -1694,6 +1696,8 @@ export class BridgeWebSocketServer {
       if (msg.deliveryRevision !== undefined) {
         this.send(ws, { type: "performance_mode_state", deliveryRevision: msg.deliveryRevision });
       }
+      if (msg.historyWindow === undefined) this.clientHistoryWindows.delete(ws);
+      else this.clientHistoryWindows.set(ws, msg.historyWindow);
       sendPromptHistoryStatus(this, ws);
       return;
     }

@@ -9,23 +9,17 @@ import '../../../widgets/app_spinner.dart';
 import '../../../widgets/markdown/ccpocket_markdown.dart';
 import '../../file_peek/file_path_syntax.dart';
 
-/// Divider shown at a context compaction boundary.
-///
-/// In the chat it is the first visible row: earlier messages are folded into
-/// it and [onOpenTranscript] shows them. The transcript screen renders it
-/// without a tap action.
+/// Divider between the messages before and after a context compaction.
 class ContextCompactionCard extends StatefulWidget {
   const ContextCompactionCard({
     super.key,
     required this.message,
-    this.onOpenTranscript,
     this.onFileTap,
     this.documentId,
     this.documentOrder = 0,
   });
 
   final ContextCompactionMessage message;
-  final VoidCallback? onOpenTranscript;
   final FilePathTapCallback? onFileTap;
   final String? documentId;
   final int documentOrder;
@@ -66,24 +60,16 @@ class _ContextCompactionCardState extends State<ContextCompactionCard> {
               documentOrder: widget.documentOrder,
             ),
         ],
-        if (widget.onOpenTranscript case final onOpen?)
-          _CardTextButton(
-            key: const ValueKey('context_compaction_transcript_button'),
-            icon: Icons.history,
-            label: l.contextCompactionOpenTranscript,
-            onPressed: onOpen,
-          ),
       ],
     );
   }
 }
 
-/// First row of a chat whose older messages were dropped from the live
-/// history window without a compaction boundary.
+/// First row of a chat whose older messages cannot be loaded into it.
 class OlderHistoryCard extends StatelessWidget {
-  const OlderHistoryCard({super.key, this.onOpenTranscript});
+  const OlderHistoryCard({super.key, required this.onOpenTranscript});
 
-  final VoidCallback? onOpenTranscript;
+  final VoidCallback onOpenTranscript;
 
   @override
   Widget build(BuildContext context) {
@@ -93,13 +79,12 @@ class OlderHistoryCard extends StatelessWidget {
       icon: Icons.history,
       title: l.olderHistoryTitle,
       children: [
-        if (onOpenTranscript case final onOpen?)
-          _CardTextButton(
-            key: const ValueKey('older_history_transcript_button'),
-            icon: Icons.history,
-            label: l.contextCompactionOpenTranscript,
-            onPressed: onOpen,
-          ),
+        _CardTextButton(
+          key: const ValueKey('older_history_transcript_button'),
+          icon: Icons.history,
+          label: l.contextCompactionOpenTranscript,
+          onPressed: onOpenTranscript,
+        ),
       ],
     );
   }
