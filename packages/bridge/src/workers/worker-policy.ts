@@ -591,7 +591,7 @@ export function formatWorkerPolicyPrompt(
     }
   }
   lines.push(
-    "- Before starting a worker when choosing provider, model, effort, or checking quota/usage, call get_worker_context. When the user states a lasting worker preference, save it with update_worker_policy.",
+    "- Before starting a worker when choosing provider, model, effort, or checking quota/usage, call get_worker_context. Worker policy can only be changed in Sozoro settings.",
   );
   return lines.join("\n");
 }

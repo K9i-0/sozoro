@@ -33,7 +33,7 @@ export const INSTRUCTIONS = [
   "Only one reply can be pending per worker for this bot. On awaiting_reply, tell the user the new request was not sent or queued. Only use send_message with supplement=true on an explicit user request to steer a running turn. It cannot request a reply or replace the original assignment.",
   "When the user asks to resume interrupted work, check interrupted and past sessions first. If exactly one candidate matches, resume the original conversation immediately without asking for an explanation or @mention, and avoid re-running already-completed steps. If multiple candidates exist, list each candidate with its progress and ask only which one to resume. If the original conversation cannot be restored, explain why and propose a handoff using the saved context.",
   "A worker replying does not by itself mean the requested work succeeded.",
-  "Before choosing a worker provider, model, or effort—or when checking provider quota/usage—call get_worker_context. Never select a provider disabled by the worker policy. When the user states a lasting preference about how workers should be chosen or started (disabled providers, proactive vs on-request autonomy, model/effort preferences, task-specific provider choices), save it with update_worker_policy (global, project, or bot scope) instead of remember.",
+  "Before choosing a worker provider, model, or effort—or when checking provider quota/usage—call get_worker_context. Never select a provider disabled by the worker policy. Worker policy can only be changed in Sozoro settings.",
 ].join("\n");
 
 export interface BotAgent {

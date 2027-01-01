@@ -1115,7 +1115,6 @@ describe("workers of a session", () => {
       "start_worker",
       "stop_worker",
       "get_worker_context",
-      "update_worker_policy",
     ]);
     expect(names(messenger.toolsFor("worker", { worker: true }))).toEqual([...base, "mark_worker_complete"]);
     expect(names(messenger.toolsFor("worker", { worker: true, replyOnly: true }))).toEqual([
@@ -1123,7 +1122,7 @@ describe("workers of a session", () => {
     ]);
     // Without a host nothing changes.
     expect(names(setup().messenger.toolsFor("a"))).toEqual(base);
-    for (const name of ["start_worker", "stop_worker", "get_worker_context", "update_worker_policy", "mark_worker_complete"]) {
+    for (const name of ["start_worker", "stop_worker", "get_worker_context", "mark_worker_complete"]) {
       expect(isSessionToolDisplayName(`mcp__sozoro__${name}`)).toBe(true);
     }
   });
@@ -1150,9 +1149,10 @@ describe("workers of a session", () => {
     expect((await messenger.toolsFor("worker").call("get_worker_context", {})).isError).toBe(true);
     expect((await messenger.toolsFor("worker").call("update_worker_policy", { scope: "global" })).isError).toBe(true);
 
-    // Ordinary session succeeds on a direct user turn.
+    // Even direct turns have read-only access.
     expect(await messenger.toolsFor("parent").call("get_worker_context", {})).toEqual({ text: "ctx" });
-    expect(await messenger.toolsFor("parent").call("update_worker_policy", { scope: "global" })).toEqual({ text: "saved" });
+    expect(await messenger.toolsFor("parent").call("update_worker_policy", { scope: "global" })).toMatchObject({ isError: true });
+    expect(host.updateWorkerPolicy).not.toHaveBeenCalled();
 
     // While handling an incoming message from another session, policy writes are blocked.
     parent.free = true;

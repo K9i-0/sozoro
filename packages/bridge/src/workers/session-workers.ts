@@ -473,7 +473,7 @@ export class SessionWorkers implements SessionWorkerHost {
       .slice(0, PROJECTS_MAX)
       .map(({ id, name, roots }) => `- "${sessionMessageName(name)}" (id ${id}): ${roots.join(", ")}`);
     const more = projects.length - PROJECTS_MAX;
-    return `Projects you can name as "project" in start_worker, if you have that tool:\n${lines.join("\n")}${more > 0 ? `\n… and ${more} more` : ""}`;
+    return `Registered projects (workers are restricted to the current project):\n${lines.join("\n")}${more > 0 ? `\n… and ${more} more` : ""}`;
   }
 
   private async resolvePlace(
@@ -518,6 +518,12 @@ export class SessionWorkers implements SessionWorkerHost {
         !project || !holdsHookApprovals(root),
         `${root} contains the Bridge's own data directory, so no worker can be started there. Name a project directory instead.`,
       );
+    }
+    if (project) {
+      // A tool argument must never expand the workspace selected by the user.
+      check(place.projectPath === parent.projectPath,
+        "Workers can only run in the current session's project.");
+      return this.resolvePlace(parent, undefined, useWorktree);
     }
     if (!useWorktree) return place;
 

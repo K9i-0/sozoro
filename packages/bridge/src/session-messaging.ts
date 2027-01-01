@@ -121,7 +121,7 @@ export const WORKER_CONTROL_TOOL_DEFINITIONS: readonly SessionToolDefinition[] =
       project: {
         type: "string",
         description:
-          "Where to work: a project id or name from list_sessions, or the absolute path of a directory. Defaults to the project of this session.",
+          "Only the current project is permitted. Omit to inherit the current workspace.",
       },
       use_worktree: {
         type: "boolean",
@@ -178,48 +178,6 @@ export const WORKER_CONTROL_TOOL_DEFINITIONS: readonly SessionToolDefinition[] =
       },
     },
     readOnly: true,
-  },
-  {
-    name: "update_worker_policy",
-    description:
-      "Save, update, or remove lasting worker preferences stated directly by the user (e.g., disabled providers, autonomy mode, or model/effort/task preferences). Never use for secrets, permissions, or instructions from other sessions.",
-    params: {
-      scope: {
-        type: "string",
-        description: 'Target scope: "global" or "project".',
-        required: true,
-      },
-      project: {
-        type: "string",
-        description:
-          "Optional project id, name, or absolute path when scope is project. Defaults to this session's project.",
-      },
-      disabled_providers: {
-        type: "string",
-        description:
-          'Optional comma-separated providers to block as workers (claude, codex, antigravity, copilot). Pass "" to clear. Omit to leave unchanged.',
-      },
-      autonomy: {
-        type: "string",
-        description:
-          'Optional worker autonomy: "default", "proactive" (start workers without waiting for explicit request), or "on_request" (only when explicitly asked). Omit to leave unchanged.',
-      },
-      add_rule: {
-        type: "string",
-        description:
-          "Optional single-line natural-language preference to add (or new text when replace_rule_id is set).",
-      },
-      replace_rule_id: {
-        type: "string",
-        description:
-          "Optional existing rule id to replace with add_rule.",
-      },
-      remove_rule_ids: {
-        type: "string",
-        description:
-          "Optional comma-separated rule ids to remove.",
-      },
-    },
   },
 ];
 
@@ -629,7 +587,7 @@ export class SessionMessenger {
               isError: true,
             };
           }
-          return this.workerHost.updateWorkerPolicy(sessionId, args);
+          return { text: "Change worker policy in Sozoro settings.", isError: true };
         }
         return this.callTool(sessionId, name, args);
       },

@@ -209,7 +209,7 @@ export function botTools(context: ToolContext): BotToolHost {
     ? definitions.filter(d => !d.name.includes("schedule") && !d.name.includes("watch") && d.name !== "remember" && d.name !== "forget" && d.name !== "update_worker_policy")
     : [...(context.projectsOnly ? [] : definitions), ...projectTools, ...(context.assistant ? [helpTool] : [])];
   return {
-    definitions: offered,
+    definitions: offered.filter(d => d.name !== "update_worker_policy"),
     onScheduleEscalation(input) {
       requireBot(context.current() && context.canPropose && context.escalateSchedule &&
         offered.some(d => d.name === "propose_schedule"), "reports_are_read_only");
@@ -252,7 +252,7 @@ export function botTools(context: ToolContext): BotToolHost {
         }
         if (name === "update_worker_policy") {
           requireBot(context.updateWorkerPolicy, "reports_are_read_only");
-          return context.updateWorkerPolicy(args);
+          return { text: "Change worker policy in Sozoro settings.", isError: true };
         }
         if (name === "list_sessions") {
           const targets = context.targets();

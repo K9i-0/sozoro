@@ -252,17 +252,14 @@ it("keeps a resumed worker a worker, also after a Bridge restart", async () => {
   expect(manager().isWorker(fork)).toBe(false);
 });
 
-it("works in another project by id, name or path, and links the sessions", async () => {
+it("rejects other projects by id, name or path", async () => {
   const project = await bridge.workspaceStore!.createProject("Other", [other]);
   mkdirSync(join(root, "bots"), { recursive: true });
   const parent = await openParent();
   expect((await call(parent, "list_sessions")).text).toContain(`"Other" (id ${project.id}): ${other}`);
   for (const target of [project.id, "other", other]) {
     expect((await call(parent, "start_worker", { provider: "claude", prompt: "x", project: target })).isError)
-      .toBeUndefined();
-    const worker = workers().at(-1)!;
-    expect(worker.projectPath).toBe(other);
-    expect((await call(parent, "read_session", { session: worker.id })).isError).toBeUndefined();
+      .toBe(true);
   }
   const outside = realpathSync(mkdtempSync(join(tmpdir(), "sozoro-outside-")));
   try {
@@ -273,7 +270,7 @@ it("works in another project by id, name or path, and links the sessions", async
   } finally {
     rmSync(outside, { recursive: true });
   }
-  expect(workers()).toHaveLength(3);
+  expect(workers()).toHaveLength(0);
 });
 
 it("starts no worker where it could change the Bridge's data or the hook approvals", async () => {
@@ -311,9 +308,8 @@ it("starts no worker where it could change the Bridge's data or the hook approva
     expect(workers()).toHaveLength(0);
     expect(claudes).toHaveLength(1);
 
-    // Projects in the home directory are as before.
-    expect((await start(parent, join(repos, "other"))).isError).toBeUndefined();
-    expect(workers().at(-1)!.projectPath).toBe(join(repos, "other"));
+    // Even a sibling under an allowed home is outside this session.
+    expect((await start(parent, join(repos, "other"))).isError).toBe(true);
     // A worker without "project" works where its parent does, which the user chose.
     const atHome = await openParent({ newSessionId: "00000000-0000-4000-8000-00000000000b" }, home);
     expect((await start(atHome)).isError).toBeUndefined();
@@ -351,10 +347,10 @@ it.skipIf(!existsSync(`/System/Volumes/Data${realpathSync(tmpdir())}`))(
         expect(result.text).toContain(message);
       }
       expect(workers()).toHaveLength(0);
-      // A project is still a project under its second name.
+      // Aliases are rejected conservatively.
       expect((await call(parent, "start_worker", {
         provider: "claude", prompt: "x", project: secondName(join(repos, "app")),
-      })).isError).toBeUndefined();
+      })).isError).toBe(true);
     } finally {
       rmSync(repos, { recursive: true, force: true });
     }
@@ -436,7 +432,8 @@ it("creates a worktree from the main checkout, and fails instead of falling back
   await start({ worktree_branch: "two" }, inWorktree);
   expect(workers().at(-1)).toMatchObject({ worktreePath: join(root, "app-worktrees", "two") });
   // The worktree itself opened as a project.
-  await start({ worktree_branch: "three", project: path });
+  expect((await start({ worktree_branch: "three", project: path })).isError).toBe(true);
+  await start({ worktree_branch: "three" });
   expect(workers().at(-1)).toMatchObject({ projectPath: app, worktreePath: join(root, "app-worktrees", "three") });
 
   const count = claudes.length;

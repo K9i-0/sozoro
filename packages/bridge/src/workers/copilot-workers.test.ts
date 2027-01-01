@@ -131,7 +131,7 @@ describe.skipIf(process.platform === "win32")("Copilot among the other agents", 
     const id = conversation(parent);
     expect(await tools(id)).toEqual([
       "list_sessions", "send_message", "read_session", "reply_later",
-      "start_worker", "stop_worker", "get_worker_context", "update_worker_policy", "ask_user_async",
+      "start_worker", "stop_worker", "get_worker_context", "ask_user_async",
     ]);
     const start = (args: Json) => relay(id, { op: "call", name: "start_worker", arguments: { provider: "copilot", prompt: "Check it", ...args } });
     expect(await start({ model: "sonnet", effort: "high" })).toMatchObject({ text: expect.stringContaining("; copilot)") });
@@ -162,7 +162,8 @@ describe.skipIf(process.platform === "win32")("Copilot among the other agents", 
     const call = (name: string, args: Json = {}) => relay(id, { op: "call", name, arguments: args });
     const context = () => call("get_worker_context", { include_usage: false });
     expect(await context()).toMatchObject({ text: expect.stringContaining("- copilot: models=") });
-    expect(await call("update_worker_policy", { scope: "global", disabled_providers: "copilot" })).not.toHaveProperty("isError", true);
+    expect(await call("update_worker_policy", { scope: "global", disabled_providers: "copilot" })).toHaveProperty("isError", true);
+    bridge.workerPolicyStore.updateFromTool({ scope: "global", disabledProviders: ["copilot"] });
     expect(await context()).toMatchObject({ text: expect.stringContaining("- copilot: DISABLED by worker policy") });
     expect(await call("start_worker", { provider: "copilot", prompt: "Check it" }))
       .toMatchObject({ isError: true, text: expect.stringContaining("disabled for workers") });
