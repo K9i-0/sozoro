@@ -130,6 +130,10 @@ after writing the local copy.
     source remains available if the app exits during restoration. A peer
     upgraded from an endpoint-only identity inherits its own saved settings.
     Separate LAN and Tailscale addresses use separate local copies.
+    For SSH the endpoint uses the saved machine, jump host and port, and
+    tunnel destination and port. Reopening a tunnel on another local port
+    keeps the same settings. Legacy loopback ports alone cannot identify
+    a saved SSH route.
   - Device-only read marks, server-only data, and URL-scoped parent folders
     are excluded from this archive. No queued action is restored from it.
   - At socket open the app captures the last owner's settings. If the

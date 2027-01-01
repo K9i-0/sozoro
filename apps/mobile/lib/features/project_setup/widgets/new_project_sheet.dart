@@ -45,9 +45,8 @@ class NewProjectSheet extends StatefulWidget {
 class _NewProjectSheetState extends State<NewProjectSheet> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
-  String get _parentPreferenceKey => SharedStatePrefs.newProjectParent(
-    context.read<ProjectSetupCubit>().bridge.lastUrl,
-  );
+  String get _parentPreferenceKey =>
+      SharedStatePrefs.parentKeyFor(context.read<ProjectSetupCubit>().bridge);
   final _parent = TextEditingController();
   final _description = TextEditingController();
   String? _source;

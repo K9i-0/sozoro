@@ -46,6 +46,15 @@ abstract final class SharedStatePrefs {
 
   /// The parent directory is a path on the Bridge's machine, so the local
   /// copy is kept per Bridge.
+  static String parentKeyFor(BridgeService bridge) {
+    final route = bridge.endpointBridgeIdentity;
+    if (route != null && route.startsWith('legacy-endpoint:ssh:')) {
+      return newProjectParent(route);
+    }
+    final url = bridge.lastUrl;
+    return newProjectParent(url?.split('?').first.split('#').first);
+  }
+
   static String newProjectParent(String? bridgeUrl) =>
       'new_project_parent_${bridgeUrl ?? "default"}';
 }
@@ -173,7 +182,7 @@ class NewProjectParentAdapter extends SharedStateAdapter {
   @override
   bool get scopedByUrl => true;
 
-  String get _prefsKey => SharedStatePrefs.newProjectParent(_bridge.lastUrl);
+  String get _prefsKey => SharedStatePrefs.parentKeyFor(_bridge);
 
   @override
   bool owns(String key) => key == SharedStateKeys.newProjectParent;

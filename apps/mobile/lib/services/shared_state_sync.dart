@@ -139,7 +139,9 @@ class SharedStateSync {
     final owner = prefs.getString(localOwnerKey);
     _initialEndpoint = owner != null && owner.startsWith('legacy-endpoint:')
         ? owner
-        : lastUrl != null && lastUrl.host.isNotEmpty
+        : lastUrl != null &&
+              lastUrl.host.isNotEmpty &&
+              lastUrl.host != '127.0.0.1'
         ? bridgeEndpointIdentity(lastUrl)
         : null;
     _readySub = bridge.sharedStateReady.listen(_onReady);
