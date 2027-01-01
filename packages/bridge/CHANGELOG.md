@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.177.1] - 2027-01-01
+
+### Fixed
+
+- Codex no longer emits stale streamed text after a final answer or lets it overwrite the turn result following a mid-turn follow-up (#444).
+
 ## [1.177.0] - 2027-01-01
 
 ### Added
