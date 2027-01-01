@@ -83,23 +83,35 @@ abstract final class BridgeKeyProof {
       host: uri.host,
       port: uri.hasPort ? uri.port : null,
     );
-    final response = await http
-        .get(Uri.parse('$origin/auth/challenge'))
-        .timeout(_timeout);
-    // A Bridge behind a proxy that is starting is not an old Bridge.
-    if (response.statusCode >= 500) {
-      throw http.ClientException('HTTP ${response.statusCode}', uri);
+    final url = Uri.parse('$origin/auth/challenge');
+    final client = http.Client();
+    final http.Response response;
+    try {
+      response = await client
+          .send(http.Request('GET', url)..followRedirects = false)
+          .then(http.Response.fromStream)
+          .timeout(_timeout);
+    } finally {
+      client.close();
     }
     if (response.statusCode == 200) {
+      final Object? json;
       try {
-        final json = jsonDecode(response.body);
-        if (json case {'nonce': final String nonce} when nonce.isNotEmpty) {
-          await require(uri);
-          return nonce;
-        }
+        json = jsonDecode(response.body);
       } on FormatException {
-        // Some other server; handled like an older Bridge.
+        throw http.ClientException('Invalid challenge', url);
       }
+      if (json case {'nonce': final String nonce} when nonce.isNotEmpty) {
+        await require(uri);
+        return nonce;
+      }
+      throw http.ClientException('Invalid challenge', url);
+    }
+    // Only these come from a Bridge without challenges. Anything else (busy,
+    // starting, redirecting, another server) must not get the key. The error
+    // names [url], because [uri] holds the key.
+    if (response.statusCode != 401 && response.statusCode != 404) {
+      throw http.ClientException('HTTP ${response.statusCode}', url);
     }
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getStringList(_prefsKey)?.contains(_endpoint(uri)) ?? false) {
