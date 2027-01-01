@@ -70,7 +70,7 @@ them would need data migration on user machines for no visible gain.
 - **Env vars the macOS launcher sets** (`CCPOCKET_BRIDGE_SUPERVISED`,
   `CCPOCKET_BRIDGE_SAFE_MODE`) keep the old names, so a new app still works
   with an older Bridge.
-- **QR codes** printed by the Bridge keep encoding `ccpocket://connect` until
+- **Link QR codes** (`qr --link`) and links keep encoding `ccpocket://connect` until
   app versions that accept `sozoro://` (1.196.0 and later) are what most users
   run. Switch the Bridge output in a later release.
 - **Setup files written by older versions** (`npx @ccpocket/bridge@1` in

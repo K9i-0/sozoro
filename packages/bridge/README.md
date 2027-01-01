@@ -363,8 +363,23 @@ npx sozoro-bridge@1 qr            # default port 8765
 npx sozoro-bridge@1 qr --port 9000
 ```
 
-The QR code and connection link contain only the address. Enter the API key separately when prompted. The command prints it separately, so keep terminal output private. Run
-the command as the same OS user as the Bridge: it reads the local-only
+Scan it with the scanner inside the Sozoro app; nothing else is needed. The QR
+code works for one device and for 10 minutes. It does not contain the API key,
+and the key is sent to the phone encrypted.
+
+For the camera app, or to open a link on another device, use `qr --link`. It
+contains only the address. Sozoro then shows a 6-digit code; type it on the
+machine that runs the Bridge:
+
+```bash
+npx sozoro-bridge@1 qr --link
+npx sozoro-bridge@1 approve
+```
+
+Older Sozoro versions cannot read the one-time QR code. Use `qr --link` and
+enter the API key, which `qr --show-api-key` prints. Keep that output private.
+
+Run these commands as the same OS user as the Bridge: it reads the local-only
 `/pairing` endpoint with a per-start secret stored in
 `~/.ccpocket/pairing-secret-<port>` (mode `0600`). The endpoint also rejects
 non-loopback requests and browser requests (`Origin` header), so other
@@ -376,17 +391,21 @@ The Bridge always requires an API key unless you pass `--insecure-no-auth`.
 If you do not set `BRIDGE_API_KEY`, the first start generates a key and stores
 it in `~/.ccpocket/bridge-api-key`; later starts reuse it. Pair devices with
 the QR code shown when the Bridge starts in a terminal, or with
-`npx sozoro-bridge@1 qr` for a background service. Desktop apps take the
-API key printed by the same command. To rotate the key, delete the file and
+`npx sozoro-bridge@1 qr` for a background service. Desktop apps connect to the
+address and show a code for `npx sozoro-bridge@1 approve`. To rotate the key, delete the file and
 restart the Bridge, then pair your devices again.
 
-Every HTTP endpoint requires `Authorization: Bearer <key>`, including `/usage`,
+Every HTTP endpoint requires the key (`Authorization: Bearer <key>`), including `/usage`,
 `/doctor`, `/tools` and the gallery list, upload and delete. The exceptions are
-`/health`, `/version` and the URLs of individual images, media files and upload
+`/health`, `/version`, the pairing endpoints and the URLs of individual images, media files and upload
 slots, which carry an unguessable ID.
 
-Plain `ws://` is not encrypted, so on untrusted networks such as café Wi-Fi
-prefer Tailscale or `wss://`.
+Plain `ws://` is not encrypted. Current apps prove that they know the API key
+instead of sending it, but prompts, code and tool output stay readable, and
+someone who can alter the traffic can take over the connection. On untrusted
+networks such as café Wi-Fi use Tailscale or `wss://`. If you set
+`BRIDGE_API_KEY` yourself, make it long and random. Details:
+[secure pairing](https://github.com/K9i-0/sozoro/blob/main/docs/design/secure-pairing.md).
 
 On Linux, setup gives standalone Codex installs priority by including
 `$HOME/.local/bin` before npm-managed Node paths in the service `PATH`.

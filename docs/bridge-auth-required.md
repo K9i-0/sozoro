@@ -121,5 +121,10 @@ the startup log, and the delay between app N and Step 3.
 
 - WebSocket `Origin` allowlisting. Once a key is required, it adds little, and
   a default allowlist risks breaking self-hosted Flutter Web clients.
-- Transport encryption on LAN. Until pairing-based encryption exists, the docs
-  recommend Tailscale or `wss://`.
+- Transport encryption on LAN. The docs recommend Tailscale or `wss://`.
+
+## Later change
+
+Pairing and the way the app presents the key have changed since:
+`sozoro-bridge qr` shows a one-time code and prints the key only on request.
+See [design/secure-pairing.md](design/secure-pairing.md).
