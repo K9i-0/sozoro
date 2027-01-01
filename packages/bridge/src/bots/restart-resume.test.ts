@@ -559,6 +559,14 @@ describe("bot worker display names", () => {
     release();
     await change;
     expect(service.workCount).toBe(0);
+
+    // A full disk, for example.
+    vi.spyOn(service as unknown as { changed(): void }, "changed")
+      .mockImplementationOnce(() => { throw new Error("not saved"); });
+    await expect(internals.applyProject(bot, {
+      action: { kind: "project" }, status: "proposed", expiresAt: Date.now() + 60_000,
+    })).rejects.toThrow("not saved");
+    expect(service.workCount).toBe(0);
   });
 
   it("never retries an initial name over a manual rename", async () => {

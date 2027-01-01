@@ -1048,8 +1048,8 @@ export class BotService {
     requireBot(op.action.kind === "project" && op.status === "proposed" &&
       (op.expiresAt ?? 0) > Date.now(), "proposal_unavailable");
     op.status = "starting";
-    this.commandsRunning++;
     this.changed(bot);
+    this.commandsRunning++;
     try {
       await this.projects.apply(bot, op.action, () => this.current(bot) && op.status === "starting" &&
         (op.expiresAt ?? 0) > Date.now());

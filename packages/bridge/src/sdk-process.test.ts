@@ -3774,6 +3774,13 @@ describe("Claude wake-ups", () => {
     expect(proc.waitsForWakeUp).toBe(false);
 
     await stopped([{ ...cron, recurring: false }]);
+    vi.advanceTimersByTime(59 * 60_000);
+    expect(proc.waitsForWakeUp).toBe(true);
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(proc.waitsForWakeUp).toBe(false);
+
+    await stopped([{ ...cron, recurring: false }]);
+    expect(proc.waitsForWakeUp).toBe(true);
     proc.stop();
     expect(proc.waitsForWakeUp).toBe(false);
   });

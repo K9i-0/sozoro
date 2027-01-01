@@ -637,15 +637,19 @@ function isClaudeSystemInjectedUserText(text: string): boolean {
 
 /** After its time, a wake-up that did not start a turn is no longer waited for. */
 const WAKE_UP_GRACE_MS = 60_000;
+/** The longest delay that ScheduleWakeup accepts. */
+const MAX_WAKE_UP_DELAY_MS = 60 * 60_000;
 
 /** The one-time entries of `session_crons` in the input of a Stop hook. */
-function oneTimeWakeUps(input: unknown): { fireAt?: number }[] {
+function oneTimeWakeUps(input: unknown): number[] {
   const crons = (input as { session_crons?: unknown } | null)?.session_crons;
   if (!Array.isArray(crons)) return [];
   return crons
     .filter((cron) => cron?.recurring === false)
-    // `next_fire_at` is not in the types of the SDK.
-    .map(({ next_fire_at: fireAt }) => (typeof fireAt === "number" ? { fireAt } : {}));
+    // `next_fire_at` is not in the types of the SDK. Without it, assume the
+    // longest delay, so that a canceled wake-up does not count forever.
+    .map(({ next_fire_at: fireAt }) =>
+      typeof fireAt === "number" ? fireAt : Date.now() + MAX_WAKE_UP_DELAY_MS);
 }
 
 /**
@@ -1300,8 +1304,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   get backgroundTasks(): BackgroundTaskInfo[] {
     return this._backgroundTasks;
   }
-  /** One-time wake-ups, as the last Stop hook reported them. */
-  private wakeUps: { fireAt?: number }[] = [];
+  /** Times of the one-time wake-ups that the last Stop hook reported. */
+  private wakeUps: number[] = [];
   /**
    * Whether Claude starts a turn later by itself (a self-paced `/loop`).
    * Only one-time wake-ups count: Claude Code loses a pending one when the
@@ -1309,8 +1313,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
    */
   get waitsForWakeUp(): boolean {
     const now = Date.now();
-    return this.isRunning &&
-      this.wakeUps.some(({ fireAt }) => fireAt === undefined || fireAt > now - WAKE_UP_GRACE_MS);
+    return this.isRunning && this.wakeUps.some((fireAt) => fireAt > now - WAKE_UP_GRACE_MS);
   }
   private taskProgressById = new Map<
     string,
