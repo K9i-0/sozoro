@@ -10,6 +10,30 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get markdownImagesTitle => 'Markdownの外部画像';
+
+  @override
+  String get markdownImagesAsk => '毎回確認';
+
+  @override
+  String get markdownImagesTrusted => '許可済みサイトのみ自動表示';
+
+  @override
+  String get markdownImagesDisabled => '無効';
+
+  @override
+  String get markdownImagesPrivacy => '読み込むと、このサイトにIPアドレスとリクエストURLが送信されます。';
+
+  @override
+  String get markdownImagesOnce => '今回だけ表示';
+
+  @override
+  String get markdownImagesAlways => 'このサイトを常に許可して自動表示を有効にする';
+
+  @override
+  String get markdownImagesError => '画像を読み込めませんでした';
+
+  @override
   String get previousOwnMessage => '自分の前のメッセージへ';
 
   @override

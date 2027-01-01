@@ -39,6 +39,7 @@ import 'features/session_list/workspace_shell_screen.dart';
 import 'features/git/state/git_status_cubit.dart';
 import 'features/git/state/git_view_cache_service.dart';
 import 'features/github/state/github_view_cache_service.dart';
+import 'features/settings/state/markdown_image_cubit.dart';
 import 'features/settings/state/settings_cubit.dart';
 import 'features/settings/state/settings_state.dart';
 import 'features/settings/widgets/keyboard_shortcuts_dialog.dart';
@@ -308,6 +309,7 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
       ],
       child: MultiBlocProvider(
         providers: [
+          BlocProvider(create: (_) => MarkdownImageCubit(prefs)),
           BlocProvider<BotCubit>(
             create: (_) => BotCubit(
               bridge,

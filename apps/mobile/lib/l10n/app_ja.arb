@@ -1,4 +1,12 @@
 {
+  "markdownImagesTitle": "Markdownの外部画像",
+  "markdownImagesAsk": "毎回確認",
+  "markdownImagesTrusted": "許可済みサイトのみ自動表示",
+  "markdownImagesDisabled": "無効",
+  "markdownImagesPrivacy": "読み込むと、このサイトにIPアドレスとリクエストURLが送信されます。",
+  "markdownImagesOnce": "今回だけ表示",
+  "markdownImagesAlways": "このサイトを常に許可して自動表示を有効にする",
+  "markdownImagesError": "画像を読み込めませんでした",
   "previousOwnMessage": "自分の前のメッセージへ",
   "nextOwnMessage": "自分の次のメッセージへ",
   "jumpToTop": "最上部へ",

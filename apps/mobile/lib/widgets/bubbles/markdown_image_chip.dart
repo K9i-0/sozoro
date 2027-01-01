@@ -1,10 +1,16 @@
+import 'dart:typed_data';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:markdown_kit/markdown_kit.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/file_peek/file_path_syntax.dart';
+import '../../features/settings/state/markdown_image_cubit.dart';
+import '../../l10n/app_localizations.dart';
+import '../../services/markdown_image_loader.dart';
 
 /// Local file path for a markdown image destination, or null for remote
-/// images (http, https, data, ...), which are never fetched without a tap.
+/// images (http, https, data, ...), which require permission.
 String? markdownLocalImagePath(Uri uri) {
   if (uri.scheme == 'file') {
     try {
@@ -31,11 +37,7 @@ String? markdownLocalImagePath(Uri uri) {
 /// become a compact tappable label here; the Bridge attaches the actual
 /// pictures to the message and they are shown as a gallery below the text.
 ///
-/// Remote images are also a label first. The markdown comes from agent
-/// output, repository files and GitHub bodies, so fetching the address while
-/// rendering would tell its server that (and when) the message was shown and
-/// could carry data in the URL. An `http(s)` image loads when the user taps
-/// its label; any other remote source stays a label.
+/// Remote images require one-time or saved user consent.
 MarkdownImageBuilder chatMarkdownImageBuilder({
   required FilePathTapCallback? onFileTap,
 }) {
@@ -43,7 +45,16 @@ MarkdownImageBuilder chatMarkdownImageBuilder({
     final uri = Uri.tryParse(image.source);
     final path = uri != null ? markdownLocalImagePath(uri) : null;
     if (path == null) {
-      return _RemoteMarkdownImage(image: image, uri: uri);
+      return Builder(
+        builder: (context) {
+          final mode = context.watch<MarkdownImageCubit?>()?.state.mode;
+          return _RemoteMarkdownImage(
+            key: ValueKey((image.source, mode)),
+            image: image,
+            uri: uri,
+          );
+        },
+      );
     }
     final alt = image.alt.trim();
     return _MarkdownImageChip(
@@ -51,60 +62,6 @@ MarkdownImageBuilder chatMarkdownImageBuilder({
       onTap: onFileTap == null ? null : () => onFileTap(path),
     );
   };
-}
-
-/// A remote markdown image that is fetched only after the user taps it.
-class _RemoteMarkdownImage extends StatefulWidget {
-  final ImageInline image;
-  final Uri? uri;
-
-  const _RemoteMarkdownImage({required this.image, required this.uri});
-
-  @override
-  State<_RemoteMarkdownImage> createState() => _RemoteMarkdownImageState();
-}
-
-class _RemoteMarkdownImageState extends State<_RemoteMarkdownImage> {
-  bool _load = false;
-
-  @override
-  void didUpdateWidget(covariant _RemoteMarkdownImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Approval is for one address; a different one needs its own tap.
-    if (oldWidget.image.source != widget.image.source) _load = false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final image = widget.image;
-    final uri = widget.uri;
-    final alt = image.alt.trim();
-    // Only a web address can be fetched; anything else stays a label.
-    final host = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
-        ? uri.host
-        : '';
-    final loadable = host.isNotEmpty;
-    if (loadable && _load) {
-      return Image.network(
-        image.source,
-        semanticLabel: alt.isNotEmpty ? alt : null,
-        errorBuilder: (context, error, stackTrace) =>
-            _MarkdownImageChip(label: alt.isNotEmpty ? alt : image.source),
-      );
-    }
-    var label = image.source;
-    if (alt.isNotEmpty) {
-      // Name the server the image would be fetched from.
-      label = loadable ? '$alt ($host)' : alt;
-    }
-    return KeyedSubtree(
-      key: const ValueKey('markdown_remote_image_chip'),
-      child: _MarkdownImageChip(
-        label: label,
-        onTap: loadable ? () => setState(() => _load = true) : null,
-      ),
-    );
-  }
 }
 
 class _MarkdownImageChip extends StatelessWidget {
@@ -140,6 +97,129 @@ class _MarkdownImageChip extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RemoteMarkdownImage extends StatefulWidget {
+  final ImageInline image;
+  final Uri? uri;
+
+  const _RemoteMarkdownImage({
+    super.key,
+    required this.image,
+    required this.uri,
+  });
+
+  @override
+  State<_RemoteMarkdownImage> createState() => _RemoteMarkdownImageState();
+}
+
+class _RemoteMarkdownImageState extends State<_RemoteMarkdownImage> {
+  Uri? _once;
+
+  Future<void> _confirm(Uri uri, MarkdownImageCubit? cubit) async {
+    final l = AppLocalizations.of(context);
+    final always = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(uri.origin, textDirection: TextDirection.ltr),
+        content: Text('${l.markdownImagesPrivacy}\n\n$uri'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l.cancel),
+          ),
+          if (uri.scheme == 'https' && cubit != null)
+            TextButton(
+              key: const ValueKey('markdown_image_always_button'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l.markdownImagesAlways),
+            ),
+          FilledButton(
+            key: const ValueKey('markdown_image_once_button'),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l.markdownImagesOnce),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        always == null ||
+        widget.uri != uri ||
+        cubit?.state.mode == ImageMode.disabled) {
+      return;
+    }
+    if (always) {
+      await cubit!.trust(uri);
+    } else {
+      setState(() => _once = uri);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<MarkdownImageCubit?>();
+    final policy = cubit?.state;
+    final uri = widget.uri;
+    final alt = widget.image.alt.trim();
+    final valid = uri != null && isMarkdownImageUrl(uri);
+    final enabled = policy?.mode != ImageMode.disabled;
+    if (valid &&
+        enabled &&
+        (_once == uri ||
+            (uri.scheme == 'https' &&
+                policy?.mode == ImageMode.trusted &&
+                policy!.origins.contains(uri.origin)))) {
+      return _LoadedImage(key: ValueKey(uri), uri: uri, alt: alt);
+    }
+    return KeyedSubtree(
+      key: const ValueKey('markdown_remote_image_chip'),
+      child: _MarkdownImageChip(
+        label: alt.isEmpty
+            ? widget.image.source
+            : valid
+            ? '$alt (${uri.authority})'
+            : alt,
+        onTap: valid && enabled ? () => _confirm(uri, cubit) : null,
+      ),
+    );
+  }
+}
+
+class _LoadedImage extends StatefulWidget {
+  const _LoadedImage({super.key, required this.uri, required this.alt});
+  final Uri uri;
+  final String alt;
+  @override
+  State<_LoadedImage> createState() => _LoadedImageState();
+}
+
+class _LoadedImageState extends State<_LoadedImage> {
+  late final Future<Uint8List> _bytes = loadMarkdownImage(widget.uri);
+
+  @override
+  Widget build(BuildContext context) {
+    final error = _MarkdownImageChip(
+      label: AppLocalizations.of(context).markdownImagesError,
+    );
+    return FutureBuilder<Uint8List>(
+      future: _bytes,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return error;
+        if (!snapshot.hasData) {
+          return const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          );
+        }
+        return Image.memory(
+          snapshot.requireData,
+          semanticLabel: widget.alt,
+          errorBuilder: (_, _, _) => error,
+        );
+      },
     );
   }
 }

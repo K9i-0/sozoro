@@ -99,6 +99,54 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @markdownImagesTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'Markdownの外部画像'**
+  String get markdownImagesTitle;
+
+  /// No description provided for @markdownImagesAsk.
+  ///
+  /// In ja, this message translates to:
+  /// **'毎回確認'**
+  String get markdownImagesAsk;
+
+  /// No description provided for @markdownImagesTrusted.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可済みサイトのみ自動表示'**
+  String get markdownImagesTrusted;
+
+  /// No description provided for @markdownImagesDisabled.
+  ///
+  /// In ja, this message translates to:
+  /// **'無効'**
+  String get markdownImagesDisabled;
+
+  /// No description provided for @markdownImagesPrivacy.
+  ///
+  /// In ja, this message translates to:
+  /// **'読み込むと、このサイトにIPアドレスとリクエストURLが送信されます。'**
+  String get markdownImagesPrivacy;
+
+  /// No description provided for @markdownImagesOnce.
+  ///
+  /// In ja, this message translates to:
+  /// **'今回だけ表示'**
+  String get markdownImagesOnce;
+
+  /// No description provided for @markdownImagesAlways.
+  ///
+  /// In ja, this message translates to:
+  /// **'このサイトを常に許可して自動表示を有効にする'**
+  String get markdownImagesAlways;
+
+  /// No description provided for @markdownImagesError.
+  ///
+  /// In ja, this message translates to:
+  /// **'画像を読み込めませんでした'**
+  String get markdownImagesError;
+
   /// No description provided for @previousOwnMessage.
   ///
   /// In ja, this message translates to:

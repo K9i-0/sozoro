@@ -1,4 +1,12 @@
 {
+  "markdownImagesTitle": "Markdown 外部图片",
+  "markdownImagesAsk": "每次询问",
+  "markdownImagesTrusted": "仅自动加载已允许的网站",
+  "markdownImagesDisabled": "禁用",
+  "markdownImagesPrivacy": "加载时会向该网站发送你的 IP 地址和请求网址。",
+  "markdownImagesOnce": "仅加载一次",
+  "markdownImagesAlways": "始终允许此网站并启用自动加载",
+  "markdownImagesError": "无法加载图片",
   "previousOwnMessage": "跳到我的上一条消息",
   "nextOwnMessage": "跳到我的下一条消息",
   "jumpToTop": "回到顶部",
