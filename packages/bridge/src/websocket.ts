@@ -529,12 +529,13 @@ const NOT_COUNTED_AS_WORK: ReadonlySet<ClientMessage["type"]> = new Set([
   // Counted by its session, and by the list of resumed sessions.
   "input",
   "resume_session",
+  // Diff collection tracks its own temporary Git index changes.
+  "get_debug_bundle",
+  "get_diff",
   // These only read.
   "get_antigravity_catalog",
   "get_antigravity_permissions",
   "get_claude_project_trust",
-  "get_debug_bundle",
-  "get_diff",
   "get_diff_image",
   "get_goal",
   "get_history",
@@ -4053,7 +4054,22 @@ export class BridgeWebSocketServer {
     this.broadcast({ type: "gallery_new_image", image });
   }
 
-  collectGitDiff(
+  async collectGitDiff(
+    cwd: string,
+    callback: (result: { diff: string; error?: string }) => void,
+    options?: { staged?: boolean; unstaged?: boolean },
+  ): Promise<void> {
+    // Both get_diff and debug bundles temporarily change the Git index.
+    // Wait through cleanup, even when the client has disconnected.
+    const result = await this.finishBeforeRestart(
+      new Promise<{ diff: string; error?: string }>((resolve) => {
+        this.readGitDiff(cwd, resolve, options);
+      }),
+    );
+    callback(result);
+  }
+
+  private readGitDiff(
     cwd: string,
     callback: (result: { diff: string; error?: string }) => void,
     options?: { staged?: boolean; unstaged?: boolean },

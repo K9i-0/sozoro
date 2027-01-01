@@ -9310,9 +9310,12 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       writeFileSync(resolve(setup.projectPath, "new.txt"), "new file\n");
       for (const staged of [false, true, undefined]) {
         ws.send.mockClear();
-        await (bridge as any).handleClientMessage({ type: "get_diff", projectPath: setup.projectPath, staged, requestId: "diff-new" }, ws);
+        const pendingDiff = (bridge as any).handleClientMessage({ type: "get_diff", projectPath: setup.projectPath, staged, requestId: "diff-new" }, ws);
+        expect(bridge.countWork().requests).toBe(1);
+        await pendingDiff;
         await expect.poll(() => ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string)).find((m: any) => m.type === "diff_result")).toBeDefined();
         const result = ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string)).find((m: any) => m.type === "diff_result");
+        expect(bridge.countWork().requests).toBe(0);
         expect(result).toMatchObject({ requestId: "diff-new", hasCommits: false });
         expect(result.error).toBeUndefined();
         if (staged !== true) expect(result.diff).toContain("new file");

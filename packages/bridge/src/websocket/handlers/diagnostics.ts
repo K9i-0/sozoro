@@ -79,7 +79,7 @@ export async function handleGetDebugBundle(
   }
 
   const cwd = session.worktreePath ?? session.projectPath;
-  server.collectGitDiff(cwd, ({ diff, error }) => {
+  await server.collectGitDiff(cwd, ({ diff, error }) => {
     emitBundle(diff, error);
   });
 }

@@ -241,7 +241,7 @@ export async function handleResumeSession(
       reusable && isAcpProcess(liveSession?.process) ? liveSession.process : undefined;
     if (requestedMode && joined?.restrictPermissionMode) {
       try {
-        await joined.restrictPermissionMode(requestedMode);
+        await server.finishBeforeRestart(joined.restrictPermissionMode(requestedMode));
       } catch (err) {
         // A session that ended meanwhile is reported below, with the reason.
         if (joined.isRunning) {

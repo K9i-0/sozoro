@@ -64,7 +64,7 @@ export async function handleGetDiff(
     });
     return;
   }
-  server.collectGitDiff(
+  await server.collectGitDiff(
     msg.projectPath,
     ({ diff, error }) => {
       if (error) {
