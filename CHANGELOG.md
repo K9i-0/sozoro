@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.262.0] - 2027-01-01
+
+### Added
+
+- Scan a one-time QR code in Sozoro or confirm the device when connecting from a link.
+- Review Claude project settings, worker requests for another project and proposed changes to worker policy in the app. Manage saved launch permissions in worker settings.
+- Choose whether to load external Markdown images on demand, automatically for trusted sites, or never. Open simple mail, phone and SMS links.
+
+### Changed
+
+- Confirm SSH host keys on first use. Changed keys block the connection until reviewed.
+- Expand long commands before approving them, including when using a keyboard shortcut.
+- Pairing and new approval features require Bridge 1.179.0 or later.
+
+### Fixed
+
+- Restore local settings when switching back to a Bridge and keep pending actions bound to their original destination.
+- Check external connection requests before changing saved credentials or transport settings.
+- Limit terminal responses to supported reports.
+
 ## [1.261.1] - 2027-01-01
 
 ### Fixed
