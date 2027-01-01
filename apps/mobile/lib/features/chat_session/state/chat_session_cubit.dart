@@ -360,6 +360,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
        _streamingCubit = streamingCubit,
        super(
          ChatSessionState(
+           historyLoaded: bridge.isSessionHistoryLoaded(sessionId),
            permissionMode: initialPermissionMode ?? PermissionMode.defaultMode,
            executionMode: deriveExecutionMode(
              provider: provider?.value,
@@ -582,19 +583,23 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     final olderHistoryAvailable = _bridge.cachedSessionOlderHistoryAvailable(
       sessionId,
     );
-    if (cachedMessages.isEmpty && !olderHistoryAvailable) return;
     try {
-      final history = HistoryMessage(
-        messages: cachedMessages,
-        olderHistoryAvailable: olderHistoryAvailable,
-      );
-      final update = _handler.handle(
-        history,
-        isBackground: true,
-        isCodex: isCodex,
-        ignoredToolUseIds: _respondedToolUseIds,
-      );
-      _applyUpdate(update, history);
+      for (final history in [
+        ?_bridge.cachedSessionPastHistory(sessionId),
+        if (cachedMessages.isNotEmpty || olderHistoryAvailable)
+          HistoryMessage(
+            messages: cachedMessages,
+            olderHistoryAvailable: olderHistoryAvailable,
+          ),
+      ]) {
+        final update = _handler.handle(
+          history,
+          isBackground: true,
+          isCodex: isCodex,
+          ignoredToolUseIds: _respondedToolUseIds,
+        );
+        _applyUpdate(update, history);
+      }
     } catch (e, st) {
       logger.error(
         '[session:$sessionId] Failed to restore cached runtime messages',
@@ -754,7 +759,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       emit(
         state.copyWith(
           entries: localUsers,
-          pastHistoryLoaded: false,
+          historyLoaded: false,
           olderHistory: const OlderHistory(),
           olderHistoryAvailable: false,
         ),
@@ -798,6 +803,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       _forgetPastEntries();
       emit(
         state.copyWith(
+          historyLoaded: false,
           olderHistory: const OlderHistory(),
           olderHistoryAvailable: false,
           entries: state.entries
@@ -877,6 +883,11 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       _recordAgentActivity(msg);
       if (msg is HistoryMessage && _latestSessionContext != null) {
         _applySessionContext(_latestSessionContext!, fresh: false);
+      }
+      if (!state.historyLoaded &&
+          (msg is HistoryMessage ||
+              _bridge.isSessionHistoryLoaded(sessionId))) {
+        emit(state.copyWith(historyLoaded: true));
       }
     } catch (e, st) {
       logger.error(

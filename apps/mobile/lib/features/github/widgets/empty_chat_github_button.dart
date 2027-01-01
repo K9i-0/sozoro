@@ -21,14 +21,16 @@ import 'github_mark_icon.dart';
 /// entries do not, so a greeting or an init notice keeps it visible.
 ///
 /// A resumed session shows no entries until the Bridge delivers its context
-/// and history, so the entry waits for an idle session whose context has
-/// arrived. Earlier turns that were trimmed from the live window
+/// and history, so the entry waits for an idle session whose context and
+/// history have arrived. Earlier turns that were trimmed from the live window
 /// ([ChatSessionState.olderHistoryAvailable]) also mean the chat is not new.
 ///
 /// A project the Bridge reported as having no git cannot have Issues or PRs,
 /// so the entry is not offered there.
 bool showsEmptyChatGitHubEntry(ChatSessionState state) {
-  if (state.status != ProcessStatus.idle || !state.sessionContextLoaded) {
+  if (state.status != ProcessStatus.idle ||
+      !state.sessionContextLoaded ||
+      !state.historyLoaded) {
     return false;
   }
   if (state.olderHistoryAvailable || state.queuedInput != null) return false;

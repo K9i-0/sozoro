@@ -5086,6 +5086,15 @@ class BridgeService implements BridgeServiceBase {
     return _runtimeStore.snapshot(sessionId).olderHistoryAvailable;
   }
 
+  /// The newest messages from before the session was resumed.
+  PastHistoryMessage? cachedSessionPastHistory(String sessionId) =>
+      _runtimeStore.pastHistory(sessionId);
+
+  /// Whether the Bridge has sent the history of this session, so that a chat
+  /// without messages is known to be empty.
+  bool isSessionHistoryLoaded(String sessionId) =>
+      _runtimeStore.isHistoryLoaded(sessionId);
+
   String? cachedSessionProjectPath(String sessionId) {
     return _runtimeStore.snapshot(sessionId).projectPath;
   }

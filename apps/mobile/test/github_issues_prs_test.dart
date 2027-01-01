@@ -745,6 +745,7 @@ void main() {
     const idle = ChatSessionState(
       status: ProcessStatus.idle,
       sessionContextLoaded: true,
+      historyLoaded: true,
     );
     final assistant = ServerChatEntry(
       AssistantServerMessage(
@@ -838,18 +839,20 @@ void main() {
       );
     });
 
-    test('hidden until the session is idle and its context has arrived', () {
+    test('hidden until the session is idle and its messages have arrived', () {
       expect(showsEmptyChatGitHubEntry(const ChatSessionState()), isFalse);
       expect(
         showsEmptyChatGitHubEntry(idle.copyWith(status: ProcessStatus.running)),
         isFalse,
       );
       expect(
-        showsEmptyChatGitHubEntry(
-          const ChatSessionState(status: ProcessStatus.idle),
-        ),
+        showsEmptyChatGitHubEntry(idle.copyWith(sessionContextLoaded: false)),
         isFalse,
         reason: 'a resumed session has no entries before its context',
+      );
+      expect(
+        showsEmptyChatGitHubEntry(idle.copyWith(historyLoaded: false)),
+        isFalse,
       );
     });
 

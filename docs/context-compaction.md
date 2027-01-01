@@ -220,6 +220,19 @@ disk. These paths use existing protocol messages.
   screen shows the update notice, or when none of its messages is in the
   transcript. Sub-agents use the same screen.
 
+### Opening a chat
+
+- The runtime cache keeps the newest 200 messages of `past_history` (the part
+  from before the session was resumed) next to the live messages, so a chat
+  that was opened before shows both at once. The Bridge still sends both, and
+  its answer replaces what was cached. A rewind, an edit or a changed delivery
+  mode clears both.
+- The cache lives in memory and belongs to a session id. After a restart of
+  the app or the Bridge, the first opening loads the chat again.
+- `historyLoaded` tells an empty chat from one whose messages are on their
+  way. Until it is set, an empty chat shows a loading indicator (after 250 ms)
+  and does not offer to start from an issue or PR.
+
 ### Loading older messages
 
 `OlderHistoryPager` (`features/chat_session/state/older_history.dart`) owns

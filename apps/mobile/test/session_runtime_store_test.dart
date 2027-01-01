@@ -540,6 +540,47 @@ void main() {
       expect(store.cachedHistorySeq('fork'), 0);
     });
 
+    test('keeps the newest messages from before the session was resumed', () {
+      final store = SessionRuntimeStore(maxMessagesPerSession: 2);
+      PastHistoryMessage past(List<String> texts) => PastHistoryMessage(
+        claudeSessionId: 'c',
+        messages: [
+          for (final text in texts)
+            PastMessage(
+              role: 'user',
+              content: [TextContent(text: text)],
+            ),
+        ],
+      );
+      List<String>? texts(String sessionId) => store
+          .pastHistory(sessionId)
+          ?.messages
+          .map((row) => (row.content.single as TextContent).text)
+          .toList();
+
+      expect(store.isHistoryLoaded('s'), isFalse);
+      store.applyServerMessage('s', past(['a', 'b']));
+      expect(texts('s'), ['a', 'b']);
+      expect(store.pastHistory('s')!.olderHistoryAvailable, isFalse);
+      expect(store.isHistoryLoaded('s'), isFalse);
+
+      store.applyServerMessage('s', past(['a', 'b', 'c']));
+      store.applyServerMessage('s', const HistoryMessage(messages: []));
+      expect(texts('s'), ['b', 'c']);
+      expect(store.pastHistory('s')!.olderHistoryAvailable, isTrue);
+      expect(store.isHistoryLoaded('s'), isTrue);
+      expect(store.messages('s'), isEmpty);
+
+      store.migrateSession('s', 't');
+      expect(texts('s'), isNull);
+      expect(texts('t'), ['b', 'c']);
+      expect(store.isHistoryLoaded('t'), isTrue);
+
+      store.clearHistory('t');
+      expect(texts('t'), isNull);
+      expect(store.isHistoryLoaded('t'), isFalse);
+    });
+
     test('trims old messages per session', () {
       final store = SessionRuntimeStore(maxMessagesPerSession: 2);
 

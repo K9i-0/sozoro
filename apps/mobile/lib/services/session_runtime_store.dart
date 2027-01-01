@@ -54,6 +54,13 @@ class SessionRuntimeState {
   final Set<int> _missingInputs = {};
   int _coveredThrough = 0;
   bool olderHistoryAvailable = false;
+
+  /// The newest messages from before the session was resumed. They come before
+  /// [messages] and do not change while the session runs.
+  PastHistoryMessage? pastHistory;
+
+  /// The Bridge has sent the history, which can be empty.
+  bool historyLoaded = false;
   String? projectPath;
   SessionInfo? sessionContext;
   SessionUsageMessage? sessionUsage;
@@ -81,7 +88,15 @@ class SessionRuntimeStore {
     state.historySeq = 0;
     state.cachedHistorySeq = 0;
     state.olderHistoryAvailable = false;
+    state.pastHistory = null;
+    state.historyLoaded = false;
   }
+
+  PastHistoryMessage? pastHistory(String sessionId) =>
+      _sessions[sessionId]?.pastHistory;
+
+  bool isHistoryLoaded(String sessionId) =>
+      _sessions[sessionId]?.historyLoaded ?? false;
 
   SessionRuntimeSnapshot snapshot(String sessionId) {
     final state = _sessions[sessionId];
@@ -123,6 +138,15 @@ class SessionRuntimeStore {
   }) {
     final state = _stateFor(sessionId);
     _recordSessionMetadata(state, message);
+    if (message is PastHistoryMessage) {
+      state.pastHistory = message.newest(maxMessagesPerSession);
+      return;
+    }
+    if (message is HistoryMessage ||
+        message is HistorySnapshotMessage ||
+        message is HistoryDeltaMessage) {
+      state.historyLoaded = true;
+    }
     if (_shouldIgnore(message)) {
       _recordLatestSeq(state, historySeq);
       if (allowFilteredLiveGaps &&
@@ -265,6 +289,8 @@ class SessionRuntimeStore {
     target._missingInputs
       ..clear()
       ..addAll(source._missingInputs);
+    target.pastHistory ??= source.pastHistory;
+    target.historyLoaded |= source.historyLoaded;
     target.projectPath ??= source.projectPath;
     target.explorerHistory = source.explorerHistory;
     _trim(target);

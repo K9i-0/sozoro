@@ -44,7 +44,7 @@ abstract class ChatSessionState with _$ChatSessionState {
     @Default([]) List<String> recentPeekedFiles,
 
     // Flags
-    @Default(false) bool pastHistoryLoaded,
+    @Default(false) bool historyLoaded,
     @Default(false) bool bulkLoading,
     @Default(false) bool inPlanMode,
     @Default(false) bool collapseToolResults,
