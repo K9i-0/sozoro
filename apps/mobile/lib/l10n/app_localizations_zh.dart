@@ -6225,8 +6225,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get workerPolicySummary => '查看和编辑对话中保存的偏好、禁用的工具和主动程度';
 
   @override
-  String get workerPolicyHint =>
-      '平时只需在与 Bot 或会话的对话中说出偏好，就会自动保存。可在此查看和调整已保存的内容。';
+  String get workerPolicyHint => '对话中提议的更改仅在你批准后保存。';
+
+  @override
+  String get workerLaunchReview => '在其他项目中启动工作器？';
+
+  @override
+  String get workerLaunchOnce => '仅允许一次';
+
+  @override
+  String get workerLaunchAlways => '始终允许此方向';
+
+  @override
+  String get workerLaunchGrants => '跨项目启动权限';
+
+  @override
+  String get workerPolicyReview => '保存工作器策略更改？';
+
+  @override
+  String get workerFrom => '来源项目';
+
+  @override
+  String get workerTo => '目标项目';
+
+  @override
+  String get workerNoGrants => '没有已保存的权限';
+
+  @override
+  String get workerLaunchWarning => '工作器可以编辑文件和执行命令。保存的权限也适用于今后从此项目到目标项目的其他任务。';
 
   @override
   String get workerPolicyBlockedTools => '工作会话不使用的工具';
@@ -6247,7 +6273,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get workerPolicyRules => '自然语言规则';
 
   @override
-  String get workerPolicyNoRules => '还没有规则。在聊天中说出偏好后会自动添加。';
+  String get workerPolicyNoRules => '还没有规则。聊天中提议的规则将在批准后添加。';
 
   @override
   String get workerPolicyAddRule => '添加规则';

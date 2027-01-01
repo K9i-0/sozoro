@@ -180,6 +180,7 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   // Unified worker policy (`get_worker_policy` / `set_worker_policy`,
   // `get_worker_context` / `update_worker_policy` tools, and bot model/effort).
   "worker_policy_v1",
+  "worker_review_v1",
   // `get_token_usage` reports the tokens used through this Bridge per day.
   "token_usage_v1",
   // `get_subagent_transcript` reads the conversation of a sub-agent.
@@ -247,6 +248,7 @@ export const TRANSCRIPT_PAGE_DEFAULT = 200;
 export const TRANSCRIPT_PAGE_MAX = 1000;
 
 export const OPT_IN_SERVER_MESSAGE_TYPES = [
+  "worker_review",
   "bot_response",
   "bot_update",
   "agent_activity",

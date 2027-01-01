@@ -6340,8 +6340,35 @@ class AppLocalizationsKo extends AppLocalizations {
   String get workerPolicySummary => '대화에서 저장된 선호, 차단한 도구, 적극성을 확인하고 편집';
 
   @override
-  String get workerPolicyHint =>
-      '평소에는 Bot이나 세션과의 대화에서 선호를 말하기만 하면 자동으로 저장됩니다. 여기에서 저장된 내용을 확인하고 조정할 수 있습니다.';
+  String get workerPolicyHint => '대화에서 제안된 변경은 승인 후에만 저장됩니다.';
+
+  @override
+  String get workerLaunchReview => '다른 프로젝트에서 워커를 시작할까요?';
+
+  @override
+  String get workerLaunchOnce => '한 번 허용';
+
+  @override
+  String get workerLaunchAlways => '이 방향으로 항상 허용';
+
+  @override
+  String get workerLaunchGrants => '다른 프로젝트의 워커 실행 권한';
+
+  @override
+  String get workerPolicyReview => '워커 정책 변경을 저장할까요?';
+
+  @override
+  String get workerFrom => '출발 프로젝트';
+
+  @override
+  String get workerTo => '대상 프로젝트';
+
+  @override
+  String get workerNoGrants => '저장된 권한 없음';
+
+  @override
+  String get workerLaunchWarning =>
+      '워커가 파일을 편집하고 명령을 실행할 수 있습니다. 저장한 권한은 같은 방향의 이후 작업에도 적용됩니다.';
 
   @override
   String get workerPolicyBlockedTools => '워커에 사용하지 않을 도구';
@@ -6362,7 +6389,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get workerPolicyRules => '자연어 규칙';
 
   @override
-  String get workerPolicyNoRules => '아직 규칙이 없습니다. 채팅에서 선호를 말하면 자동으로 추가됩니다.';
+  String get workerPolicyNoRules => '아직 규칙이 없습니다. 대화에서 제안된 규칙은 승인 후 추가됩니다.';
 
   @override
   String get workerPolicyAddRule => '규칙 추가';

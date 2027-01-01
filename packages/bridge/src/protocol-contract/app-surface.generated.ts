@@ -815,6 +815,12 @@ export type AppSent =
       sometimes: "mentions" | "skills";
     }
   | {
+      type: "worker_decision";
+      from: "ClientMessage.workerDecision";
+      always: "choice" | "id" | "type";
+      sometimes: never;
+    }
+  | {
       type: "write_file";
       from: "ClientMessage.writeFile";
       always: "baseSha256" | "content" | "filePath" | "projectPath" | "requestId" | "type";
@@ -1380,6 +1386,11 @@ export type AppRead =
       optional: "scope" | "scopeKey" | "summary" | "version";
     }
   | {
+      type: "worker_review";
+      required: "id";
+      optional: "details";
+    }
+  | {
       type: "worktree_list";
       required: "worktrees";
       optional: "error" | "mainBranch" | "projectPath" | "requestId";
@@ -1422,4 +1433,5 @@ export type AppSupportedServerMessage =
   | "shared_state_changed"
   | "shared_state_seeded"
   | "terminal_exit"
-  | "terminal_output";
+  | "terminal_output"
+  | "worker_review";

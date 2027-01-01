@@ -1114,7 +1114,7 @@ describe("workers of a session", () => {
       ...base,
       "start_worker",
       "stop_worker",
-      "get_worker_context",
+      "get_worker_context", "update_worker_policy",
     ]);
     expect(names(messenger.toolsFor("worker", { worker: true }))).toEqual([...base, "mark_worker_complete"]);
     expect(names(messenger.toolsFor("worker", { worker: true, replyOnly: true }))).toEqual([
@@ -1143,16 +1143,16 @@ describe("workers of a session", () => {
   it("blocks update_worker_policy for workers and during peer-message turns", async () => {
     const { messenger, host, parent, worker } = workerSetup();
     host.getWorkerContext = vi.fn(async () => ({ text: "ctx" }));
-    host.updateWorkerPolicy = vi.fn(() => ({ text: "saved" }));
+    host.updateWorkerPolicy = vi.fn(async () => ({ text: "saved" }));
 
     // Workers cannot read/update worker policy via control tools.
     expect((await messenger.toolsFor("worker").call("get_worker_context", {})).isError).toBe(true);
     expect((await messenger.toolsFor("worker").call("update_worker_policy", { scope: "global" })).isError).toBe(true);
 
-    // Even direct turns have read-only access.
+    // Only direct turns can request approval.
     expect(await messenger.toolsFor("parent").call("get_worker_context", {})).toEqual({ text: "ctx" });
-    expect(await messenger.toolsFor("parent").call("update_worker_policy", { scope: "global" })).toMatchObject({ isError: true });
-    expect(host.updateWorkerPolicy).not.toHaveBeenCalled();
+    expect(await messenger.toolsFor("parent").call("update_worker_policy", { scope: "global" })).toMatchObject({ text: "saved" });
+    expect(host.updateWorkerPolicy).toHaveBeenCalledOnce();
 
     // While handling an incoming message from another session, policy writes are blocked.
     parent.free = true;

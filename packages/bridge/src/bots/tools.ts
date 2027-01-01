@@ -184,7 +184,7 @@ export interface ToolContext {
   forget?(args: Record<string, unknown>): number;
   remember?(args: Record<string, unknown>): void;
   getWorkerContext?(args: Record<string, unknown>): Promise<string>;
-  updateWorkerPolicy?(args: Record<string, unknown>): { text: string; isError?: boolean };
+  updateWorkerPolicy?(args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }>;
   projects(): { id: string; name: string; roots: string[] }[];
   targets(): BotTarget[];
   interruptedWork?(): BotPastSession[];
@@ -209,7 +209,7 @@ export function botTools(context: ToolContext): BotToolHost {
     ? definitions.filter(d => !d.name.includes("schedule") && !d.name.includes("watch") && d.name !== "remember" && d.name !== "forget" && d.name !== "update_worker_policy")
     : [...(context.projectsOnly ? [] : definitions), ...projectTools, ...(context.assistant ? [helpTool] : [])];
   return {
-    definitions: offered.filter(d => d.name !== "update_worker_policy"),
+    definitions: offered.filter(d => d.name !== "update_worker_policy" || !!context.updateWorkerPolicy),
     onScheduleEscalation(input) {
       requireBot(context.current() && context.canPropose && context.escalateSchedule &&
         offered.some(d => d.name === "propose_schedule"), "reports_are_read_only");
@@ -252,7 +252,7 @@ export function botTools(context: ToolContext): BotToolHost {
         }
         if (name === "update_worker_policy") {
           requireBot(context.updateWorkerPolicy, "reports_are_read_only");
-          return { text: "Change worker policy in Sozoro settings.", isError: true };
+          return await context.updateWorkerPolicy(args);
         }
         if (name === "list_sessions") {
           const targets = context.targets();

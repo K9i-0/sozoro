@@ -10,6 +10,7 @@ import 'bot_models.dart';
 import 'bot_ui.dart';
 import 'state/bot_cubit.dart';
 import 'worker_policy_section.dart';
+import 'worker_review.dart';
 
 class BotWorkerDefaultsEditor extends StatefulWidget {
   const BotWorkerDefaultsEditor({
@@ -197,6 +198,9 @@ class _BotWorkerDefaultsEditorState extends State<BotWorkerDefaultsEditor> {
                 true) ...[
               const SizedBox(height: 24),
               const Divider(),
+              if (context.read<BridgeService?>() case final BridgeService bridge
+                  when bridge.supportsWorkerReview)
+                WorkerGrants(bridge: bridge),
               ListTile(
                 key: const ValueKey('bot_defaults_worker_policy'),
                 contentPadding: EdgeInsets.zero,

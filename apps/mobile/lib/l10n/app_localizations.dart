@@ -11594,8 +11594,62 @@ abstract class AppLocalizations {
   /// No description provided for @workerPolicyHint.
   ///
   /// In ja, this message translates to:
-  /// **'普段は Bot やセッションとの会話で好みを伝えるだけで自動保存されます。ここでは保存済みの内容を確認・調整できます。'**
+  /// **'会話で提案された変更は承認後に保存されます。'**
   String get workerPolicyHint;
+
+  /// No description provided for @workerLaunchReview.
+  ///
+  /// In ja, this message translates to:
+  /// **'別のプロジェクトでワーカーを起動しますか？'**
+  String get workerLaunchReview;
+
+  /// No description provided for @workerLaunchOnce.
+  ///
+  /// In ja, this message translates to:
+  /// **'今回のみ許可'**
+  String get workerLaunchOnce;
+
+  /// No description provided for @workerLaunchAlways.
+  ///
+  /// In ja, this message translates to:
+  /// **'この方向で今後も許可'**
+  String get workerLaunchAlways;
+
+  /// No description provided for @workerLaunchGrants.
+  ///
+  /// In ja, this message translates to:
+  /// **'別プロジェクトへの起動許可'**
+  String get workerLaunchGrants;
+
+  /// No description provided for @workerPolicyReview.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーポリシーの変更を保存しますか？'**
+  String get workerPolicyReview;
+
+  /// No description provided for @workerFrom.
+  ///
+  /// In ja, this message translates to:
+  /// **'起動元'**
+  String get workerFrom;
+
+  /// No description provided for @workerTo.
+  ///
+  /// In ja, this message translates to:
+  /// **'起動先'**
+  String get workerTo;
+
+  /// No description provided for @workerNoGrants.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存された許可はありません'**
+  String get workerNoGrants;
+
+  /// No description provided for @workerLaunchWarning.
+  ///
+  /// In ja, this message translates to:
+  /// **'ワーカーはファイル編集やコマンド実行ができます。今後も許可すると、この起動元から起動先への別の依頼にも適用されます。'**
+  String get workerLaunchWarning;
 
   /// No description provided for @workerPolicyBlockedTools.
   ///
@@ -11636,7 +11690,7 @@ abstract class AppLocalizations {
   /// No description provided for @workerPolicyNoRules.
   ///
   /// In ja, this message translates to:
-  /// **'まだルールはありません。チャットで好みを伝えると自動で追加されます。'**
+  /// **'まだルールはありません。会話で提案されたルールは承認後に追加されます。'**
   String get workerPolicyNoRules;
 
   /// No description provided for @workerPolicyAddRule.

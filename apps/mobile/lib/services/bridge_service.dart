@@ -246,6 +246,21 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsHiddenProjects =>
       _protocolCapabilities.contains('hidden_projects_v1');
 
+  bool get supportsWorkerReview =>
+      _protocolCapabilities.contains('worker_review_v1');
+
+  bool decideWorker(int epoch, String id, String choice) =>
+      !_disposed &&
+      epoch == _connectionEpoch &&
+      isConnected &&
+      _channel != null &&
+      supportsWorkerReview &&
+      _protocolCompatibility?.isCompatible == true &&
+      _writeConnected(
+        ClientMessage.workerDecision(id, choice),
+        allowQueue: false,
+      );
+
   bool get supportsWorkerPolicy =>
       _protocolCapabilities.contains('worker_policy_v1');
 

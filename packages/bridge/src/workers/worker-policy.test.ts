@@ -11,6 +11,13 @@ import {
   WorkerPolicyStore,
 } from "./worker-policy.js";
 
+function applyPreview(store: WorkerPolicyStore, input: Parameters<WorkerPolicyStore["previewToolUpdate"]>[0]) {
+  const preview = store.previewToolUpdate(input);
+  if (preview.changed) store.replaceScope({
+    version: preview.version, scope: input.scope, scopeKey: input.scopeKey, ...preview.scope,
+  });
+}
+
 const tempDirs: string[] = [];
 
 function makeStoreFile(name = "worker-policies.json"): string {
@@ -43,19 +50,19 @@ describe("WorkerPolicyStore", () => {
     const file = makeStoreFile();
     const store = new WorkerPolicyStore(file);
 
-    store.updateFromTool({
+    applyPreview(store, {
       scope: "global",
       disabledProviders: ["antigravity"],
       autonomy: "on_request",
       addRule: "Use Codex with low effort by default",
     });
-    store.updateFromTool({
+    applyPreview(store, {
       scope: "project",
       scopeKey: "proj-3d",
       autonomy: "proactive",
       addRule: "Use Claude for final 3D polish",
     });
-    store.updateFromTool({
+    applyPreview(store, {
       scope: "bot",
       scopeKey: "bot-1",
       disabledProviders: ["claude"],
@@ -86,7 +93,7 @@ describe("WorkerPolicyStore", () => {
 
   it("keeps Copilot blocked after a restart", () => {
     const file = makeStoreFile();
-    new WorkerPolicyStore(file).updateFromTool({
+    applyPreview(new WorkerPolicyStore(file), {
       scope: "global",
       disabledProviders: ["copilot", "antigravity", "codex", "claude"],
     });
@@ -100,20 +107,20 @@ describe("WorkerPolicyStore", () => {
 
   it("supports replacing and removing rules by id", () => {
     const store = new WorkerPolicyStore(makeStoreFile());
-    store.updateFromTool({
+    applyPreview(store, {
       scope: "global",
       addRule: "Rule A",
     });
     const ruleId = store.getScope("global").rules[0].id;
 
-    store.updateFromTool({
+    applyPreview(store, {
       scope: "global",
       replaceRuleId: ruleId,
       addRule: "Rule A updated",
     });
     expect(store.getScope("global").rules[0].text).toBe("Rule A updated");
 
-    store.updateFromTool({
+    applyPreview(store, {
       scope: "global",
       removeRuleIds: [ruleId],
     });
@@ -147,7 +154,7 @@ describe("WorkerPolicyStore", () => {
     const store = new WorkerPolicyStore(file);
     expect(store.available).toBe(false);
     expect(() =>
-      store.updateFromTool({ scope: "global", addRule: "test" }),
+      applyPreview(store, { scope: "global", addRule: "test" }),
     ).toThrow("invalid_store");
   });
 });
@@ -187,7 +194,7 @@ describe("policy helpers", () => {
 
   it("formats prompt and worker context text cleanly", () => {
     const store = new WorkerPolicyStore(makeStoreFile());
-    store.updateFromTool({
+    applyPreview(store, {
       scope: "global",
       disabledProviders: ["antigravity"],
       autonomy: "proactive",

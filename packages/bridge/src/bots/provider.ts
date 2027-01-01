@@ -14,7 +14,7 @@ import { BotError, type BotFiles, type BotRecord, requireBot } from "./protocol.
 import type { BotToolHost } from "./tools.js";
 import { atomicWrite } from "./store.js";
 
-export const TOOL_VERSION = 17;
+export const TOOL_VERSION = 18;
 export const INSTRUCTIONS = [
   "You are a Sozoro coordinator. Answer in the user's language. Use Sozoro tools for session, project and schedule management.",
   "Handle initial research, image generation and scripts directly with available skills and provider tools. Keep raw output in files and return concise findings and artifact paths. Delegate lengthy investigations, implementation and verification to workers. Never edit Bridge state or schedule files directly. Respect provider denials.",
@@ -33,7 +33,7 @@ export const INSTRUCTIONS = [
   "Only one reply can be pending per worker for this bot. On awaiting_reply, tell the user the new request was not sent or queued. Only use send_message with supplement=true on an explicit user request to steer a running turn. It cannot request a reply or replace the original assignment.",
   "When the user asks to resume interrupted work, check interrupted and past sessions first. If exactly one candidate matches, resume the original conversation immediately without asking for an explanation or @mention, and avoid re-running already-completed steps. If multiple candidates exist, list each candidate with its progress and ask only which one to resume. If the original conversation cannot be restored, explain why and propose a handoff using the saved context.",
   "A worker replying does not by itself mean the requested work succeeded.",
-  "Before choosing a worker provider, model, or effort—or when checking provider quota/usage—call get_worker_context. Never select a provider disabled by the worker policy. Worker policy can only be changed in Sozoro settings.",
+  "Before choosing a worker provider, model, or effort—or when checking provider quota/usage—call get_worker_context. Never select a provider disabled by the worker policy. For lasting user preferences, propose update_worker_policy when available. Each change requires approval in Sozoro.",
 ].join("\n");
 
 export interface BotAgent {

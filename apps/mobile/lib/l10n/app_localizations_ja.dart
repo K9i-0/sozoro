@@ -6300,8 +6300,35 @@ class AppLocalizationsJa extends AppLocalizations {
   String get workerPolicySummary => '会話で保存された好み・禁止ツール・積極性を確認・編集';
 
   @override
-  String get workerPolicyHint =>
-      '普段は Bot やセッションとの会話で好みを伝えるだけで自動保存されます。ここでは保存済みの内容を確認・調整できます。';
+  String get workerPolicyHint => '会話で提案された変更は承認後に保存されます。';
+
+  @override
+  String get workerLaunchReview => '別のプロジェクトでワーカーを起動しますか？';
+
+  @override
+  String get workerLaunchOnce => '今回のみ許可';
+
+  @override
+  String get workerLaunchAlways => 'この方向で今後も許可';
+
+  @override
+  String get workerLaunchGrants => '別プロジェクトへの起動許可';
+
+  @override
+  String get workerPolicyReview => 'ワーカーポリシーの変更を保存しますか？';
+
+  @override
+  String get workerFrom => '起動元';
+
+  @override
+  String get workerTo => '起動先';
+
+  @override
+  String get workerNoGrants => '保存された許可はありません';
+
+  @override
+  String get workerLaunchWarning =>
+      'ワーカーはファイル編集やコマンド実行ができます。今後も許可すると、この起動元から起動先への別の依頼にも適用されます。';
 
   @override
   String get workerPolicyBlockedTools => 'ワーカーに使わないツール';
@@ -6322,7 +6349,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get workerPolicyRules => '自然言語ルール';
 
   @override
-  String get workerPolicyNoRules => 'まだルールはありません。チャットで好みを伝えると自動で追加されます。';
+  String get workerPolicyNoRules => 'まだルールはありません。会話で提案されたルールは承認後に追加されます。';
 
   @override
   String get workerPolicyAddRule => 'ルールを追加';

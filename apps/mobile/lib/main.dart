@@ -30,6 +30,7 @@ import 'core/logger.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/app_localizations_delegates.dart';
 import 'features/bots/bot_calls.dart';
+import 'features/bots/worker_review.dart';
 import 'features/bots/bot_models.dart';
 import 'features/bots/state/bot_cubit.dart';
 import 'features/file_peek/playback/background_media_handler.dart';
@@ -830,9 +831,12 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
             ),
             builder: (context, child) {
               final bridged = LegacyMaterialBridge(
-                child: BotCallHost(
+                child: WorkerReviewHost(
                   navigatorKey: _appRouter.navigatorKey,
-                  child: child ?? const SizedBox.shrink(),
+                  child: BotCallHost(
+                    navigatorKey: _appRouter.navigatorKey,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               );
               final app = MacOSWindowChromeHost(

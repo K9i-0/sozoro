@@ -1,3 +1,5 @@
+import { botTools } from "../bots/tools.js";
+import { applyWorkerPolicyToolCall } from "./worker-context.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -568,4 +570,89 @@ it("starts nothing while the list of workers is unreadable", async () => {
     isError: true, text: expect.stringContaining("unreadable"),
   });
   expect(workers()).toHaveLength(0);
+});
+
+it("requires a new review for every policy edit and rejects stale approval", async () => {
+  const parent = await openParent();
+  const ask = vi.spyOn(bridge.workerApprovals, "ask");
+  const update = (rule: string) => call(parent, "update_worker_policy", { scope: "global", add_rule: rule });
+  ask.mockResolvedValueOnce("deny");
+  expect((await update("Use light effort")).isError).toBe(true);
+  expect(bridge.workerPolicyStore.version).toBe(0);
+  ask.mockResolvedValueOnce("once");
+  expect((await update("Use high effort")).isError).toBeFalsy();
+  expect(ask.mock.calls[1][0]).toMatchObject({
+    before: { rules: [] }, after: { rules: [{ text: "Use high effort" }] },
+  });
+  ask.mockImplementationOnce(async () => {
+    bridge.workerPolicyStore.replaceScope({ version: bridge.workerPolicyStore.version, scope: "global", autonomy: "on_request" });
+    return "once";
+  });
+  expect((await update("Use low effort")).isError).toBe(true);
+  expect(bridge.workerPolicyStore.getScope("global").rules).toHaveLength(1);
+  expect(ask).toHaveBeenCalledTimes(3);
+});
+
+it("saves only registered directional launches and checks revocation", async () => {
+  const source = await bridge.workspaceStore!.createProject("App", [app]);
+  const target = await bridge.workspaceStore!.createProject("Other", [other]);
+  const parent = await openParent();
+  bridge.pendingSessionWorkspaces.set(parent, {
+    kind: "project", projectId: source.id, projectName: source.name, rootPaths: [app],
+  });
+  const ask = vi.spyOn(bridge.workerApprovals, "ask").mockResolvedValue("deny");
+  const start = (project: string) => call(parent, "start_worker", { provider: "claude", prompt: "Review", project });
+  ask.mockResolvedValueOnce("once");
+  expect((await start(other)).isError).toBeFalsy();
+  expect(ask.mock.calls[0][1]).toBe(false);
+  expect(bridge.workerApprovals.list()).toEqual([]);
+  ask.mockResolvedValueOnce("always");
+  expect((await start(target.id)).isError).toBeFalsy();
+  const [grant] = bridge.workerApprovals.list();
+  expect(bridge.workerApprovals.allows({source: grant.target, target: grant.source})).toBe(false);
+  expect((await start("Other")).isError).toBeFalsy();
+  expect(ask).toHaveBeenCalledTimes(2);
+  bridge.workerApprovals.revoke(grant.id);
+  expect((await start(target.id)).isError).toBe(true);
+  expect(ask).toHaveBeenCalledTimes(3);
+});
+
+it("requires app review for a bot even with automatic operations enabled", async () => {
+  const ask = vi.spyOn(bridge.workerApprovals, "ask").mockResolvedValue("deny");
+  const context = {
+    canPropose: true, current: () => true, sources: new Map(),
+    projects: () => [], targets: () => [], schedules: () => [], read: () => [],
+    propose: () => "auto",
+  };
+  const args = { scope: "bot", autonomy: "proactive" };
+  const name = "update_worker_policy";
+  expect((await botTools(context).call(name, args)).isError).toBe(true);
+  expect(ask).not.toHaveBeenCalled();
+  const tools = botTools({
+    ...context,
+    updateWorkerPolicy: input => applyWorkerPolicyToolCall(bridge, input, {
+      requester: "Bot", current: context.current, allowBotScope: true, botId: "bot1",
+      resolveProjectScopeKey: () => undefined,
+    }),
+  });
+  expect((await tools.call(name, args)).isError).toBe(true);
+  expect(bridge.workerPolicyStore.version).toBe(0);
+  ask.mockResolvedValueOnce("once");
+  expect((await tools.call(name, args)).isError).toBeFalsy();
+  expect(bridge.workerPolicyStore.getScope("bot", "bot1").autonomy).toBe("proactive");
+  expect(ask).toHaveBeenCalledTimes(2);
+});
+
+it("inherits the parent roots for another registration sharing the primary directory", async () => {
+  const wider = await bridge.workspaceStore!.createProject("Wider", [app, other]);
+  const parent = await openParent();
+  const result = await call(parent, "start_worker", {
+    provider: "claude", prompt: "Review", project: wider.id,
+  });
+  expect(result.isError).toBeFalsy();
+  const [worker] = workers();
+  expect(worker.projectPath).toBe(app);
+  expect(manager().get(worker.id)?.additionalRoots ?? []).not.toContain(other);
+  expect(bridge.pendingSessionWorkspaces.get(worker.id)?.rootPaths ?? []).not.toContain(other);
+  expect(claudes[1].options.additionalDirectories ?? []).not.toContain(other);
 });

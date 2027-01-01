@@ -107,6 +107,7 @@ import { PinStore } from "./pin-store.js";
 import type { TokenUsageStore } from "./token-usage-store.js";
 import { SharedStateStore } from "./shared-state-store.js";
 import { SessionWorkers } from "./workers/session-workers.js";
+import { WorkerApprovals } from "./workers/worker-approvals.js";
 import { WorkerPolicyStore } from "./workers/worker-policy.js";
 import { WorkerStore } from "./workers/worker-store.js";
 import { WorktreeStore } from "./worktree-store.js";
@@ -670,6 +671,17 @@ export class BridgeWebSocketServer {
 
   readonly bots: BotService;
   readonly workerStore = new WorkerStore();
+  readonly workerApprovals = new WorkerApprovals(event => {
+    let sent = false;
+    for (const client of this.wss.clients) {
+      if (client.readyState === WebSocket.OPEN && this.clientSupportedServerMessages.get(client)?.has("worker_review")) {
+        this.send(client, event);
+        sent = true;
+      }
+    }
+    return sent;
+  });
+
   readonly workerPolicyStore = new WorkerPolicyStore();
   readonly sessionWorkers: SessionWorkers;
   readonly botPushTokens = new Set<string>();
@@ -1921,12 +1933,29 @@ export class BridgeWebSocketServer {
         await handleGetUsage(this, msg, ws);
         break;
 
+      case "worker_decision":
+        if (!this.clientSupportedServerMessages.get(ws)?.has("worker_review")) break;
+        if (msg.choice === "revoke") {
+          try {
+            this.workerApprovals.revoke(msg.id);
+          } catch {
+            this.send(ws, {type: "error", errorCode: "invalid_store", message: "Failed to revoke worker permission."});
+          }
+        } else this.workerApprovals.decide(msg.id, msg.choice);
+        break;
+
       case "get_worker_policy":
-        this.send(ws, {
-          type: "worker_policy_result",
-          ...(msg.requestId ? { requestId: msg.requestId } : {}),
-          policy: this.workerPolicyStore.snapshot(),
-        });
+        try {
+          const grants = this.clientSupportedServerMessages.get(ws)?.has("worker_review")
+            ? this.workerApprovals.list() : undefined;
+          this.send(ws, {
+            type: "worker_policy_result",
+            ...(msg.requestId ? { requestId: msg.requestId } : {}),
+            policy: { ...this.workerPolicyStore.snapshot(), grants },
+          });
+        } catch {
+          this.send(ws, {type: "error", requestId: msg.requestId, errorCode: "invalid_store", message: "Cannot read worker permissions."});
+        }
         break;
 
       case "set_worker_policy":

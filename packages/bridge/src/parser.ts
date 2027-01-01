@@ -900,6 +900,11 @@ export type ClientMessage =
       includeProviders?: string[];
     }
   | {
+      type: "worker_decision";
+      id: string;
+      choice: "once" | "always" | "deny" | "revoke";
+    }
+  | {
       type: "get_worker_policy";
       requestId?: string;
     }
@@ -1864,6 +1869,11 @@ export type ServerMessage =
   | { type: "usage_result"; providers: UsageInfoPayload[] }
   /** Days without usage are left out. */
   | { type: "token_usage_result"; today: string; days: TokenUsageDay[] }
+  | {
+      type: "worker_review";
+      id: string;
+      details: Record<string, unknown> | null;
+    }
   | {
       type: "worker_policy_result";
       requestId?: string;
@@ -3441,6 +3451,12 @@ export function parseClientMessage(data: string): ClientMessage | null {
       case "get_usage":
         if (!isOptionalBoolean(msg.refreshAntigravity)) return null;
         if (!isOptionalStringArray(msg.includeProviders)) return null;
+        break;
+      case "worker_decision":
+        if (typeof msg.id !== "string" || !msg.id) return null;
+        if (msg.choice !== "once" && msg.choice !== "always" && msg.choice !== "revoke") {
+          return { type: "worker_decision", id: msg.id, choice: "deny" };
+        }
         break;
       case "get_worker_policy":
         if (!isOptionalString(msg.requestId)) return null;
