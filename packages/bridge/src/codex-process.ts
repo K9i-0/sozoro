@@ -3881,6 +3881,12 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
     const summaryText = extractAgentText(summaryItem);
     if (!summaryText?.trim()) return;
 
+    // A terminal summary supersedes unfinished streams, even if the
+    // corresponding item/completed notification never arrived.
+    if (summaryItem.phase === "final_answer") {
+      this.pendingAgentTextByItemId.clear();
+    }
+
     const confirmedText = this.confirmedAgentTextByItemId.get(itemId);
     if (confirmedText !== undefined) {
       this.pendingAgentTextByItemId.delete(itemId);
@@ -4195,6 +4201,11 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
             this.syntheticAgentTextByItemId.delete(syntheticEntry[0]);
             return;
           }
+        }
+        // A steer can leave an earlier stream unfinished (#444). Only an
+        // explicit final answer supersedes it. Keep legacy delta recovery (#173).
+        if (item.phase === "final_answer") {
+          this.pendingAgentTextByItemId.clear();
         }
         this.syntheticAgentTextByItemId.delete(itemId);
         this.confirmedAgentTextByItemId.set(itemId, text);

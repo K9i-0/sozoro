@@ -1025,6 +1025,38 @@ describe("CodexProcess (app-server)", () => {
     );
   });
 
+  it.each(["both", "item", "summary"])(
+    "drops stale pre-steer deltas when the final answer arrives via %s (#444)",
+    (source) => {
+      const proc = new CodexProcess("linux");
+      const messages: Array<Record<string, unknown>> = [];
+      proc.on("message", (message) => messages.push(message as Record<string, unknown>));
+      const notify = (method: string, params: Record<string, unknown>) =>
+        (proc as any).handleNotification(method, params);
+      const answer = {
+        id: "B", type: "agentMessage", phase: "final_answer", text: "Done",
+      };
+      notify("turn/started", { turn: { id: "turn-steer" } });
+      notify("item/agentMessage/delta", { itemId: "A", delta: "abc" });
+      notify("item/completed", {
+        item: { id: "follow-up", type: "userMessage", content: [{ type: "text", text: "Continue" }] },
+      });
+      if (source !== "summary") notify("item/completed", { item: answer });
+      notify("turn/completed", {
+        turn: {
+          id: "turn-steer",
+          status: "completed",
+          ...(source !== "item" && { itemsView: "summary", items: [answer] }),
+        },
+      });
+
+      expect(messages.filter((m) => m.type === "assistant")).toMatchObject([
+        { message: { id: "B", content: [{ text: "Done" }] } },
+      ]);
+      expect(messages.find((m) => m.type === "result")).toMatchObject({ result: "Done" });
+    },
+  );
+
   it("keeps canonical item text when the completion summary differs", () => {
     const proc = new CodexProcess("linux");
     const messages: Array<Record<string, unknown>> = [];
