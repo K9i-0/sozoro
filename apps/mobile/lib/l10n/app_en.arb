@@ -1194,6 +1194,8 @@
 
   "showMore": "Show more",
   "showLess": "Show less",
+  "approvalShowFullRequest": "Show full request",
+  "approvalReviewRequired": "Show the full request before approving.",
 
   "authErrorTitle": "Claude login required",
   "authErrorBody": "Claude needs to sign in again on your Mac or PC.",

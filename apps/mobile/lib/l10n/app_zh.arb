@@ -1282,6 +1282,8 @@
 
   "showMore": "显示更多",
   "showLess": "显示更少",
+  "approvalShowFullRequest": "显示完整内容",
+  "approvalReviewRequired": "请先显示完整内容，然后再批准。",
   "sessionStarted": "会话已开始（{model}）",
   "@sessionStarted": {
     "placeholders": {

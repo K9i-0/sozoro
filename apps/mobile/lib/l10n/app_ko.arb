@@ -1140,6 +1140,8 @@
   "tooltipClearDiff": "diff 선택 지우기",
   "showMore": "더 보기",
   "showLess": "접기",
+  "approvalShowFullRequest": "전체 내용 보기",
+  "approvalReviewRequired": "승인하려면 먼저 전체 내용을 표시하세요.",
   "authErrorTitle": "Claude 로그인이 필요합니다",
   "authErrorBody": "연결된 Mac 또는 PC에서 Claude에 다시 로그인하세요.",
   "authErrorPrimaryCommandLabel": "1단계",

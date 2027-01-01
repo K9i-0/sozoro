@@ -5,6 +5,7 @@ import '../models/messages.dart';
 import '../theme/app_theme.dart';
 import '../theme/code_text_style.dart';
 import '../utils/platform_helper.dart';
+import 'approval_review.dart';
 import 'auto_review_escalation_badge.dart';
 import 'collapsible_approval_overlay.dart';
 import 'expandable_summary_text.dart';
@@ -15,7 +16,7 @@ enum PlanApprovalUiMode { claude, codex }
 /// Bottom bar that presents tool-use / plan approval controls.
 ///
 /// Pure presentation — all actions are dispatched via callbacks.
-class ApprovalBar extends StatelessWidget {
+class ApprovalBar extends StatefulWidget {
   final AppColors appColors;
   final PermissionRequestMessage? pendingPermission;
   final bool isPlanApproval;
@@ -36,6 +37,11 @@ class ApprovalBar extends StatelessWidget {
   /// Optional callback to collapse the approval sheet into a compact bar.
   final VoidCallback? onCollapse;
 
+  /// Identifies the request for [reviewController]. Defaults to the id of
+  /// [pendingPermission].
+  final String? toolUseId;
+  final ApprovalReviewController? reviewController;
+
   const ApprovalBar({
     super.key,
     required this.appColors,
@@ -50,17 +56,47 @@ class ApprovalBar extends StatelessWidget {
     this.planApprovalUiMode = PlanApprovalUiMode.claude,
     this.useSessionApprovalLabel = false,
     this.onCollapse,
+    this.toolUseId,
+    this.reviewController,
   });
 
   @override
+  State<ApprovalBar> createState() => _ApprovalBarState();
+}
+
+class _ApprovalBarState extends State<ApprovalBar> {
+  static const _maxFoldedLines = 8;
+
+  final _subjectKey = GlobalKey();
+
+  /// The chat sheet keeps its buttons in view, so a long request would open at
+  /// its end. Start from the first line, and let the user scroll down to them.
+  void _showStart() {
+    final subject = _subjectKey.currentContext;
+    final scrollable = subject == null ? null : Scrollable.maybeOf(subject);
+    if (subject == null || scrollable == null) return;
+    Scrollable.ensureVisible(
+      subject,
+      alignment: axisDirectionIsReversed(scrollable.axisDirection) ? 1 : 0,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ApprovalBar(
+      :appColors,
+      :pendingPermission,
+      :isPlanApproval,
+      :onCollapse,
+      :planApprovalUiMode,
+    ) = widget;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final presentation = pendingPermission?.presentation;
     final l = AppLocalizations.of(context);
     final summary = pendingPermission != null
-        ? (isPlanApproval ? l.planApprovalSummary : pendingPermission!.summary)
+        ? (isPlanApproval ? l.planApprovalSummary : pendingPermission.summary)
         : l.toolApprovalSummary;
     final toolName = isPlanApproval
         ? l.planApproval
@@ -69,6 +105,21 @@ class ApprovalBar extends StatelessWidget {
         ? const <String>[]
         : (presentation?.secondaryDetails ?? const <String>[]);
     final accentColor = isPlanApproval ? cs.primary : appColors.permissionIcon;
+
+    final primaryTarget = isPlanApproval ? null : presentation?.primaryTarget;
+    final summaryStyle = TextStyle(
+      fontSize: 12,
+      color: cs.onSurfaceVariant,
+      height: 1.35,
+    );
+    final detailStyle = TextStyle(
+      fontSize: 11.5,
+      color: cs.onSurfaceVariant,
+      height: 1.35,
+    );
+    final textInset =
+        _ApprovalHeader.leadingWidth +
+        (onCollapse != null ? _ApprovalHeader.actionWidth : 0);
 
     return Container(
       decoration: ShapeDecoration(
@@ -92,51 +143,78 @@ class ApprovalBar extends StatelessWidget {
         top: false,
         child: Padding(
           padding: EdgeInsets.fromLTRB(16, onCollapse != null ? 6 : 12, 16, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (onCollapse != null)
-                ApprovalCollapseGestureRegion(
+          child: ApprovalReviewGate(
+            toolUseId: widget.toolUseId ?? pendingPermission?.toolUseId,
+            permission: pendingPermission,
+            controller: widget.reviewController,
+            // A plan has its own full-screen viewer. Without a target, the
+            // summary is what is being approved.
+            subject: isPlanApproval ? null : primaryTarget ?? summary,
+            subjectStyle: primaryTarget == null
+                ? summaryStyle
+                : _PrimaryTargetCard.styleOf(context),
+            subjectInset:
+                textInset +
+                (primaryTarget == null ? 0 : _PrimaryTargetCard.inset),
+            maxSubjectLines: _maxFoldedLines,
+            details: detailLines,
+            detailStyle: detailStyle,
+            detailInset: textInset,
+            onOpened: _showStart,
+            builder: (context, review) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onCollapse != null)
+                  ApprovalCollapseGestureRegion(
+                    onCollapse: onCollapse,
+                    child: const ApprovalSheetDragHandle(),
+                  ),
+                _ApprovalHeader(
+                  appColors: appColors,
+                  accentColor: accentColor,
+                  surfaceColor: cs.surfaceContainerHigh,
+                  isPlanApproval: isPlanApproval,
+                  toolName: toolName,
+                  summary: summary,
+                  summaryStyle: summaryStyle,
+                  primaryTarget: primaryTarget,
+                  detailLines: detailLines,
+                  detailStyle: detailStyle,
+                  review: review,
+                  maxFoldedLines: _maxFoldedLines,
+                  subjectKey: _subjectKey,
+                  autoReview: isPlanApproval
+                      ? null
+                      : pendingPermission?.autoReview,
+                  onViewPlan: widget.onViewPlan,
                   onCollapse: onCollapse,
-                  child: const ApprovalSheetDragHandle(),
                 ),
-              _ApprovalHeader(
-                appColors: appColors,
-                accentColor: accentColor,
-                surfaceColor: cs.surfaceContainerHigh,
-                isPlanApproval: isPlanApproval,
-                toolName: toolName,
-                summary: summary,
-                primaryTarget: presentation?.primaryTarget,
-                detailLines: detailLines,
-                autoReview: isPlanApproval
-                    ? null
-                    : pendingPermission?.autoReview,
-                onViewPlan: onViewPlan,
-                onCollapse: onCollapse,
-              ),
-              if (isPlanApproval &&
-                  planApprovalUiMode == PlanApprovalUiMode.claude) ...[
-                const SizedBox(height: 12),
-                _KeepPlanningCard(
-                  planFeedbackController: planFeedbackController,
-                  onReject: onReject,
+                if (isPlanApproval &&
+                    planApprovalUiMode == PlanApprovalUiMode.claude) ...[
+                  const SizedBox(height: 12),
+                  _KeepPlanningCard(
+                    planFeedbackController: widget.planFeedbackController,
+                    onReject: widget.onReject,
+                  ),
+                  const SizedBox(height: 10),
+                ] else
+                  const SizedBox(height: 12),
+                ApprovalReviewHint(review: review),
+                _ApprovalButtons(
+                  pendingPermission: pendingPermission,
+                  isPlanApproval: isPlanApproval,
+                  planApprovalUiMode: planApprovalUiMode,
+                  useSessionApprovalLabel: widget.useSessionApprovalLabel,
+                  onApprove: review.canApprove ? widget.onApprove : null,
+                  onReject: widget.onReject,
+                  onApproveAlways: review.canApprove
+                      ? widget.onApproveAlways
+                      : null,
+                  onApproveClearContext: widget.onApproveClearContext,
                 ),
-                const SizedBox(height: 10),
-              ] else
-                const SizedBox(height: 12),
-              _ApprovalButtons(
-                pendingPermission: pendingPermission,
-                isPlanApproval: isPlanApproval,
-                planApprovalUiMode: planApprovalUiMode,
-                useSessionApprovalLabel: useSessionApprovalLabel,
-                onApprove: onApprove,
-                onReject: onReject,
-                onApproveAlways: onApproveAlways,
-                onApproveClearContext: onApproveClearContext,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -145,6 +223,12 @@ class ApprovalBar extends StatelessWidget {
 }
 
 class _ApprovalHeader extends StatelessWidget {
+  /// Width of the icon and its gap.
+  static const double leadingWidth = 38;
+
+  /// Width of one trailing icon button.
+  static const double actionWidth = 36;
+
   final AppColors appColors;
   final Color accentColor;
   final Color surfaceColor;
@@ -153,6 +237,10 @@ class _ApprovalHeader extends StatelessWidget {
   final String summary;
   final String? primaryTarget;
   final List<String> detailLines;
+  final TextStyle summaryStyle, detailStyle;
+  final ApprovalReview review;
+  final int maxFoldedLines;
+  final Key subjectKey;
   final PermissionAutoReview? autoReview;
   final VoidCallback? onViewPlan;
   final VoidCallback? onCollapse;
@@ -166,6 +254,11 @@ class _ApprovalHeader extends StatelessWidget {
     required this.summary,
     required this.primaryTarget,
     required this.detailLines,
+    required this.summaryStyle,
+    required this.detailStyle,
+    required this.review,
+    required this.maxFoldedLines,
+    required this.subjectKey,
     this.autoReview,
     this.onViewPlan,
     this.onCollapse,
@@ -240,44 +333,44 @@ class _ApprovalHeader extends StatelessWidget {
                           ),
                         ],
                         const SizedBox(height: 2),
-                        ExpandableSummaryText(
-                          text: summary,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: cs.onSurfaceVariant,
-                            height: 1.35,
+                        if (isPlanApproval || primaryTargetText != null)
+                          ExpandableSummaryText(
+                            text: summary,
+                            style: summaryStyle,
+                            maxLines: 2,
+                            backgroundColor: surfaceColor,
+                          )
+                        else
+                          Text(
+                            summary,
+                            key: subjectKey,
+                            style: summaryStyle,
+                            maxLines: review.isFolded ? maxFoldedLines : null,
+                            overflow: review.isFolded
+                                ? TextOverflow.ellipsis
+                                : null,
                           ),
-                          maxLines: 2,
-                          backgroundColor: surfaceColor,
-                        ),
-                        if (!isPlanApproval && primaryTargetText != null) ...[
+                        if (primaryTargetText != null) ...[
                           const SizedBox(height: 10),
                           _PrimaryTargetCard(
+                            key: subjectKey,
                             text: primaryTargetText,
+                            maxLines: review.isFolded ? maxFoldedLines : null,
                             appColors: appColors,
                           ),
                         ],
                         if (detailLines.isNotEmpty) ...[
                           const SizedBox(height: 8),
-                          ...detailLines.map(
-                            (line) => Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
-                              child: Text(
-                                line,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: cs.onSurfaceVariant,
-                                  height: 1.35,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
+                          ApprovalDetailLines(
+                            lines: detailLines,
+                            style: detailStyle,
+                            review: review,
                           ),
                         ],
                       ],
                     ),
                   ),
+                  ApprovalReviewToggle(review: review),
                 ],
               ),
             ),
@@ -300,17 +393,32 @@ class _ApprovalHeader extends StatelessWidget {
 }
 
 class _PrimaryTargetCard extends StatelessWidget {
+  /// Horizontal padding and border around the text.
+  static const double inset = 26;
+
+  static TextStyle styleOf(BuildContext context) => codeTextSettingsOf(context)
+      .style(
+        fontSize: 12,
+        color: Theme.of(context).colorScheme.onSurface,
+        height: 1.45,
+      );
+
   final String text;
+  final int? maxLines;
   final AppColors appColors;
 
-  const _PrimaryTargetCard({required this.text, required this.appColors});
+  const _PrimaryTargetCard({
+    super.key,
+    required this.text,
+    required this.maxLines,
+    required this.appColors,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final codeSettings = codeTextSettingsOf(context);
 
     return Container(
       width: double.infinity,
@@ -323,18 +431,12 @@ class _PrimaryTargetCard extends StatelessWidget {
           width: 1,
         ),
       ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 160),
-        child: SingleChildScrollView(
-          child: Text(
-            text,
-            style: codeSettings.style(
-              fontSize: 12,
-              color: cs.onSurface,
-              height: 1.45,
-            ),
-          ),
-        ),
+      child: Text(
+        text,
+        style: styleOf(context),
+        // Only a folded request sets this, and it cannot be approved yet.
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
       ),
     );
   }
@@ -450,9 +552,9 @@ class _ApprovalButtons extends StatelessWidget {
   final bool isPlanApproval;
   final PlanApprovalUiMode planApprovalUiMode;
   final bool useSessionApprovalLabel;
-  final VoidCallback onApprove;
+  final VoidCallback? onApprove;
   final VoidCallback onReject;
-  final VoidCallback onApproveAlways;
+  final VoidCallback? onApproveAlways;
   final VoidCallback? onApproveClearContext;
 
   const _ApprovalButtons({

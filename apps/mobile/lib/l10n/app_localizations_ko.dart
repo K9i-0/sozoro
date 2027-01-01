@@ -3105,6 +3105,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get showLess => '접기';
 
   @override
+  String get approvalShowFullRequest => '전체 내용 보기';
+
+  @override
+  String get approvalReviewRequired => '승인하려면 먼저 전체 내용을 표시하세요.';
+
+  @override
   String get authErrorTitle => 'Claude 로그인이 필요합니다';
 
   @override

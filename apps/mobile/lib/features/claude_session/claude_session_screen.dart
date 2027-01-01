@@ -1,3 +1,4 @@
+import '../../widgets/approval_review.dart';
 import '../../widgets/shortcut_tooltip.dart';
 import '../bots/bot_calls.dart';
 import '../chat_session/widgets/lite_mode_controls.dart';
@@ -944,6 +945,8 @@ class _ChatScreenBody extends HookWidget {
         activeApprovalId != null &&
         collapsedApprovalId.value == activeApprovalId;
 
+    final approvalReview = useMemoized(ApprovalReviewController.new);
+
     void collapseApproval() {
       FocusScope.of(context).unfocus();
       collapsedApprovalId.value = activeApprovalId;
@@ -1016,7 +1019,9 @@ class _ChatScreenBody extends HookWidget {
             showPermissionModeMenu(context, cubit);
           },
           onApproveToolUse: () {
-            if (!isApprovalCollapsed && pendingToolUseId != null) {
+            if (!isApprovalCollapsed &&
+                pendingToolUseId != null &&
+                approvalReview.canApprove(pendingToolUseId)) {
               approveToolUse();
             }
           },
@@ -1492,6 +1497,7 @@ class _ChatScreenBody extends HookWidget {
                               // all last for the session only.
                               useSessionApprovalLabel: true,
                               planFeedbackController: planFeedbackController,
+                              reviewController: approvalReview,
                               onApprove: approveToolUse,
                               onReject: rejectToolUse,
                               onApproveAlways: approveAlwaysToolUse,
