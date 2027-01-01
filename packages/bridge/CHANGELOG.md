@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.180.0] - 2027-01-02
+
+### Added
+
+- Schedule a local Bridge restart with `sozoro-bridge restart --when-idle`. The Bridge waits for five seconds of inactivity. Check pending work with `restart --status` or cancel with `restart --cancel`. Adding `--max-wait <minutes>` forces a restart at the deadline even if work is still running. Thanks to @dagoltz (#448).
+
 ## [1.179.0] - 2027-01-01
 
 ### Added
