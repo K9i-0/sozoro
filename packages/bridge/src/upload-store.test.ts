@@ -352,12 +352,15 @@ describe("UploadStore", () => {
     });
 
     const active = beginPut(store, first.url, 1);
+    expect(store.activeCount).toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const rejected = await put(store, second.url, Buffer.from("b"));
     expect(rejected.statusCode).toBe(429);
 
     active.request.end(Buffer.from("a"));
     expect((await active.response).statusCode).toBe(201);
+    // An upload that nobody continues is not active.
+    expect(store.activeCount).toBe(0);
   });
 
   it("extends the body deadline only for an active issued capability", async () => {

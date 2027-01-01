@@ -1,6 +1,6 @@
 /** What keeps the Bridge from restarting without an interruption. */
 export interface BridgeWork {
-  /** Sessions with a running turn. */
+  /** Sessions with a running turn, or a goal that starts the next one. */
   working: number;
   /** Sessions that wait for an approval or an answer of the user. */
   waitingForUser: number;
@@ -8,6 +8,8 @@ export interface BridgeWork {
   pendingMessages: number;
   /** Idle sessions with background tasks. */
   backgroundTasks: number;
+  /** Requests of an app that must not stop halfway, and file uploads. */
+  requests: number;
   /** Bots that are answering, in a call or running a script. */
   bots: number;
   /** Terminals with a running shell. */
@@ -26,6 +28,7 @@ export const NO_WORK: Readonly<BridgeWork> = {
   waitingForUser: 0,
   pendingMessages: 0,
   backgroundTasks: 0,
+  requests: 0,
   bots: 0,
   terminals: 0,
 };

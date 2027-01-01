@@ -195,6 +195,9 @@ vi.mock("./session.js", async (importOriginal) => ({
     hasPendingMessages(): boolean {
       return false;
     }
+    countWork() {
+      return {};
+    }
 
     async prepareWorktree(_projectPath: string, worktreeOptions?: unknown) {
       return worktreeOptions;
@@ -6614,6 +6617,30 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it("counts a request that starts work until it has ended", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const ws = Object.assign(new EventEmitter(), {
+      readyState: OPEN_STATE,
+      send: vi.fn(),
+    }) as any;
+    let end = () => {};
+    vi.spyOn(bridge, "handleClientMessage").mockImplementation(
+      () => new Promise<void>((resolve) => { end = resolve; }),
+    );
+    (bridge as any).handleConnection(ws);
+    const receive = (message: object) =>
+      ws.emit("message", Buffer.from(JSON.stringify(message)));
+
+    receive({ type: "list_sessions" });
+    expect(bridge.countWork().requests).toBe(0);
+    receive({ type: "start", projectPath: "/tmp/project-a" });
+    expect(bridge.countWork().requests).toBe(1);
+    end();
+    await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
+
+    bridge.close();
+  });
+
   it("times out a stalled resume and releases its waiters", async () => {
     vi.useFakeTimers();
     try {
@@ -6633,9 +6660,11 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         },
         ws,
       );
+      expect(bridge.countWork().requests).toBe(1);
       await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
 
       expect((bridge as any).resumeOperations.size).toBe(0);
+      expect(bridge.countWork().requests).toBe(0);
       expect(
         ws.send.mock.calls
           .map((call: unknown[]) => JSON.parse(call[0] as string))

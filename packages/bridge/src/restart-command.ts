@@ -14,6 +14,7 @@ const LABELS: Record<keyof BridgeWork, [one: string, many: string]> = {
   waitingForUser: ["agent waits for you", "agents wait for you"],
   pendingMessages: ["chat has a pending message", "chats have pending messages"],
   backgroundTasks: ["chat has background tasks", "chats have background tasks"],
+  requests: ["request of the app is in progress", "requests of the app are in progress"],
   bots: ["bot task is running", "bot tasks are running"],
   terminals: ["terminal is open", "terminals are open"],
 };

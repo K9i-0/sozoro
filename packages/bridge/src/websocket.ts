@@ -521,6 +521,34 @@ interface DeltaTextChunk {
   charCount: number;
 }
 
+/**
+ * Requests that start work or change files. Resumed sessions are counted by
+ * their own list, and input by its session.
+ */
+const FINISH_BEFORE_RESTART: ReadonlySet<ClientMessage["type"]> = new Set([
+  "start",
+  "fork",
+  "rewind",
+  "edit_message",
+  "handoff_session",
+  "bootstrap_project",
+  "create_project",
+  "initialize_git",
+  "remove_worktree",
+  "write_file",
+  "git_commit",
+  "git_push",
+  "git_fetch",
+  "git_pull",
+  "git_create_branch",
+  "git_checkout_branch",
+  "git_stage",
+  "git_unstage",
+  "git_unstage_hunks",
+  "git_revert_file",
+  "git_revert_hunks",
+]);
+
 export class BridgeWebSocketServer {
 
   private wss: WebSocketServer;
@@ -708,6 +736,7 @@ export class BridgeWebSocketServer {
     Map<string, InputClientMessage[]>
   >();
   private resumeOperations = new Map<string, ResumeOperation>();
+  private unfinishedRequests = 0;
 
   constructor(options: BridgeServerOptions) {
     const { detectAcpProvider, detectAntigravity } = options;
@@ -1550,9 +1579,23 @@ export class BridgeWebSocketServer {
     const shells = this.terminalManager.liveCountsByCwd().values();
     return {
       ...this.sessionManager.countWork(),
+      requests:
+        this.unfinishedRequests +
+        [...this.resumeOperations.values()].filter((op) => !op.completed).length +
+        (this.uploadStore?.activeCount ?? 0),
       bots: this.bots.workCount,
       terminals: [...shells].reduce((sum, count) => sum + count, 0),
     };
+  }
+
+  /** Counts the work in {@link countWork} until it has ended. */
+  async finishBeforeRestart<T>(work: Promise<T>): Promise<T> {
+    this.unfinishedRequests++;
+    try {
+      return await work;
+    } finally {
+      this.unfinishedRequests--;
+    }
   }
 
   /** Return session count for /health endpoint. */
@@ -1640,7 +1683,11 @@ export class BridgeWebSocketServer {
       }
 
       console.log(`[ws] Received: ${msg.type}`);
-      this.handleClientMessage(msg, ws).catch((err: unknown) => {
+      const handled = this.handleClientMessage(msg, ws);
+      (FINISH_BEFORE_RESTART.has(msg.type)
+        ? this.finishBeforeRestart(handled)
+        : handled
+      ).catch((err: unknown) => {
         this.reportClientMessageFailure(ws, msg, err);
       });
     });

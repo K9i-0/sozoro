@@ -271,6 +271,11 @@ export class UploadStore {
     return true;
   }
 
+  /** Uploads that are being prepared, received or saved. */
+  get activeCount(): number {
+    return this.pendingRegistrations + this.activeReceives + this.finalizations.size;
+  }
+
   async finalize(token: string, expectedSha256: string): Promise<UploadResult> {
     if (this.disposed) {
       throw new UploadStoreError(

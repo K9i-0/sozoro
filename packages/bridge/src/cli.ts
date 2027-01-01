@@ -11,6 +11,8 @@ function startupErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+const RESTART_FLAGS = new Set(["port", "when-idle", "max-wait", "status", "cancel"]);
+
 const args = process.argv.slice(2);
 const parsed = parseCliArgs(args);
 
@@ -142,6 +144,16 @@ if (parsed.helpRequested) {
     });
 } else if (parsed.command === "restart") {
   // Like qr: only talks to the Bridge on 127.0.0.1.
+  // A mistyped --when-idle must not restart the Bridge at once.
+  const unknown =
+    parsed.args[0] ??
+    [...parsed.flags.keys()]
+      .filter((name) => !RESTART_FLAGS.has(name))
+      .map((name) => `--${name}`)[0];
+  if (unknown !== undefined) {
+    console.error(`ERROR: Unknown option for restart: ${unknown}`);
+    process.exit(1);
+  }
   Promise.all([import("./restart-command.js"), import("./bridge-port.js")])
     .then(([{ runRestartCommand }, { parseBridgePort }]) =>
       runRestartCommand(parseBridgePort(parseFlag(parsed, "port")), {

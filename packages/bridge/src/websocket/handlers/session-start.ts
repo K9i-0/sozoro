@@ -829,7 +829,7 @@ export async function handleStart(
       }
       if (msg.initialPrompt?.trim()) {
         const initialPrompt = msg.initialPrompt;
-        void (internal.rawInitialPrompt
+        void server.finishBeforeRestart((internal.rawInitialPrompt
           ? Promise.resolve({ text: initialPrompt, skills: [] })
           : prepareInitialPrompt(
               server,
@@ -853,7 +853,7 @@ export async function handleStart(
               ws,
               true,
             ),
-          )
+          ))
           .catch((error) => {
             server.send(ws, { type: "error", sessionId, message: `Failed to send initial project request: ${(error as Error).message}` });
           });

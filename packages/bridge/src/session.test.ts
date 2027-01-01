@@ -1152,6 +1152,16 @@ describe("SessionManager codex path", () => {
       session.queuedInput = undefined;
       proc.getRecoveryState.mockReturnValue({ phase: "waiting" });
       expect(counts()).toEqual({ ...none, pendingMessages: 1 });
+      proc.getRecoveryState.mockReturnValue({ phase: "off" });
+      // Codex goes on with an active goal between two turns.
+      proc.isRunning = true;
+      session.codexGoal = { status: "active" } as never;
+      expect(counts()).toEqual({ ...none, working: 1 });
+      session.codexGoal = { status: "paused" } as never;
+      expect(counts()).toEqual(none);
+      session.codexGoal = { status: "active" } as never;
+      proc.isRunning = false;
+      expect(counts()).toEqual(none);
     });
 
     it("only allows auto-close after a successful worker turn without later input or pending work", () => {
