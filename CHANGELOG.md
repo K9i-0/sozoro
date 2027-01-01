@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.261.1] - 2027-01-01
+
+### Fixed
+
+- Reopening a chat now shows cached messages immediately and checks them against the Bridge, including after another device rewinds the conversation (#446).
+- Chats waiting for history show a loading indicator after 250 ms and no longer offer to start from an issue or PR prematurely.
+
+### Changed
+
+- Limit inactive chat histories to 50 sessions, with estimated limits of 64 MiB overall and 8 MiB per chat. Memory pressure clears inactive histories.
+
 ## [1.261.0] - 2027-01-01
 
 ### Added
