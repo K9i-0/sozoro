@@ -8,6 +8,8 @@ export interface BridgeWork {
   pendingMessages: number;
   /** Idle sessions with background tasks. */
   backgroundTasks: number;
+  /** Idle sessions that go on by themselves later (a self-paced `/loop`). */
+  wakeUps: number;
   /** Requests of an app that must not stop halfway, and file uploads. */
   requests: number;
   /** Bots that are answering, in a call or running a script. */
@@ -28,6 +30,7 @@ export const NO_WORK: Readonly<BridgeWork> = {
   waitingForUser: 0,
   pendingMessages: 0,
   backgroundTasks: 0,
+  wakeUps: 0,
   requests: 0,
   bots: 0,
   terminals: 0,

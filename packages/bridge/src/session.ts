@@ -2054,7 +2054,7 @@ export class SessionManager {
 
   /** What a restart of the Bridge would interrupt in the sessions. */
   countWork(): Omit<BridgeWork, "requests" | "bots" | "terminals"> {
-    const counts = { working: 0, waitingForUser: 0, pendingMessages: 0, backgroundTasks: 0 };
+    const counts = { working: 0, waitingForUser: 0, pendingMessages: 0, backgroundTasks: 0, wakeUps: 0 };
     for (const session of this.sessions.values()) {
       if (
         session.status === "waiting_approval" ||
@@ -2081,6 +2081,8 @@ export class SessionManager {
       } else if (session.backgroundTasks?.length && session.process.isRunning) {
         // The list stays when the process ends, but its tasks do not.
         counts.backgroundTasks++;
+      } else if (session.process instanceof SdkProcess && session.process.waitsForWakeUp) {
+        counts.wakeUps++;
       }
     }
     return counts;

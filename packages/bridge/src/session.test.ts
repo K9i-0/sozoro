@@ -1131,7 +1131,7 @@ describe("SessionManager codex path", () => {
       const id = manager.create("/tmp/work", undefined, undefined, undefined, "codex");
       const proc = codexInstances[0];
       const session = manager.get(id)!;
-      const none = { working: 0, waitingForUser: 0, pendingMessages: 0, backgroundTasks: 0 };
+      const none = { working: 0, waitingForUser: 0, pendingMessages: 0, backgroundTasks: 0, wakeUps: 0 };
       const counts = () => manager.countWork();
       proc.isRunning = true;
       proc.emit("status", "running");
@@ -1165,6 +1165,13 @@ describe("SessionManager codex path", () => {
       session.codexGoal = { status: "active" } as never;
       proc.isRunning = false;
       expect(counts()).toEqual(none);
+
+      manager.create("/tmp/loop");
+      const claude = sdkInstances[0] as unknown as EventEmitter & { waitsForWakeUp: boolean };
+      claude.emit("status", "idle");
+      expect(counts()).toEqual(none);
+      claude.waitsForWakeUp = true;
+      expect(counts()).toEqual({ ...none, wakeUps: 1 });
     });
 
     it("only allows auto-close after a successful worker turn without later input or pending work", () => {

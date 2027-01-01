@@ -3735,6 +3735,50 @@ describe("Claude background tasks", () => {
   });
 });
 
+describe("Claude wake-ups", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it("waits for a one-time wake-up until its time is over", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    mockSdkQuery.mockReset().mockReturnValue({
+      async *[Symbol.asyncIterator]() {
+        await new Promise(() => {});
+      },
+      close: () => {},
+      supportedCommands: vi.fn().mockResolvedValue([]),
+      initializationResult: vi.fn().mockResolvedValue({ models: [] }),
+    });
+    const proc = new SdkProcess();
+    proc.start("/tmp/project");
+    const [{ hooks: [stop] }] = mockSdkQuery.mock.lastCall![0].options.hooks.Stop;
+    const stopped = async (session_crons?: unknown) => {
+      expect(await stop({ hook_event_name: "Stop", session_crons })).toEqual({ continue: true });
+      return proc.waitsForWakeUp;
+    };
+    const cron = { id: "a", schedule: "5 9 * * *", prompt: "/loop check" };
+
+    expect(proc.waitsForWakeUp).toBe(false);
+    // Claude Code goes on with recurring ones after a resume.
+    expect(await stopped([{ ...cron, recurring: true }])).toBe(false);
+    expect(await stopped([{ ...cron, recurring: false }])).toBe(true);
+    expect(await stopped(undefined)).toBe(false);
+    expect(await stopped([{ ...cron, recurring: false, next_fire_at: Date.now() + 60_000 }])).toBe(true);
+    vi.advanceTimersByTime(100_000);
+    expect(proc.waitsForWakeUp).toBe(true);
+    vi.advanceTimersByTime(20_000);
+    expect(proc.waitsForWakeUp).toBe(false);
+
+    await stopped([{ ...cron, recurring: false }]);
+    proc.stop();
+    expect(proc.waitsForWakeUp).toBe(false);
+  });
+});
+
 describe("SdkProcess pending permission cleanup", () => {
   const startPending = (proc: SdkProcess, toolUseId: string) =>
     (proc as any).waitForPermission(
