@@ -1,3 +1,5 @@
+import { OpenSessions } from "./open-sessions.js";
+import { handleResumeSession } from "./websocket/handlers/session-resume.js";
 import { createServer } from "node:http";
 import { getAntigravityConfig } from "./antigravity-process.js";
 import { acpProvider } from "./acp-provider-registry.js";
@@ -466,11 +468,16 @@ export async function startServer() {
     ),
   });
 
+  const openSessions = OpenSessions.forPort(PORT);
   let shuttingDown = false;
   async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log("\n[bridge] Shutting down gracefully...");
+    if (wsServer) {
+      if (wsServer.onSessionListChanged) openSessions.save(wsServer.sessionManager);
+      wsServer.onSessionListChanged = undefined;
+    }
     wsServer?.close();
     await uploadStore.dispose();
     httpServer.close();
@@ -510,6 +517,13 @@ export async function startServer() {
 
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
+  const server = wsServer;
+  // Keep the previous snapshot intact until all startup resumes have settled.
+  void openSessions.restore((request) => handleResumeSession(server, request)).then(() => {
+    if (shuttingDown) return;
+    server.onSessionListChanged = (sessions) => openSessions.save(server.sessionManager, sessions);
+    openSessions.save(server.sessionManager);
+  });
 }
 
 // Auto-start when executed directly (node dist/index.js, tsx src/index.ts)

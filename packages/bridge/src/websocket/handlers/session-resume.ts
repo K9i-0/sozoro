@@ -54,10 +54,19 @@ import {
 export async function handleResumeSession(
   server: BridgeWebSocketServer,
   msg: Extract<ClientMessage, { type: "resume_session" }>,
-  ws: WebSocket,
+  ws?: WebSocket,
 ): Promise<void> {
   const resumeStartedAt = Date.now();
   const provider = msg.provider ?? "claude";
+  if (!ws) {
+    // Startup must never recreate deleted worktrees or start a second writer
+    // if a client already opened this conversation while it was queued.
+    const mapping = server.worktreeStore.get(msg.sessionId);
+    if (mapping && !worktreeExists(mapping.worktreePath)) return;
+    if (server.sessionManager.list().some(
+      (s) => s.provider === provider && s.claudeSessionId === msg.sessionId,
+    )) return;
+  }
   const tierError = provider === "codex"
     ? codexServiceTierError(server, msg.model, msg.serviceTier) : undefined;
   if (tierError) {
@@ -742,7 +751,7 @@ export async function handleResumeSession(
   let historyLoadMs = 0;
   let historyLoaded = false;
   let sessionCreateMs = 0;
-  getSessionHistory(claudeSessionId)
+  const loading = getSessionHistory(claudeSessionId)
     .then(async (pastMessages) => {
       historyLoadMs = Date.now() - historyStartedAt;
       historyLoaded = true;
@@ -829,7 +838,7 @@ export async function handleResumeSession(
           return;
         }
         server.broadcastSessionList();
-        if (autoFallbackUsed) {
+        if (ws && autoFallbackUsed) {
           sendTip(
             server,
             ws,
@@ -851,7 +860,7 @@ export async function handleResumeSession(
           }),
         );
       };
-      void loadAndSetSessionName(
+      await loadAndSetSessionName(
         createdSession,
         "claude",
         resumeProjectPath,
@@ -893,4 +902,6 @@ export async function handleResumeSession(
         `Failed to load session history: ${err}`,
       );
     });
+  // Client input may arrive while history loads. Startup limits concurrent loads.
+  if (!ws) await loading;
 }

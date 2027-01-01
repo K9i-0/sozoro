@@ -1,3 +1,4 @@
+import { handleResumeSession } from "./websocket/handlers/session-resume.js";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -6325,6 +6326,27 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       );
       bridge.close();
     });
+  });
+
+  it("restores Claude history without a connected client or a new turn", async () => {
+    const history = [{ type: "user", message: { role: "user", content: "previous" } }];
+    getSessionHistoryMock.mockResolvedValueOnce(history);
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    try {
+      await handleResumeSession(bridge, {
+        type: "resume_session",
+        provider: "claude",
+        sessionId: "open-before-restart",
+        projectPath: "/tmp/project-a",
+      });
+      expect(bridge.sessionManager.get("s-1")).toMatchObject({
+        claudeSessionId: "open-before-restart",
+        pastMessages: history,
+        status: "idle",
+      });
+    } finally {
+      bridge.close();
+    }
   });
 
   it("queues input addressed to a Claude session while resume history loads", async () => {

@@ -24,6 +24,7 @@ import {
   SessionManager,
   type HistoryEntry,
   type SessionInfo,
+  type SessionSummary,
 } from "./session.js";
 import {
   SdkProcess,
@@ -2360,7 +2361,7 @@ export class BridgeWebSocketServer {
   }
 
   beginResumeOperation(params: {
-    ws: WebSocket;
+    ws: WebSocket | undefined;
     provider: Provider;
     sourceSessionId: string;
     projectPath: string;
@@ -2416,11 +2417,12 @@ export class BridgeWebSocketServer {
         : {}),
     });
 
-    if (provider === "claude") {
+    if (ws && provider === "claude") {
       this.ensurePendingClaudeResume(ws, sourceSessionId);
     }
 
     if (operation) {
+      if (!ws) return { key, operationId: operation.id, isOwner: false };
       if (operation.completed) {
         this.send(ws, operation.completed.message);
         this.flushPendingClaudeResumeInputs(
@@ -2442,7 +2444,7 @@ export class BridgeWebSocketServer {
       projectPath,
       resumeRequestId: request.resumeRequestId,
       fingerprint,
-      waiters: new Set([ws]),
+      waiters: new Set(ws ? [ws] : []),
     };
     const timeout = setTimeout(() => {
       this.failResumeOperation(
@@ -2535,7 +2537,7 @@ export class BridgeWebSocketServer {
   }
 
   sendResumeFailed(
-    ws: WebSocket,
+    ws: WebSocket | undefined,
     resume: {
       provider: Provider;
       sourceSessionId: string;
@@ -2749,7 +2751,7 @@ export class BridgeWebSocketServer {
     return true;
   }
 
-  private sessionListMessage(): Extract<ServerMessage, { type: "session_list" }> {
+  private sessionListMessage(sessions = runtimeSessionsWithWorkspaces(this)): Extract<ServerMessage, { type: "session_list" }> {
     pruneDebugEvents(this);
     // Never spawn a probe on the hot path. An explicit catalog request fills the cache.
     const providerCatalogs: Partial<Record<Provider, AcpCatalog>> = {};
@@ -2759,7 +2761,7 @@ export class BridgeWebSocketServer {
     }
     return {
       type: "session_list",
-      sessions: runtimeSessionsWithWorkspaces(this),
+      sessions,
       ...(Object.keys(providerCatalogs).length > 0 ? { providerCatalogs } : {}),
       ...(providerCatalogs.antigravity ? { antigravityCatalog: providerCatalogs.antigravity } : {}),
       allowedDirs: this.allowedDirs,
@@ -2786,9 +2788,13 @@ export class BridgeWebSocketServer {
     this.send(ws, this.sessionListMessage());
   }
 
+  onSessionListChanged?: (sessions: SessionSummary[]) => void;
+
   /** Broadcast session list to all connected clients. */
   broadcastSessionList(): void {
-    this.broadcast(this.sessionListMessage());
+    const sessions = runtimeSessionsWithWorkspaces(this);
+    this.onSessionListChanged?.(sessions);
+    this.broadcast(this.sessionListMessage(sessions));
   }
 
   broadcastSessionMessage(
@@ -3870,9 +3876,13 @@ export class BridgeWebSocketServer {
   }
 
   send(
-    ws: WebSocket,
+    ws: WebSocket | undefined,
     msg: ServerMessage | Record<string, unknown>,
   ): void {
+    if (!ws) {
+      if (msg.type === "error") console.warn("[bridge] Session restore failed:", msg.message);
+      return;
+    }
     const compatibleMsg = this.prepareServerMessageForClient(ws, msg);
     if (!compatibleMsg) return;
     const sessionId = extractSessionIdFromServerMessage(compatibleMsg);
