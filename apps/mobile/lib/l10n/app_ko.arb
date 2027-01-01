@@ -217,7 +217,7 @@
   "machineErrorBridgeNotFound": "Mac 또는 PC를 찾을 수 없습니다. Bridge가 실행 중인지, 같은 네트워크 또는 VPN에 연결되어 있는지 확인하세요.",
   "machineErrorSecureConnectionUnavailable": "보안 연결을 설정할 수 없습니다. TLS를 확인하거나 필요한 경우에만 명시적으로 표준(WS)을 선택하세요.",
   "machineAutomaticWsApiKeyWarningTitle": "표준 연결(WS)이 감지되었습니다",
-  "machineAutomaticWsApiKeyWarningBody": "이 Mac 또는 PC는 암호화되지 않은 WS로 발견되었습니다. API 키가 전송 암호화 없이 전송됩니다. 신뢰할 수 있는 로컬 네트워크 또는 VPN에서만 계속하세요.",
+  "machineAutomaticWsApiKeyWarningBody": "이 WS 연결은 암호화되지 않습니다. 네트워크에서 대화와 코드가 노출되거나 변조될 수 있습니다. 이전 버전의 Bridge에는 API 키도 평문으로 전송됩니다. 신뢰할 수 있는 네트워크 또는 VPN에서만 계속하세요.",
   "machineAutomaticWsApiKeyWarningConnect": "WS로 연결",
   "externalConnectTitle": "이 Mac / PC에 연결할까요?",
   "externalConnectFromLink": "Sozoro 외부에서 열린 링크가 아래 주소로 연결하도록 요청하고 있습니다. 직접 연 링크이고 출처를 신뢰할 수 있는 경우에만 계속하세요.",

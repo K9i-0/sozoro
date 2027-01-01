@@ -245,7 +245,7 @@
   "machineErrorBridgeNotFound": "Mac or PC not found. Check that the Bridge is running and that you are on the same network or VPN",
   "machineErrorSecureConnectionUnavailable": "A secure connection could not be established. Check TLS, or explicitly choose Standard (WS) if intended.",
   "machineAutomaticWsApiKeyWarningTitle": "Standard connection detected",
-  "machineAutomaticWsApiKeyWarningBody": "This Mac or PC was found over unencrypted WS. The API key will be sent without transport encryption. Continue only on a trusted local network or VPN.",
+  "machineAutomaticWsApiKeyWarningBody": "This WS connection is unencrypted. Others on the network may see or modify your chats and code. Older Bridges may also receive the API key in plain text. Continue only on a trusted network or VPN.",
   "machineAutomaticWsApiKeyWarningConnect": "Connect with WS",
   "externalConnectTitle": "Connect to this Mac or PC?",
   "externalConnectFromLink": "A link opened from outside Sozoro asks this app to connect to the address below. Continue only if you opened the link yourself and trust where it came from.",

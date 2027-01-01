@@ -116,11 +116,13 @@ answered a challenge, the app remembers it and refuses to send the key there
 again until the user enters a key for it by hand. Going back to an older
 Bridge therefore requires entering the key once.
 
-### Release order
+### Transition from older apps
 
-Older apps cannot read the one-time QR code, which is what the new Bridge
-shows by default. Publish the app on both stores first, then release the
-Bridge, as in [bridge-auth-required.md](../bridge-auth-required.md) step 3.
+The Bridge ships first so the new app can check for the correct Bridge
+version. Saved connections continue to work. Until the app update is
+available, use `npx sozoro-bridge@1 qr --link` and enter the key separately
+on older devices. Only `npx sozoro-bridge@1 qr --show-api-key` displays the
+key. Keep that terminal private.
 
 ## What plain ws still does not protect
 

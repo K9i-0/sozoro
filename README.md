@@ -32,7 +32,9 @@ Your phone connects straight to your Mac or PC, and session traffic never passes
 npx sozoro-bridge@latest
 ```
 
-4. Install Sozoro on your phone and scan the QR code shown by the Bridge Server.
+4. Install Sozoro on your phone and scan the one-time QR code **inside Sozoro**.
+   For an older app, use `npx sozoro-bridge@1 qr --link` and enter the API key separately.
+   Run `npx sozoro-bridge@1 qr --show-api-key` in a private terminal to see the key.
 5. Pick a project, choose Codex, Claude, Antigravity or GitHub Copilot, and start coding from the app.
    Copilot is off until you turn it on in **Settings > Agents > Enabled agents**.
 

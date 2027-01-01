@@ -232,7 +232,7 @@
   "machineErrorBridgeNotFound": "Mac / PC が見つかりません。Bridge が起動しているか、同じネットワークまたは VPN に接続しているか確認してください",
   "machineErrorSecureConnectionUnavailable": "セキュア接続を確立できません。TLSの設定を確認するか、意図する場合のみ「標準（WS）」を選択してください",
   "machineAutomaticWsApiKeyWarningTitle": "標準接続（WS）が見つかりました",
-  "machineAutomaticWsApiKeyWarningBody": "この接続先は暗号化されていない WS で見つかりました。API キーは通信の暗号化なしで送信されます。信頼できるローカルネットワークまたは VPN 内の場合のみ続けてください。",
+  "machineAutomaticWsApiKeyWarningBody": "この WS 接続では通信が暗号化されません。ネットワーク上で会話やコードを読み取られたり、書き換えられたりする可能性があります。古い Bridge には API キーも平文で送信されます。信頼できるネットワークまたは VPN でのみ続けてください。",
   "machineAutomaticWsApiKeyWarningConnect": "WSで接続",
   "externalConnectTitle": "この Mac / PC に接続しますか？",
   "externalConnectFromLink": "Sozoro の外で開かれたリンクが、下記のアドレスへの接続を求めています。自分で開いたリンクで、入手元を信頼できる場合のみ続けてください。",

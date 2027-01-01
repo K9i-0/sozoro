@@ -644,7 +644,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get machineAutomaticWsApiKeyWarningBody =>
-      '此 Mac 或 PC 通过未加密的 WS 找到。API 密钥将在没有传输加密的情况下发送。请仅在可信的本地网络或 VPN 中继续。';
+      '此 WS 连接未加密。网络中的其他人可能查看或篡改聊天和代码。连接旧版 Bridge 时，API 密钥也会以明文发送。请仅在可信网络或 VPN 中继续。';
 
   @override
   String get machineAutomaticWsApiKeyWarningConnect => '使用 WS 连接';

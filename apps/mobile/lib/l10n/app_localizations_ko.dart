@@ -649,7 +649,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get machineAutomaticWsApiKeyWarningBody =>
-      '이 Mac 또는 PC는 암호화되지 않은 WS로 발견되었습니다. API 키가 전송 암호화 없이 전송됩니다. 신뢰할 수 있는 로컬 네트워크 또는 VPN에서만 계속하세요.';
+      '이 WS 연결은 암호화되지 않습니다. 네트워크에서 대화와 코드가 노출되거나 변조될 수 있습니다. 이전 버전의 Bridge에는 API 키도 평문으로 전송됩니다. 신뢰할 수 있는 네트워크 또는 VPN에서만 계속하세요.';
 
   @override
   String get machineAutomaticWsApiKeyWarningConnect => 'WS로 연결';

@@ -221,7 +221,7 @@
   "machineErrorBridgeNotFound": "找不到 Mac 或 PC。请确认 Bridge 正在运行，且此设备已连接到同一网络或 VPN。",
   "machineErrorSecureConnectionUnavailable": "无法建立安全连接。请检查 TLS 设置，或仅在确定需要时明确选择“标准（WS）”。",
   "machineAutomaticWsApiKeyWarningTitle": "检测到标准连接（WS）",
-  "machineAutomaticWsApiKeyWarningBody": "此 Mac 或 PC 通过未加密的 WS 找到。API 密钥将在没有传输加密的情况下发送。请仅在可信的本地网络或 VPN 中继续。",
+  "machineAutomaticWsApiKeyWarningBody": "此 WS 连接未加密。网络中的其他人可能查看或篡改聊天和代码。连接旧版 Bridge 时，API 密钥也会以明文发送。请仅在可信网络或 VPN 中继续。",
   "machineAutomaticWsApiKeyWarningConnect": "使用 WS 连接",
   "externalConnectTitle": "要连接到这台 Mac / PC 吗？",
   "externalConnectFromLink": "在 Sozoro 之外打开的链接请求连接到下面的地址。仅当链接是你自己打开的且来源可信时才继续。",

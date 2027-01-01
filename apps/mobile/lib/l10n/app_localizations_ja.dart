@@ -650,7 +650,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get machineAutomaticWsApiKeyWarningBody =>
-      'この接続先は暗号化されていない WS で見つかりました。API キーは通信の暗号化なしで送信されます。信頼できるローカルネットワークまたは VPN 内の場合のみ続けてください。';
+      'この WS 接続では通信が暗号化されません。ネットワーク上で会話やコードを読み取られたり、書き換えられたりする可能性があります。古い Bridge には API キーも平文で送信されます。信頼できるネットワークまたは VPN でのみ続けてください。';
 
   @override
   String get machineAutomaticWsApiKeyWarningConnect => 'WSで接続';

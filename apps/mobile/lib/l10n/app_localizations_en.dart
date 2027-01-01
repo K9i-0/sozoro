@@ -672,7 +672,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get machineAutomaticWsApiKeyWarningBody =>
-      'This Mac or PC was found over unencrypted WS. The API key will be sent without transport encryption. Continue only on a trusted local network or VPN.';
+      'This WS connection is unencrypted. Others on the network may see or modify your chats and code. Older Bridges may also receive the API key in plain text. Continue only on a trusted network or VPN.';
 
   @override
   String get machineAutomaticWsApiKeyWarningConnect => 'Connect with WS';
