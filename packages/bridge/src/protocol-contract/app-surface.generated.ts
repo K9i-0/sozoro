@@ -362,7 +362,7 @@ export type AppSent =
       type: "handoff_session";
       from: "ClientMessage.handoffSession";
       always: "sessionId" | "targetProvider" | "type";
-      sometimes: "instruction" | "start";
+      sometimes: "instruction" | "keepSource" | "start";
     }
   | {
       type: "initialize_git";
