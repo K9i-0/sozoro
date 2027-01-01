@@ -11,6 +11,7 @@ import {
   applyLiveBridgeSettings,
 } from "./bridge-config.js";
 import { LogBuffer } from "./log-buffer.js";
+import { PairingManager } from "./pairing.js";
 
 const PAIRING_FIXTURE = "fixture-pairing-value";
 
@@ -25,6 +26,7 @@ async function startAdmin(opts: {
   apiKeySource?: ApiKeySource;
   live?: boolean;
   safeMode?: boolean;
+  pairing?: PairingManager;
 } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "bridge-admin-"));
   const configPath = join(dir, "config.json");
@@ -52,6 +54,7 @@ async function startAdmin(opts: {
         ...(opts.safeMode ? { safeMode: true } : {}),
         apiKeySource: opts.apiKeySource ?? "stored",
         logs,
+        pairing: opts.pairing,
         counts: () => ({ sessions: 2, clients: 1 }),
         restart,
         env,
@@ -131,6 +134,27 @@ describe("handleAdminRequest", () => {
       ).status,
     ).toBe(403);
     await expect(readFile(configPath, "utf8")).rejects.toThrow();
+  });
+
+  it("issues tickets and answers for waiting devices", async () => {
+    const pairing = new PairingManager("fixture-key");
+    const { call } = await startAdmin({ pairing });
+    expect((await call("POST", "/admin/pairing/tickets", undefined, {})).status).toBe(403);
+    const ticket = (await call("POST", "/admin/pairing/tickets")).json();
+    expect(ticket.secret).toMatch(/^[\w-]{22}$/);
+    expect(
+      (await call("GET", `/admin/pairing/requests?ticket=${ticket.id}`)).json(),
+    ).toEqual({ requests: [], ticketRedeemed: false });
+    const wrong = await call("POST", "/admin/pairing/approve", { code: "123456" });
+    expect([wrong.status, wrong.json().error]).toEqual([409, "code_mismatch"]);
+    expect((await call("POST", "/admin/pairing/approve", {})).status).toBe(400);
+    expect((await call("POST", "/admin/pairing/reject", { id: "x" })).json()).toEqual({ rejected: false });
+  });
+
+  it("has nothing to hand out without an API key", async () => {
+    const { call } = await startAdmin();
+    const res = await call("POST", "/admin/pairing/tickets");
+    expect([res.status, res.json().error]).toEqual([409, "pairing_unavailable"]);
   });
 
   it("reports status", async () => {

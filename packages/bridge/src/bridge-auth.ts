@@ -3,6 +3,11 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import {
+  CHALLENGE_SCHEME,
+  httpPurpose,
+  type ChallengeAuthenticator,
+} from "./challenge-auth.js";
 
 /** Header carrying the pairing secret for `GET /pairing`. */
 export const PAIRING_SECRET_HEADER = "x-ccpocket-pairing-secret";
@@ -206,8 +211,22 @@ export function httpRouteRequiresAuth(
 export function isAuthorizedHttpRequest(
   req: IncomingMessage,
   apiKey: string | undefined,
+  challenges?: ChallengeAuthenticator,
 ): boolean {
   if (!apiKey) return true;
   if (!httpRouteRequiresAuth(req.method, req.url)) return true;
+  const proof = new RegExp(`^${CHALLENGE_SCHEME} ([\\w-]+)\\.([\\w-]+)$`).exec(
+    req.headers.authorization ?? "",
+  );
+  if (challenges && proof) {
+    const { pathname } = new URL(req.url ?? "/", "http://localhost");
+    return (
+      challenges.verify(
+        httpPurpose(req.method ?? "", pathname),
+        proof[1],
+        proof[2],
+      ) === "ok"
+    );
+  }
   return tokensMatch(bearerToken(req), apiKey);
 }

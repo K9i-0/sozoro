@@ -60,6 +60,28 @@ export function buildConnectionUrl(
   return `ccpocket://connect?${params.toString()}`;
 }
 
+/**
+ * QR code text that carries a one-time pairing secret.
+ *
+ * Deliberately not a URL, and without anything that looks like one: a phone's
+ * camera app would hand a link to whichever app registered its scheme, secret
+ * included. Only the scanner inside Sozoro reads this. Parsed by
+ * `ConnectionUrlParser` in the app.
+ */
+export function buildPairingQrText(wsUrl: string, secret: string): string {
+  return `1*SOZORO*${secret}*${Buffer.from(wsUrl).toString("base64url")}`;
+}
+
+/** `npx` command for this machine, with the port when it is not the default. */
+export function bridgeCommand(command: string, port?: number): string {
+  return `npx --yes sozoro-bridge@1 ${command}${
+    port === undefined || port === 8765 ? "" : ` --port ${port}`
+  }`;
+}
+
+/** First line under the title of a one-time QR code; see LogBuffer.omit. */
+export const ONE_TIME_QR_NOTICE = "One-time QR code.";
+
 export interface PairingConnection {
   label: string;
   wsUrl: string;
@@ -75,6 +97,10 @@ export interface PairingInfo {
   /** `ccpocket://connect` deep link for [wsUrl], without credentials. */
   deepLink?: string;
   demoMode: boolean;
+  /** One-time secret for the QR codes; without it they carry the link only. */
+  ticket?: { secret: string; expiresAt: number };
+  /** Port for the commands shown with the QR codes. */
+  port?: number;
   /** Raw BRIDGE_PUBLIC_WS_URL value when it was rejected as invalid. */
   invalidPublicWsUrl?: string;
 }
@@ -122,6 +148,7 @@ export function buildPairingInfo(port: number, apiKey?: string): PairingInfo {
     wsUrl,
     deepLink: wsUrl ? buildConnectionUrl(wsUrl, token) : undefined,
     demoMode,
+    port,
     invalidPublicWsUrl: rawPublicWsUrl && !publicWsUrl ? rawPublicWsUrl : undefined,
   };
 }
@@ -225,7 +252,22 @@ export function renderPairingInfo(
   const out: string[] = [
     "",
     INDENT + paint(BOLD, `━━ ${title} `) + paint(DIM, "━".repeat(Math.max(0, ruleWidth - title.length - 4))),
-    INDENT + "Scan a QR code with the Sozoro app.",
+    ...(info.ticket
+      ? [
+          INDENT +
+            `${ONE_TIME_QR_NOTICE} Scan it with the scanner inside the Sozoro app.`,
+          INDENT +
+            paint(
+              DIM,
+              `Works for one device until ${new Date(info.ticket.expiresAt).toLocaleTimeString()}. For a new one: ${bridgeCommand("qr", info.port)}`,
+            ),
+          INDENT +
+            paint(
+              DIM,
+              `Camera app or older Sozoro version: ${bridgeCommand("qr --link", info.port)}`,
+            ),
+        ]
+      : [INDENT + "Scan a QR code with the Sozoro app."]),
     "",
   ];
 
@@ -260,6 +302,16 @@ export function renderPairingInfo(
   for (const target of targets) {
     out.push(INDENT + `  ${target.label.padEnd(10)} ${target.deepLink}`);
   }
+  if (info.auth === "required" && !info.demoMode) {
+    out.push(
+      INDENT +
+        paint(
+          DIM,
+          "Links carry no key. Sozoro then shows a code; to accept it, run here:",
+        ),
+      INDENT + `  ${bridgeCommand("approve", info.port)}`,
+    );
+  }
   out.push(INDENT + paint(DIM, "━".repeat(ruleWidth)));
   return out.join("\n");
 }
@@ -278,7 +330,12 @@ export async function printPairingInfo(info: PairingInfo): Promise<void> {
     try {
       qrCodes.set(
         target.deepLink,
-        await QRCode.toString(target.deepLink, { type: "terminal", small: true }),
+        await QRCode.toString(
+          info.ticket
+            ? buildPairingQrText(target.wsUrl, info.ticket.secret)
+            : target.deepLink,
+          { type: "terminal", small: true },
+        ),
       );
     } catch {
       qrCodes.set(target.deepLink, null);
@@ -297,6 +354,8 @@ export async function printStartupInfo(
   port: number,
   _host: string,
   apiKey?: string,
+  ticket?: { secret: string; expiresAt: number },
 ): Promise<void> {
-  await printPairingInfo(buildPairingInfo(port, apiKey));
+  const info = buildPairingInfo(port, apiKey);
+  await printPairingInfo(ticket && !info.demoMode ? { ...info, ticket } : info);
 }

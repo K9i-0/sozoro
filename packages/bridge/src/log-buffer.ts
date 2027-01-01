@@ -39,6 +39,11 @@ export class LogBuffer {
     );
   }
 
+  /** Messages containing [text] are not kept, e.g. a printed QR code. */
+  omit(text: string): void {
+    this.secrets.push(text);
+  }
+
   add(level: LogLevel, message: string, time = Date.now()): void {
     const sensitive = this.secrets.some((secret) => message.includes(secret));
     const kept = sensitive ? OMITTED_MESSAGE : message;

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runApproveCommand } from "./approve-command.js";
 import { fetchLocalPairing, runQrCommand } from "./qr-command.js";
 import { buildConnectionUrl } from "./startup-info.js";
 
@@ -173,7 +174,7 @@ describe("runQrCommand", () => {
     expect(output.indexOf("● Tailscale")).toBeGreaterThanOrEqual(0);
     expect(output.indexOf("● Tailscale")).toBeLessThan(output.indexOf("● LAN"));
     expect(output).not.toContain("DEMO MODE");
-    expect(output).toContain("API key for desktop apps: k");
+    expect(output).toContain("API key: k");
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
@@ -196,7 +197,83 @@ describe("runQrCommand", () => {
     const output = printed(log);
     expect(output).toContain(buildConnectionUrl(lan));
     expect(output).not.toContain("token=");
-    expect(output).not.toContain("API key for desktop apps");
+    expect(output).not.toContain("API key: ");
     expect(printed(warn)).toContain("WARNING: this Bridge has no API key");
+  });
+
+  describe("with a Bridge that issues tickets", () => {
+    const lan = "ws://192.168.1.20:9123";
+
+    beforeEach(() => {
+      writeSecret("file-secret");
+      fetchMock.mockImplementation(async (url: string) =>
+        Response.json(
+          url.endsWith("/admin/pairing/tickets")
+            ? { id: "ticket-id", secret: "one-time", expiresAt: Date.now() + 60_000 }
+            : {
+                auth: "required",
+                connections: [{ label: "LAN", wsUrl: lan }],
+                wsUrl: lan,
+                deepLink: buildConnectionUrl(lan),
+                token: "long-term",
+              },
+        ),
+      );
+    });
+
+    it("shows a one-time QR code and keeps the API key off the screen", async () => {
+      expect(await runQrCommand(PORT)).toBe(0);
+      const output = printed(log);
+      expect(output).toContain("One-time QR code.");
+      expect(output).toContain("approve --port 9123");
+      expect(output).toContain("qr --show-api-key --port 9123");
+      expect(output).not.toContain("long-term");
+      expect(output).not.toContain("one-time");
+    });
+
+    it("prints the key or the address-only code when asked", async () => {
+      expect(await runQrCommand(PORT, { link: true, showApiKey: true })).toBe(0);
+      const output = printed(log);
+      expect(output).not.toContain("One-time QR code.");
+      expect(output).toContain("API key: long-term");
+    });
+  });
+
+  describe("runApproveCommand", () => {
+    const list = { requests: [{ deviceName: "iPhone", address: "192.168.1.5" }] };
+
+    it("sends the typed code and names the device", async () => {
+      writeSecret("file-secret");
+      fetchMock
+        .mockResolvedValueOnce(Response.json(list))
+        .mockResolvedValueOnce(Response.json({ device: list.requests[0] }));
+      expect(await runApproveCommand(PORT, "", async () => "123 456")).toBe(0);
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        `http://127.0.0.1:${PORT}/admin/pairing/approve`,
+        expect.objectContaining({ method: "POST", body: '{"code":"123456"}' }),
+      );
+      expect(printed(log)).toContain("Connected: iPhone (192.168.1.5)");
+    });
+
+    it("explains a wrong code, a bad code, no device and an older Bridge", async () => {
+      writeSecret("file-secret");
+      fetchMock
+        .mockResolvedValueOnce(Response.json(list))
+        .mockResolvedValueOnce(Response.json({ error: "code_mismatch" }, { status: 409 }));
+      expect(await runApproveCommand(PORT, "000000")).toBe(1);
+      expect(printed(error)).toContain("No waiting device shows this code");
+
+      fetchMock.mockResolvedValueOnce(Response.json(list));
+      expect(await runApproveCommand(PORT, "12")).toBe(1);
+      expect(printed(error)).toContain("6 digits");
+
+      fetchMock.mockResolvedValueOnce(Response.json({ requests: [] }));
+      expect(await runApproveCommand(PORT, "000000")).toBe(1);
+      expect(printed(error)).toContain("No device is waiting");
+
+      fetchMock.mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+      expect(await runApproveCommand(PORT, "000000")).toBe(1);
+      expect(printed(error)).toContain("too old");
+    });
   });
 });

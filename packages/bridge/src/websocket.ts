@@ -123,6 +123,13 @@ import type { PromptHistoryBackupStore } from "./prompt-history-backup.js";
 import type { PromptHistoryStore } from "./prompt-history-store.js";
 import { getPackageVersion } from "./version.js";
 import { tokensMatch } from "./bridge-auth.js";
+import {
+  CHALLENGE_NONCE_PARAM,
+  CHALLENGE_PROOF_PARAM,
+  WS_PURPOSE,
+  type ChallengeAuthenticator,
+  type ChallengeResult,
+} from "./challenge-auth.js";
 import { parseRequestUrl } from "./http-guard.js";
 import { BackgroundCompletionGate } from "./background-completion-gate.js";
 import {
@@ -444,6 +451,8 @@ export interface BridgeServerOptions {
   hiddenProjects?: boolean;
   server: HttpServer;
   apiKey?: string;
+  /** Accepts a proof of [apiKey] in place of the key itself. */
+  challenges?: ChallengeAuthenticator;
   allowedDirs?: string[];
   /** Allow preview, download and Finder reveal outside project roots. */
   fileDownloadAllowAllPaths?: boolean;
@@ -517,6 +526,7 @@ export class BridgeWebSocketServer {
   private detachFromServer: () => void;
   sessionManager: SessionManager;
   private apiKey: string | null;
+  private challenges: ChallengeAuthenticator | undefined;
   allowedDirs: string[];
   assistantImageResolver: AssistantImageResolver | null = null;
   fileDownloadAllowAllPaths: boolean;
@@ -722,6 +732,7 @@ export class BridgeWebSocketServer {
       deltaBatchMaxChars,
     } = options;
     this.apiKey = apiKey ?? null;
+    this.challenges = options.challenges;
     this.allowedDirs = allowedDirs ?? [];
     this.fileDownloadAllowAllPaths = options.fileDownloadAllowAllPaths ?? false;
     this.imageStore = imageStore ?? null;
@@ -1034,10 +1045,17 @@ export class BridgeWebSocketServer {
       perMessageDeflate: false,
       maxPayload: REJECTED_CLIENT_MAX_PAYLOAD,
     });
-    this.unauthorizedWss.on("connection", (ws) => {
+    this.unauthorizedWss.on("connection", (ws, _req, stale?: boolean) => {
       ws.on("error", () => {});
-      console.log("[ws] Client rejected: invalid token");
-      ws.close(4001, "Unauthorized");
+      if (stale) {
+        // The key may be right, so the app must not ask the user for it: it
+        // reconnects with a new challenge on any code but 4001.
+        console.log("[ws] Client rejected: challenge expired");
+        ws.close(4002, "Challenge expired");
+      } else {
+        console.log("[ws] Client rejected: invalid token");
+        ws.close(4001, "Unauthorized");
+      }
       const linger = setTimeout(() => ws.terminate(), rejectedClientLingerMs);
       linger.unref();
       ws.once("close", () => clearTimeout(linger));
@@ -1049,11 +1067,10 @@ export class BridgeWebSocketServer {
       head: Buffer,
     ): void => {
       try {
-        const wss = this.isAuthorizedUpgrade(req.url)
-          ? this.wss
-          : this.unauthorizedWss;
+        const result = this.authorizeUpgrade(req.url);
+        const wss = result === "ok" ? this.wss : this.unauthorizedWss;
         wss.handleUpgrade(req, socket, head, (ws) => {
-          wss.emit("connection", ws, req);
+          wss.emit("connection", ws, req, result === "stale");
         });
       } catch (err) {
         // A failure while setting up one connection must not end the process.
@@ -1532,12 +1549,18 @@ export class BridgeWebSocketServer {
   /**
    * Whether an upgrade request carries the API key. The token is read on a
    * fixed base: the request target and the Host header both come from the
-   * peer, and anything that cannot be parsed counts as no token.
+   * peer, and anything that cannot be parsed counts as no token. Newer
+   * clients answer a challenge instead of sending the key (challenge-auth.ts).
    */
-  private isAuthorizedUpgrade(rawUrl: string | undefined): boolean {
-    if (!this.apiKey) return true;
-    const token = parseRequestUrl(rawUrl)?.searchParams.get("token");
-    return tokensMatch(token, this.apiKey);
+  private authorizeUpgrade(rawUrl: string | undefined): ChallengeResult {
+    if (!this.apiKey) return "ok";
+    const query = parseRequestUrl(rawUrl)?.searchParams;
+    const nonce = query?.get(CHALLENGE_NONCE_PARAM);
+    const proof = query?.get(CHALLENGE_PROOF_PARAM);
+    if (this.challenges && nonce && proof) {
+      return this.challenges.verify(WS_PURPOSE, nonce, proof);
+    }
+    return tokensMatch(query?.get("token"), this.apiKey) ? "ok" : "invalid";
   }
 
   private handleConnection(ws: WebSocket): void {

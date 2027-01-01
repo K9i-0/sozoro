@@ -25,7 +25,13 @@ Commands:
   help                  Show this help
   version               Show the installed Bridge version
   doctor [--json]       Check the local Bridge environment
-  qr [--port <port>]    Show the pairing QR code of the Bridge running on this machine
+  qr [--port <port>] [--link] [--show-api-key]
+                        Show a one-time pairing QR code of the Bridge running on
+                        this machine, for the scanner inside Sozoro. --link shows
+                        the address only, for the camera app and older Sozoro
+                        versions. --show-api-key also prints the API key
+  approve [<code>] [--port <port>]
+                        Let a device that shows a 6-digit code connect
   setup [options]       Register Bridge as a macOS launchd or Linux systemd service
   trust-hooks [<project>] [--yes | --revoke]
                         Show the .gtrconfig hooks and copy rules and the
@@ -103,8 +109,25 @@ if (parsed.helpRequested) {
   Promise.all([import("./qr-command.js"), import("./bridge-port.js")])
     .then(([{ runQrCommand }, { parseBridgePort }]) => {
       const port = parseBridgePort(parseFlag(parsed, "port"));
-      return runQrCommand(port);
+      return runQrCommand(port, {
+        link: hasFlag(parsed, "link"),
+        showApiKey: hasFlag(parsed, "show-api-key"),
+      });
     })
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`ERROR: ${startupErrorMessage(err)}`);
+      process.exit(1);
+    });
+} else if (parsed.command === "approve") {
+  // Like qr: only talks to the Bridge on 127.0.0.1.
+  Promise.all([import("./approve-command.js"), import("./bridge-port.js")])
+    .then(([{ runApproveCommand }, { parseBridgePort }]) =>
+      runApproveCommand(
+        parseBridgePort(parseFlag(parsed, "port")),
+        parsed.args.join(""),
+      ),
+    )
     .then((code) => process.exit(code))
     .catch((err) => {
       console.error(`ERROR: ${startupErrorMessage(err)}`);

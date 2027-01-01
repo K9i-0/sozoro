@@ -4,6 +4,7 @@ import {
   readPairingSecret,
 } from "./bridge-auth.js";
 import {
+  bridgeCommand,
   buildConnectionUrl,
   printPairingInfo,
   type PairingConnection,
@@ -81,7 +82,58 @@ export async function fetchLocalPairing(
   }
 }
 
-export async function runQrCommand(port: number): Promise<number> {
+/** Call the management API of the Bridge on this machine. */
+export async function callLocalAdmin(
+  port: number,
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const secret = await readPairingSecret(pairingSecretPath(port));
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method,
+    headers: {
+      [PAIRING_SECRET_HEADER]: secret ?? "",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(5000),
+  });
+  const json: unknown = await response.json().catch(() => null);
+  return {
+    status: response.status,
+    body:
+      json !== null && typeof json === "object"
+        ? (json as Record<string, unknown>)
+        : {},
+  };
+}
+
+async function createTicket(
+  port: number,
+): Promise<{ secret: string; expiresAt: number } | undefined> {
+  const { status, body } = await callLocalAdmin(
+    port,
+    "POST",
+    "/admin/pairing/tickets",
+  ).catch(() => ({ status: 0, body: {} as Record<string, unknown> }));
+  return status === 200 &&
+    typeof body.secret === "string" &&
+    typeof body.expiresAt === "number"
+    ? { secret: body.secret, expiresAt: body.expiresAt }
+    : undefined;
+}
+
+export interface QrCommandOptions {
+  /** Show the address only, for the camera app and older app versions. */
+  link?: boolean;
+  showApiKey?: boolean;
+}
+
+export async function runQrCommand(
+  port: number,
+  options: QrCommandOptions = {},
+): Promise<number> {
   const result = await fetchLocalPairing(port);
   if (!result.ok) {
     console.error(`ERROR: ${result.message}`);
@@ -96,8 +148,12 @@ export async function runQrCommand(port: number): Promise<number> {
     return 1;
   }
 
+  // Older Bridges have no tickets: their QR code carries the address only.
+  const ticket = pairing.token ? await createTicket(port) : undefined;
   await printPairingInfo({
-    auth: pairing.auth,
+    auth: ticket ? pairing.auth : "none",
+    port,
+    ...(ticket && !options.link ? { ticket } : {}),
     // Bridges before 1.104.0 return no per-connection deep link.
     connections: pairing.connections.map((connection) => ({
       ...connection,
@@ -108,9 +164,13 @@ export async function runQrCommand(port: number): Promise<number> {
     demoMode: false,
   });
 
-  if (pairing.token) {
-    // Desktop apps cannot scan the QR code; they take the key directly.
-    console.log(`  API key for desktop apps: ${pairing.token}\n`);
+  if (pairing.token && (options.showApiKey || !ticket)) {
+    // Devices that cannot pair otherwise take the key directly.
+    console.log(`  API key: ${pairing.token}\n`);
+  } else if (pairing.token) {
+    console.log(
+      `  To type the API key instead: ${bridgeCommand("qr --show-api-key", port)}\n`,
+    );
   }
 
   if (pairing.auth === "none") {
