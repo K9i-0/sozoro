@@ -16,6 +16,7 @@ import {
   type AppliedBridgeConfig,
   type BridgeSettings,
 } from "./bridge-config.js";
+import type { IdleRestart } from "./idle-restart.js";
 import type { LogBuffer } from "./log-buffer.js";
 import { readBrandEnv } from "./env.js";
 import type { PairingManager } from "./pairing.js";
@@ -76,6 +77,8 @@ export interface AdminContext {
   applyLiveConfig?: (saved: BridgeSettings) => void;
   /** Exit so the supervisor starts a fresh Bridge. */
   restart: () => void;
+  /** Restarts once nothing is running. Undefined until the Bridge listens. */
+  idleRestart?: IdleRestart;
   env?: NodeJS.ProcessEnv;
   configPath?: string;
   apiKeyFile?: string;
@@ -89,7 +92,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -97,7 +100,41 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     if (size > MAX_BODY_BYTES) throw new Error("body too large");
     chunks.push(chunk as Buffer);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  return JSON.parse(await readBody(req));
+}
+
+/** At most a week. Longer timers are a mistake rather than a wish. */
+const MAX_RESTART_WAIT_MINUTES = 7 * 24 * 60;
+
+/** Null for an invalid body. Without one, the Bridge restarts at once. */
+async function readRestartOptions(
+  req: IncomingMessage,
+): Promise<{ whenIdle: boolean; maxWaitMs?: number } | null> {
+  let body: unknown;
+  try {
+    const text = await readBody(req);
+    // The desktop app sends no body.
+    if (!text) return { whenIdle: false };
+    body = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (body === null || typeof body !== "object") return null;
+  const { whenIdle = false, maxWaitMinutes } = body as Record<string, unknown>;
+  if (typeof whenIdle !== "boolean") return null;
+  if (maxWaitMinutes === undefined) return { whenIdle };
+  if (
+    !whenIdle ||
+    typeof maxWaitMinutes !== "number" ||
+    !(maxWaitMinutes > 0 && maxWaitMinutes <= MAX_RESTART_WAIT_MINUTES)
+  ) {
+    return null;
+  }
+  return { whenIdle, maxWaitMs: maxWaitMinutes * 60_000 };
 }
 
 /**
@@ -215,9 +252,32 @@ async function route(
       return;
     }
 
+    case "GET /admin/restart":
+      sendJson(res, 200, { pending: ctx.idleRestart?.status() ?? null });
+      return;
+
+    case "POST /admin/restart/cancel":
+      sendJson(res, 200, { canceled: ctx.idleRestart?.cancel() ?? false });
+      return;
+
     case "POST /admin/restart": {
       if (!isSupervised(env)) {
         sendJson(res, 409, { error: "not_supervised" });
+        return;
+      }
+      const options = await readRestartOptions(req);
+      if (!options) {
+        sendJson(res, 400, { error: "invalid_body" });
+        return;
+      }
+      if (options.whenIdle) {
+        if (!ctx.idleRestart) {
+          sendJson(res, 503, { error: "starting" });
+          return;
+        }
+        const pending = ctx.idleRestart.start(options.maxWaitMs);
+        console.log("[bridge] Restart requested for when nothing is running");
+        sendJson(res, 202, { restarting: false, pending });
         return;
       }
       sendJson(res, 202, { restarting: true });

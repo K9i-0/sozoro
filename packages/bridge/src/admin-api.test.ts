@@ -10,6 +10,7 @@ import {
   applyBridgeConfig,
   applyLiveBridgeSettings,
 } from "./bridge-config.js";
+import { IdleRestart, NO_WORK } from "./idle-restart.js";
 import { LogBuffer } from "./log-buffer.js";
 import { PairingManager } from "./pairing.js";
 
@@ -27,6 +28,7 @@ async function startAdmin(opts: {
   live?: boolean;
   safeMode?: boolean;
   pairing?: PairingManager;
+  idleRestart?: IdleRestart;
 } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "bridge-admin-"));
   const configPath = join(dir, "config.json");
@@ -57,6 +59,7 @@ async function startAdmin(opts: {
         pairing: opts.pairing,
         counts: () => ({ sessions: 2, clients: 1 }),
         restart,
+        idleRestart: opts.idleRestart,
         env,
         configPath,
         apiKeyFile,
@@ -260,6 +263,47 @@ describe("handleAdminRequest", () => {
     });
     expect((await supervised.call("POST", "/admin/restart")).status).toBe(202);
     await vi.waitFor(() => expect(supervised.restart).toHaveBeenCalledOnce());
+  });
+
+  it("waits with the restart until nothing is running", async () => {
+    const work = { ...NO_WORK, working: 1 };
+    const restartWhenIdle = vi.fn();
+    const idleRestart = new IdleRestart(() => work, restartWhenIdle);
+    const body = { whenIdle: true, maxWaitMinutes: 30 };
+    const manual = await startAdmin({ idleRestart });
+    expect((await manual.call("POST", "/admin/restart", body)).status).toBe(409);
+    expect(idleRestart.status()).toBeUndefined();
+    server?.close();
+
+    const { call, restart } = await startAdmin({
+      env: { CCPOCKET_BRIDGE_SUPERVISED: "1" },
+      idleRestart,
+    });
+    for (const invalid of [
+      { whenIdle: "yes" },
+      { maxWaitMinutes: 30 },
+      { whenIdle: true, maxWaitMinutes: 0 },
+      { whenIdle: true, maxWaitMinutes: "30" },
+      { whenIdle: true, maxWaitMinutes: 1e9 },
+      null,
+    ]) {
+      expect((await call("POST", "/admin/restart", invalid)).status).toBe(400);
+    }
+    expect((await call("GET", "/admin/restart")).json()).toEqual({ pending: null });
+
+    const before = Date.now();
+    const answer = await call("POST", "/admin/restart", body);
+    expect(answer.status).toBe(202);
+    expect(answer.json()).toMatchObject({ restarting: false, pending: { work } });
+    const { pending } = (await call("GET", "/admin/restart")).json();
+    expect(pending.deadline).toBeGreaterThanOrEqual(before + 30 * 60_000);
+
+    const cancel = () => call("POST", "/admin/restart/cancel");
+    expect((await cancel()).json()).toEqual({ canceled: true });
+    expect((await cancel()).json()).toEqual({ canceled: false });
+    expect((await call("GET", "/admin/restart", undefined, {})).status).toBe(403);
+    expect(restart).not.toHaveBeenCalled();
+    expect(restartWhenIdle).not.toHaveBeenCalled();
   });
 
   it("replaces a stored API key but not a configured one", async () => {

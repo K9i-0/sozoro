@@ -218,6 +218,15 @@ export class BotService {
   inCall(sessionId: string): boolean {
     return [...this.calls.values()].some(call => call.includes(sessionId));
   }
+
+  /** Bots that are answering or in a call, and their running scripts. */
+  get workCount(): number {
+    const queued = [...this.queues].filter(([, turns]) => turns.length > 0);
+    const busy = new Set([...this.turns.keys(), ...queued.map(([bot]) => bot)].map(bot => bot.id));
+    for (const id of this.calls.keys()) busy.add(id);
+    return busy.size + this.runner.runningCount + this.scheduleRunner.runningCount;
+  }
+
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
   get capabilities(): string[] {
     return this.active ? [

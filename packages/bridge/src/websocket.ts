@@ -1,3 +1,4 @@
+import type { BridgeWork } from "./idle-restart.js";
 import { AttachmentStore } from "./attachment-store.js";
 import { envFlagDefaultOn } from "./bridge-config.js";
 import { renameStoredCopilotSession } from "./copilot-sessions.js";
@@ -1542,6 +1543,16 @@ export class BridgeWebSocketServer {
     this.detachFromServer();
     this.wss.close();
     this.unauthorizedWss.close();
+  }
+
+  /** What a restart would interrupt. */
+  countWork(): BridgeWork {
+    const shells = this.terminalManager.liveCountsByCwd().values();
+    return {
+      ...this.sessionManager.countWork(),
+      bots: this.bots.workCount,
+      terminals: [...shells].reduce((sum, count) => sum + count, 0),
+    };
   }
 
   /** Return session count for /health endpoint. */

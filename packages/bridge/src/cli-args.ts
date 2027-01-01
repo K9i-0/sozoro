@@ -7,6 +7,8 @@ const VALUE_FLAGS = new Set([
   "codex-shared-app-server-url",
   "codex-app-server-port",
   "codex-app-server-url",
+  // restart
+  "max-wait",
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -25,6 +27,10 @@ const BOOLEAN_FLAGS = new Set([
   // qr
   "link",
   "show-api-key",
+  // restart
+  "when-idle",
+  "status",
+  "cancel",
 ]);
 
 function isKnownFlag(arg: string): boolean {
