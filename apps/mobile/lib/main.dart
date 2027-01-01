@@ -176,6 +176,7 @@ Future<CcpocketBootstrap> bootstrapCcpocket() async {
   final fileIndexCacheService = FileIndexCacheService(dbService);
   final bridge = BridgeService(fileIndexCache: fileIndexCacheService);
   bridge.onDisconnect = sshBridgeTunnelService?.closeAll;
+  bridge.endpointRouteResolver = sshBridgeTunnelService?.routeForUrl;
   final fcmService = FcmService();
   final draftService = DraftService(prefs);
   final inAppReviewService = InAppReviewService(prefs: prefs);

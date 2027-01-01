@@ -297,5 +297,31 @@ void main() {
       await run.connect('other', instanceId: 'legacy-endpoint:ws://mine:8765/');
       expect(run.service.bridgeIdentity, 'legacy-endpoint:ws://other:8765/');
     });
+
+    test('is the route for an endpoint reached through a tunnel', () async {
+      final run = _AppRun();
+      String? route = 'ssh:a';
+      run.service.endpointRouteResolver = (url) =>
+          url.host == 'tunnel' ? route : null;
+      await run.connect('tunnel');
+      expect(run.service.bridgeIdentity, 'legacy-endpoint:ssh:a');
+
+      // The tunnel going away does not rename the connection that used it.
+      route = null;
+      expect(run.service.endpointBridgeIdentity, 'legacy-endpoint:ssh:a');
+
+      // An announced id leaves the endpoint as it is.
+      route = 'ssh:b';
+      await run.connect('tunnel', instanceId: 'bridge-mine');
+      expect(run.service.bridgeIdentity, 'bridge-mine');
+      expect(run.service.endpointBridgeIdentity, 'legacy-endpoint:ssh:b');
+
+      // The route of the previous connection is not carried over.
+      await run.connect('direct', instanceId: 'bridge-mine');
+      expect(
+        run.service.endpointBridgeIdentity,
+        'legacy-endpoint:ws://direct:8765/',
+      );
+    });
   });
 }

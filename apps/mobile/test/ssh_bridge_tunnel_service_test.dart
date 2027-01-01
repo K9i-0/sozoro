@@ -316,6 +316,62 @@ void main() {
       },
     );
 
+    test('a route outlives its local port and is never shared', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final storage = _MemorySecureStorage({
+        'machine_m1_ssh_pass': 'secret',
+        'machine_m2_ssh_pass': 'secret',
+      });
+      final tunnelService = SshBridgeTunnelService(
+        MachineManagerService(prefs, storage),
+        connectJumpClient: ({
+          required host,
+          required port,
+          required username,
+          required authType,
+          required password,
+          required privateKey,
+          required timeout,
+          required debugLog,
+        }) async => _FakeJumpClient(),
+      );
+      addTearDown(tunnelService.closeAll);
+
+      final first = Uri.parse(await tunnelService.buildWsUrl(machine));
+      final route = tunnelService.routeForUrl(first);
+      expect(route, isNotNull);
+      expect(
+        tunnelService.routeForUrl(first.replace(query: 'token=key')),
+        route,
+      );
+      expect(tunnelService.routeForUrl(first.replace(host: 'lan')), isNull);
+
+      // Hold the old port, so the next tunnel has to take another one.
+      await tunnelService.closeAll();
+      expect(tunnelService.routeForUrl(first), isNull);
+      final holder = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        first.port,
+      );
+      addTearDown(holder.close);
+      final second = Uri.parse(await tunnelService.buildWsUrl(machine));
+      expect(second.port, isNot(first.port));
+      expect(tunnelService.routeForUrl(second), route);
+
+      final routes = {route};
+      for (final other in [
+        machine.copyWith(id: 'm2'),
+        machine.copyWith(host: 'other-target'),
+        machine.copyWith(port: machine.port + 1),
+        machine.copyWith(sshJumpHost: 'other-jump'),
+        machine.copyWith(sshJumpPort: machine.sshJumpPort + 1),
+      ]) {
+        final url = Uri.parse(await tunnelService.buildWsUrl(other));
+        expect(routes.add(tunnelService.routeForUrl(url)), isTrue);
+      }
+    });
+
     test('every jump host client checks the server key against the saved '
         'ones', () async {
       final hostKeys = SshHostKeyVerifier(_MemorySecureStorage());
