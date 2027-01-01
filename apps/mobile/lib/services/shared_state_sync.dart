@@ -23,12 +23,18 @@ abstract class SharedStateAdapter {
   /// endpoint into the previous endpoint's archive.
   bool get archiveOnSwitch => seedable;
 
+  /// URL-partitioned values only need clearing if the endpoint is reused.
+  bool get scopedByUrl => false;
+
   /// Every local entry, by shared key.
   Future<Map<String, Object>> readLocal();
 
   /// Take over the Bridge's value for [key]; null means the key is absent.
   /// Must not call [SharedStateSync.set].
   Future<void> applyRemote(String key, Object? value);
+
+  Future<void> rollback(String key, Object? previous) =>
+      applyRemote(key, previous);
 
   /// Forget every local entry: they belong to another Bridge than the one
   /// now connected.
@@ -68,8 +74,11 @@ class SharedStateSync {
 
   static const _archives = 'shared_state_inactive_v1';
   static const _ownerEndpoint = 'shared_state_owner_endpoint_v1';
-  String? _nextOwner;
-  String? _nextEndpoint;
+  int _generation = 0;
+  bool _transitioning = false;
+  String? _announcedOwner;
+  String? _announcedEndpoint;
+  String? _initialEndpoint;
 
   final BridgeService _bridge;
   final SharedPreferences _prefs;
@@ -102,12 +111,12 @@ class SharedStateSync {
 
   // Snapshot the owner's copies before an unannounced socket can cause
   // local writes. Keep it through a failed handshake for late saves.
-  Future<Map<String, Object>>? _beforeHandshake;
+  Future<Map<String, Object>?>? _beforeHandshake;
 
   Future<Map<String, Object>> _capture() async {
     final values = await Future.wait([
       for (final adapter in _adapters.where((a) => a.archiveOnSwitch))
-        adapter.readLocal().catchError((Object _) => <String, Object>{}),
+        adapter.readLocal(),
     ]);
     return {for (final map in values) ...map};
   }
@@ -127,6 +136,12 @@ class SharedStateSync {
         prefs.setString(localOwnerKey, bridgeEndpointIdentity(lastUrl)),
       );
     }
+    final owner = prefs.getString(localOwnerKey);
+    _initialEndpoint = owner != null && owner.startsWith('legacy-endpoint:')
+        ? owner
+        : lastUrl != null && lastUrl.host.isNotEmpty
+        ? bridgeEndpointIdentity(lastUrl)
+        : null;
     _readySub = bridge.sharedStateReady.listen(_onReady);
     _messageSub = bridge.sharedStateMessages.listen(_onMessage);
     _connectionSub = bridge.connectionStatus.listen((status) {
@@ -134,8 +149,11 @@ class SharedStateSync {
         if (_boundEpoch != _bridge.connectionEpoch) {
           // A previous bind can still be clearing another peer's values.
           // In that case use the serialized copies instead of a stale read.
-          if (_prefs.getString(localOwnerKey) != '') {
-            _beforeHandshake ??= _capture();
+          if (!_transitioning && _prefs.getString(localOwnerKey) != '') {
+            _beforeHandshake ??= _capture().then<Map<String, Object>?>(
+              (values) => values,
+              onError: (Object _) => null,
+            );
           }
           _unannounced = true;
         }
@@ -220,29 +238,29 @@ class SharedStateSync {
     final excluded = Set.of(_unattributed);
     _unattributed.clear();
     final endpoint = _bridge.endpointBridgeIdentity;
-    final owner = _nextOwner ?? _prefs.getString(localOwnerKey);
-    final previousEndpoint = _nextEndpoint ?? _prefs.getString(_ownerEndpoint);
-    _nextOwner = identity;
-    _nextEndpoint = endpoint;
-    final sameBridge =
-        owner == null ||
-        ((owner == identity || owner == endpoint) &&
-            (previousEndpoint == null || previousEndpoint == endpoint));
-    if (sameBridge && owner == identity && previousEndpoint == endpoint) return;
-    if (!sameBridge) {
+    final last = _announcedOwner ?? _prefs.getString(localOwnerKey);
+    final lastEndpoint =
+        _announcedEndpoint ??
+        _prefs.getString(_ownerEndpoint) ??
+        _initialEndpoint;
+    if (!_matches(last, lastEndpoint, identity, endpoint)) {
       _pending.clear();
       _storeId = null;
-      // An interrupted transition must not attribute partial data to a peer.
-      unawaited(_prefs.setString(localOwnerKey, ''));
     }
+    _announcedOwner = identity;
+    _announcedEndpoint = endpoint;
+    final generation = ++_generation;
+    _transitioning = true;
     _work = _work
         .then((_) async {
           if (_disposed) return;
-          if (!sameBridge) {
-            await _prefs.setString(localOwnerKey, '');
+          // A queued transition may have failed. Only use committed ownership.
+          final owner = _prefs.getString(localOwnerKey);
+          final previous = _prefs.getString(_ownerEndpoint) ?? _initialEndpoint;
+          if (!_matches(owner, previous, identity, endpoint)) {
             await _switchCopies(
               owner,
-              previousEndpoint,
+              previous,
               identity,
               endpoint,
               excluded,
@@ -250,16 +268,41 @@ class SharedStateSync {
             );
           }
           if (endpoint != null) {
-            await _prefs.setString(_ownerEndpoint, endpoint);
+            await _save(_ownerEndpoint, endpoint);
+            await _save(
+              'shared_state_url_owner_v1:${jsonEncode(endpoint)}',
+              identity,
+            );
           }
-          await _prefs.setString(localOwnerKey, identity);
+          await _save(localOwnerKey, identity);
         })
         .catchError((Object _) {
-          // Do not seed an incomplete switch. Retry cleanup on the next bind.
+          if (generation != _generation) return;
           _active = false;
-          _nextOwner = '';
+          _announcedOwner = '';
           _pending.clear();
+        })
+        .whenComplete(() {
+          if (generation == _generation) _transitioning = false;
         });
+  }
+
+  bool _matches(
+    String? owner,
+    String? previous,
+    String identity,
+    String? endpoint,
+  ) =>
+      owner == null ||
+      ((owner == identity || owner == endpoint) &&
+          (previous == null || previous == endpoint));
+
+  Future<void> _save(String key, String value) async {
+    if (_prefs.getString(key) == value) return;
+    if (!await _prefs.setString(key, value)) {
+      await _prefs.reload();
+      throw StateError('Could not save shared state');
+    }
   }
 
   Future<void> _switchCopies(
@@ -271,24 +314,32 @@ class SharedStateSync {
     Map<String, Object>? before,
   ) async {
     final archives = <String, dynamic>{};
-    try {
-      final raw = jsonDecode(_prefs.getString(_archives) ?? '{}');
-      if (raw is Map<String, dynamic>) archives.addAll(raw);
-    } on FormatException {
-      // A damaged archive is never a reason to reuse the current copies.
-    }
+    final raw = jsonDecode(_prefs.getString(_archives) ?? '{}');
+    if (raw is Map<String, dynamic>) archives.addAll(raw);
+    final target = jsonEncode([endpoint, identity]);
+    final legacy = jsonEncode([endpoint, endpoint]);
     final incoming = endpoint == null
         ? null
-        : archives.remove(jsonEncode([endpoint, identity]));
+        : archives[target] ?? archives[legacy];
+    final urlOwnerKey = 'shared_state_url_owner_v1:${jsonEncode(endpoint)}';
+    final urlOwner = _prefs.getString(urlOwnerKey);
     final adapters = List.of(_adapters);
     final outgoing = before ?? await _capture();
     if (before == null) {
       outgoing.removeWhere((key, _) => excluded.contains(key));
     }
-    if (owner != null && owner.isNotEmpty && previousEndpoint != null) {
+    if (owner != null && owner.isNotEmpty) {
       final key = jsonEncode([previousEndpoint, owner]);
       archives.remove(key);
       if (outgoing.isNotEmpty) archives[key] = outgoing;
+    }
+    // Retain the restore source through a crash or a failed adapter write.
+    // The next departure replaces it. An older endpoint-only record may
+    // migrate once, never again to another identity.
+    if (incoming != null) {
+      archives.remove(legacy);
+      archives.remove(target);
+      archives[target] = incoming;
     }
     // Bound device storage even if a peer changes identity on every connect.
     while (archives.length > 12 ||
@@ -296,8 +347,13 @@ class SharedStateSync {
             utf8.encode(jsonEncode(archives)).length > 4194304)) {
       archives.remove(archives.keys.first);
     }
-    await _prefs.setString(_archives, jsonEncode(archives));
+    await _save(_archives, jsonEncode(archives));
+    await _save(localOwnerKey, '');
     for (final adapter in adapters) {
+      if (adapter.scopedByUrl &&
+          (urlOwner == identity || urlOwner == endpoint)) {
+        continue;
+      }
       await adapter.clearLocal();
       if (!adapter.archiveOnSwitch || incoming is! Map<String, dynamic>) {
         continue;
@@ -324,7 +380,7 @@ class SharedStateSync {
       for (final adapter in List.of(_adapters)) {
         for (final key in keys.where(adapter.owns)) {
           try {
-            await adapter.applyRemote(key, original?[key]);
+            await adapter.rollback(key, original?[key]);
           } catch (_) {
             // The next snapshot replaces the entry anyway.
           }

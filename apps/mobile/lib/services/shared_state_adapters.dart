@@ -170,6 +170,8 @@ class NewProjectParentAdapter extends SharedStateAdapter {
 
   @override
   bool get archiveOnSwitch => false;
+  @override
+  bool get scopedByUrl => true;
 
   String get _prefsKey => SharedStatePrefs.newProjectParent(_bridge.lastUrl);
 

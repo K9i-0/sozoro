@@ -1112,5 +1112,9 @@ class _AutoRenameAdapter extends SharedStateAdapter {
       _cubit._applySharedAutoRename(key, value);
 
   @override
+  Future<void> rollback(String key, Object? previous) =>
+      previous == null ? clearLocal() : applyRemote(key, previous);
+
+  @override
   Future<void> clearLocal() => _cubit._clearSharedAutoRename();
 }

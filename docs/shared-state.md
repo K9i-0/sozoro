@@ -122,10 +122,14 @@ after writing the local copy.
   (`legacy-endpoint:` plus scheme, host, port and path) when it announces
   none; an endpoint owner becomes the instance id once the Bridge at that
   endpoint announces one. Switching peers discards pending writes. The app
-  saves device copies in `shared_state_inactive_v1` for up to 12 inactive
+  saves device copies in `shared_state_inactive_v1` for up to 12
   peers (4 MiB total, oldest evicted first). Both the announced identity
   and endpoint must match to restore them. This also works for Bridges
   without shared state. An existing server snapshot still takes precedence.
+  - The outgoing archive is written before clearing the owner. The restore
+    source remains available if the app exits during restoration. A peer
+    upgraded from an endpoint-only identity inherits its own saved settings.
+    Separate LAN and Tailscale addresses use separate local copies.
   - Device-only read marks, server-only data, and URL-scoped parent folders
     are excluded from this archive. No queued action is restored from it.
   - At socket open the app captures the last owner's settings. If the

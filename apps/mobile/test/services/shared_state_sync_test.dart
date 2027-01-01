@@ -193,6 +193,19 @@ class _MapAdapter extends SharedStateAdapter {
   }
 }
 
+class _FailOnceAdapter extends _MapAdapter {
+  _FailOnceAdapter(Map<String, Object> local) : super('a.', local);
+  bool fail = false;
+  @override
+  Future<void> applyRemote(String key, Object? value) async {
+    if (fail && value != null) {
+      fail = false;
+      throw StateError('interrupted write');
+    }
+    await super.applyRemote(key, value);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -481,6 +494,58 @@ void main() {
       bridge.switchTo('bridge-1', supported: false);
       await sync.settled;
       expect(local, {'a.x': 'private'});
+    });
+
+    test('migration keeps settings when first connecting elsewhere', () async {
+      await start({owner: 'old', 'bridge_url': 'ws://saved'});
+      final local = <String, Object>{'a.x': 'saved'};
+      sync.register(_MapAdapter('a.', local));
+      bridge.ready(supported: false);
+      await sync.settled;
+      expect(local, isEmpty);
+      bridge.endpoint = 'ws://saved';
+      bridge.switchTo('old', supported: false);
+      await sync.settled;
+      expect(local, {'a.x': 'saved'});
+    });
+
+    test('the configured project parent stays with its endpoint', () async {
+      await start({'new_project_parent_ws://bridge': '/here'});
+      sync.register(NewProjectParentAdapter(prefs, bridge));
+      bridge.ready(supported: false);
+      await sync.settled;
+      bridge.endpoint = 'ws://other';
+      bridge.switchTo('other', supported: false);
+      await sync.settled;
+      bridge.endpoint = 'ws://bridge';
+      bridge.switchTo('bridge-1', supported: false);
+      await sync.settled;
+      expect(prefs.getString('new_project_parent_ws://bridge'), '/here');
+      bridge.switchTo('different', supported: false);
+      await sync.settled;
+      expect(prefs.getString('new_project_parent_ws://bridge'), isNull);
+    });
+
+    test('a failed restore can retry without losing either archive', () async {
+      await start();
+      final local = <String, Object>{'a.x': 'first'};
+      final adapter = _FailOnceAdapter(local);
+      sync.register(adapter);
+      bridge.ready(supported: false);
+      await sync.settled;
+      bridge.switchTo('second', supported: false);
+      await sync.settled;
+      local['a.x'] = 'second';
+      adapter.fail = true;
+      bridge.switchTo('bridge-1', supported: false);
+      await sync.settled;
+      expect(prefs.getString(owner), '');
+      bridge.switchTo('bridge-1', supported: false);
+      await sync.settled;
+      expect(local, {'a.x': 'first'});
+      bridge.switchTo('second', supported: false);
+      await sync.settled;
+      expect(local, {'a.x': 'second'});
     });
 
     test('another Bridge is offered nothing and leaves nothing', () async {
