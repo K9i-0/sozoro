@@ -98,6 +98,8 @@ cmd_bridge() {
   # Settings saved through /admin/config (the Mac app's management screen)
   # must not overwrite the production Bridge's file either.
   export BRIDGE_CONFIG_FILE="${BRIDGE_CONFIG_FILE:-${TMPDIR:-/tmp}/ccpocket-e2e-bridge-config-$port.json}"
+  # Approvals given in a test must not count for the production Bridge.
+  export SOZORO_CLAUDE_PROJECT_TRUST_FILE="${SOZORO_CLAUDE_PROJECT_TRUST_FILE:-${TMPDIR:-/tmp}/ccpocket-e2e-claude-trust-$port.json}"
   export SOZORO_TOKEN_USAGE_FILE="${SOZORO_TOKEN_USAGE_FILE:-${TMPDIR:-/tmp}/ccpocket-e2e-token-usage-$port.json}"
   # Reads all logs of Claude and Codex.
   export SOZORO_TOKEN_USAGE_IMPORT="${SOZORO_TOKEN_USAGE_IMPORT:-0}"

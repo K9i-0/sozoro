@@ -13846,6 +13846,162 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'所要時間から下は、読み込み済みの履歴の合計です。'**
   String get usageDetailsLoadedNote;
+
+  /// No description provided for @claudeTrustTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'このプロジェクトのClaude設定を信頼しますか？'**
+  String get claudeTrustTitle;
+
+  /// No description provided for @claudeTrustChangedTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトのClaude設定が変わりました'**
+  String get claudeTrustChangedTitle;
+
+  /// No description provided for @claudeTrustBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'信頼すると、下のhooksやMCPサーバーがセッション開始時などにBridgeのPCで自動的に実行されます。入手元のわからないプロジェクトは信頼しないでください。'**
+  String get claudeTrustBody;
+
+  /// No description provided for @claudeTrustChangedBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'以前に信頼したあとで、hooks・MCPサーバーなどの設定が追加または変更されました。「新規」の項目を確認してください。'**
+  String get claudeTrustChangedBody;
+
+  /// No description provided for @claudeTrustInstructionsOnlyBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'自動実行されるhooksやMCPサーバーはありません。信頼すると、CLAUDE.mdやスキルなどの指示が読み込まれます。'**
+  String get claudeTrustInstructionsOnlyBody;
+
+  /// No description provided for @claudeTrustRestrictedHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'信頼しなくても開始できます。その場合、プロジェクトの設定・CLAUDE.md・スキルは読み込まれません。'**
+  String get claudeTrustRestrictedHint;
+
+  /// No description provided for @claudeTrustScriptsHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'表示した設定が変わると、もう一度確認します。呼び出されるスクリプトの中身の変更は検知しません。'**
+  String get claudeTrustScriptsHint;
+
+  /// No description provided for @claudeTrustWorktreeOf.
+  ///
+  /// In ja, this message translates to:
+  /// **'信頼の対象: {path} とそのworktree'**
+  String claudeTrustWorktreeOf(String path);
+
+  /// No description provided for @claudeTrustNew.
+  ///
+  /// In ja, this message translates to:
+  /// **'新規'**
+  String get claudeTrustNew;
+
+  /// No description provided for @claudeTrustFileContent.
+  ///
+  /// In ja, this message translates to:
+  /// **'ファイルの内容'**
+  String get claudeTrustFileContent;
+
+  /// No description provided for @claudeTrustFileUnreadable.
+  ///
+  /// In ja, this message translates to:
+  /// **'大きすぎる、読み取れない、またはプロジェクト外へのリンクのため、表示できません。'**
+  String get claudeTrustFileUnreadable;
+
+  /// No description provided for @claudeTrustFileWithheld.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridgeで許可されたフォルダの外にあるため、名前だけを表示しています。'**
+  String get claudeTrustFileWithheld;
+
+  /// No description provided for @claudeTrustCannotTrust.
+  ///
+  /// In ja, this message translates to:
+  /// **'表示できない設定があるため、アプリからは信頼できません。'**
+  String get claudeTrustCannotTrust;
+
+  /// No description provided for @claudeTrustOther.
+  ///
+  /// In ja, this message translates to:
+  /// **'一緒に読み込まれるもの: {names}'**
+  String claudeTrustOther(String names);
+
+  /// No description provided for @claudeTrustAndStart.
+  ///
+  /// In ja, this message translates to:
+  /// **'信頼して開始'**
+  String get claudeTrustAndStart;
+
+  /// No description provided for @claudeTrustStartRestricted.
+  ///
+  /// In ja, this message translates to:
+  /// **'制限付きで開始'**
+  String get claudeTrustStartRestricted;
+
+  /// No description provided for @claudeTrustAndReload.
+  ///
+  /// In ja, this message translates to:
+  /// **'信頼して読み込む'**
+  String get claudeTrustAndReload;
+
+  /// No description provided for @claudeTrustContentChanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'確認中に設定が変わりました。もう一度確認してください。'**
+  String get claudeTrustContentChanged;
+
+  /// No description provided for @claudeTrustNoResponse.
+  ///
+  /// In ja, this message translates to:
+  /// **'Bridgeから応答がありません。接続を確認してください。'**
+  String get claudeTrustNoResponse;
+
+  /// No description provided for @claudeTrustConnectionChanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続が切り替わったため、信頼を記録しませんでした。閉じてもう一度お試しください。'**
+  String get claudeTrustConnectionChanged;
+
+  /// No description provided for @claudeTrustReloaded.
+  ///
+  /// In ja, this message translates to:
+  /// **'プロジェクトの設定を読み込みました'**
+  String get claudeTrustReloaded;
+
+  /// No description provided for @claudeTrustNextStart.
+  ///
+  /// In ja, this message translates to:
+  /// **'信頼しました。次にこのセッションを開始するときに読み込まれます'**
+  String get claudeTrustNextStart;
+
+  /// No description provided for @claudeTrustAlready.
+  ///
+  /// In ja, this message translates to:
+  /// **'すでに信頼済みです。設定はセッションの開始時に読み込まれます'**
+  String get claudeTrustAlready;
+
+  /// No description provided for @claudeTrustNoticeTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'制限付きで開始しました'**
+  String get claudeTrustNoticeTitle;
+
+  /// No description provided for @claudeTrustNoticeBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'このプロジェクトのClaude設定（hooks・MCP・CLAUDE.mdなど）は、信頼の確認が済んでいなかったため読み込みませんでした。'**
+  String get claudeTrustNoticeBody;
+
+  /// No description provided for @claudeTrustReview.
+  ///
+  /// In ja, this message translates to:
+  /// **'設定を確認'**
+  String get claudeTrustReview;
 }
 
 class _AppLocalizationsDelegate

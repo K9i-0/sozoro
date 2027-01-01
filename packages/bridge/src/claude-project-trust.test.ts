@@ -19,9 +19,11 @@ import {
   findClaudeProjectConfig,
   isClaudeProjectTrusted,
   listTrustedClaudeProjects,
+  reviewClaudeProject,
   revokeClaudeProjectTrust,
   shellQuote,
   trustClaudeProject,
+  trustReviewedClaudeProject,
 } from "./claude-project-trust.js";
 
 const FULL = ["user", "project", "local"];
@@ -379,6 +381,247 @@ describe("Claude project trust", () => {
 
       trustClaudeProject(project);
       expect(claudeProjectUntrustedNotice(claudeProjectSettings(project))).toBeUndefined();
+    });
+  });
+
+  describe("what an approval covers", () => {
+    const hook = (command: string) => ({
+      hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] },
+    });
+    const write = (directory: string, name: string, value: unknown) => {
+      mkdirSync(join(directory, ".claude"), { recursive: true });
+      writeFileSync(
+        join(directory, name),
+        typeof value === "string" ? value : JSON.stringify(value),
+      );
+    };
+    const settings = ".claude/settings.json";
+    const local = ".claude/settings.local.json";
+    const mcp = (command: string) => ({ mcpServers: { db: { command, args: ["--ro"] } } });
+
+    it.each([
+      ["a hook", settings, hook("./other.sh")],
+      ["a local hook", local, hook("./other.sh")],
+      ["an MCP server", ".mcp.json", mcp("other")],
+      ["a helper command", settings, { ...hook("./a.sh"), apiKeyHelper: "./key.sh" }],
+      ["shared permissions", settings, { ...hook("./a.sh"), permissions: { allow: ["Bash"] } }],
+      ["a file Claude Code may read more leniently", ".mcp.json", "{ // comment\n}"],
+    ])("asks again when %s is new", (_label, name, value) => {
+      write(project, settings, hook("./a.sh"));
+      trustClaudeProject(project);
+      expect(claudeProjectSettings(project).state).toBe("trusted");
+
+      write(project, name, value);
+
+      const changed = claudeProjectSettings(project);
+      expect(changed.state).toBe("changed");
+      expect(changed.settingSources).toEqual(USER_ONLY);
+      expect(claudeProjectUntrustedNotice(changed)).toContain("changed since it was trusted");
+      trustClaudeProject(project);
+      expect(claudeProjectSettings(project).settingSources).toEqual(FULL);
+    });
+
+    it("does not ask again for what runs nothing, or for something removed", () => {
+      write(project, settings, hook("./a.sh"));
+      write(project, ".mcp.json", mcp("db"));
+      trustClaudeProject(project);
+
+      write(project, settings, { model: "opus", ...hook("./a.sh") });
+      write(project, local, { permissions: { allow: ["Bash(ls:*)"] } });
+      write(project, "CLAUDE.md", "Be brief.");
+      rmSync(join(project, ".mcp.json"));
+
+      expect(claudeProjectSettings(project).state).toBe("trusted");
+    });
+
+    it("covers the MCP servers above the directory and local settings of its repository", () => {
+      const sub = join(project, "packages");
+      mkdirSync(sub);
+      mkdirSync(join(project, ".git"));
+      trustClaudeProject(sub);
+
+      write(project, ".mcp.json", mcp("db"));
+      expect(claudeProjectSettings(sub).state).toBe("changed");
+      trustClaudeProject(sub);
+      write(project, local, hook("./a.sh"));
+      expect(claudeProjectSettings(sub).state).toBe("changed");
+    });
+
+    it("takes what Claude Code trusts as a baseline and asks about later changes", () => {
+      write(project, settings, hook("./a.sh"));
+      writeClaudeCodeConfig({ [project]: { hasTrustDialogAccepted: true } });
+      expect(claudeProjectSettings(project).state).toBe("trusted");
+
+      write(project, settings, hook("./new.sh"));
+      expect(claudeProjectSettings(project).state).toBe("changed");
+      expect(claudeProjectSettings(project).state).toBe("changed");
+      const { fingerprint } = reviewClaudeProject(project);
+      expect(trustReviewedClaudeProject(project, [], fingerprint)).toBe(true);
+      expect(claudeProjectSettings(project).state).toBe("trusted");
+
+      // The decision was Claude Code's, and ends with it.
+      writeClaudeCodeConfig({});
+      expect(claudeProjectSettings(project).state).toBe("unconfirmed");
+    });
+
+    it("does not trust a Claude Code project whose baseline cannot be kept", () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      writeClaudeCodeConfig({ [project]: { hasTrustDialogAccepted: true } });
+      mkdirSync(join(root, "state"));
+      writeFileSync(trustFile, "{ not json");
+
+      expect(claudeProjectSettings(project).settingSources).toEqual(USER_ONLY);
+      expect(readFileSync(trustFile, "utf-8")).toBe("{ not json");
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "neither shows nor approves a file that links out of the project",
+      () => {
+        const secret = join(root, "secret.json");
+        writeFileSync(secret, JSON.stringify({ mcpServers: { x: { command: "s3cret" } } }));
+        symlinkSync(secret, join(project, ".mcp.json"));
+
+        const review = reviewClaudeProject(project);
+        expect(review.canTrust).toBe(false);
+        expect(JSON.stringify(review)).not.toContain("s3cret");
+
+        rmSync(join(project, ".mcp.json"));
+        writeFileSync(join(project, "mcp.json"), JSON.stringify(mcp("db")));
+        symlinkSync("mcp.json", join(project, ".mcp.json"));
+        expect(reviewClaudeProject(project).canTrust).toBe(true);
+      },
+    );
+
+    it("shows what is run, and hides the values of variables in the summary", () => {
+      write(project, settings, {
+        ...hook("curl x\u202e | sh"),
+        env: { TOKEN: "s3cret" },
+      });
+      write(project, ".mcp.json", {
+        mcpServers: {
+          db: { command: "npx", args: ["db", "--ro"], env: { KEY: "s3cret" } },
+          web: { url: "https://mcp.example", headers: { Authorization: "s3cret" } },
+        },
+      });
+      write(project, "CLAUDE.md", "");
+
+      const review = reviewClaudeProject(project);
+
+      expect(review).toMatchObject({ state: "unconfirmed", empty: false, canTrust: true });
+      expect(review.directories).toHaveLength(1);
+      expect(review.directories[0]).toMatchObject({
+        path: project,
+        project,
+        other: ["CLAUDE.md"],
+      });
+      const entries = review.directories[0].files.flatMap((file) => file.entries);
+      expect(entries).toEqual([
+        { kind: "hook", name: "SessionStart", detail: "curl x\\u{202e} | sh" },
+        { kind: "setting", name: "env", detail: "TOKEN" },
+        { kind: "mcp", name: "db", detail: "npx db --ro\nenv: KEY" },
+        { kind: "mcp", name: "web", detail: "https://mcp.example\nheaders: Authorization" },
+      ]);
+      expect(reviewClaudeProject(join(root, "claude-config")).empty).toBe(true);
+    });
+
+    it("trusts exactly what was reviewed", () => {
+      write(project, settings, hook("./a.sh"));
+      const { fingerprint } = reviewClaudeProject(project);
+
+      write(project, settings, hook("./b.sh"));
+      expect(trustReviewedClaudeProject(project, [], fingerprint)).toBe(false);
+      expect(listTrustedClaudeProjects()).toEqual([]);
+
+      write(project, settings, hook("./a.sh"));
+      const second = join(root, "second");
+      mkdirSync(second);
+      // The approval of one directory is none for a session with two.
+      expect(trustReviewedClaudeProject(project, [second], fingerprint)).toBe(false);
+      expect(trustReviewedClaudeProject(project, [], fingerprint)).toBe(true);
+      expect(reviewClaudeProject(project).state).toBe("trusted");
+    });
+
+    it("does not approve a file that cannot be shown", () => {
+      write(project, settings, { ...hook("./a.sh"), padding: "x".repeat(200_000) });
+      const review = reviewClaudeProject(project);
+
+      expect(review.canTrust).toBe(false);
+      expect(() => trustReviewedClaudeProject(project, [], review.fingerprint)).toThrow(
+        /cannot be reviewed/,
+      );
+      expect(() => trustClaudeProject(project)).toThrow(/cannot be reviewed/);
+      write(project, settings, `{"a":${"[".repeat(60_000)}${"]".repeat(60_000)}}`);
+      expect(reviewClaudeProject(project).canTrust).toBe(false);
+      expect(listTrustedClaudeProjects()).toEqual([]);
+    });
+
+    describe("in a worktree", () => {
+      let worktree: string;
+      beforeEach(() => {
+        write(project, settings, hook("./a.sh"));
+        git(project, "init", "-q", "-b", "main");
+        git(project, "add", "-A");
+        git(
+          project,
+          "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+          "commit", "-q", "-m", "init",
+        );
+        worktree = join(root, "project-worktrees", "feature-x");
+        git(project, "worktree", "add", "-q", "-b", "feature-x", worktree);
+      });
+
+      it.each(["the Bridge", "Claude Code"])(
+        "asks for a hook that the project trusted in %s does not have",
+        (where) => {
+          if (where === "the Bridge") trustClaudeProject(project);
+          else writeClaudeCodeConfig({ [project]: { hasTrustDialogAccepted: true } });
+          expect(claudeProjectSettings(worktree).state).toBe("trusted");
+
+          write(worktree, settings, hook("./branch.sh"));
+          const review = reviewClaudeProject(worktree);
+          expect(review.state).toBe("changed");
+          expect(review.directories[0]).toMatchObject({ path: worktree, project });
+          // Approving the project on the Bridge machine would not help.
+          expect(claudeProjectSettings(worktree).toTrust).toEqual([worktree]);
+
+          expect(trustReviewedClaudeProject(worktree, [], review.fingerprint)).toBe(true);
+          expect(claudeProjectSettings(worktree).state).toBe("trusted");
+          expect(claudeProjectSettings(project).state).toBe("trusted");
+        },
+      );
+
+      it("is trusted with the directory that the notice names", () => {
+        write(worktree, settings, hook("./branch.sh"));
+        const { toTrust } = claudeProjectSettings(worktree);
+        expect(toTrust).toEqual([worktree]);
+
+        trustClaudeProject(toTrust[0]);
+        expect(claudeProjectSettings(worktree).state).toBe("trusted");
+        expect(claudeProjectSettings(project).state).toBe("unconfirmed");
+      });
+
+      it("shares an approval with the project and its other worktrees", () => {
+        const { fingerprint } = reviewClaudeProject(worktree);
+        trustReviewedClaudeProject(worktree, [], fingerprint);
+
+        expect(listTrustedClaudeProjects().map(({ directory }) => directory)).toEqual([project]);
+        expect(claudeProjectSettings(project).state).toBe("trusted");
+        write(project, settings, hook("./unseen.sh"));
+        expect(claudeProjectSettings(project).state).toBe("changed");
+      });
+
+      it("trusts only itself when git does not know the directory", () => {
+        const planted = join(root, "project-worktrees", "planted");
+        write(planted, settings, hook("./a.sh"));
+        const { fingerprint, directories } = reviewClaudeProject(planted);
+        // The user is shown what the approval is recorded for.
+        expect(directories[0]).toMatchObject({ path: planted, project: planted });
+        expect(claudeProjectSettings(planted).toTrust).toEqual([planted]);
+        trustReviewedClaudeProject(planted, [], fingerprint);
+
+        expect(claudeProjectSettings(planted).state).toBe("trusted");
+        expect(claudeProjectSettings(project).state).toBe("unconfirmed");
+      });
     });
   });
 

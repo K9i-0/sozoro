@@ -19,6 +19,7 @@ import '../../l10n/app_localizations.dart';
 import '../../utils/network_endpoint.dart';
 import '../../utils/platform_helper.dart';
 
+import '../../models/claude_project_trust.dart';
 import '../../models/messages.dart';
 import '../../models/machine.dart';
 import '../../models/offline_pending_action.dart';
@@ -54,6 +55,7 @@ import '../settings/state/settings_cubit.dart';
 import '../settings/state/settings_state.dart';
 import '../../widgets/duo/duo_control_strip.dart';
 import 'services/clipboard_connect_helper.dart';
+import '../claude_trust/claude_trust_gate.dart';
 import 'services/codex_project_profile_store.dart';
 import 'state/archive_request_tracker.dart';
 import 'state/session_list_cubit.dart';
@@ -595,6 +597,7 @@ class _SessionListScreenState extends State<SessionListScreen>
   SessionWorkspaceInfo? _pendingResumeWorkspace;
   String? _pendingResumeSessionId;
   String? _pendingResumeRequestId;
+  bool _confirmingClaudeTrust = false;
   String? _failedResumeSessionId;
   String? _failedResumeRequestId;
   NewSessionParams? _pendingClaudeDefaultsCorrection;
@@ -1802,11 +1805,36 @@ class _SessionListScreenState extends State<SessionListScreen>
     _startNewSession(result, openGitHub: true);
   }
 
-  void _startNewSession(
+  /// Checked first, so that every other start goes out without a delay.
+  bool _needsClaudeTrustCheck(Provider provider) {
+    final bridge = context.read<BridgeService>();
+    return provider == Provider.claude &&
+        bridge.isConnected &&
+        bridge.supportsClaudeProjectTrust;
+  }
+
+  /// Asks about the project's Claude settings before a start or resume.
+  /// Only one at a time: a second tap must not start the session twice.
+  Future<bool> _confirmClaudeTrust(ClaudeTrustTarget target) async {
+    if (_confirmingClaudeTrust) return false;
+    _confirmingClaudeTrust = true;
+    try {
+      final proceed = await confirmClaudeProjectTrust(
+        context,
+        context.read<BridgeService>(),
+        target,
+      );
+      return proceed && mounted;
+    } finally {
+      _confirmingClaudeTrust = false;
+    }
+  }
+
+  Future<void> _startNewSession(
     NewSessionParams result, {
     String? initialPrompt,
     bool openGitHub = false,
-  }) {
+  }) async {
     initialPrompt ??= result.initialPrompt;
     final bridge = context.read<BridgeService>();
     // A start can follow an asynchronous save, or come straight from history.
@@ -1825,6 +1853,17 @@ class _SessionListScreenState extends State<SessionListScreen>
             .providerSingleFolderOnly(result.provider.label),
       );
       return;
+    }
+    if (_needsClaudeTrustCheck(result.provider)) {
+      final proceed = await _confirmClaudeTrust(
+        ClaudeTrustTarget(
+          projectPath: result.projectPath,
+          projectId: workspace?.projectId,
+          worktreePath: result.existingWorktreePath,
+          additionalDirectories: result.additionalWritableRoots,
+        ),
+      );
+      if (!proceed || !mounted) return;
     }
     final settings = context.read<SettingsCubit>().state;
     final isOffline = !bridge.isConnected;
@@ -2451,6 +2490,17 @@ class _SessionListScreenState extends State<SessionListScreen>
       return;
     }
     final projectPath = session.resumeCwd ?? session.projectPath;
+    if (_needsClaudeTrustCheck(provider ?? Provider.claude)) {
+      final proceed = await _confirmClaudeTrust(
+        ClaudeTrustTarget(
+          projectPath: projectPath,
+          claudeSessionId: session.sessionId,
+          projectId: session.workspace?.projectId,
+          additionalDirectories: session.workspaceRootPaths.skip(1).toList(),
+        ),
+      );
+      if (!proceed || !mounted) return;
+    }
     final resumeRequestId = _beginPendingResume(
       sessionId: session.sessionId,
       projectPath: projectPath,
@@ -2475,10 +2525,10 @@ class _SessionListScreenState extends State<SessionListScreen>
   }
 
   /// Resume session with user-edited settings (from "Edit settings then start")
-  void _resumeSessionWithParams(
+  Future<void> _resumeSessionWithParams(
     RecentSession session,
     NewSessionParams edited,
-  ) {
+  ) async {
     final bridge = context.read<BridgeService>();
     if (!checkSessionProviderAvailability(context, bridge, edited.provider)) {
       return;
@@ -2490,6 +2540,17 @@ class _SessionListScreenState extends State<SessionListScreen>
     }
     final resumeProjectPath = session.resumeCwd ?? session.projectPath;
     final workspace = _workspaceForNewSession(edited);
+    if (_needsClaudeTrustCheck(edited.provider)) {
+      final proceed = await _confirmClaudeTrust(
+        ClaudeTrustTarget(
+          projectPath: resumeProjectPath,
+          claudeSessionId: session.sessionId,
+          projectId: edited.projectId,
+          additionalDirectories: edited.additionalWritableRoots,
+        ),
+      );
+      if (!proceed || !mounted) return;
+    }
     final resumeRequestId = _beginPendingResume(
       sessionId: session.sessionId,
       projectPath: resumeProjectPath,

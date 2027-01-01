@@ -7501,4 +7501,94 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get usageDetailsLoadedNote => '所要時間から下は、読み込み済みの履歴の合計です。';
+
+  @override
+  String get claudeTrustTitle => 'このプロジェクトのClaude設定を信頼しますか？';
+
+  @override
+  String get claudeTrustChangedTitle => 'プロジェクトのClaude設定が変わりました';
+
+  @override
+  String get claudeTrustBody =>
+      '信頼すると、下のhooksやMCPサーバーがセッション開始時などにBridgeのPCで自動的に実行されます。入手元のわからないプロジェクトは信頼しないでください。';
+
+  @override
+  String get claudeTrustChangedBody =>
+      '以前に信頼したあとで、hooks・MCPサーバーなどの設定が追加または変更されました。「新規」の項目を確認してください。';
+
+  @override
+  String get claudeTrustInstructionsOnlyBody =>
+      '自動実行されるhooksやMCPサーバーはありません。信頼すると、CLAUDE.mdやスキルなどの指示が読み込まれます。';
+
+  @override
+  String get claudeTrustRestrictedHint =>
+      '信頼しなくても開始できます。その場合、プロジェクトの設定・CLAUDE.md・スキルは読み込まれません。';
+
+  @override
+  String get claudeTrustScriptsHint =>
+      '表示した設定が変わると、もう一度確認します。呼び出されるスクリプトの中身の変更は検知しません。';
+
+  @override
+  String claudeTrustWorktreeOf(String path) {
+    return '信頼の対象: $path とそのworktree';
+  }
+
+  @override
+  String get claudeTrustNew => '新規';
+
+  @override
+  String get claudeTrustFileContent => 'ファイルの内容';
+
+  @override
+  String get claudeTrustFileUnreadable =>
+      '大きすぎる、読み取れない、またはプロジェクト外へのリンクのため、表示できません。';
+
+  @override
+  String get claudeTrustFileWithheld => 'Bridgeで許可されたフォルダの外にあるため、名前だけを表示しています。';
+
+  @override
+  String get claudeTrustCannotTrust => '表示できない設定があるため、アプリからは信頼できません。';
+
+  @override
+  String claudeTrustOther(String names) {
+    return '一緒に読み込まれるもの: $names';
+  }
+
+  @override
+  String get claudeTrustAndStart => '信頼して開始';
+
+  @override
+  String get claudeTrustStartRestricted => '制限付きで開始';
+
+  @override
+  String get claudeTrustAndReload => '信頼して読み込む';
+
+  @override
+  String get claudeTrustContentChanged => '確認中に設定が変わりました。もう一度確認してください。';
+
+  @override
+  String get claudeTrustNoResponse => 'Bridgeから応答がありません。接続を確認してください。';
+
+  @override
+  String get claudeTrustConnectionChanged =>
+      '接続が切り替わったため、信頼を記録しませんでした。閉じてもう一度お試しください。';
+
+  @override
+  String get claudeTrustReloaded => 'プロジェクトの設定を読み込みました';
+
+  @override
+  String get claudeTrustNextStart => '信頼しました。次にこのセッションを開始するときに読み込まれます';
+
+  @override
+  String get claudeTrustAlready => 'すでに信頼済みです。設定はセッションの開始時に読み込まれます';
+
+  @override
+  String get claudeTrustNoticeTitle => '制限付きで開始しました';
+
+  @override
+  String get claudeTrustNoticeBody =>
+      'このプロジェクトのClaude設定（hooks・MCP・CLAUDE.mdなど）は、信頼の確認が済んでいなかったため読み込みませんでした。';
+
+  @override
+  String get claudeTrustReview => '設定を確認';
 }

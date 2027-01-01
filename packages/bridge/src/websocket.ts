@@ -241,6 +241,7 @@ import {
   handleRemoveProject,
   handleListDirectory,
 } from "./websocket/handlers/projects.js";
+import { handleClaudeProjectTrust } from "./websocket/handlers/claude-project-trust.js";
 import {
   handleBackupPromptHistory,
   handleRestorePromptHistory,
@@ -2087,6 +2088,10 @@ export class BridgeWebSocketServer {
       case "trust_project":
       case "initialize_git":
         await handleTrustProject(this, msg, ws);
+        break;
+      case "get_claude_project_trust":
+      case "trust_claude_project":
+        await handleClaudeProjectTrust(this, msg, ws);
         break;
       case "create_project":
         await handleCreateProject(this, msg, ws);

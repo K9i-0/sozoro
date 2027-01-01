@@ -7547,4 +7547,94 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get usageDetailsLoadedNote => '소요 시간부터 아래 항목은 불러온 기록의 합계입니다.';
+
+  @override
+  String get claudeTrustTitle => '이 프로젝트의 Claude 설정을 신뢰할까요?';
+
+  @override
+  String get claudeTrustChangedTitle => '프로젝트의 Claude 설정이 변경되었습니다';
+
+  @override
+  String get claudeTrustBody =>
+      '신뢰하면 아래 hooks와 MCP 서버가 세션 시작 시 등에 Bridge PC에서 자동으로 실행됩니다. 출처를 모르는 프로젝트는 신뢰하지 마세요.';
+
+  @override
+  String get claudeTrustChangedBody =>
+      '신뢰한 이후 hooks, MCP 서버 등의 설정이 추가되거나 변경되었습니다. ‘신규’ 항목을 확인하세요.';
+
+  @override
+  String get claudeTrustInstructionsOnlyBody =>
+      '자동으로 실행되는 hooks나 MCP 서버는 없습니다. 신뢰하면 CLAUDE.md, 스킬 등의 지침을 불러옵니다.';
+
+  @override
+  String get claudeTrustRestrictedHint =>
+      '신뢰하지 않아도 시작할 수 있습니다. 이 경우 프로젝트 설정, CLAUDE.md, 스킬은 불러오지 않습니다.';
+
+  @override
+  String get claudeTrustScriptsHint =>
+      '표시된 설정이 변경되면 다시 확인합니다. 호출되는 스크립트 내용의 변경은 감지하지 않습니다.';
+
+  @override
+  String claudeTrustWorktreeOf(String path) {
+    return '신뢰 대상: $path 및 해당 worktree';
+  }
+
+  @override
+  String get claudeTrustNew => '신규';
+
+  @override
+  String get claudeTrustFileContent => '파일 내용';
+
+  @override
+  String get claudeTrustFileUnreadable =>
+      '너무 크거나 읽을 수 없거나 프로젝트 외부로 연결된 링크여서 표시할 수 없습니다.';
+
+  @override
+  String get claudeTrustFileWithheld => 'Bridge에서 허용된 폴더 밖에 있어 이름만 표시합니다.';
+
+  @override
+  String get claudeTrustCannotTrust => '표시할 수 없는 설정이 있어 앱에서 신뢰할 수 없습니다.';
+
+  @override
+  String claudeTrustOther(String names) {
+    return '함께 불러오는 항목: $names';
+  }
+
+  @override
+  String get claudeTrustAndStart => '신뢰하고 시작';
+
+  @override
+  String get claudeTrustStartRestricted => '제한 모드로 시작';
+
+  @override
+  String get claudeTrustAndReload => '신뢰하고 불러오기';
+
+  @override
+  String get claudeTrustContentChanged => '확인하는 동안 설정이 변경되었습니다. 다시 확인하세요.';
+
+  @override
+  String get claudeTrustNoResponse => 'Bridge가 응답하지 않습니다. 연결을 확인하세요.';
+
+  @override
+  String get claudeTrustConnectionChanged =>
+      '연결이 바뀌어 신뢰를 기록하지 않았습니다. 닫고 다시 시도하세요.';
+
+  @override
+  String get claudeTrustReloaded => '프로젝트 설정을 불러왔습니다';
+
+  @override
+  String get claudeTrustNextStart => '신뢰했습니다. 다음에 이 세션을 시작할 때 불러옵니다';
+
+  @override
+  String get claudeTrustAlready => '이미 신뢰한 프로젝트입니다. 설정은 세션을 시작할 때 불러옵니다';
+
+  @override
+  String get claudeTrustNoticeTitle => '제한 모드로 시작했습니다';
+
+  @override
+  String get claudeTrustNoticeBody =>
+      '이 프로젝트의 Claude 설정(hooks, MCP, CLAUDE.md 등)은 신뢰 확인이 완료되지 않아 불러오지 않았습니다.';
+
+  @override
+  String get claudeTrustReview => '설정 확인';
 }

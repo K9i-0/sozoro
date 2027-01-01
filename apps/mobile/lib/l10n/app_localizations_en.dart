@@ -7805,4 +7805,101 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get usageDetailsLoadedNote =>
       'The time and everything below it cover the loaded history only.';
+
+  @override
+  String get claudeTrustTitle => 'Trust this project’s Claude settings?';
+
+  @override
+  String get claudeTrustChangedTitle =>
+      'This project’s Claude settings changed';
+
+  @override
+  String get claudeTrustBody =>
+      'If you trust it, the hooks and MCP servers below run automatically on the Bridge computer, for example when a session starts. Do not trust a project whose origin you do not know.';
+
+  @override
+  String get claudeTrustChangedBody =>
+      'Hooks, MCP servers or other settings were added or changed since you trusted it. Review the items marked “New”.';
+
+  @override
+  String get claudeTrustInstructionsOnlyBody =>
+      'It has no hooks or MCP servers that run automatically. If you trust it, its instructions such as CLAUDE.md and skills are loaded.';
+
+  @override
+  String get claudeTrustRestrictedHint =>
+      'You can start without trusting it. The project’s settings, CLAUDE.md and skills are not loaded then.';
+
+  @override
+  String get claudeTrustScriptsHint =>
+      'You are asked again when these settings change. Changes inside the scripts they call are not detected.';
+
+  @override
+  String claudeTrustWorktreeOf(String path) {
+    return 'Trust applies to $path and its worktrees';
+  }
+
+  @override
+  String get claudeTrustNew => 'New';
+
+  @override
+  String get claudeTrustFileContent => 'File contents';
+
+  @override
+  String get claudeTrustFileUnreadable =>
+      'It is too large, unreadable or links out of the project, so it cannot be shown.';
+
+  @override
+  String get claudeTrustFileWithheld =>
+      'Only the names are shown, because the file is outside the folders allowed on the Bridge.';
+
+  @override
+  String get claudeTrustCannotTrust =>
+      'It cannot be trusted from the app, because some settings cannot be shown.';
+
+  @override
+  String claudeTrustOther(String names) {
+    return 'Also loaded: $names';
+  }
+
+  @override
+  String get claudeTrustAndStart => 'Trust and start';
+
+  @override
+  String get claudeTrustStartRestricted => 'Start restricted';
+
+  @override
+  String get claudeTrustAndReload => 'Trust and load';
+
+  @override
+  String get claudeTrustContentChanged =>
+      'The settings changed while you were reviewing them. Review them again.';
+
+  @override
+  String get claudeTrustNoResponse =>
+      'The Bridge did not respond. Check the connection.';
+
+  @override
+  String get claudeTrustConnectionChanged =>
+      'The connection changed, so nothing was trusted. Close this and try again.';
+
+  @override
+  String get claudeTrustReloaded => 'Project settings loaded';
+
+  @override
+  String get claudeTrustNextStart =>
+      'Trusted. The settings load the next time this session starts';
+
+  @override
+  String get claudeTrustAlready =>
+      'Trusted already. A session loads the settings when it starts';
+
+  @override
+  String get claudeTrustNoticeTitle => 'Started restricted';
+
+  @override
+  String get claudeTrustNoticeBody =>
+      'This project’s Claude settings (hooks, MCP, CLAUDE.md and so on) were not loaded, because they have not been confirmed as trusted.';
+
+  @override
+  String get claudeTrustReview => 'Review settings';
 }

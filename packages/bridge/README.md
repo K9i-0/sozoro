@@ -478,13 +478,19 @@ Claude session uses your user-level settings (`~/.claude`) and shows a notice
 that names what was left out, including the project's `CLAUDE.md`.
 
 A directory is trusted when you accepted Claude Code's own trust prompt for
-it (run `claude` there once), or when you approve it on the Bridge machine:
+it (run `claude` there once), or when you approve it. The app shows what the
+project would run and asks before the first session starts: trust it, or start
+restricted with your user-level settings. You can also approve it on the
+Bridge machine:
 
 ```bash
 npx sozoro-bridge@1 trust-claude-project ~/Workspace/my-app
 npx sozoro-bridge@1 trust-claude-project ~/Workspace/my-app --revoke
 npx sozoro-bridge@1 trust-claude-project --list
 ```
+
+When its hooks, MCP servers or other settings change, you are asked again. The
+content of the scripts they start is not compared.
 
 Review the project's `.claude/` folder and `.mcp.json` first. Approvals are
 stored in `~/.ccpocket/claude-project-trust.json`, apply to that exact
