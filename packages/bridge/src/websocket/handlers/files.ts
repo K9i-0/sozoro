@@ -56,7 +56,7 @@ export async function handlePrepareFileUpload(
   msg: Extract<ClientMessage, { type: "prepare_file_upload" }>,
   ws: WebSocket,
 ): Promise<void> {
-  void prepareFileUpload(server, ws, msg);
+  await prepareFileUpload(server, ws, msg);
 }
 
 export async function handleFinalizeFileUpload(
@@ -64,7 +64,7 @@ export async function handleFinalizeFileUpload(
   msg: Extract<ClientMessage, { type: "finalize_file_upload" }>,
   ws: WebSocket,
 ): Promise<void> {
-  void finalizeFileUpload(server, ws, msg);
+  await finalizeFileUpload(server, ws, msg);
 }
 
 export async function handleCancelFileUpload(

@@ -303,7 +303,9 @@ export async function handleHandoffSession(
       stopTarget(NEW_MESSAGE_MESSAGE);
       return;
     }
-    if (name) void persistSessionName(server, newSessionId, name);
+    if (name) {
+      void server.finishBeforeRestart(persistSessionName(server, newSessionId, name));
+    }
     if (!keepSource) stopSessionAndNotify(server, sourceSessionId);
     let delivered = true;
     if (promptWhenReady) {
