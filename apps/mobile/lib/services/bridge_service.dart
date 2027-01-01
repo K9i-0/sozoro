@@ -45,6 +45,10 @@ class BridgeService implements BridgeServiceBase {
   void Function(ClientMessage message)? onOutgoingMessage;
   FutureOr<void> Function()? onDisconnect;
 
+  /// Names the route behind a URL whose address does not last, such as the
+  /// local port of an SSH tunnel; null for a URL that names its endpoint.
+  String? Function(Uri url)? endpointRouteResolver;
+
   WebSocketChannel? _channel;
   StreamSubscription? _channelSub;
   final _messageController = StreamController<ServerMessage>.broadcast();
@@ -945,6 +949,10 @@ class BridgeService implements BridgeServiceBase {
 
   // Auto-reconnect
   String? _lastUrl;
+
+  /// What [endpointRouteResolver] said when [_lastUrl] was connected to. Kept,
+  /// because the tunnel can be gone or replaced while it is still needed.
+  String? _endpointRoute;
   int _connectionEpoch = 0;
   Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
@@ -1291,8 +1299,11 @@ class BridgeService implements BridgeServiceBase {
   String? get bridgeIdentity => _announcedBridgeIdentity;
 
   /// What [bridgeIdentity] is for a Bridge at the current endpoint that
-  /// announces no instance id.
+  /// announces no instance id. Through an SSH tunnel it is the tunnel's
+  /// route, since the local port changes each time the tunnel is opened.
   String? get endpointBridgeIdentity {
+    final route = _endpointRoute;
+    if (route != null) return 'legacy-endpoint:$route';
     final url = _lastUrl;
     return url == null ? null : bridgeEndpointIdentity(Uri.parse(url));
   }
@@ -1526,6 +1537,11 @@ class BridgeService implements BridgeServiceBase {
     final isReconnectToSameBridge =
         !isBridgeSwitch && _hasConnectedToCurrentBridge;
     _lastUrl = url;
+    // A malformed URL is reported by the connection attempt below.
+    final endpoint = Uri.tryParse(url);
+    _endpointRoute = endpoint == null
+        ? null
+        : endpointRouteResolver?.call(endpoint);
     _connectAttemptStartedAt = DateTime.now();
 
     _setBridgeConnectionState(

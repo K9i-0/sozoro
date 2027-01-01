@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -90,6 +91,24 @@ class SshBridgeTunnelService {
   String? machineIdForLocalPort(int localPort) {
     for (final entry in _tunnels.entries) {
       if (entry.value.localPort == localPort) return entry.key;
+    }
+    return null;
+  }
+
+  /// The route of the open tunnel that [url] leads into, or null when [url] is
+  /// not one of this service's tunnels.
+  ///
+  /// It stays the same when the tunnel is opened again on another local port.
+  /// It changes with the machine entry, the jump host and the target, so no
+  /// two routes are taken for one endpoint.
+  String? routeForUrl(Uri url) {
+    if (url.scheme != 'ws' ||
+        url.host != '127.0.0.1' ||
+        (url.path.isNotEmpty && url.path != '/')) {
+      return null;
+    }
+    for (final tunnel in _tunnels.values) {
+      if (tunnel.localPort == url.port) return tunnel.route;
     }
     return null;
   }
@@ -435,6 +454,10 @@ class _BridgeTunnel {
   });
 
   int get localPort => _server.port;
+
+  /// JSON, so that no field can run into the next one.
+  String get route =>
+      'ssh:${jsonEncode([machineId, _jumpHost, _jumpPort, _targetHost, _targetPort])}';
 
   bool get hasActiveHealthTimer => _healthTimer?.isActive ?? false;
 
