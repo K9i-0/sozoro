@@ -522,46 +522,64 @@ interface DeltaTextChunk {
 }
 
 /**
- * Requests that start work, or change files or settings. Resumed sessions are counted by
- * their own list, and input by its session.
+ * Requests that a restart does not wait for. Every other one counts as work, so that a
+ * new request that changes something cannot be forgotten.
  */
-const FINISH_BEFORE_RESTART: ReadonlySet<ClientMessage["type"]> = new Set([
-  "start",
-  "fork",
-  "rewind",
-  "edit_message",
-  "handoff_session",
-  "bootstrap_project",
-  "create_project",
-  "initialize_git",
-  "remove_worktree",
-  "terminal_open",
-  "write_file",
-  "git_commit",
-  "git_push",
-  "git_fetch",
-  "git_pull",
-  "git_create_branch",
-  "git_checkout_branch",
-  "git_stage",
-  "git_unstage",
-  "git_unstage_hunks",
-  "git_revert_file",
-  "git_revert_hunks",
-  "set_goal",
-  "clear_goal",
-  // Some of these restart the agent of the session.
-  "set_permission_mode",
-  "set_sandbox_mode",
-  "set_claude_settings",
-  "set_codex_model",
-  "set_codex_speed",
-  "set_codex_recovery",
-  "set_provider_settings",
-  "set_antigravity_model",
-  "set_antigravity_settings",
-  "rename_session",
-  "archive_session",
+const NOT_COUNTED_AS_WORK: ReadonlySet<ClientMessage["type"]> = new Set([
+  // Counted by its session, and by the list of resumed sessions.
+  "input",
+  "resume_session",
+  // These only read.
+  "get_antigravity_catalog",
+  "get_antigravity_permissions",
+  "get_claude_project_trust",
+  "get_debug_bundle",
+  "get_diff",
+  "get_diff_image",
+  "get_goal",
+  "get_history",
+  "get_history_delta",
+  "get_message_images",
+  "get_pins",
+  "get_prompt_history_backup_info",
+  "get_provider_catalog",
+  "get_recording",
+  "get_session_context",
+  "get_session_transcript",
+  "get_shared_state",
+  "get_subagent_transcript",
+  "get_token_usage",
+  "get_usage",
+  "get_worker_policy",
+  "git_branches",
+  "git_commit_diff",
+  "git_log",
+  "git_remote_status",
+  "git_status",
+  "github_item",
+  "github_list",
+  "github_run",
+  "github_runs",
+  "list_ai_settings",
+  "list_directory",
+  "list_files",
+  "list_gallery",
+  "list_project_history",
+  "list_projects",
+  "list_recent_sessions",
+  "list_recordings",
+  "list_sessions",
+  "list_windows",
+  "list_worktrees",
+  "read_file",
+  "read_file_for_edit",
+  "read_media_file",
+  "read_model_file",
+  "refresh_branch",
+  "resolve_session_link",
+  "rewind_dry_run",
+  "sync_file_index",
+  "take_screenshot",
 ]);
 
 export class BridgeWebSocketServer {
@@ -1699,9 +1717,9 @@ export class BridgeWebSocketServer {
 
       console.log(`[ws] Received: ${msg.type}`);
       const handled = this.handleClientMessage(msg, ws);
-      (FINISH_BEFORE_RESTART.has(msg.type)
-        ? this.finishBeforeRestart(handled)
-        : handled
+      (NOT_COUNTED_AS_WORK.has(msg.type)
+        ? handled
+        : this.finishBeforeRestart(handled)
       ).catch((err: unknown) => {
         this.reportClientMessageFailure(ws, msg, err);
       });

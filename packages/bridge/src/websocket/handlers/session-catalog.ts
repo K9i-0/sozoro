@@ -246,7 +246,7 @@ export async function handleArchiveSession(
     });
     return;
   }
-  void (async () => {
+  await (async () => {
     if (provider === "codex") {
       const activeProcess = server.getActiveCodexProcess();
       const codexProcess =

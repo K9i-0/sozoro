@@ -18,7 +18,7 @@ export async function handleBackupPromptHistory(
     return;
   }
   const buf = Buffer.from(msg.data, "base64");
-  server.promptHistoryBackup
+  await server.promptHistoryBackup
     .save(buf, msg.appVersion, msg.dbVersion)
     .then((meta) => {
       server.send(ws, {

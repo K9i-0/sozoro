@@ -6643,10 +6643,60 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     endStart();
     end();
     await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
-    receive({ type: "set_goal", sessionId: "s-1", objective: "Ship it" });
-    expect(bridge.countWork().requests).toBe(1);
-    end();
-    await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
+    for (const change of [
+      { type: "set_goal", sessionId: "s-1", objective: "Ship it" },
+      { type: "update_project", projectId: "p-1", name: "App", rootPaths: ["/tmp/project-a"] },
+      { type: "remove_project", projectId: "p-1" },
+      { type: "update_antigravity_permission", action: "add", list: "allow", rule: "command(ls)" },
+    ]) {
+      receive(change);
+      expect(bridge.countWork().requests, change.type).toBe(1);
+      end();
+      await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
+    }
+
+    bridge.close();
+  });
+
+  it("counts a change until the agent or the disk has confirmed it", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const ws = Object.assign(new EventEmitter(), {
+      readyState: OPEN_STATE,
+      send: vi.fn(),
+    }) as any;
+    (bridge as any).handleConnection(ws);
+    const handle = (message: object) => (bridge as any).handleClientMessage(message, ws);
+    await handle({ type: "start", projectPath: "/tmp/project-a", provider: "claude" });
+    await handle({ type: "start", projectPath: "/tmp/project-a", provider: "codex" });
+    const manager = (bridge as any).sessionManager;
+    const [claude, codex] = ["claude", "codex"].map((provider) =>
+      manager.get(manager.list().find((s: any) => s.provider === provider).id));
+    codex.claudeSessionId = "thread-1";
+    codex.history.push({ type: "user_input", text: "Hi" });
+
+    let confirm = () => {};
+    const pending = (result: unknown) => () =>
+      new Promise<any>((resolve) => { confirm = () => resolve(result); });
+    claude.process.setPermissionMode = vi.fn(pending("plan"));
+    vi.spyOn(manager, "rewindFiles").mockImplementation(pending({ canRewind: true }));
+    (bridge as any).archiveStore = { archive: vi.fn(pending(undefined)) };
+    (bridge as any).promptHistoryBackup = { save: vi.fn(pending({ backedUpAt: "now" })) };
+    getCodexSessionHistoryMock.mockImplementationOnce(pending([]));
+
+    for (const change of [
+      { type: "set_permission_mode", sessionId: claude.id, mode: "plan" },
+      { type: "rewind", sessionId: claude.id, targetUuid: "u-1", mode: "code" },
+      { type: "archive_session", sessionId: "old", provider: "claude", projectPath: "/tmp/project-a" },
+      { type: "backup_prompt_history", data: "AA==", appVersion: "1", dbVersion: 1 },
+      { type: "set_sandbox_mode", sessionId: codex.id, sandboxMode: "off" },
+    ]) {
+      confirm = () => {};
+      ws.emit("message", Buffer.from(JSON.stringify(change)));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(bridge.countWork().requests, change.type).toBe(1);
+      confirm();
+      await vi.waitFor(() => expect(bridge.countWork().requests, change.type).toBe(0));
+    }
 
     bridge.close();
   });
