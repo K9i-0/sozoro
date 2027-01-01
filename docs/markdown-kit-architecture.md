@@ -23,7 +23,7 @@ Sozoro 本体は `apps/mobile/pubspec.yaml` から `markdown_kit: ^1.0.0` で参
   - `MarkdownInlineRule`: 既知パス接尾辞に一致する裸のファイルパス検出、および `http://localhost:...` 等の単一ラベルホストオートリンク。
   - `codeHighlighter`: シンタックスハイライト（フォント種別・サイズ・色を含むキャッシュキー、および `CodeBlock.closed == false` 時の単一スロット分離キャッシュ）。
   - `codeBlockBuilder`: 選択対象外の言語ヘッダー＋コピーボタン＋横スクロールの枠。
-  - `imageBuilder`: ホスト側ローカルパスはタップ可能な画像チップ、リモート URL は `Image.network`（エラー時はチップへフォールバック）。
+  - `imageBuilder`: すべての Markdown 面で必ず設定する（未設定だとパッケージ既定の `Image.network` が描画時に取得してしまう）。ホスト側ローカルパスは画像チップ（チャットではタップで File Peek）。リモート URL は描画時には取得せず、ホスト名つきのチップとして表示し、タップされた `http(s)` 画像だけ `Image.network` で読み込む（エラー時はチップへフォールバック）。`data:` などその他の指定はチップのまま。
 - **`CcpocketSliverMarkdown`**: `SliverMarkdownView` のアプリ標準ラッパー。`FilePeekMarkdown`、`PlanDetailSheet`、`AuthHelpScreen`、`ChangelogScreen` の長文ドキュメント画面で使用する。
 - **`CcpocketSelectableText`**: `SelectablePlainText` のアプリ標準ラッパー。`UserBubble` やアシスタントメッセージのプレーンテキスト表示モードで使用し、チャット内の全メッセージ選択体験を統一する。
 

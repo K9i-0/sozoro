@@ -191,16 +191,33 @@ Future<void> handleMarkdownLink(String url, String title) async {
   await launchMarkdownUri(uri);
 }
 
+/// Whether [uri] is a web address that content from outside the app (agent
+/// output, repository files, GitHub bodies, Bridge responses) may open in
+/// another app.
+///
+/// Everything else is refused: custom app schemes (including this app's own
+/// `sozoro://connect` pairing link), `file:`, `javascript:`, `data:`, a
+/// scheme-less path and a Windows drive letter parsed as a scheme. The desktop
+/// launchers hand the string to the OS shell, which opens or runs local files.
+bool isLaunchableMarkdownUri(Uri uri) =>
+    (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty;
+
 /// Opens a markdown URI and reports whether the platform accepted it.
+///
+/// Only URIs accepted by [isLaunchableMarkdownUri] reach the platform.
 Future<bool> launchMarkdownUri(Uri uri) async {
+  if (!isLaunchableMarkdownUri(uri)) {
+    logger.warning('Refused non-web link (scheme: ${uri.scheme})');
+    return false;
+  }
   try {
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched) {
-      logger.warning('Failed to open URL: $uri');
+      logger.warning('Failed to open ${uri.scheme} link');
     }
     return launched;
-  } catch (error, stackTrace) {
-    logger.error('Failed to open URL: $uri', error, stackTrace);
+  } catch (_) {
+    logger.warning('Failed to open ${uri.scheme} link');
     return false;
   }
 }

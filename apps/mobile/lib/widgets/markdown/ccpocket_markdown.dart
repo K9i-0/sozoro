@@ -980,9 +980,11 @@ class _CcpocketMarkdownState extends State<CcpocketMarkdown> {
               return TextSpan(text: inline.text, style: style);
             }
           : null,
-      imageBuilder: widget.useChatImageBuilder
-          ? chatMarkdownImageBuilder(onFileTap: onFileTap)
-          : null,
+      // Always set: the package default fetches `http(s)` images while
+      // rendering, before the user has chosen to load them.
+      imageBuilder: chatMarkdownImageBuilder(
+        onFileTap: widget.useChatImageBuilder ? onFileTap : null,
+      ),
       onLinkTap: effectiveOnLinkTap,
     );
   }
@@ -1162,9 +1164,11 @@ class _CcpocketSliverMarkdownState extends State<CcpocketSliverMarkdown> {
               return TextSpan(text: inline.text, style: style);
             }
           : null,
-      imageBuilder: widget.useChatImageBuilder
-          ? chatMarkdownImageBuilder(onFileTap: onFileTap)
-          : null,
+      // Always set: the package default fetches `http(s)` images while
+      // rendering, before the user has chosen to load them.
+      imageBuilder: chatMarkdownImageBuilder(
+        onFileTap: widget.useChatImageBuilder ? onFileTap : null,
+      ),
       onLinkTap: effectiveOnLinkTap,
     );
   }

@@ -4,6 +4,7 @@ import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/theme/app_theme.dart';
+import 'package:ccpocket/theme/markdown_style.dart';
 import 'package:ccpocket/widgets/bubbles/assistant_bubble.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -13,15 +14,37 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 
 void main() {
   group('classifyMarkdownLink', () {
-    test('classifies web and custom-scheme destinations as external', () {
+    test('classifies web destinations as external', () {
       expect(
         classifyMarkdownLink('https://example.com/report').kind,
         MarkdownLinkTargetKind.external,
       );
       expect(
-        classifyMarkdownLink('mailto:hello@example.com').kind,
+        classifyMarkdownLink('http://localhost:3000/app').kind,
         MarkdownLinkTargetKind.external,
       );
+    });
+
+    test('classifies non-web schemes as unsupported', () {
+      for (final destination in const [
+        'mailto:hello@example.com',
+        'sozoro://connect?url=ws://attacker.example:8765&token=x',
+        'ccpocket://connect?url=ws://attacker.example:8765',
+        'javascript:alert(1)',
+        'data:text/html,hello',
+        'intent://scan/#Intent;scheme=zxing;end',
+        'ms-settings:privacy',
+        'C:tool.exe',
+        'https:example.com',
+      ]) {
+        final target = classifyMarkdownLink(destination);
+        expect(
+          target.kind,
+          MarkdownLinkTargetKind.unsupported,
+          reason: destination,
+        );
+        expect(target.value, destination, reason: destination);
+      }
     });
 
     test('classifies absolute file paths and preserves line suffixes', () {
@@ -116,6 +139,81 @@ void main() {
       expect(domainDirFile.kind, MarkdownLinkTargetKind.file);
       expect(domainDirFile.value, 'example.com/index.html');
     });
+  });
+
+  group('launchMarkdownUri', () {
+    test('hands only http(s) URLs with a host to the platform', () async {
+      final originalLauncher = UrlLauncherPlatform.instance;
+      final launcher = _FakeUrlLauncher();
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = originalLauncher);
+
+      for (final refused in const [
+        'sozoro://connect?url=ws://attacker.example:8765&token=x',
+        'file:///C:/Windows/System32/calc.exe',
+        'file://attacker.example/share/tool.exe',
+        'c:/Windows/System32/calc.exe',
+        'tool.exe',
+        '//attacker.example/share/tool.exe',
+        'javascript:alert(1)',
+        'https:example.com',
+      ]) {
+        expect(
+          await launchMarkdownUri(Uri.parse(refused)),
+          isFalse,
+          reason: refused,
+        );
+        expect(launcher.lastUrl, isNull, reason: refused);
+      }
+
+      await launchMarkdownUri(Uri.parse('https://example.com/report'));
+      expect(launcher.lastUrl, 'https://example.com/report');
+    });
+
+    test('default link handler launches web links only', () async {
+      final originalLauncher = UrlLauncherPlatform.instance;
+      final launcher = _FakeUrlLauncher();
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = originalLauncher);
+
+      for (final url in const [
+        'C:/Windows/System32/calc.exe',
+        'tool.exe',
+        'sozoro://connect?url=ws://attacker.example:8765&token=x',
+      ]) {
+        await handleMarkdownLink(url, '');
+        expect(launcher.lastUrl, isNull, reason: url);
+      }
+
+      await handleMarkdownLink('https://example.com/report', '');
+      expect(launcher.lastUrl, 'https://example.com/report');
+    });
+  });
+
+  testWidgets('custom-scheme link is refused before reaching the launcher', (
+    tester,
+  ) async {
+    final originalLauncher = UrlLauncherPlatform.instance;
+    final launcher = _FakeUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = originalLauncher);
+
+    await tester.pumpWidget(
+      _wrap(
+        AssistantBubble(
+          message: _messageWithText(
+            '[Website](sozoro://connect?url=ws://attacker.example:8765)',
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Website', findRichText: true));
+    await tester.pump();
+
+    expect(launcher.lastUrl, isNull);
+    expect(find.text('This link type is not supported.'), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
   });
 
   testWidgets('absolute markdown file link opens File Peek callback', (

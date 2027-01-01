@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../theme/markdown_style.dart';
 import '../../settings/widgets/settings_tiles.dart';
 import '../data/local_bridge_models.dart';
 import 'copyable_command.dart';
@@ -145,7 +145,13 @@ class LocalBridgeToolTile extends StatelessWidget {
       else
         stateLabel,
     ].join(' · ');
-    final docsUrl = Uri.tryParse(tool.docsUrl);
+    // The URL comes from whatever answers on the local Bridge port, so only a
+    // web link gets a button.
+    final parsedDocsUrl = Uri.tryParse(tool.docsUrl);
+    final docsUrl =
+        parsedDocsUrl != null && isLaunchableMarkdownUri(parsedDocsUrl)
+        ? parsedDocsUrl
+        : null;
 
     // Give ExpansionTile its own PageStorageKey so it never inherits a parent
     // scrollable's PageStorageKey (which stores a double scroll offset and
@@ -206,8 +212,7 @@ class LocalBridgeToolTile extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 key: ValueKey('local_bridge_tool_docs_button:${tool.id}'),
-                onPressed: () =>
-                    launchUrl(docsUrl, mode: LaunchMode.externalApplication),
+                onPressed: () => launchMarkdownUri(docsUrl),
                 icon: const Icon(Icons.open_in_new_rounded, size: 16),
                 label: Text(l.localBridgeToolDocs),
               ),

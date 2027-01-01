@@ -80,7 +80,14 @@ MarkdownLinkTarget classifyMarkdownLink(
     return MarkdownLinkTarget.file(_fileUriPath(uri));
   }
 
-  if (uri.hasScheme) return MarkdownLinkTarget.external(uri);
+  if (uri.hasScheme) {
+    // Only web links leave the app. Custom app schemes, `javascript:`,
+    // `data:` and drive-relative values such as `C:tool.exe` are not handed
+    // to the OS.
+    return isLaunchableMarkdownUri(uri)
+        ? MarkdownLinkTarget.external(uri)
+        : MarkdownLinkTarget.unsupported(raw);
+  }
 
   if (uri.hasAuthority) {
     return MarkdownLinkTarget.external(Uri.parse('https:$raw'));
