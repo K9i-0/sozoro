@@ -1,3 +1,5 @@
+// Keep this import first: see windows-exe-search-startup.ts.
+import "./windows-exe-search-startup.js";
 import { OpenSessions } from "./open-sessions.js";
 import { handleResumeSession } from "./websocket/handlers/session-resume.js";
 import { createServer } from "node:http";
@@ -69,6 +71,13 @@ export async function startServer() {
   const logBuffer = new LogBuffer();
   logBuffer.install();
 
+  if (process.platform === "win32") {
+    // Set by windows-exe-search-startup.ts, or already by the user.
+    console.log(
+      "[bridge] Windows: NoDefaultCurrentDirectoryInExePath is set, so git and the agent CLIs are not looked up in the project directory.",
+    );
+  }
+
   // Settings saved in ~/.ccpocket/bridge-config.json fill in the environment
   // variables that are not set, before anything below reads them.
   const loadedConfig = await readBridgeConfigFile();
@@ -108,7 +117,7 @@ export async function startServer() {
     configured: process.env.BRIDGE_API_KEY,
     insecureNoAuth,
   });
-  // Pairing output (deep link, QR code) carries the key: keep it out of the
+  // Keep the API key out of the
   // log buffer the management UI shows and copies.
   if (API_KEY) logBuffer.addSecret(API_KEY);
   switch (apiKeySource) {
@@ -121,7 +130,7 @@ export async function startServer() {
     case "generated":
       console.log(
         `[bridge] API key authentication enabled. Generated a new key in ${apiKeyPath()}.\n` +
-          "[bridge] Devices paired before must scan the pairing QR code again.",
+          "[bridge] Enter the new API key on previously paired devices.",
       );
       break;
     case "disabled":
@@ -509,7 +518,7 @@ export async function startServer() {
     printStartupInfo(PORT, HOST, API_KEY);
   } else {
     // Background services write stdout to log files other users may read, so
-    // the token-bearing QR code is only shown on demand.
+    // the pairing QR code is only shown on demand.
     console.log(
       `[bridge] Run \`npx --yes sozoro-bridge@1 qr${PORT === 8765 ? "" : ` --port ${PORT}`}\` on this machine to show the pairing QR code.`,
     );

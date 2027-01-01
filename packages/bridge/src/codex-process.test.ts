@@ -2536,6 +2536,15 @@ describe("CodexProcess (app-server)", () => {
     );
   });
 
+  it("hands cmd.exe the Bridge environment on Windows", () => {
+    // cmd.exe looks `codex` up itself. It skips the project directory only
+    // when it inherits NoDefaultCurrentDirectoryInExePath, which the Bridge
+    // sets in its own environment at startup (windows-exe-search.ts).
+    const spec = buildCodexSpawnSpec("D:\\repo", "win32", { PATH: "D:\\repo" });
+
+    expect(spec.options.env).toBe(process.env);
+  });
+
   it("forks through a stored turn without hydrating the fork response", async () => {
     const proc = new CodexProcess("linux");
     const child = new FakeChildProcess();

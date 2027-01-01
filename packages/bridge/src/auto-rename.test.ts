@@ -344,7 +344,7 @@ describe("auto rename", () => {
       "-o", "C:\\临时 目录\\name & result.txt", "-",
     ];
     const cli = resolveCodexAutoRenameCommand(
-      args, "C:\\project", "win32", `C:\\missing;"${dir}"`,
+      args, "win32", `C:\\missing;"${dir}"`,
     );
     expect(cli).toEqual({ command: process.execPath, args: [script, ...args] });
   });
@@ -354,40 +354,80 @@ describe("auto rename", () => {
     existsSyncMock.mockImplementation((file: string) => file === native);
     const args = ["exec", "-"];
     expect(resolveCodexAutoRenameCommand(
-      args, "C:\\project", "win32", "C:\\standalone;C:\\npm",
+      args, "win32", "C:\\standalone;C:\\npm",
     )).toEqual({ command: native, args });
     expect(existsSyncMock).not.toHaveBeenCalledWith("C:\\npm\\codex.cmd");
   });
 
   it("keeps a missing or non-npm Windows CLI failure observable", () => {
     existsSyncMock.mockImplementation((file: string) => file.endsWith("codex.cmd"));
-    expect(resolveCodexAutoRenameCommand(
-      ["exec", "-"], "C:\\project", "win32", "C:\\custom",
-    )).toEqual({ command: "codex", args: ["exec", "-"] });
+    // No bare `codex`: Windows would look that up in the session directory.
+    expect(() => resolveCodexAutoRenameCommand(
+      ["exec", "-"], "win32", "C:\\custom",
+    )).toThrow("Codex CLI not found in an absolute PATH directory");
   });
 
   it("keeps non-Windows CLI resolution unchanged", () => {
     const args = ["exec", "-"];
     expect(resolveCodexAutoRenameCommand(
-      args, "/project", "linux", "/usr/local/bin:/usr/bin",
+      args, "linux", "/usr/local/bin:/usr/bin",
     )).toEqual({ command: "codex", args });
     expect(existsSyncMock).not.toHaveBeenCalled();
   });
 
-  it("resolves relative PATH entries from the session directory", () => {
-    const binary = "C:\\session\\tools\\codex.exe";
-    existsSyncMock.mockImplementation((file: string) => file === binary);
+  it("does not resolve relative or empty PATH entries", () => {
+    // Windows resolves these from the working directory, which is the
+    // session's project: `tools` would be C:\\session\\tools.
+    const installed = "C:\\global\\codex.exe";
+    existsSyncMock.mockImplementation(
+      (file: string) => file === installed || file.includes("tools"),
+    );
     expect(resolveCodexAutoRenameCommand(
-      ["exec"], "C:\\session", "win32", "tools;C:\\global",
-    )).toEqual({ command: binary, args: ["exec"] });
+      ["exec"], "win32", "tools;;.;.\\tools;C:tools;\\tools;C:\\global",
+    )).toEqual({ command: installed, args: ["exec"] });
+    for (const [probed] of existsSyncMock.mock.calls) {
+      expect(probed).toMatch(/^C:\\global\\/);
+    }
   });
 
-  it("preserves native executable precedence in the child directory", () => {
-    const executable = "C:\\session\\codex.exe";
-    existsSyncMock.mockImplementation((file: string) => file === executable);
+  it("refuses when only relative or empty PATH entries hold a Codex CLI", () => {
+    existsSyncMock.mockReturnValue(true);
+    expect(() => resolveCodexAutoRenameCommand(
+      ["exec"], "win32", "tools;;.",
+    )).toThrow("Codex CLI not found in an absolute PATH directory");
+    expect(existsSyncMock).not.toHaveBeenCalled();
+  });
+
+  it("never looks for the Codex CLI in the session directory on Windows", () => {
+    // A repository can ship codex.exe, or codex.cmd with an npm-shaped
+    // node_modules, at its root. Only what PATH names may run.
+    const session = win32.resolve("C:\\session");
+    const planted = new Set([
+      win32.join(session, "codex.exe"),
+      win32.join(session, "codex.cmd"),
+      win32.join(session, "node_modules", "@openai", "codex", "bin", "codex.js"),
+    ]);
+    const installed = "C:\\npm\\codex.exe";
+    existsSyncMock.mockImplementation(
+      (file: string) => planted.has(file) || file === installed,
+    );
     expect(resolveCodexAutoRenameCommand(
-      ["exec"], "C:\\session", "win32", "C:\\npm",
-    )).toEqual({ command: executable, args: ["exec"] });
+      ["exec"], "win32", "C:\\npm",
+    )).toEqual({ command: installed, args: ["exec"] });
+    for (const [probed] of existsSyncMock.mock.calls) {
+      expect(planted.has(probed)).toBe(false);
+    }
+  });
+
+  it("accepts quoted, forward-slash and UNC PATH entries on Windows", () => {
+    const unc = "\\\\server\\share\\bin\\codex.exe";
+    existsSyncMock.mockImplementation((file: string) => file === unc);
+    expect(resolveCodexAutoRenameCommand(
+      ["exec"], "win32", '"C:/Program Files/none";\\\\server\\share\\bin',
+    )).toEqual({ command: unc, args: ["exec"] });
+    expect(existsSyncMock).toHaveBeenCalledWith(
+      "C:\\Program Files\\none\\codex.exe",
+    );
   });
 });
 

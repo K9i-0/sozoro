@@ -9,6 +9,7 @@ import {
   getCodexAssistModel,
   getCodexAssistReasoningConfig,
 } from "./codex-assist.js";
+import { absoluteWindowsPathEntries } from "./windows-exe-search.js";
 
 export const AUTO_RENAME_PROMPT_PREFIX =
   "Write a concise name for this coding-agent session.";
@@ -248,7 +249,6 @@ async function runCodexAutoRename(
         outputPath,
         "-",
       ],
-      cwd,
     );
     await runCli(cli.command, cli.args, cwd, prompt);
     return readFileSync(outputPath, "utf-8");
@@ -257,16 +257,23 @@ async function runCodexAutoRename(
   }
 }
 
+/**
+ * The Codex CLI the naming call runs.
+ *
+ * On Windows the Bridge does this lookup itself, because `execFile` cannot
+ * run npm's `.cmd` shim. The session directory is a project the user opened,
+ * so it is never searched: only fully qualified PATH directories are. A
+ * `codex.exe` or `codex.cmd` in the project, or under a relative or empty
+ * PATH entry (which Windows resolves from the working directory), must not
+ * run in place of the installed CLI.
+ */
 export function resolveCodexAutoRenameCommand(
   args: string[],
-  cwd: string,
   platform = process.platform,
   searchPath = process.env.PATH ?? "",
 ): { command: string; args: string[] } {
   if (platform === "win32") {
-    // Windows resolves relative PATH entries from the child's working directory.
-    for (const entry of [cwd, ...searchPath.split(";")]) {
-      const dir = win32.resolve(cwd, entry.trim().replace(/^"(.*)"$/, "$1"));
+    for (const dir of absoluteWindowsPathEntries(searchPath)) {
       const executable = win32.join(dir, "codex.exe");
       if (existsSync(executable)) return { command: executable, args };
       const script = win32.join(
@@ -278,6 +285,11 @@ export function resolveCodexAutoRenameCommand(
         return { command: process.execPath, args: [script, ...args] };
       }
     }
+    // A bare `codex` would hand the lookup back to Windows, which resolves
+    // relative PATH entries from the session directory.
+    throw new Error(
+      "Codex CLI not found in an absolute PATH directory (codex.exe, or npm's codex.cmd)",
+    );
   }
   return { command: "codex", args };
 }
