@@ -82,6 +82,21 @@ describe("parseCliArgs", () => {
     expect(hasFlag(parsed, "uninstall")).toBe(true);
   });
 
+  it("keeps what follows the command, apart from flags, as its arguments", () => {
+    const parsed = parseCliArgs([
+      "trust-claude-project",
+      "/work/app",
+      "--revoke",
+    ]);
+
+    expect(parsed.command).toBe("trust-claude-project");
+    expect(parsed.args).toEqual(["/work/app"]);
+    expect(hasFlag(parsed, "revoke")).toBe(true);
+    expect(hasFlag(parsed, "list")).toBe(false);
+    expect(parseCliArgs(["trust-claude-project", "--list"]).args).toEqual([]);
+    expect(parseCliArgs(["--port", "9000"]).args).toEqual([]);
+  });
+
   it("reports no help or version request for an ordinary command", () => {
     const parsed = parseCliArgs(["setup", "--port", "9000"]);
 

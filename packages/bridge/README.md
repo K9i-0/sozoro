@@ -363,7 +363,7 @@ npx sozoro-bridge@1 qr            # default port 8765
 npx sozoro-bridge@1 qr --port 9000
 ```
 
-The QR code includes the API key, so only show it to devices you trust. Run
+The QR code and connection link contain only the address. Enter the API key separately when prompted. The command prints it separately, so keep terminal output private. Run
 the command as the same OS user as the Bridge: it reads the local-only
 `/pairing` endpoint with a per-start secret stored in
 `~/.ccpocket/pairing-secret-<port>` (mode `0600`). The endpoint also rejects
@@ -448,6 +448,30 @@ commands were skipped and the command to approve them. A worktree of a
 project with unapproved `preRemove` commands is not removed through the
 Bridge, and the reply says why. Every hook that runs is written to the Bridge
 log; `postCreate` hooks are also listed in the session's chat.
+
+### Claude project settings
+
+A project's own Claude configuration can run commands on the Bridge machine
+as soon as a session starts: hooks in `.claude/settings.json` and
+`.claude/settings.local.json`, and MCP servers in `.mcp.json`. The Bridge
+therefore loads it only for directories you trust. In any other directory a
+Claude session uses your user-level settings (`~/.claude`) and shows a notice
+that names what was left out, including the project's `CLAUDE.md`.
+
+A directory is trusted when you accepted Claude Code's own trust prompt for
+it (run `claude` there once), or when you approve it on the Bridge machine:
+
+```bash
+npx sozoro-bridge@1 trust-claude-project ~/Workspace/my-app
+npx sozoro-bridge@1 trust-claude-project ~/Workspace/my-app --revoke
+npx sozoro-bridge@1 trust-claude-project --list
+```
+
+Review the project's `.claude/` folder and `.mcp.json` first. Approvals are
+stored in `~/.ccpocket/claude-project-trust.json`, apply to that exact
+directory and to the worktrees the Bridge creates for it, and take effect for
+sessions started afterwards. See
+[docs/claude-project-trust.md](https://github.com/K9i-0/sozoro/blob/main/docs/claude-project-trust.md).
 
 ## Experimental: Join a Sozoro Codex Session from Codex CLI
 
@@ -547,8 +571,10 @@ the Antigravity CLI's Agent Client Protocol server (`agy acp`).
   usage (at most every 15 minutes, or once a minute on a manual refresh), and never
   with an API key. There is no cost figure: Antigravity reports none.
 - Antigravity itself only offers "allow once" and "deny". "Always allow" is kept by
-  the Bridge for the session: it covers the same command again, or every later file
-  edit. The Bypass mode has the Bridge allow every request for you.
+  the Bridge for the session: it covers the same command again, or later file edits
+  in the session's working directories. Edits outside them, under `.git`, or in
+  `~/.ccpocket` and `~/.gemini` are asked each time. The Bypass mode has the Bridge
+  allow every request for you.
 - Auto mode is listed only for accounts that have it (Google login; not API keys).
 - Antigravity conversations appear on the first page of the recent list and under the
   Antigravity filter. Title searches and a project path apply to them; other filters

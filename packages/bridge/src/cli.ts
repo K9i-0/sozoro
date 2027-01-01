@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Keep this import first: see windows-exe-search-startup.ts.
+import "./windows-exe-search-startup.js";
 import { setupProxy } from "./proxy.js";
 import { platform } from "node:os";
 import { startServer } from "./index.js";
@@ -30,6 +32,13 @@ Commands:
                         .worktreeinclude patterns of a project (default: current
                         directory) and approve them for its worktrees. --yes
                         approves without asking; --revoke removes the approval
+  trust-claude-project <directory> [--revoke]
+                        Let Claude sessions in <directory> load its own Claude
+                        settings (.claude/settings.json hooks, .mcp.json
+                        servers, CLAUDE.md). They can run commands on this
+                        machine, so review them first. --revoke undoes it
+  trust-claude-project --list
+                        Show the directories trusted this way
 
 Options:
   -h, --help            Show this help
@@ -113,6 +122,22 @@ if (parsed.helpRequested) {
       }),
     )
     .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`ERROR: ${startupErrorMessage(err)}`);
+      process.exit(1);
+    });
+} else if (parsed.command === "trust-claude-project") {
+  // Host-only: the running Bridge reads this record and never writes it.
+  import("./claude-trust-command.js")
+    .then(({ runTrustClaudeProjectCommand }) =>
+      process.exit(
+        runTrustClaudeProjectCommand({
+          directories: parsed.args,
+          revoke: hasFlag(parsed, "revoke"),
+          list: hasFlag(parsed, "list"),
+        }),
+      ),
+    )
     .catch((err) => {
       console.error(`ERROR: ${startupErrorMessage(err)}`);
       process.exit(1);

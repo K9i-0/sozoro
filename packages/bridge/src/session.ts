@@ -26,6 +26,7 @@ import {
   type StartOptions,
   type RewindFilesResult,
 } from "./sdk-process.js";
+import { CLAUDE_PROJECT_UNTRUSTED_ERROR_CODE } from "./claude-project-trust.js";
 import {
   CodexProcess,
   normalizeCodexReasoningEffortForModel,
@@ -506,9 +507,11 @@ const WORKTREE_SETUP_FAILED = "worktree_setup_failed";
 // Codex warnings use the error envelope for display. They carry no turn
 // outcome. Runtime errors and unclassified errors still block worker success.
 // Worktree setup failures are recorded before the first prompt, not as a turn outcome.
+// The same holds for the notice that a project's Claude settings were left out.
 function isWorkerTurnError(message: Extract<ServerMessage, { type: "error" }>): boolean {
   return message.errorCode !== "codex_warning" &&
-    message.errorCode !== WORKTREE_SETUP_FAILED;
+    message.errorCode !== WORKTREE_SETUP_FAILED &&
+    message.errorCode !== CLAUDE_PROJECT_UNTRUSTED_ERROR_CODE;
 }
 
 /** What the agent said after the prompt recorded at `seq`. */

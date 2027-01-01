@@ -1446,6 +1446,16 @@ describe("SessionManager codex path", () => {
       manager.destroyAll();
     });
 
+    it("does not take the skipped-project-settings notice for a failed turn", () => {
+      const { manager, codexId, codex } = setup();
+      const host = manager.sessionMessengerHost(true);
+      const seq = host.deliver(codexId, "assignment")!;
+      codex.emit("message", { type: "error", errorCode: "claude_project_untrusted", message: "notice" });
+      codex.emit("message", { type: "result", subtype: "success" });
+      expect(host.replySince(codexId, seq)).toEqual({ kind: "empty" });
+      manager.destroyAll();
+    });
+
     it("starts a turn in the other session and returns its reply", async () => {
       const { manager, messenger, claudeId, codexId, otherId, claude, codex, forwarded } = setup();
       const listed = messenger.listSessions(claudeId).text ?? "";

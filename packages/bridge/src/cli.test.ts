@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,8 +8,12 @@ import { describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const tsxCli = require.resolve("tsx/cli");
 
-function runCli(args: string[], bridgePort?: string) {
-  const env = { ...process.env };
+function runCli(
+  args: string[],
+  bridgePort?: string,
+  extraEnv: Record<string, string> = {},
+) {
+  const env = { ...process.env, ...extraEnv };
   if (bridgePort === undefined) {
     delete env.BRIDGE_PORT;
   } else {
@@ -49,6 +53,27 @@ describe("sozoro-bridge CLI", { timeout: 20_000 }, () => {
     expect(result.stderr).toContain(
       '[bridge] Failed to start: Invalid BRIDGE_PORT ""',
     );
+  });
+
+  it("records a trusted Claude project without starting the server", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-cli-trust-")));
+    const trustFile = join(root, "claude-project-trust.json");
+    try {
+      // An invalid port: should the subcommand ever fall through to server
+      // mode, the CLI exits instead of starting a Bridge on the default port.
+      const result = runCli(["trust-claude-project", root], "not-a-port", {
+        SOZORO_CLAUDE_PROJECT_TRUST_FILE: trustFile,
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`Trusted for Claude project settings: ${root}`);
+      expect(result.stdout).not.toContain("Starting Sozoro Bridge server");
+      expect(
+        Object.keys(JSON.parse(readFileSync(trustFile, "utf-8")).projects),
+      ).toEqual([root]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("rejects an invalid BRIDGE_PORT before server startup", () => {

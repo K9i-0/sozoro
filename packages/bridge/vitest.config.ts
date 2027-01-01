@@ -16,7 +16,8 @@ export default defineConfig({
     // Only bot tests with an isolated store should resume scheduled checks.
     // The bot and worker registries never come from the developer's Bridge.
     // Neither do .gtrconfig hook approvals: the suites that run hooks approve
-    // them in a file of their own.
+    // them in a file of their own. Nor does the record of trusted Claude
+    // projects.
     env: {
       BRIDGE_BOTS: "0",
       BRIDGE_SESSION_MESSAGING: "0",
@@ -25,6 +26,10 @@ export default defineConfig({
       SOZORO_WORKTREE_HOOK_TRUST_FILE: join(
         tmpdir(),
         `sozoro-vitest-hook-trust-${process.pid}.json`,
+      ),
+      SOZORO_CLAUDE_PROJECT_TRUST_FILE: join(
+        tmpdir(),
+        `sozoro-vitest-claude-trust-${process.pid}.json`,
       ),
     },
     coverage: {

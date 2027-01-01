@@ -32,6 +32,12 @@ import {
   isClaudeVertexModeEnabled,
 } from "./claude-provider.js";
 import { projectNarrationBlocks } from "./claude-narration.js";
+import {
+  CLAUDE_PROJECT_UNTRUSTED_ERROR_CODE,
+  claudeProjectSettings,
+  claudeProjectUntrustedNotice,
+  type ClaudeProjectSettings,
+} from "./claude-project-trust.js";
 import type { SessionEnvResolver } from "./session-shell-env.js";
 import {
   cleanClaudeCompactSummary,
@@ -230,12 +236,15 @@ export async function listAvailableClaudeModels(
     throw new Error(CLAUDE_OAUTH_OPT_IN_MESSAGE);
   }
 
+  const cwd = projectPath ?? process.cwd();
   const queryInstance = query({
     prompt: createIdleUserMessageStream(),
     options: {
-      cwd: projectPath ?? process.cwd(),
+      cwd,
       permissionMode: "default",
-      settingSources: ["user", "project", "local"],
+      // Project settings run commands when Claude Code starts, so they load
+      // only for a directory the user trusts (claude-project-trust.ts).
+      settingSources: claudeProjectSettings(cwd).settingSources,
       stderr: (data: string) => {
         const trimmed = data.trim();
         if (trimmed) {
@@ -1248,6 +1257,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   /** Mid-turn messages waiting for the SDK to pull the next prompt. */
   private pendingSteerQueue: SDKUserMsg[] = [];
   private _projectPath: string | null = null;
+  /** The skipped project settings were reported; a restart does not repeat it. */
+  private projectTrustNoticeSent = false;
   private toolCallsSinceLastResult = 0;
   private fileEditsSinceLastResult = 0;
   private pendingAssistantError: ServerMessage | null = null;
@@ -1496,7 +1507,14 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   }
 
   private startSdkQuery(projectPath: string, options?: StartOptions): void {
-    console.log(`[sdk-process] Starting SDK query (cwd: ${projectPath}, mode: ${this._permissionMode ?? "default"}${options?.sessionId ? `, resume: ${options.sessionId}` : ""}${options?.continueMode && !options?.sessionId ? ", continue: true" : ""})`);
+    // Project settings run commands when Claude Code starts, so they load
+    // only for directories the user trusts (claude-project-trust.ts).
+    const projectSettings = claudeProjectSettings(
+      projectPath,
+      options?.additionalDirectories,
+    );
+    console.log(`[sdk-process] Starting SDK query (cwd: ${projectPath}, mode: ${this._permissionMode ?? "default"}${options?.sessionId ? `, resume: ${options.sessionId}` : ""}${options?.continueMode && !options?.sessionId ? ", continue: true" : ""}, project settings: ${projectSettings.trusted ? "trusted" : "not trusted, user settings only"})`);
+    this.reportSkippedProjectSettings(projectSettings);
 
     // In -p mode with --input-format stream-json, Claude CLI won't emit
     // system/init until the first user input. Set a fallback timeout to
@@ -1575,7 +1593,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         ...(options?.sessionTools
           ? buildSessionToolServer(options.sessionTools)
           : {}),
-        settingSources: ["user", "project", "local"],
+        settingSources: projectSettings.settingSources,
         enableFileCheckpointing: true,
         ...(options?.resumeSessionAt ? { resumeSessionAt: options.resumeSessionAt } : {}),
         // Sends the inline sandbox setting over stdin, not as a `--settings`
@@ -1646,6 +1664,23 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
 
     // Proactively fetch supported commands via SDK API (non-blocking)
     this.fetchSupportedCommands();
+  }
+
+  /** Tell the user once that the project's own configuration was left out. */
+  private reportSkippedProjectSettings(settings: ClaudeProjectSettings): void {
+    const notice = claudeProjectUntrustedNotice(settings);
+    if (!notice || this.projectTrustNoticeSent) return;
+    this.projectTrustNoticeSent = true;
+    // Deferred like the opt-in error in start(): SessionManager registers
+    // the session only after start() returns.
+    queueMicrotask(() => {
+      if (this.stopped) return;
+      this.emitMessage({
+        type: "error",
+        message: notice,
+        errorCode: CLAUDE_PROJECT_UNTRUSTED_ERROR_CODE,
+      });
+    });
   }
 
   stop(): void {

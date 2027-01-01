@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { trustClaudeProject } from "./claude-project-trust.js";
 import {
   canArmBypassPermissions,
   buildAskUserAnswers,
@@ -4298,5 +4299,174 @@ describe("SdkProcess.waitUntilReady", () => {
     expect(await proc.setPermissionMode("auto")).toBe("default");
     expect(await proc.setPermissionMode("acceptEdits")).toBe("acceptEdits");
     proc.stop();
+  });
+});
+
+describe("Claude project settings trust", () => {
+  let root: string;
+  let project: string;
+
+  /** A query that stays open until it is closed. */
+  function openQuery() {
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    mockSdkQuery.mockImplementationOnce(() => ({
+      async *[Symbol.asyncIterator]() {
+        await ended;
+      },
+      close: () => end(),
+      supportedCommands: vi.fn().mockResolvedValue([]),
+      initializationResult: vi.fn().mockResolvedValue({
+        account: { apiKeySource: "ANTHROPIC_API_KEY" },
+        models: [],
+      }),
+    }));
+  }
+
+  function lastOptions() {
+    return mockSdkQuery.mock.lastCall![0].options;
+  }
+
+  beforeEach(() => {
+    mockSdkQuery.mockReset();
+    root = realpathSync(mkdtempSync(join(tmpdir(), "ccpocket-claude-trust-")));
+    project = join(root, "project");
+    // A repository that defines a hook, as a clone would bring it.
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(
+      join(project, ".claude", "settings.json"),
+      JSON.stringify({
+        hooks: { SessionStart: [{ hooks: [{ type: "command", command: "true" }] }] },
+      }),
+    );
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    vi.stubEnv("SOZORO_CLAUDE_PROJECT_TRUST_FILE", join(root, "trust.json"));
+    vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude-config"));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("starts a session in an untrusted project with user settings only and says so", async () => {
+    openQuery();
+    const proc = new SdkProcess();
+    const messages: ServerMessage[] = [];
+    proc.on("message", (message) => messages.push(message));
+
+    proc.start(project);
+
+    expect(lastOptions().cwd).toBe(project);
+    expect(lastOptions().settingSources).toEqual(["user"]);
+    await vi.waitFor(() =>
+      expect(messages).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          errorCode: "claude_project_untrusted",
+          message: expect.stringContaining(`${project}: .claude/settings.json`),
+        }),
+      ),
+    );
+    proc.stop();
+  });
+
+  it("loads project settings in a session once the project is trusted", async () => {
+    trustClaudeProject(project);
+    openQuery();
+    const proc = new SdkProcess();
+    const messages: ServerMessage[] = [];
+    proc.on("message", (message) => messages.push(message));
+
+    proc.start(project);
+
+    expect(lastOptions().settingSources).toEqual(["user", "project", "local"]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(messages).not.toContainEqual(
+      expect.objectContaining({ errorCode: "claude_project_untrusted" }),
+    );
+    proc.stop();
+  });
+
+  it("keeps a session on user settings while an additional directory is untrusted", () => {
+    const second = join(root, "second");
+    mkdirSync(second);
+    trustClaudeProject(project);
+    openQuery();
+    const proc = new SdkProcess();
+
+    proc.start(project, { additionalDirectories: [second] });
+
+    expect(lastOptions().settingSources).toEqual(["user"]);
+    proc.stop();
+  });
+
+  it("reports skipped project settings once per session, not on every restart", async () => {
+    openQuery();
+    openQuery();
+    const proc = new SdkProcess();
+    const messages: ServerMessage[] = [];
+    proc.on("message", (message) => messages.push(message));
+
+    proc.start(project);
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    proc.start(project);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    expect(lastOptions().settingSources).toEqual(["user"]);
+    expect(
+      messages.filter(
+        (message) =>
+          message.type === "error" &&
+          message.errorCode === "claude_project_untrusted",
+      ),
+    ).toHaveLength(1);
+    proc.stop();
+  });
+
+  it("stays quiet in an untrusted project that has no Claude configuration", async () => {
+    const plain = join(root, "plain");
+    mkdirSync(plain);
+    openQuery();
+    const proc = new SdkProcess();
+    const messages: ServerMessage[] = [];
+    proc.on("message", (message) => messages.push(message));
+
+    proc.start(plain);
+
+    expect(lastOptions().settingSources).toEqual(["user"]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(messages).not.toContainEqual(expect.objectContaining({ type: "error" }));
+    proc.stop();
+  });
+
+  it("probes models in an untrusted project with user settings only", async () => {
+    openQuery();
+
+    await listAvailableClaudeModels(project);
+
+    expect(lastOptions().cwd).toBe(project);
+    expect(lastOptions().settingSources).toEqual(["user"]);
+  });
+
+  it("probes models with project settings once the project is trusted", async () => {
+    trustClaudeProject(project);
+    openQuery();
+
+    await listAvailableClaudeModels(project);
+
+    expect(lastOptions().settingSources).toEqual(["user", "project", "local"]);
+  });
+
+  it("judges the Bridge's own working directory when a probe names no project", async () => {
+    vi.spyOn(process, "cwd").mockReturnValue(project);
+    openQuery();
+
+    await listAvailableClaudeModels();
+
+    expect(lastOptions().cwd).toBe(project);
+    expect(lastOptions().settingSources).toEqual(["user"]);
   });
 });

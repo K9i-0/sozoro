@@ -18,7 +18,10 @@ const BOOLEAN_FLAGS = new Set([
   "insecure-no-auth",
   // trust-hooks
   "yes",
+  // trust-hooks, trust-claude-project
   "revoke",
+  // trust-claude-project
+  "list",
 ]);
 
 function isKnownFlag(arg: string): boolean {
