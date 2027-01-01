@@ -93,7 +93,8 @@ existing Sozoro task without creating a second `MainActivity` or Bridge
 connection. Test both `ccpocket://session/<id>` and `ccpocket://connect`.
 The app accepts the `sozoro://` scheme for the same links (1.196.0 and later);
 repeat one cold and one warm launch with `sozoro://session/<id>`. The Bridge
-still prints `ccpocket://connect` in its QR codes.
+still prints `ccpocket://connect` in its links and in the QR codes of
+`qr --link`.
 
 For cold and warm launches, run the supported flag combinations:
 

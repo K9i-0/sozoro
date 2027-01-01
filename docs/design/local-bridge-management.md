@@ -152,6 +152,7 @@ to widen `allowedDirs` or turn authentication off.
 | `POST /admin/restart` | exit so the supervisor restarts; `409 not_supervised` otherwise |
 | `POST /admin/api-key/rotate` | replace the stored key (applies on restart); `409` when the key comes from env/flag or auth is off |
 | `GET /admin/logs?limit=` | recent console output from an in-memory ring buffer |
+| `/admin/pairing/*` | one-time QR codes and waiting devices, see [secure-pairing.md](secure-pairing.md) |
 
 `GET /tools` uses the normal API key (like `/doctor`), so a phone can show the
 same install checklist for a remote host. Install commands come from the
@@ -190,7 +191,11 @@ Bridge per platform; user-facing texts are localized in the app by tool id.
   The decision follows the target, not whether the socket is open. The
   standalone `LocalBridgeScreen` (session list, connect form, setup guide) is
   unchanged.
-- Pairing links and QR codes carry only the endpoint. The app rebuilds links from the WebSocket address even for older Bridges. Copy the API key separately when needed.
+- Pairing: the QR code is a one-time code for the scanner inside the app,
+  renewed when it expires or the Bridge restarts. An address-only QR code and
+  link are a tap away; devices that used them wait in the same card until the
+  code they show is typed. Older Bridges only offer the address, and the API
+  key is copied separately. See [secure-pairing.md](secure-pairing.md).
 - Port: 8765 by default; another port can be chosen from the menu.
 - Verified on a sandboxed, Developer ID signed debug build against a test
   Bridge (save -> restart -> setting applied) and against Bridge 1.119.0,
