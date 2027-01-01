@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,10 @@ abstract class SharedStateAdapter {
 
   /// Whether local entries are offered to a Bridge that does not have them.
   bool get seedable => true;
+
+  /// Settings already partitioned by URL must not be copied from a new
+  /// endpoint into the previous endpoint's archive.
+  bool get archiveOnSwitch => seedable;
 
   /// Every local entry, by shared key.
   Future<Map<String, Object>> readLocal();
@@ -47,7 +52,7 @@ typedef _PendingWrite = ({String id, Object? value, bool max});
 /// - The first time a Bridge store is seen, local entries it does not have
 ///   are offered to it (the migration from device-only storage).
 /// - The local copies and the pending writes belong to one Bridge
-///   ([localOwnerKey]). They are dropped when another Bridge is connected,
+///   ([localOwnerKey]). Only the owning Bridge can restore its archived settings,
 ///   so nothing one Bridge sent, or caused, reaches another.
 class SharedStateSync {
   /// The app-wide instance, for the stores that are plain helpers.
@@ -60,6 +65,11 @@ class SharedStateSync {
 
   /// Where [BridgeService.savePreferences] keeps the URL connected to last.
   static const _lastBridgeUrlKey = 'bridge_url';
+
+  static const _archives = 'shared_state_inactive_v1';
+  static const _ownerEndpoint = 'shared_state_owner_endpoint_v1';
+  String? _nextOwner;
+  String? _nextEndpoint;
 
   final BridgeService _bridge;
   final SharedPreferences _prefs;
@@ -90,6 +100,18 @@ class SharedStateSync {
   /// its messages caused can land after the close.
   bool _unannounced = false;
 
+  // Snapshot the owner's copies before an unannounced socket can cause
+  // local writes. Keep it through a failed handshake for late saves.
+  Future<Map<String, Object>>? _beforeHandshake;
+
+  Future<Map<String, Object>> _capture() async {
+    final values = await Future.wait([
+      for (final adapter in _adapters.where((a) => a.archiveOnSwitch))
+        adapter.readLocal().catchError((Object _) => <String, Object>{}),
+    ]);
+    return {for (final map in values) ...map};
+  }
+
   SharedStateSync({
     required BridgeService bridge,
     required SharedPreferences prefs,
@@ -109,7 +131,14 @@ class SharedStateSync {
     _messageSub = bridge.sharedStateMessages.listen(_onMessage);
     _connectionSub = bridge.connectionStatus.listen((status) {
       if (status == BridgeConnectionState.connected) {
-        if (_boundEpoch != _bridge.connectionEpoch) _unannounced = true;
+        if (_boundEpoch != _bridge.connectionEpoch) {
+          // A previous bind can still be clearing another peer's values.
+          // In that case use the serialized copies instead of a stale read.
+          if (_prefs.getString(localOwnerKey) != '') {
+            _beforeHandshake ??= _capture();
+          }
+          _unannounced = true;
+        }
         return;
       }
       _active = false;
@@ -181,53 +210,121 @@ class SharedStateSync {
     _bridge.send(ClientMessage.getSharedState());
   }
 
-  /// The connected Bridge has announced itself as [identity]. Copies and
-  /// pending writes that belong to another Bridge are dropped before
-  /// anything is exchanged with this one.
+  /// The identity is announced by the peer. Scope archives to the endpoint
+  /// too, so a different host cannot select a previous owner's settings.
   void _bind(String identity) {
     _boundEpoch = _bridge.connectionEpoch;
     _unannounced = false;
+    final before = _beforeHandshake;
+    _beforeHandshake = null;
+    final excluded = Set.of(_unattributed);
     _unattributed.clear();
-    final owner = _prefs.getString(localOwnerKey);
-    if (owner == identity) return;
-    // No owner yet, or the Bridge at this endpoint used to announce no
-    // instance id (an older Bridge, or copies from before the owner was
-    // recorded): still the same Bridge.
-    final sameBridge = owner == null || owner == _bridge.endpointBridgeIdentity;
+    final endpoint = _bridge.endpointBridgeIdentity;
+    final owner = _nextOwner ?? _prefs.getString(localOwnerKey);
+    final previousEndpoint = _nextEndpoint ?? _prefs.getString(_ownerEndpoint);
+    _nextOwner = identity;
+    _nextEndpoint = endpoint;
+    final sameBridge =
+        owner == null ||
+        ((owner == identity || owner == endpoint) &&
+            (previousEndpoint == null || previousEndpoint == endpoint));
+    if (sameBridge && owner == identity && previousEndpoint == endpoint) return;
     if (!sameBridge) {
       _pending.clear();
-      // Until the copies are gone they are nobody's, so an interrupted
-      // cleanup starts over with whichever Bridge comes next.
+      _storeId = null;
+      // An interrupted transition must not attribute partial data to a peer.
       unawaited(_prefs.setString(localOwnerKey, ''));
     }
-    _work = _work.then((_) async {
-      if (_disposed) return;
-      if (!sameBridge) {
-        for (final adapter in List.of(_adapters)) {
-          try {
-            await adapter.clearLocal();
-          } catch (_) {
-            // One unreadable store must not keep the others.
+    _work = _work
+        .then((_) async {
+          if (_disposed) return;
+          if (!sameBridge) {
+            await _prefs.setString(localOwnerKey, '');
+            await _switchCopies(
+              owner,
+              previousEndpoint,
+              identity,
+              endpoint,
+              excluded,
+              await before,
+            );
           }
+          if (endpoint != null) {
+            await _prefs.setString(_ownerEndpoint, endpoint);
+          }
+          await _prefs.setString(localOwnerKey, identity);
+        })
+        .catchError((Object _) {
+          // Do not seed an incomplete switch. Retry cleanup on the next bind.
+          _active = false;
+          _nextOwner = '';
+          _pending.clear();
+        });
+  }
+
+  Future<void> _switchCopies(
+    String? owner,
+    String? previousEndpoint,
+    String identity,
+    String? endpoint,
+    Set<String> excluded,
+    Map<String, Object>? before,
+  ) async {
+    final archives = <String, dynamic>{};
+    try {
+      final raw = jsonDecode(_prefs.getString(_archives) ?? '{}');
+      if (raw is Map<String, dynamic>) archives.addAll(raw);
+    } on FormatException {
+      // A damaged archive is never a reason to reuse the current copies.
+    }
+    final incoming = endpoint == null
+        ? null
+        : archives.remove(jsonEncode([endpoint, identity]));
+    final adapters = List.of(_adapters);
+    final outgoing = before ?? await _capture();
+    if (before == null) {
+      outgoing.removeWhere((key, _) => excluded.contains(key));
+    }
+    if (owner != null && owner.isNotEmpty && previousEndpoint != null) {
+      final key = jsonEncode([previousEndpoint, owner]);
+      archives.remove(key);
+      if (outgoing.isNotEmpty) archives[key] = outgoing;
+    }
+    // Bound device storage even if a peer changes identity on every connect.
+    while (archives.length > 12 ||
+        (archives.isNotEmpty &&
+            utf8.encode(jsonEncode(archives)).length > 4194304)) {
+      archives.remove(archives.keys.first);
+    }
+    await _prefs.setString(_archives, jsonEncode(archives));
+    for (final adapter in adapters) {
+      await adapter.clearLocal();
+      if (!adapter.archiveOnSwitch || incoming is! Map<String, dynamic>) {
+        continue;
+      }
+      for (final entry in incoming.entries) {
+        if (adapter.owns(entry.key)) {
+          await adapter.applyRemote(entry.key, entry.value);
         }
       }
-      await _prefs.setString(localOwnerKey, identity);
-    });
+    }
   }
 
   /// Drops the writes made on a connection that ended before its Bridge
   /// announced itself, and the local values they left.
   void _discardUnattributed() {
     if (_unattributed.isEmpty) return;
+    final before = _beforeHandshake;
     final keys = _unattributed.toList();
     _unattributed.clear();
     keys.forEach(_pending.remove);
     _work = _work.then((_) async {
       if (_disposed) return;
+      final original = await before;
       for (final adapter in List.of(_adapters)) {
         for (final key in keys.where(adapter.owns)) {
           try {
-            await adapter.applyRemote(key, null);
+            await adapter.applyRemote(key, original?[key]);
           } catch (_) {
             // The next snapshot replaces the entry anyway.
           }

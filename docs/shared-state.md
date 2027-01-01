@@ -121,21 +121,18 @@ after writing the local copy.
   `bridgeInstanceId` it announces in `session_list`, or by its endpoint
   (`legacy-endpoint:` plus scheme, host, port and path) when it announces
   none; an endpoint owner becomes the instance id once the Bridge at that
-  endpoint announces one. When another Bridge announces itself, the pending
-  writes are dropped and the local copies are removed before anything is
-  exchanged, so a Bridge is never offered, and never receives, what another
-  Bridge sent or caused. Returning to the first Bridge, its snapshot brings
-  the copies back. The session settings and new-session defaults include the
-  permission mode and the sandbox switch, which is why a Bridge the device
-  merely visited must not be able to supply them.
-  - With a Bridge that has no shared state the copies exist only on the
-    device, so connecting to another Bridge in between loses them.
-  - Nothing is applied before `session_list`. A write made while a socket is
-    open and the Bridge has not announced itself is kept if that Bridge turns
-    out to be the owner and dropped otherwise, also when the connection ends
-    first. A write that lands after such a connection has ended, before any
-    Bridge has announced itself, is dropped as well: the save can complete
-    after the close.
+  endpoint announces one. Switching peers discards pending writes. The app
+  saves device copies in `shared_state_inactive_v1` for up to 12 inactive
+  peers (4 MiB total, oldest evicted first). Both the announced identity
+  and endpoint must match to restore them. This also works for Bridges
+  without shared state. An existing server snapshot still takes precedence.
+  - Device-only read marks, server-only data, and URL-scoped parent folders
+    are excluded from this archive. No queued action is restored from it.
+  - At socket open the app captures the last owner's settings. If the
+    handshake fails, writes attributable to that connection are rolled
+    back to the captured values, including saves that land after disconnect.
+    A switch in progress can leave no safe baseline. In that case the app
+    clears affected values to keep them isolated.
   - Copies made before the owner was recorded are attributed to the endpoint
     in `bridge_url`, the Bridge connected to last.
   - Read marks (`seen_at`) stay on the device. They are never offered.

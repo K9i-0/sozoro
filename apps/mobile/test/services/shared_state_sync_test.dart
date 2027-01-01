@@ -32,8 +32,9 @@ class _FakeBridge extends BridgeService {
   Stream<ServerMessage> get sharedStateMessages => _messages.stream;
   @override
   Stream<BridgeConnectionState> get connectionStatus => _connection.stream;
+  String endpoint = 'ws://bridge';
   @override
-  String? get lastUrl => 'ws://bridge';
+  String? get lastUrl => endpoint;
 
   /// What the connected Bridge announces itself as.
   String identity = 'bridge-1';
@@ -68,6 +69,7 @@ class _FakeBridge extends BridgeService {
   ];
 
   void ready({bool supported = true}) => _ready.add(supported);
+  @override
   void disconnect() {
     _socketOpen = false;
     _connection.add(BridgeConnectionState.disconnected);
@@ -418,6 +420,69 @@ void main() {
   group('SharedStateSync with more than one Bridge', () {
     const owner = SharedStateSync.localOwnerKey;
 
+    test('offline-only Bridges restore their own local settings', () async {
+      await start();
+      final local = <String, Object>{'a.x': 'first'};
+      sync.register(_MapAdapter('a.', local));
+      bridge.ready(supported: false);
+      await sync.settled;
+      bridge.switchTo('second', supported: false);
+      await sync.settled;
+      expect(local, isEmpty);
+      local['a.x'] = 'second';
+      bridge.switchTo('bridge-1', supported: false);
+      await sync.settled;
+      expect(local, {'a.x': 'first'});
+      bridge.switchTo('second', supported: false);
+      await sync.settled;
+      expect(local, {'a.x': 'second'});
+      expect(bridge.sent, isEmpty);
+    });
+
+    test(
+      'a rapid switch cannot attribute the first copy to the middle peer',
+      () async {
+        await start();
+        final local = <String, Object>{'a.x': 'first'};
+        sync.register(_MapAdapter('a.', local));
+        bridge.ready(supported: false);
+        for (final id in ['second', 'third']) {
+          bridge.disconnect();
+          bridge.open();
+          bridge.identity = id;
+          bridge.ready(supported: false);
+        }
+        await sync.settled;
+        expect(local, isEmpty);
+        bridge.switchTo('second', supported: false);
+        await sync.settled;
+        expect(local, isEmpty);
+        bridge.switchTo('bridge-1', supported: false);
+        await sync.settled;
+        expect(local, {'a.x': 'first'});
+      },
+    );
+
+    test('a different endpoint cannot claim an archived identity', () async {
+      await start();
+      final local = <String, Object>{'a.x': 'private'};
+      sync.register(_MapAdapter('a.', local));
+      bridge.ready(supported: false);
+      await sync.settled;
+      bridge.switchTo('second', supported: false);
+      await sync.settled;
+      bridge.endpoint = 'ws://another';
+      bridge.switchTo('bridge-1');
+      bridge.snapshot({});
+      await sync.settled;
+      expect(local, isEmpty);
+      expect(bridge.ofType('seed_shared_state'), isEmpty);
+      bridge.endpoint = 'ws://bridge';
+      bridge.switchTo('bridge-1', supported: false);
+      await sync.settled;
+      expect(local, {'a.x': 'private'});
+    });
+
     test('another Bridge is offered nothing and leaves nothing', () async {
       await start();
       final local = <String, Object>{'a.mine': 'mine'};
@@ -605,7 +670,7 @@ void main() {
       sync.set('a.x', 2);
       bridge.disconnect();
       await sync.settled;
-      expect(local, isEmpty);
+      expect(local, {'a.x': 1});
 
       bridge.open();
       bridge.ready();
@@ -628,7 +693,7 @@ void main() {
       local['a.x'] = 2;
       sync.set('a.x', 2);
       await sync.settled;
-      expect(local, isEmpty);
+      expect(local, {'a.x': 1});
 
       bridge.open();
       bridge.ready();
