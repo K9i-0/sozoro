@@ -1,8 +1,12 @@
+import 'dart:convert';
+
+import 'package:ccpocket/features/claude_session/widgets/rewind_message_list_sheet.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/bubbles/user_bubble.dart';
+import 'package:ccpocket/widgets/message_bubble.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -258,6 +262,64 @@ void main() {
       );
       expect(scopeState.controller.hasSelection, isTrue);
       expect(find.text('Rewind to here'), findsNothing);
+    });
+  });
+
+  group('a message without a text', () {
+    final image = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    );
+    Future<String> shown(WidgetTester tester, UserChatEntry entry) async {
+      await tester.pumpWidget(
+        _wrap(ChatEntryWidget(entry: entry, previous: null)),
+      );
+      return tester.widget<UserBubble>(find.byType(UserBubble)).text;
+    }
+
+    testWidgets('shows only the image, or else that there is one', (
+      tester,
+    ) async {
+      for (final text in ['', '[Image attached]']) {
+        expect(
+          await shown(
+            tester,
+            UserChatEntry(text, imageCount: 1, imageBytesList: [image]),
+          ),
+          '',
+        );
+        expect(
+          await shown(tester, UserChatEntry(text, imageCount: 1)),
+          'Image attached',
+        );
+      }
+      // Written by the user.
+      expect(
+        await shown(tester, UserChatEntry('[Image attached]')),
+        '[Image attached]',
+      );
+    });
+
+    testWidgets('has a name in the message list', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          UserMessageHistorySheet(
+            messages: [
+              UserChatEntry('', imageBytesList: [image]),
+              UserChatEntry(
+                '',
+                attachments: const [
+                  MediaAttachmentSummary(name: 'a.pdf', mimeType: 'x/y'),
+                ],
+              ),
+              UserChatEntry('Hello', imageCount: 1),
+            ],
+            onScrollToMessage: (_) {},
+          ),
+        ),
+      );
+      for (final label in ['Image attached', 'a.pdf', 'Hello']) {
+        expect(find.text(label), findsOneWidget);
+      }
     });
   });
 }

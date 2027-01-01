@@ -11,6 +11,7 @@ import {
   pathToSlug,
   claudeAbandonedBranchUuids,
   claudeQueuedPromptAsUserEntry,
+  attachedOnlyText,
   isClaudePromptEntry,
   isCodexUserTurnUuid,
   getClaudeSessionAiTitle,
@@ -542,7 +543,7 @@ function replyOutcomeSince(
   return failed ? { kind: "error" } : { kind: "empty" };
 }
 
-/** The latest messages with text, oldest first, for `read_session`. */
+/** The latest messages, oldest first, for `read_session`. */
 function recentTranscript(
   session: SessionInfo,
   limit: number,
@@ -559,14 +560,13 @@ function recentTranscript(
         .trim();
       if (text) entries.unshift({ role: "assistant", text });
     } else if (message.type === "user_input") {
-      if (message.isMeta || message.isSynthetic || !message.text.trim()) {
-        continue;
-      }
+      const text = message.text.trim() ? message.text : attachedOnlyText(message);
+      if (message.isMeta || message.isSynthetic || !text) continue;
       entries.unshift({
-        role: SESSION_MESSAGE_HEADER.test(message.text.split("\n", 1)[0])
+        role: SESSION_MESSAGE_HEADER.test(text.split("\n", 1)[0])
           ? "session"
           : "user",
-        text: message.text,
+        text,
       });
     }
   }
@@ -602,7 +602,7 @@ function recentTranscript(
 
 function needsClaudeUuid(msg: ServerMessage): boolean {
   return msg.type === "user_input" && !msg.isMeta && !msg.isSynthetic &&
-    !msg.userMessageUuid && !!msg.text;
+    !msg.userMessageUuid && (!!msg.text || !!msg.imageCount);
 }
 
 export class SessionManager {

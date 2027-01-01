@@ -1508,6 +1508,17 @@ describe("SessionManager codex path", () => {
       expect(codex.sendInputStructured).toHaveBeenCalledTimes(1);
     });
 
+    it("names images and files that were sent without a text", () => {
+      const { manager, messenger, claudeId, codexId } = setup();
+      for (const sent of [
+        { imageCount: 2, attachments: [{ name: "notes.pdf", mimeType: "application/pdf", size: 1 }] },
+        { attachments: [{ name: "plan.pdf", mimeType: "application/pdf", size: 1 }] },
+      ]) manager.appendHistory(codexId, { type: "user_input", text: "", ...sent } as ServerMessage);
+      const read = messenger.readSession(claudeId, codexId).text;
+      expect(read).toContain("[Image attached x2] [Attached: notes.pdf]");
+      expect(read).toContain("[Attached: plan.pdf]");
+    });
+
     it("delivers user's queued input before waiting agent messages on idle", () => {
       const { manager, messenger, claudeId, codexId, claude, codex } = setup();
       codex.isWaitingForInput = false;
@@ -3014,6 +3025,27 @@ describe("SessionManager claude UUID backfill", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("backfills the uuid of a message with only an image", () => {
+    const testId = randomUUID();
+    const projectPath = `/tmp/ccpocket-image-${testId}`;
+    const threadId = `thread-${testId}`;
+    registerHistoryJsonl(projectPath, threadId, [
+      JSON.stringify({
+        type: "user",
+        uuid: "image-uuid",
+        message: { content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } }] },
+      }),
+    ]);
+    const manager = new SessionManager(() => {});
+    const session = manager.get(manager.create(projectPath, undefined, undefined, undefined, "claude"))!;
+    session.claudeSessionId = threadId;
+    manager.appendHistory(session.id, { type: "user_input", text: "", imageCount: 1 } as ServerMessage);
+    sdkInstances[0].emit("message", {
+      type: "result", subtype: "success", sessionId: threadId,
+    } satisfies ServerMessage);
+    expect(session.history.find((msg) => msg.type === "user_input")).toMatchObject({ userMessageUuid: "image-uuid" });
   });
 
   it("backfills user UUIDs from worktree history jsonl", () => {

@@ -201,6 +201,17 @@ describe("handoffSessionTitle", () => {
 });
 
 describe("renderHandoffTranscript", () => {
+  it("names images and files that were sent without a text", () => {
+    const history: SessionHistoryMessage[] = [
+      { role: "user", content: "", imageCount: 2 },
+      { role: "user", content: "", attachments: [{ name: "plan.pdf", mimeType: "application/pdf", size: 1 }] },
+    ];
+    const text = renderHandoffTranscript("copilot", history);
+    expect(text).toContain("### User\n\n[Image attached x2]");
+    expect(text).toContain("### User\n\n[Attached: plan.pdf]");
+    expect(handoffSessionTitle(history)).toBe("[Image attached x2]");
+  });
+
   it("renders text, tool calls, tool results and compaction", () => {
     const text = renderHandoffTranscript("codex", [
       user("do it"),

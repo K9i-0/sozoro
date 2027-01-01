@@ -498,7 +498,10 @@ function isSystemInjectedText(text: string): boolean {
   return (
     RE_SYSTEM_INJECTED.test(normalized) ||
     RE_INTERRUPT_MARKER.test(normalized) ||
-    normalized.startsWith("Base directory for this skill:")
+    normalized.startsWith("Base directory for this skill:") ||
+    // Where Claude Code stored the image of the message before.
+    (normalized.startsWith("[Image: source: ") &&
+      normalized.split("\n").every((line) => /^\[Image: source: [^\]]*\]$/.test(line.trim())))
   );
 }
 
@@ -591,10 +594,10 @@ function extractUserPromptText(entry: Record<string, unknown>): string {
   if (!message?.content) return "";
   if (typeof message.content === "string") return message.content;
   if (Array.isArray(message.content)) {
-    const textBlock = (
-      message.content as Array<{ type: string; text?: string }>
-    ).find((c) => c.type === "text" && c.text);
-    return textBlock?.text ?? "";
+    const blocks = message.content as Array<{ type: string; text?: string }>;
+    const text = blocks.find((c) => c.type === "text" && c.text)?.text;
+    const images = blocks.filter((c) => c.type === "image").length;
+    return text ?? (images > 0 ? imagePlaceholder(images) : "");
   }
   return "";
 }
@@ -1882,8 +1885,11 @@ function parseCodexSessionJsonl(raw: string, fallbackSessionId: string): CodexSe
         typeof payload.message === "string"
       ) {
         hasMessages = true;
-        if (!firstPrompt) firstPrompt = payload.message;
-        lastPrompt = payload.message;
+        const images = [payload.images, payload.local_images]
+          .reduce<number>((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0);
+        const prompt = payload.message.trim() || !images ? payload.message : imagePlaceholder(images);
+        if (!firstPrompt) firstPrompt = prompt;
+        lastPrompt = prompt;
       } else if (
         payload?.type === "agent_message"
         && typeof payload.message === "string"
@@ -1903,11 +1909,15 @@ function parseCodexSessionJsonl(raw: string, fallbackSessionId: string): CodexSe
       const content = payload.content;
       if (!Array.isArray(content)) continue;
       if (payload.role === "user") {
-        const text = (content as Array<Record<string, unknown>>)
+        const items = content as Array<Record<string, unknown>>;
+        const images = items.filter((item) => item.type === "input_image").length;
+        const text = items
           .filter((item) => item.type === "input_text" && typeof item.text === "string")
           .map((item) => item.text as string)
+          // Codex wraps each image in a tag with its file path.
+          .filter((part) => !images || !/^(<image name=[^>]*>|<\/image>)$/.test(part.trim()))
           .join("\n")
-          .trim();
+          .trim() || (images > 0 ? imagePlaceholder(images) : "");
         if (text && !isCodexInjectedUserContext(text)) {
           hasMessages = true;
           if (!firstPrompt) firstPrompt = text;
@@ -3195,7 +3205,7 @@ export function codexThreadToSessionHistory(
             text.trim().length > 0
               ? text
               : imageCount > 0
-                ? `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`
+                ? imagePlaceholder(imageCount)
                 : "";
           if (displayText.trim().length === 0) break;
           userTurnOrdinal += 1;
@@ -3956,6 +3966,22 @@ export function claudeAbandonedBranchUuids(lines: readonly string[]): Set<string
   return abandoned.size > 0 ? abandoned : null;
 }
 
+/** Stands for the text of a message that has only images. */
+export function imagePlaceholder(imageCount: number): string {
+  return `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`;
+}
+
+/** Names what was sent without a text. */
+export function attachedOnlyText(
+  message: Pick<SessionHistoryMessage, "imageCount" | "attachments">,
+): string {
+  const names = (message.attachments ?? []).map((file) => file.name);
+  return [
+    message.imageCount ? imagePlaceholder(message.imageCount) : "",
+    names.length > 0 ? `[Attached: ${names.join(", ")}]` : "",
+  ].filter(Boolean).join(" ");
+}
+
 export function isClaudePromptEntry(entry: Record<string, unknown>): boolean {
   if (entry.isMeta === true || entry.isCompactSummary === true) return false;
   const message = entry.message as { content?: unknown } | undefined;
@@ -3966,7 +3992,7 @@ export function isClaudePromptEntry(entry: Record<string, unknown>): boolean {
   if (!Array.isArray(content)) return false;
   const blocks = content as Array<{ type?: unknown }>;
   if (blocks.some((block) => block?.type === "tool_result")) return false;
-  if (!blocks.some((block) => block?.type === "text")) return false;
+  if (!blocks.some((block) => block?.type === "text" || block?.type === "image")) return false;
   return !isClaudeNonPromptUserEntry(entry, content);
 }
 
@@ -4161,7 +4187,7 @@ export async function getSessionHistory(
       if (content.length === 0 && imageCount > 0) {
         content.push({
           type: "text",
-          text: `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`,
+          text: imagePlaceholder(imageCount),
         });
       }
       if (!isMeta) trailingAwaySummary = null;
@@ -4853,7 +4879,7 @@ export async function getCodexSessionHistory(
         const text = rawMessage.trim().length > 0
           ? rawMessage
           : imageCount > 0
-            ? `[Image attached${imageCount > 1 ? ` x${imageCount}` : ""}]`
+            ? imagePlaceholder(imageCount)
             : "";
         if (imageCount > 0) {
           // Push directly to include imageCount metadata

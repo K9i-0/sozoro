@@ -3222,7 +3222,8 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
         });
       }
     }
-    content.push({ type: "text", text });
+    // The API refuses an empty text.
+    if (text.trim() || content.length === 0) content.push({ type: "text", text });
     return {
       type: "user",
       session_id: this._sessionId ?? "",

@@ -296,6 +296,30 @@ describe("CodexProcess (app-server)", () => {
     } finally { proc.stop(); }
   });
 
+  it("sends an image without a text and takes the next input", async () => {
+    const proc = new CodexProcess("linux");
+    const inputs: any[] = [];
+    vi.spyOn(proc as any, "request").mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === "turn/start") {
+        inputs.push((args[1] as any).input);
+        return { turn: { id: `turn-${inputs.length}` } };
+      }
+      return args[0] === "thread/start" ? { thread: { id: "thread-image" } } : {};
+    });
+    try {
+      proc.start("/tmp/image-only", {});
+      await proc.waitUntilReady();
+      proc.sendInputWithImages("", [{ base64: "aW1hZ2U=", mimeType: "image/png" }]);
+      await vi.waitFor(() => expect(inputs).toHaveLength(1));
+      expect(inputs[0].map((item: any) => item.type)).toEqual(["localImage"]);
+      (proc as any).handleNotification("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+      await vi.waitFor(() => expect(proc.isWaitingForInput).toBe(true));
+      proc.sendInput("next");
+      await vi.waitFor(() => expect(inputs).toHaveLength(2));
+      expect(inputs[1]).toEqual([{ type: "text", text: "next" }]);
+    } finally { proc.stop(); }
+  });
+
   it("rejects a requested tier that the thread response silently downgraded", async () => {
     const proc = new CodexProcess("linux");
     const messages: any[] = [];

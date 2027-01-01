@@ -512,7 +512,11 @@ class _StandardBubble extends StatelessWidget {
                     if (imageBytesList.isNotEmpty ||
                         (imageUrls.isNotEmpty && httpBaseUrl != null))
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
+                        padding: EdgeInsets.only(
+                          bottom: attachments.isEmpty && displayText.isEmpty
+                              ? 0
+                              : 8,
+                        ),
                         child: Wrap(
                           spacing: 4,
                           runSpacing: 4,

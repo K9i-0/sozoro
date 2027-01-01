@@ -760,6 +760,34 @@ describe("scanJsonlDir", () => {
     expect(entry.firstPrompt).toBe("analyze this image");
   });
 
+  it.each([
+    ["small", 1],
+    ["large", 64 * 1024],
+  ])("lists a chat that starts with only a %s image without the path of the file", async (id, size) => {
+    const row = (role: string, content: unknown[], extra = {}) => JSON.stringify({
+      type: role, message: { role, content }, cwd: "/tmp/project", timestamp: "2026-03-01T00:00:00.000Z", ...extra,
+    });
+    const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(size) } };
+    writeFileSync(join(testDir, `${id}.jsonl`), [
+      row("user", [image]),
+      row("user", [{ type: "text", text: "[Image: source: /tmp/claude/images/1.png]" }], { isMeta: true }),
+      row("assistant", [{ type: "text", text: "A house." }]),
+    ].join("\n"));
+    const [entry] = await scanJsonlDir(testDir);
+    expect(entry.firstPrompt).toBe("[Image attached]");
+    expect(entry.lastPrompt).toBeUndefined();
+  });
+
+  it.each([
+    "[Image: source: /tmp/1.png]\nWhy do I see this?",
+    "[Image: source: /tmp/1.png] Why is this [missing]",
+  ])("keeps a prompt that quotes the row about a stored image: %j", async (text) => {
+    writeFileSync(join(testDir, "quote.jsonl"), JSON.stringify({
+      type: "user", message: { role: "user", content: text }, cwd: "/tmp/project", timestamp: "2026-03-01T00:00:00.000Z",
+    }));
+    expect((await scanJsonlDir(testDir))[0].firstPrompt).toBe(text);
+  });
+
   it("prefers the original cwd over later cwd values when first line exceeds HEAD_BYTES", async () => {
     const largePadding = "x".repeat(20000); // > 16KB
     const lines = [
@@ -2331,6 +2359,51 @@ describe("codex sessions integration", () => {
         mimeType: "image/png",
       },
     ]);
+  });
+
+  it.each([
+    ["only an image", "", "[Image attached]"],
+    ["a text and an image", "Is this right?", "Is this right?"],
+  ])("lists a codex chat that starts with %s without the path of the file", async (_name, message, prompt) => {
+    const threadId = "019c56c0-d4d8-7b22-9e3c-200664d68017";
+    const codexDir = join(tempHome, ".codex", "sessions", "2026", "02", "13");
+    mkdirSync(codexDir, { recursive: true });
+    const text = (value: string) => ({ type: "input_text", text: value });
+    const content = [
+      ...(message ? [text(message)] : []),
+      text('<image name=[Image #1] path="/tmp/image-1.png">'),
+      { type: "input_image", image_url: "data:image/png;base64,AA==" },
+      text("</image>"),
+    ];
+    writeFileSync(join(codexDir, `rollout-2026-02-13T11-26-43-${threadId}.jsonl`), [
+      { type: "session_meta", payload: { id: threadId, cwd: "/tmp/project-a" } },
+      { type: "response_item", payload: { type: "message", role: "user", content } },
+      { type: "event_msg", payload: { type: "user_message", message, images: [], local_images: ["/tmp/image-1.png"] } },
+      { type: "event_msg", payload: { type: "agent_message", message: "A house." } },
+    ].map((row) => JSON.stringify({ timestamp: "2026-02-13T11:26:43.000Z", ...row })).join("\n"));
+    const { sessions } = await getAllRecentSessions({ provider: "codex", limit: 10 });
+    const entry = sessions.find((session) => session.sessionId === threadId);
+    expect(entry?.firstPrompt).toBe(prompt);
+    expect(entry?.lastPrompt).toBeUndefined();
+  });
+
+  it("lists the latest codex prompt with only an image when just its event is in the tail", async () => {
+    const threadId = "019c56c0-d4d8-7b22-9e3c-200664d68018";
+    const codexDir = join(tempHome, ".codex", "sessions", "2026", "02", "13");
+    mkdirSync(codexDir, { recursive: true });
+    const event = (payload: object) => ({ type: "event_msg", payload });
+    const image = { type: "input_image", image_url: `data:image/png;base64,${"A".repeat(3 * 1024 * 1024)}` };
+    writeFileSync(join(codexDir, `rollout-2026-02-13T11-26-43-${threadId}.jsonl`), [
+      { type: "session_meta", payload: { id: threadId, cwd: "/tmp/project-a" } },
+      event({ type: "user_message", message: "First question", images: [], local_images: [] }),
+      event({ type: "agent_message", message: "Answer." }),
+      { type: "response_item", payload: { type: "message", role: "user", content: [image] } },
+      event({ type: "user_message", message: "", images: [], local_images: ["/tmp/1.png", "/tmp/2.png"] }),
+      event({ type: "agent_message", message: "A house." }),
+    ].map((row) => JSON.stringify({ timestamp: "2026-02-13T11:26:43.000Z", ...row })).join("\n"));
+    const { sessions } = await getAllRecentSessions({ provider: "codex", limit: 10 });
+    const entry = sessions.find((session) => session.sessionId === threadId);
+    expect([entry?.firstPrompt, entry?.lastPrompt]).toEqual(["First question", "[Image attached x2]"]);
   });
 
   it("extracts codex user images from response items when local image files are gone", async () => {

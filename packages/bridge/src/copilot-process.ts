@@ -60,7 +60,7 @@ import {
   type SubagentRef,
 } from "./parser.js";
 import { SESSION_TOOL_SERVER_NAME } from "./session-messaging.js";
-import type { SessionHistoryMessage } from "./sessions-index.js";
+import { imagePlaceholder, type SessionHistoryMessage } from "./sessions-index.js";
 import { resolveBridgeCommand, type SessionEnvResolver } from "./session-shell-env.js";
 import type { SessionToolServerSpec } from "./session-tool-relay.js";
 
@@ -1763,14 +1763,15 @@ export class CopilotProcess
       case "user_message_chunk":
         // Only the replay of a stored conversation needs these; live messages
         // are recorded when they are sent.
-        if (!this.replaying || !text) return;
+        if (!this.replaying || (!text && !(isRecord(update.content) && update.content.type === "text"))) return;
         this.flushAssistant();
         this.endSubAgentCalls();
-        this.prompts.add(withoutInitialContext(text).trim());
+        if (text) this.prompts.add(withoutInitialContext(text).trim());
         // Without an id, two identical prompts would be merged into one.
         this.emitMessage({
           type: "user_input",
-          text: withoutInitialContext(text),
+          // Copilot replays images sent without a text as an empty text.
+          text: text ? withoutInitialContext(text) : imagePlaceholder(1),
           userMessageUuid: `copilot:replay:${++this.replayedUserTurns}`,
         });
         return;
@@ -1961,6 +1962,6 @@ function promptBlocks(input: HeldInput): JsonObject[] {
       data: image.base64,
       mimeType: image.mimeType,
     })),
-    { type: "text", text: input.text },
+    ...(input.text.trim() || !input.images?.length ? [{ type: "text", text: input.text }] : []),
   ];
 }

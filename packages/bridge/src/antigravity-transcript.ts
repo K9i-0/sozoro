@@ -1,7 +1,7 @@
 import { stripWorkerPolicy } from "./workers/worker-policy.js";
 import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   extractGeneratedImagePaths,
@@ -14,7 +14,7 @@ import {
   readSubagentReport,
 } from "./antigravity-subagents.js";
 import type { AssistantContent, AssistantToolUseContent, ServerMessage } from "./parser.js";
-import type { SessionHistoryMessage } from "./sessions-index.js";
+import { attachedOnlyText, type SessionHistoryMessage } from "./sessions-index.js";
 import type { AntigravityCompactionRecord } from "./antigravity-store.js";
 
 type LogMessage = Pick<SessionHistoryMessage, "uuid" | "timestamp"> & (
@@ -39,6 +39,135 @@ export function storedUserInputText(content: string): string {
   return stripWorkerPolicy(match ? (match[1] ?? "") : content);
 }
 
+/** The text of a stored `USER_INPUT` entry, or else what was attached to it. */
+export function storedUserInputLabel(entry: Record<string, unknown>): string {
+  const text = typeof entry.content === "string" ? storedUserInputText(entry.content) : "";
+  if (text.trim()) return text;
+  const media = Array.isArray(entry.media) ? entry.media.filter(isRecord) : [];
+  const isImage = (item: Record<string, unknown>) => String(item.mime_type).startsWith("image/");
+  return attachedOnlyText({
+    imageCount: media.filter(isImage).length,
+    attachments: media.filter((item) => !isImage(item)).map((item) => ({
+      name: basename(String(item.uri ?? "file")),
+      mimeType: String(item.mime_type),
+    })),
+  });
+}
+
+/** A stored user message, and where it stands among what `session/load` replays. */
+interface StoredUserTurn {
+  label: string;
+  /** `session/load` replays nothing at all for a message without a text. */
+  hasText: boolean;
+  step: number;
+  /** Messages with a text before this one. */
+  textsBefore: number;
+  /** Step of the last reply text before this one, -1 without any. */
+  replyBefore: number;
+  /** Tool calls after that reply or the last message, whichever is later. */
+  toolsBefore: number;
+}
+
+/** Nothing if a step is missing or unreadable: the counts would be off. */
+function parseUserTurns(raw: string): StoredUserTurn[] {
+  const turns: StoredUserTurn[] = [];
+  let texts = 0;
+  let reply = -1;
+  let tools = 0;
+  let step = 0;
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      return [];
+    }
+    if (!isRecord(entry) || entry.step_index !== step) return [];
+    if (entry.type === "PLANNER_RESPONSE") {
+      if (typeof entry.content === "string" && entry.content.trim()) {
+        reply = step;
+        tools = 0;
+      }
+      if (Array.isArray(entry.tool_calls)) tools += entry.tool_calls.length;
+    } else if (entry.type === "USER_INPUT" && typeof entry.content === "string") {
+      const request = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(entry.content)?.[1];
+      const hasText = (request ?? entry.content) !== "";
+      const label = storedUserInputLabel(entry);
+      if (hasText || label) {
+        turns.push({
+          label, hasText, step,
+          textsBefore: texts, replyBefore: reply, toolsBefore: tools,
+        });
+      }
+      if (hasText) texts++;
+      tools = 0;
+    }
+    step++;
+  }
+  return turns;
+}
+
+/**
+ * agy leaves messages without a text (only images or files) out of
+ * `session/load`. Its log has them, and the message ids of a replay
+ * (`step-3`) are the step numbers of the log. Tool calls have no step, so
+ * they are counted from the last reply. If that count is off, the message
+ * comes before the next reply instead.
+ */
+export class AntigravityReplayTurns {
+  private readonly missing: StoredUserTurn[];
+  private readonly withText: StoredUserTurn[];
+  private texts = 0;
+  private reply = -1;
+  private tools = 0;
+
+  constructor(turns: StoredUserTurn[]) {
+    this.missing = turns.filter((turn) => !turn.hasText);
+    this.withText = turns.filter((turn) => turn.hasText);
+  }
+
+  private take(isDue: (turn: StoredUserTurn) => boolean): string[] {
+    const labels: string[] = [];
+    while (this.missing.length && isDue(this.missing[0])) {
+      labels.push(this.missing.shift()!.label);
+      this.tools = 0;
+    }
+    return labels;
+  }
+
+  /** Missing messages before the next one with a text, and the label of that one. */
+  beforeUser(): { missing: string[]; label: string } {
+    const missing = this.take((turn) => turn.textsBefore <= this.texts);
+    this.tools = 0;
+    return { missing, label: this.withText[this.texts++]?.label ?? "" };
+  }
+
+  beforeReply(messageId: string, isText: boolean): string[] {
+    const step = Number(/^step-(\d+)$/.exec(messageId)?.[1] ?? -1);
+    const missing = this.take((turn) => turn.step < step);
+    if (isText && step > this.reply) {
+      this.reply = step;
+      this.tools = 0;
+    }
+    return missing;
+  }
+
+  beforeTool(): string[] {
+    const missing = this.take((turn) =>
+      turn.textsBefore <= this.texts &&
+      turn.replyBefore <= this.reply &&
+      turn.toolsBefore <= this.tools);
+    this.tools++;
+    return missing;
+  }
+
+  /** Messages at the end, unless the replay stopped before a text above them. */
+  rest(): string[] {
+    return this.take((turn) => turn.textsBefore <= this.texts);
+  }
+}
+
 type DescribeStoredToolCall = (
   name: string,
   args: Record<string, unknown>,
@@ -55,11 +184,16 @@ export async function readAntigravityLog(
   describeStoredToolCall: DescribeStoredToolCall,
   cwd?: string,
   mode: "transcript" | "replay" = "transcript",
-): Promise<{ messages: LogMessage[]; images: AntigravityReplayImages }> {
+): Promise<{
+  messages: LogMessage[];
+  images: AntigravityReplayImages;
+  userTurns: StoredUserTurn[];
+}> {
   const images: AntigravityReplayImages = new Map();
   if (!sessionId || sessionId === "." || sessionId === ".." || /[\\/]/.test(sessionId)) {
-    return { messages: [], images };
+    return { messages: [], images, userTurns: [] };
   }
+  let userTurns: StoredUserTurn[] = [];
   const replay = mode === "replay";
   const dir = join(profileDir, "brain", sessionId, ".system_generated", "logs");
   for (const file of ["transcript_full.jsonl", "transcript.jsonl"]) {
@@ -69,6 +203,7 @@ export async function readAntigravityLog(
     } catch {
       continue;
     }
+    if (replay && !userTurns.length) userTurns = parseUserTurns(raw);
     if (replay && !raw.includes('"CHECKPOINT"') && !raw.includes("image-generator")) {
       continue;
     }
@@ -80,10 +215,10 @@ export async function readAntigravityLog(
       if (replay) {
         while (messages.length && messages.at(-1)?.role !== "compaction") messages.pop();
       }
-      return { messages, images };
+      return { messages, images, userTurns };
     }
   }
-  return { messages: [], images };
+  return { messages: [], images, userTurns };
 }
 
 // The immediate result of invoke_subagent is a receipt, not the generated
@@ -240,8 +375,7 @@ function parseLog(
     batch = undefined;
 
     if (type === "USER_INPUT") {
-      const content =
-        typeof parsed.content === "string" ? storedUserInputText(parsed.content) : "";
+      const content = storedUserInputLabel(parsed);
       if (!content.trim()) continue;
       messages.push({
         role: "user",

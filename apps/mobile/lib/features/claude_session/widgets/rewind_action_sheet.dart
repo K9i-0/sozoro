@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/user_message_label.dart';
 
 /// Rewind mode for the action sheet.
 enum RewindMode {
@@ -52,6 +53,7 @@ class RewindActionSheet extends StatelessWidget {
     final appColors = Theme.of(context).extension<AppColors>()!;
     final colorScheme = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context);
+    final label = userMessageLabel(userMessage, l);
 
     return SafeArea(
       child: Padding(
@@ -96,9 +98,7 @@ class RewindActionSheet extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                userMessage.text.length > 120
-                    ? '${userMessage.text.substring(0, 120)}...'
-                    : userMessage.text,
+                label.length > 120 ? '${label.substring(0, 120)}...' : label,
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: appColors.subtleText),
                 maxLines: 3,

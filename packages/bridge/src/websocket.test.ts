@@ -98,6 +98,7 @@ vi.mock("./sessions-index.js", () => ({
   getCodexSessionHistory: getCodexSessionHistoryMock,
   codexThreadToSessionHistory: codexThreadToSessionHistoryMock,
   extractMessageImages: extractMessageImagesMock,
+  imagePlaceholder: () => "[Image attached]",
   codexUserTurnUuid: (ordinal: number) => `codex:user-turn:${ordinal}`,
   getAllRecentSessions: getAllRecentSessionsMock,
   getPinnedCodexSessions: getPinnedCodexSessionsMock,
@@ -932,6 +933,30 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       expect(entries[0].message.userMessageUuid).toBe("codex:user-turn:1");
       expect(entries[149].message.userMessageUuid).toBe("codex:user-turn:150");
       expect(session.codexOrderedHistoryEntries).toHaveLength(100);
+    } finally {
+      bridge.close();
+    }
+  });
+
+  it.each([
+    ["keeps the send id of a Codex message with only an image", "[Image attached]", 1, "sent-1"],
+    ["does not give the send id of a refused image to the next message", "Next question", undefined, undefined],
+  ])("%s", async (_name, text, imageCount, sendId) => {
+    codexThreadToSessionHistoryMock.mockReturnValue([{
+      role: "user", uuid: "codex:user-turn:1", imageCount, content: [{ type: "text", text }],
+    }]);
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const manager = (bridge as any).sessionManager;
+    const id = manager.create("/tmp/project-codex", undefined, undefined, undefined, "codex");
+    const session = manager.get(id);
+    session.claudeSessionId = "thread-image";
+    manager.appendHistory(id, {
+      type: "user_input", text: "", imageCount: 1,
+      userMessageUuid: "codex:user-turn:1", clientMessageId: "sent-1",
+    });
+    try {
+      const entries = await (bridge as any).codexCanonicalHistoryEntries(session);
+      expect(entries.map((entry: any) => entry.message.clientMessageId)).toEqual([sendId]);
     } finally {
       bridge.close();
     }
@@ -13602,6 +13627,24 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         expect.objectContaining({ clientMessageId: "one", queued: false }),
         expect.objectContaining({ clientMessageId: "two", queued: true }),
       ]);
+    } finally {
+      bridge.close();
+    }
+  });
+
+  it.each([[" \n", ""], [" look ", " look "]])("records %j sent with an image as %j", async (text, recorded) => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const internal = bridge as any;
+    const sessionId = internal.sessionManager.create("/tmp/p", {}, undefined, undefined, "codex");
+    const session = internal.sessionManager.get(sessionId);
+    session.process.sendInputStructured = vi.fn();
+    try {
+      await internal.handleClientMessage(
+        { type: "input", text, sessionId, images: [{ base64: "AQID", mimeType: "image/png" }], clientMessageId: "cm-blank" },
+        { readyState: OPEN_STATE, send: vi.fn() },
+      );
+      expect(session.history[0]).toMatchObject({ text: recorded, imageCount: 1 });
+      expect(session.process.sendInputStructured.mock.calls[0][0]).toBe(recorded);
     } finally {
       bridge.close();
     }

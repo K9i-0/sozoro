@@ -2937,7 +2937,7 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         }
         this.emit("input_ready");
       });
-      if (this.stopped || !pendingInput.text) break;
+      if (this.stopped || (!pendingInput.text && !pendingInput.images?.length)) break;
       if (!this._threadId) {
         this.emitMessage({
           type: "error",
@@ -4445,7 +4445,9 @@ export class CodexProcess extends EventEmitter<CodexProcessEvents> {
         path: mention.path,
       });
     }
-    input.push({ type: "text", text: pendingInput.text });
+    if (pendingInput.text.trim() || !pendingInput.images?.length) {
+      input.push({ type: "text", text: pendingInput.text });
+    }
 
     if (!pendingInput.images || pendingInput.images.length === 0) {
       return { input, tempPaths };

@@ -25,6 +25,7 @@ import 'bubbles/tip_chip.dart';
 import 'bubbles/tool_result_bubble.dart';
 import 'bubbles/tool_use_summary_bubble.dart';
 import 'bubbles/user_bubble.dart';
+import 'user_message_label.dart';
 
 export 'bubbles/ask_user_question_widget.dart';
 
@@ -124,7 +125,13 @@ class ChatEntryWidget extends StatelessWidget {
             QuestionAnswerChatEntry(:final transcript) =>
               QuestionAnswerTranscriptBubble(transcript: transcript),
             final UserChatEntry user => UserBubble(
-              text: user.text,
+              // Images and files are shown themselves.
+              text:
+                  user.imageBytesList.isNotEmpty ||
+                      user.imageUrls.isNotEmpty ||
+                      user.attachments.isNotEmpty
+                  ? user.writtenText
+                  : userMessageLabel(user, AppLocalizations.of(context)),
               status: user.status,
               onRetry: onRetryMessage != null
                   ? () => onRetryMessage!(user)
