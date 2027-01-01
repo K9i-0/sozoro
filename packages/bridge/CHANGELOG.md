@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.178.0] - 2027-01-01
+
+### Added
+
+- Bridge now reopens saved conversations after a restart or update so you can continue from the session list. Running tasks and queued inputs are never replayed. This applies to restarts after you install this version.
+
 ## [1.177.1] - 2027-01-01
 
 ### Fixed
