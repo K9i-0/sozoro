@@ -109,21 +109,62 @@ void main() {
   });
 
   test(
-    'does not take an unreachable or restarting Bridge for an old one',
+    'only 401 and 404 count as an older Bridge: every other answer keeps the '
+    'key, also out of the error',
     () async {
       for (final failing in <http.Response Function()>[
         () => throw const SocketException('down'),
-        () => http.Response('', 502),
+        for (final status in [204, 301, 302, 307, 400, 403, 426, 429, 502])
+          () => http.Response('', status),
+        for (final body in ['', '<html>', '[]', '{}', '{"nonce":""}'])
+          () => http.Response(body, 200),
       ]) {
         answer = failing;
         final (uri, channel) = await connect('ws://10.0.0.9:8765?token=secret');
         expect(uri, isNull);
-        await expectLater(channel.ready, throwsA(anything));
+        await expectLater(
+          channel.ready,
+          throwsA(
+            predicate((error) => !'$error'.contains('secret'), 'has no key'),
+          ),
+        );
         await channel.stream.drain<void>();
         expect(channel.closeCode, isNull);
+        await expectLater(
+          http.runWithClient(
+            () => BridgeKeyProof.headers(
+              'GET',
+              Uri.parse('http://10.0.0.9:8765/tools'),
+              'secret',
+            ),
+            () => MockClient((_) async => failing()),
+          ),
+          throwsA(anything),
+        );
       }
     },
   );
+
+  test('does not follow a redirect to another server', () async {
+    final paths = <String>[];
+    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      paths.add('${request.uri}');
+      // Following this would look like an older Bridge.
+      if (request.uri.path == '/auth/challenge') {
+        await request.response.redirect(Uri.parse('/gone'));
+      } else {
+        request.response.statusCode = 404;
+        await request.response.close();
+      }
+    });
+    final channel = BridgeKeyProof.connect(
+      Uri.parse('ws://0.0.0.0:${server.port}?token=secret'),
+    );
+    await expectLater(channel.ready, throwsA(isA<http.ClientException>()));
+    expect(paths, ['/auth/challenge']);
+  });
 
   test('a channel closed before the challenge arrives opens no lasting '
       'socket', () async {

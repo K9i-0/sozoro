@@ -109,8 +109,9 @@ error. The key is printed only with `--show-api-key`, for older Bridges too.
 | old | new | saved machines connect as before with `?token=`. The one-time QR code is not recognised: use `qr --link` and the API key |
 | old | old | unchanged |
 
-An old Bridge is one that answers `/auth/challenge` with something other than
-a challenge. Server errors and timeouts do not count. Once an address has
+Only a `401` or `404` to `/auth/challenge` means an old Bridge. After any other
+answer (redirect, `429`, server error, malformed `200`) or a timeout the
+connection fails without sending the key, and the app tries again. Once an address has
 answered a challenge, the app remembers it and refuses to send the key there
 again until the user enters a key for it by hand. Going back to an older
 Bridge therefore requires entering the key once.
