@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,8 +25,11 @@ const RECENT_TOTAL_LIMIT = 12_000;
 const RECENT_MESSAGE_LIMIT = 2_000;
 const ORIGINAL_REQUEST_LIMIT = 2_000;
 const INSTRUCTION_LIMIT = 4_000;
+/** A longer queued message is also saved as a file; see `queuedMessageFiles`. */
+const QUEUED_TEXT_LIMIT = 12_000;
 const TRANSCRIPT_ITEM_LIMIT = 4_000;
 const TITLE_LIMIT = 60;
+const QUEUED_FILE_PREFIX = "queued-";
 const TRANSCRIPT_RETENTION_MS = 30 * 24 * 60 * 60_000;
 
 export function handoffAgentName(provider: Provider): string {
@@ -126,6 +130,14 @@ export interface HandoffPromptInput {
   instruction?: string;
   /** Saved full transcript, when writing it succeeded. */
   transcriptPath?: string;
+  /** A message the source had queued and never received. */
+  queued?: { text: string; files: readonly string[] };
+  /** Set when the source session is not stopped. */
+  keptSource?: {
+    usageLimited: boolean;
+    /** Its id for the session tools; left out when messaging is off. */
+    sessionId?: string;
+  };
 }
 
 /** First prompt of the target session. */
@@ -136,7 +148,7 @@ export function buildHandoffPrompt(input: HandoffPromptInput): string {
   const lines: string[] = [
     `${HANDOFF_MARKER}: ${sourceName} → ${targetName}]`,
     "",
-    `You are taking over a task from another coding agent (${sourceName}). That session has been stopped. You work in the same directory, so every change it made is already on disk. Do not start over.`,
+    `You are taking over a task from another coding agent (${sourceName}). ${input.keptSource ? "That session stays open, but it no longer works on this task." : "That session has been stopped."} You work in the same directory, so every change it made is already on disk. Do not start over.`,
     "",
     "## What to do now",
     "",
@@ -146,6 +158,21 @@ export function buildHandoffPrompt(input: HandoffPromptInput): string {
     "",
     "Check the working tree yourself before you act (for example `git status` and `git diff`). The previous agent may have stopped in the middle of an edit, and the context below may not mention everything.",
   ];
+
+  if (input.queued) {
+    lines.push(
+      "",
+      "## Message that was still waiting",
+      "",
+      `The user had also sent this, but ${sourceName} never received it. It is now yours to handle${input.instruction?.trim() ? ", together with what is asked above" : " as the next step"}:`,
+    );
+    if (input.queued.text.trim()) {
+      lines.push("", truncate(input.queued.text.trim(), QUEUED_TEXT_LIMIT));
+    }
+    if (input.queued.files.length > 0) {
+      lines.push("", "Attached files:", "", ...input.queued.files.map((file) => `- ${file}`));
+    }
+  }
 
   const note = input.note?.trim();
   if (note) {
@@ -220,6 +247,18 @@ export function buildHandoffPrompt(input: HandoffPromptInput): string {
       input.transcriptPath,
       "",
       "Read it when you need a detail that is not above.",
+    );
+  }
+
+  if (input.keptSource?.sessionId) {
+    lines.push(
+      "",
+      "## Previous session",
+      "",
+      `The ${sourceName} session is still open with the id ${input.keptSource.sessionId}. If you have the \`read_session\` tool, it shows the latest messages there without starting a turn.`,
+      input.keptSource.usageLimited
+        ? "It has reached its usage limit, so do not message it or wait for an answer from it."
+        : "Message it only for something you cannot find out yourself, and do not give it work on this task: you would both edit the same files.",
     );
   }
   return lines.join("\n");
@@ -319,6 +358,47 @@ export async function writeHandoffTranscript(options: {
   return path;
 }
 
+/** What of a queued message has to be saved as files for the target. */
+export function queuedMessageFiles(queued: {
+  text: string;
+  images?: ReadonlyArray<{ base64: string; mimeType: string }>;
+  attachments?: ReadonlyArray<{ base64: string; mimeType: string; name?: string }>;
+}): Array<{ base64: string; mimeType: string; name?: string }> {
+  return [
+    // It is in no history, so a shortened text would be lost for good.
+    ...(queued.text.trim().length > QUEUED_TEXT_LIMIT
+      ? [{
+          base64: Buffer.from(queued.text, "utf8").toString("base64"),
+          mimeType: "text/markdown",
+          name: "message.md",
+        }]
+      : []),
+    ...(queued.images ?? []),
+    ...(queued.attachments ?? []),
+  ];
+}
+
+/**
+ * Save the images and media of a queued message, so that the target can open
+ * them: its first prompt is text only.
+ */
+export async function writeHandoffFiles(
+  files: ReadonlyArray<{ base64: string; mimeType: string; name?: string }>,
+  dir = handoffTranscriptDir(),
+): Promise<string[]> {
+  if (files.length === 0) return [];
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const paths: string[] = [];
+  for (const file of files) {
+    const subtype = file.mimeType.split("/")[1]?.match(/^[a-z0-9]+/i)?.[0];
+    const extension = file.name?.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? `.${subtype ?? "bin"}`;
+    const path = join(dir, `${QUEUED_FILE_PREFIX}${randomUUID()}${extension}`);
+    await writeFile(path, Buffer.from(file.base64, "base64"), { mode: 0o600 });
+    paths.push(path);
+  }
+  return paths;
+}
+
 async function pruneHandoffTranscripts(dir: string, now: Date): Promise<void> {
   let names: string[];
   try {
@@ -328,7 +408,7 @@ async function pruneHandoffTranscripts(dir: string, now: Date): Promise<void> {
   }
   await Promise.all(
     names
-      .filter((name) => name.endsWith(".md"))
+      .filter((name) => name.endsWith(".md") || name.startsWith(QUEUED_FILE_PREFIX))
       .map(async (name) => {
         const path = join(dir, name);
         try {

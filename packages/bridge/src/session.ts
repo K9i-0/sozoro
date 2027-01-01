@@ -344,6 +344,8 @@ export interface SessionSummary {
   queuedInput?: QueuedInputItem;
   /** Messages from other sessions that wait to be delivered. */
   sessionInbox?: SessionInboxState;
+  /** Set while the usage limit is reached; no `resetAt` when it is unknown. */
+  usageLimit?: { resetAt?: string };
 }
 
 export const MAX_HISTORY_PER_SESSION = 100;
@@ -1507,6 +1509,7 @@ export class SessionManager {
         session.usageLimitUntil = proc.usageLimitResetAt;
         if (this.isUsageLimited(id)) this.scheduleUsageLimitQueue(session);
         else this.releaseUsageLimit(session);
+        this.onSessionUpdated?.(id);
       });
       proc.on("permission_grants", (grants) => {
         if (this.sessions.get(id) !== session) return;
@@ -1552,6 +1555,7 @@ export class SessionManager {
           ? retryAt : 0,
       );
       this.scheduleUsageLimitQueue(session);
+      this.onSessionUpdated?.(id);
     });
 
     const turnEnded = () => {
@@ -2499,6 +2503,13 @@ export class SessionManager {
       ...(this.messenger?.inboxState(session.id)
         ? { sessionInbox: this.messenger.inboxState(session.id) }
         : {}),
+      ...(session.usageLimitUntil !== undefined
+        ? {
+            usageLimit: session.usageLimitUntil > 0
+              ? { resetAt: new Date(session.usageLimitUntil).toISOString() }
+              : {},
+          }
+        : {}),
     };
   }
 
@@ -3228,7 +3239,9 @@ export class SessionManager {
    * wait for it too.
    */
   private awaitsUsageReset(session: SessionInfo): boolean {
-    return session.queuedInput !== undefined || isAcpProcess(session.process);
+    return session.queuedInput !== undefined || isAcpProcess(session.process) ||
+      // Nobody can tell when an unknown reset is over, so it is looked up.
+      session.usageLimitUntil === 0;
   }
 
   private async refreshUsageLimitQueue(session: SessionInfo): Promise<void> {
@@ -3267,9 +3280,10 @@ export class SessionManager {
     session.usageLimitUntil = reset;
     if (reset !== undefined) {
       this.scheduleUsageLimitQueue(session);
-      return;
+    } else {
+      this.releaseUsageLimit(session);
     }
-    this.releaseUsageLimit(session);
+    this.onSessionUpdated?.(session.id);
   }
 
   /** The limit is gone: deliver what waited for it. */

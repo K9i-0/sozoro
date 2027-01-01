@@ -17,6 +17,8 @@ import {
   handoffModeFields,
   handoffModeOfSource,
   handoffStartOptions,
+  queuedMessageFiles,
+  writeHandoffFiles,
   writeHandoffTranscript,
 } from "../../session-handoff.js";
 import type { BridgeWebSocketServer } from "../../websocket.js";
@@ -27,7 +29,7 @@ import { handleStart } from "./session-start.js";
 import { stopSessionAndNotify } from "./session-catalog.js";
 
 const NEW_MESSAGE_MESSAGE =
-  "Handoff cancelled: the original session got a new message and goes on";
+  "Handoff cancelled: the messages of the original session changed, so it goes on";
 
 /** How long a running turn may take to stop after the interrupt. */
 const INTERRUPT_WAIT_MS = 15_000;
@@ -75,6 +77,10 @@ type NoteOutcome =
  * target in the same directory with that as its first prompt, and stops the
  * source. When the source cannot write the note (usage limit, error, timeout)
  * the target starts from the Bridge-built context alone.
+ *
+ * With `keepSource` no note is asked for and the source stays open, which is
+ * what a session at its usage limit needs. It must not work on the same files
+ * by itself later, so what would start it again is moved or called off.
  */
 export async function handleHandoffSession(
   server: BridgeWebSocketServer,
@@ -105,16 +111,25 @@ export async function handleHandoffSession(
     return;
   }
 
+  const keepSource = msg.keepSource === true;
   handoffsInProgress.add(sourceSessionId);
+  // The target gets the queued message, so the source must not start it when
+  // its turn is interrupted or its usage limit resets meanwhile.
+  const releaseQueue = server.sessionManager.holdQueuedInput(sourceSessionId);
   try {
     const before = inputVersion(session);
     // A running turn is stopped first: the note has to be a turn of its own,
     // and Antigravity would steer the running turn with the request instead.
     if (!isSessionIdle(session)) {
       session.process.interrupt();
-      await waitForSessionIdle(session, handoffTimings.interruptWaitMs);
+      const idle = await waitForSessionIdle(session, handoffTimings.interruptWaitMs);
       if (gotInputSince(session, before)) {
         fail(NEW_MESSAGE_MESSAGE);
+        return;
+      }
+      // Nothing stops the source later, and both would edit the same files.
+      if (!idle && keepSource) {
+        fail("Handoff failed: the running turn could not be interrupted");
         return;
       }
     }
@@ -140,7 +155,9 @@ export async function handleHandoffSession(
     }
 
     const noteRequestId = randomUUID();
-    const note = await requestHandoffNote(server, session, target, ws, noteRequestId);
+    const note: NoteOutcome = keepSource
+      ? { kind: "unavailable", reason: "the source is kept as it is" }
+      : await requestHandoffNote(server, session, target, ws, noteRequestId);
     // The request itself is no message the target would miss.
     if (typeof session.inputReceipts?.get(noteRequestId) === "number") before.revision++;
     if (note.kind === "cancelled") {
@@ -167,6 +184,15 @@ export async function handleHandoffSession(
         console.warn(`[ws] could not save the transcript: ${err}`);
       }
     }
+    const queued = session.queuedInput;
+    // The prompt has the queued message as it is now, so also taking it back
+    // matters from here on.
+    const queuedVersion = inputVersion(session).queued;
+    const sourceChanged = () =>
+      gotInputSince(session, before) || inputVersion(session).queued !== queuedVersion;
+    const queuedFiles = queued
+      ? await writeHandoffFiles(queuedMessageFiles(queued))
+      : [];
     const prompt = buildHandoffPrompt({
       source: session.provider,
       target,
@@ -174,6 +200,15 @@ export async function handleHandoffSession(
       ...(note.kind === "note" ? { note: note.text } : {}),
       ...(msg.instruction ? { instruction: msg.instruction } : {}),
       ...(transcriptPath ? { transcriptPath } : {}),
+      ...(queued ? { queued: { text: queued.text, files: queuedFiles } } : {}),
+      ...(keepSource
+        ? {
+            keptSource: {
+              usageLimited: isLimitedNow(session),
+              ...(server.sessionManager.sessionMessenger ? { sessionId: sourceSessionId } : {}),
+            },
+          }
+        : {}),
     });
 
     const summary = server.sessionManager
@@ -193,7 +228,7 @@ export async function handleHandoffSession(
     // then the handoff can be called off, and the target must not have begun.
     const promptWhenReady = isAcpProvider(target);
     // The client switches to the target as soon as it is created.
-    if (gotInputSince(session, before)) {
+    if (sourceChanged()) {
       fail(NEW_MESSAGE_MESSAGE);
       return;
     }
@@ -264,27 +299,48 @@ export async function handleHandoffSession(
     // another device for example. Two agents must not work on the project, so
     // the one that has the message goes on. The history cannot tell: it is
     // short, and a Codex history read numbers its entries anew.
-    if (gotInputSince(session, before)) {
+    if (sourceChanged()) {
       stopTarget(NEW_MESSAGE_MESSAGE);
       return;
     }
     if (name) void persistSessionName(server, newSessionId, name);
-    stopSessionAndNotify(server, sourceSessionId);
+    if (!keepSource) stopSessionAndNotify(server, sourceSessionId);
+    let delivered = true;
     if (promptWhenReady) {
+      const clientMessageId = randomUUID();
       await server.handleClientMessage(
-        { type: "input", sessionId: newSessionId, text: prompt, clientMessageId: randomUUID() },
+        { type: "input", sessionId: newSessionId, text: prompt, clientMessageId },
         ws,
         true,
       );
+      // A refused input is reported to the client, not thrown.
+      delivered = server.sessionManager.get(newSessionId)?.inputReceipts
+        ?.has(clientMessageId) ?? false;
+    }
+    if (keepSource && !delivered) {
+      fail(`Handoff failed: ${handoffAgentName(target)} did not take the message`);
+    } else if (keepSource) {
+      // Codex continues an interrupted turn by itself once its limit resets.
+      if (session.process instanceof CodexProcess) session.process.cancelRecovery();
+      if (session.process.isRunning && !isSessionIdle(session)) session.process.interrupt();
+      if (queued && inputVersion(session).queued === queuedVersion) server.sessionManager.cancelQueuedInput(sourceSessionId, queued.itemId);
+      server.broadcastSessionList();
     }
   } catch (err) {
     console.error("[ws] handoff failed:", err);
     fail(`Handoff failed: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     handoffsInProgress.delete(sourceSessionId);
+    releaseQueue();
     // Messages held back during the handoff, when the source lives on.
     server.sessionManager.sessionMessenger?.poke(sourceSessionId);
   }
+}
+
+/** A limit is only checked again when input waits, so its time can be over. */
+function isLimitedNow({ usageLimitUntil }: SessionInfo): boolean {
+  return usageLimitUntil !== undefined &&
+    (usageLimitUntil === 0 || usageLimitUntil > Date.now());
 }
 
 interface InputVersion {
@@ -419,9 +475,6 @@ async function requestHandoffNote(
   }
   if (server.sessionManager.isUsageLimited(session.id)) {
     return { kind: "unavailable", reason: "the usage limit is reached" };
-  }
-  if (session.queuedInput) {
-    return { kind: "unavailable", reason: "input is queued" };
   }
 
   await server.handleClientMessage(

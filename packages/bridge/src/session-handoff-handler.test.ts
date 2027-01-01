@@ -40,13 +40,19 @@ vi.mock("./sessions-index.js", () => ({
   renameClaudeSession: renameClaudeMock,
 }));
 vi.mock("./codex-process.js", () => ({
-  CodexProcess: class CodexProcess {},
+  CodexProcess: class CodexProcess {
+    cancelRecovery() {}
+  },
 }));
 vi.mock("./session-handoff.js", async () => {
   const actual = await vi.importActual<typeof import("./session-handoff.js")>(
     "./session-handoff.js",
   );
-  return { ...actual, writeHandoffTranscript: writeTranscriptMock };
+  return {
+    ...actual,
+    writeHandoffTranscript: writeTranscriptMock,
+    writeHandoffFiles: async (files: unknown[]) => files.map((_, i) => `/tmp/handoffs/q${i}.png`),
+  };
 });
 
 import {
@@ -92,7 +98,11 @@ function setup(overrides: Record<string, unknown> = {}) {
       get: (id: string) => sessions.get(id),
       list: () => [{ id: session.id, executionMode: "acceptEdits" }],
       isUsageLimited: vi.fn(() => false),
+      releaseQueue: vi.fn(),
+      holdQueuedInput: vi.fn(() => server.sessionManager.releaseQueue),
+      cancelQueuedInput: vi.fn(),
     },
+    broadcastSessionList: vi.fn(),
     send: (_ws: unknown, msg: unknown) => sent.push(msg),
     handleClientMessage: vi.fn(async (msg: any) => {
       const seq = session.historyEntries.length + 1;
@@ -287,9 +297,6 @@ describe("handleHandoffSession", () => {
     }],
     ["the agent process is gone", (ctx: ReturnType<typeof setup>) => {
       ctx.session.process.isRunning = false;
-    }],
-    ["input is already queued", (ctx: ReturnType<typeof setup>) => {
-      ctx.session.queuedInput = { text: "later" };
     }],
   ])("hands off without asking when %s", async (_name, arrange) => {
     const ctx = setup();
@@ -527,6 +534,114 @@ describe("handleHandoffSession", () => {
       session.queuedInput = { ...session.queuedInput, waitingForUsageLimit: true };
     }, { queuedInput: { itemId: "q-1", text: "Earlier" } }))
       .toEqual({ sent: [], stopped: ["s-1"] });
+  });
+
+  describe("with keepSource", () => {
+    const keep = (ctx: ReturnType<typeof setup>, extra = {}) =>
+      handleHandoffSession(
+        ctx.server,
+        {
+          type: "handoff_session", sessionId: "s-1", targetProvider: "codex",
+          keepSource: true, ...extra,
+        },
+        ctx.ws,
+      );
+
+    it("asks for no note and leaves the source open", async () => {
+      const ctx = setup();
+      ctx.session.usageLimitUntil = 0;
+      ctx.server.sessionManager.sessionMessenger = { poke: vi.fn() };
+      await keep(ctx);
+      expect(ctx.server.handleClientMessage).not.toHaveBeenCalled();
+      expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+      expect(ctx.session.process.interrupt).not.toHaveBeenCalled();
+      const prompt = handleStartMock.mock.calls[0][1].initialPrompt;
+      expect(prompt).toContain("That session stays open");
+      expect(prompt).toContain("Markup done.");
+      expect(prompt).toContain("still open with the id s-1");
+      expect(prompt).toContain("reached its usage limit");
+      expect(ctx.sent).toEqual([]);
+    });
+
+    it("does not name the source while session messaging is off", async () => {
+      const ctx = setup();
+      await keep(ctx);
+      expect(handleStartMock.mock.calls[0][1].initialPrompt).not.toContain("## Previous session");
+    });
+
+    it("moves the queued message to the target, held until then", async () => {
+      const ctx = setup({
+        queuedInput: { itemId: "q-1", text: "Then add tests", images: [{ base64: "", mimeType: "image/png" }] },
+      });
+      const manager = ctx.server.sessionManager;
+      handleStartMock.mockImplementation(async () => {
+        expect(manager.holdQueuedInput).toHaveBeenCalledWith("s-1");
+        expect(manager.releaseQueue).not.toHaveBeenCalled();
+        expect(manager.cancelQueuedInput).not.toHaveBeenCalled();
+        return "s-2";
+      });
+      await keep(ctx);
+      const prompt = handleStartMock.mock.calls[0][1].initialPrompt;
+      expect(prompt).toContain("Then add tests");
+      expect(prompt).toContain("/tmp/handoffs/q0.png");
+      expect(manager.cancelQueuedInput).toHaveBeenCalledWith("s-1", "q-1");
+      expect(manager.cancelQueuedInput.mock.invocationCallOrder[0])
+        .toBeLessThan(manager.releaseQueue.mock.invocationCallOrder[0]);
+    });
+
+    it("goes on in the source when the queued message is withdrawn meanwhile", async () => {
+      const ctx = setup({ queuedInput: { itemId: "q-1", text: "Then add tests" } });
+      handleStartMock.mockImplementation(async () => {
+        ctx.session.queuedInput = undefined;
+        return "s-2";
+      });
+      await keep(ctx);
+      expect(stopSessionAndNotifyMock.mock.calls.map(([, id]) => id)).toEqual(["s-2"]);
+      expect(ctx.sent.at(-1)).toMatchObject({ sessionId: "s-1", errorCode: "handoff_failed" });
+    });
+
+    it.each([true, false])("drops the queued message only if an ACP target took it (%s)", async (taken) => {
+      const ctx = setup({ queuedInput: { itemId: "q-1", text: "Then add tests" } });
+      const target: any = { id: "s-2", provider: "antigravity", inputReceipts: new Map() };
+      ctx.sessions.set("s-2", target);
+      ctx.server.handleClientMessage.mockImplementation(async (msg: any) => {
+        if (taken) target.inputReceipts.set(msg.clientMessageId, 1);
+      });
+      await keep(ctx, { targetProvider: "antigravity" });
+      expect(ctx.server.sessionManager.cancelQueuedInput).toHaveBeenCalledTimes(taken ? 1 : 0);
+      expect(ctx.sent.length).toBe(taken ? 0 : 1);
+    });
+
+    it("does not start the target beside a turn that cannot be interrupted", async () => {
+      waitIdleMock.mockResolvedValue(false);
+      const ctx = setup({ status: "running" });
+      await keep(ctx);
+      expect(handleStartMock).not.toHaveBeenCalled();
+      expect(ctx.sent).toHaveLength(1);
+    });
+
+    it("keeps the queued message in the source when the target does not start", async () => {
+      handleStartMock.mockResolvedValue(undefined);
+      const ctx = setup({ queuedInput: { itemId: "q-1", text: "Then add tests" } });
+      await keep(ctx);
+      expect(ctx.server.sessionManager.cancelQueuedInput).not.toHaveBeenCalled();
+      expect(ctx.server.sessionManager.releaseQueue).toHaveBeenCalledOnce();
+    });
+
+    it("interrupts a running turn and calls off the recovery of Codex", async () => {
+      const process: any = Object.assign(new CodexProcess() as any, {
+        status: "running", isRunning: true, interrupt: vi.fn(), cancelRecovery: vi.fn(),
+      });
+      const ctx = setup({ provider: "codex", status: "running", process });
+      waitIdleMock.mockImplementationOnce(async () => {
+        ctx.session.status = process.status = "idle";
+        return true;
+      });
+      await keep(ctx, { targetProvider: "claude" });
+      expect(process.interrupt).toHaveBeenCalledOnce();
+      expect(process.cancelRecovery).toHaveBeenCalledOnce();
+      expect(stopSessionAndNotifyMock).not.toHaveBeenCalled();
+    });
   });
 
   it("passes on extra folders that belong to no project", async () => {

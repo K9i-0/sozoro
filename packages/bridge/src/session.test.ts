@@ -2055,6 +2055,29 @@ describe("SessionManager codex path", () => {
       manager.destroy(id);
     });
 
+    it("lists the usage limit of a session, and its end", async () => {
+      const { manager, id, proc, input } = setup("codex");
+      expect(manager.summary(id)?.usageLimit).toBeUndefined();
+      proc.emit("usage_limit");
+      expect(manager.summary(id)?.usageLimit).toEqual({});
+      const reset = Date.now() + 60000;
+      proc.emit("usage_limit", reset);
+      expect(manager.summary(id)?.usageLimit).toEqual({ resetAt: new Date(reset).toISOString() });
+      manager.queueInput(id, input);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(manager.summary(id)?.usageLimit).toBeUndefined();
+      manager.destroy(id);
+    });
+
+    it("looks up a limit with an unknown reset without queued input", async () => {
+      const { manager, id, proc } = setup("codex");
+      proc.emit("usage_limit");
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(proc.readUsageLimitResetAt).toHaveBeenCalledOnce();
+      expect(manager.summary(id)?.usageLimit).toBeUndefined();
+      manager.destroy(id);
+    });
+
     it("keeps the attached files of a queued message that is edited", () => {
       const { manager, id, proc, input } = setup("codex");
       proc.emit("usage_limit", Date.now() + 60000);

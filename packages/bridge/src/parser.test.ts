@@ -1783,6 +1783,11 @@ describe("parseClientMessage", () => {
         '{"type":"handoff_session","sessionId":"s1","targetProvider":"codex","instruction":5}',
       ),
     ).toBeNull();
+    const keep = (value: unknown) => parseClientMessage(JSON.stringify({
+      type: "handoff_session", sessionId: "s1", targetProvider: "codex", keepSource: value,
+    }));
+    expect(keep(true)).toMatchObject({ keepSource: true });
+    expect(keep("yes")).toBeNull();
   });
 
   // ---- Git Operations (Phase 1-3) ----

@@ -851,6 +851,11 @@ export type ClientMessage =
       /** What the target should do; it continues the task when omitted. */
       instruction?: string;
       /**
+       * Hand over the conversation as it is and leave the source open. Needs
+       * `session_handoff_keep_source_v1`: older Bridges stop the source.
+       */
+      keepSource?: boolean;
+      /**
        * The app's remembered `start` options for the target provider (model,
        * effort, permission mode and the like). The Bridge takes the project,
        * worktree and prompt from the source, and replaces the permission mode
@@ -3391,6 +3396,8 @@ export function parseClientMessage(data: string): ClientMessage | null {
           msg.instruction !== undefined &&
           typeof msg.instruction !== "string"
         )
+          return null;
+        if (msg.keepSource !== undefined && typeof msg.keepSource !== "boolean")
           return null;
         if (
           msg.start !== undefined &&

@@ -166,6 +166,8 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "context_compaction_v1",
   "shared_state_v1",
   "session_handoff_v1",
+  // `handoff_session.keepSource`, and `usageLimit` of the listed sessions.
+  "session_handoff_keep_source_v1",
   "terminal_v1",
   // `interrupt` accepts `target: "turn" | "background_tasks"`.
   "interrupt_target_v1",

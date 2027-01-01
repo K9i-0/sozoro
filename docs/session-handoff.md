@@ -7,9 +7,14 @@ Code, Codex and Antigravity, in every direction. Typical uses are switching
 when another agent suits the task better, and letting another agent do the
 finishing work.
 
-The chat's overflow menu offers "Hand off to …" for each of the other agents.
-The source session is stopped; it stays in the recent sessions and can be
-resumed later.
+The chat's overflow menu has one entry, "Hand off to another AI tool". Its
+dialog asks for the agent, the way to hand over, and an optional instruction:
+
+- **Write a handoff note** (default): the source writes a note and is stopped.
+  It stays in the recent sessions and can be resumed later.
+- **Hand off the conversation as is** (`keepSource`): no note, and the source
+  stays open. Chosen at first while the source is at its usage limit. See
+  [Keeping the source](#keeping-the-source).
 
 ## Why a prompt and not native history
 
@@ -31,7 +36,7 @@ blocks and encrypted Codex compaction summaries cannot be moved in any case.
 
 ## Flow
 
-`handoff_session { sessionId, targetProvider, instruction? }`, handled in
+`handoff_session { sessionId, targetProvider, instruction?, keepSource? }`, handled in
 `packages/bridge/src/websocket/handlers/session-handoff.ts`:
 
 1. A running turn is interrupted and the Bridge waits for the session to go
@@ -63,12 +68,53 @@ folder, so the app does not offer it there for a session that uses several.
 
 The note step is skipped, and the target starts from the Bridge-built context
 alone, when the source cannot write it: the usage limit is reached, the
-process is gone, input is already queued, the turn fails, the reply is empty
+process is gone, the turn fails, the reply is empty
 or the three minutes pass. When the user interrupts the note turn, the handoff
 is cancelled and the source keeps running.
 
 A second `handoff_session` for the same session is rejected while one is
 under way. Failures are reported as `error` with `errorCode: "handoff_failed"`.
+
+A message queued in the source is never lost: it is held for the time of the
+handoff and becomes part of the handoff prompt. Its images and media are saved
+next to the transcript, because the first prompt of a target is text only, and
+so is a text of more than 12,000 characters. When the user edits or withdraws
+the message before the target has it, the handoff is called off.
+
+### Keeping the source
+
+With `keepSource` step 3 is skipped and step 6 does not stop the source. The
+handoff then needs no turn of the source, so it works at the usage limit and
+is quick otherwise.
+
+The prompt stays the way the context is moved. The
+[session tools](session-messaging.md) only add to it: the prompt names the id
+of the source, and the target can look at it with `read_session`, which starts
+no turn. `read_session` alone would not do: it returns 12 messages and 8,000
+characters at most, without tool calls, and is missing when session messaging
+is off. At the usage limit the prompt also says not to message the source,
+because it could not answer.
+
+Two agents must not edit the same files, so what would start the source again
+by itself is taken away once the target runs:
+
+- a running turn is interrupted before the handoff, which fails when the turn
+  does not stop
+- the queued message moves to the target; when the target cannot be started,
+  it stays in the source
+- the automatic recovery of Codex, which continues a turn after the limit
+  resets, is called off
+
+Background tasks and wake-ups of a Claude source are left alone. The user can
+go on in the source at any time.
+
+### Usage limit in the app
+
+A listed session has `usageLimit: { resetAt? }` while its limit is reached.
+The Bridge checks a limit again only when input waits for it or its reset time
+is unknown, so the app treats
+a `resetAt` that has passed as the end. Above the composer, `UsageLimitPanel`
+shows the limit with a button that opens the handoff dialog.
 
 ## The handoff prompt
 
@@ -78,11 +124,13 @@ Built by `buildHandoffPrompt` in `packages/bridge/src/session-handoff.ts`:
 - what to do now: the user's `instruction`, or "continue the task"
 - a reminder to check the working tree (`git status`, `git diff`), because an
   interrupted source can leave half-finished edits the note does not mention
+- the message that was queued in the source, with the paths of its files
 - the handoff note, up to 12,000 characters
 - the original request, when it is not among the recent messages
 - the recent conversation: text of user and assistant messages only, newest
   first up to 12,000 characters, 2,000 per message
 - the path of the saved transcript
+- with `keepSource`, the id of the source for `read_session`
 
 A task can be handed over more than once. The conversation of the second
 source then starts with the first handoff prompt. With a note, that prompt is
@@ -140,16 +188,20 @@ All additions stay within protocol v1.
 | --- | --- | --- |
 | `handoff_session` | App → Bridge | Older Bridges answer `unsupported_message`; the chat shows the update hint (`_unsupportedActions`) |
 | `handoff_session.start` | App → Bridge | Optional, from Bridge 1.119.0. Bridge 1.118.0 ignores it and maps the execution mode only |
+| `handoff_session.keepSource` | App → Bridge | Optional. Older Bridges ignore it **and stop the source**, so the app offers it only with `session_handoff_keep_source_v1` |
+| `session_list.sessions[].usageLimit` | Bridge → App | Optional; older apps ignore it |
 | `session_created.handoff` with `sourceSessionId` | Bridge → App | Optional field. Only sent in answer to `handoff_session`, which older apps do not send |
-| `session_handoff_v1` | `protocolCapabilities` | The app shows the menu entries only with it |
+| `session_handoff_v1` | `protocolCapabilities` | The app shows the menu entry only with it |
+| `session_handoff_keep_source_v1` | `protocolCapabilities` | The app offers to keep the source only with it |
 
 `session_created` goes to the requesting client only, like a fork. The stopped
 source and the new session reach other clients through the session list.
 
 ## App
 
-- `features/chat_session/session_handoff.dart`: menu entries, the confirmation
-  dialog with an optional instruction, and `openHandoffSession`.
+- `features/chat_session/session_handoff.dart`: the menu entry, the dialog, and
+  `openHandoffSession`. The card of a declined message and the usage limit
+  panel open the same dialog.
 - The offered targets are the agents of the new session sheet other than the
   current one (`visibleNewSessionTabs`), so an agent switched off in settings
   or missing on the Bridge machine is not offered.
@@ -204,3 +256,10 @@ verification still follows the API-key rule in
   edits → Codex (no counterpart, remembered full access was used). Auto to
   Antigravity auto needs the Google sign-in and was not run; the remembered
   model was only covered by unit tests.
+- Keeping the source, on the test Bridge and the iOS simulator with real agents
+  (2027-01-01): a Claude session whose usage limit was set by a test hook, with
+  a queued message, was handed to Codex from the menu. Codex read the source
+  with `read_session` and did the queued message; the source stayed open with
+  an empty queue. Claude → Antigravity (API key) kept the source as well, and
+  Codex → Claude with a note still stopped it. A limit reported by a provider
+  was not waited for; that part is covered by unit tests.

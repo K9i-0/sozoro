@@ -10,7 +10,9 @@ import {
   handoffModeOfSource,
   handoffSessionTitle,
   handoffStartOptions,
+  queuedMessageFiles,
   renderHandoffTranscript,
+  writeHandoffFiles,
   writeHandoffTranscript,
 } from "./session-handoff.js";
 import type { SessionHistoryMessage } from "./sessions-index.js";
@@ -279,6 +281,24 @@ describe("writeHandoffTranscript", () => {
     expect(names).not.toContain("old.md");
     expect(names).toContain("fresh.md");
     expect(names).toContain("keep.txt");
+  });
+
+  it("saves a queued message that is too long for the prompt", () => {
+    expect(queuedMessageFiles({ text: "short" })).toEqual([]);
+    const text = "x".repeat(12_001);
+    const [file] = queuedMessageFiles({ text });
+    expect(Buffer.from(file.base64, "base64").toString()).toBe(text);
+  });
+
+  it("saves the files of a queued message with their extension", async () => {
+    const base64 = Buffer.from("data").toString("base64");
+    const paths = await writeHandoffFiles([
+      { base64, mimeType: "image/png" },
+      { base64, mimeType: "application/pdf", name: "../a spec.pdf" },
+    ], dir);
+    expect(paths.map((path) => path.split(".").at(-1))).toEqual(["png", "pdf"]);
+    expect(readdirSync(dir)).toHaveLength(2);
+    expect(readFileSync(paths[0], "utf8")).toBe("data");
   });
 });
 
