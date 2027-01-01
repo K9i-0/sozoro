@@ -2,6 +2,19 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.175.0] - 2027-01-01
+
+### Added
+
+- Count which commands, skills, apps and plugins are chosen in the composer, with a 30-day half-life, and share the counts with every connected device.
+- Accept images and files without a text and announce `input_without_text_v1`. Agents get no added or empty text (#441).
+
+### Fixed
+
+- Keep messages that have only images or files in the history, `read_session`, handoffs and rewinding, including after a Copilot or Antigravity chat is reopened (#441).
+- Keep Codex taking messages after one without a text (#441).
+- Show `[Image attached]` instead of the path of a stored image in the first and last prompt of the chat list (#441).
+
 ## [1.174.0] - 2027-01-01
 
 ### Added
